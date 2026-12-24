@@ -25,7 +25,14 @@ fn plan(name: &str, look: &str, scale: f32) {
     person.click_on_video(demo::pixel(0.0));
     person.wait("following", |p| p.is_tracked());
     note(&mut person, "wait 6".into());
-    for frame in [3, 28, 29, 30, 45] {
+    let small = scale > 1.0;
+    let see = if small { "See 1 gap" } else { "See 3 gaps" };
+    let lost: &[usize] = if small {
+        &[28, 29, 30]
+    } else {
+        &[3, 28, 29, 30, 45]
+    };
+    for &frame in lost {
         person.press(Key::Home);
         for _ in 0..frame {
             person.press(Key::ArrowRight);
@@ -35,14 +42,16 @@ fn plan(name: &str, look: &str, scale: f32) {
     note(&mut person, "wait 1".into());
     shot(&mut person, "1-gaps");
     person.click("Parabola");
-    person.click("See 3 gaps");
+    person.click(see);
     note(&mut person, "wait 1".into());
     shot(&mut person, "2-list");
-    person.click("Estimate frame 3");
+    if !small {
+        person.click("Estimate frame 3");
+    }
     note(&mut person, "wait 1".into());
     shot(&mut person, "3-refused");
     person.press(Key::Escape);
-    person.click("See 3 gaps");
+    person.click(see);
     person.click("Go to frame 28");
     person.click("Estimate frames 28 to 30");
     note(&mut person, "wait 1".into());
