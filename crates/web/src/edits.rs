@@ -24,11 +24,14 @@ pub enum EditError {
 }
 
 /// What is shown of the first video track, from the contents of the file's `moov` box.
+/// The page passes over a track that does not describe its pictures, so this must too.
 pub fn shown(moov: &[u8]) -> Result<Shown, EditError> {
     let trak = boxes(moov, b"trak")
         .find(|trak| {
             let kind = find(trak, &[b"mdia", b"hdlr"]).and_then(|body| body.get(8..12));
-            kind == Some(b"vide")
+            let described = find(trak, &[b"mdia", b"minf", b"stbl", b"stsd"]);
+            let count = described.and_then(|body| u32_at(body, 4)).unwrap_or(0);
+            kind == Some(b"vide") && count > 0
         })
         .ok_or(EditError::Damaged)?;
     let Some(list) = find(trak, &[b"edts", b"elst"]) else {
@@ -142,11 +145,13 @@ mod tests {
         values.iter().flat_map(|v| v.to_be_bytes()).collect()
     }
 
-    /// Video at 15360 ticks a second between two other tracks, in a film of 1000.
+    /// Video at 15360 ticks a second in a film of 1000. Before it are sound and a video
+    /// without a description, after it another video, all with edits of their own.
     fn moov(edits: Option<&[u8]>, frames: u32) -> Vec<u8> {
-        let track = |kind: &[u8; 4], edits: Option<&[u8]>| {
-            let table = make(b"stts", &[&numbers(&[0, frames])]);
-            let table = make(b"minf", &[&make(b"stbl", &[&table])]);
+        let track = |kind: &[u8; 4], described: u32, edits: Option<&[u8]>| {
+            let kinds = make(b"stsd", &[&numbers(&[0, described])]);
+            let times = make(b"stts", &[&numbers(&[0, frames])]);
+            let table = make(b"minf", &[&make(b"stbl", &[&kinds, &times])]);
             let clock = make(b"mdhd", &[&numbers(&[0, 0, 0, 15_360, 0])]);
             let edits = edits.map(|list| make(b"edts", &[&make(b"elst", &[list])]));
             let handler = make(b"hdlr", &[&numbers(&[0, 0]), kind, &numbers(&[0, 0, 0])]);
@@ -154,9 +159,17 @@ mod tests {
             make(b"trak", &[&edits.unwrap_or_default(), &media])
         };
         let clock = make(b"mvhd", &[&numbers(&[0, 0, 0, 1000, 0])]);
-        let other = Some(numbers(&[0, 9]));
-        let (sound, text) = (track(b"soun", other.as_deref()), track(b"text", None));
-        [clock, sound, track(b"vide", edits), text].concat()
+        let other = list(&[[500, 7]], NORMAL);
+        let other = |kind, described| track(kind, described, Some(&other));
+        let (sound, blank) = (other(b"soun", 1), other(b"vide", 0));
+        [
+            clock,
+            sound,
+            blank,
+            track(b"vide", 1, edits),
+            other(b"vide", 1),
+        ]
+        .concat()
     }
 
     fn list(edits: &[[i32; 2]], speed: u32) -> Vec<u8> {
