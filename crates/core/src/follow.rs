@@ -232,7 +232,7 @@ impl Project {
                 object.doubt_before_miss(step.frame);
                 // Not a place to look at, but `doubt_after_miss` has to know of it even
                 // where the user has put one, as such a frame is not in `missed`.
-                object.to_check.insert(step.frame);
+                object.doubt(step.frame);
             }
         }
     }
