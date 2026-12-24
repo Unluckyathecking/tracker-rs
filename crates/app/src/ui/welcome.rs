@@ -32,8 +32,9 @@ pub fn show(ui: &mut Ui, desk: &mut Desk) {
 fn wait(ui: &mut Ui, desk: &mut Desk, busy: Busy) {
     ui.spinner();
     ui.label(match busy {
-        Busy::Opening => "Opening the video",
-        Busy::MakingSample => "Making the sample clip",
+        Busy::Opening => "Opening the video".to_owned(),
+        Busy::Unpacking(percent) => format!("Unpacking the video: {percent} %"),
+        Busy::MakingSample => "Making the sample clip".to_owned(),
     });
     if ui.button("Cancel").clicked() {
         desk.stop_opening();

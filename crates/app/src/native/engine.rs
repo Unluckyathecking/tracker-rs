@@ -5,7 +5,9 @@ use super::open::{Found, Opener, Opening};
 use super::orders::{Follow, Orders, Show};
 use super::reader::Reader;
 use super::saving::{LastSeen, save, save_table};
+use super::share::{Copier, goes_along};
 use super::tell::{Message, Teller, Ticket, Turn, Wake, What};
+use super::unpacked::Place;
 use super::{BROKEN, NO_ROOM, Start, guarded, start_thread};
 use crate::model::{Engine, Job, News, Work};
 use std::io;
@@ -48,6 +50,9 @@ pub struct Native {
     decoding: (Sender<()>, Receiver<()>),
     writer: Option<Writer>,
     seen: LastSeen,
+    copier: Copier,
+    /// Keeps the open clip, if it came in one file with its project.
+    place: Option<Arc<Place>>,
 }
 
 /// The thread that writes files.
@@ -66,6 +71,8 @@ impl Native {
         let (out, inbox) = channel();
         Self {
             start,
+            copier: Copier::new(out.clone(), wake.clone()),
+            place: None,
             out,
             inbox,
             wake,
@@ -97,7 +104,11 @@ impl Native {
 
     /// Open something. It takes the place of anything still being opened, but asking
     /// twice for the same thing does not start again.
-    fn open(&mut self, job: Job, work: impl FnOnce(&Opener, &Stop) -> Opening + Send + 'static) {
+    fn open(
+        &mut self,
+        job: Job,
+        work: impl FnOnce(&Opener, &Stop, &Teller) -> Opening + Send + 'static,
+    ) {
         if self.opening.as_ref() == Some(&job) {
             return;
         }
@@ -111,7 +122,7 @@ impl Native {
             let _decoding = decoding;
             // Let go of first, as the last one to do so clears the sample away.
             let opener = opener;
-            let found = guarded(|| work(&opener, &stop));
+            let found = guarded(|| work(&opener, &stop, &teller));
             match found.unwrap_or_else(|| Err(News::NotOpened(BROKEN.into()))) {
                 Ok(found) => teller.opened(found),
                 Err(news) => teller.tell(news),
@@ -218,18 +229,20 @@ impl Engine for Native {
         match job {
             Job::Open(ref path) => {
                 let path = path.clone();
-                self.open(job, move |opener, stop| opener.file(&path, stop));
+                self.open(job, move |opener, stop, tell| {
+                    opener.file(&path, stop, tell)
+                });
             }
             Job::Attach {
                 ref waiting,
                 ref video,
             } => {
                 let (waiting, video) = (waiting.clone(), video.clone());
-                self.open(job, move |opener, stop| {
+                self.open(job, move |opener, stop, _| {
                     opener.attach(*waiting, &video, stop)
                 });
             }
-            Job::Sample => self.open(job, Opener::sample),
+            Job::Sample => self.open(job, |opener, stop, _| opener.sample(stop)),
             Job::StopOpening => self.stop_opening(),
             Job::Show { request, from, to } => match &self.orders {
                 Some(orders) => orders.show(Show { request, from, to }),
@@ -256,9 +269,30 @@ impl Engine for Native {
                 version,
                 replace,
             } => {
-                let seen = self.seen.clone();
-                self.write(move || save(&project, to, version, replace, &seen));
+                let (seen, copier) = (self.seen.clone(), self.copier.clone());
+                let (video, place) = (self.video.clone(), self.place.clone());
+                self.write(move || {
+                    let video = video.filter(|v| goes_along(&v.path, place.is_some(), &to));
+                    match video {
+                        Some(video) => {
+                            copier.save(&project, &video.path, to, version, replace, &seen)
+                        }
+                        None => save(&project, to, version, replace, &seen),
+                    }
+                });
             }
+            Job::Share { project, to } => {
+                let (seen, copier) = (self.seen.clone(), self.copier.clone());
+                let Some(video) = self.video.clone() else {
+                    return self.answer(News::Failed("No video is open.".into()));
+                };
+                let place = self.place.clone();
+                self.write(move || {
+                    let _place = place;
+                    copier.share(&project, &video.path, to, &seen)
+                });
+            }
+            Job::StopCopying => self.copier.stop(),
             Job::SaveTable { text, to } => self.write(move || save_table(&text, to)),
             Job::Work(work) => self.work(work),
             Job::StopWork => {
@@ -281,9 +315,11 @@ impl Engine for Native {
                         video,
                         opened,
                         in_file,
+                        place,
                     } = *found;
                     match self.use_video(video) {
                         Ok(()) => {
+                            self.place = place;
                             if let (Some(file), Some(project)) = (&opened.file, in_file) {
                                 self.seen.set(file.clone(), project);
                             }
@@ -314,6 +350,7 @@ impl Drop for Native {
         if let Some(orders) = &self.orders {
             orders.close();
         }
+        self.copier.stop_all();
         if let Some(Writer { work, written }) = self.writer.take() {
             drop(work);
             let _ = written.recv_timeout(PATIENCE);
@@ -386,7 +423,7 @@ mod tests {
         let mut native = native();
         native.write(|| panic!("on purpose"));
         native.write(|| News::TableSaved("next.csv".into()));
-        native.open(Job::Sample, |_, _| panic!("on purpose"));
+        native.open(Job::Sample, |_, _, _| panic!("on purpose"));
         let mut told = Vec::new();
         while told.len() < 3 {
             told.extend(native.news());

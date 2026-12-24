@@ -13,6 +13,7 @@ mod prompt;
 mod remarks;
 mod results;
 mod screen;
+mod share;
 mod signs;
 pub mod theme;
 mod timeline;
@@ -103,6 +104,7 @@ impl Window {
             theme::tighten(ui);
         }
         header::show(ui, &mut self.desk, &mut self.dialog, &mut self.tools);
+        share::progress(ui, &mut self.desk);
         if self.desk.session_mut().is_some() {
             prompt::show(ui, &mut self.desk, &mut self.screen, &self.tools);
             self.work(ui);

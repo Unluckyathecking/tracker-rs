@@ -41,6 +41,7 @@ impl Question {
             Request::AskWhereToSave,
             Request::AskWhereToSaveCopy,
             Request::AskWhereToPutTable,
+            Request::AskWhereToShare,
         ];
         if saves.contains(&self.request) && self.clip != desk.opened() {
             return desk.refuse_to_save(
@@ -53,6 +54,7 @@ impl Question {
                 save(desk, path, PROJECT_ENDING, Desk::save_to)
             }
             Request::AskWhereToPutTable => save(desk, path, "csv", Desk::save_table_to),
+            Request::AskWhereToShare => save(desk, path, PROJECT_ENDING, Desk::share_to),
             Request::Quit => {}
         }
     }
@@ -93,7 +95,7 @@ impl Dialogs {
                 let dialog = dialog.add_filter("Videos", &VIDEOS);
                 self.wait(question, dialog.pick_file(), ctx);
             }
-            Request::AskWhereToSave | Request::AskWhereToSaveCopy => {
+            Request::AskWhereToSave | Request::AskWhereToSaveCopy | Request::AskWhereToShare => {
                 let dialog = dialog
                     .add_filter(format!("{NAME} project"), &[PROJECT_ENDING])
                     .set_file_name(format!("{name}.{PROJECT_ENDING}"));

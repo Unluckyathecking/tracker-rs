@@ -2,8 +2,12 @@
 
 use super::in_use::InUse;
 use super::sample::{self, Sample};
+use super::share::is_together;
+use super::tell::Teller;
+use super::unpacked::{self, Place};
 use crate::model::{Clip, News, NoVideo, Opened, is_project};
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use tracker_core::project::{self, Project};
 use tracker_core::video::{Stop, Video};
 
@@ -15,6 +19,8 @@ pub struct Found {
     pub opened: Opened,
     /// The project as it is in its file.
     pub in_file: Option<Project>,
+    /// Where the video is, if it came in one file with the project.
+    pub place: Option<Arc<Place>>,
 }
 
 /// The news is that it did not work.
@@ -27,11 +33,14 @@ pub struct Opener {
 }
 
 impl Opener {
-    pub fn file(&self, path: &Path, stop: &Stop) -> Opening {
+    pub fn file(&self, path: &Path, stop: &Stop, tell: &Teller) -> Opening {
         // So that it means the same file from any folder.
         let path = std::path::absolute(path).unwrap_or_else(|_| path.to_owned());
+        if let Ok(all) = unpacked::folder() {
+            unpacked::sweep(&all);
+        }
         if is_project(&path) {
-            self.project(path, stop)
+            self.project(path, stop, tell)
         } else {
             self.new_project(&path, stop)
         }
@@ -61,13 +70,17 @@ impl Opener {
             video,
             opened,
             in_file: None,
+            place: None,
         })
     }
 
-    fn project(&self, file: PathBuf, stop: &Stop) -> Opening {
+    fn project(&self, file: PathBuf, stop: &Stop, tell: &Teller) -> Opening {
         let project = {
             let using = self.files.once_free(&file);
             let _using = using.ok_or_else(|| News::NotOpened(STUCK.into()))?;
+            if is_together(&file) {
+                return self.together(file, stop, tell);
+            }
             Project::open(&file).map_err(|why| News::NotOpened(why.to_string()))?
         };
         let mut waiting = NoVideo {
@@ -90,7 +103,7 @@ impl Opener {
         self.join(waiting, &video, stop)
     }
 
-    fn join(&self, waiting: NoVideo, path: &Path, stop: &Stop) -> Opening {
+    pub(super) fn join(&self, waiting: NoVideo, path: &Path, stop: &Stop) -> Opening {
         let video = self.video(path, stop).and_then(|video| {
             let same = waiting.project.clip.check(&video);
             same.map(|()| video).map_err(|why| why.to_string())
@@ -121,6 +134,7 @@ impl Opener {
             video,
             opened,
             in_file,
+            place: None,
         })
     }
 

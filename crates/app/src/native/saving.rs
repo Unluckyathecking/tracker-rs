@@ -1,5 +1,6 @@
 //! Writes projects and tables, but not over what somebody else has saved.
 
+use super::share;
 use crate::model::{News, Version};
 use std::collections::HashMap;
 use std::io;
@@ -23,13 +24,23 @@ impl LastSeen {
     /// Whether saving here loses nothing. Compares what is in the file, as its time
     /// can change by itself, or stay when it should not. Not even that can be told
     /// while something else keeps the file from being read.
-    fn is_unchanged(&self, file: &Path) -> io::Result<bool> {
-        match Project::open(file) {
+    pub fn is_unchanged(&self, file: &Path) -> io::Result<bool> {
+        match share::project_in(file) {
             Ok(now) => Ok(self.projects().get(file) == Some(&now)),
             Err(ProjectError::Io(why)) if why.kind() == io::ErrorKind::NotFound => Ok(true),
             Err(ProjectError::Io(why)) => Err(why),
             // It is no longer one of our projects.
             Err(_) => Ok(false),
+        }
+    }
+
+    /// The news that a file may not be written, if that is so.
+    pub fn check(&self, to: &Path, version: Version) -> Result<(), News> {
+        let to = to.to_owned();
+        match self.is_unchanged(&to) {
+            Ok(true) => Ok(()),
+            Ok(false) => Err(News::ChangedElsewhere { to, version }),
+            Err(why) => Err(not_written(&why)),
         }
     }
 }
@@ -50,15 +61,8 @@ pub fn save(
         Ok(bytes) => bytes,
         Err(why) => return News::Failed(why.to_string()),
     };
-    let may_write = if replace {
-        Ok(true)
-    } else {
-        seen.is_unchanged(&to)
-    };
-    match may_write {
-        Ok(true) => {}
-        Ok(false) => return News::ChangedElsewhere { to, version },
-        Err(why) => return not_written(&why),
+    if !replace && let Err(news) = seen.check(&to, version) {
+        return news;
     }
     if let Err(why) = write_whole(&to, &bytes) {
         return not_written(&why);
@@ -77,7 +81,7 @@ pub fn save_table(text: &str, to: PathBuf) -> News {
     }
 }
 
-fn not_written(why: &io::Error) -> News {
+pub fn not_written(why: &io::Error) -> News {
     News::Failed(format!(
         "The file could not be saved. If it is open in another program, close it there and try again. ({why})"
     ))

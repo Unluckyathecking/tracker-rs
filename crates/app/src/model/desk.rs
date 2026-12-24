@@ -1,5 +1,9 @@
 //! The whole window: an open clip or none, and the questions around it.
 
+mod share;
+
+pub use share::Copying;
+
 use super::{Engine, Job, News, NoVideo, Pictures, Session, Version, is_project};
 use std::path::{Path, PathBuf};
 
@@ -7,6 +11,8 @@ use std::path::{Path, PathBuf};
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Busy {
     Opening,
+    /// The video in a file that holds one, so much in hundredths.
+    Unpacking(u8),
     MakingSample,
 }
 
@@ -29,6 +35,8 @@ pub enum Request {
     /// The same, for a copy beside the project's own file.
     AskWhereToSaveCopy,
     AskWhereToPutTable,
+    /// Let the user choose a file for the project and its video together.
+    AskWhereToShare,
     Quit,
 }
 
@@ -48,8 +56,12 @@ pub struct Desk {
     leave_after_saving: bool,
     /// Files handed over to be written that nothing has been heard of yet.
     writing: usize,
+    /// How far the file being written is, if it takes a video with it.
+    copying: Option<Copying>,
     /// What the last save asked for holds.
     last_save: Option<Version>,
+    /// Unsaved work that may be lost when the window closes, as the user said.
+    given_up: Option<Version>,
     /// Where the project was not saved, as something else has saved there since.
     changed: Option<PathBuf>,
     requests: Vec<Request>,
@@ -141,14 +153,26 @@ impl Desk {
         self.open.as_ref().is_some_and(Session::is_unsaved)
     }
 
+    /// Whether there is unsaved work that the user has not given up as it is now.
+    pub fn would_lose_work(&self) -> bool {
+        self.has_unsaved_work() && self.version() != self.given_up
+    }
+
+    fn version(&self) -> Option<Version> {
+        self.open.as_ref().map(|s| s.version(self.opened))
+    }
+
     /// Whether the work is on its way to its file just as it is now.
     fn is_being_saved(&self) -> bool {
-        let now = self.open.as_ref().map(|s| s.version(self.opened));
+        let now = self.version();
         self.writing > 0 && now.is_some() && now == self.last_save
     }
 
     fn leave(&mut self, to: Leaving) {
-        let unsaved = self.has_unsaved_work();
+        if to != Leaving::Quit {
+            self.given_up = None;
+        }
+        let unsaved = self.would_lose_work();
         // Closing the window would cut off a table as well.
         let must_wait = to == Leaving::Quit && self.writing > 0 && !unsaved;
         if must_wait || (unsaved && self.is_being_saved()) {
@@ -166,6 +190,9 @@ impl Desk {
     fn go(&mut self, to: Leaving) {
         self.problem = None;
         self.notice = None;
+        if to == Leaving::Quit && self.has_unsaved_work() && !self.would_lose_work() {
+            self.open = None;
+        }
         // What is found from now on would be lost.
         self.with_session(|s| {
             s.stop();
@@ -200,13 +227,11 @@ impl Desk {
 
     /// Do not wait for files either.
     pub fn leave_without_saving(&mut self) {
-        self.leave_after_saving = false;
-        if let Some(to) = self.leaving.take() {
-            if to == Leaving::Quit {
-                self.open = None;
-                self.writing = 0;
-            }
-            self.go(to);
+        let was_waiting = std::mem::take(&mut self.leave_after_saving);
+        match self.leaving.take() {
+            Some(Leaving::Quit) => self.quit_without_saving(was_waiting),
+            Some(to) => self.go(to),
+            None => {}
         }
     }
 
@@ -214,6 +239,7 @@ impl Desk {
         self.leaving = None;
         self.leave_after_saving = false;
         self.changed = None;
+        self.given_up = None;
     }
 
     /// Save where it was saved before, or ask where. Not while another clip is being
@@ -321,10 +347,13 @@ impl Desk {
         if let News::Saved { .. }
         | News::ChangedElsewhere { .. }
         | News::TableSaved(_)
+        | News::Shared { .. }
+        | News::CopyStopped(_)
         | News::Failed(_) = news
         {
             // The user may have given up on it.
             self.writing = self.writing.saturating_sub(1);
+            self.copying = None;
         }
         match news {
             News::Opened(opened) => {
@@ -358,8 +387,16 @@ impl Desk {
             News::TableSaved(file) => {
                 self.notice = Some(format!("Saved {}", name(&file)));
                 // Not while the user still has to say where to save the rest.
-                if !self.has_unsaved_work() {
+                if !self.would_lose_work() {
                     self.go_on_leaving();
+                }
+            }
+            News::Copying(percent) => self.copied(percent),
+            News::Shared { to, size } => self.shared(&to, size),
+            News::CopyStopped(to) => self.copy_stopped(&to),
+            News::Unpacking(percent) => {
+                if self.busy.is_some() {
+                    self.busy = Some(Busy::Unpacking(percent));
                 }
             }
             News::FollowingFailed(why) => {

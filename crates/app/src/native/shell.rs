@@ -45,7 +45,11 @@ impl Shell {
             if request == Request::AskWhereToSaveCopy {
                 return Some(format!("{} copy", stem(session.file.as_ref()?)?));
             }
-            stem(Path::new(&session.clip.name))
+            let clip = stem(Path::new(&session.clip.name))?;
+            Some(match request {
+                Request::AskWhereToShare => format!("{clip} to hand in"),
+                _ => clip,
+            })
         });
         name.unwrap_or_else(|| "motion".into())
     }
