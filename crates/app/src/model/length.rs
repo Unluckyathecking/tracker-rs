@@ -2,7 +2,7 @@
 
 use std::ops::RangeInclusive;
 
-/// Lengths that a project can be saved with, in metres.
+/// Lengths that a project can be saved with, in whatever unit it has.
 const SAVED: RangeInclusive<f64> = 1e-18..=1e18;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -28,8 +28,8 @@ impl Unit {
         Self::ALL.into_iter().find(|u| u.symbol() == symbol)
     }
 
-    /// How many places the point moves to give metres.
-    fn places(self) -> u32 {
+    /// How many places the point moves to turn metres into this.
+    fn places(self) -> i32 {
         match self {
             Self::Metres => 0,
             Self::Centimetres => 2,
@@ -37,9 +37,9 @@ impl Unit {
         }
     }
 
-    /// Metres in a typed length, or what to type instead. A unit typed after the
+    /// A typed length and its unit, or what to type instead. A unit typed after the
     /// number wins over this one.
-    pub fn metres(self, text: &str) -> Result<f64, String> {
+    pub fn read(self, text: &str) -> Result<(f64, Self), String> {
         let text = text.trim();
         let digits = text.trim_end_matches(|c: char| c.is_alphabetic() || c.is_whitespace());
         let unit = match text[digits.len()..].trim() {
@@ -53,14 +53,18 @@ impl Unit {
             ));
         }
         let value: f64 = digits.replace(',', ".").parse().map_err(|_| EXAMPLE)?;
-        // Dividing would make 8.2 cm 0.08199999999999999 m.
-        let metres = format!("{value}e-{}", unit.places());
-        let metres: f64 = metres.parse().map_err(|_| EXAMPLE)?;
-        if SAVED.contains(&metres) {
-            Ok(metres)
+        if SAVED.contains(&value) {
+            Ok((value, unit))
         } else {
             Err(EXAMPLE.into())
         }
+    }
+
+    /// The same length in another unit, if that can be saved.
+    pub fn turn(self, length: f64, into: Self) -> Option<f64> {
+        // Dividing would make 8.2 cm 0.08199999999999999 m.
+        let turned = format!("{length}e{}", into.places() - self.places());
+        turned.parse().ok().filter(|length| SAVED.contains(length))
     }
 }
 
@@ -82,55 +86,75 @@ mod tests {
 
     #[test]
     fn lengths_are_read_as_people_type_them() {
-        for (text, unit, metres) in [
-            ("1", Unit::Metres, 1.0),
-            (" 30 ", Unit::Centimetres, 0.3),
-            ("30cm", Unit::Metres, 0.3),
-            ("30 CM", Unit::Metres, 0.3),
-            ("0,5 m", Unit::Millimetres, 0.5),
-            ("297 mm", Unit::Metres, 0.297),
-            ("0,125", Unit::Metres, 0.125),
-            ("1,25", Unit::Metres, 1.25),
-            ("1.000", Unit::Metres, 1.0),
-            ("1000 mm", Unit::Metres, 1.0),
-            ("8.2", Unit::Centimetres, 0.082),
-            ("57 mm", Unit::Metres, 0.057),
+        use Unit::{Centimetres, Metres, Millimetres};
+        for (text, menu, length, unit) in [
+            ("1", Metres, 1.0, Metres),
+            (" 30 ", Centimetres, 30.0, Centimetres),
+            ("30cm", Metres, 30.0, Centimetres),
+            ("30 CM", Metres, 30.0, Centimetres),
+            ("0,5 m", Millimetres, 0.5, Metres),
+            ("297 mm", Metres, 297.0, Millimetres),
+            ("0,125", Metres, 0.125, Metres),
+            ("1,25", Metres, 1.25, Metres),
+            ("1.000", Metres, 1.0, Metres),
+            ("1000 mm", Metres, 1000.0, Millimetres),
         ] {
-            assert_eq!(unit.metres(text), Ok(metres), "{text}");
+            assert_eq!(menu.read(text), Ok((length, unit)), "{text}");
         }
     }
 
     #[test]
+    fn a_length_is_as_long_in_another_unit() {
+        use Unit::{Centimetres, Metres, Millimetres};
+        for (length, unit, other, into) in [
+            (30.0, Centimetres, 0.3, Metres),
+            (8.2, Centimetres, 0.082, Metres),
+            (57.0, Millimetres, 0.057, Metres),
+            (0.297, Metres, 29.7, Centimetres),
+            (0.297, Metres, 297.0, Millimetres),
+            (2.1, Centimetres, 21.0, Millimetres),
+        ] {
+            assert_eq!(unit.turn(length, into), Some(other), "{length}");
+            assert_eq!(into.turn(other, unit), Some(length), "{other}");
+            assert_eq!(unit.turn(length, unit), Some(length));
+        }
+        assert_eq!(Metres.turn(1e17, Millimetres), None);
+        assert_eq!(Millimetres.turn(1e-17, Metres), None);
+    }
+
+    #[test]
     fn a_comma_that_could_mean_thousands_is_asked_about() {
-        let told = Unit::Metres.metres("1,000 mm").unwrap_err();
+        let told = Unit::Metres.read("1,000 mm").unwrap_err();
         assert_eq!(
             told,
             "1,000 could mean 1000 or 1.000. Type the one you mean."
         );
         for text in ["12,345", "1,000,000", "1,000.5", ",500"] {
-            assert!(Unit::Metres.metres(text).is_err(), "{text}");
+            assert!(Unit::Metres.read(text).is_err(), "{text}");
         }
     }
 
     #[test]
     fn every_length_taken_can_be_saved() {
-        for metres in [SAVED.start(), SAVED.end()] {
-            let mut project = project();
-            project.calibration.scale = Some(Scale::Line {
-                a: Point::new(0.0, 0.0),
-                b: Point::new(50.0, 0.0),
-                length: Unit::Metres.metres(&metres.to_string()).unwrap(),
-            });
-            assert!(project.to_bytes().is_ok(), "{metres}");
+        for unit in Unit::ALL {
+            for length in [SAVED.start(), SAVED.end()] {
+                let mut project = project();
+                project.calibration.scale = Some(Scale::Line {
+                    a: Point::new(0.0, 0.0),
+                    b: Point::new(50.0, 0.0),
+                    length: unit.read(&length.to_string()).unwrap().0,
+                });
+                assert!(project.to_bytes().is_ok(), "{length} {unit:?}");
+            }
         }
     }
 
     #[test]
     fn nonsense_is_not_a_length() {
         for text in [
-            "", "m", "0", "-1", "1 mile", "1.2.3", "nan", "inf", "1e999", "1e19",
+            "", "m", "0", "-1", "1 mile", "1.2.3", "nan", "inf", "1e999", "1e19", "1e20 mm",
         ] {
-            assert_eq!(Unit::Metres.metres(text), Err(EXAMPLE.into()), "{text}");
+            assert_eq!(Unit::Metres.read(text), Err(EXAMPLE.into()), "{text}");
         }
     }
 }

@@ -3,6 +3,7 @@
 use super::results;
 use super::screen::Screen;
 use super::theme::{is_short, palette};
+use super::units;
 use super::widgets::{Handle, arrows, fits, handle, keep_arrows};
 use crate::model::{Dot, End, Graph, Kind, Session, told};
 use eframe::egui::{
@@ -45,6 +46,7 @@ pub fn show(ui: &mut Ui, session: &mut Session, screen: &mut Screen) {
         let plot = plot(ui, &graph, now);
         point(ui, session, &graph, &plot);
         stretch(ui, session, &plot.transform);
+        units::beside_axes(ui, session, *plot.transform.frame());
     });
 }
 
