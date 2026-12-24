@@ -14,7 +14,7 @@ use tracker_core::geom::Point;
 pub fn show(ui: &mut Ui, session: &mut Session, screen: &mut Screen, tools: &mut Toolbox) {
     let space = ui.available_rect_before_wrap();
     ui.advance_cursor_after_rect(space);
-    let view = View::fit(space, &session.clip);
+    let view = View::fit(keep_still(ui, screen, space), &session.clip);
     let whole = Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
     ui.painter().rect_filled(view.rect, 0.0, Color32::BLACK);
     if let Some((texture, covers)) = screen.picture() {
@@ -57,6 +57,19 @@ pub fn show(ui: &mut Ui, session: &mut Session, screen: &mut Screen, tools: &mut
     if let Some(target) = target.filter(|_| exact && !is_enlarged) {
         overlay::loupe(ui, screen, view, target, overlay::Closer::Place);
     }
+}
+
+/// The room for the picture. It stays the same from the button going down to its being let
+/// go, whatever room the words above come to need. Otherwise the pointer would then be on
+/// another place of the video, and both ends of a line would be wrong.
+fn keep_still(ui: &Ui, screen: &mut Screen, now: Rect) -> Rect {
+    let pressed = ui.input(|i| i.pointer.press_origin());
+    let before = screen.room.filter(|before| {
+        let is_down = screen.is_held || pressed.is_some_and(|at| before.contains(at));
+        // The graph coming beside it is no small change.
+        is_down && before.width() == now.width()
+    });
+    *screen.room.insert(before.unwrap_or(now))
 }
 
 fn say_blank(ui: &Ui, view: View) {
