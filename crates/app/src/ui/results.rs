@@ -1,5 +1,6 @@
 //! Under the graph: the best-fit curve, its numbers, and what to be wary of.
 
+use super::screen::Screen;
 use super::theme::palette;
 use crate::model::{Kind, Session, curve_hint, curve_name, equation, main_parameter, parameters};
 use eframe::egui::{
@@ -12,19 +13,52 @@ use tracker_core::project::Axis;
 /// Curves with a button of their own. The others are in a menu.
 const COMMON: [Model; 2] = [Model::Line, Model::Parabola];
 
-/// At most this much of the room goes to the numbers. In a short window they
-/// scroll, and the graph keeps the rest.
-fn share(room: f32) -> f32 {
-    if room < 220.0 {
-        30.0
-    } else {
-        0.45 * room - 34.0
+/// With this much height the explanations show without being asked for.
+const ROOMY: f32 = 480.0;
+
+/// With this much width the main number has its name beside it.
+const NAMED: f32 = 440.0;
+
+pub fn show(ui: &mut Ui, session: &mut Session, screen: &mut Screen, room: f32) {
+    curves(ui, session);
+    let warnings = session.warnings();
+    let open = screen.detail.unwrap_or(room > ROOMY);
+    ui.horizontal_wrapped(|ui| {
+        main_number(ui, session);
+        if has_detail(session, &warnings) {
+            let button = Button::selectable(open, RichText::new("More detail").small());
+            if ui.add(button.frame_when_inactive(true)).clicked() {
+                screen.detail = Some(!open);
+            }
+        }
+    });
+    if let Some(warning) = in_short(&warnings, open) {
+        let ink = palette(ui).on_alert;
+        ui.label(RichText::new(warning).small().color(ink));
+    }
+    if open {
+        detail(ui, session, &warnings, room);
     }
 }
 
-pub fn show(ui: &mut Ui, session: &mut Session, room: f32) {
-    curves(ui, session);
-    let height = share(room);
+/// The most serious warning, which stays in sight, and how many more there are.
+fn in_short(warnings: &[String], open: bool) -> Option<String> {
+    let first = warnings.first()?;
+    Some(match warnings.len() - 1 {
+        more if more > 0 && !open => format!("{first} (and {more} more)"),
+        _ => first.clone(),
+    })
+}
+
+fn has_detail(session: &Session, warnings: &[String]) -> bool {
+    let has_curve = matches!(session.fit(), Some((_, Ok(_))));
+    has_curve || session.kind() != Kind::Position || warnings.len() > 1
+}
+
+/// What explains the numbers. It scrolls if there is little room, so that the graph
+/// keeps the rest.
+fn detail(ui: &mut Ui, session: &mut Session, warnings: &[String], room: f32) {
+    let height = (0.45 * room - 34.0).max(30.0);
     // A deeper one would dim the only line that shows in a short window.
     ui.spacing_mut().scroll.fade.size = 6.0;
     ScrollArea::vertical()
@@ -32,18 +66,15 @@ pub fn show(ui: &mut Ui, session: &mut Session, room: f32) {
         .min_scrolled_height(height)
         .auto_shrink([false, true])
         .show(ui, |ui| {
-            match session.fit() {
-                Some((axis, Ok(fit))) => numbers(ui, session, fit, axis),
-                Some((_, Err(why))) => {
-                    ui.label(why);
-                }
-                None => {}
+            for warning in warnings.iter().skip(1) {
+                let ink = palette(ui).on_alert;
+                ui.label(RichText::new(warning).small().color(ink));
+            }
+            if let Some((axis, Ok(fit))) = session.fit() {
+                other_numbers(ui, session, fit, axis);
             }
             if session.kind() != Kind::Position {
                 smoothing(ui, session);
-            }
-            for note in session.notes() {
-                ui.label(RichText::new(format!("Note: {note}")).small().weak());
             }
         });
 }
@@ -85,19 +116,29 @@ fn curve(ui: &mut Ui, can: bool, model: Model, chosen: bool) -> bool {
         .clicked()
 }
 
-fn numbers(ui: &mut Ui, session: &Session, fit: &Fit, axis: Axis) {
-    let colour = palette(ui).fit;
-    let scale = session.project().calibration.scale_uncertainty();
+/// The number that the curve is mostly fitted for.
+fn main_number(ui: &mut Ui, session: &Session) {
+    let Some((axis, Ok(fit))) = session.fit() else {
+        return;
+    };
+    let told = parameters(fit, axis, &session.analysis().unit);
+    let Some((words, symbol, value)) = told.get(main_parameter(fit.model)) else {
+        return;
+    };
+    let words = if ui.available_width() > NAMED {
+        format!("{words} {symbol} = {value}")
+    } else {
+        format!("{symbol} = {value}")
+    };
+    swatch(ui, palette(ui).fit);
+    let number = ui.label(RichText::new(words).size(17.0));
+    number.on_hover_text(what_counts(session));
+}
+
+fn other_numbers(ui: &mut Ui, session: &Session, fit: &Fit, axis: Axis) {
     let told = parameters(fit, axis, &session.analysis().unit);
     let main = main_parameter(fit.model);
     ui.spacing_mut().item_spacing = vec2(18.0, 3.0);
-    if let Some((words, symbol, value)) = told.get(main) {
-        ui.horizontal_wrapped(|ui| {
-            ui.spacing_mut().item_spacing.x = 8.0;
-            swatch(ui, colour);
-            ui.label(RichText::new(format!("{words} {symbol} = {value}")).size(17.0));
-        });
-    }
     ui.horizontal_wrapped(|ui| {
         for (i, (words, symbol, value)) in told.iter().enumerate() {
             if i != main {
@@ -107,12 +148,15 @@ fn numbers(ui: &mut Ui, session: &Session, fit: &Fit, axis: Axis) {
     });
     let small = |text: String| RichText::new(text).small().weak();
     ui.label(small(equation(fit.model, axis)));
-    let counts = if scale > 0.0 {
+    ui.label(small(what_counts(session).into()));
+}
+
+fn what_counts(session: &Session) -> &'static str {
+    if session.project().calibration.scale_uncertainty() > 0.0 {
         "± is the 95 % interval, from the points and from the length you marked."
     } else {
         "± is the 95 % interval, from the points."
-    };
-    ui.label(small(counts.into()));
+    }
 }
 
 /// Shows which line on the graph the numbers belong to.
@@ -139,4 +183,20 @@ fn smoothing(ui: &mut Ui, session: &mut Session) {
             session.settle();
         }
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::in_short;
+
+    #[test]
+    fn the_most_serious_warning_stays_in_sight() {
+        let all = ["No scale.", "Lost.", "Loose."].map(String::from);
+        let short = |n: usize, open| in_short(&all[..n], open);
+        assert_eq!(short(0, false), None);
+        assert_eq!(short(1, false).unwrap(), "No scale.");
+        assert_eq!(short(3, false).unwrap(), "No scale. (and 2 more)");
+        // The others are all there below it.
+        assert_eq!(short(3, true).unwrap(), "No scale.");
+    }
 }

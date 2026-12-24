@@ -1,24 +1,33 @@
 //! The strip that says what to do next, with the controls for it.
 
 use super::screen::Screen;
-use super::theme::palette;
+use super::theme::{is_short, palette};
 use super::widgets::{main_button, main_button_if};
 use crate::model::{Aim, Desk, Session, Step, Tool, Trouble, Unit, advice};
 use eframe::egui::{
-    Align, Button, Color32, ComboBox, DragValue, Frame, Key, Layout, Margin, Panel, RichText,
-    Stroke, StrokeKind, TextEdit, Ui, vec2,
+    Align, Button, Color32, ComboBox, DragValue, Frame, Key, Label, Layout, Margin, Panel,
+    RichText, Stroke, StrokeKind, TextEdit, Ui, vec2,
 };
 
 pub fn show(ui: &mut Ui, desk: &mut Desk, screen: &mut Screen) {
     let p = palette(ui);
     let alert = desk.problem.is_some() || desk.session().is_some_and(is_alert);
     let fill = if alert { p.alert } else { p.card };
+    let short = is_short(ui);
+    let waits = desk.session().is_some_and(|s| s.aim() == Aim::Nothing);
+    // Nothing has to be done now, so the words can stand back.
+    let in_a_line = short && waits && desk.problem.is_none();
+    let (margin, height) = match (in_a_line, short) {
+        (true, _) => (2, 28.0),
+        (_, true) => (4, 40.0),
+        _ => (7, 40.0),
+    };
     let frame = Frame::new()
         .fill(fill)
-        .inner_margin(Margin::symmetric(14, 7))
+        .inner_margin(Margin::symmetric(14, margin))
         .stroke(Stroke::new(1.0, p.line));
     Panel::top("next step").frame(frame).show(ui, |ui| {
-        ui.set_min_height(40.0);
+        ui.set_min_height(height);
         if desk.problem.is_none()
             && let Some(session) = desk.session_mut()
             && session.aim() == Aim::Length
@@ -49,8 +58,13 @@ pub fn show(ui: &mut Ui, desk: &mut Desk, screen: &mut Screen) {
             } else {
                 (p.ink, p.weak)
             };
-            let side = Layout::top_down(Align::Min);
-            ui.with_layout(side, |ui| say(ui, words, ink, weak));
+            if in_a_line {
+                let side = Layout::left_to_right(Align::Center);
+                ui.with_layout(side, |ui| say_in_a_line(ui, words, ink, weak));
+            } else {
+                let side = Layout::top_down(Align::Min);
+                ui.with_layout(side, |ui| say(ui, words, ink, weak));
+            }
         });
     });
 }
@@ -61,6 +75,13 @@ fn say(ui: &mut Ui, (title, hint): (String, String), ink: Color32, weak: Color32
     if !hint.is_empty() {
         ui.label(RichText::new(hint).size(13.0).color(weak));
     }
+}
+
+fn say_in_a_line(ui: &mut Ui, (title, hint): (String, String), ink: Color32, weak: Color32) {
+    ui.label(RichText::new(title).size(15.0).color(ink));
+    // What does not fit shows when it is pointed at.
+    let hint = RichText::new(hint).size(13.0).color(weak);
+    ui.add(Label::new(hint).truncate());
 }
 
 fn is_alert(session: &Session) -> bool {

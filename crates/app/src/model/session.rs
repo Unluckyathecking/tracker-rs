@@ -270,8 +270,12 @@ impl Session {
         &self.worked.analysis
     }
 
-    /// What to know before trusting the numbers.
-    pub fn notes(&self) -> Vec<String> {
+    /// What could make the numbers wrong or not what they seem, most serious first.
+    pub fn warnings(&self) -> Vec<String> {
+        let no_curve = match self.fit() {
+            Some((_, Err(why))) => Some(why.clone()),
+            _ => None,
+        };
         let others = self.project().objects.len() - 1;
         let others = (others > 0).then(|| {
             format!(
@@ -279,10 +283,8 @@ impl Session {
                 self.object().name
             )
         });
-        others
-            .into_iter()
-            .chain(self.analysis().notes.iter().cloned())
-            .collect()
+        let notes = self.analysis().notes.iter().cloned();
+        no_curve.into_iter().chain(notes).chain(others).collect()
     }
 
     /// Why there are no numbers, if there are none.

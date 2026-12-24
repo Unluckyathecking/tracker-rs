@@ -3,7 +3,7 @@
 
 use super::screen::Screen;
 use super::signs::Sign;
-use super::theme::palette;
+use super::theme::{is_short, palette};
 use super::widgets::{arrows, keep_arrows, sign_button};
 use crate::model::{Session, Step};
 use eframe::egui::{
@@ -15,7 +15,7 @@ use eframe::egui::{
 pub fn show(ui: &mut Ui, session: &mut Session, screen: &Screen) {
     let frame = Frame::new()
         .fill(palette(ui).panel)
-        .inner_margin(Margin::symmetric(12, 6));
+        .inner_margin(Margin::symmetric(12, if is_short(ui) { 2 } else { 6 }));
     Panel::bottom("timeline")
         .frame(frame)
         .show_separator_line(false)
