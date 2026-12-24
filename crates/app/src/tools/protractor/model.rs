@@ -167,6 +167,7 @@ pub fn columns(session: &Session) -> Vec<Column> {
 mod tests {
     use super::*;
     use crate::model::testing::{opened, session};
+    use crate::tools::ends::Held;
     use tracker_core::calibration::CLICK_SIGMA;
     use tracker_core::geom::Cov2;
     use tracker_core::project::{Mark, TrackedObject};
@@ -211,7 +212,10 @@ mod tests {
         let mut session = pendulum();
         let bob = End {
             at: hanging(swing(0)),
-            on: Some("Bob".into()),
+            on: Some(Held {
+                name: "Bob".into(),
+                frame: 0,
+            }),
         };
         let pivot = fixed(&session, PIVOT);
         add(&mut session, pivot.clone(), None, bob.clone()).unwrap();
