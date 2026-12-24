@@ -3,6 +3,7 @@
 use super::remarks::Headline;
 use super::screen::Screen;
 use super::theme::{is_short, palette};
+use super::toolbox::Toolbox;
 use super::widgets::{fits, main_button, main_button_if};
 use crate::model::{Aim, Desk, Session, Step, Tool, Trouble, Unit, advice};
 use eframe::egui::{
@@ -10,8 +11,9 @@ use eframe::egui::{
     RichText, Stroke, StrokeKind, TextEdit, Ui, text::CCursorRange, vec2,
 };
 
-pub fn show(ui: &mut Ui, desk: &mut Desk, screen: &mut Screen) {
+pub fn show(ui: &mut Ui, desk: &mut Desk, screen: &mut Screen, tools: &Toolbox) {
     let p = palette(ui);
+    let of_tool = desk.session().and_then(|session| tools.words(session));
     let short = is_short(ui);
     let waits = desk.session().is_some_and(|s| s.aim() == Aim::Nothing);
     // Nothing has to be done now, so the words can stand back.
@@ -21,7 +23,8 @@ pub fn show(ui: &mut Ui, desk: &mut Desk, screen: &mut Screen) {
         .filter(|session| in_a_line && session.is_settled());
     let remarks = settled.map_or(Vec::new(), Session::remarks);
     let warns = remarks.first().is_some_and(|first| first.is_warning);
-    let stopped = desk.session().is_some_and(Session::has_stopped);
+    let has_stopped = |s: &Session| s.has_stopped() && s.in_hand().is_none();
+    let stopped = desk.session().is_some_and(has_stopped);
     let alert = desk.problem.is_some() || stopped || warns;
     screen.headline = None;
     let fill = if alert { p.alert } else { p.card };
@@ -66,7 +69,7 @@ pub fn show(ui: &mut Ui, desk: &mut Desk, screen: &mut Screen) {
                 (problem, String::new())
             } else if let Some(session) = desk.session_mut() {
                 controls(ui, session);
-                words(session, screen)
+                of_tool.unwrap_or_else(|| words(session, screen))
             } else {
                 return;
             };
@@ -154,7 +157,9 @@ fn words(session: &Session, screen: &Screen) -> (String, String) {
             "Click the object to track it.",
             "To start later in the clip, first move along the tape below.",
         ),
-        (Aim::Nothing, _) => own("Here is your graph.", "Click a point to see that moment."),
+        (Aim::Nothing | Aim::InHand, _) => {
+            own("Here is your graph.", "Click a point to see that moment.")
+        }
     }
 }
 
@@ -241,6 +246,11 @@ fn controls(ui: &mut Ui, session: &mut Session) {
                 Tool::Mark if session.is_done(Step::Object) => pace(ui, session),
                 _ if session.is_done(Step::Object) => {}
                 _ => ways(ui, session),
+            }
+        }
+        Aim::InHand => {
+            if main_button(ui, "Done").clicked() {
+                session.put_away();
             }
         }
         Aim::Nothing => tools(ui, session),

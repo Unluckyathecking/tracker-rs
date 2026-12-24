@@ -7,7 +7,7 @@ use super::reader::Reader;
 use super::saving::{LastSeen, save, save_table};
 use super::tell::{Message, Teller, Ticket, Turn, Wake, What};
 use super::{BROKEN, NO_ROOM, Start, guarded, start_thread};
-use crate::model::{Engine, Job, News};
+use crate::model::{Engine, Job, News, Work};
 use std::io;
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, Sender, channel};
@@ -39,6 +39,9 @@ pub struct Native {
     /// Apart from opening, so that the clip on show stays if the next one fails.
     clip_turn: Turn,
     follow_turn: Turn,
+    work_turn: Turn,
+    /// The open clip, for the work of tools.
+    video: Option<Video>,
     /// For the thread that reads the open clip.
     orders: Option<Arc<Orders>>,
     /// Every thread that may run ffmpeg holds a copy of the first until it ends.
@@ -72,6 +75,8 @@ impl Native {
             open_turn: Turn::default(),
             clip_turn: Turn::default(),
             follow_turn: Turn::default(),
+            work_turn: Turn::default(),
+            video: None,
             orders: None,
             decoding: channel(),
             writer: None,
@@ -135,8 +140,10 @@ impl Native {
                 reader.run();
             }
         }))?;
-        // Whatever was being followed was in the clip before.
+        // Whatever was being followed or worked on was in the clip before.
         self.follow_turn.next();
+        self.work_turn.next();
+        self.video = Some(video.clone());
         if let Some(before) = self.orders.take() {
             before.close();
         }
@@ -151,6 +158,33 @@ impl Native {
             teller,
         ));
         Ok(())
+    }
+
+    /// Do the work of a tool on a thread of its own, so that pictures still come.
+    fn work(&self, work: Work) {
+        let (tool, teller) = (work.tool, self.teller(self.work_turn.next()));
+        let refuse = |why: &str| News::WorkDone {
+            tool,
+            answer: Err(why.into()),
+        };
+        let Some(video) = self.video.clone() else {
+            teller.tell(refuse("No video is open."));
+            return;
+        };
+        let refused = teller.clone();
+        let (files, decoding) = (self.opener.files.clone(), self.decoding.0.clone());
+        let started = (self.start)(Box::new(move || {
+            let _decoding = decoding;
+            let answer = {
+                let _using = files.now(&video.path);
+                guarded(|| work.run(&video, &|| teller.is_current()))
+            };
+            let answer = answer.unwrap_or_else(|| Err(BROKEN.into()));
+            teller.tell(News::WorkDone { tool, answer });
+        }));
+        if started.is_err() {
+            refused.tell(refuse(NO_ROOM));
+        }
     }
 
     fn write(&mut self, work: impl FnOnce() -> News + Send + 'static) {
@@ -226,6 +260,10 @@ impl Engine for Native {
                 self.write(move || save(&project, to, version, replace, &seen));
             }
             Job::SaveTable { text, to } => self.write(move || save_table(&text, to)),
+            Job::Work(work) => self.work(work),
+            Job::StopWork => {
+                self.work_turn.next();
+            }
         }
     }
 
@@ -272,6 +310,7 @@ impl Drop for Native {
     fn drop(&mut self) {
         self.stop_opening();
         self.follow_turn.next();
+        self.work_turn.next();
         if let Some(orders) = &self.orders {
             orders.close();
         }

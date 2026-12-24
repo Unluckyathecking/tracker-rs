@@ -3,6 +3,7 @@
 use super::dialogs::Dialog;
 use super::signs::{self, Sign};
 use super::theme::{is_short, on_header, palette};
+use super::toolbox::Toolbox;
 use super::widgets::{paint_sign, sign_button};
 use crate::NAME;
 use crate::model::{Desk, Request, Step};
@@ -16,7 +17,7 @@ use eframe::egui::{
 /// Below this width there is room for the steps only.
 const ROOMY: f32 = 900.0;
 
-pub fn show(ui: &mut Ui, desk: &mut Desk, dialog: &mut Option<Dialog>) {
+pub fn show(ui: &mut Ui, desk: &mut Desk, dialog: &mut Option<Dialog>, tools: &mut Toolbox) {
     let frame = Frame::new()
         .fill(palette(ui).header)
         .inner_margin(Margin::symmetric(12, if is_short(ui) { 2 } else { 6 }));
@@ -37,6 +38,10 @@ pub fn show(ui: &mut Ui, desk: &mut Desk, dialog: &mut Option<Dialog>) {
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     menu(ui, desk, dialog);
                     undo(ui, desk);
+                    if desk.session_mut().is_some() && tools_button(ui) {
+                        tools.open();
+                        *dialog = Some(Dialog::Tools);
+                    }
                     notice(ui, desk);
                 });
             });
@@ -104,6 +109,11 @@ fn undo(ui: &mut Ui, desk: &mut Desk) {
     if sign_button(ui, what.is_some(), Sign::Undo, "Undo", &hint("Undo", what)).clicked() {
         session.undo();
     }
+}
+
+fn tools_button(ui: &mut Ui) -> bool {
+    let button = ui.button("Tools");
+    button.on_hover_text("Find a tool by its name.").clicked()
 }
 
 fn notice(ui: &mut Ui, desk: &Desk) {

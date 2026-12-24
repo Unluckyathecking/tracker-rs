@@ -1,7 +1,7 @@
 //! Saving a project and opening it again.
 
 use super::write::write_whole;
-use super::{Project, check};
+use super::{Project, check, room};
 use serde::{Deserialize, Serialize};
 use std::fs::{self, File};
 use std::io::Read;
@@ -67,8 +67,13 @@ impl Project {
             return Err(ProjectError::TooLarge);
         }
         // The reason can quote the file.
-        let damaged =
-            |why: serde_json::Error| ProjectError::Damaged(check::cleaned(&why.to_string()));
+        let damaged = |why: serde_json::Error| {
+            let why = why.to_string();
+            // Where in the file that was helps nobody.
+            let too_much = why.starts_with(room::TOO_MUCH);
+            let why = if too_much { room::TOO_MUCH } else { &why };
+            ProjectError::Damaged(check::cleaned(why))
+        };
         // Later versions may differ anywhere else, so look at this alone first.
         let Header { version } = serde_json::from_slice(bytes).map_err(damaged)?;
         if version > VERSION {

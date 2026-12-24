@@ -1,16 +1,17 @@
 //! The video, and everything that can be done by pointing at it.
 
-use super::overlay;
 use super::screen::Screen;
+use super::toolbox::Toolbox;
 use super::view::View;
 use super::widgets::{arrows, keep_arrows};
+use super::{overlay, touch};
 use crate::model::{Aim, Session, Tool};
 use eframe::egui::{
     Align2, Color32, CursorIcon, FontId, Id, Rect, Response, Role, Sense, Ui, WidgetInfo, pos2,
 };
 use tracker_core::geom::Point;
 
-pub fn show(ui: &mut Ui, session: &mut Session, screen: &mut Screen) {
+pub fn show(ui: &mut Ui, session: &mut Session, screen: &mut Screen, tools: &mut Toolbox) {
     let space = ui.available_rect_before_wrap();
     ui.advance_cursor_after_rect(space);
     let view = View::fit(space, &session.clip);
@@ -20,9 +21,21 @@ pub fn show(ui: &mut Ui, session: &mut Session, screen: &mut Screen) {
         let place = view.place(covers);
         ui.painter().image(texture, place, whole, Color32::WHITE);
     }
-    let response = canvas(ui, session, view);
-    let target = point(ui, &response, session, screen, view);
+    let in_hand = session.aim() == Aim::InHand;
+    let takes_clicks = match session.aim() {
+        Aim::Nothing => false,
+        Aim::InHand => tools.takes_touches(session),
+        _ => true,
+    };
+    let response = canvas(ui, session, view, takes_clicks);
+    let target = if in_hand {
+        touch::act(ui, &response, session, screen, view, tools)
+    } else {
+        screen.drag = None;
+        point(ui, &response, session, screen, view)
+    };
     overlay::show(ui, session, screen, view);
+    tools.paint(ui, view, session, screen, target.filter(|_| in_hand));
     if screen.is_blank() {
         say_blank(ui, view);
     }
@@ -40,11 +53,13 @@ fn say_blank(ui: &Ui, view: View) {
     ui.painter().text(at, middle, text, font, Color32::WHITE);
 }
 
-fn canvas(ui: &Ui, session: &Session, view: View) -> Response {
+fn canvas(ui: &Ui, session: &Session, view: View, takes_clicks: bool) -> Response {
     let id = Id::unique("video canvas");
     let response = ui.interact(view.rect, id, Sense::click_and_drag());
     let name = match session.aim() {
+        _ if !takes_clicks => "Video",
         Aim::Nothing => "Video",
+        Aim::InHand => "Video. Arrow keys move the cross, Enter uses the tool there",
         Aim::Length => "Video. Arrow keys move the cross, Enter sets each end of the line",
         Aim::Object(Tool::Follow) => {
             "Video. Arrow keys move the cross, Enter tracks what is under it"
@@ -52,10 +67,10 @@ fn canvas(ui: &Ui, session: &Session, view: View) -> Response {
         Aim::Object(Tool::Mark) => "Video. Arrow keys move the cross, Enter puts a point there",
     };
     response.widget_info(|| WidgetInfo::labeled(Role::Canvas, true, name));
-    if session.aim() == Aim::Nothing {
-        response
-    } else {
+    if takes_clicks {
         response.on_hover_and_drag_cursor(CursorIcon::Crosshair)
+    } else {
+        response
     }
 }
 
@@ -113,7 +128,7 @@ fn drag_line(ui: &Ui, response: &Response, session: &mut Session, screen: &mut S
     }
 }
 
-fn move_cross(ui: &Ui, response: &Response, session: &Session, screen: &mut Screen) {
+pub fn move_cross(ui: &Ui, response: &Response, session: &Session, screen: &mut Screen) {
     if !response.has_focus() {
         screen.cross = None;
         return;
