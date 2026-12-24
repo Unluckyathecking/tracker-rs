@@ -15,16 +15,15 @@ pub struct Slope {
 }
 
 impl Slope {
-    /// How many times larger the uncertainty is than `given`, which the readings' own
-    /// uncertainties lead to, if separate errors of 1 would lead to `unit`. Places from
-    /// tracking are given their scatter, and this then leads to exactly what their speed has.
+    /// How many times larger the uncertainty is than `given`, if separate errors of 1 would
+    /// lead to `unit`. `given` is what the readings' uncertainties lead to, without those that
+    /// all of them share. Places from tracking are given their scatter, and this then leads to
+    /// exactly what their speed has.
     pub fn over(&self, given: f64, unit: f64) -> f64 {
         let alone = unit * self.scatter;
         let more = self.whole.powi(2) - alone.powi(2);
         if more < 0.0 {
-            // Only the scatter shrinks. What the readings share, such as the scale, stays.
-            let shrunk = 1.0 + more / given.powi(2);
-            shrunk.max((self.whole / alone).powi(2)).sqrt()
+            self.whole / alone
         } else if given > 0.0 {
             (1.0 + more / given.powi(2)).sqrt()
         } else {

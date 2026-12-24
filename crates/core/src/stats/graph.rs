@@ -5,7 +5,7 @@ mod speed;
 use super::{Answer, Note, Reading, StatsError, all_present, weighted};
 use crate::kinematics::MAX_WINDOW;
 use nalgebra::{Matrix3, Vector3};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 /// Check a graph's points, and bring the times asked about to lie among them.
 fn check(times: &[f64], readings: &[Reading], asked: [f64; 2]) -> Result<[f64; 2], StatsError> {
@@ -81,6 +81,7 @@ pub fn gradient(
     }
     let more = speed::of_separate(times, readings, at, window);
     let weights = &weights(&own_sigmas(readings))[lo..hi];
+    let shared = shared(readings);
     let (times, readings) = (&times[lo..hi], &readings[lo..hi]);
     let unit = times.iter().map(|t| (t - at).abs()).fold(0.0, f64::max);
     let row = |t: f64| {
@@ -101,29 +102,38 @@ pub fn gradient(
         .map(|((t, w), reading)| (slope.dot(&row(*t)) * w, reading))
         .collect();
     let given = weighted(&parts);
+    // The points show how good they are, but nothing of what all of them share, such as the
+    // scale. That stays as it is.
+    let (whole, own) = given.split(&shared);
     let square = |((share, _), w): (&(f64, &Reading), &f64)| share * share / w;
     let alone = parts.iter().zip(weights).map(square).sum::<f64>().sqrt();
-    let wider = more.map_or(1.0, |more| more.over(given.sigma(), alone));
+    let wider = more.map_or(1.0, |more| more.over(own.sigma(), alone));
     Ok(Answer {
-        reading: weighted(&[(wider, &given)]).at(given.value),
+        reading: weighted(&[(1.0, &whole), (wider, &own)]).at(given.value),
         note,
     })
 }
 
-/// The uncertainty of each reading without what moves all of them, such as the scale. That
-/// says nothing about which one is better than another.
-fn own_sigmas(readings: &[Reading]) -> Vec<f64> {
+/// The sources of error that move all readings, such as the scale. The one reading that
+/// distances are measured from can do without.
+fn shared(readings: &[Reading]) -> BTreeSet<usize> {
     let mut uses: BTreeMap<usize, usize> = BTreeMap::new();
     for (source, _) in readings.iter().flat_map(|r| &r.errors) {
         *uses.entry(*source).or_default() += 1;
     }
-    // The one that distances are measured from can do without.
-    let is_shared = |source: &usize| uses[source] + 1 >= readings.len();
+    uses.retain(|_, count| *count + 1 >= readings.len());
+    uses.into_keys().collect()
+}
+
+/// The uncertainty of each reading without what moves all of them. That says nothing about
+/// which one is better than another.
+fn own_sigmas(readings: &[Reading]) -> Vec<f64> {
+    let shared = shared(readings);
     let own = |r: &Reading| {
         let errors = r
             .errors
             .iter()
-            .filter(|(s, _)| r.run.is_none() && !is_shared(s));
+            .filter(|(s, _)| r.run.is_none() && !shared.contains(s));
         let errors = errors.map(|(_, e)| e * e);
         let together = r.together.iter().map(|(_, e)| e * e);
         errors.chain(together).sum::<f64>().sqrt()
