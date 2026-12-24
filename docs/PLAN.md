@@ -18,6 +18,7 @@ The goal is at most 6 user actions from opening a clip to a correct graph, and t
 - Several objects in one clip, each with its own name, all on one graph and measured from one zero. For two of them, the momentum before and after a collision.
 - Position, speed and acceleration, each with an uncertainty. One smoothing control. A data table beside the graph.
 - Fits to position: line, parabola, sine, damped sine, exponential, with parameter uncertainties. Gradient and area under the line.
+- A tape measure for the picture.
 - Undo and redo, save and open, autosave, and a sample clip.
 - Export by copying for spreadsheets, as CSV or .xlsx, and the graph as PNG or SVG.
 - Desktop apps for Windows and macOS. The installers bring a suitable ffmpeg, so nobody has to find one.
@@ -28,7 +29,7 @@ The goal is at most 6 user actions from opening a clip to a correct graph, and t
 The aim is to do everything Tracker can. [FEATURES.md](FEATURES.md) lists each part and its release.
 
 1. School practicals (1.1): conservation of momentum, then `g` by free fall, pendulum, and mass on a spring.
-2. Small, common tools: clip range, tape measure and protractor, energy, calculated columns, your own curves, video export, a packaged Linux app.
+2. Small, common tools: clip range, protractor, energy, calculated columns, your own curves, video export, a packaged Linux app.
 3. Motion models, then centre of mass, then vectors and sums.
 4. Moving cameras, then many objects at once.
 5. Video filters, then image sequences and webcam.

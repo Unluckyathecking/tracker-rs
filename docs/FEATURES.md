@@ -2,9 +2,9 @@
 
 [Tracker](https://opensourcephysics.github.io/tracker-website/) is a free, long-established video analysis program from Open Source Physics. Open Physics Tracker aims to do everything it can, and this page says when each part is due. Not connected with Open Source Physics or its Tracker program.
 
-**Nothing here is finished and there is nothing to install yet.** If you need to analyse a video today, use Tracker. It will do more than ours for a long time.
+**There is no release yet.** The window can measure several objects in one clip, but parts of version 1 are still missing, such as momentum and saving a graph as a picture. If you need to analyse a video today, use Tracker. It will do more than ours for a long time.
 
-A feature counts as done only when a test covers it and there is a picture of it working in the real window. None has reached that point.
+A feature counts as done only when a test covers it and there is a picture of it working in the real window. The word "done" links to that picture. The clip in the pictures is the sample, which is drawn by the computer. Other parts may already be in the window, but they have not reached that point.
 
 ## Releases
 
@@ -12,9 +12,9 @@ The numbers give the order, not dates. "1" means version 1.
 
 | Release | Main contents |
 | --- | --- |
-| 1 | Clip to graph in a few steps, two objects, table, fits, exports |
+| 1 | Clip to graph in a few steps, several objects in one clip, tape measure, table, fits, exports |
 | 1.1 | Guided modes for school practicals |
-| 1.2 | Small, common tools: clip range, tape measure, protractor, energy, calculated columns, your own curves, video export |
+| 1.2 | Small, common tools: clip range, protractor, energy, calculated columns, your own curves, video export |
 | 1.3 | Motion models drawn on the video |
 | 1.4 | Centre of mass, then vectors and sums |
 | 1.5 | Moving cameras and known points |
@@ -56,9 +56,9 @@ The numbers give the order, not dates. "1" means version 1.
 
 | Tracker feature | Release | How ours will do it |
 | --- | --- | --- |
-| Calibration stick | 1 | Drag along something of known length |
+| Calibration stick | 1, [done](pictures/graph.png) | Drag along something of known length, or click its two ends |
 | Movable, tilting axes | 1 | Same idea |
-| Choice of length unit | 1 | Typed with the length |
+| Choice of length unit | 1 | Chosen beside the length |
 | Mass, time and angle units, number formats, comma or point for decimals | 1.2 | One place for all of them |
 | Setting the tilt from a line of known angle, and a grid over the picture | 1.2 | Options on the axes |
 | Several calibration sticks | 1.5 | Same idea |
@@ -71,16 +71,17 @@ The numbers give the order, not dates. "1" means version 1.
 
 | Tracker feature | Release | How ours will do it |
 | --- | --- | --- |
-| Autotracker | 1 | Click the object. Its size is found for you and can be changed. Falls, throws, ramps and collisions may have to be marked by hand |
+| Autotracker | 1 | Click the object. Its size is found for you and can be changed. Falls, throws, ramps and collisions often have to be marked by hand |
 | Pausing when the match is poor | 1 | The goal is for ours to stop and say so whenever it is unsure. It does not always do that yet |
-| Marking points by hand | 1 | One click a frame, wherever automatic tracking stops |
-| Two objects | 1 | Tracker already takes more, tracked one at a time |
+| Marking points by hand | 1, [done](pictures/by-hand.png) | One click for each point, from the start or where automatic tracking stops. You choose how many frames each click moves on |
+| Several objects in one clip | 1 | Followed or marked one after another. They share one length, one zero and one table |
 | Smoothing the motion | 1 | One control |
 | Choice of smoothing filter, compared with the original | 1.2 | Moving average, Butterworth and Savitzky-Golay |
 | Choice of how speed is worked out, including one for bounces | 1.2 | Mark a bounce, and each side is worked out separately |
 | Nudging points, typing positions, editing many points together | 1.2 | From the picture, table or graph |
 | Finding and filling gaps | 1.2 | Filled points look different, carry a label in exports, and never count as measurements |
-| Names, colours, markers, notes, hiding, locking and copying tracks | 1.2 | A menu on each object |
+| Names, colours, markers and hiding of tracks | 1 | A menu beside each object's name |
+| Notes on tracks, locking and copying them | 1.2 | In the same menu |
 | Trails, paths and labels on the video | 1.2 | Off until you ask |
 | Match settings: extra key frames, shape, drift control, search area, search along a line | 1.6 | Automatic first, with the settings there for hard clips |
 | Marking a point beside the object being followed | 1.6 | Move the mark away from the match |
@@ -93,7 +94,8 @@ The numbers give the order, not dates. "1" means version 1.
 
 | Tracker feature | Release | How ours will do it |
 | --- | --- | --- |
-| Tape measure and protractor | 1.2 | Fixed, or attached to tracked objects, with readings in the table |
+| Tape measure | 1, [done](pictures/tape.png) | Fixed in the picture, with readings in the table |
+| Protractor, and measuring tools attached to tracked objects | 1.2 | With readings in the table |
 | Rulers drawn along the measuring tools | 1.2 | Same idea |
 | Circle fitter | 1.4 | From marked points or a track. Its centre can set the origin and its radius the scale |
 | Drawings and labels on the video | 1.4 | Lines, arrows, ellipses and text, for chosen frames |
@@ -102,11 +104,13 @@ The numbers give the order, not dates. "1" means version 1.
 
 | Tracker feature | Release | How ours will do it |
 | --- | --- | --- |
-| Graphs of position, speed and acceleration | 1 | With error bars |
+| Graphs of position and speed | 1, [done](pictures/velocity.png) | Across or up. Velocity can also be shown without a direction |
+| Graphs of acceleration | 1, [done](pictures/acceleration.png) | Across or up, or without a direction |
 | Data table beside the graph | 1 | Same idea |
 | Momentum | 1 | For two objects, before and after they collide |
 | Kinetic energy, path length and angular motion | 1.2 | More choices on the graph and table |
-| Any quantity against any other, stacked graphs, comparing objects | 1.2 | One graph until you add more |
+| Comparing objects | 1 | All are drawn on the same graph |
+| Any quantity against any other, stacked graphs | 1.2 | One graph until you add more |
 | Zooming, moving and setting the limits of a graph | 1.2 | Same idea |
 | Picking points on the graph to find them in the video | 1.2 | Works from the table too |
 | Choosing, sorting and formatting columns | 1.2 | Same idea |
@@ -118,8 +122,9 @@ The numbers give the order, not dates. "1" means version 1.
 | Tracker feature | Release | How ours will do it |
 | --- | --- | --- |
 | Slope and area on a graph | 1 | Gradient and area under the line |
-| Curve fits with uncertainties | 1 | Line, parabola, sine, damped sine and exponential |
-| Fitting only some points, setting values by hand, or holding some fixed | 1.2 | Drag over the part to fit |
+| Curve fits with uncertainties | 1, [done](pictures/graph.png) | Fitted to the positions: line, parabola, sine, damped sine and exponential |
+| Fitting only some points | 1 | Drag the two handles at the top of the graph |
+| Setting values in a fit by hand, or holding some fixed | 1.2 | Beside each value |
 | Curves you define, saved for next time | 1.2 | Type the equation |
 | Statistics for all or some points | 1.2 | Smallest, largest, mean, spread, standard error and count |
 | Typing or pasting in other data to plot and fit | 1.3 | Shares the reader used for outside models |
@@ -184,8 +189,9 @@ We did not find these on the public pages we read, but Tracker may still have th
 
 | Feature | Release | Why |
 | --- | --- | --- |
-| Error bars on position, speed and acceleration | 1 | So you can see how far to trust each point |
-| Autosave and a sample clip | 1 | Nothing lost in a crash, and something to try first |
+| Uncertainty of each position, speed and acceleration | 1 | So you can see how far to trust each point. A band on the graph shows it where it is wide enough to see, and the chosen point has its ± |
+| Autosave | 1, [done](pictures/recover.png) | After a crash, the program offers the work that was not saved |
+| A sample clip | 1 | Something to try first |
 | Command line | 1 | For repeating the same work on many clips |
 | Guided modes for school practicals | 1.1 | Conservation of momentum first, then g by free fall, pendulum, and mass on a spring |
 

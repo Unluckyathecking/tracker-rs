@@ -15,7 +15,9 @@ What you can do in the window so far:
 
 It can measure several objects in one clip, one after another. In filmed clips it can't follow falling or sliding objects by itself, so mark those by hand. It does not always notice that it has lost the object. So always play the video afterwards and check that the circle stays on it. It can also put a small, fast ball in the wrong place with no sign of it. So stop at several frames and compare the point with the picture. If any point is off, mark the ball by hand. If the circle leaves the object, go to the first frame where it is wrong and press "It went wrong here".
 
-<!-- PICTURE OF THE WINDOW GOES HERE. Use a made-up or sample clip, and describe the graph in the alt text. -->
+![The window with the sample clip, a thrown ball drawn by the computer. On the left is the video, with a dot on each place where the ball was found and a line along a 1 m ruler. On the right is a graph of height against time in seconds: the points rise to 1.2 m and fall again, with a parabola through them. Below it is the acceleration, −9.810 ± 0.084 metres per second squared, with a note on what the uncertainty leaves out.](docs/pictures/graph.png)
+
+The clip in this picture is drawn by the computer, so the value of `g` comes out closer than it usually would from a filmed clip.
 
 ## Getting it
 
