@@ -47,7 +47,10 @@ fn it_is_asked_about_and_one_click_leads_back_to_the_box() {
             // Only a narrow window has no room for all of it.
             let asked = format!("Filmed at {typed} pictures a second?");
             assert!(person.sees(&asked), "{when}");
-            println!("all of it is there: {} for {when}", person.sees(&words));
+            person::tell(&format!(
+                "all of it is there: {} for {when}",
+                person.sees(&words)
+            ));
             assert!(person.sees(&words) || size.x < LAPTOP_AT_200.x, "{when}");
             assert_eq!(video(&person), before, "{when}");
 
@@ -193,7 +196,7 @@ fn it_stays_in_sight_beside_the_graph() {
             let all = person.window.ctx.content_rect();
             assert!(all.contains_rect(place), "{place:?} at {size}");
             let height = LAPTOP.x / size.x * person.graph_height();
-            println!("graph {height} with {curve:?} at {size}");
+            person::tell(&format!("graph {height} with {curve:?} at {size}"));
             assert!(height >= 250.0, "{height} with {curve:?} at {size}");
         }
         person.click(CHANGE);
