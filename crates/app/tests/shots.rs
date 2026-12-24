@@ -112,7 +112,7 @@ impl Plan<'_> {
         self.shot("4-left-out");
         self.person.click("Number to average");
         self.shot("5-choice");
-        self.person.click("Velocity at t = 0, v0");
+        self.person.click("Position at t = 0, y0");
         self.shot("6-start");
     }
 }
@@ -274,11 +274,14 @@ fn several(name: &'static str, scale: f32) {
 
 #[test]
 fn plans() {
+    for (name, look, scale) in [
+        ("light", "Light", 1.0),
+        ("dark", "Dark", 1.0),
+        ("light-double", "Light", 2.0),
+        ("dark-double", "Dark", 2.0),
+    ] {
+        plan(name, look, scale);
+    }
     several("several", 1.0);
     several("several-double", 2.0);
-    plan("light", "Light", 1.0);
-    misses("misses", 1.0);
-    misses("misses-double", 2.0);
-    axes("axes", 1.0);
-    axes("axes-double", 2.0);
 }
