@@ -216,6 +216,9 @@ impl Project {
                 object.marks.retain(|f, m| !ahead(*f) || by_hand(m));
                 object.missed.retain(|f| !ahead(*f));
                 object.to_check.retain(|f| !ahead(*f));
+                // Estimates were agreed to for a gap in the run before.
+                let is_ahead = |from, to| to > step.frame && from < step.end;
+                object.filled.retain(|from, to| !is_ahead(*from, *to));
             }
             Ok(_) if is_corrected => {}
             Ok(mark) => {
