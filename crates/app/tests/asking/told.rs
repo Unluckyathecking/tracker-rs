@@ -5,12 +5,13 @@ use eframe::egui::Role;
 use eframe::egui::accesskit::Live;
 use egui_kittest::kittest::NodeT;
 
-/// Whether a screen reader reads these words out when they come.
-fn is_read_out(person: &Person<'_>, words: &str) -> bool {
-    let is_it = |node: &AccessKitNode<'_>| {
-        node.role() == Role::Label && node.value().is_some_and(|value| value == words)
-    };
-    person.window.get_by(is_it).accesskit_node().live() == Live::Polite
+/// What a screen reader reads out when it comes or changes. It is one text, or the hint
+/// could be read before the question.
+fn read_out(person: &Person<'_>) -> String {
+    let is_live =
+        |node: &AccessKitNode<'_>| node.role() == Role::Label && node.live() == Live::Polite;
+    let node = person.window.get_by(is_live).accesskit_node();
+    node.value().unwrap()
 }
 
 #[test]
@@ -24,8 +25,8 @@ fn the_question_is_read_out() {
         quick_click(&mut person, at);
         held.answer(Guess::Unclear(vec![ball]));
         pass(&mut person, 0.6);
-        assert!(is_read_out(&person, "Is this the object?"), "at {size}");
-        assert!(is_read_out(&person, how), "at {size}");
+        let all = format!("Is this the object? {how}");
+        assert_eq!(read_out(&person), all, "at {size}");
     }
 }
 
@@ -39,12 +40,11 @@ fn drawing_a_circle_with_the_keyboard_has_its_own_words() {
         pass(&mut person, 0.6);
         let middle = Point::new(160.0, 120.0);
         let place = person.on_screen(middle);
-        assert!(is_read_out(&person, "No clear edge found here."));
-        assert!(is_read_out(&person, how), "at {size}");
+        let all = format!("No clear edge found here. {how}");
+        assert_eq!(read_out(&person), all, "at {size}");
         person.press(Key::Enter);
-        assert!(is_read_out(&person, "Now the edge of the object."));
-        let edge = "Arrow keys move the cross, Enter sets the edge.";
-        assert!(is_read_out(&person, edge), "at {size}");
+        let all = "Now the edge of the object. Arrow keys move the cross, Enter sets the edge.";
+        assert_eq!(read_out(&person), all, "at {size}");
         assert_eq!(person.on_screen(middle), place, "at {size}");
 
         // With the mouse it is as it was.
@@ -54,5 +54,24 @@ fn drawing_a_circle_with_the_keyboard_has_its_own_words() {
         pass(&mut person, 0.1);
         assert!(person.sees("Click the edge of the object."), "at {size}");
         assert_eq!(person.on_screen(middle), place, "at {size}");
+    }
+}
+
+/// The words on show are the same for each of them, so nothing would be read.
+#[test]
+fn turning_to_another_circle_says_which_one_it_is() {
+    let all = [20.0, 40.0, 60.0].map(|radius| object(Point::new(160.0, 120.0), radius));
+    for size in [LAPTOP_AT_200, LAPTOP] {
+        let (mut person, held) = person_at(size);
+        enter_in_the_middle(&mut person, &held, Guess::Unclear(all.to_vec()));
+        key(&mut person, Key::Enter, false);
+        pass(&mut person, 0.6);
+        assert!(!read_out(&person).contains(" of 3"), "at {size}");
+        for n in [2, 3, 1, 2] {
+            person.press(Key::ArrowRight);
+            let said = read_out(&person);
+            let which = format!("Is this the object? Circle {n} of 3. If so, ");
+            assert!(said.starts_with(&which), "{said} at {size}");
+        }
     }
 }
