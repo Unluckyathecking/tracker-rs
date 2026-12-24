@@ -191,6 +191,31 @@ fn a_second_click_beside_the_first_is_no_edge_yet() {
     }
 }
 
+/// The circle went with the pointer until then, and now it goes to the cross.
+#[test]
+fn a_circle_that_the_keyboard_changed_has_to_be_seen_before_enter_takes_it() {
+    let (mut person, held) = person_at(LAPTOP);
+    let at = person.on_screen(HERE);
+    move_to(&mut person, at);
+    quick_click(&mut person, at);
+    held.answer(Guess::Nothing);
+    pass(&mut person, 0.6);
+    let middle = at + Vec2::new(30.0, 0.0);
+    move_to(&mut person, middle);
+    quick_click(&mut person, middle);
+    assert!(person.sees("Click the edge of the object."));
+    pass(&mut person, 0.6);
+    person.tab_to("Video. ");
+    let by = in_pixels(&person, 30.0);
+    let (_, radius) = person.session().circle().expect("it is being drawn");
+    assert!((radius - by).abs() < 0.01, "{radius}");
+    person.press(Key::Enter);
+    assert!(held.followed().is_empty(), "nobody can have seen it");
+    pass(&mut person, 0.6);
+    person.press(Key::Enter);
+    assert_drawn(&held, HERE + Point::new(by, 0.0), by);
+}
+
 /// That click is for the menu, and so is the rest of a double click.
 #[test]
 fn the_click_that_closes_a_menu_says_yes_to_nothing() {
@@ -308,5 +333,46 @@ fn the_window_comes_to_rest_whatever_it_waits_for() {
     quick_click(&mut person, at);
     assert_eq!(person.session().object().marks.len(), 1);
     check(&mut person, "the next frame by hand");
+    assert!(busy.is_empty(), "{busy:?}");
+}
+
+/// What is hidden or waits behind something else is not counted either.
+#[test]
+fn the_window_comes_to_rest_with_something_else_to_do() {
+    let mut busy = Vec::new();
+    let mut check = |person: &mut Person<'_>, when: &'static str| {
+        if never_rests(person) {
+            busy.push(when);
+        }
+    };
+    for is_asked in [false, true] {
+        let (mut person, held) = person_at(LAPTOP);
+        let at = rest(&mut person, HERE);
+        if is_asked {
+            quick_click(&mut person, at);
+        }
+        held.answer(Guess::Clear(object(HERE, 30.0)));
+        pass(&mut person, 0.1);
+        person.tab_to("Menu");
+        person.press(Key::Space);
+        check(&mut person, "a menu");
+        person.click("Keyboard shortcuts");
+        check(&mut person, "a dialog");
+        person.press(Key::Escape);
+        person.press_with(Modifiers::COMMAND, Key::T);
+        check(&mut person, "the list of tools");
+        person.type_text("tape");
+        person.press(Key::Enter);
+        assert_eq!(person.session().in_hand(), Some("tape"));
+        check(&mut person, "a tool in hand");
+    }
+
+    let (mut person, held) = person_at(LAPTOP);
+    let (at, _) = show_circle(&mut person, &held, 0.6);
+    quick_click(&mut person, at);
+    held.lose();
+    pass(&mut person, 0.2);
+    assert!(person.session().was_lost_at_once());
+    check(&mut person, "lost at once");
     assert!(busy.is_empty(), "{busy:?}");
 }

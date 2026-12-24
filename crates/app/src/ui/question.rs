@@ -20,6 +20,7 @@ const DRAG: &str = "Drag from the object's middle to its edge. Or click its midd
 /// The same as with a circle for somebody who got here with the keyboard.
 const BY_KEY: &str = "If so, press Enter. If not, choose Draw it.";
 const CHOOSE_BY_KEY: &str = "Arrow keys show each, Enter takes it. If none, choose Draw it.";
+const CHOSEN_BY_KEY: &str = "If so, press Enter. Arrow keys show another. If none, choose Draw it.";
 
 pub const BY_HAND: &str = "Mark by hand";
 const DRAW: &str = "Draw it";
@@ -76,8 +77,9 @@ pub fn words(session: &Session, screen: &Screen) -> (String, String) {
     let own = |title: &str, hint: &str| (title.to_owned(), hint.to_owned());
     match session.offered() {
         // Moving the pointer takes the cross away.
+        Some(_) if screen.cross.is_some() && !session.is_chosen() => own(WHICH, CHOOSE_BY_KEY),
         Some(_) if screen.cross.is_some() && session.has_other_outlines() => {
-            own(WHICH, CHOOSE_BY_KEY)
+            own("Is this the object?", CHOSEN_BY_KEY)
         }
         Some(_) if screen.cross.is_some() => own("Is this the object?", BY_KEY),
         // Once the user has turned to one of several, only that one is asked about.
