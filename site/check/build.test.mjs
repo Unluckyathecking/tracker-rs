@@ -56,6 +56,27 @@ test('one download alone can be switched on', async () => {
   assert.equal(html.match(/Being built/g).length, 2);
 });
 
+test('the pages in words match whichever versions exist', async () => {
+  const stages = [
+    [{}, 'Windows, macOS', 'Yes', 'There will be a version to install on Windows and macOS. Once'],
+    [{ browserApp: 'https://example.org/app/' }, 'Windows (planned), macOS (planned)', 'Yes', 'There will be a version to install on Windows and macOS. Once'],
+    [
+      { downloads: { Windows: 'https://example.org/w.msi', macOS: null } },
+      'Windows, macOS (planned)',
+      'Planned',
+      'There is a version to install on Windows. There will be a version to install on macOS. Once',
+    ],
+  ];
+  for (const [changes, installs, browser, words] of stages) {
+    const { read } = await home(changes);
+    const compare = await read('compare');
+    assert.ok(compare.includes(`<td>${installs}. Linux is planned for later</td>`), installs);
+    assert.ok(compare.includes(`Tracker Online</a></td><td>${browser}</td>`), browser);
+    assert.equal(compare.includes('(planned)</th>'), Object.keys(changes).length === 0);
+    assert.ok((await read('teachers')).includes(words), words);
+  }
+});
+
 test('a public address gives a site map that leaves out the error page', async () => {
   const { html, out } = await home({ siteUrl: 'https://example.org/' });
   const map = await readFile(join(out, 'sitemap.xml'), 'utf8');

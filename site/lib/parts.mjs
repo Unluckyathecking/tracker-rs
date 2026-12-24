@@ -24,6 +24,25 @@ function waysToGet({ browserApp, downloads }) {
   return `<ul class="ways">${row('In your browser', about.browser, browser)}${systems.join('')}</ul>`;
 }
 
+const list = new Intl.ListFormat('en-GB');
+
+/** What the pages in words say about each version, true at every stage. */
+function versions({ browserApp, downloads }) {
+  const names = Object.keys(downloads);
+  const [out, coming] = [names.filter((name) => downloads[name]), names.filter((name) => !downloads[name])];
+  const planned = browserApp || out.length ? ' (planned)' : ''; // else the column's heading says it
+  return {
+    installs: names.map((name) => name + (downloads[name] ? '' : planned)).join(', '),
+    inBrowser: browserApp || !planned ? 'Yes' : 'Planned',
+    toInstall: [
+      out.length && `There is a version to install on ${list.format(out)}.`,
+      coming.length && `There will be a version to install on ${list.format(coming)}.`,
+    ]
+      .filter(Boolean)
+      .join(' '),
+  };
+}
+
 /** The guides in order, each with the last part of its address. */
 const guidesIn = (pages) =>
   pages
@@ -65,6 +84,7 @@ export function parts(site, page) {
     repository: site.settings.repository,
     browserApp: site.settings.browserApp ?? '',
     ways: waysToGet(site.settings),
+    ...versions(site.settings),
     hero: hero(),
     guides: guideList(guides, page.path === '/' ? 3 : 2),
     courseTable: courseTable(guides),
