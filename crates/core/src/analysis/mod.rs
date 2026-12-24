@@ -1,0 +1,156 @@
+//! From marks in a video to motion in real units.
+
+mod notes;
+mod runs;
+mod show;
+
+pub use show::{Quantity, unit};
+
+use crate::calibration::{CLICK_SIGMA, CalibrationError, Mapping};
+use crate::fit::{Datum, Fit, FitError, fit_runs};
+use crate::geom::{Cov2, Measured};
+use crate::kinematics::{State, Vector};
+use crate::project::{Axis, FitChoice, Project, TrackedObject};
+use std::collections::BTreeMap;
+
+/// One line of the table.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Row {
+    pub frame: usize,
+    /// Seconds from the start of the video, as the file tells it.
+    pub video_time: f64,
+    /// The time is in real seconds from the project's time origin. The
+    /// uncertainties are those that differ from point to point, which is what
+    /// fitting needs. To show a value, take it from [`Analysis::value`].
+    pub state: State,
+    pub by_hand: bool,
+    /// Points with the same number share the error of one click.
+    pub run: Option<u32>,
+    /// That error, compared with the first click followed.
+    click: Vector,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Analysis {
+    /// In order of time.
+    pub rows: Vec<Row>,
+    /// Unit of length.
+    pub unit: String,
+    /// Things the user should know before trusting the numbers.
+    pub notes: Vec<String>,
+    /// How far out every length may be together, as a fraction, from placing the
+    /// scale.
+    pub scale_error: f64,
+}
+
+impl Project {
+    /// The motion of one of the project's objects.
+    pub fn analyse(&self, object: &TrackedObject) -> Result<Analysis, CalibrationError> {
+        let mapping = self.calibration.mapping()?;
+        let used = runs::used(self, object, &mapping);
+        let rows = runs::rows(self, &used.points, &mapping);
+        Ok(Analysis {
+            notes: notes::notes(self, object, &used, &rows),
+            rows,
+            unit: self.calibration.unit().to_owned(),
+            scale_error: self.calibration.scale_uncertainty(),
+        })
+    }
+}
+
+/// The error of `clicks` clicks at a place, in real units.
+fn click_error(mapping: &Mapping, at: crate::geom::Point, clicks: f64) -> Vector {
+    let cov = mapping.covariance(at, Cov2::round(CLICK_SIGMA * clicks.sqrt()));
+    Vector {
+        x: Measured::new(0.0, cov.sigma_x()),
+        y: Measured::new(0.0, cov.sigma_y()),
+    }
+}
+
+impl Analysis {
+    /// A quantity with its whole uncertainty, including what its neighbours share:
+    /// the click that its run was followed from, and the scale.
+    pub fn value(&self, row: &Row, quantity: Quantity) -> Option<Measured> {
+        let own = quantity.of(&row.state)?;
+        let click = match quantity {
+            Quantity::X => row.click.x.sigma,
+            Quantity::Y => row.click.y.sigma,
+            _ => 0.0,
+        };
+        let placed = Measured::new(own.value, own.sigma.hypot(click));
+        Some(with_scale(placed, self.scale_error, 1))
+    }
+
+    /// A curve through one axis. Its `t` counts from the project's time origin, as
+    /// in the table. Uncertainties include the clicks and the scale.
+    pub fn fit(&self, choice: FitChoice) -> Result<Fit, FitError> {
+        let (from, to) = choice.between.unwrap_or((f64::NEG_INFINITY, f64::INFINITY));
+        let along = |v: Vector| match choice.axis {
+            Axis::X => v.x,
+            Axis::Y => v.y,
+        };
+        let mut runs: BTreeMap<Option<u32>, Vec<&Row>> = BTreeMap::new();
+        for row in &self.rows {
+            if (from..=to).contains(&row.video_time) {
+                runs.entry(row.run).or_default().push(row);
+            }
+        }
+        // The curve goes through the run that says most about where it is.
+        let mut runs: Vec<Vec<&Row>> = runs.into_values().collect();
+        runs.sort_by_key(|run| std::cmp::Reverse(run.len()));
+        let datum = |row: &&Row| {
+            let m = along(row.state.position);
+            Datum {
+                time: row.state.time,
+                value: m.value,
+                sigma: m.sigma,
+            }
+        };
+        let data: Vec<Vec<Datum>> = runs
+            .iter()
+            .map(|run| run.iter().map(datum).collect())
+            .collect();
+        let found = fit_runs(choice.model, &data, 0.0)?;
+        // Every model starts with the height it is drawn at, which that run's click
+        // moves up or down.
+        let click = along(runs[0][0].click).sigma;
+        let parameters = found.parameters.iter().zip(choice.model.parameters());
+        let parameters = parameters.enumerate().map(|(k, (p, (_, lengths, _)))| {
+            let click = if k == 0 { click } else { 0.0 };
+            let placed = Measured::new(p.value, p.sigma.hypot(click));
+            with_scale(placed, self.scale_error, *lengths)
+        });
+        Ok(Fit {
+            parameters: parameters.collect(),
+            ..found
+        })
+    }
+}
+
+/// Add the error of the scale to a finished value, by the power of length in it.
+/// All points share it, so it must not go into the errors that a fit weighs them by.
+fn with_scale(m: Measured, scale_error: f64, lengths: i32) -> Measured {
+    let shared = m.value * scale_error * f64::from(lengths);
+    Measured::new(m.value, m.sigma.hypot(shared))
+}
+
+impl FitChoice {
+    /// The curve as a formula for its own axis.
+    pub fn equation(self) -> String {
+        self.named(self.model.equation())
+    }
+
+    /// Name and power of length and time in each parameter's unit.
+    pub fn parameters(self) -> Vec<(String, i32, i32)> {
+        let named = |(name, length, time): &(&str, i32, i32)| (self.named(name), *length, *time);
+        self.model.parameters().iter().map(named).collect()
+    }
+
+    /// `Model` writes every curve for x.
+    fn named(self, text: &str) -> String {
+        match self.axis {
+            Axis::X => text.to_owned(),
+            Axis::Y => text.replace("x0", "y0"),
+        }
+    }
+}
