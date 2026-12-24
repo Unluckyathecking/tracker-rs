@@ -1,8 +1,7 @@
 //! What the user should know before trusting the numbers.
 
-use super::runs::{ENOUGH, Used, is_wanted};
+use super::runs::{ENOUGH, Used, in_hundredths, is_wanted};
 use super::{Row, repeats};
-use crate::calibration::CLICK_SIGMA;
 use crate::project::{Project, TrackedObject, quoted};
 use crate::table::{Decimal, Value};
 use std::collections::{BTreeMap, BTreeSet};
@@ -35,7 +34,7 @@ pub(super) fn notes(
         few_clicks(rows),
         lost_at_end(project, object, rows),
         gaps(project, object, rows),
-        restarted(rows),
+        restarted(rows, project.calibration.click_error()),
         zero_elsewhere(project, object, rows),
         left_out(object),
         without_speed(rows),
@@ -151,7 +150,7 @@ fn lost_at_end(project: &Project, object: &TrackedObject, rows: &[Row]) -> Optio
     })
 }
 
-fn restarted(rows: &[Row]) -> Option<String> {
+fn restarted(rows: &[Row], click: f64) -> Option<String> {
     let runs: BTreeSet<u32> = rows.iter().filter_map(|row| row.run).collect();
     let often = match runs.len() {
         0 | 1 => return None,
@@ -159,9 +158,10 @@ fn restarted(rows: &[Row]) -> Option<String> {
         n => counted(n - 1, "time"),
     };
     Some(format!(
-        "The object was clicked again {often}. Positions can jump by about a pixel there, \
-         and assume an error of {CLICK_SIGMA} px for each click. Speeds, accelerations and curves \
-         leave that jump out."
+        "The object was clicked again {often}. Positions can jump there, and assume an \
+         error of {} px for each click. Speeds, accelerations and the shape of a curve leave that \
+         jump out. The place that a curve starts from can still have the error of a click.",
+        in_hundredths(click)
     ))
 }
 

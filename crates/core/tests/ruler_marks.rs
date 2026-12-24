@@ -52,9 +52,13 @@ impl Camera {
     }
 }
 
+/// The error of a click in this picture, and that of the most careful one.
+const CLICK: f64 = 1920.0 / 800.0;
+const CAREFUL: f64 = 0.5;
+
 /// The same places clicked by hand.
-fn shaken(places: &[Point], rng: &mut Noise) -> Vec<Point> {
-    let mut click = |p: &Point| *p + Point::new(rng.gaussian(), rng.gaussian()) * 0.5;
+fn shaken(places: &[Point], error: f64, rng: &mut Noise) -> Vec<Point> {
+    let mut click = |p: &Point| *p + Point::new(rng.gaussian(), rng.gaussian()) * error;
     places.iter().map(&mut click).collect()
 }
 
@@ -166,46 +170,43 @@ fn a_swing_keeps_its_period_and_phase() {
     }
 }
 
-/// Every click on the ruler is made again in each run.
+/// Every click on the ruler is made again in each run. Rough ones often do not settle a
+/// correction, and then the two ends are used and say nothing of the lens.
 #[test]
 fn the_uncertainty_holds_the_truth_and_is_shared() {
-    const RUNS: u32 = 300;
-    for (name, camera, count) in [
-        ("a perfect lens", Camera::default(), 8),
-        (
-            "a bent lens",
-            Camera {
-                drop: 0.08,
-                up: 0.0,
-            },
-            8,
-        ),
-        (
-            "a bent lens and 5 marks",
-            Camera {
-                drop: 0.08,
-                up: 0.0,
-            },
-            5,
-        ),
-        (
-            "a tilted camera",
-            Camera {
-                drop: 0.04,
-                up: 2.0,
-            },
-            8,
-        ),
+    const RUNS: u32 = 600;
+    let square = Camera::default();
+    let bent = Camera {
+        drop: 0.08,
+        up: 0.0,
+    };
+    let tilted = Camera {
+        drop: 0.04,
+        up: 2.0,
+    };
+    for (name, camera, count, long, error, settled) in [
+        ("a perfect lens", square, 8, 0.7, CAREFUL, 95),
+        ("a bent lens", bent, 8, 0.7, CAREFUL, 95),
+        ("a bent lens and 5 marks", bent, 5, 1.0, CAREFUL, 95),
+        ("a tilted camera", tilted, 8, 0.7, CAREFUL, 95),
+        ("usual clicks, a perfect lens", square, 8, 1.0, CLICK, 45),
+        ("usual clicks, a bent lens", bent, 8, 1.0, CLICK, 45),
+        ("usual clicks, 7 marks", bent, 7, 1.0, CLICK, 30),
+        ("usual clicks, 5 marks", bent, 5, 1.0, CLICK, 25),
     ] {
         let mut rng = Noise::new(77);
         let (mut inside, mut read) = ([0u32; 2], 0);
         for _ in 0..RUNS {
-            let spacing = 0.7 / (count - 1) as f64;
-            let clicks = shaken(&camera.marks_every(spacing, count), &mut rng);
+            let spacing = long / (count - 1) as f64;
+            let clicks = shaken(&camera.marks_every(spacing, count), error, &mut rng);
             let start = project(camera);
             let Ok(found) = start.calibration.with_marks(&clicks, spacing) else {
                 continue;
             };
+            // The plain line has one error for the whole picture.
+            if found.calibration.scale_uncertainty().is_some() {
+                continue;
+            }
             let project = Project {
                 calibration: found.calibration,
                 ..start
@@ -225,7 +226,7 @@ fn the_uncertainty_holds_the_truth_and_is_shared() {
             }
         }
         println!("{name}: {inside:?} of {read}");
-        assert!(read > RUNS * 95 / 100, "{name}: {read}");
+        assert!(read > RUNS * settled / 100, "{name}: {read}");
         assert!(
             inside.iter().all(|n| *n > read * 92 / 100),
             "{name}: {inside:?}"
@@ -245,7 +246,7 @@ fn few_marks_give_the_plain_line_and_ask_for_more() {
         let about = marked.calibration.about_marks().unwrap();
         assert!(about.contains(more), "{about}");
     }
-    let five = marked(Camera::default(), &Camera::default().marks_every(0.1, 5));
+    let five = marked(Camera::default(), &Camera::default().marks_every(0.2, 5));
     let about = five.calibration.about_marks().unwrap();
     assert!(about.starts_with("With only five marks"), "{about}");
     let two = marked(bent, &bent.marks(2));
@@ -263,7 +264,7 @@ fn good_clicks_on_a_short_ruler_are_not_blamed() {
     let mut rng = Noise::new(78);
     for spacing in [0.05, 0.1] {
         let marks = bent.marks_every(spacing, 5);
-        let tries = (0..300).map(|_| shaken(&marks, &mut rng));
+        let tries = (0..300).map(|_| shaken(&marks, CAREFUL, &mut rng));
         let refused = tries.filter(|clicks| {
             let found = Calibration::pixels(1920, 1080).with_marks(clicks, spacing);
             found.is_err()
@@ -292,10 +293,21 @@ fn marks_that_cannot_be_right_are_refused() {
     let mut swapped = good.clone();
     swapped.swap(3, 4);
     assert_eq!(set(&swapped), CalibrationError::UnevenMarks);
+    let slipped = |by: Point| {
+        let mut marks = good.clone();
+        marks[3] = marks[3] + by;
+        marks
+    };
+    let (along, beside) = (Point::new(0.0, 18.0), Point::new(20.0, 0.0));
+    assert_eq!(set(&slipped(along)), CalibrationError::UnevenMarks);
+    assert_eq!(set(&slipped(beside)), CalibrationError::StrayMark);
+    // A slip of five times the usual could still be a click, so the marks settle nothing.
     for by in [Point::new(0.0, 12.0), Point::new(12.0, 0.0)] {
-        let mut slipped = good.clone();
-        slipped[3] = slipped[3] + by;
-        assert_eq!(set(&slipped), CalibrationError::StrayMark, "{by:?}");
+        let found = Calibration::pixels(1920, 1080).with_marks(&slipped(by), 0.1);
+        let calibration = found.unwrap().calibration;
+        let about = calibration.about_marks().unwrap();
+        assert!(about.contains("nly the two ends were used"), "{about}");
+        assert!(about.contains("check the first and last"), "{about}");
     }
     assert_eq!(set(&good[..1]), CalibrationError::NoLine);
     assert_eq!(set(&[good[0]; 6]), CalibrationError::NoLine);
@@ -458,7 +470,7 @@ fn there_is_no_one_error_for_a_scale_from_marks() {
     assert_eq!(with(8).calibration.scale_uncertainty(), None);
     assert_eq!(analyse(&with(8)).scale_error, f64::INFINITY);
     // The plain line has one, also when it is only fallen back on.
-    assert!(with(4).calibration.scale_uncertainty().unwrap() < 0.01);
+    assert!(with(4).calibration.scale_uncertainty().unwrap() < 0.02);
 }
 
 #[test]
@@ -529,8 +541,8 @@ fn motion_far_beyond_the_marks_is_pointed_out() {
     let near = marked(camera, &camera.marks(9));
     let warns = |project: &Project| analyse(project).notes.iter().any(|n| n.contains("further"));
     assert!(!warns(&near));
-    // The ball goes out to 0.4 m, and these reach 0.25 m.
-    assert!(warns(&marked(camera, &camera.marks(6))));
+    // The ball goes out to 0.4 m, and these reach 0.24 m.
+    assert!(warns(&marked(camera, &camera.marks_every(0.08, 7))));
 }
 
 #[test]
@@ -599,7 +611,7 @@ fn a_tape_agrees_with_the_method_as_tried_out() {
         let marks = marks.map(|(x, y)| Point::new(x, y));
         let ruler = Ruler::new(&marked(Camera::default(), &marks)).unwrap();
         for ([a, b, c, d], length, share) in tapes {
-            let ends = [Point::new(a, b), Point::new(c, d)].map(Place::click);
+            let ends = [Point::new(a, b), Point::new(c, d)].map(|p| Place::click(p, CLICK));
             let found = ruler.tape(ends[0], ends[1]).unwrap().length;
             println!("{found:?} {length} {share}");
             assert!((found.value / length - 1.0).abs() < 1e-6);

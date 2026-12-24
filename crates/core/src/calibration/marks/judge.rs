@@ -2,11 +2,15 @@
 
 use super::correction::{Correction, parts};
 use super::fit::{BULGE, Numbers, TILT, fit, misses};
-use crate::calibration::{CalibrationError, Lens};
+use crate::calibration::{CLICK_SIGMA, CalibrationError, Lens};
 use crate::geom::{Point, small_sample_widening};
 
 /// With fewer, one bad click cannot be told from a bent picture.
 pub const FEWEST: usize = 5;
+/// From this many, the marks show how good the clicks were. Fewer can look better than they
+/// are by luck: with five or six clicks of the usual error, intervals then held the truth as
+/// little as 87 % of the time.
+const ENOUGH: usize = 7;
 /// The largest gap in the picture over the smallest. A missed mark doubles one.
 const UNEVEN: f64 = 1.5;
 /// Error of the scale anywhere along the ruler that leaves the two ends the better
@@ -73,7 +77,9 @@ pub fn judge(lens: Lens, marks: &[Point]) -> Result<Judged, CalibrationError> {
         return ends(0, None);
     }
     let (along, across) = misfit(lens, marks, &found.numbers);
-    let rough = roughness(count, along, across).ok_or(CalibrationError::StrayMark)?;
+    let best = CLICK_SIGMA / lens.click_error();
+    let least = if count < ENOUGH { 1.0 } else { best };
+    let rough = roughness(count, along, across, least).ok_or(CalibrationError::StrayMark)?;
     for (which, most) in [(BULGE, 0.75), (TILT, 0.55)] {
         let bend = found.numbers[which].abs();
         if bend > most {
@@ -105,8 +111,8 @@ fn unevenness(lens: Lens, numbers: &Numbers) -> f64 {
 }
 
 /// How many times the usual error the clicks seem to have, allowing for how few there
-/// are to judge by. `None` if that is more than rough clicking.
-fn roughness(count: usize, along: f64, across: f64) -> Option<f64> {
+/// are to judge by, but no less than `least`. `None` if that is more than rough clicking.
+fn roughness(count: usize, along: f64, across: f64, least: f64) -> Option<f64> {
     // Each way, two of the numbers fit the marks. The bulge and tilt show along them.
     let (free_along, free_across) = (count - 4, count - 2);
     let level = |squares: f64, freedom: usize| (squares / freedom as f64).sqrt();
@@ -119,5 +125,5 @@ fn roughness(count: usize, along: f64, across: f64) -> Option<f64> {
     // A slip along the ruler must not hide among good clicks across it.
     let slip = level(along, free_along) * small_sample_widening(free_along).min(1.5);
     let all = level(along + across, free) * small_sample_widening(free);
-    Some(slip.max(all).max(1.0))
+    Some(slip.max(all).max(least))
 }

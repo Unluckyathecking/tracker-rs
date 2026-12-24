@@ -106,9 +106,9 @@ fn an_object_that_moved_between_two_clicks_is_mentioned_but_a_poor_click_is_not(
         };
         (0..400).map(share).sum::<usize>()
     };
-    // Clicks half a pixel out differ by more than 2.1 pixels 3 times in 1000.
+    // Two clicks differ by more than 3.4 pixels 3 times in 1000.
     assert!(count(0.0) <= 6);
-    assert!(count(5.0) >= 390);
+    assert!(count(8.0) >= 390);
 }
 
 #[test]

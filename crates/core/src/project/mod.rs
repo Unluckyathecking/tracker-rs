@@ -135,7 +135,8 @@ pub struct FitChoice {
 }
 
 impl Mark {
-    /// A place put by hand.
+    /// A place put by hand. The error is the least it can be. What is worked out from it
+    /// takes [`Calibration::click_error`], which depends on the size of the picture.
     pub fn by_hand(time: f64, pixel: Point, radius: f64) -> Self {
         Self {
             time,
