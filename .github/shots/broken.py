@@ -9,7 +9,7 @@ RULES = [
     ("shared error left out", T + "average.rs", "scale: (mean * scale_error).abs(),", "scale: 0.0 * scale_error,"),
     ("own errors ignored", T + "average.rs", "from_spread.max(from_runs)", "from_spread"),
     ("few runs not widened", T + "average.rs", " * small_sample_widening(count - 1)", " * small_sample_widening(1000)"),
-    ("units mixed", T + "model.rs", "if !has_lengths || same {", "if !has_lengths || same || !same {"),
+    ("units mixed", T + "model.rs", "(unit != real)", "(unit != real && unit.is_empty())"),
     ("left out still counts", T + "model.rs", "(!listed.run.left_out && listed.unlike.is_none())", "listed.unlike.is_none()"),
     ("nonsense accepted", T + "model.rs", "&& runs.earlier.iter().all(alike)", "&& (true || runs.earlier.iter().all(alike))"),
     ("long texts not cut", T + "model.rs", "const LONGEST: usize = 255;", "const LONGEST: usize = 9999;"),
@@ -24,7 +24,7 @@ RULES = [
     ("lost not said", T + "model.rs", "let lost = session.lost();", "let lost = session.lost().filter(|_| false);"),
     ("wrong clip keeps what it dropped", M + "session/another.rs", "self.began.as_deref().cloned()", "self.began.as_deref().cloned().filter(|_| false)"),
     ("drawn line lost", M + "session/another.rs", "_ => self.draft,", "_ => None,"),
-    ("project taken over", M + "desk.rs", "Some(next) if opened.file.is_none() =>", "Some(next) =>"),
+    ("project taken over", M + "desk.rs", "if opened.file.is_none() && opened.recovered.is_none()", "if opened.recovered.is_none()"),
     ("any clip takes over", M + "desk.rs", "    pub fn open_file(&mut self, path: PathBuf) {\n        self.another = None;", "    pub fn open_file(&mut self, path: PathBuf) {"),
     ("sample takes over", M + "desk.rs", "    pub fn open_sample(&mut self) {\n        self.another = None;", "    pub fn open_sample(&mut self) {"),
     ("axes not mentioned with a line", M + "session/another.rs", "let hint = if self.moved_axes {", "let hint = if self.moved_axes && false {"),
@@ -40,6 +40,14 @@ RULES = [
     ("long question pushes the button out", "crates/app/src/ui/prompt.rs", "LENGTH_ROOM: f32 = 310.0", "LENGTH_ROOM: f32 = 0.0"),
     ("dialog does not say it", "crates/app/src/ui/dialogs.rs", "desk.leaves_behind().map_or_else", "desk.leaves_behind().filter(|_| false).map_or_else"),
     ("axes forgotten with a new line", M + "session/length.rs", "self.drew_own_line();", "self.carried = None;"),
+    ("recovered work taken over", M + "desk.rs", "if opened.file.is_none() && opened.recovered.is_none()", "if opened.file.is_none()"),
+    ("next clip taken for a save", M + "desk.rs", "Self::AskWhereToSaveCopy | Self::AskWhereToPutTable => true,\n            Self::AskWhatToOpen | Self::AskForVideo | Self::AskForAnother", "Self::AskWhereToSaveCopy | Self::AskWhereToPutTable | Self::AskForAnother => true,\n            Self::AskWhatToOpen | Self::AskForVideo"),
+    ("marks kept without their line", M + "session/another.rs", "marks_between: Vec::new(),", ""),
+    ("ruler marks not refused", T + "model.rs", "scale_error.is_infinite()", "scale_error.is_nan()"),
+    ("average of misses has a range", T + "model.rs", "misses: !is_known(list),", "misses: false,"),
+    ("range of misses taken apart", T + "words.rs", "if !is_known(list) {", "if !is_known(list) && false {"),
+    ("one bad run hides the rest", T + "model.rs", "counted(list).iter().all(|&k| !list[k].run.misses)", "list.iter().all(|listed| !listed.run.misses)"),
+    ("earlier unit said to be changeable", T + "model.rs", "let what = if !is_open {", "let what = if !is_open && false {"),
 ]
 missed = 0
 for name, path, old, new in RULES:

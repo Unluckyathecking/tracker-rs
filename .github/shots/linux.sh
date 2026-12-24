@@ -52,7 +52,8 @@ replay() {
   tail -n +2 "$1" | while read -r verb a b c d; do
     [ "$verb" = burst ] || sleep 0.4
     case $verb in
-      click) move "$a" "$b"; xdotool mousedown 1; sleep 0.1; xdotool mouseup 1 ;;
+      # A circle has to be on show before a click can say yes to it.
+      click) move "$a" "$b"; sleep 0.7; xdotool mousedown 1; sleep 0.1; xdotool mouseup 1 ;;
       drag)
         move "$a" "$b"; xdotool mousedown 1; sleep 0.2
         for i in 1 2 3 4; do
@@ -87,5 +88,5 @@ if [ "${1:-}" = probe ]; then
   cat shots/size
   exit
 fi
-for plan in axes axes-double; do replay "shots/$plan.plan"; done
+for plan in light axes axes-double misses misses-double; do replay "shots/$plan.plan"; done
 exit $failed

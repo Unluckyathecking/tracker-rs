@@ -41,7 +41,7 @@ impl Plan<'_> {
         self.line("wait 6".into());
         self.shot(&format!("{shot}-line"));
         self.person.click("Set length");
-        self.person.click_on_video(demo::pixel(0.0));
+        self.person.click_the_circle_at(demo::pixel(0.0));
         self.person.wait("tracking to end", |p| p.is_tracked());
         self.line("wait 6".into());
         self.take_tool();
@@ -217,7 +217,7 @@ fn axes(name: &'static str, scale: f32) {
     plan.line("wait 6".into());
     plan.shot("2-question");
     plan.person.click("Set length");
-    plan.person.click_on_video(demo::pixel(0.0));
+    plan.person.click_the_circle_at(demo::pixel(0.0));
     plan.person.wait("tracking to end", |p| p.is_tracked());
     plan.line("wait 6".into());
     plan.take_tool();
@@ -225,8 +225,34 @@ fn axes(name: &'static str, scale: f32) {
     std::fs::write(shots().join(format!("{name}.plan")), plan.lines.join("\n") + "\n").unwrap();
 }
 
+/// Straight lines through falls.
+fn misses(name: &'static str, scale: f32) {
+    let size = std::fs::read_to_string(shots().join("size")).unwrap();
+    let size: Vec<f32> = size.split_whitespace().map(|n| n.parse().unwrap()).collect();
+    let mut plan = Plan {
+        name,
+        person: Person::at(vec2(size[0], size[1]) / scale),
+        lines: vec![format!("window {} {} {scale}", size[0], size[1])],
+        seen: 0,
+    };
+    graph_the_sample(&mut plan.person);
+    let open = plan.person.did.iter().position(|did| did.starts_with("drag")).unwrap();
+    plan.person.did.insert(open, "wait 6".into());
+    plan.line("wait 6".into());
+    plan.person.click("Straight line");
+    plan.take_tool();
+    plan.next(&throw("second-throw.mp4", 1.02), "1");
+    let middle = plan.person.find("Run 1");
+    plan.line(format!("wheel {} {} 15", middle.x, middle.y));
+    plan.shot("2-rest");
+    std::fs::write(shots().join(format!("{name}.plan")), plan.lines.join("\n") + "\n").unwrap();
+}
+
 #[test]
 fn plans() {
+    plan("light", "Light", 1.0);
+    misses("misses", 1.0);
+    misses("misses-double", 2.0);
     axes("axes", 1.0);
     axes("axes-double", 2.0);
 }
