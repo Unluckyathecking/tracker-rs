@@ -1,7 +1,7 @@
 //! Finding the object under a click, or saying that it is unclear.
 
 use super::crop::{Crop, Region};
-use super::outline::{MEASURED, closed};
+use super::outline::{MEASURED, closed, goes_on, has_edge};
 use crate::geom::Point;
 use crate::image::Yuv;
 
@@ -78,6 +78,17 @@ impl Object {
         largest
             .copied()
             .unwrap_or_else(|| Self::sized(image, click, USUAL_RADIUS))
+    }
+
+    /// Whether the circle seems to hold only part of something. It is worth saying so
+    /// as soon as a size is chosen, since following would soon stop.
+    pub fn is_cut(&self, image: &Yuv) -> bool {
+        let around = Region {
+            centre: self.centre,
+            half: 2.0 * self.radius + 8.0,
+        };
+        let crop = Crop::cut(image, self.plane, around);
+        !has_edge(&crop, self.centre, self.radius) && goes_on(&crop, self.centre, self.radius)
     }
 
     /// Centre and size chosen by the user.

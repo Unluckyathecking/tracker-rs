@@ -198,6 +198,37 @@ fn tracking_again_clears_old_tracking_ahead_but_nothing_put_by_hand() {
     assert_eq!(object.missed, [7, 10, 13].into());
 }
 
+/// It slid off the object before that could be known.
+#[test]
+fn places_in_doubt_are_taken_back_when_the_circle_held_more_than_the_object() {
+    let folder = Folder::new("apart");
+    let mut project = empty(&folder.rolling(8, 8));
+    project.record(0, &step(0, Ok(tracked(0, 0, 0.0))));
+    for frame in 1..6 {
+        project.record(0, &step(frame, Ok(tracked(frame, 0, 0.1))));
+    }
+    project.put(0, 4, Mark::by_hand(0.1, Point::new(5.0, 5.0), 4.0));
+    project.record(0, &step(6, Err(Miss::Apart { back: 3 })));
+    project.record(0, &step(7, Err(Miss::Apart { back: 0 })));
+    let object = &project.objects[0];
+    let kept: Vec<usize> = object.marks.keys().copied().collect();
+    assert_eq!(kept, [0, 1, 2, 4]);
+    assert_eq!(object.missed, [3, 5, 6, 7].into());
+}
+
+#[test]
+fn the_places_to_check_are_counted_from_those_that_are_not_taken_back() {
+    let folder = Folder::new("apart-check");
+    let mut project = empty(&folder.rolling(8, 8));
+    project.record(0, &step(0, Ok(tracked(0, 0, 0.0))));
+    for frame in 1..15 {
+        project.record(0, &step(frame, Ok(tracked(frame, 0, 0.1))));
+    }
+    project.record(0, &step(15, Err(Miss::Apart { back: 6 })));
+    assert_eq!(project.objects[0].marks.keys().next_back(), Some(&8));
+    assert_eq!(project.to_check(0), [4, 5, 6, 7, 8]);
+}
+
 #[test]
 fn two_places_that_look_equally_right_stop_it_until_a_new_click() {
     let folder = Folder::new("tied");
