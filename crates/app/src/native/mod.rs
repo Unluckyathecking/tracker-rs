@@ -12,6 +12,7 @@ mod shell;
 mod tell;
 
 pub use engine::Native;
+pub use files::Question;
 pub use scene::RULE;
 pub use shell::Shell;
 pub use tell::Wake;

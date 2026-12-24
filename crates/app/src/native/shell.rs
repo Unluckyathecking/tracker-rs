@@ -1,7 +1,7 @@
 //! Joins the window to the computer it runs on.
 
 use super::Native;
-use super::files::Dialogs;
+use super::files::{Dialogs, Question};
 use crate::model::Request;
 use crate::ui::{Window, theme};
 use eframe::egui::{Context, Ui, ViewportCommand};
@@ -45,7 +45,8 @@ impl eframe::App for Shell {
             if request == Request::Quit {
                 ctx.send_viewport_cmd(ViewportCommand::Close);
             } else {
-                self.dialogs.ask(request, &self.name(), frame, ctx);
+                let question = Question::new(request, &self.window.desk);
+                self.dialogs.ask(question, &self.name(), frame, ctx);
             }
         }
         if ctx.input(|i| i.viewport().close_requested()) && !self.window.desk.may_quit() {
