@@ -9,6 +9,7 @@ mod header;
 mod keys;
 mod overlay;
 mod prompt;
+mod remarks;
 mod results;
 mod screen;
 mod signs;
