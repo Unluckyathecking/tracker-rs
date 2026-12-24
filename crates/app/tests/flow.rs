@@ -6,6 +6,7 @@ mod graph;
 mod person;
 mod saving;
 mod steps;
+mod stuck;
 mod writing;
 
 use clips::phone;
