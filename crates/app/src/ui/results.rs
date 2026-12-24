@@ -2,7 +2,7 @@
 
 use super::remarks::{Headline, say};
 use super::screen::Screen;
-use super::theme::{is_short, palette};
+use super::theme::palette;
 use super::widgets::fits;
 use crate::model::{
     Kind, Remark, Session, curve_hint, curve_name, equation, main_parameter, parameters,
@@ -47,9 +47,6 @@ pub fn show(ui: &mut Ui, session: &mut Session, screen: &mut Screen, room: f32) 
     if let Some(headline) = here {
         headline.show(ui);
     }
-    if !is_short(ui) {
-        left_out(ui, session);
-    }
     if open {
         let from = if cut { 0 } else { 1 };
         let rest = remarks.get(from..).unwrap_or_default();
@@ -57,17 +54,9 @@ pub fn show(ui: &mut Ui, session: &mut Session, screen: &mut Screen, room: f32) 
     }
 }
 
-/// What no uncertainty here covers. In a short window there is only room for it under
-/// the video.
-pub fn left_out(ui: &mut Ui, session: &Session) {
-    if let Some(told) = session.left_out() {
-        say(ui, told, false);
-    }
-}
-
 fn has_detail(session: &Session, remarks: &[Remark], cut: bool) -> bool {
-    let explains = !session.about_uncertainties().is_empty();
-    explains || session.kind() != Kind::Position || remarks.len() > 1 || cut
+    let has_curve = matches!(session.fit(), Some((_, Ok(_))));
+    has_curve || session.kind() != Kind::Position || remarks.len() > 1 || cut
 }
 
 /// What explains the numbers. It scrolls if there is little room, so that the graph
@@ -86,10 +75,6 @@ fn detail(ui: &mut Ui, session: &mut Session, remarks: &[Remark], room: f32) {
             }
             if let Some((axis, Ok(fit))) = session.fit() {
                 other_numbers(ui, session, fit, axis);
-            }
-            let about = session.about_uncertainties();
-            if !about.is_empty() {
-                say(ui, &about, false);
             }
             if session.kind() != Kind::Position {
                 smoothing(ui, session);
@@ -151,7 +136,7 @@ fn main_number(ui: &mut Ui, session: &Session) {
     };
     swatch(ui, palette(ui).fit);
     let number = ui.label(RichText::new(words).size(17.0));
-    number.on_hover_text(session.about_uncertainties());
+    number.on_hover_text(session.about_fit());
 }
 
 /// A line of text may end before an uncertainty, but not between a number and its unit.
@@ -193,6 +178,7 @@ fn other_numbers(ui: &mut Ui, session: &Session, fit: &Fit, axis: Axis) {
     if let Some(drawn) = drawn {
         ui.label(small(drawn.into()));
     }
+    ui.label(small(session.about_fit()));
 }
 
 /// Shows which line on the graph the numbers belong to.
