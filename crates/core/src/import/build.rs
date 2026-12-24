@@ -33,13 +33,13 @@ impl Opened {
         };
         if self.size.is_none() || self.frames.is_none() {
             made.warnings.push(
-                "The file does not say enough about its video to tell whether this is the right \
-                 one. Check that the points lie on the objects."
+                "The file does not say enough about its video to tell whether this is the right one."
                     .into(),
             );
         }
         self.set_rate(&mut made);
         self.set_range(video, &mut made);
+        self.set_zero(video, &mut made);
         if self.is_filtered {
             made.left_out.insert(
                 0,
@@ -73,8 +73,8 @@ impl Opened {
         let frames = self.frames.map(|n| counted(n, "frame"));
         let wanted: Vec<String> = size.into_iter().chain(frames).collect();
         Err(ImportError::OtherVideo(format!(
-            "This is not the video that the project was made with, or it has been changed since. \
-             The project's has {}. This one has {} and {}.",
+            "This video does not match the project. It may be another one, or one that has been \
+             changed since. The project's has {}. This one has {} and {}.",
             wanted.join(" and "),
             shape(width, height),
             counted(video.frame_count(), "frame")
@@ -106,21 +106,21 @@ impl Opened {
         ));
     }
 
-    /// Which frames are used, and where time is zero.
+    /// Which frames are used.
     fn set_range(&self, video: &Video, made: &mut Imported) {
-        let Some(steps) = self.steps else {
+        let Some((start, steps)) = self.start.zip(self.steps) else {
             return;
         };
         let last = video.frame_count() - 1;
         let length = (steps.count.get() - 1).checked_mul(steps.size.get());
-        let end = length.and_then(|length| steps.start.checked_add(length));
+        let end = length.and_then(|length| start.checked_add(length));
         let Some(end) = end.filter(|end| *end <= last) else {
             let what = "Which frames are used, because they go past the end of the video.";
             made.left_out.push(what.into());
             return;
         };
         let range = ClipRange {
-            start: steps.start,
+            start,
             end,
             step: steps.size,
         };
@@ -129,11 +129,15 @@ impl Opened {
             n => format!(", one in every {n}"),
         };
         made.brought.push(format!(
-            "The frames that are used: {} to {end}{every}, counting from 0.",
-            steps.start
+            "The frames that are used: {start} to {end}{every}, counting from 0."
         ));
         made.project.range =
             Some(range).filter(|r| (r.start, r.end, steps.size.get()) != (0, last, 1));
+    }
+
+    /// Where time is zero. That needs only the first frame that is used, so it can be
+    /// known when the others are not.
+    fn set_zero(&self, video: &Video, made: &mut Imported) {
         let Some(start_time) = self.start_time else {
             made.warnings.push(
                 "The file does not say when its time starts, so time is zero at the first point."
@@ -141,11 +145,18 @@ impl Opened {
             );
             return;
         };
+        let Some(start) = self.start.filter(|start| *start < video.frame_count()) else {
+            made.left_out.push(
+                "The zero of time, because the frame it goes with is missing. Time is zero at the \
+                 first point instead."
+                    .into(),
+            );
+            return;
+        };
         let start_in_file = start_time / made.project.time_scale();
-        made.project.time_origin = Some(video.time(steps.start) - start_in_file);
+        made.project.time_origin = Some(video.time(start) - start_in_file);
         made.brought.push(format!(
-            "The zero of time: frame {} is at {} s.",
-            steps.start,
+            "The zero of time: frame {start} is at {} s.",
             short(start_time)
         ));
     }
@@ -200,11 +211,18 @@ impl Opened {
         if made.project.objects.iter().any(|o| !o.marks.is_empty()) {
             made.warnings.push(format!(
                 "The file does not say how its points were made. They may have been clicked, found \
-                 by Tracker, or filled in between others. Each counts as put by hand, to within {} \
-                 pixels, until the scatter of the points says more. Points that were filled in \
-                 hardly scatter, which makes the uncertainties too small.",
-                short(1.96 * UNKNOWN_SIGMA)
+                 by Tracker, or filled in between others. Each counts as put by hand, to within \
+                 about {} pixels, until the scatter of the points says more. Points that Tracker \
+                 found or filled in can all be off by the same amount, which the uncertainties do \
+                 not show. Points that were filled in also scatter too little, which makes the \
+                 uncertainties too small.",
+                (1.96 * UNKNOWN_SIGMA).round()
             ));
+            made.warnings.push(
+                "Check that the points lie on the objects. Another video, or the same one upside \
+                 down, can have the right size and number of frames."
+                    .into(),
+            );
         }
         if !self.bodies.is_empty() {
             let what = "How the point masses were drawn, and which points were key frames.";

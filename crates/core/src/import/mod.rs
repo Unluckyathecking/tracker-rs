@@ -2,8 +2,8 @@
 //! XML, or a `.trz`, which is a zip with a `.trk` and its video in it.
 //!
 //! What the parts of a file mean comes from Tracker's public help pages, and from
-//! files that their owners have published for anyone to use. Whatever those do not
-//! settle is left out, and [`Imported::left_out`] says so.
+//! files that their owners have published. Whatever those do not settle is left out,
+//! and [`Imported::left_out`] says so.
 //!
 //! These files come from strangers. Nothing here opens a file, or follows a path or
 //! an address that it finds in one. Callers give bytes, and the video.
@@ -40,8 +40,10 @@ pub struct Opened {
     video: Option<String>,
     size: Option<(f64, f64)>,
     frames: Option<usize>,
+    /// The first frame of the range.
+    start: Option<usize>,
     steps: Option<Steps>,
-    /// Seconds shown at the first frame of the range.
+    /// Seconds shown at that first frame.
     start_time: Option<f64>,
     /// Seconds from one frame to the next.
     interval: Option<f64>,
@@ -55,10 +57,9 @@ pub struct Opened {
     left_out: Vec<String>,
 }
 
-/// Which frames Tracker used.
+/// Which frames Tracker used, from the first on.
 #[derive(Clone, Copy, Debug)]
 struct Steps {
-    start: usize,
     size: NonZeroUsize,
     count: NonZeroUsize,
 }
