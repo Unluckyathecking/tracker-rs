@@ -1,6 +1,7 @@
 //! The drawing turned into pixels.
 
-use super::{Graph, GraphError, svg};
+use super::draw::{WIDTH, drawing};
+use super::{Graph, GraphError};
 use crate::table::{Decimal, Table};
 use resvg::tiny_skia::{Pixmap, Transform};
 use resvg::usvg::{Font, FontData, FontKey, FontResolver, Options, Resolvers, Tree};
@@ -8,9 +9,16 @@ use std::sync::Mutex;
 
 const NARROWEST: u32 = 200;
 const WIDEST: u32 = 6000;
+/// Times as tall as it is wide. A long title adds lines, and at the widest size
+/// each one takes several megabytes of memory.
+const TALLEST: f64 = 2.0;
+
+/// The licence of the font below. It has to go wherever the font goes, so a
+/// program that saves pictures has to show or include this text.
+pub const FONT_LICENCE: &str = include_str!("DejaVu-LICENSE.txt");
 
 /// The graph as a PNG file, `width` pixels wide and as tall as it needs.
-/// It is the drawing from [`svg`], so the two always agree.
+/// It is the drawing from [`svg`](super::svg), so the two always agree.
 pub fn png(
     table: &Table,
     graph: &Graph,
@@ -20,14 +28,18 @@ pub fn png(
     if !(NARROWEST..=WIDEST).contains(&width) {
         return Err(GraphError::PictureSize(NARROWEST, WIDEST));
     }
+    let drawing = drawing(table, graph, decimal)?;
+    if drawing.height > TALLEST * WIDTH {
+        return Err(GraphError::TooTall);
+    }
     let failed = |e: &dyn std::fmt::Display| GraphError::Picture(e.to_string());
     let font = OneFont::default();
     let resolvers = Resolvers {
         font: &font,
         ..Resolvers::default()
     };
-    let drawing = svg(table, graph, decimal)?;
-    let tree = Tree::from_str(&drawing, &Options::default(), &resolvers).map_err(|e| failed(&e))?;
+    let tree =
+        Tree::from_str(&drawing.svg, &Options::default(), &resolvers).map_err(|e| failed(&e))?;
     if let Some(letter) = font.missing() {
         return Err(GraphError::NoSuchLetter(letter));
     }
@@ -44,7 +56,7 @@ pub fn png(
 
 /// Pictures look the same on every computer because the font comes with the
 /// program: DejaVu Sans 2.37, from the `dejavu` crate. Its licence allows
-/// bundling (<https://dejavu-fonts.github.io/License.html>).
+/// bundling.
 #[derive(Default)]
 struct OneFont {
     /// A character that was asked for and is not in the font.

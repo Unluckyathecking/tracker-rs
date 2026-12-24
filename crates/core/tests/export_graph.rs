@@ -4,7 +4,7 @@ mod common;
 
 use roxmltree::{Document, Node};
 use std::collections::HashSet;
-use tracker_core::export::{BestFit, Graph, GraphError, png, svg};
+use tracker_core::export::{BestFit, FONT_LICENCE, Graph, GraphError, png, svg};
 use tracker_core::fit::{Datum, Model, fit};
 use tracker_core::table::{Column, Decimal, Table, Value};
 
@@ -248,4 +248,28 @@ fn what_cannot_be_drawn_is_explained() {
     assert_eq!(lonely(f64::NAN, 1.0), Err(GraphError::NoPoints));
     assert_eq!(lonely(1.0, 1e300), Err(GraphError::ImpossibleSize));
     assert_eq!(lonely(1.0, 2.0), Ok(()));
+}
+
+#[test]
+fn a_title_too_long_for_a_picture_is_explained() {
+    let table = common::throw();
+    let titled = |title: String| Graph {
+        title,
+        ..throw_graph(&table)
+    };
+    let long = titled("speed ".repeat(5_000));
+    for width in [200, 6000] {
+        let error = png(&table, &long, Decimal::Point, width).unwrap_err();
+        assert!(error.to_string().contains("Shorten the title"), "{error}");
+    }
+    assert!(svg(&table, &long, Decimal::Point).is_ok());
+    let wordy = titled("Height of a ball thrown upwards in the hall ".repeat(5));
+    assert!(png(&table, &wordy, Decimal::Point, 200).is_ok());
+}
+
+#[test]
+fn the_licence_of_the_font_is_at_hand() {
+    for owner in ["by Bitstream, Inc.", "by Tavmjong Bah."] {
+        assert!(FONT_LICENCE.contains(owner));
+    }
 }
