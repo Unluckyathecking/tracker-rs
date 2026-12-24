@@ -1,0 +1,13 @@
+diff --git a/crates/app/src/model/session/export.rs b/crates/app/src/model/session/export.rs
+index 9e0419c4..79fa6886 100644
+--- a/crates/app/src/model/session/export.rs
++++ b/crates/app/src/model/session/export.rs
+@@ -65,7 +65,7 @@ impl Session {
+                 equation: "from the curve fitted to the positions".into(),
+                 values: Vec::new(),
+                 curve: self.curve().into_iter().map(|[t, v]| (t, v)).collect(),
+-                doubts: fit.doubts.clone(),
++                doubts: Vec::new(),
+             }),
+             _ => None,
+         };

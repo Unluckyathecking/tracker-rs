@@ -1,0 +1,83 @@
+diff --git a/crates/app/src/model/session/export.rs b/crates/app/src/model/session/export.rs
+index 9e0419c4..0576e424 100644
+--- a/crates/app/src/model/session/export.rs
++++ b/crates/app/src/model/session/export.rs
+@@ -25,7 +25,7 @@ impl Session {
+     /// show. [`Self::table`] adds what the tools have.
+     pub(super) fn own_table(&self) -> Table {
+         match (self.curve_chosen(), self.fit()) {
+-            (Some(choice), Some((_, Ok(fit)))) => self.analysis().table_with_fit(choice, fit),
++            (Some(_), Some((_, Ok(_)))) => self.analysis().table(),
+             _ => self.analysis().table(),
+         }
+     }
+diff --git a/crates/app/src/ui/mod.rs b/crates/app/src/ui/mod.rs
+index d5a62f8a..03580169 100644
+--- a/crates/app/src/ui/mod.rs
++++ b/crates/app/src/ui/mod.rs
+@@ -119,7 +119,6 @@ impl Window {
+     pub fn ui(&mut self, ui: &mut Ui) {
+         self.take_files(ui);
+         keys::drop_held(ui.ctx());
+-        widgets::drop_long_pastes(ui);
+         if theme::is_short(ui) {
+             theme::tighten(ui);
+         }
+diff --git a/crates/app/src/ui/prompt.rs b/crates/app/src/ui/prompt.rs
+index b4310558..85e6e95e 100644
+--- a/crates/app/src/ui/prompt.rs
++++ b/crates/app/src/ui/prompt.rs
+@@ -336,12 +336,7 @@ fn pace(ui: &mut Ui, session: &mut Session) {
+     let mut every = session.every();
+     let last = session.clip.last().max(1);
+     let noun = if every == 1 { " frame" } else { " frames" };
+-    let field = DragValue::new(&mut every)
+-        .range(1..=last)
+-        // Or the space in "1 2" would be left out, and "1" would count on the way to "12".
+-        .custom_parser(|text| text.trim().parse().ok())
+-        .update_while_editing(false)
+-        .suffix(noun);
++    let field = DragValue::new(&mut every).range(1..=last).suffix(noun);
+     let field = ui
+         .add(field)
+         .accessible_name("Frames from one point to the next");
+@@ -407,7 +402,6 @@ fn length(ui: &mut Ui, session: &mut Session, screen: &mut Screen) {
+     let field = TextEdit::singleline(&mut session.length_text)
+         .id_salt("length")
+         .hint_text("e.g. 0.3")
+-        .char_limit(40)
+         .desired_width(64.0)
+         .margin(Margin::symmetric(8, 6));
+     let field = ui.add(field).accessible_name("Length");
+diff --git a/crates/app/src/ui/widgets.rs b/crates/app/src/ui/widgets.rs
+index 0cc901ba..5d0ad611 100644
+--- a/crates/app/src/ui/widgets.rs
++++ b/crates/app/src/ui/widgets.rs
+@@ -3,8 +3,8 @@
+ use super::signs::{self, Sign};
+ use super::theme::{BIG_BUTTON, palette};
+ use eframe::egui::{
+-    Button, Color32, CursorIcon, Event, EventFilter, FontId, Id, Key, Modifiers, Pos2, Rect,
+-    Response, RichText, Role, Sense, Stroke, Ui, Vec2, WidgetInfo, vec2,
++    Button, Color32, CursorIcon, EventFilter, FontId, Id, Key, Modifiers, Pos2, Rect, Response,
++    RichText, Role, Sense, Stroke, Ui, Vec2, WidgetInfo, vec2,
+ };
+ 
+ /// Whether a text fits on one line of this width.
+@@ -15,16 +15,6 @@ pub fn fits(ui: &Ui, text: &str, font: FontId, width: f32) -> bool {
+     line.size().x <= width
+ }
+ 
+-/// The longest text to paste, in bytes. Far more would hold the window up while it is
+-/// drawn, and no box here needs it.
+-const LONGEST_PASTE: usize = 1000;
+-
+-/// Call this before any box takes the text.
+-pub fn drop_long_pastes(ui: &Ui) {
+-    let is_long = |event: &Event| matches!(event, Event::Paste(text) if text.len() > LONGEST_PASTE);
+-    ui.input_mut(|input| input.events.retain(|event| !is_long(event)));
+-}
+-
+ /// The one button that is the obvious next thing to press.
+ pub fn main_button(ui: &mut Ui, text: &str) -> Response {
+     main_button_if(ui, true, text)

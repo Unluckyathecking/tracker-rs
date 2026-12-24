@@ -1,0 +1,45 @@
+name: Speed box
+
+on:
+  push:
+    branches: [unit-check-lab]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: unit-check-lab
+  cancel-in-progress: true
+
+jobs:
+  linux:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup show active-toolchain || rustup toolchain install
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          save-if: false
+      - name: Install ffmpeg
+        timeout-minutes: 5
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg libwayland-dev
+      - name: Without the doubts of a curve on a graph of speeds
+        run: |
+          git apply a.patch
+          cargo test --locked -p tracker-app --lib doubtful && exit 1
+          git apply -R a.patch
+      - name: Without the curve in the table, and without the limits for text
+        run: |
+          git apply b.patch
+          cargo test --locked -p tracker-app --test flow -- same:: typing:: && exit 1
+          git apply -R b.patch
+      - if: always()
+        run: |
+          cargo test --locked -p tracker-app --test flow -- same:: typing::
+      - if: always()
+        run: cargo test --locked -p tracker-app --lib
+      - if: always()
+        run: rustup component add clippy && cargo clippy --locked -p tracker-app --all-targets -- -D warnings

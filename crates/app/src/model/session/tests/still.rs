@@ -44,6 +44,16 @@ fn it_is_the_first_warning_with_or_without_a_curve() {
     assert_eq!(told(&finished()), 0);
 }
 
+pub(super) fn at_rest() -> Session {
+    let mut s = session();
+    s.use_tool(Some(Tool::Follow));
+    s.track(0, circle(place(0)));
+    stay(&mut s, 0, FRAMES);
+    s.follow_ended();
+    s.caught_up();
+    s
+}
+
 /// Followed at rest up to this frame, and then lost.
 fn lost_at(frame: usize) -> Session {
     let mut s = session();

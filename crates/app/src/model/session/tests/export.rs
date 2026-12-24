@@ -136,7 +136,7 @@ fn there_is_nothing_to_take_out_until_tracking_has_ended() {
     set_length(&mut s, "1");
     assert!(!s.can_export());
     s.show(0);
-    s.click(0, place(0));
+    s.track(0, circle(place(0)));
     let run = started(&mut s);
     s.follow_step(&step(0, Ok(tracked(0, 0, run))));
     assert!(!s.can_export());
