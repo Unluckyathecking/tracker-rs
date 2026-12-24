@@ -26,7 +26,7 @@ RULES = [
     ("nothing asked", M + "session/another.rs", "next.carried = taken.question();", "next.carried = taken.question().filter(|_| false);"),
     ("part of the motion kept", M + "session/another.rs", "between: None,", "between: fit.between,"),
     ("still being followed", T + "model.rs", "if !session.is_settled() {", "if !session.is_settled() && false {"),
-    ("lost not said", T + "model.rs", "let lost = session.lost();", "let lost = session.lost().filter(|_| false);"),
+    ("lost not said", T + "model.rs", "(session.lost(), session.zero_moved())", "(session.lost().filter(|_| false), session.zero_moved())"),
     ("wrong clip keeps what it dropped", M + "session/another.rs", "self.began.as_deref().cloned()", "self.began.as_deref().cloned().filter(|_| false)"),
     ("drawn line lost", M + "session/another.rs", "_ => self.draft,", "_ => None,"),
     ("project taken over", M + "desk.rs", "if opened.file.is_none() && opened.recovered.is_none()", "if opened.recovered.is_none()"),
