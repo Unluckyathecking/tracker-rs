@@ -100,7 +100,7 @@ fn told_length(calibration: &Calibration) -> Told {
 }
 
 /// As it was given, but without a long row of zeros.
-fn number(value: f64) -> String {
+pub fn number(value: f64) -> String {
     if (1e-4..1e6).contains(&value) {
         value.to_string()
     } else {

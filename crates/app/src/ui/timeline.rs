@@ -4,12 +4,13 @@
 use super::given::{self, Told};
 use super::screen::Screen;
 use super::signs::Sign;
+use super::speed;
 use super::theme::{is_short, palette};
 use super::widgets::{arrows, keep_arrows, sign_button};
 use crate::model::{Session, Step};
 use eframe::egui::{
-    Align, Color32, CursorIcon, DragValue, Frame, Label, Layout, Margin, Painter, Panel, Rect,
-    RichText, Sense, Stroke, StrokeKind, Ui, WidgetInfo, containers::menu::MenuButton, pos2, vec2,
+    Align, Color32, CursorIcon, Frame, Label, Layout, Margin, Painter, Panel, Rect, RichText,
+    Sense, Stroke, StrokeKind, Ui, WidgetInfo, pos2, vec2,
 };
 
 /// Width of the time beside the tape.
@@ -171,71 +172,18 @@ fn playhead(ui: &Ui, rect: Rect, x: f32) {
     );
 }
 
-/// Filming speeds that phones offer.
-const SPEEDS: [f64; 4] = [120.0, 240.0, 480.0, 960.0];
-
 /// The speed of filming and the length, in fewer words where the tape needs the room.
 fn given(ui: &mut Ui, session: &mut Session) {
-    let (speed, length) = (given::speed(session), given::length(session));
-    let all: Vec<&Told> = length.iter().chain([&speed]).collect();
+    let (told, length) = (given::speed(session), given::length(session));
+    let all: Vec<&Told> = length.iter().chain([&told]).collect();
     let rest = CLOCK + ui.spacing().item_spacing.x + LEAST_TAPE;
     let is_short = given::is_tight(ui, &all, rest);
     if is_short {
         ui.spacing_mut().button_padding.x = 6.0;
     }
-    slow_motion(ui, session, &speed, is_short);
+    let settled = session.is_settled();
+    ui.add_enabled_ui(settled, |ui| speed::button(ui, session, &told, is_short));
     if let Some(length) = &length {
         given::show_length(ui, session, length, is_short);
     }
-}
-
-fn slow_motion(ui: &mut Ui, session: &mut Session, told: &Told, is_short: bool) {
-    let filmed_at = session.project().filmed_at;
-    let settled = session.is_settled();
-    ui.add_enabled_ui(settled, |ui| {
-        let menu = MenuButton::from_button(told.button(is_short));
-        let (button, _) = menu.ui(ui, |ui| speeds(ui, session, filmed_at));
-        told.explain(button, is_short);
-    });
-}
-
-fn speeds(ui: &mut Ui, session: &mut Session, filmed_at: Option<f64>) {
-    ui.set_max_width(250.0);
-    let why = "If the clip plays in slow motion, times are too long. Say how many frames a second it was filmed at.";
-    // Outside the menu's own layout, which stretches the lines.
-    ui.vertical(|ui| ui.label(why));
-    ui.spacing_mut().button_padding = vec2(8.0, 4.0);
-    let plain = ui.selectable_label(filmed_at.is_none(), "Not slow motion");
-    if plain.clicked() {
-        session.set_filmed_at(None);
-        session.settle();
-    }
-    ui.horizontal(|ui| {
-        for speed in SPEEDS {
-            let chosen = filmed_at == Some(speed);
-            if ui.selectable_label(chosen, format!("{speed:.0}")).clicked() {
-                session.set_filmed_at(Some(speed));
-                session.settle();
-            }
-        }
-    });
-    ui.horizontal(|ui| {
-        let edge = Stroke::new(1.0, palette(ui).line);
-        ui.visuals_mut().widgets.inactive.bg_stroke = edge;
-        let label = ui.label("Other");
-        let mut rate = filmed_at.unwrap_or(session.project().clip.rate);
-        let field = DragValue::new(&mut rate)
-            .range(1.0..=100_000.0)
-            // Or only opening this would change a slower clip.
-            .clamp_existing_to_range(false)
-            .max_decimals(2)
-            .suffix(" a second");
-        let field = ui.add(field).labelled_by(label.id);
-        if field.changed() {
-            session.set_filmed_at(Some(rate));
-        }
-        if field.drag_stopped() || field.lost_focus() {
-            session.settle();
-        }
-    });
 }
