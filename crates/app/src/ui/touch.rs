@@ -38,7 +38,7 @@ pub fn act(
     }
     let by_pointer = ui.input(|i| i.pointer.any_released());
     let pointer = response.interact_pointer_pos().or(response.hover_pos());
-    let pointer = pointer.map(|p| view.to_video(p));
+    let pointer = pointer.map(|p| view.to_picture(p));
     move_cross(ui, response, session, screen);
     if ui.input(|i| i.pointer.is_moving()) {
         screen.cross = None;
@@ -66,7 +66,7 @@ fn drag(ui: &Ui, response: &Response, screen: &mut Screen, view: View) -> Option
     let mut drag = screen.drag.take();
     if response.drag_started() {
         drag = origin.zip(shown).map(|(from, frame)| {
-            let from = view.to_video(from);
+            let from = view.to_picture(from);
             Drag {
                 frame,
                 from,
@@ -81,7 +81,7 @@ fn drag(ui: &Ui, response: &Response, screen: &mut Screen, view: View) -> Option
     if let Some(now) = now
         && shown == Some(drag.frame)
     {
-        drag.to = view.to_video(now);
+        drag.to = view.to_picture(now);
         drag.is_far |= drag.from.distance(drag.to) * f64::from(view.scale) >= LEAST;
     }
     let Drag {

@@ -4,23 +4,50 @@ use super::screen::Screen;
 use super::toolbox::Toolbox;
 use super::view::View;
 use super::widgets::{arrows, keep_arrows};
-use super::{overlay, touch};
+use super::{overlay, touch, zoom};
 use crate::model::{Aim, Session, Tool};
 use eframe::egui::{
-    Align2, Color32, CursorIcon, FontId, Id, Rect, Response, Role, Sense, Ui, WidgetInfo, pos2,
+    Align2, Color32, CursorIcon, FontId, Id, PointerButton, Rect, Response, Role, Sense, Ui,
+    UiBuilder, WidgetInfo, pos2,
 };
 use tracker_core::geom::Point;
 
 pub fn show(ui: &mut Ui, session: &mut Session, screen: &mut Screen, tools: &mut Toolbox) {
     let space = ui.available_rect_before_wrap();
     ui.advance_cursor_after_rect(space);
-    let view = View::fit(space, &session.clip);
+    let (room, strip) = zoom::rooms(space, &session.clip);
+    let point = follow(session, screen);
+    let about = screen.cross.or(point);
+    let view = screen.zoom.act(ui, room, &session.clip, about);
+    paint(ui, screen, view);
+    // What is drawn on it may reach a little past the edge, but not to the buttons.
+    let over = &mut ui.new_child(UiBuilder::new().max_rect(room));
+    over.shrink_clip_rect(room.expand(6.0));
+    work(over, session, screen, view, tools);
+    screen.zoom.buttons(ui, strip, view);
+}
+
+/// Keep the object in sight as the frames change. Returns where it was last seen.
+fn follow(session: &Session, screen: &mut Screen) -> Option<Point> {
+    let frame = screen.shown()?;
+    let last = session.object().marks.range(..=frame).next_back();
+    let point = last.map(|(_, mark)| mark.pixel);
+    let is_wanted = !matches!(session.aim(), Aim::Length | Aim::InHand);
+    screen.zoom.follow(Some(frame), point.filter(|_| is_wanted));
+    point
+}
+
+fn paint(ui: &Ui, screen: &Screen, view: View) {
     let whole = Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
-    ui.painter().rect_filled(view.rect, 0.0, Color32::BLACK);
+    let painter = ui.painter().with_clip_rect(view.room);
+    painter.rect_filled(view.rect, 0.0, Color32::BLACK);
     if let Some((texture, covers)) = screen.picture() {
-        let place = view.place(covers);
-        ui.painter().image(texture, place, whole, Color32::WHITE);
+        painter.image(texture, view.place(covers), whole, Color32::WHITE);
     }
+}
+
+/// Take what is done to the video, and draw on it.
+fn work(ui: &mut Ui, session: &mut Session, screen: &mut Screen, view: View, tools: &mut Toolbox) {
     let in_hand = session.aim() == Aim::InHand;
     let takes_clicks = match session.aim() {
         Aim::Nothing => false,
@@ -28,7 +55,9 @@ pub fn show(ui: &mut Ui, session: &mut Session, screen: &mut Screen, tools: &mut
         _ => true,
     };
     let response = canvas(ui, session, view, takes_clicks);
-    let target = if in_hand {
+    let target = if screen.zoom.is_pulled(&response, view) {
+        None
+    } else if in_hand {
         touch::act(ui, &response, session, screen, view, tools)
     } else {
         screen.drag = None;
@@ -41,21 +70,27 @@ pub fn show(ui: &mut Ui, session: &mut Session, screen: &mut Screen, tools: &mut
     }
     // Tracking finds the middle by itself, and the loupe would hide what to click.
     let exact = session.aim() != Aim::Object(Tool::Follow) || screen.cross.is_some();
-    if let Some(target) = target.filter(|_| exact) {
+    if let Some(target) = target.filter(|_| exact && view.scale < PLAIN) {
         overlay::loupe(ui, screen, view, target);
     }
 }
 
+/// With pixels this large, in points, the loupe would only hide some of them.
+const PLAIN: f32 = 6.0;
+
 fn say_blank(ui: &Ui, view: View) {
     let text = "This picture could not be read from the video.";
     let (middle, font) = (Align2::CENTER_CENTER, FontId::proportional(15.0));
-    let at = view.rect.center();
+    let at = view.seen().center();
     ui.painter().text(at, middle, text, font, Color32::WHITE);
 }
 
-fn canvas(ui: &Ui, session: &Session, view: View, takes_clicks: bool) -> Response {
+fn canvas(ui: &mut Ui, session: &Session, view: View, takes_clicks: bool) -> Response {
     let id = Id::unique("video canvas");
-    let response = ui.interact(view.rect, id, Sense::click_and_drag());
+    // Only what is in sight, though its own place is that of the whole picture.
+    let mut inside = ui.new_child(UiBuilder::new().max_rect(view.room));
+    inside.shrink_clip_rect(view.room);
+    let response = inside.interact(view.rect, id, Sense::click_and_drag());
     let name = match session.aim() {
         _ if !takes_clicks => "Video",
         Aim::Nothing => "Video",
@@ -83,6 +118,10 @@ fn point(
     view: View,
 ) -> Option<Point> {
     let aim = session.aim();
+    // Drawing a line is the only drag that means something else here.
+    if aim != Aim::Length && response.dragged_by(PointerButton::Primary) {
+        screen.zoom.pan(response.drag_delta(), view);
+    }
     if aim == Aim::Nothing {
         screen.cross = None;
         screen.first_end = None;
@@ -97,7 +136,7 @@ fn point(
     let pointer = response
         .interact_pointer_pos()
         .or(response.hover_pos())
-        .map(|p| view.to_video(p));
+        .map(|p| view.to_picture(p));
     move_cross(ui, response, session, screen);
     if ui.input(|i| i.pointer.is_moving()) {
         screen.cross = None;
@@ -120,7 +159,7 @@ fn drag_line(ui: &Ui, response: &Response, session: &mut Session, screen: &mut S
         && let (Some(from), Some(to)) = ends
     {
         screen.first_end = None;
-        session.draw_line(view.to_video(from), view.to_video(to));
+        session.draw_line(view.to_picture(from), view.to_picture(to));
     }
     if response.drag_stopped() {
         session.finish_line();
@@ -137,10 +176,15 @@ pub fn move_cross(ui: &Ui, response: &Response, session: &Session, screen: &mut 
     let (w, h) = (session.clip.width as f64, session.clip.height as f64);
     let by_keyboard = !ui.input(|i| i.pointer.any_down() || i.pointer.any_released());
     if by_keyboard {
-        let at = screen.cross.unwrap_or(Point::new(w / 2.0, h / 2.0));
-        let by = arrows(ui).unwrap_or_default();
-        let (x, y) = (at.x + f64::from(by.x), at.y + f64::from(by.y));
-        screen.cross = Some(Point::new(x.clamp(0.0, w), y.clamp(0.0, h)));
+        let at = screen.cross;
+        let at = at.unwrap_or_else(|| screen.zoom.middle(&session.clip));
+        let by = arrows(ui).map(|by| by * screen.zoom.step());
+        let (x, y) = by.map_or((0.0, 0.0), |by| (f64::from(by.x), f64::from(by.y)));
+        let to = Point::new((at.x + x).clamp(0.0, w), (at.y + y).clamp(0.0, h));
+        screen.cross = Some(to);
+        if by.is_some() {
+            screen.zoom.show(to);
+        }
     }
 }
 

@@ -57,7 +57,7 @@ fn line(ui: &Ui, session: &mut Session, screen: &Screen, view: View) {
     let active = session.aim() == Aim::Length;
     let (a, b) = (view.to_screen(a), view.to_screen(b));
     let colour = palette(ui).now;
-    let painter = ui.painter().with_clip_rect(view.rect.expand(2.0));
+    let painter = ui.painter().with_clip_rect(view.seen().expand(2.0));
     outlined(&painter, [a, b], if active { 3.0 } else { 1.5 }, colour);
     let across = (b - a).normalized().rot90() * if active { 0.0 } else { 6.0 };
     for end in [a, b] {
@@ -67,11 +67,12 @@ fn line(ui: &Ui, session: &mut Session, screen: &Screen, view: View) {
         session.project().calibration.scale,
         Some(Scale::Line { .. })
     );
-    if known && !session.is_drafting() {
+    let in_sight = Rect::from_two_pos(a, b).intersects(view.seen());
+    if known && in_sight && !session.is_drafting() {
         // Past the upper end, away from the axes and what moves beside the line.
         let (low, high) = if a.y > b.y { (a, b) } else { (b, a) };
         let at = high + (high - low).normalized() * 20.0;
-        plate(&painter, view.rect, at, &known_length(session));
+        plate(&painter, view.seen(), at, &known_length(session));
     }
     // The end being chosen is under the pointer, and a handle would take the click.
     if active && screen.first_end.is_none() {
@@ -96,7 +97,7 @@ fn ends(ui: &Ui, session: &mut Session, view: View) {
             return;
         };
         let at = view.to_screen(if end == End::First { a } else { b });
-        let handle = handle(ui, at, name, view.scale);
+        let handle = handle(ui, at, name, view.nudge());
         handle.paint(ui, at, palette(ui).now);
         if let Some(by) = handle.moved {
             session.move_end(end, view.to_video(at + by));
@@ -109,7 +110,7 @@ fn ends(ui: &Ui, session: &mut Session, view: View) {
 
 fn points(ui: &Ui, session: &Session, screen: &Screen, view: View) {
     let p = palette(ui);
-    let painter = ui.painter().with_clip_rect(view.rect);
+    let painter = ui.painter().with_clip_rect(view.seen());
     let marking = session.aim() == Aim::Object(Tool::Mark);
     // Fainter while marking, or they would hide what to click.
     let (edge, fill) = if marking {
@@ -150,9 +151,9 @@ fn axes(ui: &Ui, session: &mut Session, view: View) {
     // Angles go anticlockwise and the screen's y goes down.
     let along = vec2(angle.cos(), -angle.sin());
     let up = vec2(-angle.sin(), -angle.cos());
-    let painter = ui.painter().with_clip_rect(view.rect.expand(14.0));
+    let painter = ui.painter();
     for (way, name) in [(along, "x"), (up, "y")] {
-        arrow(&painter, origin, way * ARROW);
+        arrow(painter, origin, way * ARROW);
         let at = origin + way * (ARROW + 13.0);
         painter.circle_filled(at, 9.0, Color32::from_black_alpha(170));
         let font = FontId::proportional(14.0);
@@ -176,7 +177,7 @@ fn arrow(painter: &Painter, from: Pos2, reach: Vec2) {
 
 fn zero(ui: &Ui, session: &mut Session, view: View, at: Pos2) {
     let name = "Zero point";
-    let handle = handle(ui, at, name, view.scale);
+    let handle = handle(ui, at, name, view.nudge());
     handle.paint(ui, at, palette(ui).accent);
     if let Some(by) = handle.moved {
         session.move_zero(view.to_video(at + by));

@@ -1,6 +1,7 @@
 //! Keys that work wherever the keyboard is, except in a text box.
 
 use super::dialogs::Dialog;
+use super::screen::Screen;
 use super::toolbox::Toolbox;
 use crate::model::{Aim, Desk, Request, Session, Step, Tool};
 use eframe::egui::{Context, Key, KeyboardShortcut, Modifiers};
@@ -22,7 +23,13 @@ pub fn quit(ctx: &Context, desk: &mut Desk) {
     }
 }
 
-pub fn act(ctx: &Context, desk: &mut Desk, dialog: &mut Option<Dialog>, tools: &mut Toolbox) {
+pub fn act(
+    ctx: &Context,
+    desk: &mut Desk,
+    dialog: &mut Option<Dialog>,
+    tools: &mut Toolbox,
+    screen: &mut Screen,
+) {
     let pressed = |keys: KeyboardShortcut| ctx.input_mut(|i| i.consume_shortcut(&keys));
     if pressed(OPEN) {
         desk.request(Request::AskWhatToOpen);
@@ -50,6 +57,7 @@ pub fn act(ctx: &Context, desk: &mut Desk, dialog: &mut Option<Dialog>, tools: &
     let Some(session) = desk.session_mut() else {
         return;
     };
+    screen.zoom.keys(ctx);
     if pressed(REDO) || pressed(REDO_TOO) {
         session.redo();
     }
@@ -63,7 +71,7 @@ pub fn act(ctx: &Context, desk: &mut Desk, dialog: &mut Option<Dialog>, tools: &
     // These also mean something to whatever has the keyboard.
     if !ctx.egui_wants_keyboard_input() {
         if session.aim() == Aim::Object(Tool::Mark) && session.is_done(Step::Object) {
-            mend(ctx, session);
+            mend(ctx, session, screen);
         }
         travel(ctx, session);
     }
@@ -71,7 +79,7 @@ pub fn act(ctx: &Context, desk: &mut Desk, dialog: &mut Option<Dialog>, tools: &
 
 /// Keys for marking by hand. The arrows are taken here before they move through the
 /// clip.
-fn mend(ctx: &Context, session: &mut Session) {
+fn mend(ctx: &Context, session: &mut Session, screen: &mut Screen) {
     let count = |held, key| ctx.input_mut(|i| i.count_and_consume_key(held, key)) as f64;
     let along = |on, back| {
         let ten = count(Modifiers::SHIFT, on) - count(Modifiers::SHIFT, back);
@@ -82,7 +90,10 @@ fn mend(ctx: &Context, session: &mut Session) {
         along(Key::ArrowDown, Key::ArrowUp),
     );
     if by != Point::default() {
-        session.nudge(by);
+        session.nudge(by * f64::from(screen.zoom.step()));
+        if let Some(mark) = session.object().marks.get(&session.frame()) {
+            screen.zoom.show(mark.pixel);
+        }
     }
     if count(Modifiers::NONE, Key::Backspace) > 0.0 {
         session.back();

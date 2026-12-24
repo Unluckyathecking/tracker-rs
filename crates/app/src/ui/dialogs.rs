@@ -208,6 +208,8 @@ fn keys(ui: &mut Ui) {
         ("Backspace".into(), "Marking by hand: go back a point"),
         ("Enter".into(), "Marking by hand: skip this frame"),
         ("Delete".into(), "Delete the point in this frame"),
+        ("+ −".into(), "Look closer at the video, or see more"),
+        ("0".into(), "Fit the whole picture"),
         ("Esc".into(), "Stop tracking, or put a tool away"),
         (format!("{command} T"), "Find a tool"),
         (format!("{command} O"), "Open"),

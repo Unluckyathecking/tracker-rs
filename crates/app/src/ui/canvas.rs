@@ -42,7 +42,7 @@ impl Canvas<'_> {
     /// For anything that the rest does not do. It works in points on the screen and
     /// draws nothing outside the picture.
     pub fn painter(&self) -> Painter {
-        self.ui.painter().with_clip_rect(self.view.rect)
+        self.ui.painter().with_clip_rect(self.view.seen())
     }
 
     /// The colour for what a tool draws.
@@ -57,10 +57,14 @@ impl Canvas<'_> {
         outlined(&self.painter(), ends, width, self.colour());
     }
 
-    /// Text on a dark plate, a little above this place and kept inside the picture.
+    /// Text on a dark plate, a little above this place and kept inside the picture. It
+    /// is left out while the place is out of sight.
     pub fn label(&self, at: Point, text: &str) {
-        let above = self.to_screen(at) - eframe::egui::vec2(0.0, 18.0);
-        plate(&self.painter(), self.view.rect, above, text);
+        let (at, seen) = (self.to_screen(at), self.view.seen());
+        if seen.contains(at) {
+            let above = at - eframe::egui::vec2(0.0, 18.0);
+            plate(&self.painter(), seen, above, text);
+        }
     }
 
     /// Something to drag, or to move with the arrow keys. It takes the click from the
@@ -70,10 +74,10 @@ impl Canvas<'_> {
             return Grip::default();
         }
         let place = self.to_screen(at);
-        let handle = handle(self.ui, place, name, self.view.scale);
+        let handle = handle(self.ui, place, name, self.view.nudge());
         handle.paint(self.ui, place, self.colour());
         Grip {
-            to: handle.moved.map(|by| self.view.to_video(place + by)),
+            to: handle.moved.map(|by| self.view.to_picture(place + by)),
             is_let_go: handle.is_let_go(),
         }
     }

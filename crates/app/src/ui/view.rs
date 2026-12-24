@@ -9,6 +9,10 @@ pub struct View {
     pub rect: Rect,
     /// Points on the screen for each pixel of the video.
     pub scale: f32,
+    /// The part of the screen that the video has. Closer up the picture is larger.
+    pub room: Rect,
+    /// How far one press of an arrow key moves something, in the video's pixels.
+    pub step: f32,
 }
 
 impl View {
@@ -20,6 +24,8 @@ impl View {
         Self {
             rect: Rect::from_center_size(space.center(), size * scale),
             scale,
+            room: space,
+            step: 1.0,
         }
     }
 
@@ -27,10 +33,25 @@ impl View {
         self.rect.min + vec2(p.x as f32, p.y as f32) * self.scale
     }
 
-    /// Points outside the picture go to its edge.
+    /// This works outside the picture as well, as `to_screen` does.
     pub fn to_video(self, p: Pos2) -> Point {
-        let p = (self.rect.clamp(p) - self.rect.min) / self.scale;
+        let p = (p - self.rect.min) / self.scale;
         Point::new(f64::from(p.x), f64::from(p.y))
+    }
+
+    /// The same for what has to be in the picture. Places outside it go to its edge.
+    pub fn to_picture(self, p: Pos2) -> Point {
+        self.to_video(self.rect.clamp(p))
+    }
+
+    /// The part of the picture that is in sight.
+    pub fn seen(self) -> Rect {
+        self.rect.intersect(self.room)
+    }
+
+    /// How far one press of an arrow key moves something, in points.
+    pub fn nudge(self) -> f32 {
+        self.step * self.scale
     }
 
     /// The part of a picture around a point, `width` of the video's pixels across.
@@ -63,7 +84,9 @@ mod tests {
         assert_eq!(view.rect.center(), space.center());
         let p = Point::new(123.0, 45.5);
         assert!(view.to_video(view.to_screen(p)).distance(p) < 1e-3);
-        assert_eq!(view.to_video(pos2(0.0, 0.0)), Point::new(0.0, 0.0));
+        assert_eq!(view.to_picture(pos2(0.0, 0.0)), Point::new(0.0, 0.0));
+        let outside = Point::new(-300.0, 900.0);
+        assert!(view.to_video(view.to_screen(outside)).distance(outside) < 1e-3);
     }
 
     /// Stretched over the whole video, everything in it would be drawn beside its

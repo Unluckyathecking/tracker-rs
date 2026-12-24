@@ -2,6 +2,7 @@
 
 use super::remarks::Headline;
 use super::touch::Drag;
+use super::zoom::Zoom;
 use crate::model::{Pictures, Session, for_screen};
 use eframe::egui::{ColorImage, Context, TextureHandle, TextureId, TextureOptions, Vec2, vec2};
 use tracker_core::geom::Point;
@@ -14,6 +15,7 @@ pub struct Screen {
     shown: Option<usize>,
     /// Whether the clip has no picture for the frame on show.
     blank: bool,
+    pub zoom: Zoom,
     /// Where the keyboard points on the video, in its pixels.
     pub cross: Option<Point>,
     /// The first end of a line, while the second is being chosen.

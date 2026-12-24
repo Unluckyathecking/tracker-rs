@@ -23,6 +23,7 @@ mod video;
 mod view;
 mod welcome;
 mod widgets;
+mod zoom;
 
 pub use canvas::{Canvas, Grip};
 
@@ -116,7 +117,13 @@ impl Window {
             || self.desk.missing().is_some();
         dialogs::show(ui.ctx(), &mut self.desk, &mut self.dialog, &mut self.tools);
         if !asking {
-            keys::act(ui.ctx(), &mut self.desk, &mut self.dialog, &mut self.tools);
+            keys::act(
+                ui.ctx(),
+                &mut self.desk,
+                &mut self.dialog,
+                &mut self.tools,
+                &mut self.screen,
+            );
         }
         self.tell_tools();
     }
