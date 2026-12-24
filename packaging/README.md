@@ -1,6 +1,6 @@
 # Making the downloads
 
-`.github/workflows/package.yml` builds the programs, packs them, and tries each download on a fresh machine. It installs or unpacks it, checks that no other ffmpeg is there, and reads a clip with its ffmpeg and with the `opt-track` command. The window is still an empty program, so it is only started: once it can open a clip, set `WINDOW_OPENS_CLIPS` in the workflow to `true`, and it opens the clip there too. It publishes nothing: the files are kept with the run.
+`.github/workflows/package.yml` builds the programs, packs them, and tries each download on a fresh machine. It installs or unpacks it, checks that no other ffmpeg is there, reads a clip with its ffmpeg and with the `opt-track` command, and opens the clip in the window. A picture of the screen is kept with the run. It publishes nothing: the files are kept with the run.
 
 | System | Download | Needs an administrator |
 | --- | --- | --- |
