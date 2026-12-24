@@ -43,6 +43,13 @@ fn main() {
             project.put(0, r[1] as usize, mark);
         }
         let analysis = project.analyse(&project.objects[0]).unwrap();
+        for row in &analysis.rows {
+            let y = row.state.position.y;
+            println!(
+                "P|{scene}|{}|{:?}|{}|{}|{}",
+                row.frame, row.run, row.state.time, y.value, y.sigma
+            );
+        }
         for (what, from) in [("release", go[&scene]), ("whole", -1.0)] {
             let choice = FitChoice {
                 axis: Axis::Y,
