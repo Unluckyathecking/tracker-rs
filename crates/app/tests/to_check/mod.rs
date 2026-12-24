@@ -389,7 +389,7 @@ fn draw_for_a_look() {
             keep(&mut person, "5-hard");
             println!("HEIGHT {name} {dark} {}", person.graph_height());
             if name != "large" {
-                person.click("Look at the places to check");
+                person.click("Show the places to check");
                 keep(&mut person, "5-hard-asked");
             }
             person.click("Next place to check");
