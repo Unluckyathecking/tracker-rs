@@ -107,7 +107,9 @@ fn metres(ui: &mut Ui, session: &mut Session, name: &str, far: f64) -> f64 {
     let read = read.take().or(is_new.then_some(None));
     if let Some(wrong) = read {
         ui.data_mut(|data| match wrong {
-            Some(why) => data.insert_temp(field.id, Wrong(why)),
+            Some(why) => {
+                data.insert_temp(field.id, Wrong(why));
+            }
             None => data.remove::<Wrong>(field.id),
         });
     }
