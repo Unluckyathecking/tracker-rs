@@ -1,12 +1,14 @@
 //! From marks to a graph and a spreadsheet, for motion that is known.
 
+use calamine::{Reader, Xlsx};
+use std::io::Cursor;
 use tracker_core::analysis::{Analysis, Quantity};
 use tracker_core::calibration::Scale;
-use tracker_core::export::{Graph, GraphError, csv, svg};
+use tracker_core::export::{Graph, GraphError, Origin, csv, svg, xlsx};
 use tracker_core::fit::{FitError, Model};
 use tracker_core::geom::Point;
 use tracker_core::project::{Axis, Clip, FitChoice, Mark, Project, TrackedObject};
-use tracker_core::table::Decimal;
+use tracker_core::table::{Decimal, Direction, Table};
 
 /// Frames a second in the file. It was filmed at four times that.
 const RATE: f64 = 30.0;
@@ -178,6 +180,62 @@ fn a_name_never_stands_for_two_things() {
         Model::DampedSine.equation_for("y"),
         Model::DampedSine.equation()
     );
+}
+
+/// The words on a workbook's page about uncertainties.
+fn about(table: &Table) -> String {
+    let file = xlsx(table, &Origin::default(), None).unwrap();
+    let mut book: Xlsx<_> = calamine::open_workbook_from_rs(Cursor::new(file)).unwrap();
+    let page = book.worksheet_range("About").unwrap();
+    let row = page
+        .rows()
+        .find(|row| row[0].to_string().starts_with("Uncertainty"));
+    row.unwrap()[1].to_string()
+}
+
+/// The words of a drawing in the order they are drawn, one space between them.
+fn printed(drawing: &str) -> String {
+    let texts = drawing.split("<text").skip(1);
+    let words = texts.filter_map(|text| text.split_once('>')?.1.split_once('<'));
+    words.map(|(words, _)| words).collect::<Vec<_>>().join(" ")
+}
+
+#[test]
+fn what_the_scale_leaves_uncertain_is_said_wherever_uncertainties_are() {
+    let scaled = bounce();
+    let mut unscaled = scaled.clone();
+    unscaled.calibration.scale = None;
+    let sentence = analyse(&scaled).not_covered;
+    for (project, has_scale) in [(&scaled, true), (&unscaled, false)] {
+        let analysis = analyse(project);
+        let table = analysis.table();
+        let drawing = svg(&table, &drawn(project, RISE), Decimal::Point).unwrap();
+        assert_eq!(printed(&drawing).contains(&sentence), has_scale);
+        // In lines, not in smaller print.
+        let first = drawing
+            .lines()
+            .find(|line| line.contains("The uncertainty does"));
+        assert_eq!(first.is_some(), has_scale);
+        assert!(first.is_none_or(|line| line.contains("font-size=\"15.00\"")));
+        let shown = analysis.about_uncertainties();
+        let covers = shown.strip_prefix("± gives a 95 % interval. ").unwrap();
+        assert_eq!(covers.contains(&sentence), has_scale);
+        let said = about(&table);
+        let start = "Each number in a column headed ± is half the width of a 95 % interval.";
+        assert_eq!(said, format!("{start} {covers}"));
+        // Choosing and sorting columns must not lose it.
+        let y = Quantity::Y.column();
+        let part = table.choose(&[Analysis::TIME_COLUMN, y]).unwrap();
+        assert_eq!(about(&part.sorted_by(1, Direction::Down).unwrap()), said);
+        // A graph without any uncertainty has nothing to explain.
+        let bare = Graph {
+            y: 0,
+            x: Analysis::TIME_COLUMN,
+            ..Graph::default()
+        };
+        let drawing = svg(&table, &bare, Decimal::Point).unwrap();
+        assert!(!printed(&drawing).contains("does not cover"));
+    }
 }
 
 #[test]

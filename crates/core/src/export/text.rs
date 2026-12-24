@@ -1,6 +1,6 @@
 //! A table as text that spreadsheets read: tab-separated to paste, CSV to open.
 
-use super::{Field, strips};
+use super::{Field, Strip, strips};
 use crate::table::{Decimal, Table};
 use unicode_properties::{GeneralCategoryGroup, UnicodeGeneralCategory};
 
@@ -9,7 +9,7 @@ use unicode_properties::{GeneralCategoryGroup, UnicodeGeneralCategory};
 /// `decimal` has to match the spreadsheet's own language settings, or `9.81` may
 /// be read as text or as a date.
 pub fn clipboard(table: &Table, decimal: Decimal) -> String {
-    rows(table, decimal, "\t").join("\n") + "\n"
+    rows(table, &strips(table), decimal, "\t").join("\n") + "\n"
 }
 
 /// The contents of a `.csv` file, as UTF-8.
@@ -17,13 +17,27 @@ pub fn clipboard(table: &Table, decimal: Decimal) -> String {
 /// With decimal commas the columns are separated by semicolons, as spreadsheets
 /// set to those languages expect. The mark at the start tells Excel that the
 /// file is UTF-8; without it `±` and `²` come out as other characters.
+///
+/// What the uncertainties mean is in the first row of a last column, so that every
+/// line has as many cells. A table without coverage says nothing about them.
 pub fn csv(table: &Table, decimal: Decimal) -> String {
     let separator = match decimal {
         Decimal::Point => ",",
         Decimal::Comma => ";",
     };
+    let about = table.about_uncertainties();
+    let about = about.filter(|_| !table.coverage().full.is_empty() && table.rows() > 0);
+    let mut strips = strips(table);
+    strips.extend(about.as_deref().map(|about| {
+        let mut fields = vec![Field::Empty; table.rows()];
+        fields[0] = Field::Text(about);
+        Strip {
+            heading: "Notes".into(),
+            fields,
+        }
+    }));
     let mut text = String::from("\u{feff}");
-    for row in rows(table, decimal, separator) {
+    for row in rows(table, &strips, decimal, separator) {
         // Readers skip empty lines, which would move the rows below up.
         text += if row.is_empty() { "\"\"" } else { &row };
         text += "\r\n";
@@ -31,8 +45,7 @@ pub fn csv(table: &Table, decimal: Decimal) -> String {
     text
 }
 
-fn rows(table: &Table, decimal: Decimal, separator: &str) -> Vec<String> {
-    let strips = strips(table);
+fn rows(table: &Table, strips: &[Strip], decimal: Decimal, separator: &str) -> Vec<String> {
     // A program that splits at another character sees `-1,5 cm` as one piece. A
     // quote between a number and the text after it keeps them apart. Pasted text
     // is always split at its tabs.

@@ -1,7 +1,8 @@
 //! Results as a table, ready to be drawn or saved.
 
 use super::{Analysis, LeftOut, Quantity, Row};
-use crate::table::{Column, Table, Value};
+use crate::export::csv;
+use crate::table::{Column, Decimal, Table, Value};
 
 /// A line of the table: a point that is used, or one that is only shown.
 #[derive(Clone, Copy)]
@@ -44,7 +45,7 @@ impl Analysis {
 
     /// Every point with its whole uncertainties. Those left out by the user have their
     /// place only, and are marked as left out. Show [`Analysis::about_uncertainties`]
-    /// with it.
+    /// with it. Graphs and workbooks made from it say what they need to by themselves.
     pub fn table(&self) -> Table {
         let used = self.rows.iter().map(Line::Used);
         let mut lines: Vec<Line> = used
@@ -77,10 +78,16 @@ impl Analysis {
             assumed,
         ));
         let table = Table::new(columns).expect("every column has an entry for each line");
+        let table = table.with_coverage(self.coverage());
         let left_out = (0..lines.len()).filter(|&k| matches!(lines[k], Line::LeftOut(_)));
         left_out.fold(table, |table, k| {
             table.with_left_out(k, true).expect("the line is there")
         })
+    }
+
+    /// [`Analysis::table`] as the contents of a file that spreadsheets open.
+    pub fn csv(&self) -> String {
+        csv(&self.table(), Decimal::Point)
     }
 }
 
