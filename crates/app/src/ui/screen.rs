@@ -18,6 +18,8 @@ pub struct Screen {
     pub first_end: Option<Point>,
     /// The length has just been drawn and needs a number.
     pub wants_length: bool,
+    /// The box for the length has just been gone to, so typing replaces what it says.
+    pub replaces_length: bool,
     /// Whether to show everything about the results, if the user has said so.
     pub detail: Option<bool>,
 }

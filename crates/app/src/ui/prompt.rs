@@ -5,8 +5,8 @@ use super::theme::{is_short, palette};
 use super::widgets::{fits, main_button, main_button_if};
 use crate::model::{Aim, Desk, Session, Step, Tool, Trouble, Unit, advice};
 use eframe::egui::{
-    Align, Button, Color32, ComboBox, DragValue, FontId, Frame, Key, Layout, Margin, Panel,
-    RichText, Stroke, StrokeKind, TextEdit, Ui, vec2,
+    Align, Button, Color32, ComboBox, DragValue, FontId, Frame, Id, Key, Layout, Margin, Panel,
+    RichText, Stroke, StrokeKind, TextEdit, Ui, text::CCursorRange, vec2,
 };
 
 pub fn show(ui: &mut Ui, desk: &mut Desk, screen: &mut Screen) {
@@ -317,6 +317,14 @@ fn length(ui: &mut Ui, session: &mut Session, screen: &mut Screen) {
     if std::mem::take(&mut screen.wants_length) {
         field.request_focus();
     }
+    if field.gained_focus() {
+        screen.replaces_length = true;
+    }
+    if screen.replaces_length {
+        select_all(ui, field.id, &session.length_text);
+        // A click moves the cursor until the button is let go.
+        screen.replaces_length = ui.input(|i| i.pointer.any_down());
+    }
     if field.has_focus() {
         let ring = Stroke::new(2.0, palette(ui).now);
         let around = field.rect.expand(1.0);
@@ -338,6 +346,13 @@ fn length(ui: &mut Ui, session: &mut Session, screen: &mut Screen) {
     if ready && (set || entered) {
         session.set_length();
     }
+}
+
+fn select_all(ui: &Ui, field: Id, text: &str) {
+    let mut state = TextEdit::load_state(ui.ctx(), field).unwrap_or_default();
+    let all = CCursorRange::select_all_str(text);
+    state.cursor.set_char_range(Some(all));
+    TextEdit::store_state(ui.ctx(), field, state);
 }
 
 fn unit(ui: &mut Ui, session: &mut Session) {
