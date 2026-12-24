@@ -7,6 +7,8 @@ mod write;
 pub use check::quoted;
 pub use file::ProjectError;
 pub use write::write_whole;
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) use write::{flush, names as part_names};
 
 use crate::calibration::{CLICK_SIGMA, Calibration, CalibrationError, Mapping};
 use crate::fit::Model;

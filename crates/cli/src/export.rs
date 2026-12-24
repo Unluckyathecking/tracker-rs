@@ -7,7 +7,7 @@ use crate::output::{check_new, name, note, print, shown, write_new};
 use crate::{parse, report};
 use anyhow::{Context, Result, anyhow, bail, ensure};
 use clap::Args;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use tracker_core::project::{Project, ProjectError, TrackedObject, quoted};
 
 #[derive(Args)]
@@ -28,7 +28,7 @@ pub fn run(options: &Options) -> Result<()> {
     if let Some(csv) = &options.csv {
         check_new(csv)?;
     }
-    let project = open(options)?;
+    let project = open(&options.project)?;
     let object = choose(&project, options)?;
     let analysis = project.analyse(object)?;
     ensure!(
@@ -61,8 +61,8 @@ pub fn run(options: &Options) -> Result<()> {
     print(&curve)
 }
 
-fn open(options: &Options) -> Result<Project> {
-    let project = Project::open(&options.project).map_err(|why| {
+pub fn open(path: &Path) -> Result<Project> {
+    let project = Project::open(path).map_err(|why| {
         let next = match why {
             ProjectError::Io(_) => "Check its name, and which folder it is in.",
             ProjectError::Damaged(_) => "Choose a file that was saved as a project.",
@@ -74,7 +74,7 @@ fn open(options: &Options) -> Result<Project> {
             ProjectError::Damaged(_) => "This is not a project file, or it is damaged.".into(),
             why => shown(&why.to_string()),
         };
-        anyhow!("{}: {why}\n{next}", name(&options.project))
+        anyhow!("{}: {why}\n{next}", name(path))
     })?;
     // It becomes part of the headings, and the project may be someone else's.
     parse::unit(project.calibration.unit())

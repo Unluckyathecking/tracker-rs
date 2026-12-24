@@ -3,8 +3,10 @@
 mod made;
 
 use made::{Clip, clip, convert};
+use tracker_core::film::{Film, Kind};
 use tracker_core::image::Yuv;
-use tracker_core::video::{Codec, Picture, Video, encode};
+use tracker_core::project::{self, Project};
+use tracker_core::video::{Codec, Picture, Stop, Video, encode};
 
 const COUNT: usize = 30;
 
@@ -67,6 +69,23 @@ fn pictures_that_cannot_be_decoded_are_counted() {
     assert_eq!(read(20), (left(20), 3, note(3)));
     let one = "1 picture could not be read and was skipped.";
     assert_eq!(read(22), (left(22), 1, Some(one.into())));
+}
+
+#[test]
+fn a_film_tells_of_pictures_it_leaves_out() {
+    let file = damaged(&["mjpeg"], "damage-film.avi", &[7, 20]);
+    let video = Video::open(&file.0).unwrap();
+    let project = Project::new(project::Clip::of(&video));
+    let folder = clip("damage-film");
+    let film = Film::new(&video, &project, Kind::Pictures);
+    let notes = film.write(&folder.0, &Stop::default(), |_| {}).unwrap();
+    let there = |n: usize| folder.0.join(format!("frame-{n:06}.png")).exists();
+    let kept: Vec<usize> = (0..COUNT).filter(|n| there(*n)).collect();
+    std::fs::remove_dir_all(&folder.0).unwrap();
+    let left: Vec<usize> = (0..COUNT).filter(|n| ![7, 20].contains(n)).collect();
+    assert_eq!(kept, left);
+    let note = "2 pictures could not be read and are left out. The others keep their times.";
+    assert_eq!(notes, [note]);
 }
 
 /// VP8 marks pictures that are only there to help decode others. One wiped out can
