@@ -8,6 +8,7 @@ use tracker_core::project::Project;
 
 const THERE: Point = Point { x: 60.0, y: 70.0 };
 const HALF_DRAWN: &str = "Click the other end.";
+const ASKED: &str = "Looking at what you clicked.";
 
 /// With this chosen for a click on the video.
 fn person_with<'a>(what: &str) -> (Person<'a>, Held) {
@@ -53,7 +54,8 @@ struct State {
     can_undo: Option<&'static str>,
     line: Option<(Point, Point)>,
     is_half_drawn: bool,
-    asked_at: Option<Point>,
+    /// A click asks about its place, and here no answer comes.
+    is_asking: bool,
 }
 
 fn state(person: &Person<'_>) -> State {
@@ -65,7 +67,7 @@ fn state(person: &Person<'_>) -> State {
         can_undo: session.can_undo(),
         line: session.line(),
         is_half_drawn: person.sees(HALF_DRAWN),
-        asked_at: session.asked_at(),
+        is_asking: person.sees(ASKED),
     }
 }
 
@@ -86,9 +88,9 @@ fn harm(person: &mut Person<'_>, before: &State) -> Option<String> {
     person.press_with(Modifiers::COMMAND, Key::Z);
     let is_back = state(person).project == before.project;
     Some(format!(
-        "points put {put:?}, frame {} -> {}, line {:?}, half drawn {}, asked at {:?}, Undo \
+        "points put {put:?}, frame {} -> {}, line {:?}, half drawn {}, asks {}, Undo \
          says {:?}, one Undo brings the project back: {is_back}",
-        before.frame, now.frame, now.line, now.is_half_drawn, now.asked_at, now.can_undo
+        before.frame, now.frame, now.line, now.is_half_drawn, now.is_asking, now.can_undo
     ))
 }
 
@@ -145,7 +147,7 @@ fn is_drawn(person: &Person<'_>, what: &str) -> bool {
 }
 
 /// Click as if there had never been a menu.
-fn click_as_usual(person: &mut Person<'_>, what: &str, by_touch: bool) {
+fn click_as_usual(person: &mut Person<'_>, held: &Held, what: &str, by_touch: bool) {
     let before = state(person);
     match what {
         "length" | "tape" => {
@@ -156,8 +158,9 @@ fn click_as_usual(person: &mut Person<'_>, what: &str, by_touch: bool) {
         }
         "Track it" => {
             click(person, THERE, by_touch);
-            let asked = person.session().asked_at().expect("a place asked about");
-            assert!(asked.distance(THERE) < 1.0, "{asked:?}");
+            assert!(person.sees(ASKED), "touch {by_touch}");
+            let looks = held.looks();
+            assert!(looks.last().unwrap().distance(THERE) < 1.0, "{looks:?}");
         }
         _ => {
             click(person, THERE, by_touch);
@@ -180,7 +183,7 @@ fn a_click_that_closes_a_menu_does_nothing_else() {
     let mut harms = Vec::new();
     for what in all {
         for by_touch in [false, true] {
-            let (mut person, _held) = person_with(what);
+            let (mut person, held) = person_with(what);
             let before = state(&person);
             open_menu(&mut person);
             assert_eq!(state(&person), before, "{what}");
@@ -194,7 +197,7 @@ fn a_click_that_closes_a_menu_does_nothing_else() {
             click(&mut person, THERE, by_touch);
             assert_eq!(state(&person), before, "{what}, touch {by_touch}, twice");
             pass(&mut person, 0.6);
-            click_as_usual(&mut person, what, by_touch);
+            click_as_usual(&mut person, &held, what, by_touch);
         }
     }
     assert!(harms.is_empty(), "\n{}", harms.join("\n"));
@@ -250,26 +253,37 @@ fn tracking_goes_on_after_a_click_that_closes_a_menu() {
     }
 }
 
+/// What a press on the video can change, and whether tracking goes on.
+fn all(person: &Person<'_>) -> (State, bool) {
+    (state(person), person.session().is_following())
+}
+
 #[test]
 fn escape_closes_a_menu_before_it_ends_anything_else() {
     for what in ["Mark by hand", "Move point", "Add point", "tape", "run"] {
-        let (mut person, held) = person_with(if what == "run" { "Track it" } else { what });
-        if what == "run" {
+        let start = || {
+            if what != "run" {
+                return person_with(what);
+            }
+            let (mut person, held) = person_at(LAPTOP);
             let (at, _) = show_circle(&mut person, &held, 0.6);
             quick_click(&mut person, at);
-        }
-        let now = |person: &Person<'_>| (state(person), person.session().is_following());
+            assert!(person.session().is_following());
+            (person, held)
+        };
+        let (mut person, _held) = start();
         open_menu(&mut person);
-        let before = now(&person);
-        assert_eq!(before.1, what == "run");
+        let before = all(&person);
         person.press(Key::Escape);
         assert!(!is_open(&person), "{what}");
-        assert_eq!(now(&person), before, "{what}");
+        assert_eq!(all(&person), before, "{what}");
         person.press(Key::Escape);
-        let after = now(&person);
-        assert!(
-            !after.1 && (what == "run" || after.0.aim != before.0.aim),
-            "{what}"
-        );
+        // The next one does what it does without a menu.
+        let (mut other, _held) = start();
+        other.press(Key::Escape);
+        assert_eq!(all(&person), all(&other), "{what}");
+        if ["tape", "run"].contains(&what) {
+            assert_ne!(all(&person), before, "{what}");
+        }
     }
 }
