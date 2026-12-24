@@ -63,6 +63,8 @@ RULES = [
     ("picture moves while a line is drawn", "crates/app/src/ui/video.rs", "*screen.room.insert(before.unwrap_or(now))", "*screen.room.insert(before.filter(|_| false).unwrap_or(now))"),
     ("one of several objects is taken", T + "model.rs", "if session.has_several() {", "if session.has_several() && false {"),
     ("another object is not noticed", T + "words.rs", "if objects.windows(2).any(|two| two[0] != two[1]) {", "if objects.windows(2).any(|two| two[0] != two[1] && false) {"),
+    ("place of the zero not mentioned", T + "words.rs", "(place == 0).then_some(SAME_ZERO)", "(place == 99).then_some(SAME_ZERO)"),
+    ("moved zero kept as a warning", T + "model.rs", "&& Some(text) != moved.as_ref()", "&& (true || Some(text) != moved.as_ref())"),
 ]
 missed = 0
 for at, (name, path, old, new) in enumerate(RULES, 1):
