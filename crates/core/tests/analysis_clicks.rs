@@ -1,6 +1,6 @@
 //! When there are too few marks to judge how well someone clicks.
 
-use tracker_core::analysis::{Analysis, Quantity};
+use tracker_core::analysis::{Analysis, Quantity, Row};
 use tracker_core::geom::{Cov2, Measured, Point};
 use tracker_core::project::{Clip, ClipRange, Mark, Project, TrackedObject};
 use tracker_core::synth::Noise;
@@ -243,9 +243,15 @@ fn clicking_again_says_what_places_assume() {
     // The first is zero itself. Its own error is in every other place.
     let zero = analysis.rows[0].state.position.x.sigma;
     assert!(zero > 0.0);
+    let whole = |row: &Row| analysis.value(row, Quantity::X).unwrap().sigma.powi(2);
+    let scatter = |row: &Row| row.state.position.x.sigma.powi(2) + zero.powi(2);
+    // Followed places are allowed to be off with their neighbours, which their scatter does
+    // not show. That is the same for all of them. The number is from 200,000 made-up sets of
+    // five errors that each keep 0.85 of the one before.
+    let hidden = whole(&analysis.rows[1]) / scatter(&analysis.rows[1]);
+    assert!((hidden.sqrt() - 3.005).abs() < 0.01, "{hidden}");
     for row in &analysis.rows[1..] {
-        let whole = analysis.value(row, Quantity::X).unwrap().sigma;
-        let clicks = whole.powi(2) - row.state.position.x.sigma.powi(2) - zero.powi(2);
+        let clicks = whole(row) - hidden * scatter(row);
         // That of the first click, which places are measured from, and that of the second.
         let expected = if row.frame < 20 {
             0.0
