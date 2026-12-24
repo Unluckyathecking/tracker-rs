@@ -26,7 +26,9 @@ pub fn encode(
     encode_until(path, rate, codec, times, pictures, &Stop::default())
 }
 
-/// As [`encode`], but another thread may stop it. That may leave part of a file.
+/// As [`encode`], but another thread may stop it. A file that was at `path` is lost
+/// even so, and a shortened clip that looks complete may be left there. Before this
+/// saves anything of the user's, it should write under another name and rename it.
 pub fn encode_until(
     path: &Path,
     rate: f64,

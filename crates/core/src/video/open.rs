@@ -17,8 +17,9 @@ impl Video {
         Self::open_until(path, &Stop::default())
     }
 
-    /// As [`open`](Self::open), but another thread may stop it. By the time this
-    /// returns ffmpeg has gone, unless it is stuck and could not be stopped.
+    /// As [`open`](Self::open), but another thread may stop it. The ffmpeg this started
+    /// has then been told to end. One started by a launcher in its place may go on until
+    /// it next writes something.
     pub fn open_until(path: &Path, stop: &Stop) -> Result<Self, VideoError> {
         let file = path.to_owned();
         if !stop.unless_stopped(move || file.is_file())? {

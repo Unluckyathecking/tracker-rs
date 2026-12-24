@@ -11,12 +11,15 @@ use std::thread::{sleep, spawn};
 use std::time::{Duration, Instant};
 use std::{env, fs, iter};
 use tracker_core::image::Yuv;
-use tracker_core::video::{Codec, Stop, Video, VideoError, encode_until};
+use tracker_core::video::{Codec, Stop, Video, VideoError, encode_until, find_ffmpeg};
 
 const CASE: &str = "STOPPING_CASE";
 const FOLDER: &str = "STOPPING_FOLDER";
 const HANG_AT: &str = "STOPPING_HANG_AT";
 const HOW: &str = "STOPPING_HOW";
+const REAL: &str = "STOPPING_REAL";
+/// How the system's list of processes shows this program, whose name ends in a number.
+const NAME: &str = "stopping";
 
 /// What opening does, in order.
 const OPENING: [&str; 5] = ["first", "times", "hidden", "help", "decode"];
@@ -42,6 +45,7 @@ fn main() -> ExitCode {
         .chain(others)
         .filter(|(case, how)| !passes(case, how))
         .count();
+    let failed = failed + usize::from(cfg!(unix) && !passes("real", "launcher"));
     ExitCode::from(u8::from(failed > 0))
 }
 
@@ -50,12 +54,19 @@ fn passes(case: &str, how: &str) -> bool {
     let folder = env::temp_dir().join(format!("tracker-stopping-{name}"));
     fs::create_dir_all(&folder).unwrap();
     let program = env::current_exe().unwrap();
+    let real = find_ffmpeg().expect("this test needs ffmpeg");
+    let used = if case == "real" {
+        folder.join("launcher")
+    } else {
+        program.clone()
+    };
     let ran = Command::new(&program)
         .env(CASE, case)
         .env(FOLDER, &folder)
         .env(HOW, how)
         .env(HANG_AT, case.strip_prefix("during ").unwrap_or_default())
-        .env("TRACKER_FFMPEG", &program)
+        .env(REAL, real)
+        .env("TRACKER_FFMPEG", used)
         .status()
         .unwrap();
     let _ = fs::remove_dir_all(&folder);
@@ -162,6 +173,8 @@ fn run_case(case: &str) {
     match case {
         "before" => stopped_before(),
         "after" => stopped_after(),
+        #[cfg(unix)]
+        "real" => stopped_writing_for_real(),
         _ => stopped_during(case.strip_prefix("during ").unwrap()),
     }
 }
@@ -202,9 +215,45 @@ fn stopped_after() {
     let stages: Vec<&str> = begun.iter().map(|(stage, _)| stage.as_str()).collect();
     // What the help says is remembered.
     assert_eq!(stages, [&OPENING[..], &["encode"]].concat());
-    assert!(begun.iter().all(|(_, id)| !is_running(*id)));
+    assert!(begun.iter().all(|(_, id)| !is_running(*id, NAME)));
     assert!(was_cancelled(open(&stop)));
     assert_eq!(self::begun().len(), begun.len());
+}
+
+/// The real ffmpeg prints nothing while it writes a file, so behind a launcher it can
+/// only tell from its input that nobody wants it any more.
+#[cfg(unix)]
+fn stopped_writing_for_real() {
+    use std::os::unix::fs::PermissionsExt;
+    let launcher = folder().join("launcher");
+    // The shell would give a process in the background an empty input.
+    let script = format!(
+        "#!/bin/sh\nexec 3<&0\n\"${REAL}\" \"$@\" <&3 &\n\
+         : > \"${FOLDER}/1.real.$!\"\nwait $!\n"
+    );
+    fs::write(&launcher, script).unwrap();
+    fs::set_permissions(&launcher, fs::Permissions::from_mode(0o755)).unwrap();
+    let stop = Stop::default();
+    let working = spawn({
+        let stop = stop.clone();
+        move || write(1_000_000, &stop)
+    });
+    let written = folder().join("written.mkv");
+    let began = Instant::now();
+    while fs::metadata(&written).map_or(0, |file| file.len()) == 0 {
+        assert!(began.elapsed() < Duration::from_secs(20), "{:?}", begun());
+        assert!(!working.is_finished(), "{:?}", working.join());
+        sleep(Duration::from_millis(5));
+    }
+    stop.stop();
+    assert!(was_cancelled(working.join().unwrap()));
+    let begun = begun();
+    assert!(!begun.is_empty());
+    let ended = Instant::now();
+    while begun.iter().any(|(_, id)| is_running(*id, "ffmpeg")) {
+        assert!(ended.elapsed() < Duration::from_secs(5), "{begun:?}");
+        sleep(Duration::from_millis(5));
+    }
 }
 
 fn stopped_during(stage: &str) {
@@ -238,7 +287,7 @@ fn stopped_during(stage: &str) {
     if how == "stuck" {
         // It is given up on, and everything else is still dealt with.
         let (_, id) = begun.pop().unwrap();
-        assert!(is_running(id));
+        assert!(is_running(id, NAME));
         assert!(waited < Duration::from_secs(4), "{waited:?}");
         end(id);
     } else {
@@ -248,7 +297,7 @@ fn stopped_during(stage: &str) {
         // The system collects what a launcher started, and may take a moment.
         let patience = Duration::from_secs(u64::from(stage == "launched"));
         let ended = Instant::now();
-        while is_running(*id) {
+        while is_running(*id, NAME) {
             assert!(ended.elapsed() < patience, "{stage} is still running");
             sleep(Duration::from_millis(5));
         }
@@ -262,8 +311,9 @@ fn stopped_during(stage: &str) {
     assert!(stages.eq(expected), "{begun:?}");
 }
 
-/// Or has finished without being collected.
-fn is_running(id: u32) -> bool {
+/// Or has finished without being collected. A number may since have been given to
+/// another program, so the name has to match too.
+fn is_running(id: u32, name: &str) -> bool {
     let id = id.to_string();
     let mut command = if cfg!(windows) {
         let mut command = Command::new("tasklist");
@@ -271,11 +321,11 @@ fn is_running(id: u32) -> bool {
         command
     } else {
         let mut command = Command::new("ps");
-        command.args(["-o", "pid=", "-p", &id]);
+        command.args(["-o", "comm=", "-p", &id]);
         command
     };
     let output = command.stderr(Stdio::inherit()).output().unwrap();
-    String::from_utf8_lossy(&output.stdout).contains(&id)
+    String::from_utf8_lossy(&output.stdout).contains(name)
 }
 
 fn end(id: u32) {
