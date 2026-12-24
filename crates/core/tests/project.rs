@@ -69,6 +69,8 @@ fn full() -> Project {
     ball.missed = [12, 13].into();
     ball.left_out = [4].into();
     ball.to_check = [8, 10].into();
+    ball.bounces = [9].into();
+    ball.filled = [(6, 9), (11, 14)].into();
     ball.fit = Some(FitChoice {
         axis: Axis::Y,
         model: Model::Parabola,
@@ -125,7 +127,9 @@ fn a_file_without_the_optional_parts_still_opens() {
     }
     for object in top["objects"].as_array_mut().unwrap() {
         let object = object.as_object_mut().unwrap();
-        for name in ["mass", "missed", "left_out", "to_check", "fit"] {
+        for name in [
+            "mass", "missed", "left_out", "to_check", "bounces", "filled", "fit",
+        ] {
             assert!(object.remove(name).is_some(), "{name}");
         }
     }
@@ -232,6 +236,11 @@ fn impossible_numbers_are_refused() {
         ("/objects/0/marks", json!({"60": mark})),
         ("/objects/0/missed", json!([u64::MAX])),
         ("/objects/0/left_out", json!([60])),
+        ("/objects/0/bounces", json!([9, 60])),
+        ("/objects/0/filled", json!({"6": 9, "11": 60})),
+        ("/objects/0/filled", json!({"60": 61})),
+        ("/objects/0/filled", json!({"6": 6})),
+        ("/objects/0/filled", json!({"-1": 6})),
         ("/objects/0/mass/value", json!(0.0)),
         ("/objects/0/mass/value", json!(1e300)),
         ("/objects/0/mass/sigma", json!(1e300)),

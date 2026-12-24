@@ -155,10 +155,16 @@ fn check_object(object: &TrackedObject, clip: &Clip) -> Result<(), String> {
         object.missed.last(),
         object.left_out.last(),
         object.to_check.last(),
+        object.bounces.last(),
+        object.filled.values().max(),
     ];
     need(
         last.into_iter().flatten().all(|f| *f < clip.frames),
         "It mentions a frame that its video does not have.",
+    )?;
+    need(
+        object.filled.iter().all(|(from, to)| from < to),
+        "A gap in it ends before it begins.",
     )?;
     need(
         object
