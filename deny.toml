@@ -2,7 +2,9 @@
 targets = ["x86_64-unknown-linux-gnu", "x86_64-pc-windows-msvc", "aarch64-apple-darwin"]
 
 [licenses]
-# Permissive licences only, so the choice of licence for this repository stays open.
+include-dev = true
+# Permissive licences only, so that the program as a whole can be MIT. ffmpeg is
+# LGPL or GPL, which is why it runs as a separate program and is not linked in.
 allow = [
     "MIT",
     "Apache-2.0",
@@ -17,7 +19,6 @@ allow = [
     "Unlicense",
     "0BSD",
 ]
-private = { ignore = true }
 # egui's built-in fonts. Both licences allow bundling the fonts in a program.
 exceptions = [{ allow = ["OFL-1.1", "Ubuntu-font-1.0"], crate = "epaint_default_fonts" }]
 

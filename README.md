@@ -1,5 +1,9 @@
-# Tracker
+# Open Physics Tracker
 
 Follow an object in a video and get its position, speed and acceleration, with uncertainties.
 
-In progress. See [docs/PLAN.md](docs/PLAN.md).
+In progress: there is nothing to install yet. See [the plan](docs/PLAN.md).
+
+Not connected with Open Source Physics or its Tracker program.
+
+[MIT licence](LICENSE). Video is read by [ffmpeg](https://ffmpeg.org), a separate program under its own licence.
