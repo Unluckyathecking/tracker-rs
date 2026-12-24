@@ -1,6 +1,7 @@
 //! The known length, the axes and the filming speed.
 
 use super::*;
+use tracker_core::calibration::Scale;
 
 /// Whether the line on show runs between these places, give or take a pixel.
 fn has_line(person: &Person<'_>, from: Point, to: Point) -> bool {
@@ -39,6 +40,28 @@ fn opening_the_menu_for_slow_motion_changes_nothing() {
         person.find("Not slow motion");
         assert_eq!(person.session().project().filmed_at, None, "{rate}");
         assert!(!person.session().is_unsaved());
+    }
+}
+
+/// Whether the unit comes before the number or after it.
+#[test]
+fn the_keyboard_goes_back_to_the_length_once_a_unit_is_chosen() {
+    for is_first in [true, false] {
+        let mut person = Person::at(LAPTOP);
+        open_sample(&mut person);
+        person.drag_on_video(RULE.0, RULE.1);
+        if !is_first {
+            person.type_text("100");
+        }
+        person.click("Unit of length");
+        person.click("cm");
+        if is_first {
+            person.type_text("100");
+        }
+        person.press(Key::Enter);
+        assert_eq!(person.session().step(), Step::Object, "{is_first}");
+        let scale = person.session().project().calibration.scale;
+        assert!(matches!(scale, Some(Scale::Line { length, .. }) if length == 1.0));
     }
 }
 
