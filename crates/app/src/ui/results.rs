@@ -54,9 +54,14 @@ pub fn show(ui: &mut Ui, session: &mut Session, screen: &mut Screen, room: f32) 
     }
 }
 
+/// Whether the slider for smoothing changes the graph on show.
+fn is_smoothed(session: &Session) -> bool {
+    session.drawn_column().is_none() && session.kind() != Kind::Position
+}
+
 fn has_detail(session: &Session, remarks: &[Remark], cut: bool) -> bool {
     let has_curve = matches!(session.fit(), Some((_, Ok(_))));
-    has_curve || session.kind() != Kind::Position || remarks.len() > 1 || cut
+    has_curve || is_smoothed(session) || remarks.len() > 1 || cut
 }
 
 /// What explains the numbers. It scrolls if there is little room, so that the graph
@@ -76,7 +81,7 @@ fn detail(ui: &mut Ui, session: &mut Session, remarks: &[Remark], room: f32) {
             if let Some((axis, Ok(fit))) = session.fit() {
                 other_numbers(ui, session, fit, axis);
             }
-            if session.kind() != Kind::Position {
+            if is_smoothed(session) {
                 smoothing(ui, session);
             }
         });
@@ -84,7 +89,7 @@ fn detail(ui: &mut Ui, session: &mut Session, remarks: &[Remark], room: f32) {
 
 fn curves(ui: &mut Ui, session: &mut Session) {
     let chosen = session.curve_chosen().map(|f| f.model);
-    let can = session.way().axis().is_some() && session.is_settled();
+    let can = session.can_fit() && session.is_settled();
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = 5.0;
         ui.label("Best fit");

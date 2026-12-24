@@ -95,6 +95,7 @@ impl Session {
         let fits = |column: &Column| column.len() == rows;
         debug_assert!(columns.iter().all(fits), "{rows} rows: {columns:?}");
         self.tools.columns = columns.into_iter().filter(fits).collect();
+        self.keep_drawn();
     }
 
     /// The table for a spreadsheet, with the columns of the tools after the others and

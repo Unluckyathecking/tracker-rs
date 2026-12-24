@@ -119,7 +119,11 @@ pub fn told(value: Measured, unit: &str) -> String {
 }
 
 /// `value_of` knows whether the uncertainty is a whole one or only a lower limit.
-fn told_as(value: Measured, unit: &str, value_of: impl Fn(Measured) -> Option<Value>) -> String {
+pub(super) fn told_as(
+    value: Measured,
+    unit: &str,
+    value_of: impl Fn(Measured) -> Option<Value>,
+) -> String {
     let written = |value, unit: &str| {
         let text = value_of(value).map(|value| value.with_unit(Decimal::Point, unit));
         text.map_or("not known".into(), |text| minus(&text))

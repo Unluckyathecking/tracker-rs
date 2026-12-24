@@ -4,7 +4,7 @@ use super::results;
 use super::screen::Screen;
 use super::theme::{is_short, palette};
 use super::widgets::{Handle, arrows, fits, handle, keep_arrows};
-use crate::model::{Dot, End, Graph, Kind, Session, told};
+use crate::model::{Dot, End, Graph, Kind, Session};
 use eframe::egui::{
     CentralPanel, Color32, ComboBox, FontId, Frame, Margin, Panel, Rangef, RichText, Role, Shape,
     Stroke, Ui, WidgetInfo, pos2, vec2,
@@ -14,7 +14,6 @@ use egui_plot::{
     PlotTransform, PlotUi, Points, VLine, uniform_grid_spacer,
 };
 use std::ops::{Range, RangeInclusive};
-use tracker_core::geom::Measured;
 
 pub fn show(ui: &mut Ui, session: &mut Session, screen: &mut Screen) {
     let graph = session.graph();
@@ -36,10 +35,11 @@ pub fn show(ui: &mut Ui, session: &mut Session, screen: &mut Screen) {
     CentralPanel::no_frame().show(ui, |ui| {
         // One point has no scale to draw it to.
         if graph.dots.len() < 2 {
-            let why = session
-                .problem()
-                .unwrap_or("The graph starts after a few points.");
-            ui.label(why);
+            let few = match session.drawn_column() {
+                Some(_) => "The tool has no more than one value for these points.",
+                None => "The graph starts after a few points.",
+            };
+            ui.label(session.problem().unwrap_or(few));
             return;
         }
         let plot = plot(ui, &graph, now);
@@ -49,14 +49,33 @@ pub fn show(ui: &mut Ui, session: &mut Session, screen: &mut Screen) {
 }
 
 fn choose(ui: &mut Ui, session: &mut Session) {
-    let (mut kind, mut way) = (session.kind(), session.way());
-    let combo = ComboBox::from_id_salt("quantity").selected_text(kind.name());
+    let column = session.drawn_column().map(|(name, _)| name);
+    let is_motion = column.is_none();
+    let now = column.clone().unwrap_or(session.kind().name().into());
+    let combo = ComboBox::from_id_salt("quantity").selected_text(now);
     let combo = combo.show_ui(ui, |ui| {
-        for k in Kind::ALL {
-            ui.selectable_value(&mut kind, k, k.name());
+        for kind in Kind::ALL {
+            let is_drawn = is_motion && kind == session.kind();
+            if ui.selectable_label(is_drawn, kind.name()).clicked() && !is_drawn {
+                session.draw(kind, session.way());
+            }
+        }
+        for name in session.column_names() {
+            let is_drawn = column.as_ref() == Some(&name);
+            if ui.selectable_label(is_drawn, &name).clicked() {
+                session.draw_column(&name);
+            }
         }
     });
     combo.response.accessible_name("What to draw");
+    // A column from a tool has no direction to choose.
+    if session.drawn_column().is_none() {
+        direction(ui, session);
+    }
+}
+
+fn direction(ui: &mut Ui, session: &mut Session) {
+    let (kind, mut way) = (session.kind(), session.way());
     let combo = ComboBox::from_id_salt("direction").selected_text(way.name());
     let combo = combo.show_ui(ui, |ui| {
         for w in kind.ways() {
@@ -64,7 +83,7 @@ fn choose(ui: &mut Ui, session: &mut Session) {
         }
     });
     combo.response.accessible_name("Direction");
-    if (kind, way) != (session.kind(), session.way()) {
+    if way != session.way() {
         session.draw(kind, way);
     }
 }
@@ -73,15 +92,10 @@ fn choose(ui: &mut Ui, session: &mut Session) {
 /// The time is beside the tape as well, and the menus say what the value is of.
 fn readout(ui: &mut Ui, session: &Session, graph: &Graph, now: Option<Dot>) {
     let all = match now {
-        Some(Dot {
-            frame,
-            value,
-            sigma,
-            ..
-        }) => {
-            let value = told(Measured { value, sigma }, &graph.unit);
+        Some(dot) => {
+            let value = graph.told(&dot);
             let named = format!("{} = {value}", graph.symbol);
-            let time = session.clock(frame);
+            let time = session.clock(dot.frame);
             [format!("t = {time}, {named}"), named, value]
         }
         None => ["No point in this frame", "No point here", "No point"].map(String::from),
@@ -97,7 +111,7 @@ fn plot(ui: &mut Ui, graph: &Graph, now: Option<Dot>) -> PlotResponse<()> {
     let p = palette(ui);
     let words = |text: String| RichText::new(text).size(13.0).color(p.ink);
     // The full words need this much height, turned on their side.
-    let across = if ui.available_height() > 190.0 {
+    let across = if ui.available_height() > 190.0 || graph.unit.is_empty() {
         graph.label.clone()
     } else {
         format!("{} ({})", graph.symbol, graph.unit)
