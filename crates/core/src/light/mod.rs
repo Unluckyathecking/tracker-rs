@@ -7,6 +7,8 @@
 
 mod colour;
 mod profile;
+mod region;
 
 pub use colour::{Encoding, Light, Matrix, Range};
 pub use profile::{Line, LineError, Profile, ProfilePoint, profile};
+pub use region::{Reading, Region, RegionError, brightness};

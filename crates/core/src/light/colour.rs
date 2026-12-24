@@ -104,7 +104,7 @@ impl Encoding {
 
     /// Whether any colour is at the top of its scale, where more light would not
     /// show. A pure red lamp gets there while the overall brightness is low.
-    fn is_clipped(self, stored: [f64; 3]) -> bool {
+    pub(super) fn is_clipped(self, stored: [f64; 3]) -> bool {
         // Rounding the three stored values can cost a colour this much.
         const ROUNDING: f64 = 2.0;
         let light = self.light(stored);
