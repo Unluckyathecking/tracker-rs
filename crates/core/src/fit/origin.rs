@@ -3,20 +3,12 @@
 use super::Model;
 use nalgebra::{DMatrix, DVector};
 
-/// The same curve with its `t` counted from `earlier` seconds before, and what that
-/// does to the uncertainties. Works on the parameters used inside the solver.
-pub fn moved(
-    model: Model,
-    p: &DVector<f64>,
-    cov: &DMatrix<f64>,
-    earlier: f64,
-) -> (DVector<f64>, DMatrix<f64>) {
-    if earlier == 0.0 {
-        return (p.clone(), cov.clone());
-    }
+/// The same curve with its `t` counted from `earlier` seconds before, and how each
+/// new parameter (rows) changes with each old one. Works on the parameters used
+/// inside the solver.
+pub fn moved(model: Model, p: &DVector<f64>, earlier: f64) -> (DVector<f64>, DMatrix<f64>) {
     let s = earlier;
     let mut q = p.clone();
-    // How each new parameter changes with each old one.
     let mut change = DMatrix::identity(p.len(), p.len());
     match model {
         Model::Line => {
@@ -48,6 +40,28 @@ pub fn moved(
         change[(1, 1)] = growth;
         change[(1, k)] = p[1] * s * growth;
     }
-    let cov = &change * cov * change.transpose();
-    (q, cov)
+    (q, change)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_line_moves_as_worked_out_by_hand() {
+        // Ninety points a thirtieth of a second apart, the first at two seconds.
+        let times: Vec<f64> = (60..150).map(|i| f64::from(i) / 30.0).collect();
+        let since = |t: &f64| t - 2.0;
+        let sum = |f: &dyn Fn(f64) -> f64| times.iter().map(since).map(f).sum::<f64>();
+        let normal =
+            DMatrix::from_row_slice(2, 2, &[90.0, sum(&|t| t), sum(&|t| t), sum(&|t| t * t)]);
+        let cov = normal.try_inverse().unwrap();
+        let (line, change) = moved(Model::Line, &DVector::from_vec(vec![3.2, 1.5]), 2.0);
+        assert!((line[0] - 0.2).abs() < 1e-12 && line[1] == 1.5);
+        let cov = &change * cov * change.transpose();
+        let mean = times.iter().sum::<f64>() / 90.0;
+        let spread: f64 = times.iter().map(|t| (t - mean).powi(2)).sum();
+        assert!((cov[(0, 0)] / (1.0 / 90.0 + mean * mean / spread) - 1.0).abs() < 1e-9);
+        assert!((cov[(1, 1)] * spread - 1.0).abs() < 1e-9);
+    }
 }
