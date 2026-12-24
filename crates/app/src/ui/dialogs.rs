@@ -4,7 +4,7 @@ use super::theme::palette;
 use super::widgets::main_button;
 use crate::NAME;
 use crate::model::{Desk, Leaving, Request};
-use eframe::egui::{Context, Grid, Id, Modal, ModalResponse, RichText, ScrollArea, Ui};
+use eframe::egui::{Context, Frame, Grid, Id, Modal, ModalResponse, RichText, ScrollArea, Ui};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Dialog {
@@ -34,7 +34,9 @@ pub fn show(ctx: &Context, desk: &mut Desk, dialog: &mut Option<Dialog>) {
 
 fn modal<R>(ctx: &Context, content: impl FnOnce(&mut Ui) -> R) -> ModalResponse<R> {
     let width = (ctx.content_rect().width() - 80.0).min(500.0);
-    Modal::new(Id::unique("dialog")).show(ctx, |ui| {
+    let frame = Frame::popup(&ctx.global_style()).inner_margin(16);
+    let modal = Modal::new(Id::unique("dialog")).frame(frame);
+    modal.show(ctx, |ui| {
         ui.set_width(width);
         content(ui)
     })
@@ -94,7 +96,7 @@ const LIMITS: [&str; 4] = [
     "One camera sees one flat sheet of space. Something 10 % nearer the camera than your known length reads about 10 % too large.",
     "The camera must not move or zoom while filming.",
     "Phone cameras read the picture row by row, so very fast motion is slightly stretched or squeezed.",
-    "The uncertainties come from the tracking and the fit. They do not include a wrongly measured length or a tilted camera.",
+    "The uncertainties come from the tracking, the fit and marking the line. They cannot know of a wrong length or a tilted camera.",
 ];
 
 fn about(ui: &mut Ui) {

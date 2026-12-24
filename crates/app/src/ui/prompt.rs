@@ -106,10 +106,7 @@ pub fn words(session: &Session) -> (String, String) {
             "Click the object to track it.",
             "To start later in the clip, first move along the tape below.",
         ),
-        (Aim::Nothing, _) => own(
-            "Here is your graph.",
-            "Click a point on it to see that moment. Drag the round handle to move zero.",
-        ),
+        (Aim::Nothing, _) => own("Here is your graph.", "Click a point to see that moment."),
     }
 }
 

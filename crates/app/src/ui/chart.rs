@@ -30,7 +30,7 @@ pub fn show(ui: &mut Ui, session: &mut Session, screen: &Screen) {
             ..Margin::ZERO
         }))
         .show_separator_line(false)
-        .show(ui, |ui| results::show(ui, session, 0.45 * room));
+        .show(ui, |ui| results::show(ui, session, room));
     CentralPanel::no_frame().show(ui, |ui| {
         // One point has no scale to draw it to.
         if graph.dots.len() < 2 {
@@ -69,14 +69,21 @@ fn choose(ui: &mut Ui, session: &mut Session) {
 
 /// The value at the frame on show. Its time is beside the tape.
 fn readout(ui: &mut Ui, graph: &Graph, now: Option<Dot>) {
+    // The menus beside it already say what it is.
+    let named = ui.available_width() > 190.0;
     let text = match now {
         Some(Dot { value, sigma, .. }) => {
             let value = told(Measured { value, sigma }, &graph.unit);
-            format!("{} = {value}", graph.symbol)
+            if named {
+                format!("{} = {value}", graph.symbol)
+            } else {
+                value
+            }
         }
         None => "No point in this frame".into(),
     };
-    let text = RichText::new(text).size(13.5).color(palette(ui).ink);
+    let size = if named { 13.5 } else { 12.5 };
+    let text = RichText::new(text).size(size).color(palette(ui).ink);
     ui.add(Label::new(text).truncate());
 }
 
@@ -122,11 +129,16 @@ fn draw(
 ) {
     let times: Vec<f64> = graph.dots.iter().map(|d| d.time).collect();
     let (low, high): (Vec<f64>, Vec<f64>) = graph.dots.iter().map(Dot::interval).unzip();
-    plot.add(
-        FilledArea::new("95 % interval", &times, &low, &high)
-            .fill_color(data.gamma_multiply(0.22))
-            .allow_hover(false),
-    );
+    // Thinner than a pixel it only leaves specks.
+    let per_unit = plot.transform().dpos_dvalue_y().abs();
+    let widest = low.iter().zip(&high).map(|(a, b)| b - a);
+    if widest.fold(0.0, f64::max) * per_unit > 1.0 {
+        plot.add(
+            FilledArea::new("95 % interval", &times, &low, &high)
+                .fill_color(data.gamma_multiply(0.22))
+                .allow_hover(false),
+        );
+    }
     if let Some(now) = now {
         let line = VLine::new("now", now.time).color(current).width(1.5);
         plot.vline(line.allow_hover(false));

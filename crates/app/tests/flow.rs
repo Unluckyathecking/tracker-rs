@@ -6,6 +6,8 @@ use eframe::egui::{Key, Modifiers, Role, Vec2, pos2};
 use egui_kittest::kittest::Queryable;
 use person::{LAPTOP, LAPTOP_AT_200, Person};
 use std::path::{Path, PathBuf};
+use std::thread::sleep;
+use std::time::{Duration, Instant};
 use tracker_app::model::{Kind, Step, Tool, Way};
 use tracker_core::demo;
 use tracker_core::fit::Model;
@@ -201,6 +203,16 @@ fn new_folder(name: &str) -> PathBuf {
     folder
 }
 
+/// Windows refuses while a file is still being read, which ends soon after its
+/// window has closed.
+fn once_free(act: impl Fn() -> std::io::Result<()>) {
+    let start = Instant::now();
+    while let Err(why) = act() {
+        assert!(start.elapsed() < Duration::from_secs(20), "{why}");
+        sleep(Duration::from_millis(50));
+    }
+}
+
 #[test]
 fn losing_the_object_stops_and_one_click_carries_on() {
     let folder = new_folder("lost");
@@ -234,7 +246,8 @@ fn losing_the_object_stops_and_one_click_carries_on() {
     assert_eq!(person.session().trouble(), None);
     let marks = &person.session().project().marks;
     assert!(marks.contains_key(&0) && marks.contains_key(&(demo::FRAMES - 1)));
-    std::fs::remove_dir_all(folder).unwrap();
+    drop(person);
+    once_free(|| std::fs::remove_dir_all(&folder));
 }
 
 #[test]
@@ -261,7 +274,40 @@ fn a_saved_project_opens_as_it_was() {
     assert_eq!(person.session().project(), &project);
     assert_eq!(person.session().step(), Step::Graph);
     assert!((gravity(&person) / demo::G - 1.0).abs() < 0.005);
-    std::fs::remove_dir_all(folder).unwrap();
+    drop(person);
+    once_free(|| std::fs::remove_dir_all(&folder));
+}
+
+#[test]
+fn a_project_whose_video_moved_asks_where_it_is() {
+    let folder = new_folder("moved");
+    let (video, file) = (folder.join("throw.mp4"), folder.join("throw.motion"));
+    demo::write(&video).unwrap();
+    let mut person = Person::at(LAPTOP_AT_200);
+    person.drop_file(&video);
+    person.wait("the clip to open", |p| p.shows_video());
+    person.click("Skip");
+    person.click_on_video(demo::pixel(0.0));
+    person.wait("tracking to end", |p| p.is_tracked());
+    let marks = person.session().project().marks.clone();
+    person.window.state_mut().desk.save_to(file.clone());
+    person.wait("saving", |p| !p.session().is_unsaved());
+
+    drop(person);
+    let moved = folder.join("somewhere else.mp4");
+    once_free(|| std::fs::rename(&video, &moved));
+    let mut person = Person::at(LAPTOP_AT_200);
+    person.drop_file(&file);
+    person.wait("the question", |p| {
+        p.window.state().desk.missing().is_some()
+    });
+    person.find("Find the video");
+    person.drop_file(&moved);
+    person.wait("the project to open", |p| p.shows_video());
+    assert_eq!(person.session().project().marks, marks);
+    assert!(person.is_tracked());
+    drop(person);
+    once_free(|| std::fs::remove_dir_all(&folder));
 }
 
 /// Everything that can be drawn, in a small window and a large one. The harness

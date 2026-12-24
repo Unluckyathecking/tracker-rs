@@ -12,9 +12,19 @@ use tracker_core::project::Axis;
 /// Curves with a button of their own. The others are in a menu.
 const COMMON: [Model; 2] = [Model::Line, Model::Parabola];
 
-pub fn show(ui: &mut Ui, session: &mut Session, height: f32) {
+/// At most this much of the room goes to the numbers. In a short window they
+/// scroll, and the graph keeps the rest.
+fn share(room: f32) -> f32 {
+    if room < 220.0 {
+        26.0
+    } else {
+        0.45 * room - 34.0
+    }
+}
+
+pub fn show(ui: &mut Ui, session: &mut Session, room: f32) {
     curves(ui, session);
-    let height = (height - 34.0).max(30.0);
+    let height = share(room);
     ScrollArea::vertical()
         .max_height(height)
         .min_scrolled_height(height)
