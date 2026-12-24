@@ -54,3 +54,44 @@ jobs:
           npm test
           npm run build
           for file in out/*.js out/*.wasm; do echo "$file $(gzip -9c "$file" | wc -c) bytes compressed"; done
+      - name: Make clips and see what the desktop version makes of them
+        run: |
+          sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
+          cargo build --release -p tracker-web --example clips --locked
+          mkdir web/out/clips && cd web/out/clips
+          clips=$GITHUB_WORKSPACE/target/release/examples/clips
+          "$clips" make .
+          "$GITHUB_WORKSPACE/web/test/clips.sh"
+          "$clips" read *.*
+          python3 -c 'import json, os; print(json.dumps(sorted(f for f in os.listdir() if not f.endswith(".json"))))' > list.json
+          cp ../../test/proof.html ../../test/proof.js ..
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: page
+          path: web/out
+          retention-days: 1
+
+  # The browsers each hosted runner comes with, against the desktop version.
+  browsers:
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-latest, names: chrome edge firefox }
+          - { os: windows-latest, names: chrome edge firefox }
+          - { os: macos-latest, names: safari chrome firefox }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: page
+          path: web/out
+      - if: runner.os == 'macOS'
+        run: sudo safaridriver --enable
+      - working-directory: web
+        run: node test/proof.mjs ${{ matrix.names }}
