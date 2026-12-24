@@ -4,8 +4,10 @@ mod check;
 mod file;
 mod write;
 
+pub(crate) use check::cleaned;
 pub use check::quoted;
 pub use file::ProjectError;
+pub(crate) use file::plain_name;
 pub use write::write_whole;
 
 use crate::calibration::{CLICK_SIGMA, Calibration, CalibrationError, Mapping};

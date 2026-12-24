@@ -19,6 +19,7 @@ pub mod follow;
 pub mod gaps;
 pub mod geom;
 pub mod image;
+pub mod import;
 pub mod kinematics;
 pub mod light;
 pub mod measure;

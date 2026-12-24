@@ -94,7 +94,7 @@ pub fn quoted(text: &str) -> String {
 }
 
 /// Text from elsewhere with whatever [`check_text`] refuses replaced or cut off.
-pub(super) fn cleaned(text: &str) -> String {
+pub(crate) fn cleaned(text: &str) -> String {
     let clean = |c| if is_unseen(c) { '\u{fffd}' } else { c };
     text.chars().map(clean).take(LONGEST).collect()
 }

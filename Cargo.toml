@@ -24,6 +24,11 @@ egui_plot = "0.39"
 rfd = { version = "0.18", default-features = false, features = ["xdg-portal"] }
 egui_kittest = "0.38"
 csv = "1.4"
+# Reads the text of Tracker's files. It refuses document types unless asked, so no
+# entity can be expanded or fetched, and it can be told how much to accept.
+roxmltree = "0.21"
+# Reads its zipped projects. Deflate alone, in Rust, is all that those use.
+zip = { version = "9", default-features = false, features = ["deflate-flate2", "deflate-flate2-zlib-rs"] }
 
 [workspace.lints.rust]
 unsafe_code = "forbid"

@@ -111,7 +111,7 @@ fn beside(project: &Path, name: &str) -> Option<PathBuf> {
 
 /// The last part of a path written on any system, if it can only be a file name.
 /// Joining anything more to a folder could lead out of it.
-fn plain_name(path: &str) -> Option<&str> {
+pub(crate) fn plain_name(path: &str) -> Option<&str> {
     let name = path.rsplit(['/', '\\']).next()?;
     // A colon there marks a drive or a hidden part of another file.
     let special = cfg!(windows) && (name.contains(':') || is_device(name));
