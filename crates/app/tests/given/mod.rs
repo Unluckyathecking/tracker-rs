@@ -12,7 +12,7 @@ fn graph_with(size: Vec2, length: &str) -> Person<'static> {
     let mut person = Person::at(size);
     open_sample(&mut person);
     // Nothing rests on them yet.
-    person.find("Slow motion?");
+    person.find("Not slow motion");
     assert!(person.window.query_by_label("No length given").is_none());
     person.drag_on_video(RULE.0, RULE.1);
     person.type_text(length);

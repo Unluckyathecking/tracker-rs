@@ -2,7 +2,7 @@
 
 use super::*;
 use person::sample::{go_to, open_sample};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use tempfile::TempDir;
 use tracker_app::model::Step;
 use tracker_core::demo;
@@ -82,19 +82,28 @@ fn open<'a>(size: Vec2, clip: PathBuf) -> Person<'a> {
 }
 
 fn open_by<'a>(size: Vec2, clip: PathBuf, is_dropped: bool) -> Person<'a> {
+    let mut person = show(size, &clip, is_dropped);
+    set_length(&mut person);
+    person
+}
+
+fn show<'a>(size: Vec2, clip: &Path, is_dropped: bool) -> Person<'a> {
     let mut person = Person::at(size);
     if is_dropped {
-        person.drop_file(&clip);
+        person.drop_file(clip);
     } else {
         person.click("Choose a video");
         let question = person.question();
-        person.answer(question, &clip);
+        person.answer(question, clip);
     }
     person.wait("the clip to open", |p| p.shows_video());
+    person
+}
+
+fn set_length(person: &mut Person<'_>) {
     person.drag_on_video(Point::new(100.0, 40.0), Point::new(500.0, 40.0));
     person.type_text("1");
     person.press(Key::Enter);
-    person
 }
 
 fn assert_is_followed(person: &Person<'_>) {
@@ -149,6 +158,55 @@ fn one_drag_is_enough_when_the_program_is_not_sure() {
         person.wait("tracking to end", |p| p.is_tracked());
         assert_is_followed(&person);
         assert!(person.did.len() <= 6, "{:#?}", person.did);
+    }
+}
+
+/// How many actions a slow-motion clip takes, exactly. All but the first are over the limit
+/// for other clips. That has to be gone before a release, but for a typed speed.
+#[test]
+fn a_slow_motion_clip_takes_a_few_actions_more() {
+    for (is_asked, is_dropped, is_typed, actions) in [
+        (false, true, false, 6),
+        (false, false, false, 7),
+        (false, true, true, 7),
+        (false, false, true, 8),
+        (true, true, false, 7),
+        (true, false, false, 8),
+        (true, true, true, 8),
+        (true, false, true, 9),
+    ] {
+        for size in [LAPTOP_AT_200, LAPTOP] {
+            let folder = TempDir::new().unwrap();
+            let (clip, ball, frames) = if is_asked {
+                (lit_ball(&folder), rolled(0), FRAMES)
+            } else {
+                let clip = folder.path().join("throw.mp4");
+                demo::write(&clip).unwrap();
+                (clip, demo::pixel(0.0), demo::FRAMES)
+            };
+            let mut person = show(size, &clip, is_dropped);
+            if is_typed {
+                person.click("Other speed, in frames a second");
+                person.type_text("300");
+            } else {
+                person.click("Filmed at 240/s");
+            }
+            set_length(&mut person);
+            let has_asked = person.click_the_circle_at(ball);
+            assert_eq!(has_asked, is_asked, "or this counts something else");
+            person.wait("tracking to end", |p| p.is_tracked());
+            assert_eq!(person.session().object().marks.len(), frames);
+            let rate = if is_typed { 300.0 } else { 240.0 };
+            assert_eq!(person.session().project().filmed_at, Some(rate));
+            let way = if is_dropped {
+                "dropped clip"
+            } else {
+                "file dialog"
+            };
+            let speed = if is_typed { "typed" } else { "from a button" };
+            person.tell_actions(&format!("{way}, speed {speed}, to graph"), has_asked);
+            assert_eq!(person.did.len(), actions, "{:#?}", person.did);
+        }
     }
 }
 
