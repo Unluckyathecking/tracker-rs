@@ -51,6 +51,11 @@ pub fn parse(line: &str) -> Option<Line> {
     }))
 }
 
+/// Whether a line says that brightness runs from 0 to 255 instead of 16 to 235.
+pub fn says_full_range(line: &str) -> bool {
+    line.starts_with("[Parsed_showinfo") && field(line, "] color_range:") == Some("pc")
+}
+
 /// The word after `name`, which may be padded with spaces.
 fn field<'a>(body: &'a str, name: &str) -> Option<&'a str> {
     body.split_once(name)?.1.split_whitespace().next()
@@ -96,5 +101,8 @@ mod tests {
             None
         );
         assert_eq!(parse("[h264 @ 0x1] n: 1 pts: 2 s:4x4"), None);
+        let range = |is: &str| format!("{tag} color_range:{is} color_space:bt709");
+        assert!(says_full_range(&range("pc")));
+        assert!(!says_full_range(&range("tv")));
     }
 }
