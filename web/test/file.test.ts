@@ -10,6 +10,7 @@ import {
   EncodedVideoPacketSource,
   Mp4OutputFormat,
   Output,
+  WebMOutputFormat,
 } from "mediabunny";
 import { openFile } from "../src/file.js";
 import { Problem } from "../src/words.js";
@@ -90,6 +91,33 @@ test("a file that claims more frames than anyone could use is refused", async ()
     assert.match(error.message, /too many frames/);
     return true;
   });
+});
+
+/** A VP8 WebM of pictures that begin with these bytes, at these tenths of a second. */
+async function vp8(pictures: [first: number, tenths: number][]): Promise<File> {
+  const target = new BufferTarget();
+  const output = new Output({ format: new WebMOutputFormat(), target });
+  const video = new EncodedVideoPacketSource("vp8");
+  output.addVideoTrack(video);
+  await output.start();
+  const decoderConfig = { codec: "vp8", codedWidth: 64, codedHeight: 48 };
+  for (const [first, tenths] of pictures) {
+    const type = first === 0x10 ? "key" : "delta";
+    await video.add(new EncodedPacket(Uint8Array.of(first, 1, 2, 3), type, tenths / 10, 0.1), { decoderConfig });
+  }
+  await output.finalize();
+  return new File([target.buffer!], "clip.webm");
+}
+
+test("VP8 pictures that are never shown are not frames, but wiped ones are", async () => {
+  // Shown, hidden with the time of the next, shown, hidden with its own, wiped, shown.
+  const { packets } = await openFile(await vp8([[0x10, 0], [0x01, 1], [0x11, 1], [0x01, 2], [0, 3], [0x11, 4]]));
+  assert.equal(packets.count, 4);
+  assert.deepEqual([...packets.number], [0, -1, 1, -1, 2, 3]);
+  // Decoders are given the hidden ones as if shown.
+  const given: number[] = [];
+  for await (const { packet } of packets.from(0)) given.push(packet.data[0]!);
+  assert.deepEqual(given, [0x10, 0x11, 0x11, 0x11, 0, 0x11]);
 });
 
 test("a clip that says it is HDR is known to be", async () => {
