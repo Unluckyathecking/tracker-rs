@@ -2,6 +2,7 @@
 
 use super::seen::words_on_show;
 use super::*;
+use egui_kittest::kittest::AccessKitNode;
 use tracker_app::model::Step;
 
 const FRAMES: usize = 10;
@@ -64,6 +65,28 @@ fn person_with_two<'a>(has_length: bool, count: usize) -> (Person<'a>, Held) {
     pass(&mut person, 0.5);
     assert_eq!(person.session().chosen_object().name, NAME);
     (person, held)
+}
+
+/// Whoever hears the question has to know which object it is about.
+#[test]
+fn a_screen_reader_tells_which_object_is_asked_about() {
+    let (ball, board) = (object(HERE, 15.0), object(HERE, 70.0));
+    for (guess, question) in [
+        (Guess::Unclear(vec![ball, board]), "Which circle is"),
+        (Guess::Clear(ball), "Is this"),
+    ] {
+        let (mut person, held) = person_with_two(false, FRAMES);
+        person.click("It went wrong here");
+        let at = rest(&mut person, HERE);
+        quick_click(&mut person, at);
+        held.answer(guess);
+        pass(&mut person, 1.0);
+        assert_eq!(aim(&person), Aim::Outline);
+        let start = format!("Video. {question} {NAME}? ");
+        let is_it =
+            |node: &AccessKitNode<'_>| node.label().is_some_and(|label| label.starts_with(&start));
+        assert!(person.window.query_by(is_it).is_some(), "{start}");
+    }
 }
 
 /// The video must not move from under the pointer, nor the graph be squeezed. It may be
