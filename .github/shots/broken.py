@@ -32,7 +32,7 @@ RULES = [
     ("axes alone not asked about", M + "session/another.rs", "None if !self.moved_axes => return None,", "None if self.same_size || !self.moved_axes => return None,"),
     ("axes hidden by slow motion", M + "session/another.rs", "(true, true) => KEPT_AXES,\n            (false, true)", "(true, true) => \"The filming speed is from the last clip.\",\n            (false, true)"),
     ("warnings of runs not named", T + "words.rs", "own_warnings(list).into_iter().collect()", "own_warnings(list).into_iter().filter(|_| false).collect()"),
-    ("run left out is named", T + "words.rs", "let warned = counted.iter()", "let all: Vec<usize> = (0..list.len()).collect();\n    let warned = all.iter()"),
+    ("run left out is named", T + "words.rs", "let warned = counted\n        .iter()", "let all: Vec<usize> = (0..list.len()).collect();\n    let warned = all\n        .iter()"),
     ("one run warned of as an average", T + "words.rs", "_ if counted.len() < 2 => None,", ""),
     ("closing says it is a run", M + "desk.rs", "matches!(self.leaving, Some(Leaving::Open(_)))", "self.leaving.is_some()"),
     ("saved run said to be lost", M + "desk.rs", "is_open && !has_file", "is_open && (has_file || !has_file)"),
