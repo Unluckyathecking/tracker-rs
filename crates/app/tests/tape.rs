@@ -3,8 +3,8 @@
 #[allow(dead_code, reason = "not every test needs all that a person can do")]
 mod person;
 
-use eframe::egui::{Key, Modifiers};
-use egui_kittest::kittest::Queryable;
+use eframe::egui::{Key, Modifiers, Role, vec2};
+use egui_kittest::kittest::{AccessKitNode, NodeT, Queryable};
 use person::sample::{go_to, graph_the_sample, open_sample};
 use person::{LAPTOP, LAPTOP_AT_200, Person};
 use tracker_app::model::{Aim, Format, Session};
@@ -101,6 +101,42 @@ fn leaving_the_tape_gives_the_clicks_back() {
     take_tape(&mut person);
     person.click("Done");
     assert_eq!(person.session().aim(), Aim::Length);
+}
+
+#[test]
+fn the_smallest_window_has_its_tools_in_the_menu() {
+    let mut person = Person::at(vec2(480.0, 320.0));
+    person.click("Menu");
+    assert!(person.window.query_by_label("Tools").is_none());
+    person.press(Key::Escape);
+    graph_the_sample(&mut person);
+    let is_button = |node: &AccessKitNode<'_>| node.role() == Role::Button;
+    let names = ["Step: Graph, now", "Undo", "Redo", "Menu"];
+    let header = names.map(|name| person.window.get_by_label(name).rect());
+    for button in person.window.query_all_by(is_button) {
+        let over = header
+            .iter()
+            .filter(|r| r.shrink(1.0).intersects(button.rect()));
+        assert!(over.count() <= 1, "{:?}", button.accesskit_node().label());
+    }
+
+    person.click("Menu");
+    // All of it is inside the window.
+    person.find("Open a video or project…");
+    person.find("About Open Physics Tracker");
+    take_tape(&mut person);
+    person.press(Key::Escape);
+    assert_eq!(person.session().in_hand(), None);
+
+    person.tab_to("Menu");
+    person.press(Key::Enter);
+    person.tab_to("Tools");
+    person.press(Key::Enter);
+    person.type_text("ruler");
+    person.press(Key::Enter);
+    assert_eq!(person.session().in_hand(), Some("tape"));
+    person.drag_on_video(RULE.0, RULE.1);
+    assert!((length(person.session(), "Tape 1") - 1.0).abs() < 0.05);
 }
 
 /// Someone with a tape in hand means the tape.
