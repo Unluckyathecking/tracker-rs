@@ -19,6 +19,7 @@ tempfile.workspace = true
 tracker-quit.workspace = true
 
 [dev-dependencies]
+csv.workspace = true
 egui_kittest.workspace = true
 
 [lints]
