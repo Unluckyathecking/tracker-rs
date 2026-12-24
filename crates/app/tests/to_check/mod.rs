@@ -19,6 +19,15 @@ fn see_picture(person: &mut Person<'_>) {
     person.wait("its picture", |p| p.window.state().is_up_to_date());
 }
 
+/// There is no quicker way, as nobody can judge a place without looking at it.
+fn confirm_all(person: &mut Person<'_>) {
+    person.click("Next place to check");
+    while !person.session().to_check().is_empty() {
+        see_picture(person);
+        person.click("This is right");
+    }
+}
+
 /// The places still to check, and the frame on show.
 fn left(person: &Person<'_>) -> (Vec<usize>, usize) {
     let session = person.session();
@@ -47,7 +56,12 @@ fn one_click_keeps_moves_or_removes_a_place() {
         assert!(left(&person).0.is_empty(), "at {size}");
         let marks = &person.session().object().marks;
         assert!(marks[&LAST[1]].run.is_none() && !marks.contains_key(&LAST[2]));
-        assert!(person.window.query_by_label("All are right").is_none());
+        assert!(
+            person
+                .window
+                .query_by_label("Next place to check")
+                .is_none()
+        );
     }
 }
 
@@ -113,9 +127,10 @@ fn the_keyboard_is_enough_to_check_places() {
     person.press(Key::Enter);
     assert_eq!(left(&person), (LAST[1..].to_vec(), LAST[1]));
     see_picture(&mut person);
-    person.tab_to("All are right");
+    person.tab_to("Mark these by hand");
     person.press(Key::Enter);
-    assert!(left(&person).0.is_empty());
+    assert_eq!(left(&person), (vec![], LAST[1]));
+    assert!(!person.session().object().marks.contains_key(&LAST[2]));
 }
 
 /// Nobody should have to save anything to learn that a result uses them.
@@ -130,7 +145,7 @@ fn a_result_comes_with_the_warning_and_a_way_to_the_places() {
         assert!(person.sees(warning), "at {size}");
         person.click("Next place to check");
         assert_eq!(person.session().frame(), LAST[0], "at {size}");
-        person.click("All are right");
+        confirm_all(&mut person);
         assert!(!person.sees(warning), "at {size}");
     }
 }
@@ -168,7 +183,7 @@ fn places_to_check_have_a_sign_of_their_own_on_the_video_and_the_graph() {
         assert!(shapes(&person).iter().any(has_key), "at {size}");
         person.window.get_by_label_contains("4 points, 3 to check");
 
-        person.click("All are right");
+        confirm_all(&mut person);
         let (video, graph) = (signs(&person, video), signs(&person, graph_rect(&person)));
         assert_eq!((video, graph), (0, 0));
         assert!(person.window.query_by_label_contains("to check").is_none());

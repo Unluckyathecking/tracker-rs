@@ -179,9 +179,14 @@ impl Session {
             object.marks.retain(|f, m| *f < from || m.run.is_none());
             object.missed.retain(|f| *f < from);
         });
+        self.click_again(self.way_to_mark);
+    }
+
+    /// Be ready for a click where points have just been taken away.
+    pub(super) fn click_again(&mut self, tool: Tool) {
         self.trouble = None;
         self.found_nothing = false;
-        self.use_tool(Some(self.way_to_mark));
+        self.use_tool(Some(tool));
         if !self.is_done(Step::Object) {
             self.step = Step::Object;
         }

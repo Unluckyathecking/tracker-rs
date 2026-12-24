@@ -12,7 +12,7 @@ use eframe::egui::{
 use egui_plot::{PlotPoint, PlotTransform};
 
 /// Room for the controls beside the list, and for each place in it.
-const CONTROLS: f32 = 640.0;
+const CONTROLS: f32 = 680.0;
 const PLACE: f32 = 84.0;
 
 /// A hollow triangle, which no other point has, so that nobody needs to see its colour.
@@ -142,7 +142,7 @@ fn controls(ui: &mut Ui, session: &mut Session, screen: &Screen, places: &[usize
         button.clicked() && is_meant
     };
     if button("This is right", "Keep this place, and go to the next one.") {
-        session.confirm(&[here]);
+        session.confirm();
         session.check_after(here);
     }
     if button("Move", "Then click the middle of the object.") {
@@ -152,12 +152,10 @@ fn controls(ui: &mut Ui, session: &mut Session, screen: &Screen, places: &[usize
         session.remove_point();
         session.check_after(here);
     }
-    let all = ui.button("All are right");
-    if all
-        .on_hover_text("Keep all of them. Look at each one first.")
-        .clicked()
-    {
-        session.confirm(places);
+    let hint = "Take away the places to check, from this one on, and click the object in one frame after another.";
+    let mark = ui.button("Mark these by hand").on_hover_text(hint);
+    if mark.clicked() {
+        session.mark_to_check();
     }
 }
 
@@ -181,5 +179,30 @@ mod tests {
         }
         let next = window.get_by_label("Next place to check");
         assert!(!next.accesskit_node().is_disabled());
+    }
+
+    #[test]
+    fn a_long_list_scrolls_and_leaves_room_for_the_buttons() {
+        let size = [683.0, 384.0];
+        let mut window = Harness::builder().with_size(size).build_ui_state(
+            |ui, session| bar(ui, session, &Screen::default()),
+            followed(1..2),
+        );
+        let all = window.state().to_check();
+        assert_eq!(all.len(), FRAMES - 2);
+        window.get_by_label("To check (58)").click();
+        window.run();
+        let places = window.query_all_by_label_contains("Place to check at");
+        let rects: Vec<Rect> = places.map(|place| place.rect()).collect();
+        assert!((3..12).contains(&rects.len()), "{rects:?}");
+        let whole = Rect::from_min_size(Pos2::ZERO, size.into());
+        let button = window.get_by_label("Mark these by hand").rect();
+        assert!(whole.contains_rect(button), "{button:?}");
+        let third = window.state().clock(all[2]);
+        window
+            .get_by_label(&format!("Place to check at {third}"))
+            .click();
+        window.run();
+        assert_eq!(window.state().frame(), all[2]);
     }
 }

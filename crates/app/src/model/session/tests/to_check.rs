@@ -1,4 +1,6 @@
 use super::*;
+use crate::model::testing::followed;
+use tracker_core::project::FAST;
 
 /// One step back must bring back the places and what was known of them together.
 #[test]
@@ -49,7 +51,7 @@ fn each_place_can_be_kept_moved_or_removed_and_brought_back() {
     assert!(words.starts_with("Check the last 5 places before this. "));
     assert!(s.check_after(20) && s.frame() == 15);
     assert!(s.about_to_check().starts_with("Is the ring"));
-    s.confirm(&[15]);
+    s.confirm();
     assert!(s.check_after(15) && s.frame() == 16);
     // One click puts it right and goes on to the next one, however far apart points
     // by hand usually are.
@@ -59,9 +61,15 @@ fn each_place_can_be_kept_moved_or_removed_and_brought_back() {
     s.remove_point();
     assert!(!frames(&s).contains(&17));
     assert!(s.check_after(17) && s.frame() == 18);
-    s.confirm(&all);
-    assert!(!s.check_after(18) && s.to_check().is_empty());
-    for left in (1..4).rev() {
+    s.confirm();
+    // Whatever is on show, only that place can be confirmed.
+    s.show(3);
+    s.confirm();
+    assert_eq!(s.to_check(), all[4..]);
+    assert!(s.check_after(3) && s.frame() == 19);
+    s.confirm();
+    assert!(!s.check_after(19) && s.to_check().is_empty());
+    for left in (1..5).rev() {
         s.undo();
         assert_eq!(s.to_check(), all[left..]);
     }
@@ -82,7 +90,9 @@ fn the_graph_and_the_curve_say_how_many_there_are() {
     assert!(s.about_to_check().starts_with("Is the ring"));
     s.show(0);
     assert!(s.about_to_check().contains("where the object was lost"));
-    s.confirm(&s.to_check());
+    while s.check_after(0) {
+        s.confirm();
+    }
     assert!(!warns(&s) && marked(&s) == 0);
 }
 
@@ -93,7 +103,8 @@ fn nothing_is_confirmed_while_more_may_come() {
     let run = follow(&mut s, 0, 20);
     missed(&mut s, 20, Miss::Unlike);
     let doubted = s.to_check();
-    s.confirm(&doubted);
+    s.show(doubted[0]);
+    s.confirm();
     assert_eq!((s.to_check(), s.can_check()), (doubted, false));
     s.follow_step(&step(21, Ok(tracked(21, 0, run))));
     s.follow_ended();
@@ -121,4 +132,38 @@ fn going_on_without_an_answer_passes_every_place_and_confirms_none() {
     }
     assert_eq!(seen, [15, 16, 17, 18, 19, 15]);
     assert_eq!(s.to_check(), all);
+}
+
+#[test]
+fn a_long_run_in_doubt_can_be_marked_by_hand_and_brought_back() {
+    let mut s = followed(1..2);
+    let before = s.object().marks.clone();
+    let doubted: Vec<usize> = (2..FRAMES).collect();
+    assert_eq!(s.to_check(), doubted);
+    // From the place on show, so that those before it stay to be checked.
+    s.show(10);
+    s.mark_to_check();
+    assert_eq!(s.to_check(), doubted[..8]);
+    assert_eq!((s.frame(), s.aim()), (10, Aim::Object(Tool::Mark)));
+    s.click(10, place(10));
+    assert!(s.frame() > 10 && s.object().marks[&10].run.is_none());
+    s.undo();
+    s.undo();
+    assert_eq!((s.to_check(), &s.object().marks), (doubted, &before));
+    // Or from the first one, and then only the click is left.
+    s.show(0);
+    s.mark_to_check();
+    assert_eq!((frames(&s), s.frame()), (vec![0], 2));
+    s.undo();
+    assert_eq!(s.object().marks, before);
+}
+
+#[test]
+fn an_object_that_is_hard_to_follow_says_so_first() {
+    let mut s = followed(1..2);
+    s.edit("", |p| p.objects[0].hard_to_follow = true);
+    s.set_curve(Some(Model::Line));
+    assert!(s.warnings()[0].starts_with(FAST), "{:?}", s.warnings());
+    s.show(0);
+    assert!(s.about_to_check().starts_with(FAST));
 }
