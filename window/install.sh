@@ -19,23 +19,33 @@ f2774f0829620b862b8a5d539e042b978664416f99282827aff56eb0bbe16778  base.run
 SUMS
 )
 
-# Their install help says that an installer run with sudo also puts files in the user's
-# Documents folder and in .config. A runner may have neither.
-for folder in Documents .config; do
-  [ -d "$HOME/$folder" ] && echo "$folder folder: there already" || echo "$folder folder: made"
-  mkdir -p "$HOME/$folder"
-done
+# The installer runs `xdg-user-dirs-update` and then reads the list of folders that it
+# makes, in the home folder it was given. A runner points that program at another home, so
+# the list was never where the installer looked. Here both use the home that sudo gives.
+as_root() { sudo env -u XDG_CONFIG_HOME "$@"; }
+home=$(as_root sh -c 'echo "$HOME"')
+as_root sh -c '
+  mkdir -p "$HOME/.config"
+  for pair in DESKTOP:Desktop DOWNLOAD:Downloads TEMPLATES:Templates PUBLICSHARE:Public \
+    DOCUMENTS:Documents MUSIC:Music PICTURES:Pictures VIDEOS:Videos; do
+    mkdir -p "$HOME/${pair#*:}"
+    echo "XDG_${pair%:*}_DIR=\"\$HOME/${pair#*:}\""
+  done > "$HOME/.config/user-dirs.dirs"
+  xdg-user-dirs-update
+'
+if as_root grep -qxF 'XDG_DOCUMENTS_DIR="$HOME/Documents"' "$home/.config/user-dirs.dirs"; then
+  echo "list of folders in place: yes"
+else
+  echo "list of folders in place: no"
+  exit 1
+fi
+mkdir -p "$HOME/Documents" "$HOME/.config"
 
 for part in base upgrade; do
   chmod 755 "$from/$part.run"
-  status=0
-  timeout 120 "$from/$part.run" --help > "$from/$part.help" 2>&1 < /dev/null || status=$?
-  echo "$part installer, options (ended with $status):"
-  plain < "$from/$part.help" > "$from/$part.plain"
-  sed -n '1,60s/^/    /p' "$from/$part.plain"
   touch "$from/before"
   status=0
-  sudo timeout 600 "$from/$part.run" --mode unattended > "$from/$part.out" 2> "$from/$part.err" < /dev/null || status=$?
+  as_root timeout 600 "$from/$part.run" --mode unattended > "$from/$part.out" 2> "$from/$part.err" < /dev/null || status=$?
   echo "$part installer ended with $status"
   if [ "$status" != 0 ]; then
     echo "  its output:"; ends "$from/$part.out"
@@ -48,4 +58,11 @@ for part in base upgrade; do
     exit 1
   fi
 done
-if [ -x /opt/tracker/tracker.sh ]; then echo "start file found: yes"; else echo "start file found: no"; exit 1; fi
+# The program is started without sudo, so it must be able to use its own settings.
+sudo chown -R "$(id -u):$(id -g)" "$HOME/Documents" "$HOME/.config"
+if [ -x /opt/tracker/tracker.sh ] && [ -r /opt/tracker/tracker.jar ]; then
+  echo "start file found, and the program can be read: yes"
+else
+  echo "start file found, and the program can be read: no"
+  exit 1
+fi
