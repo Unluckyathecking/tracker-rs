@@ -221,3 +221,47 @@ fn columns_must_be_the_same_length() {
     );
     assert_eq!(Table::new(vec![]), Err(TableError::NoColumns));
 }
+
+/// The same digits as with ±, and a unit for each number.
+#[test]
+fn an_uncertainty_that_is_only_a_lower_limit_is_put_in_words() {
+    let point = Decimal::Point;
+    for (v, u, unit, text) in [
+        (1.4061, 0.0123, "s", "1.406 s, uncertainty at least 0.012 s"),
+        (-9.81, 0.23, "", "-9.81, uncertainty at least 0.23"),
+        (
+            6.67430e-11,
+            0.00015e-11,
+            "m",
+            "6.67430 × 10⁻¹¹ m, uncertainty at least 0.00015 × 10⁻¹¹ m",
+        ),
+    ] {
+        let limit = value(v, u).at_least();
+        assert_eq!(limit.with_unit(point, unit), text);
+        assert!(!limit.rounded(point).contains('±'));
+        assert_eq!(limit.last_place(), value(v, u).last_place());
+    }
+    let limit = value(1.4061, 0.0123).at_least();
+    // Only the numbers change with the decimal sign.
+    assert_eq!(
+        limit.with_unit(Decimal::Comma, "a.u."),
+        "1,406 a.u., uncertainty at least 0,012 a.u."
+    );
+    assert_eq!(
+        value(1.4061, 0.0123).with_unit(point, "s"),
+        "1.406 ± 0.012 s"
+    );
+    // Nothing is known here, so there is no limit either.
+    let unknown = exact(2.5).at_least();
+    assert!(!unknown.is_at_least());
+    assert_eq!(unknown.with_unit(point, "s"), "2.5 s");
+}
+
+#[test]
+fn a_column_with_a_lower_limit_is_not_headed_as_an_interval() {
+    let column = |values: [Value; 2]| Column::numbers("Period", "T", "s", values.map(Some));
+    let heading = |values| column(values).uncertainty_heading().unwrap();
+    let (known, limit) = (value(1.4, 0.1), value(1.5, 0.1).at_least());
+    assert_eq!(heading([known, known]), "± T / s (95 %)");
+    assert_eq!(heading([known, limit]), "uncertainty at least, T / s");
+}
