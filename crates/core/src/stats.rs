@@ -260,6 +260,16 @@ fn weighted(parts: &[(f64, &Reading)]) -> Reading {
     mix(value, parts.iter().copied())
 }
 
+/// How much larger the second is. What moves both alike, such as where places are measured
+/// from, drops out.
+///
+/// The change in a place is also the area under its velocity, and that in a velocity the area
+/// under its acceleration. Take them from here where both ends are known: an [`area`] adds up
+/// the errors of all the speeds between.
+pub fn change(from: &Reading, to: &Reading) -> Reading {
+    weighted(&[(-1.0, from), (1.0, to)])
+}
+
 /// Uncertainties here are what the errors of the readings do to each number.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Summary {
