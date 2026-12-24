@@ -161,15 +161,9 @@ impl Analysis {
         } else {
             (String::new(), "")
         };
-        let less_certain = if self.leaves_out_a_mark {
-            " Positions are less certain than stated, as the error of a mark, which shifts them all \
-             together, is left out."
-        } else {
-            ""
-        };
         format!(
-            "{scale} Times are taken as exact. Any error in {length}where the zero point was put \
-             or how the axes were turned is not included.{less_certain}"
+            "{scale} Times are taken as exact. Any error in {length}where you put the zero point or \
+             how the axes were turned is not included."
         )
     }
 

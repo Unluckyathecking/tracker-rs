@@ -1,8 +1,9 @@
 //! Whether the stated uncertainties hold when an object is clicked again.
 
+use std::collections::BTreeMap;
 use tracker_core::analysis::{Analysis, Quantity, Row};
 use tracker_core::calibration::Scale;
-use tracker_core::fit::Model;
+use tracker_core::fit::{Datum, Model, fit_runs};
 use tracker_core::geom::{Cov2, Measured, Point};
 use tracker_core::project::{Axis, Clip, ClipRange, FitChoice, Mark, Project, TrackedObject};
 use tracker_core::synth::Noise;
@@ -45,21 +46,16 @@ fn mark(frame: usize, off: Point, sigma: f64, run: Option<u32>) -> (usize, Mark)
     (frame, mark)
 }
 
-/// Tracking from one click, and how far off the click was.
-fn follow(
-    frames: std::ops::Range<usize>,
-    run: u32,
-    rng: &mut Noise,
-) -> (Point, Vec<(usize, Mark)>) {
+/// Tracking from one click. The clicked place is no better than those that follow, though
+/// tracking gives it no error.
+fn follow(frames: std::ops::Range<usize>, run: u32, rng: &mut Noise) -> Vec<(usize, Mark)> {
     let click = error(rng, CLICK);
     let first = frames.start;
     let marks = frames.map(|frame| {
-        if frame == first {
-            return mark(frame, click, 0.0, Some(run));
-        }
-        mark(frame, click + error(rng, SCATTER), STATED, Some(run))
+        let stated = if frame == first { 0.0 } else { STATED };
+        mark(frame, click + error(rng, SCATTER), stated, Some(run))
     });
-    (click, marks.collect())
+    marks.collect()
 }
 
 fn project(marks: impl IntoIterator<Item = (usize, Mark)>) -> Project {
@@ -114,8 +110,8 @@ fn g_is_right_after_carrying_on_from_a_second_click() {
     let mut rng = Noise::new(21);
     let (mut held, mut mistaken) = (Coverage::default(), Coverage::default());
     for _ in 0..1000 {
-        let (_, first) = follow(0..50, 0, &mut rng);
-        let (_, second) = follow(50..60, 1, &mut rng);
+        let first = follow(0..50, 0, &mut rng);
+        let second = follow(50..60, 1, &mut rng);
         let marks: Vec<(usize, Mark)> = [first, second].concat();
         held.add(
             analyse(&project(marks.clone()))
@@ -147,9 +143,9 @@ fn every_kind_of_run_gives_honest_speeds_accelerations_and_places() {
     let mut slopes: [[Coverage; 2]; 3] = Default::default();
     let mut places: [Coverage; 3] = Default::default();
     for _ in 0..1500 {
-        let (click, first) = follow(0..30, 0, &mut rng);
-        let (_, second) = follow(30..34, 1, &mut rng);
-        let (_, third) = follow(36..56, 2, &mut rng);
+        let first = follow(0..30, 0, &mut rng);
+        let second = follow(30..34, 1, &mut rng);
+        let third = follow(36..56, 2, &mut rng);
         let analysis = analyse(&project([first, second, third].concat()));
         for row in &analysis.rows {
             let run = row.run.unwrap() as usize;
@@ -158,10 +154,10 @@ fn every_kind_of_run_gives_honest_speeds_accelerations_and_places() {
             slopes[run][0].add(get(Quantity::Vy), 1275.0 - G * t);
             slopes[run][1].add(get(Quantity::Ay), -G);
         }
-        // One place from each, measured from the first click.
+        // One place from each.
         for (k, frame) in [20, 32, 45].into_iter().enumerate() {
             let row = analysis.rows.iter().find(|r| r.frame == frame).unwrap();
-            let truth = place(time(frame)).x + click.x;
+            let truth = place(time(frame)).x;
             places[k].add(analysis.value(row, Quantity::X).unwrap(), truth);
         }
     }
@@ -190,8 +186,8 @@ fn an_object_that_moved_between_two_clicks_is_mentioned_but_a_poor_click_is_not(
     let mut rng = Noise::new(5);
     let mut count = |by: f64| {
         let share = |_| {
-            let (_, first) = follow(0..40, 0, &mut rng);
-            let (_, second) = follow(40..60, 1, &mut rng);
+            let first = follow(0..40, 0, &mut rng);
+            let second = follow(40..60, 1, &mut rng);
             let notes = told(&project([first, moved(second, by)].concat()), HEIGHT);
             let right = |n: &String| n.starts_with("The points from frame 40 to 59 lie ");
             assert!(notes.iter().all(right), "{notes:?}");
@@ -207,8 +203,8 @@ fn an_object_that_moved_between_two_clicks_is_mentioned_but_a_poor_click_is_not(
 #[test]
 fn a_note_names_the_points_that_were_fitted() {
     let mut rng = Noise::new(6);
-    let (_, first) = follow(0..40, 0, &mut rng);
-    let (_, second) = follow(40..60, 1, &mut rng);
+    let first = follow(0..40, 0, &mut rng);
+    let second = follow(40..60, 1, &mut rng);
     let mut project = project([first, moved(second, 9.0)].concat());
     // Neither the click nor the end is used, for two reasons.
     project.objects[0].left_out = [40].into();
@@ -235,9 +231,9 @@ fn a_note_names_the_points_that_were_fitted() {
 #[test]
 fn a_note_does_not_say_that_tracked_points_were_placed_by_hand() {
     let mut rng = Noise::new(8);
-    let (_, first) = follow(0..40, 0, &mut rng);
+    let first = follow(0..40, 0, &mut rng);
     // One is used from each of these runs.
-    let alone = [45, 50, 55].map(|k| moved(follow(k - 1..k + 1, k as u32, &mut rng).1, 9.0));
+    let alone = [45, 50, 55].map(|k| moved(follow(k - 1..k + 1, k as u32, &mut rng), 9.0));
     let by_hand = [45, 50, 55].map(|k| mark(k, Point::new(0.0, 9.0), CLICK, None));
     let mut separate = project([first.clone(), alone.concat()].concat());
     separate.objects[0].left_out = [44, 49, 54].into();
@@ -256,8 +252,8 @@ fn a_note_does_not_say_that_tracked_points_were_placed_by_hand() {
 #[test]
 fn a_small_distance_has_one_pair_of_brackets() {
     let mut rng = Noise::new(9);
-    let (_, first) = follow(0..40, 0, &mut rng);
-    let (_, second) = follow(40..60, 1, &mut rng);
+    let first = follow(0..40, 0, &mut rng);
+    let second = follow(40..60, 1, &mut rng);
     let mut project = project([first, moved(second, 9.0)].concat());
     for length in [1.0, 0.01] {
         project.calibration.scale = Some(Scale::Line {
@@ -274,77 +270,191 @@ fn a_small_distance_has_one_pair_of_brackets() {
     }
 }
 
-/// Whether the text says that positions are less certain, and how often the interval of
-/// the last one holds. Zero is where the user put it or, without that, the first mark.
-fn last_place(zero: Option<Point>, mut clip: impl FnMut() -> Project) -> (bool, f64) {
-    const TRIALS: usize = 1000;
-    let (mut held, mut said) = (0, 0);
-    for _ in 0..TRIALS {
-        let mut project = clip();
-        project.calibration.origin = zero;
-        let analysis = analyse(&project);
-        said += usize::from(analysis.about_uncertainties().contains("less certain"));
-        let row = analysis.rows.last().unwrap();
-        let found = analysis.value(row, Quantity::Y).unwrap();
-        let from = zero.map_or(place(project.zero().time).y, |_| 0.0);
-        let truth = place(time(row.frame)).y - from;
-        held += usize::from((found.value - truth).abs() < 1.96 * found.sigma);
-    }
-    assert!(said == 0 || said == TRIALS);
-    (said > 0, held as f64 / TRIALS as f64)
-}
-
-#[test]
-fn positions_are_said_to_be_less_certain_just_when_they_are() {
-    let mut rng = Noise::new(31);
-    let by_hand = |frames: &[usize], rng: &mut Noise| -> Vec<(usize, Mark)> {
-        let marks = frames
-            .iter()
-            .map(|k| mark(*k, error(rng, CLICK), CLICK, None));
+/// Clips of one object with every way for a place to share an error with its zero. Zero is
+/// the first mark, unless it is placed in the corner that `place` counts from.
+fn clips(rng: &mut Noise) -> Vec<(&'static str, Project)> {
+    let mut by_hand = |frames: &[usize]| -> Vec<(usize, Mark)> {
+        let marks = frames.iter();
+        let marks = marks.map(|k| mark(*k, error(rng, CLICK), CLICK, None));
         marks.collect()
     };
     // Enough of them for their scatter to be well known.
     let dozen: Vec<usize> = (0..48).step_by(4).collect();
-    // The bottom left corner, which `place` counts from.
-    let placed = Some(Point::new(0.0, 480.0));
-    let right = [
-        last_place(None, || project(follow(0..40, 0, &mut rng).1)),
-        last_place(None, || {
-            let first = follow(0..20, 0, &mut rng).1;
-            project([first, follow(20..40, 1, &mut rng).1].concat())
-        }),
-        last_place(placed, || project(by_hand(&dozen, &mut rng))),
-    ];
-    let wrong = [
-        last_place(placed, || project(follow(0..40, 0, &mut rng).1)),
-        last_place(None, || project(by_hand(&dozen, &mut rng))),
-        last_place(None, || {
-            let first = by_hand(&[0], &mut rng);
-            project([first, follow(5..40, 0, &mut rng).1].concat())
-        }),
-        last_place(None, || {
-            let mut project = project(follow(5..40, 1, &mut rng).1);
-            let mut other = TrackedObject::new("B");
-            other.marks = follow(0..40, 0, &mut rng).1.into_iter().collect();
-            project.objects.push(other);
-            project
-        }),
-        // The part that is used starts after the click.
-        last_place(None, || {
-            let mut project = project(follow(0..40, 0, &mut rng).1);
-            project.range = Some(ClipRange {
-                start: 5,
-                end: 39,
-                step: 1.try_into().unwrap(),
+    let (dozen, one) = (by_hand(&dozen), by_hand(&[0]));
+    let whole = follow(0..40, 0, rng);
+    let halves = [follow(0..15, 0, rng), follow(15..40, 1, rng)].concat();
+    let mixed = [one, follow(5..40, 0, rng)].concat();
+    let from_a_mark = |marks: &[(usize, Mark)]| {
+        let mut project = project(marks.iter().copied());
+        project.calibration.origin = None;
+        project
+    };
+    let mut left_out = from_a_mark(&whole);
+    left_out.objects[0].left_out = [0].into();
+    let mut later = from_a_mark(&whole);
+    later.range = Some(ClipRange {
+        start: 10,
+        end: 39,
+        step: 1.try_into().unwrap(),
+    });
+    // The same number of its run must not make it the same click.
+    let mut beside = from_a_mark(&follow(5..40, 0, rng));
+    let mut other = TrackedObject::new("B");
+    other.marks = follow(0..40, 0, rng).into_iter().collect();
+    beside.objects.push(other);
+    vec![
+        ("tracked from zero", from_a_mark(&whole)),
+        ("tracked from zero, left out", left_out),
+        ("tracked from before zero", later),
+        ("tracked, clicked again", from_a_mark(&halves)),
+        ("tracked, zero by hand", from_a_mark(&mixed)),
+        ("tracked, zero of another object", beside),
+        ("tracked, zero placed", project(whole)),
+        ("by hand", from_a_mark(&dozen)),
+        ("by hand, zero placed", project(dozen)),
+    ]
+}
+
+/// The true time and height of the zero of a clip.
+fn true_zero(project: &Project) -> (f64, f64) {
+    let start = project.zero().time;
+    match project.calibration.origin {
+        Some(_) => (start, 0.0),
+        None => (start, place(start).y),
+    }
+}
+
+#[test]
+fn places_are_as_certain_as_they_say_whatever_they_are_measured_from() {
+    let mut rng = Noise::new(31);
+    let mut held: Vec<(&str, Coverage)> = Vec::new();
+    for _ in 0..1500 {
+        for (k, (name, project)) in clips(&mut rng).into_iter().enumerate() {
+            if held.len() == k {
+                held.push((name, Coverage::default()));
+            }
+            let analysis = analyse(&project);
+            let row = analysis.rows.last().unwrap();
+            let truth = place(time(row.frame)).y - true_zero(&project).1;
+            held[k]
+                .1
+                .add(analysis.value(row, Quantity::Y).unwrap(), truth);
+        }
+    }
+    for (name, coverage) in &held {
+        coverage.share(&format!("the last place, {name}"));
+    }
+    for (name, coverage) in &held {
+        coverage.check(&format!("the last place, {name}"));
+    }
+}
+
+#[test]
+fn the_start_of_a_curve_is_as_certain_as_it_says_whatever_it_is_measured_from() {
+    let mut rng = Noise::new(32);
+    let mut held: Vec<(&str, [Coverage; 3])> = Vec::new();
+    for _ in 0..1500 {
+        for (k, (name, project)) in clips(&mut rng).into_iter().enumerate() {
+            if held.len() == k {
+                held.push((name, Default::default()));
+            }
+            let (start, height) = true_zero(&project);
+            let truth = [place(start).y - height, 1275.0 - G * start, -G];
+            let found = analyse(&project).fit(HEIGHT).unwrap().parameters;
+            for ((coverage, p), truth) in held[k].1.iter_mut().zip(found).zip(truth) {
+                coverage.add(p, truth);
+            }
+        }
+    }
+    let each = || {
+        held.iter().flat_map(|(name, all)| {
+            let names = ["height", "speed", "g"];
+            let names = names.map(|what| format!("{what} of the curve, {name}"));
+            names.into_iter().zip(all)
+        })
+    };
+    for (name, coverage) in each() {
+        coverage.share(&name);
+    }
+    for (name, coverage) in each() {
+        if name == "height of the curve, by hand" {
+            // How far the curve lies from its zero is then a good part of the scatter
+            // that it is judged by, so the allowance for few points is too large.
+            assert!((0.92..=0.99).contains(&coverage.share(&name)));
+        } else {
+            coverage.check(&name);
+        }
+    }
+}
+
+#[test]
+fn a_zero_changes_no_uncertainty_but_that_of_places() {
+    let mut rng = Noise::new(33);
+    for (name, mut project) in clips(&mut rng) {
+        let first = analyse(&project);
+        project.calibration.origin = Some(Point::new(3.0, 4.0));
+        let second = analyse(&project);
+        let same = |a: f64, b: f64, by: f64| assert!((a / b - 1.0).abs() < by, "{name}: {a} {b}");
+        for (a, b) in first.rows.iter().zip(&second.rows) {
+            for q in [Quantity::Vy, Quantity::Ay] {
+                // A place left alone has no speed.
+                match (first.value(a, q), second.value(b, q)) {
+                    (Some(a), Some(b)) => same(a.sigma, b.sigma, 1e-9),
+                    (a, b) => assert_eq!(a, b, "{name}"),
+                }
+            }
+        }
+        let fit = |of: &Analysis| of.fit(HEIGHT).unwrap().parameters;
+        for (a, b) in fit(&first).iter().zip(fit(&second)).skip(1) {
+            // The solver finds its slopes from small steps. Those are tiny for a curve that
+            // starts near zero, and rounding then shows in the sixth figure.
+            same(a.sigma, b.sigma, 1e-5);
+        }
+    }
+}
+
+#[test]
+fn speeds_and_g_hold_nothing_but_the_scatter_about_the_curve() {
+    let mut rng = Noise::new(35);
+    for (name, project) in clips(&mut rng) {
+        let analysis = analyse(&project);
+        let mut runs: BTreeMap<Option<u32>, Vec<Datum>> = BTreeMap::new();
+        for row in &analysis.rows {
+            let speed = analysis.value(row, Quantity::Vy);
+            assert_eq!(speed, row.state.velocity.map(|v| v.y), "{name}");
+            let rate = analysis.value(row, Quantity::Ay);
+            assert_eq!(rate, row.state.acceleration.map(|a| a.y), "{name}");
+            let height = row.state.position.y;
+            runs.entry(row.run).or_default().push(Datum {
+                time: row.state.time,
+                value: height.value,
+                sigma: height.sigma,
             });
-            project
-        }),
-    ];
-    println!("PASSMARK right {right:?}, wrong {wrong:?}");
-    let is_right = |(said, held): &(bool, f64)| !said && *held > 0.92;
-    assert!(right.iter().all(is_right), "{right:?}");
-    let is_wrong = |(said, held): &(bool, f64)| *said && *held < 0.9;
-    assert!(wrong.iter().all(is_wrong), "{wrong:?}");
+        }
+        // The curve goes through the longest.
+        let mut runs: Vec<Vec<Datum>> = runs.into_values().collect();
+        runs.sort_by_key(|run| std::cmp::Reverse(run.len()));
+        let alone = fit_runs(HEIGHT.model, &runs, 0.0).unwrap();
+        let found = analysis.fit(HEIGHT).unwrap();
+        assert_eq!(found.parameters[1..], alone.parameters[1..], "{name}");
+        assert_eq!(found.parameters[0].value, alone.parameters[0].value);
+    }
+}
+
+#[test]
+fn the_mark_that_is_zero_is_exactly_zero() {
+    let mut rng = Noise::new(34);
+    for (name, project) in clips(&mut rng) {
+        let analysis = analyse(&project);
+        let is_zero = |row: &Row| {
+            let place = [Quantity::X, Quantity::Y].map(|q| analysis.value(row, q).unwrap());
+            place.iter().all(|m| *m == Measured::new(0.0, 0.0))
+        };
+        let zeros = analysis.rows.iter().filter(|row| is_zero(row)).count();
+        let elsewhere = ["left out", "another", "placed"];
+        let expected = usize::from(!elsewhere.iter().any(|what| name.contains(what)));
+        assert_eq!(zeros, expected, "{name}");
+    }
 }
 
 #[test]
@@ -352,11 +462,11 @@ fn a_curve_says_how_well_its_height_is_known() {
     let mut rng = Noise::new(23);
     let mut held: [Coverage; 3] = Default::default();
     for _ in 0..1000 {
-        // The curve goes through the longer run, and heights count from the first.
-        let (click, first) = follow(0..12, 0, &mut rng);
-        let (_, second) = follow(12..60, 1, &mut rng);
+        // The curve goes through the longer run.
+        let first = follow(0..12, 0, &mut rng);
+        let second = follow(12..60, 1, &mut rng);
         let found = analyse(&project([first, second].concat()));
-        let truth = [80.0 - click.y, 1275.0, -G];
+        let truth = [80.0, 1275.0, -G];
         for (k, p) in found.fit(HEIGHT).unwrap().parameters.iter().enumerate() {
             held[k].add(*p, truth[k]);
         }
@@ -371,7 +481,7 @@ fn places_put_by_hand_are_judged_by_themselves() {
     let mut rng = Noise::new(24);
     let mut held: [Coverage; 3] = Default::default();
     for _ in 0..1000 {
-        let (_, tracked) = follow(0..30, 0, &mut rng);
+        let tracked = follow(0..30, 0, &mut rng);
         // A click that nothing was followed from is no better than any other.
         let by_hand = (30..60).step_by(2).map(|frame| {
             let run = (frame % 4 == 0).then_some(frame as u32);
@@ -399,7 +509,7 @@ fn a_tracked_place_left_alone_is_no_better_than_its_click() {
     let mut rng = Noise::new(26);
     let mut held: [Coverage; 4] = Default::default();
     for _ in 0..1500 {
-        let runs = (0..8).flat_map(|k| follow(10 * k..10 * k + 10, k as u32, &mut rng).1);
+        let runs = (0..8).flat_map(|k| follow(10 * k..10 * k + 10, k as u32, &mut rng));
         let mut project = project(runs.collect::<Vec<_>>());
         // Using every tenth frame leaves one place from each click.
         for (end, places) in [(35, 4), (75, 8)] {
