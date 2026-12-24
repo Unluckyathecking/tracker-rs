@@ -7,6 +7,8 @@ mod person;
 
 mod held;
 mod real;
+mod seen;
+mod twice;
 
 use eframe::egui::{Event, Key, Modifiers, PointerButton, Pos2, Vec2};
 use egui_kittest::kittest::Queryable;
@@ -15,7 +17,7 @@ use person::{LAPTOP, LAPTOP_AT_200, Person};
 use tracker_app::model::{Aim, Tool};
 use tracker_core::follow::Circle;
 use tracker_core::geom::Point;
-use tracker_core::track::Guess;
+use tracker_core::track::{Guess, Object};
 
 /// The video while a click waits, as a screen reader tells it.
 const LOOKING: &str = "Video. Looking at what you clicked";
@@ -147,6 +149,9 @@ fn the_video_stays_where_it_is_until_the_yes() {
             pass(&mut person, 1.0);
             assert_eq!(aim(&person), Aim::Outline);
             assert_eq!(person.on_screen(HERE), place, "asked at {size}");
+            person.press(Key::ArrowRight);
+            pass(&mut person, 1.0);
+            assert_eq!(person.on_screen(HERE), place, "another at {size}");
         }
     }
 }
@@ -242,27 +247,32 @@ fn a_held_key_says_yes_to_nothing() {
     assert_eq!(held.followed(), [Circle::Found(ball)]);
 }
 
-/// A box gives up the keyboard with the Enter that ends the typing. That one is for the
-/// box, and so is the next one while its menu is still there.
+/// A box gives up the keyboard with the Enter that ends the typing, and its list closes.
+/// Neither that one nor the second of two quick ones is about the circle.
 #[test]
 fn enter_in_a_text_box_says_yes_to_nothing() {
     let (mut person, held) = person_at(LAPTOP);
     let at = person.on_screen(HERE);
     move_to(&mut person, at);
     quick_click(&mut person, at);
-    held.answer(Guess::Clear(object(HERE, 20.0)));
+    let ball = object(HERE, 20.0);
+    held.answer(Guess::Clear(ball));
     pass(&mut person, 0.6);
     person.tab_to("Slow motion?");
     person.press(Key::Space);
     person.tab_to("Other");
     person.type_text("240");
-    for _ in 0..2 {
+    for press in 1..=2 {
         person.press(Key::Enter);
-        pass(&mut person, 0.6);
         assert_eq!(person.session().project().filmed_at, Some(240.0));
-        assert!(held.followed().is_empty());
+        assert!(held.followed().is_empty(), "press {press}");
         assert_eq!(aim(&person), Aim::Outline);
     }
+    pass(&mut person, 0.6);
+    assert!(held.followed().is_empty());
+    // By now it can only be about the circle.
+    person.press(Key::Enter);
+    assert_eq!(held.followed(), [Circle::Found(ball)]);
 }
 
 /// Its middle is far from the cross, which need not be moved there.
@@ -284,7 +294,8 @@ fn the_keyboard_says_yes_to_a_circle_that_is_far_off() {
     assert_eq!(held.followed(), [Circle::Found(far)]);
 }
 
-/// The likeliest is on show already, so the yes costs one action and no choice.
+/// The likeliest is on show already, so a click on it costs one action. Enter is pressed
+/// out of habit, so there it has to be chosen first.
 #[test]
 fn one_more_action_says_yes_to_the_likeliest_of_several() {
     let (ball, board) = (
@@ -299,7 +310,7 @@ fn one_more_action_says_yes_to_the_likeliest_of_several() {
     quick_click(&mut person, at);
     held.answer(guess());
     pass(&mut person, 0.6);
-    assert!(person.sees("Is this the object?"));
+    assert!(person.sees("Which circle is the object?"));
     for name in ["Draw it", "Mark by hand", "Next circle"] {
         person.find(name);
     }
@@ -322,6 +333,15 @@ fn one_more_action_says_yes_to_the_likeliest_of_several() {
     enter_in_the_middle(&mut person, &held, guess());
     key(&mut person, Key::Enter, false);
     pass(&mut person, 0.6);
+    for _ in 0..2 {
+        person.press(Key::Enter);
+        pass(&mut person, 0.6);
+        assert!(held.followed().is_empty());
+        assert_eq!(person.session().offered(), Some(ball));
+    }
+    let name =
+        "Video. Which circle is the object? Choose with the arrow keys, then Enter tracks it";
+    assert!(person.window.query_by_label(name).is_some());
     // To the other and back, and the cross stays where it was.
     person.press(Key::ArrowRight);
     assert_eq!(person.session().offered(), Some(board));

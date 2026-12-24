@@ -12,15 +12,17 @@ pub fn open_sample(person: &mut Person<'_>) {
     person.wait("the clip to open", |p| p.shows_video());
 }
 
-/// Put the scale along the rule, and follow the ball to a graph.
-pub fn graph_the_sample(person: &mut Person<'_>) {
+/// Put the scale along the rule, and follow the ball to a graph. Returns whether the
+/// program asked which object was meant.
+pub fn graph_the_sample(person: &mut Person<'_>) -> bool {
     open_sample(person);
     person.drag_on_video(RULE.0, RULE.1);
     person.type_text("1");
     person.press(Key::Enter);
     assert_eq!(person.session().step(), Step::Object);
-    person.click_the_circle_at(demo::pixel(0.0));
+    let has_asked = person.click_the_circle_at(demo::pixel(0.0));
     person.wait("tracking to end", |p| p.is_tracked());
+    has_asked
 }
 
 /// Move the cross with the arrow keys, ten pixels at a time and then one.

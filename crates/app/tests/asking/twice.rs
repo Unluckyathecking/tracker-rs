@@ -1,0 +1,158 @@
+//! A yes is a fresh press, made after the circle has been on the screen for a while.
+//! Neither the second half of a double click is one, nor what waited while the computer
+//! was busy.
+
+use super::*;
+
+/// The computer is busy for so long, and only then sees what was done meanwhile.
+fn after_a_stall(person: &mut Person<'_>, seconds: f64) {
+    let time = person.window.ctx.input(|i| i.time);
+    person.window.input_mut().time = Some(time + seconds);
+    person.window.step();
+    person.window.input_mut().time = None;
+    person.window.step();
+}
+
+fn queue_click(person: &mut Person<'_>, pos: Pos2) {
+    for pressed in [true, false] {
+        person.window.event(Event::PointerButton {
+            pos,
+            button: PointerButton::Primary,
+            pressed,
+            modifiers: Modifiers::NONE,
+        });
+    }
+}
+
+fn queue_enter(person: &mut Person<'_>) {
+    for pressed in [true, false] {
+        person.window.event(Event::Key {
+            key: Key::Enter,
+            physical_key: None,
+            pressed,
+            repeat: false,
+            modifiers: Modifiers::NONE,
+        });
+    }
+}
+
+fn assert_still_open(person: &Person<'_>, held: &Held, when: &str) {
+    assert!(held.followed().is_empty(), "{when}");
+    assert_eq!(aim(person), Aim::Outline, "{when}");
+    assert!(person.session().object().marks.is_empty(), "{when}");
+}
+
+/// What the program may say when it is not sure.
+fn doubts() -> [Guess; 2] {
+    let ball = object(HERE, 15.0);
+    [Guess::Unclear(vec![ball]), Guess::Far(ball)]
+}
+
+#[test]
+fn two_quick_clicks_leave_the_question_open() {
+    for guess in doubts() {
+        for is_known in [true, false] {
+            let (mut person, held) = person_at(LAPTOP);
+            let at = rest(&mut person, HERE);
+            if is_known {
+                held.answer(guess.clone());
+                pass(&mut person, 0.6);
+            }
+            quick_click(&mut person, at);
+            quick_click(&mut person, at);
+            if !is_known {
+                // It takes long, and is clicked again just before it ends.
+                pass(&mut person, 3.0);
+                quick_click(&mut person, at);
+                button(&mut person, at, true);
+                held.answer(guess.clone());
+                pass(&mut person, 0.1);
+                button(&mut person, at, false);
+                quick_click(&mut person, at);
+            }
+            pass(&mut person, 1.0);
+            assert_still_open(&person, &held, &format!("known before: {is_known}"));
+            quick_click(&mut person, at);
+            assert_eq!(held.followed().len(), 1);
+        }
+    }
+}
+
+#[test]
+fn two_quick_presses_of_enter_leave_the_question_open() {
+    for guess in doubts() {
+        for is_slow in [true, false] {
+            let (mut person, held) = person_at(LAPTOP);
+            person.tab_to("Video. ");
+            person.press(Key::Enter);
+            if is_slow {
+                pass(&mut person, 3.0);
+                person.press(Key::Enter);
+            }
+            held.answer(guess.clone());
+            person.window.step();
+            queue_enter(&mut person);
+            pass(&mut person, 1.0);
+            assert_still_open(&person, &held, &format!("slow: {is_slow}"));
+            person.press(Key::Enter);
+            person.window.step();
+            assert_eq!(held.followed().len(), 1);
+        }
+    }
+}
+
+/// The time that has passed since the circle came would be long enough, but nobody saw it
+/// for that long before the press.
+#[test]
+fn what_waited_while_the_computer_was_busy_says_yes_to_nothing() {
+    for drawings in 1..5 {
+        let when = format!("after {drawings} drawings");
+        let (mut person, held) = person_at(LAPTOP);
+        let at = person.on_screen(HERE);
+        move_to(&mut person, at);
+        quick_click(&mut person, at);
+        held.answer(Guess::Clear(object(HERE, 15.0)));
+        person.window.run_steps(drawings);
+        assert_eq!(aim(&person), Aim::Outline, "{when}");
+        queue_click(&mut person, at);
+        after_a_stall(&mut person, 2.0);
+        assert_still_open(&person, &held, &format!("a click {when}"));
+
+        let (mut person, held) = person_at(LAPTOP);
+        enter_in_the_middle(&mut person, &held, Guess::Clear(object(HERE, 15.0)));
+        key(&mut person, Key::Enter, false);
+        person.window.run_steps(drawings);
+        queue_enter(&mut person);
+        after_a_stall(&mut person, 2.0);
+        assert_still_open(&person, &held, &format!("Enter {when}"));
+    }
+}
+
+/// Under a resting pointer one click is enough, but not one from before the circle came.
+#[test]
+fn a_click_that_waited_is_not_for_the_circle_that_came_meanwhile() {
+    for drawings in 1..5 {
+        let (mut person, held) = person_at(LAPTOP);
+        let at = rest(&mut person, HERE);
+        held.answer(Guess::Clear(object(HERE, 15.0)));
+        person.window.run_steps(drawings);
+        assert!(person.session().found_here().is_some());
+        queue_click(&mut person, at);
+        after_a_stall(&mut person, 2.0);
+        assert_still_open(&person, &held, &format!("after {drawings} drawings"));
+    }
+}
+
+/// Nothing else wakes the window while the user waits, and a press would come to nothing.
+#[test]
+fn the_window_wakes_itself_until_the_circle_counts_as_seen() {
+    let (mut person, held) = person_at(LAPTOP);
+    tap(&mut person, HERE);
+    held.answer(Guess::Clear(object(HERE, 15.0)));
+    for _ in 0..8 {
+        person.window.step();
+        let output = &person.window.output().viewport_output;
+        let delay = output.values().map(|viewport| viewport.repaint_delay).min();
+        assert!(delay.unwrap().as_secs_f64() <= 0.4, "{delay:?}");
+    }
+}

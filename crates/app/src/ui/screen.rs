@@ -2,6 +2,7 @@
 
 use super::asking::Pointing;
 use super::remarks::Headline;
+use super::shown::Shown;
 use super::touch::Drag;
 use crate::model::{Pictures, Session, for_screen};
 use eframe::egui::{
@@ -26,6 +27,8 @@ pub struct Screen {
     pub is_held: bool,
     /// What the pointer is doing to say what to track.
     pub pointing: Pointing,
+    /// How long the keyboard has been free for a yes.
+    pub free: Shown,
     /// What is being dragged with a tool from the list.
     pub drag: Option<Drag>,
     /// The length has just been drawn and needs a number.

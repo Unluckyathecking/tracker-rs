@@ -84,6 +84,7 @@ fn one_more_click_says_which_object_was_meant() {
         person.click_on_video(rolled(0));
         person.wait("tracking to end", |p| p.is_tracked());
         assert_ball_is_followed(&person);
+        person.tell_actions("ball before a board to graph", true);
         // One more than when the program is sure.
         assert_eq!(person.did.len(), 6, "{:#?}", person.did);
 
