@@ -1,6 +1,6 @@
 <!--
 title: Measure g by filming a falling object
-description: How to film a falling ball beside a metre rule, set the scale, read g from the gradient of the velocity graph, and find where the uncertainty comes from.
+description: How to film a falling ball beside a metre rule, set the scale, find g by fitting a curve to the height graph, and see where the uncertainty comes from.
 short: Free fall
 what: Find g from a falling ball.
 order: 11
@@ -8,7 +8,7 @@ order: 11
 <article class="wrap guide">
 <div class="guide-head">
 <h1>Measure g by filming a falling object</h1>
-<p class="lead">Film something small and heavy falling beside a metre rule. The gradient of its velocity–time graph is its acceleration, g.</p>
+<p class="lead">Film something small and heavy falling beside a metre rule. A parabola fitted to its height–time graph gives its acceleration, g.</p>
 {{if ready}}{{else}}<p class="note">Open Physics Tracker is still being built. To analyse a video today, use <a href="https://opensourcephysics.github.io/tracker-website/">Tracker</a> by Open Source Physics, which is free. This guide works with either.</p>
 {{end}}</div>
 {{contents}}
@@ -28,10 +28,10 @@ order: 11
 
 <h3>Marking the ball</h3>
 <p>Click the ball just after you let go. Check that the circle sits on your object.</p>
-<p>Open Physics Tracker may not be able to follow a falling ball by itself. It does not always notice that it has lost the ball, so play the video afterwards and check that the circle stays on it. Where it does not, mark the ball by hand, one click a frame. At 60 frames per second a 1 m fall is about 27 clicks, and at 240 about 108. Click the centre of the ball each time, or the middle of the streak if it is blurred.</p>
+<p>Expect to mark the ball by hand, because falling objects <a href="/guides/#marking">often can’t be followed automatically yet</a>. For a 1 m fall, make at least ten marks, spread evenly from just after the release to just before the landing. At 30 frames per second there are only about 14 frames, so mark nearly every one. Click the centre of the ball each time, or the middle of the streak if it is blurred.</p>
 
 <h2 id="scale">Setting the length scale</h2>
-<p>Mark the longest length you can see clearly, ideally the whole metre. Zoom in and click exactly on the end marks. A 1 % mistake in the scale makes a 1 % mistake in g.</p>
+<p>Mark the longest length you can see clearly, ideally the whole metre. Make the picture as large as you can on the screen, and put the ends of your line exactly on the end marks. A 1 % mistake in the scale makes a 1 % mistake in g.</p>
 <p>The ball and the rule must be the same distance from the phone. If the ball falls 5 cm in front of the rule and the phone is 2 m from the rule, every distance comes out about 2.5 % too large.</p>
 <p>Line up the vertical axis with the rule or the hanging string. Then decide whether up or down is positive, and keep to it.</p>
 
@@ -39,18 +39,19 @@ order: 11
 {{sketch}}
 <ul>
 <li>The height–time graph curves, because the ball covers more distance in each frame than in the one before.</li>
-<li>The velocity–time graph should be a straight line. Its gradient is the acceleration. If up is positive, the line slopes downwards and the gradient is negative.</li>
-<li>The line does not have to start at zero. The gradient is the same whenever you start the clock, which is an advantage over timing a drop with a stopwatch.</li>
-<li>If the line bends and becomes less steep, think about air resistance. If it has a kink at the start, a hand may still have been touching the ball.</li>
+<li>Fit a parabola to it, and check that the curve passes through the points from start to finish. Open Physics Tracker then gives the acceleration, with its ±. If up is positive, the acceleration is negative.</li>
+<li>In another program, check what the numbers mean. The number in front of <i>t</i>² is half the acceleration, not the acceleration.</li>
+<li>The ball does not have to start from rest at time zero. The parabola allows for the speed it already had, which is an advantage over timing a drop with a stopwatch.</li>
+<li>The velocity–time graph should be a straight line, and its gradient is the acceleration. Use it to check that the velocity changes steadily. If the line bends and becomes less steep, think about air resistance. If it has a kink at the start, a hand may still have been touching the ball.</li>
 </ul>
-<p>You can also fit a parabola to the height–time graph. Check what the program tells you. The number in front of <i>t</i>² is half the acceleration, not the acceleration.</p>
+<p>In Open Physics Tracker, the line on the velocity graph is the slope of the parabola fitted to the heights, so both graphs use the same fit and the same ±. If you fit a line to the velocities in a spreadsheet instead, its uncertainty will be too small. Neighbouring velocities are worked out from the same marks, so they are not separate measurements.</p>
 
 <h2 id="mistakes">Common mistakes</h2>
 <ul>
 <li><strong>Using frames from before the release or after the landing.</strong> Only use the part where nothing but gravity and air is acting.</li>
 <li><strong>Getting the frame rate wrong.</strong> If you film at 240 frames per second and the program thinks it is 30, every time is 8 times too long and g comes out 64 times too small.</li>
 <li><strong>Putting the rule against the wall behind.</strong> It is then further away than the ball, so the scale is wrong.</li>
-<li><strong>Reading g off the acceleration graph.</strong> Each point there is found from tiny differences between positions, so it jumps about. The gradient of the velocity graph uses all the points together.</li>
+<li><strong>Reading g off the acceleration graph.</strong> Each point there is found from tiny differences between positions, so it jumps about. A parabola fitted to the heights uses all the points together.</li>
 </ul>
 
 <h2 id="uncertainty">Where the uncertainty comes from</h2>
@@ -58,7 +59,7 @@ order: 11
 <li><strong>The scale.</strong> How well do you know the length you marked, and how closely did you click on its ends? This shifts every distance by the same percentage, so taking more frames does not help.</li>
 <li><strong>Distance from the phone.</strong> How far in front of or behind the rule might the ball have been? This is also the same in every frame.</li>
 <li><strong>The lens.</strong> Does 10 cm of the rule look as long near its ends as in the middle?</li>
-<li><strong>Finding the ball in each frame.</strong> Your clicks, blur and blocky video move each point a little, at random. Fitting a line through many points reduces this.</li>
+<li><strong>Finding the ball in each frame.</strong> Your clicks, blur and blocky video move each point a little, at random. Fitting a curve through many points reduces this.</li>
 <li><strong>Air resistance.</strong> It always makes the acceleration smaller, never larger.</li>
 </ul>
 <p>The ± in Open Physics Tracker covers your marks on the ball and on the ends of the rule. It does not cover the rule’s distance or the lens, so those two belong in your own evaluation. <a href="/guides/#plus-minus">How to judge them</a>.</p>
