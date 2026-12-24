@@ -5,7 +5,7 @@
 #[allow(dead_code, reason = "the other tests do more with the window")]
 mod person;
 
-use person::{LAPTOP, Person};
+use person::Person;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
@@ -87,7 +87,7 @@ struct Program {
 impl Program {
     fn start(copies: PathBuf) -> Self {
         Self {
-            person: Person::at(LAPTOP),
+            person: Person::at(eframe::egui::vec2(1200.0, 700.0)),
             keeper: Keeper::new(Some(copies), Arc::new(|| {})),
         }
     }
@@ -390,4 +390,33 @@ fn a_place_where_nothing_can_be_written_is_told() {
         program.step();
     }
     assert!(program.person.session().is_unsaved());
+}
+
+/// Where to click in the real window for the same.
+#[test]
+fn plans_for_the_real_window() {
+    let _alone = alone();
+    let place = Place::new();
+    let write = |name: &str, program: &mut Program| {
+        let did = std::mem::take(&mut program.person.did);
+        std::fs::create_dir_all("../../plans").unwrap();
+        std::fs::write(format!("../../plans/{name}"), did.join("\n") + "\n").unwrap();
+    };
+    let mut program = Program::start(place.copies());
+    program.person.click("Try the sample clip");
+    program.wait("the clip to open", |p| p.shows_video());
+    program.person.click("Skip");
+    program.person.click_on_video(demo::pixel(0.0));
+    program.wait("tracking to end", |p| p.is_tracked());
+    write("work", &mut program);
+    drop(program);
+    let mut program = Program::start(place.copies());
+    program.wait("the offer", |p| p.sees("The program stopped before"));
+    program.person.click("Recover");
+    program.wait("the work to open", |p| p.shows_video());
+    write("recover", &mut program);
+    program.person.window.state_mut().desk.quit();
+    program.person.look();
+    program.person.click("Close without saving");
+    write("close", &mut program);
 }
