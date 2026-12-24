@@ -243,6 +243,40 @@ fn without_a_line_there_is_none_to_hide() {
     person.find(tick);
 }
 
+/// The words above the video need less room once the new line has begun, so the picture
+/// gets larger. That must wait until the button is let go.
+#[test]
+fn a_new_line_goes_from_where_the_button_went_down_to_where_it_was_let_go() {
+    let aside = Point::new(120.0, 0.0);
+    let (from, to) = (RULE.0 + aside, RULE.1 + aside);
+    for size in [LAPTOP_AT_200, LAPTOP] {
+        for heard_late in [false, true] {
+            let mut person = Person::at(size);
+            // Beside a graph there is more to say, and it takes three lines.
+            graph_the_sample(&mut person);
+            person.click(NUMBER);
+            person.type_text("0.125");
+            person.press(Key::Enter);
+            person.click("Step: Length, done");
+            person.click("Unit of length");
+            person.click("cm");
+            assert!(person.sees("0.125 m becomes 0.125 cm. Is that right?"));
+            let (start, end) = (person.on_screen(from), person.on_screen(to));
+            if heard_late {
+                person.drag_heard_late(start, end);
+            } else {
+                person.drag(start, end);
+            }
+            assert!(person.session().is_drafting());
+            let (a, b) = line(&person);
+            assert!(a.distance(from) < 0.01, "{a:?} for {from:?} at {size}");
+            assert!(b.distance(to) < 0.01, "{b:?} for {to:?} at {size}");
+            let has_moved = person.on_screen(from) != start;
+            assert!(has_moved || size == LAPTOP, "nothing was put to the test");
+        }
+    }
+}
+
 /// Too short for a handle in the middle, and without a length yet.
 #[test]
 fn a_short_line_can_be_moved_too() {
