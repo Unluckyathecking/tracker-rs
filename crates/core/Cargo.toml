@@ -11,6 +11,10 @@ nalgebra.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
+unicode-properties.workspace = true
+
+[dev-dependencies]
+csv.workspace = true
 
 # It takes the place of ffmpeg, so it has to read its own arguments.
 [[test]]
