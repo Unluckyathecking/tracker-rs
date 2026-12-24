@@ -9,9 +9,10 @@ ffmpeg -v error -f lavfi -i color=white:s=640x360:r=30:d=0.5 \
   -vf "drawbox=160:100:80:80:black:fill,drawbox=360:220:160:40:black:fill" -pix_fmt yuv420p "$work/clips/made.mp4"
 cp "$work/clips/made.mp4" "$work/clips/bar.mp4"
 cat > "$work/second.json" <<'J'
-[{"name": "made", "line": "compact", "object": "square", "place": "made up", "frames": {"3": [[160, 100], [240, 100], [240, 180], [160, 180]]}},
+[{"name": "made", "line": "compact", "object": "square ball", "place": "made up", "frames": {"3": [[160, 100], [240, 100], [240, 180], [160, 180]]}},
  {"name": "bar", "line": "longer", "object": "bar", "place": "made up", "frames": {"5": [[360, 220], [520, 220], [520, 260], [360, 260]]}}]
 J
+echo '{"made": "no", "bar": "places"}' > "$work/second-public.json"
 bash "$work/count.sh" second "$work/clips" "$work/real" "$1" made-up
 /usr/bin/python3 - "$work" <<'P'
 import contextlib, io, json, sys
@@ -50,5 +51,12 @@ for t, want in (
     with contextlib.redirect_stdout(out):
         count.several("x", [t])
     assert [int(n) for n in out.getvalue().splitlines()[0].split()[2:]] == want, (t, out.getvalue())
+part = {"long": False, "kind": "middle"}
+told = [part | {"film": "a", "known": "name", "got": "right"}] * 3 + [part | {"film": "b", "known": "no", "got": g} for g in ("WRONG", "right")]
+out = io.StringIO()
+with contextlib.redirect_stdout(out):
+    count.leak(told)
+said = [row.split() for row in out.getvalue().splitlines()[3:6]]
+assert [" ".join(row[-9:]) for row in said] == ["4 of 5 1 of 2 1 of 2", "1 of 5 1 of 2 1 of 2", "0 of 5 0 of 2 0 of 5"], said
 print("the scripts agree with the made-up film")
 P

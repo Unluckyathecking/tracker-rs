@@ -49,8 +49,11 @@ def listed():
     """
     lists = [HERE / name for name in ("second.json", "second-addition.json")]
     rows = [row for each in lists if each.exists() for row in json.loads(each.read_text())]
+    if not rows:
+        return []
+    known = json.loads((HERE / "second-public.json").read_text())
     return [film(r["name"], f"{r['name']}.mp4", f"{r['line']}: {r['place']}", True, half="second")
-            | {"long": r["line"] == "longer", "ball": r["object"].endswith(" ball"), "outlines": {int(f): points for f, points in r["frames"].items()}} for r in rows]
+            | {"long": r["line"] == "longer", "ball": r["object"].endswith(" ball"), "known": known[r["name"]], "outlines": {int(f): points for f, points in r["frames"].items()}} for r in rows]
 
 
 FILMS = A + B + E + listed()

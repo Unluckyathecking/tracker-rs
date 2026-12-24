@@ -44,7 +44,15 @@ one outline. These are split by whether the click lies inside two or more of the
 circles, and in each part it says how often the first one was wrong, by the same limits.
 
 Second half: the films were fixed in two steps, second.json and later second-addition.json, both
-before any program ran on them. Balls also have a line of their own.
+before any program ran on them; nothing is added after that. Each set-up with balls has its own line,
+and they are never added up, so that one cannot hide the other.
+
+Names that were public. Some films of the second half stood on a list in a public branch before the
+count: by name only, or with the frames and roughly where the object is. second-public.json says which.
+The main figures are given with and without all of these films, and the worse of the two is the one
+quoted, figure by figure: the smaller share right, the larger share silently wrong, the larger share of
+questions ("none" is among them). Shares are of the clicks in that line, and the counts and the number
+of films always stand beside them. If no film is left, the figure with all films is quoted.
 
 The number of WRONG and how often it asks or finds nothing are always given together, as a program that
 always asks is never wrong. No average is given.
@@ -144,7 +152,7 @@ def clicks(half, clips, notes):
                 if 0 <= cx < shown.shape[1] and 0 <= cy < shown.shape[0]:
                     rows.append(f"{len(rows)},{film['file']},{f},{cx:.2f},{cy:.2f}")
                     truth.append({"film": film["name"], "setup": film["setup"], "falling": film["falling"], "frame": f, "kind": kind,
-                                  "way": name, "long": film.get("long", False), "ball": film.get("ball", False), "x": x, "y": y, "radius": radius, "wide": shown.shape[1], "click": [cx, cy]})
+                                  "way": name, "long": film.get("long", False), "ball": film.get("ball", False), "known": film.get("known"), "x": x, "y": y, "radius": radius, "wide": shown.shape[1], "click": [cx, cy]})
     (notes / "clicks.csv").write_text("\n".join(rows) + "\n")
     (notes / "truth.json").write_text(json.dumps(truth))
     print(len(rows), "clicks")
@@ -208,6 +216,36 @@ def several(name, those):
         print(f"{name + ', ' + title:42} {counts}")
 
 
+def leak(truth):
+    """The figures with and without films whose names were public, and the worse of the two."""
+    known = {t["film"]: t["known"] for t in truth}
+    n = Counter(known.values())
+    print(f"PUBLIC BEFORE THE COUNT: {len(known) - n['no']} of {len(known)} films were named in a public branch, {n['places']} of them with")
+    print(f"frames and rough places. {n['no']} film(s) were not. The rule's author says they saw the branch's name but never opened it.")
+    print(f"{'':42} {'with':>16} {'without':>16}   quoted")
+    figures = (("right", ("right",), min), ("silently wrong", ("WRONG",), max), ("questions or nothing", ASKS, max))
+    for long in sorted({t["long"] for t in truth}):
+        for title, beside in (("on", False), ("beside", True)):
+            every = [t for t in truth if t["long"] == long and (t["kind"] == "off") == beside]
+            fresh = [t for t in every if t["known"] == "no"]
+            for figure, answers, worse in figures:
+                got = [(sum(t["got"] in answers for t in part), len(part)) for part in (every, fresh)]
+                quoted = worse((g for g in got if g[1]), key=lambda g: g[0] / g[1])
+                shown = [f"{a} of {b}" for a, b in got]
+                name = f"{'longer' if long else 'compact'}, {title}, {figure}"
+                print(f"{name:42} {shown[0]:>16} {shown[1]:>16}   {quoted[0]} of {quoted[1]}")
+
+
+def balls(truth):
+    those = [t for t in truth if t["ball"]]
+    setups = {s: {t["film"] for t in those if t["setup"] == s} for s in dict.fromkeys(t["setup"] for t in those)}
+    print(f"{sum(map(len, setups.values()))} balls in {len(setups)} set-ups, too few to say how it does with other balls:")
+    for setup, own in setups.items():
+        part = [t for t in those if t["setup"] == setup]
+        line(f"balls, {setup.split(': ')[1]} ({len(own)})", part)
+        line("  of these on the ball", [t for t in part if t["kind"] != "off"])
+
+
 def table(half, notes, answers, commit):
     truth = json.loads((notes / "truth.json").read_text())
     told = dict(row.split("\t", 1) for row in answers.read_text().splitlines())
@@ -225,6 +263,8 @@ def table(half, notes, answers, commit):
     falling = {t["setup"] for t in truth if t["falling"]}
     print(f"{half} half, program {commit}")
     print(f"{len(own)} films in {len(setups)} set-ups; {len(falling)} set-up(s) with something falling or thrown")
+    if half == "second":
+        leak(truth)
     print(f"{'':34} {'clicks':>6} " + " ".join(f"{a:>6}" for a in ANSWERS + COSTS))
     for long in sorted({t["long"] for t in truth}):
         print("longer objects, only on or off:" if long else "compact objects:")
@@ -234,6 +274,8 @@ def table(half, notes, answers, commit):
     for setup, those in setups.items():
         line(f"{setup} ({len(those)})", [t for t in truth if t["setup"] == setup])
         line("  of these on the object", [t for t in truth if t["setup"] == setup and t["kind"] != "off"])
+    if half == "second":
+        balls(truth)
     print(f"{'questions with outlines':42} {'clicks':>6} {'asked':>6} {'first':>6} {'later':>6} {'none':>6} {'empty':>6}")
     for long in sorted({t["long"] for t in truth}):
         questions("longer objects" if long else "compact objects", [t for t in truth if t["long"] == long])
@@ -244,10 +286,6 @@ def table(half, notes, answers, commit):
         several("longer objects" if long else "compact objects", [t for t in truth if t["long"] == long])
     for setup in setups:
         several(setup, [t for t in truth if t["setup"] == setup])
-    balls = [t for t in truth if t["ball"]]
-    if balls:
-        line(f"balls ({len({t['film'] for t in balls})} in {len({t['setup'] for t in balls})} set-ups)", balls)
-        line("  of these on the ball", [t for t in balls if t["kind"] != "off"])
     for way in WAYS | SLANTS:
         line(f"off, {way}", [t for t in truth if t["kind"] == "off" and t["way"] == way])
     for title, picked in (("is wrong", ("WRONG",)), ("asks or finds nothing", ASKS)):
