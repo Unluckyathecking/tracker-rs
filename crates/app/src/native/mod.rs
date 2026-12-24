@@ -7,10 +7,12 @@ mod open;
 mod orders;
 mod reader;
 mod sample;
+mod scene;
 mod shell;
 mod tell;
 
 pub use engine::Native;
+pub use scene::RULE;
 pub use shell::Shell;
 pub use tell::Wake;
 
