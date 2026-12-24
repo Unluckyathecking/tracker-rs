@@ -13,7 +13,7 @@ const LEAST: f64 = 0.1;
 
 /// Speeding up or slowing down to allow for, in m/s^2, whether or not it shows.
 /// Trolleys, gliders and pucks on a level bench mostly slow by less than this.
-const USUAL: f64 = 0.15;
+pub const USUAL: f64 = 0.15;
 
 /// Velocities along x and y of each object in turn.
 pub struct Lines {
@@ -31,6 +31,9 @@ pub struct Lines {
     /// Whether each coordinate strays from its line by more than noise or, given a
     /// time, from even slowing down or speeding up.
     pub bent: Vec<bool>,
+    /// Uncertainty of the least certain acceleration, before any is allowed for.
+    /// Zero for averages, which ignore it.
+    pub acceleration_error: f64,
 }
 
 /// One coordinate and its line.
@@ -45,6 +48,7 @@ struct Line {
     miss: Vec<f64>,
     unseen: f64,
     bent: bool,
+    acceleration_error: f64,
 }
 
 /// Fit a line to each coordinate of each object. A row holds one frame, with a
@@ -81,6 +85,7 @@ pub fn fit_lines(rows: &[Vec<Sample>], at: Option<f64>) -> Lines {
         frames: rows.len(),
         freedom,
         bent: lines.iter().map(|l| l.bent).collect(),
+        acceleration_error: (lines.iter().map(|l| l.acceleration_error)).fold(0.0, f64::max),
     }
 }
 
@@ -184,13 +189,15 @@ fn line(times: &[f64], values: &[f64], mut sigma: Vec<f64>, at: Option<f64>) -> 
             miss: over(rest),
             unseen: 0.0,
             sigma,
+            acceleration_error: 0.0,
         };
     };
     // How fast the curve climbs at that moment.
     let climb = 2.0 * (at - clock.middle) - lag;
     let freedom = times.len() - 3;
     let noise = (clock.dot(&left, &left) / freedom as f64).max(LEAST * LEAST);
-    let (share, unseen) = share_of_bend(bend, noise / clock.dot(&curve, &curve), freedom);
+    let variance = noise / clock.dot(&curve, &curve);
+    let (share, unseen) = share_of_bend(bend, variance, freedom);
     let more = clock.pull(&curve);
     // Between them these two show a sudden stop, wherever in the span it comes.
     let (_, cubic) = clock.remove(&curve, &clock.straighten(&power(3)).1);
@@ -207,6 +214,7 @@ fn line(times: &[f64], values: &[f64], mut sigma: Vec<f64>, at: Option<f64>) -> 
         miss: over(left),
         unseen: unseen * climb * climb,
         sigma,
+        acceleration_error: 2.0 * variance.sqrt(),
     }
 }
 

@@ -62,6 +62,8 @@ pub struct Model {
     objects: usize,
     /// How fast each velocity changes.
     changing: Vec<f64>,
+    /// Uncertainty of the least certain acceleration. Zero for averages.
+    pub acceleration_error: f64,
     spans: Vec<(usize, Vec<String>)>,
 }
 
@@ -88,11 +90,13 @@ impl Model {
         let mut inputs = Inputs::default();
         let mut described = Vec::new();
         let mut changing = Vec::new();
+        let mut acceleration_error = 0.0f64;
         for span in spans {
             let (lines, notes) = velocities(bodies, *span, at.map(|t| t.value))?;
             inputs.add_group(&lines.slopes, lines.cov, lines.freedom, &lines.unseen);
             described.push((lines.frames, notes));
             changing.extend(lines.changing);
+            acceleration_error = acceleration_error.max(lines.acceleration_error);
         }
         inputs.add(Measured::new(0.0, at.map_or(0.0, |t| t.sigma)));
         for body in bodies {
@@ -107,6 +111,7 @@ impl Model {
             inputs,
             objects: bodies.len(),
             changing,
+            acceleration_error,
             spans: described,
         })
     }
@@ -144,7 +149,7 @@ impl Model {
         self.inputs.carry(|x| f(x) * x[x.len() - 1].powi(power))
     }
 
-    fn vector(&self, f: impl Fn(&[f64]) -> Point) -> Vector {
+    pub fn vector(&self, f: impl Fn(&[f64]) -> Point) -> Vector {
         Vector {
             x: self.scaled(1, |x| f(x).x),
             y: self.scaled(1, |x| f(x).y),
