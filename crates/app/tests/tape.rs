@@ -4,11 +4,12 @@
 mod person;
 
 use eframe::egui::{Key, Modifiers};
-use egui_kittest::kittest::Queryable;
+use egui_kittest::kittest::{NodeT, Queryable};
 use person::sample::{go_to, graph_the_sample, open_sample};
 use person::{LAPTOP, LAPTOP_AT_200, Person};
 use tracker_app::model::{Aim, Session};
 use tracker_app::native::RULE;
+use tracker_core::analysis::Distance;
 use tracker_core::geom::Point;
 
 /// The length of a tape, as the table has it in its first and last rows.
@@ -53,6 +54,41 @@ fn a_tape_is_drawn_measured_undone_and_left() {
         assert_eq!(person.session().aim(), Aim::Nothing);
         person.find("What to draw");
         assert_eq!(person.session().tool_columns().len(), 1);
+    }
+}
+
+/// A tape is as wrong as every other length then, unless it is as far away as the line.
+#[test]
+fn a_line_at_another_distance_is_said_beside_the_tapes() {
+    let doubt = "A tape on something as far away as the line is right as it reads.";
+    for size in [LAPTOP_AT_200, LAPTOP] {
+        let mut person = Person::at(size);
+        graph_the_sample(&mut person);
+        take_tape(&mut person);
+        person.drag_on_video(RULE.0, RULE.1);
+        assert!(!person.sees(doubt), "at {size}");
+        let (line, motion) = (2.5, 2.0);
+        let desk = &mut person.window.state_mut().desk;
+        let session = desk.session_mut().unwrap();
+        session
+            .set_distance(Distance::Other { line, motion })
+            .unwrap();
+        session.settle();
+        person.look();
+        let told = person.window.get_by_label_contains(doubt);
+        assert!(
+            told.accesskit_node()
+                .value()
+                .unwrap()
+                .contains("divide it by about 1.25")
+        );
+        // The list of tapes scrolls, and ends above this button.
+        let (told, play) = (told.rect(), person.window.get_by_label("Play").rect());
+        let is_inside = person.window.ctx.content_rect().contains_rect(told);
+        assert!(
+            is_inside && told.bottom() <= play.top(),
+            "{told:?} at {size}"
+        );
     }
 }
 
@@ -138,7 +174,8 @@ fn a_tape_is_saved_with_the_project_and_put_in_the_table() {
     assert_eq!(lines.len(), person.session().analysis().rows.len() + 1);
     assert!(lines[0].contains("Tape 1 / m") && lines[0].contains("± Tape 1 / m (95 %)"));
     // The window is not there to say it.
-    assert!(text.contains("nearer to the camera or further away"));
+    assert!(text.contains("or something nearer to the camera or further away"));
+    assert!(text.contains("a scale nearer to the camera or further away than the object"));
     let saved = tracker_core::project::Project::open(&file).unwrap();
     assert_eq!(saved, project);
     assert_eq!(saved.tools.len(), 1);

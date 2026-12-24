@@ -99,7 +99,7 @@ pub fn unit(length: &str, lengths: i32, seconds: i32) -> String {
 }
 
 impl Analysis {
-    /// What the uncertainties in [`Analysis::table`] stand for.
+    /// What the uncertainties in [`Analysis::table`] stand for. Show the notes with it.
     pub fn about_uncertainties(&self) -> String {
         let about = format!("± gives a 95 % interval.{}", self.about_table());
         if self.rows.iter().any(|row| row.to_check) {
@@ -116,9 +116,14 @@ impl Analysis {
     /// The same without what ± means, and in one line. [`Analysis::table`] carries it.
     pub fn coverage(&self) -> Coverage {
         let tracking = self.if_tracking_is_off().unwrap_or_default();
+        // The notes are not in a file that is made from the table.
+        let doubt = self.distance_doubt.as_deref().unwrap_or_default();
+        let brief = format!("{doubt} {} {tracking}", self.not_covered);
         Coverage {
-            full: self.about_table().trim_start().to_owned(),
-            brief: format!("{} {tracking}", self.not_covered).trim().to_owned(),
+            full: format!("{doubt}{}", self.about_table())
+                .trim_start()
+                .to_owned(),
+            brief: brief.trim().to_owned(),
         }
     }
 

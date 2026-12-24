@@ -347,6 +347,7 @@ fn losing_the_marks_along_a_ruler_is_said_before_it_happens() {
         assert!(a.distance(from) < 0.01 && b.distance(to) < 0.01);
         let kept = &person.session().project().calibration.marks_between;
         assert_eq!(kept.len(), 3, "at {size}");
+        person.find("Same distance away?");
         person.click("Set length");
         let kept = &person.session().project().calibration.marks_between;
         assert!(kept.is_empty() && !person.sees(told), "at {size}");

@@ -1,5 +1,6 @@
 //! From marks in a video to motion in real units.
 
+mod distance;
 mod doubt;
 mod left_over;
 mod marked;
@@ -12,6 +13,7 @@ mod still;
 mod table;
 mod zero;
 
+pub use distance::{AboutLine, Distance, FARTHEST};
 pub use left_over::LeftOver;
 pub use show::{Quantity, unit};
 
@@ -118,6 +120,9 @@ pub struct Analysis {
     /// One sentence on what no uncertainty here covers. Show it in sight beside any value
     /// that a scale changes, and not beside others, such as a period. Empty without a scale.
     pub not_covered: String,
+    /// Why every length is wrong, if the user said that the scale was not as far from the
+    /// camera as the object. It is the first of the notes too.
+    pub distance_doubt: Option<String>,
 }
 
 impl Project {
@@ -140,7 +145,8 @@ impl Project {
                 .unwrap_or(f64::INFINITY),
             marked: Marked::new(self, object)?,
             click_error: self.calibration.click_error(),
-            not_covered: self.calibration.not_covered(),
+            not_covered: self.not_covered(),
+            distance_doubt: self.distance_doubt(),
         })
     }
 }
