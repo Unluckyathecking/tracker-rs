@@ -355,16 +355,19 @@ fn without_point(frames: usize) -> String {
     }
 }
 
-/// Without what is in sight already. Files have a column for places to check, and here
-/// their time says it.
+/// Without what is in sight already. Saved tables have a column for places to check, and
+/// here their time says it.
 fn notes(analysis: &Analysis, table: &Table) -> Vec<String> {
     let about = analysis.about_uncertainties();
     let about = match analysis.not_covered.as_str() {
         "" => about,
         told => about.replace(&format!(" {told}"), ""),
     };
-    let column = format!("yes under \"{CHECK}\"");
-    let about = about.replace(&column, &format!("\"{TO_CHECK}\" beside their time"));
+    let saved = format!("In a saved table they say yes under \"{CHECK}\"");
+    let about = about.replace(
+        &saved,
+        &format!("Here they say \"{TO_CHECK}\" beside their time"),
+    );
     let columns = table.column_notes().into_iter().map(str::to_owned);
     [about].into_iter().chain(columns).collect()
 }

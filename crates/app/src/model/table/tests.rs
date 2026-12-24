@@ -154,7 +154,7 @@ fn the_notes_are_about_the_columns_on_show() {
     assert!(!view.not_covered.is_empty() && !with_speed.contains(&view.not_covered));
     // The window has no column with that name.
     assert!(!first.contains(CHECK), "{first}");
-    assert!(first.contains("They say \"to check\" beside their time."));
+    assert!(first.contains("Here they say \"to check\" beside their time."));
 }
 
 #[test]
