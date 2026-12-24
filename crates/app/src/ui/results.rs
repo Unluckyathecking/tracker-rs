@@ -189,6 +189,16 @@ fn other_numbers(ui: &mut Ui, session: &Session, fit: &Fit, axis: Axis) {
     });
     let small = |text: String| RichText::new(text).small().weak();
     ui.label(small(equation(fit.model, axis)));
+    let drawn = match session.kind() {
+        Kind::Position => None,
+        Kind::Velocity => Some("The curve is fitted to the positions. This is its slope."),
+        Kind::Acceleration => {
+            Some("The curve is fitted to the positions. This is how fast its slope changes.")
+        }
+    };
+    if let Some(drawn) = drawn {
+        ui.label(small(drawn.into()));
+    }
     ui.label(small(what_counts(session).into()));
 }
 

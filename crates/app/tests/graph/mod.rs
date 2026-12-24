@@ -149,6 +149,46 @@ fn numbers_of_a_curve_that_is_not_drawn_are_not_shown() {
     }
 }
 
+/// Curves are fitted to the positions, whichever graph is on show.
+#[test]
+fn a_curve_has_the_same_numbers_on_every_graph() {
+    for by_hand in [false, true] {
+        let mut person = Person::at(LAPTOP);
+        if by_hand {
+            open_sample(&mut person);
+            person.drag_on_video(RULE.0, RULE.1);
+            person.type_text("1");
+            person.press(Key::Enter);
+            person.click("Mark by hand");
+            for _ in 0..6 {
+                let frame = person.session().frame();
+                person.click_on_video(demo::pixel(person.session().clip.time(frame)));
+                person.wait("the next picture", |p| p.window.state().is_up_to_date());
+            }
+            person.click("Done");
+            assert_eq!(person.session().object().marks.len(), 6);
+        } else {
+            graph_the_sample(&mut person);
+        }
+        person.click("Parabola");
+        let told = |person: &Person<'_>| {
+            ["Position at t = 0", "Velocity at t = 0", "Acceleration a"].map(|n| text(person, n))
+        };
+        let numbers = told(&person);
+        assert!(numbers.iter().all(|n| n.contains(" ± ")), "{numbers:?}");
+        for (kind, line) in [
+            (Kind::Velocity, "This is its slope."),
+            (Kind::Acceleration, "This is how fast its slope changes."),
+        ] {
+            draw(&mut person, kind, Way::Up);
+            assert_eq!(told(&person), numbers, "{kind:?}");
+            assert!(person.sees(line));
+        }
+        draw(&mut person, Kind::Position, Way::Up);
+        assert!(!person.sees("The curve is fitted to the positions."));
+    }
+}
+
 /// Every shape on show, one by one.
 fn shapes(person: &Person<'_>) -> Vec<Shape> {
     fn open(shape: &Shape, all: &mut Vec<Shape>) {
