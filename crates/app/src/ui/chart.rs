@@ -1,5 +1,6 @@
 //! The graph, and what to draw on it.
 
+use super::gaps;
 use super::results;
 use super::screen::Screen;
 use super::theme::{is_short, palette};
@@ -44,6 +45,7 @@ pub fn show(ui: &mut Ui, session: &mut Session, screen: &mut Screen) {
             return;
         }
         let plot = plot(ui, &graph, now);
+        gaps::on_graph(ui, &graph, &plot.transform);
         point(ui, session, &graph, &plot);
         stretch(ui, session, &plot.transform);
         units::beside_axes(ui, session, *plot.transform.frame());
@@ -230,6 +232,7 @@ fn draw(
             .color(data);
         plot.points(points.allow_hover(false));
     }
+    gaps::bars(plot, &graph.estimates, data);
     if let Some(now) = now {
         let point = Points::new("now", [now.time, now.value]).radius(6.0);
         plot.points(point.filled(false).color(current).allow_hover(false));

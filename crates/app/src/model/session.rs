@@ -3,6 +3,7 @@
 mod by_hand;
 mod change;
 mod following;
+mod gaps;
 mod length;
 mod play;
 mod settings;
@@ -25,6 +26,7 @@ use tracker_core::project::{Axis, FitChoice, Project, TrackedObject};
 const LOST: &str = "The object was not found in the last";
 
 pub use following::Trouble;
+pub use gaps::{MOST_GAPS, name_of};
 pub use length::End;
 
 /// The steps after opening a video, in order.
@@ -64,6 +66,8 @@ struct Worked {
     fit: Option<Result<Fit, String>>,
     /// What to be wary of in that curve.
     fit_notes: Vec<String>,
+    /// The gaps to be filled with estimates, which nothing above has seen.
+    asked: Vec<gaps::Asked>,
 }
 
 /// Something to know before trusting the results.
@@ -313,7 +317,10 @@ impl Session {
             is_warning: false,
         });
         let warnings = self.warnings().into_iter().map(Remark::warning);
-        warnings.chain(explains).collect()
+        let (doubtful, others): (Vec<_>, Vec<_>) =
+            self.about_estimates().partition(|remark| remark.is_warning);
+        let warnings = warnings.chain(doubtful);
+        warnings.chain(explains).chain(others).collect()
     }
 
     /// What the core doubts about the curve: as warnings, or to explain its
@@ -394,12 +401,15 @@ impl Session {
             Some(Err(why)) => (Some(Err(why.to_string())), Vec::new()),
             None => (None, Vec::new()),
         };
+        let time = |frame| self.clip.time(frame);
+        let asked = gaps::asked(self.project(), object, &analysis, time);
         self.worked = Worked {
             revision: Some(revision),
             analysis,
             problem,
             fit,
             fit_notes,
+            asked,
         };
     }
 

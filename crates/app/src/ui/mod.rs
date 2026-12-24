@@ -6,6 +6,7 @@
 mod canvas;
 mod chart;
 mod dialogs;
+pub mod gaps;
 mod header;
 mod keys;
 mod overlay;
