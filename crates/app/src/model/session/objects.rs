@@ -311,7 +311,7 @@ impl Session {
         self.pause();
         self.put_away();
         self.put_down();
-        self.draft = None;
+        self.drop_line();
         self.resizing = None;
         self.trouble = None;
         self.found_nothing = false;

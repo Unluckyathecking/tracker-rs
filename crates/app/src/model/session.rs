@@ -119,6 +119,8 @@ pub struct Session {
     resizing: Option<f64>,
     /// A line drawn along something whose length is not yet given.
     draft: Option<(Point, Point)>,
+    /// Whether a new line was finished, so that what is typed is for it.
+    draft_waits: bool,
     /// How far away that was, if the user has said so.
     asked: Distance,
     pub length_text: String,
@@ -179,6 +181,7 @@ impl Session {
             found_nothing: false,
             resizing: None,
             draft: None,
+            draft_waits: false,
             asked: Distance::default(),
             length_text: String::new(),
             length_unit: Unit::default(),
