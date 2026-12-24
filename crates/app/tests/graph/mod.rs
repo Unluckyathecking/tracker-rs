@@ -225,7 +225,7 @@ fn a_curve_has_the_same_numbers_on_every_graph() {
 }
 
 /// Every shape on show, one by one.
-fn shapes(person: &Person<'_>) -> Vec<Shape> {
+pub(super) fn shapes(person: &Person<'_>) -> Vec<Shape> {
     fn open(shape: &Shape, all: &mut Vec<Shape>) {
         match shape {
             Shape::Vec(shapes) => shapes.iter().for_each(|shape| open(shape, all)),
