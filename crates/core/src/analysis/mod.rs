@@ -1,11 +1,13 @@
 //! From marks in a video to motion in real units.
 
 mod doubt;
+mod gaps;
 mod notes;
 mod runs;
 mod show;
 mod zero;
 
+pub use gaps::Gap;
 pub use show::{Quantity, unit};
 
 use crate::calibration::{CLICK_SIGMA, CalibrationError, Mapping};
@@ -37,6 +39,8 @@ pub struct Row {
 pub struct Analysis {
     /// In order of time.
     pub rows: Vec<Row>,
+    /// Where points are missing between others, in order of time.
+    pub gaps: Vec<Gap>,
     /// Unit of length.
     pub unit: String,
     /// Things the user should know before trusting the numbers.
@@ -56,10 +60,12 @@ impl Project {
         let mapping = self.mapping()?;
         let used = runs::used(self, object, &mapping);
         let rows = runs::rows(self, &used.points, &mapping);
+        let gaps = gaps::find(self, object, &rows);
         Ok(Analysis {
-            notes: notes::notes(self, object, &used, &rows),
+            notes: notes::notes(self, object, &used, &rows, &gaps),
             zero: ZeroError::new(self, object, &mapping, &rows),
             rows,
+            gaps,
             unit: self.calibration.unit().to_owned(),
             scale_error: self.calibration.scale_uncertainty(),
             not_covered: self.calibration.not_covered(),

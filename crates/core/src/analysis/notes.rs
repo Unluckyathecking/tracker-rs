@@ -1,7 +1,7 @@
 //! What the user should know before trusting the numbers.
 
-use super::Row;
 use super::runs::{Used, is_wanted};
+use super::{Gap, Row};
 use crate::project::{Project, TrackedObject, quoted};
 use crate::table::{Decimal, Value};
 use std::collections::{BTreeMap, BTreeSet};
@@ -17,6 +17,7 @@ pub(super) fn notes(
     object: &TrackedObject,
     used: &Used,
     rows: &[Row],
+    gaps: &[Gap],
 ) -> Vec<String> {
     if object.marks.is_empty() {
         return Vec::new();
@@ -27,7 +28,7 @@ pub(super) fn notes(
         misplaced(used),
         left_out(object),
         zero_elsewhere(project, object, rows),
-        gaps(project, object, rows),
+        missing(gaps),
         lost_at_end(project, object, rows),
         restarted(rows),
         without_speed(rows),
@@ -98,11 +99,8 @@ fn zero_elsewhere(project: &Project, object: &TrackedObject, rows: &[Row]) -> Op
     })
 }
 
-fn gaps(project: &Project, object: &TrackedObject, rows: &[Row]) -> Option<String> {
-    let missing: usize = rows
-        .windows(2)
-        .map(|pair| missing_between(project, object, pair[0], pair[1]))
-        .sum();
+fn missing(gaps: &[Gap]) -> Option<String> {
+    let missing: usize = gaps.iter().map(|gap| gap.missing).sum();
     (missing > 0).then(|| {
         let (frames, have) = (
             counted(missing, "frame"),
@@ -110,24 +108,6 @@ fn gaps(project: &Project, object: &TrackedObject, rows: &[Row]) -> Option<Strin
         );
         format!("{frames} between the first and last point {have} no position.")
     })
-}
-
-/// Frames between two neighbouring points where the object should have been found.
-/// Tracking looks in every frame, but nobody marks every frame by hand.
-fn missing_between(project: &Project, object: &TrackedObject, a: Row, b: Row) -> usize {
-    let between = a.frame + 1..b.frame;
-    let wanted = |frame: &&usize| project.range.is_none_or(|range| range.uses(**frame));
-    if a.by_hand && b.by_hand {
-        0
-    } else if a.by_hand || b.by_hand {
-        let missed = object.missed.range(between);
-        missed.filter(|f| is_wanted(project, object, **f)).count()
-    } else {
-        let step = project.range.map_or(1, |range| range.step.get());
-        let left_out = object.left_out.range(between).filter(wanted).count();
-        // Counted without stepping through them, as the numbers come from a file.
-        ((b.frame - a.frame) / step).saturating_sub(1 + left_out)
-    }
 }
 
 fn lost_at_end(project: &Project, object: &TrackedObject, rows: &[Row]) -> Option<String> {
