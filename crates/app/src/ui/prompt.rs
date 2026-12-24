@@ -1,6 +1,7 @@
 //! The strip that says what to do next, with the controls for it.
 
 use super::asking::is_about;
+use super::distance;
 use super::objects::short_name;
 use super::question;
 use super::remarks::Headline;
@@ -67,14 +68,17 @@ pub fn show(ui: &mut Ui, desk: &mut Desk, screen: &mut Screen, tools: &Toolbox) 
             && session.line().is_some()
             && screen.first_end.is_none()
         {
-            ui.horizontal(|ui| {
+            let done = ui.horizontal(|ui| {
                 ui.vertical(|ui| {
                     ui.set_max_width(ui.available_width() - LENGTH_BOX);
                     say(ui, words(session, screen), p.ink, p.weak);
                 });
                 ui.add_space(16.0);
-                length(ui, session, screen);
+                length(ui, session, screen)
             });
+            if let Err(why) = done.inner {
+                desk.problem = Some(why);
+            }
             return;
         }
         // Not all the height there is, or the strip would stay as high as it ever was.
@@ -452,7 +456,7 @@ const UNIT_HINT: &str = "The unit of the number you typed. To see results in ano
     the menu on the graph.";
 
 /// The box for the known length.
-fn length(ui: &mut Ui, session: &mut Session, screen: &mut Screen) {
+fn length(ui: &mut Ui, session: &mut Session, screen: &mut Screen) -> Result<(), String> {
     let before = session.length_text.clone();
     let field = TextEdit::singleline(&mut session.length_text)
         .id_salt("length")
@@ -505,7 +509,11 @@ fn length(ui: &mut Ui, session: &mut Session, screen: &mut Screen) {
     }
     if ready && (set || entered) {
         session.set_length();
+        return Ok(());
     }
+    // Back to the box, which may still need its number.
+    screen.wants_length |= distance::ask(ui, session)?;
+    Ok(())
 }
 
 pub fn select_all(ui: &Ui, field: Id, text: &str) {

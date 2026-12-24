@@ -7,6 +7,7 @@ mod strangers;
 use std::fs;
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
+use tracker_core::analysis::{AboutLine, Distance};
 use tracker_core::calibration::Scale;
 use tracker_core::demo;
 use tracker_core::fit::Model;
@@ -520,6 +521,46 @@ fn places_near_a_loss_are_to_check_until_confirmed() {
         );
         let columns = said.results.matches(",\"Check this place\",").count();
         assert_eq!(columns, times, "{}", said.results);
+    }
+}
+
+/// It is typed in the window, and wrong lengths are as wrong here.
+#[test]
+fn a_line_at_another_distance_is_said_of_every_result() {
+    let folder = Folder::new("distance");
+    let mut project = made_up(&["Ball"]);
+    project.calibration.scale = Some(Scale::Line {
+        a: Point::new(0.0, 0.0),
+        b: Point::new(100.0, 0.0),
+        length: 1.0,
+    });
+    let mut save = |file: &str, distance, fit| {
+        let hidden = false;
+        let about = AboutLine { hidden, distance };
+        project.set_part(AboutLine::KEY, &about).unwrap();
+        project.objects[0].fit = fit;
+        folder.save(file, &project);
+    };
+    let line = FitChoice {
+        axis: Axis::X,
+        model: Model::Line,
+        between: None,
+    };
+    let (far, motion) = (2.5, 2.0);
+    let nearer = Distance::Other { line: far, motion };
+    save("no", nearer, None);
+    save("no with a curve", nearer, Some(line));
+    save("yes", Distance::Same, Some(line));
+    let doubt = "Every length is too large: divide it by about 1.25.";
+    let general = "nearer to the camera or further away";
+    for (file, times) in [("no", 1), ("no with a curve", 1), ("yes", 0)] {
+        let said = folder.works(&["export", file]);
+        let csv = format!("{file}.csv");
+        folder.works(&["export", file, "--csv", &csv]);
+        for text in [&said.notes, &said.results, &folder.read(&csv)] {
+            assert_eq!(text.matches(doubt).count(), times, "{file}: {text}");
+            assert_eq!(text.contains(general), times == 1, "{file}: {text}");
+        }
     }
 }
 

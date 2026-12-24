@@ -23,6 +23,7 @@ pub(super) fn notes(
     }
     // The most serious first, as there may be room to show only one.
     [
+        project.distance_doubt(),
         unscaled(project),
         unknown_rate(project),
         repeats::note(&used.points),
@@ -49,6 +50,7 @@ impl Project {
     /// video, and so the same for every object.
     pub fn notes_for_all(&self) -> Vec<String> {
         [
+            self.distance_doubt(),
             unscaled(self),
             unknown_rate(self),
             loose_scale(self),
