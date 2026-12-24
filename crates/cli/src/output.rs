@@ -25,16 +25,6 @@ pub fn name(path: &Path) -> String {
     shown(&path.to_string_lossy())
 }
 
-/// A name in quotes, cut short so that it stays on one line.
-pub fn quoted(text: &str) -> String {
-    const MOST: usize = 30;
-    let whole = format!("{text:?}");
-    match whole.char_indices().nth(MOST) {
-        Some((end, _)) => format!("{}…\"", &whole[..end]),
-        None => whole,
-    }
-}
-
 /// Print a result. A reader that has seen enough, such as `head`, is no mistake.
 pub fn print(text: &str) -> Result<()> {
     let mut out = stdout().lock();

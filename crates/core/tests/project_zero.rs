@@ -1,11 +1,12 @@
 //! Where time and height count from, whatever order the marks were made in.
 
-use tracker_core::analysis::Analysis;
+use tracker_core::analysis::{Analysis, Row};
 use tracker_core::calibration::Scale;
 use tracker_core::fit::Model;
 use tracker_core::follow::Step;
 use tracker_core::geom::{Cov2, Point};
 use tracker_core::image::Yuv;
+use tracker_core::kinematics::State;
 use tracker_core::project::{Axis, Clip, ClipRange, FitChoice, Mark, Project, TrackedObject};
 
 const RATE: f64 = 25.0;
@@ -268,4 +269,112 @@ fn a_file_that_holds_numbers_for_both_zeros_keeps_them() {
     counts_from(&project, START + 1);
     project.objects[0].marks.remove(&START);
     counts_from(&project, START + 1);
+}
+
+#[test]
+fn the_first_place_is_zero_however_the_picture_is_turned_into_lengths() {
+    let corner = Point::new;
+    let rectangle = Scale::Rectangle {
+        corners: [
+            corner(100.0, 400.0),
+            corner(500.0, 420.0),
+            corner(480.0, 100.0),
+            corner(120.0, 90.0),
+        ],
+        width: 2.0,
+        height: 1.5,
+    };
+    for kind in 0..8 {
+        let mut project = marked(START..START + 10);
+        let plain = table(&project, 0).rows[9].state.position;
+        let calibration = &mut project.calibration;
+        if kind & 1 != 0 {
+            calibration.lens.bulge = -0.1;
+        }
+        if kind & 2 != 0 {
+            calibration.angle = 0.3;
+        }
+        if kind & 4 != 0 {
+            calibration.scale = Some(rectangle);
+        }
+        let found = table(&project, 0);
+        let first = found.rows[0].state;
+        assert_eq!(first.time, 0.0);
+        let place = [first.position.x.value, first.position.y.value];
+        assert!(place.iter().all(|v| v.abs() < 1e-12), "{kind}: {place:?}");
+        // Each of them does change the rest.
+        assert_eq!(found.rows[9].state.position == plain, kind == 0, "{kind}");
+        project.calibration.origin = Some(falling(START).pixel);
+        let placed = table(&project, 0).rows;
+        let states = |rows: Vec<Row>| -> Vec<State> { rows.iter().map(|row| row.state).collect() };
+        assert_eq!(states(placed), states(found.rows));
+    }
+}
+
+/// What is said about where a table counts from.
+fn said(project: &Project, object: usize) -> Vec<String> {
+    let notes = table(project, object).notes;
+    let counts = |note: &String| note.contains("count");
+    notes.into_iter().filter(counts).collect()
+}
+
+#[test]
+fn a_table_says_when_it_counts_from_another_object() {
+    let mut project = marked(START..START + 10);
+    project.put(1, START + 2, falling(START + 2));
+    let from_ball = "from the first mark of another object, \"Ball\", in frame 5.";
+    assert!(said(&project, 0).is_empty());
+    let both = [format!("Time and place count {from_ball}")];
+    assert_eq!(said(&project, 1), both);
+    project.time_origin = Some(0.0);
+    assert_eq!(said(&project, 1), [format!("Place counts {from_ball}")]);
+    project.calibration.origin = Some(Point::new(7.0, 8.0));
+    assert!(said(&project, 1).is_empty());
+    project.time_origin = None;
+    assert_eq!(said(&project, 1), [format!("Time counts {from_ball}")]);
+    // Marked in the same frame, so its time does start at zero.
+    project.calibration.origin = None;
+    let mut elsewhere = falling(START);
+    elsewhere.pixel.x += 50.0;
+    project.put(1, START, elsewhere);
+    assert_eq!(said(&project, 1), [format!("Place counts {from_ball}")]);
+    project.objects[1].left_out = [START].into();
+    assert_eq!(said(&project, 1), both);
+    // Only what is used counts.
+    project.range = Some(ClipRange {
+        start: START + 1,
+        end: 59,
+        step: 1.try_into().unwrap(),
+    });
+    let later = both.map(|note| note.replace("frame 5", "frame 6"));
+    assert_eq!(said(&project, 1), later);
+    project.objects[0].marks.clear();
+    assert!(said(&project, 1).is_empty());
+}
+
+#[test]
+fn a_name_in_a_note_cannot_change_the_text_around_it() {
+    let mut project = marked(START..START + 3);
+    project.put(1, START + 2, falling(START + 2));
+    project.objects[0].name = "a\n\u{202e}b\u{1b}".into();
+    let note = said(&project, 1).concat();
+    assert!(note.contains(r#", "a\n\u{202e}b\u{1b}", in"#), "{note:?}");
+}
+
+#[test]
+fn a_table_says_when_it_counts_from_a_point_left_out() {
+    let mut project = marked(START..START + 10);
+    project.objects[0].left_out = [START + 3].into();
+    assert!(said(&project, 0).is_empty());
+    project.objects[0].left_out = [START].into();
+    let left = "from the first point, in frame 5, though you left it out.";
+    assert_eq!(said(&project, 0), [format!("Time and place count {left}")]);
+    project.calibration.origin = Some(Point::new(7.0, 8.0));
+    assert_eq!(said(&project, 0), [format!("Time counts {left}")]);
+    project.time_origin = Some(0.0);
+    assert!(said(&project, 0).is_empty());
+    // There is no table to explain.
+    let mut project = marked([START]);
+    project.objects[0].left_out = [START].into();
+    assert!(said(&project, 0).is_empty());
 }

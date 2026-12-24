@@ -3,12 +3,12 @@
 //! This never looks for the project's video, which could be a link to another
 //! computer. The marks are enough.
 
-use crate::output::{check_new, name, note, print, quoted, shown, write_new};
+use crate::output::{check_new, name, note, print, shown, write_new};
 use crate::{parse, report};
 use anyhow::{Context, Result, anyhow, bail, ensure};
 use clap::Args;
 use std::path::PathBuf;
-use tracker_core::project::{Project, ProjectError, TrackedObject};
+use tracker_core::project::{Project, ProjectError, TrackedObject, quoted};
 
 #[derive(Args)]
 pub struct Options {
