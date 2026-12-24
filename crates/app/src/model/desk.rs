@@ -390,7 +390,9 @@ impl Desk {
     }
 
     fn go_on_leaving(&mut self) {
-        if std::mem::take(&mut self.leave_after_saving)
+        // Saving may have been for another reason, but it answers the question too.
+        let is_answered = !self.has_unsaved_work();
+        if (std::mem::take(&mut self.leave_after_saving) || is_answered)
             && let Some(to) = self.leaving.take()
         {
             // Asks again if something was changed meanwhile.
