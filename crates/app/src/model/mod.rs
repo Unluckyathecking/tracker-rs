@@ -4,6 +4,7 @@
 //! version for the browser can share it. Work of that kind is asked for with a
 //! [`Job`] and its results come back as [`News`].
 
+mod colour;
 mod desk;
 mod graph;
 mod history;
@@ -15,6 +16,7 @@ mod session;
 pub(crate) mod testing;
 mod words;
 
+pub use colour::{Shown, for_screen};
 pub use desk::{Busy, Desk, Leaving, Request};
 pub use graph::{Dot, Graph, Kind, Way};
 pub use history::History;

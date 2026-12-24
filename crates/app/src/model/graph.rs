@@ -182,13 +182,7 @@ impl Session {
     /// was fitted.
     fn curve(&self) -> Vec<[f64; 2]> {
         const PIECES: usize = 200;
-        let Some((axis, Ok(fit))) = self.fit() else {
-            return Vec::new();
-        };
-        let Some((from, to)) = self
-            .fitted_stretch()
-            .filter(|_| self.way() == Way::from(axis))
-        else {
+        let (Some((_, Ok(fit))), Some((from, to))) = (self.fit(), self.fitted_stretch()) else {
             return Vec::new();
         };
         (0..=PIECES)
@@ -197,17 +191,10 @@ impl Session {
             .collect()
     }
 
-    /// Times of the first and last point, on the graph.
-    pub fn span(&self) -> Option<(f64, f64)> {
-        let rows = &self.analysis().rows;
-        Some((rows.first()?.state.time, rows.last()?.state.time))
-    }
-
     /// Times of the first and last point that the curve is fitted to, on the graph.
     pub fn fitted_stretch(&self) -> Option<(f64, f64)> {
         let (from, to) = self
-            .object()
-            .fit?
+            .curve_chosen()?
             .between
             .unwrap_or((f64::NEG_INFINITY, f64::INFINITY));
         let fitted = |row: &&Row| (from..=to).contains(&row.video_time);

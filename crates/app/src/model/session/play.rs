@@ -40,6 +40,21 @@ impl Session {
         rows.min_by(|a, b| away(a).total_cmp(&away(b))).copied()
     }
 
+    /// When a frame is, in the seconds of the graph.
+    pub(super) fn time(&self, frame: usize) -> f64 {
+        let project = self.project();
+        (self.clip.time(frame) - project.zero().time) * project.time_scale()
+    }
+
+    /// The same in words, with decimals enough to tell a frame from the next.
+    pub fn clock(&self, frame: usize) -> String {
+        let project = self.project();
+        let step = project.time_scale() / project.clip.rate;
+        let digits = (1.0 - step.log10().floor()).clamp(3.0, 6.0) as usize;
+        let text = format!("{:.digits$} s", self.time(frame));
+        text.replace('-', "−")
+    }
+
     pub fn is_playing(&self) -> bool {
         self.playing.is_some()
     }
