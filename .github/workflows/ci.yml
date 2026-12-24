@@ -4,8 +4,14 @@ on:
   pull_request:
   push:
     branches: [main]
-  # Lint and Linux tests for a branch that has no pull request yet.
+  # Lint and Linux tests for a branch that has no pull request yet, or every system
+  # for several reviewed branches that will be merged together.
   workflow_dispatch:
+    inputs:
+      all_systems:
+        description: Test everything on every system
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -107,7 +113,7 @@ jobs:
       fail-fast: false
       matrix:
         # Ubuntu 22.04 has ffmpeg 4.4, the oldest version we support.
-        os: ${{ fromJSON(github.event_name == 'workflow_dispatch' && '["ubuntu-latest"]'
+        os: ${{ fromJSON(github.event_name == 'workflow_dispatch' && !inputs.all_systems && '["ubuntu-latest"]'
           || '["ubuntu-latest", "ubuntu-22.04", "windows-latest", "macos-latest"]') }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
@@ -137,7 +143,7 @@ jobs:
       # though lint still compiles them. Any doubt runs everything.
       - name: Choose what to test
         id: choose
-        if: github.event_name == 'workflow_dispatch'
+        if: github.event_name == 'workflow_dispatch' && !inputs.all_systems
         shell: bash
         run: |
           changed=$(git diff --name-status --no-renames origin/main...HEAD -- . ':!docs' ':!site') || changed=
