@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf, absolute};
 use std::time::Instant;
 use tracker_core::calibration::Scale;
 use tracker_core::export::csv as csv_file;
-use tracker_core::follow::{FollowError, Run, TAKEN_BACK, Target};
+use tracker_core::follow::{FollowError, Run, TAKEN_BACK, Target, if_blurred_at_once};
 use tracker_core::geom::{Measured, Point};
 use tracker_core::kinematics::DEFAULT_WINDOW;
 use tracker_core::project::{Clip, ClipRange, FitChoice, Project, ProjectError, TrackedObject};
@@ -317,6 +317,16 @@ fn follow(video: &Video, project: &mut Project, options: &Options) -> Result<Opt
         note(&format!(
             "{TAKEN_BACK} To mark it by hand, open the clip in the window."
         ));
+    }
+    let blur = lost.and_then(|(from, why)| {
+        if led_nowhere {
+            if_blurred_at_once(why)
+        } else {
+            project.if_blurred(0, from, why)
+        }
+    });
+    if let Some(words) = blur {
+        note(words);
     }
     Ok(damaged)
 }

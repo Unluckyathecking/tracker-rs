@@ -294,6 +294,22 @@ impl Iterator for Run {
 /// What to say when [`Project::take_back_click`] has taken a mark away.
 pub const TAKEN_BACK: &str = "The object was lost straight after the click, so nothing was followed and the point there was removed.";
 
+/// What helps if the object was lost in a blur. It does not say that it was.
+pub const IF_BLURRED: &str =
+    "If it is a blur here, film with more light, or at 60 pictures a second or more.";
+
+/// Radii from one picture to the next from which an object may well be a blur.
+const FAST: f64 = 2.0;
+
+/// Pictures between two places that still tell how fast the object was at the end.
+const NEAR: usize = 2;
+
+/// [`IF_BLURRED`], if following lost the object straight after the click because it could not
+/// make it out. No speed is known then, but the words claim nothing.
+pub fn if_blurred_at_once(why: Miss) -> Option<&'static str> {
+    matches!(why, Miss::Unlike | Miss::Vague).then_some(IF_BLURRED)
+}
+
 impl Project {
     /// Take the clicked mark away. Only for a run that has ended and [led
     /// nowhere](Run::led_nowhere): nothing shows that the right thing was found there, so it
@@ -302,6 +318,21 @@ impl Project {
         let marks = &mut self.objects[object].marks;
         marks.get(&clicked).filter(|mark| mark.is_click())?;
         marks.remove(&clicked)
+    }
+
+    /// [`IF_BLURRED`], if following could not make the object out in frame `lost` and it had
+    /// moved fast just before. Places put by hand do not count.
+    pub fn if_blurred(&self, object: usize, lost: usize, why: Miss) -> Option<&'static str> {
+        let marks = &self.objects[object].marks;
+        let mut earlier = marks.range(..lost).rev().filter(|(_, m)| m.run.is_some());
+        let (last, end) = earlier.next()?;
+        let (before, start) = earlier.next()?;
+        let clicked = marks.values().find(|m| m.is_click() && m.run == end.run)?;
+        let pictures = last - before;
+        let step = end.pixel.distance(start.pixel) / pictures as f64;
+        let is_near = last + 1 == lost && pictures <= NEAR;
+        let is_fast = step >= FAST * clicked.radius;
+        if_blurred_at_once(why).filter(|_| is_near && is_fast)
     }
 
     /// Keep what a step found.
