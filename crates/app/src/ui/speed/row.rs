@@ -91,7 +91,7 @@ fn speeds(ui: &mut Ui, session: &mut Session, screen: &mut Screen, unit: &str) {
 /// Whether this is a click that closes a menu, such as that of the unit. It is not meant for
 /// what lies under it. The menu may be gone by now, so it counts if it was open before.
 fn closes_menu(ui: &Ui) -> bool {
-    let id = Id::new("menu over the speeds");
+    let id = Id::unique("menu over the speeds");
     let is_open = Popup::is_any_open(ui.ctx());
     let was_open = ui.data_mut(|data| {
         let was_open = data.get_temp(id).unwrap_or(false);
