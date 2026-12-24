@@ -6,11 +6,12 @@ mod throw;
 use std::f64::consts::TAU;
 use throw::{
     CLICK, Coverage, G, HEIGHT, SCATTER, analyse, error, follow_errors, follow_linked,
-    linked_errors, place, project, time,
+    linked_errors, mark, place, project, time,
 };
 use tracker_core::analysis::{Analysis, Quantity, Row};
+use tracker_core::calibration::Scale;
 use tracker_core::fit::Model;
-use tracker_core::geom::Point;
+use tracker_core::geom::{Measured, Point};
 use tracker_core::project::{Axis, FitChoice, Mark};
 use tracker_core::stats::{Note, Reading, area, gradient, summarise};
 use tracker_core::synth::Noise;
@@ -212,7 +213,7 @@ fn sums_over_followed_places_hold_whatever_the_link() {
             let (found, truth) = (summarise(&places).unwrap(), summarise(&exact).unwrap());
             assert_eq!(
                 (found.standard_error, found.note),
-                (None, Some(Note::Followed))
+                (None, Some(Note::Linked))
             );
             let under = |of: &[Reading]| area(&times, of, from, to).unwrap().reading;
             let slope = gradient(&times, &places, at, 7).unwrap().reading;
@@ -234,11 +235,117 @@ fn sums_over_followed_places_hold_whatever_the_link() {
             }
         }
         for (name, coverage) in names.iter().zip(&held) {
+            // Separate errors cancel in a sum, and there is no telling that they are.
+            let widest = if *name == "gradient" { 4.5 } else { 25.0 };
             let name = format!("{name}, {kind:?}, {count} frames");
-            let share = coverage.share(&name);
+            let (share, wide) = (coverage.share(&name), coverage.width(&name));
             assert!(share >= 0.92, "{name}: {share}");
+            assert!(wide < widest, "{name}: {wide}");
         }
     }
     // Otherwise this test would prove nothing.
     assert!(separate.share("the mean, links ignored") < 0.7);
+}
+
+/// A wrong scale moves every place, and so every speed and distance worked out from them.
+#[test]
+fn a_shared_scale_counts_in_a_gradient_of_followed_places() {
+    const SCALE: usize = 0;
+    const WRONG: f64 = 0.02;
+    let mut rng = Noise::new(8_500);
+    let [mut speed, mut distance, mut without]: [Coverage; 3] = Default::default();
+    for _ in 0..CLIPS {
+        let marks = follow_linked(0..25, 0, 0.45, &mut rng);
+        let (times, places) = heights(&analyse(&project(marks)));
+        let size = 1.0 + WRONG * rng.gaussian();
+        let scaled = |r: &Reading| {
+            let Measured { value, sigma } = r.measured();
+            Reading::followed(value * size, sigma * size, 0)
+        };
+        let alone: Vec<Reading> = places.iter().map(scaled).collect();
+        let shared = |r: &Reading| r.clone().with(SCALE, WRONG * r.value);
+        let shared: Vec<Reading> = alone.iter().map(shared).collect();
+        let at = |of: &[Reading], t: f64| gradient(&times, of, t, 7).unwrap().reading;
+        let speeds: Vec<Reading> = times.iter().map(|t| at(&shared, *t)).collect();
+        let under = area(&times, &speeds, times[0], times[12]).unwrap().reading;
+        let truth = 1275.0 - G * times[3];
+        speed.add(at(&shared, times[3]).measured(), truth);
+        without.add(at(&alone, times[3]).measured(), truth);
+        distance.add(under.measured(), place(times[12]).y - place(times[0]).y);
+    }
+    for (name, coverage) in [("speed", speed), ("distance from speeds", distance)] {
+        let share = coverage.share(&format!("{name}, scale 2 % out"));
+        assert!(share >= 0.92, "{name}: {share}");
+    }
+    // Otherwise this test would prove nothing.
+    assert!(without.share("speed, scale ignored") < 0.8);
+}
+
+/// Two runs and some clicks, measured from the first place and with a scale.
+fn measured_from_the_first(rng: &mut Noise) -> Analysis {
+    let first = follow_linked(0..20, 0, 0.45, rng);
+    let second = follow_linked(20..40, 1, 0.45, rng);
+    let clicks = (40..44).map(|frame| mark(frame, error(rng, CLICK), CLICK, None));
+    let marks: Vec<(usize, Mark)> = first.into_iter().chain(second).chain(clicks).collect();
+    let mut project = project(marks);
+    project.calibration.origin = None;
+    project.calibration.scale = Some(Scale::Line {
+        a: Point::new(0.0, 0.0),
+        b: Point::new(400.0, 0.0),
+        length: 400.0,
+    });
+    analyse(&project)
+}
+
+#[test]
+fn readings_of_a_table_are_as_uncertain_as_the_table_says() {
+    let analysis = measured_from_the_first(&mut Noise::new(8_600));
+    for quantity in Quantity::ALL {
+        let (times, readings) = analysis.readings(quantity);
+        assert_eq!(times.len(), analysis.rows.len());
+        for (row, reading) in analysis.rows.iter().zip(&readings) {
+            let shown = analysis.value(row, quantity).unwrap();
+            let apart = (reading.sigma() - shown.sigma).abs();
+            assert_eq!(reading.value, shown.value, "{quantity:?}");
+            assert!(apart <= 1e-9 * shown.sigma, "{quantity:?} {}", row.frame);
+        }
+    }
+}
+
+/// The place that the others are measured from is off too, but only once.
+#[test]
+fn a_gradient_of_a_tables_places_is_its_speed() {
+    let mut rng = Noise::new(8_700);
+    let mut project = project(follow_linked(0..30, 0, 0.45, &mut rng));
+    project.calibration.origin = None;
+    let analysis = analyse(&project);
+    let (times, places) = analysis.readings(Quantity::Y);
+    for row in &analysis.rows {
+        let speed = analysis.value(row, Quantity::Vy).unwrap();
+        let found = gradient(&times, &places, row.state.time, project.window).unwrap();
+        let found = found.reading.measured();
+        let frame = row.frame;
+        assert!((found.value - speed.value).abs() < 1e-3 * G, "{frame}");
+        assert!((found.sigma / speed.sigma - 1.0).abs() < 0.02, "{frame}");
+    }
+}
+
+#[test]
+fn a_mean_and_an_area_of_a_tables_places_hold_over_several_runs() {
+    let mut rng = Noise::new(8_800);
+    let [mut mean, mut under]: [Coverage; 2] = Default::default();
+    for _ in 0..CLIPS / 2 {
+        let analysis = measured_from_the_first(&mut rng);
+        let (times, places) = analysis.readings(Quantity::Y);
+        let real = |t: &f64| Reading::exact(place(*t).y - place(0.0).y);
+        let real: Vec<Reading> = times.iter().map(real).collect();
+        let whole = |of: &[Reading]| area(&times, of, times[0], times[43]).unwrap().reading;
+        let of_all = |of: &[Reading]| summarise(of).unwrap().mean;
+        mean.add(of_all(&places).measured(), of_all(&real).value);
+        under.add(whole(&places).measured(), whole(&real).value);
+    }
+    for (name, coverage) in [("mean height", mean), ("area under heights", under)] {
+        let share = coverage.share(name);
+        assert!(share >= 0.92, "{name}: {share}");
+    }
 }

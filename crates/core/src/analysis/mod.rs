@@ -4,6 +4,7 @@ mod doubt;
 mod left_over;
 mod marked;
 mod notes;
+mod readings;
 mod repeats;
 mod runs;
 mod show;
