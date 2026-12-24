@@ -278,6 +278,10 @@ fn keys(ui: &mut Ui) {
             "One frame back or on, also while marking",
         ),
         ("Home, End".into(), "Start or end of the part used"),
+        (
+            "Wheel on the tape".into(),
+            "One frame back or on, or ten with Shift",
+        ),
         ("Tab".into(), "Next button, handle, video or graph"),
         ("Arrows, Enter".into(), "Aim and click on the video"),
         ("Arrows".into(), "Marking by hand: move the last point"),

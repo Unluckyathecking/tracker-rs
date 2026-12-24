@@ -12,6 +12,7 @@ mod header;
 mod keys;
 mod lens;
 mod overlay;
+mod playing;
 mod prompt;
 mod question;
 mod remarks;

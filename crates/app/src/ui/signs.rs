@@ -13,8 +13,8 @@ pub enum Sign {
     Pause,
     Menu,
     Tick,
-    /// Two square brackets, for the ends of a part.
-    Ends,
+    /// Three dots, for more to choose from.
+    More,
 }
 
 /// Half the height of a sign, in points.
@@ -38,11 +38,9 @@ pub fn paint(painter: &Painter, sign: Sign, at: Pos2, colour: Color32) {
                 painter.hline(at.x - 7.0..=at.x + 7.0, at.y + y, line);
             }
         }
-        Sign::Ends => {
-            for side in [-1.0, 1.0] {
-                let corners = [(3.5, -5.5), (7.0, -5.5), (7.0, 5.5), (3.5, 5.5)];
-                let bracket = corners.map(|(x, y)| at + vec2(side * x, y));
-                painter.line(bracket.to_vec(), line);
+        Sign::More => {
+            for x in [-6.0, 0.0, 6.0] {
+                painter.circle_filled(at + vec2(x, 0.0), 2.0, colour);
             }
         }
         Sign::Tick => {

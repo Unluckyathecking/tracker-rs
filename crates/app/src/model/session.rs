@@ -28,6 +28,7 @@ const LOST: &str = "The object was not found in the last";
 
 pub use following::Trouble;
 pub use length::End;
+pub use play::Speed;
 
 /// The steps after opening a video, in order.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -115,6 +116,8 @@ pub struct Session {
     frame: usize,
     /// Seconds into the clip while playing.
     playing: Option<f64>,
+    speed: Speed,
+    looping: bool,
     following: Option<following::Following>,
     asking: asking::Asking,
     trouble: Option<Trouble>,
@@ -172,6 +175,8 @@ impl Session {
             every: None,
             frame,
             playing: None,
+            speed: Speed::default(),
+            looping: false,
             following: None,
             asking: asking::Asking::default(),
             trouble: None,

@@ -14,7 +14,7 @@ use tracker_core::fit::Model;
 
 const START: &str = "Start of the part used";
 const END: &str = "End of the part used";
-const MENU: &str = "Start, end and time zero";
+const MENU: &str = "Speed, loop, start and end";
 const LAST: usize = demo::FRAMES - 1;
 
 /// Where a frame is on the tape.

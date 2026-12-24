@@ -2,6 +2,7 @@
 //! timer punches, and the controls to move along it.
 
 use super::given::{self, Told};
+use super::playing;
 use super::screen::Screen;
 use super::signs::Sign;
 use super::speed;
@@ -10,8 +11,8 @@ use super::trim;
 use super::widgets::{arrows, keep_arrows, sign_button};
 use crate::model::{Session, Step};
 use eframe::egui::{
-    Align, Color32, CursorIcon, Frame, Id, Label, Layout, Margin, Painter, Panel, Rect, RichText,
-    Sense, Stroke, StrokeKind, TextStyle, Ui, WidgetInfo, pos2, vec2,
+    Align, Color32, CursorIcon, Frame, Id, Layout, Margin, Painter, Panel, Rect, Sense, Stroke,
+    StrokeKind, Ui, WidgetInfo, pos2, vec2,
 };
 
 /// With less than this, the tape is hard to drag along.
@@ -51,12 +52,20 @@ pub fn show(ui: &mut Ui, session: &mut Session, screen: &Screen) {
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     ui.spacing_mut().item_spacing.x = 8.0;
                     given(ui, session);
-                    clock(ui, session, screen);
-                    trim::button(ui, session);
+                    let room = ui.available_width() - beside(ui);
+                    playing::readout(ui, session, screen, room);
+                    playing::button(ui, session);
                     tape(ui, session, screen);
                 });
             });
         });
+}
+
+/// Room for the menu, and for a tape that can be dragged along.
+fn beside(ui: &Ui) -> f32 {
+    let spacing = ui.spacing();
+    let menu = spacing.interact_size.x + 2.0 * spacing.item_spacing.x;
+    menu + LEAST_TAPE + 2.0 * trim::ROOM
 }
 
 fn buttons(ui: &mut Ui, session: &mut Session) {
@@ -98,30 +107,6 @@ fn buttons(ui: &mut Ui, session: &mut Session) {
     }
 }
 
-/// Always the same, or the tape would move under the hand that drags an end, as time
-/// zero moves with it.
-fn clock_width(ui: &Ui, session: &Session) -> f32 {
-    let font = TextStyle::Monospace.resolve(ui.style());
-    let longest = session.longest_clock();
-    let line = ui
-        .painter()
-        .layout_no_wrap(longest, font, Color32::PLACEHOLDER);
-    line.size().x.ceil()
-}
-
-fn clock(ui: &mut Ui, session: &Session, screen: &Screen) {
-    let frame = screen.shown().unwrap_or(0);
-    let text = RichText::new(session.clock(frame)).monospace();
-    // Tables and warnings count from 0 too.
-    let hint = format!(
-        "Frame {frame}. The first is 0 and the last {}.",
-        session.clip.last()
-    );
-    let width = clock_width(ui, session);
-    ui.add_sized(vec2(width, 20.0), Label::new(text).extend())
-        .on_hover_text(hint);
-}
-
 fn tape(ui: &mut Ui, session: &mut Session, screen: &Screen) {
     let size = vec2(ui.available_width(), ui.spacing().interact_size.y);
     let (all, _) = ui.allocate_exact_size(size, Sense::hover());
@@ -145,6 +130,9 @@ fn tape(ui: &mut Ui, session: &mut Session, screen: &Screen) {
             if let Some(by) = arrows(ui) {
                 session.step_by((by.x - by.y) as isize);
             }
+        }
+        if let Some(frames) = playing::wheel(ui, &response) {
+            session.step_by(frames);
         }
         // The right button has just brought up the frame it was pressed on.
         response.context_menu(|ui| trim::menu(ui, session));
@@ -213,9 +201,7 @@ fn playhead(ui: &Ui, rect: Rect, x: f32) {
 fn given(ui: &mut Ui, session: &mut Session) {
     let (told, length) = (given::speed(session), given::length(session));
     let all: Vec<&Told> = length.iter().chain([&told]).collect();
-    let menu = ui.spacing().interact_size.x;
-    let tape = LEAST_TAPE + 2.0 * trim::ROOM;
-    let rest = clock_width(ui, session) + menu + 2.0 * ui.spacing().item_spacing.x + tape;
+    let rest = playing::clock_width(ui, session) + beside(ui);
     let is_short = given::is_tight(ui, &all, rest);
     if is_short {
         // For the rest of the row too.

@@ -1,14 +1,13 @@
 //! The two ends of the part used, on the tape, and the menu that sets them and time
 //! zero at the frame on show.
 
-use super::signs::Sign;
 use super::theme::palette;
 use super::timeline::Strip;
-use super::widgets::{arrows, keep_arrows, paint_sign};
+use super::widgets::{arrows, keep_arrows};
 use crate::model::{End, Session};
 use eframe::egui::{
-    Align2, Button, CursorIcon, FontId, Id, Rect, Response, Role, Sense, Stroke, StrokeKind, Ui,
-    WidgetInfo, containers::menu::MenuButton, pos2, vec2,
+    Align2, CursorIcon, FontId, Id, Rect, Response, Sense, Stroke, StrokeKind, Ui, WidgetInfo,
+    pos2, vec2,
 };
 
 /// Room to leave at each side of the tape, as the handles stand outside their frames.
@@ -20,8 +19,6 @@ pub const ROOM: f32 = 12.0;
 const AWAY: f32 = 10.0;
 const REACH: f32 = 16.0;
 const WIDE: f32 = 10.0;
-
-const NAME: &str = "Start, end and time zero";
 
 /// Grey out what is not used, and show the frame that is time zero.
 pub fn paint(ui: &Ui, session: &Session, rect: Rect, strip: Strip) {
@@ -128,21 +125,7 @@ fn paint_handle(ui: &Ui, bar: Rect, response: &Response, enabled: bool) {
     painter.vline(bar.center().x, bar.y_range().shrink(7.0), groove);
 }
 
-/// What the menu holds is also there with the right button on the tape.
-pub fn button(ui: &mut Ui, session: &mut Session) {
-    let enabled = session.is_settled();
-    let button = Button::new("").min_size(ui.spacing().interact_size);
-    let response = ui
-        .add_enabled_ui(enabled, |ui| {
-            let (response, _) = MenuButton::from_button(button).ui(ui, |ui| menu(ui, session));
-            paint_sign(ui, &response, Sign::Ends);
-            response
-        })
-        .inner;
-    response.widget_info(|| WidgetInfo::labeled(Role::Button, enabled, NAME));
-    response.on_hover_text(NAME);
-}
-
+/// What can be set at the frame on show.
 pub fn menu(ui: &mut Ui, session: &mut Session) {
     ui.set_min_width(180.0);
     let mut chose = |name: &str, hint: &str| ui.button(name).on_hover_text(hint).clicked();
