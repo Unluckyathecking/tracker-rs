@@ -2,6 +2,7 @@
 
 use super::screen::Screen;
 use super::theme::palette;
+use super::to_check::sign;
 use super::view::View;
 use super::widgets::handle;
 use crate::model::{Aim, End, Session, Step, Tool};
@@ -118,8 +119,14 @@ fn points(ui: &Ui, session: &Session, screen: &Screen, view: View) {
         (Color32::from_white_alpha(200), p.data)
     };
     let marks = &session.object().marks;
-    for mark in marks.values() {
+    let to_check = session.to_check();
+    for (frame, mark) in marks {
         let at = view.to_screen(mark.pixel);
+        if to_check.binary_search(frame).is_ok() {
+            sign(&painter, at, 6.0, Stroke::new(4.0, edge));
+            sign(&painter, at, 6.0, Stroke::new(2.0, fill));
+            continue;
+        }
         painter.circle_filled(at, 3.4, edge);
         painter.circle_filled(at, 2.4, fill);
     }

@@ -9,6 +9,7 @@ mod settings;
 mod size;
 #[cfg(test)]
 mod tests;
+mod to_check;
 mod tools;
 mod uncertainty;
 
@@ -328,6 +329,9 @@ impl Session {
 
     /// What could make the numbers wrong or not what they seem, most serious first.
     pub fn warnings(&self) -> Vec<String> {
+        let fitted = self.curve_chosen();
+        let fitted = fitted.filter(|_| matches!(self.fit(), Some((_, Ok(_)))));
+        let unchecked = fitted.and_then(|choice| self.analysis().unchecked(choice));
         let no_curve = match self.fit() {
             Some((_, Err(why))) => Some(why.clone()),
             _ => None,
@@ -351,6 +355,7 @@ impl Session {
         no_curve
             .into_iter()
             .chain(self.doubts(true))
+            .chain(unchecked)
             .chain(of_curve.iter().cloned())
             .chain(notes.cloned())
             .chain(others)

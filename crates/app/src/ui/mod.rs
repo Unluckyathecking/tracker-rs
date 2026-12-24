@@ -16,6 +16,7 @@ mod screen;
 mod signs;
 pub mod theme;
 mod timeline;
+mod to_check;
 mod toolbox;
 mod touch;
 mod units;
@@ -134,6 +135,7 @@ impl Window {
             return;
         };
         timeline::show(ui, session, &self.screen);
+        to_check::bar(ui, session, &self.screen);
         let width = ui.available_width();
         let margin = if theme::is_short(ui) { 5 } else { 12 };
         let card = Frame::new()

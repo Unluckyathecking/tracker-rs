@@ -24,13 +24,16 @@ impl Session {
             return;
         }
         let at = self.inside(at);
+        let is_checking = self.to_check().contains(&frame);
         self.edit_mark(frame, at);
         self.trouble = None;
         self.found_nothing = false;
         self.tool = Some(Tool::Mark);
         self.marking = true;
         self.step = Step::Graph;
-        self.move_on_from(frame);
+        if !(is_checking && self.check_after(frame)) {
+            self.move_on_from(frame);
+        }
     }
 
     fn edit_mark(&mut self, frame: usize, at: Point) {
