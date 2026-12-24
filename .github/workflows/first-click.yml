@@ -67,7 +67,7 @@ jobs:
           persist-credentials: false
       - run: sudo apt-get update -q && sudo apt-get install -qy --no-install-recommends ffmpeg python3-pil fonts-dejavu-core
         timeout-minutes: 8
-      - run: /usr/bin/python3 first_click/drops.py strips /tmp/seen $(cat first_click/strips.txt)
+      - run: bash first_click/closeups.sh /tmp/seen
       - name: Lock the pictures
         run: |
           mkdir locked

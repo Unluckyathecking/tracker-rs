@@ -2,6 +2,7 @@
 
     drops.py overview OUT      sheets with the first picture of every film, to choose set-ups by eye
     drops.py strips OUT ID...  twelve moments of each of these films, or of frames A to B in ID:A-B
+    drops.py strip OUT FILM... the same of films that are here already
     drops.py fetch OUT ID...   the chosen films
 
 The films are PisaBench by C. Li and others, "PISA Experiments: Exploring Physics Post-Training for
@@ -107,17 +108,22 @@ def strips(archive, out, wanted):
         others = [i.filename[len(folder) :] for i in archive.infolist() if i.filename.startswith(folder)]
         film = out / f"{name}.mp4"
         film.write_bytes(archive.read(films[name]))
-        asked = "stream=width,height,avg_frame_rate,nb_read_packets"
-        facts = run("ffprobe", "-v", "error", "-select_streams", "v:0", "-count_packets", "-show_entries", asked,
-                    "-of", "csv=p=0", film).decode().strip()
-        first, last = map(int, between.split("-")) if between else (0, int(facts.split(",")[-1]) - 1)
-        chosen = sorted({round(first + k * (last - first) / 11) for k in range(12)})
-        pick = "+".join(f"eq(n\\,{f})" for f in chosen)
-        run("ffmpeg", "-v", "error", "-nostdin", "-i", film, "-vf",
-            f"select={pick},scale=480:-2,tile=6x2", "-frames:v", "1", out / f"{name}.png")
+        strip(film, between, out, [o for o in others if not o.endswith(".jpg")])
         film.unlink()
-        with (out / "facts.txt").open("a") as notes:
-            print(name, facts, chosen, [o for o in others if not o.endswith(".jpg")], file=notes)
+
+
+def strip(film, between, out, others=""):
+    """Twelve moments of one film, the whole of it or frames A to B."""
+    asked = "stream=width,height,avg_frame_rate,nb_read_packets"
+    facts = run("ffprobe", "-v", "error", "-select_streams", "v:0", "-count_packets", "-show_entries", asked,
+                "-of", "csv=p=0", film).decode().strip()
+    first, last = map(int, between.split("-")) if between else (0, int(facts.split(",")[-1]) - 1)
+    chosen = sorted({round(first + k * (last - first) / 11) for k in range(12)})
+    pick = "+".join(f"eq(n\\,{f})" for f in chosen)
+    run("ffmpeg", "-v", "error", "-nostdin", "-i", film, "-vf",
+        f"select={pick},scale=480:-2,tile=6x2", "-frames:v", "1", out / f"{film.stem}.png")
+    with (out / "facts.txt").open("a") as notes:
+        print(film.stem, facts, chosen, others, file=notes)
 
 
 def run(*command):
@@ -127,6 +133,8 @@ def run(*command):
 def main(what, out, *wanted):
     out = Path(out)
     out.mkdir(parents=True, exist_ok=True)
+    if what == "strip":
+        return [strip(Path(film), "", out) for film in wanted]
     with zipfile.ZipFile(io.BufferedReader(Remote(), 1 << 16)) as archive:
         if what == "overview":
             return overview(archive, out)
