@@ -646,6 +646,43 @@ mod tests {
         assert!(!desk.may_quit() && desk.take_requests().is_empty());
     }
 
+    /// The next clip would otherwise be saved over the project of the one before.
+    #[test]
+    fn a_question_about_one_project_never_saves_the_next() {
+        let answers: [fn(&mut Desk); 2] = [Desk::replace_changed, Desk::save_copy];
+        for answer in answers {
+            let (mut desk, mut engine) = desk_with_changed_file();
+            let before = engine.jobs.len();
+            engine.news.push_back(News::Opened(Box::new(opened())));
+            desk.exchange(&mut engine, &mut Pictures::default());
+            assert!(desk.changed().is_none() && desk.leaving().is_none());
+            let told = desk.problem.clone().unwrap();
+            assert!(told.starts_with("mine.motion was not saved"), "{told}");
+            answer(&mut desk);
+            desk.exchange(&mut engine, &mut Pictures::default());
+            assert_eq!(engine.jobs.len(), before, "{:?}", engine.jobs.last());
+            assert!(desk.take_requests().is_empty());
+        }
+    }
+
+    #[test]
+    fn a_clip_about_to_go_is_not_saved_by_a_key() {
+        let (mut desk, mut engine) = desk_with_clip();
+        desk.save_to("mine.motion".into());
+        desk.exchange(&mut engine, &mut Pictures::default());
+        save_done(&mut engine);
+        desk.exchange(&mut engine, &mut Pictures::default());
+        desk.open_file("other.mp4".into());
+        desk.save();
+        desk.exchange(&mut engine, &mut Pictures::default());
+        assert_eq!(engine.jobs.last(), Some(&Job::Open("other.mp4".into())));
+        // Unless the user is asked about unsaved work and says so.
+        desk.quit();
+        desk.save_and_leave();
+        desk.exchange(&mut engine, &mut Pictures::default());
+        assert_eq!(last_save(&engine), (Path::new("mine.motion"), false));
+    }
+
     fn waiting(why: Option<&str>) -> Box<NoVideo> {
         Box::new(NoVideo {
             project: opened().project,
