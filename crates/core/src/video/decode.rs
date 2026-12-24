@@ -23,7 +23,8 @@ pub struct Video {
     time_base: Ratio,
     /// Presentation times in units of the time base, in order.
     pts: Vec<i64>,
-    pixel_shape: Option<Ratio>,
+    /// Whether pixels in the file are not square.
+    stretched: bool,
 }
 
 /// What to turn each picture into.
@@ -65,18 +66,14 @@ impl Video {
         }
         pts.sort_unstable();
         pts.dedup();
-        let pixel_shape = first.pixel_shape.filter(|r| r.top != r.bottom);
-        let width = match pixel_shape {
-            Some(shape) => (first.width as f64 * shape.value()).round() as usize,
-            None => first.width,
-        };
+        let (width, height) = shown_size(&first)?;
         Ok(Self {
             path: path.to_owned(),
-            width: width.max(1),
-            height: first.height,
+            width,
+            height,
             time_base,
             pts,
-            pixel_shape,
+            stretched: width != first.width,
         })
     }
 
@@ -106,16 +103,40 @@ impl Video {
     }
 }
 
-fn absolute(path: &Path) -> PathBuf {
-    // A bare name such as `-y.mp4` or `a:b.mp4` would be read as something else.
-    std::path::absolute(path).unwrap_or_else(|_| path.to_owned())
+/// The largest picture worth believing: twice 8K each way, and 64 million pixels.
+const MAX_SIDE: usize = 16_384;
+const MAX_PIXELS: usize = 1 << 26;
+
+/// Real pixels are at most about twice as wide as high, or the reverse.
+const PIXEL_SHAPES: std::ops::RangeInclusive<f64> = 0.25..=4.0;
+
+/// Size with square pixels. The numbers come from the file, so check them before
+/// anything is allocated.
+fn shown_size(first: &FrameInfo) -> Result<(usize, usize), VideoError> {
+    let shape = first.pixel_shape.map_or(1.0, Ratio::value);
+    if !PIXEL_SHAPES.contains(&shape) {
+        let message = "It claims an impossible pixel shape.";
+        return Err(VideoError::Unreadable(message.into()));
+    }
+    let side = 1..=MAX_SIDE;
+    let sound = |w: usize, h: usize| side.contains(&w) && side.contains(&h) && w * h <= MAX_PIXELS;
+    let height = first.height;
+    if sound(first.width, height) {
+        let width = (first.width as f64 * shape).round() as usize;
+        if sound(width, height) {
+            return Ok((width, height));
+        }
+    }
+    let message = format!("Its pictures are too large ({} x {height}).", first.width);
+    Err(VideoError::Unreadable(message))
 }
 
 /// Copy the packets to a text listing of their times.
 fn packet_times(path: &Path) -> Result<(Ratio, Vec<i64>), VideoError> {
-    let output = program::command()?
-        .args(["-loglevel", "error", "-copyts", "-i"])
-        .arg(absolute(path))
+    let mut command = program::command()?;
+    command.args(["-loglevel", "error", "-copyts"]);
+    program::read_from(&mut command, path)?;
+    let output = command
         .args(["-map", "0:v:0", "-c", "copy", "-f", "framecrc", "-"])
         .output()?;
     let text = String::from_utf8_lossy(&output.stdout);
@@ -139,9 +160,10 @@ fn last_line(text: &str) -> String {
 }
 
 fn first_frame(path: &Path) -> Result<FrameInfo, VideoError> {
-    let output = program::command()?
-        .args(["-loglevel", "info", "-i"])
-        .arg(absolute(path))
+    let mut command = program::command()?;
+    command.args(["-loglevel", "info"]);
+    program::read_from(&mut command, path)?;
+    let output = command
         .args(["-map", "0:v:0", "-vf", "showinfo=checksum=0"])
         .args(["-frames:v", "1", "-f", "null", "-"])
         .output()?;
@@ -163,6 +185,9 @@ pub struct Frames {
 impl Frames {
     fn start(video: &Video, start: usize, picture: Picture) -> Result<Self, VideoError> {
         let (width, height) = picture.size(video);
+        let bytes = picture
+            .bytes(width, height)
+            .ok_or_else(|| VideoError::Unreadable("Its pictures are too large.".into()))?;
         let mut command = program::command()?;
         command.args(["-loglevel", "info", "-copyts"]);
         if start > 0 {
@@ -171,9 +196,8 @@ impl Frames {
             let seconds = between * video.time_base.value();
             command.args(["-seek_timestamp", "1", "-ss", &format!("{seconds:.6}")]);
         }
+        program::read_from(&mut command, &video.path)?;
         let mut child = command
-            .arg("-i")
-            .arg(absolute(&video.path))
             .args(["-map", "0:v:0", "-vf", &picture.filters(video)])
             .args(["-fps_mode", "passthrough", "-f", "rawvideo", "-"])
             .spawn()?;
@@ -187,7 +211,7 @@ impl Frames {
         let reader = Reader {
             stdout,
             info: info_out,
-            bytes: picture.bytes(width, height),
+            bytes,
             width,
             height,
             video: video.clone(),
@@ -235,16 +259,18 @@ impl Picture {
         }
     }
 
-    fn bytes(self, width: usize, height: usize) -> usize {
-        match self {
+    fn bytes(self, width: usize, height: usize) -> Option<usize> {
+        // RGBA is the larger of the two, so if it fits then so does YUV.
+        let rgba = width.checked_mul(height)?.checked_mul(4)?;
+        Some(match self {
             Self::Yuv => Yuv::byte_len(width, height),
-            Self::Rgba { .. } => 4 * width * height,
-        }
+            Self::Rgba { .. } => rgba,
+        })
     }
 
     fn filters(self, video: &Video) -> String {
         let (width, height) = self.size(video);
-        let resize = video.pixel_shape.is_some() || (width, height) != (video.width, video.height);
+        let resize = video.stretched || (width, height) != (video.width, video.height);
         let scale = if resize {
             format!("scale={width}:{height},setsar=1,")
         } else {
@@ -314,24 +340,24 @@ impl Reader {
 
     /// Which frame of the video this is, and when it is shown.
     fn place(&self, info: FrameInfo) -> (usize, f64) {
-        let first = self.video.pts[0] as f64 * self.video.time_base.value();
         let Some(pts) = info.pts else {
             let index = self.start + self.read;
             return (index, self.video.time(index));
         };
-        let seconds = pts as f64 * self.base.value() - first;
-        let last = self.video.pts.len() - 1;
-        let after = (0..=last)
-            .collect::<Vec<_>>()
-            .partition_point(|i| self.video.time(*i) < seconds);
-        let before = after.saturating_sub(1);
-        let after = after.min(last);
-        let nearer = if seconds - self.video.time(before) < self.video.time(after) - seconds {
-            before
-        } else {
-            after
-        };
-        (nearer, seconds)
+        let unit = self.video.time_base.value();
+        let known = &self.video.pts;
+        let seconds = pts as f64 * self.base.value() - known[0] as f64 * unit;
+        let after = known.partition_point(|p| (p - known[0]) as f64 * unit < seconds);
+        let (before, after) = (after.saturating_sub(1), after.min(known.len() - 1));
+        let away = |i: usize| (self.video.time(i) - seconds).abs();
+        (
+            if away(before) < away(after) {
+                before
+            } else {
+                after
+            },
+            seconds,
+        )
     }
 }
 
@@ -339,7 +365,11 @@ impl Iterator for Reader {
     type Item = Result<Frame, VideoError>;
 
     fn next(&mut self) -> Option<Self::Item> {
-        let mut data = Vec::with_capacity(self.bytes);
+        let mut data = Vec::new();
+        if data.try_reserve_exact(self.bytes).is_err() {
+            let message = "There is not enough memory for a picture.";
+            return Some(Err(VideoError::Stopped(message.into())));
+        }
         let got = (&mut self.stdout)
             .take(self.bytes as u64)
             .read_to_end(&mut data);
@@ -356,6 +386,11 @@ impl Iterator for Reader {
         let Some(info) = self.next_info() else {
             return Some(Err(self.stopped()));
         };
+        // A later picture of another size would put every byte after it out of step.
+        if (info.width, info.height) != (self.width, self.height) {
+            let message = "The picture changes size part way through.";
+            return Some(Err(VideoError::Stopped(message.into())));
+        }
         let (index, time) = self.place(info);
         self.read += 1;
         Some(Ok(Frame {
@@ -365,5 +400,35 @@ impl Iterator for Reader {
             height: self.height,
             data,
         }))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn sizes_from_a_file_are_checked_before_use() {
+        let size = |width, height, top, bottom| {
+            shown_size(&FrameInfo {
+                pts: None,
+                width,
+                height,
+                pixel_shape: Some(Ratio { top, bottom }),
+            })
+            .ok()
+        };
+        assert_eq!(size(720, 576, 16, 15), Some((768, 576)));
+        assert_eq!(size(7680, 4320, 1, 1), Some((7680, 4320)));
+        // Too wide, too wide once stretched, too many pixels, empty, absurd shapes.
+        assert_eq!(size(20_000, 10, 1, 1), None);
+        assert_eq!(size(10_000, 10, 2, 1), None);
+        assert_eq!(size(16_000, 16_000, 1, 1), None);
+        assert_eq!(size(0, 10, 1, 1), None);
+        assert_eq!(size(usize::MAX, usize::MAX, 1, 1), None);
+        assert_eq!(size(64, 48, i64::MAX, 1), None);
+        assert_eq!(size(64, 48, 1, 9), None);
+        let picture = Picture::Rgba { max_width: 1 };
+        assert_eq!(picture.bytes(usize::MAX / 2, 3), None);
     }
 }

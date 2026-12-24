@@ -1,8 +1,9 @@
 //! Real files through a real ffmpeg.
 
 use std::path::PathBuf;
+use std::process::Command;
 use tracker_core::image::Yuv;
-use tracker_core::video::{Codec, Picture, Video, VideoError, encode};
+use tracker_core::video::{Codec, Picture, Video, VideoError, encode, find_ffmpeg};
 
 struct Clip(PathBuf);
 
@@ -102,6 +103,65 @@ fn pictures_for_showing_are_shrunk_rgba() {
     );
     assert_eq!(frame.data[3], 255);
     assert!((video.rate() - 30.0).abs() < 0.5);
+}
+
+#[test]
+fn a_playlist_dressed_as_a_video_is_refused() {
+    let real = clip("real.mp4");
+    let codec = Codec::Mpeg4 { quality: 2 };
+    encode(&real.0, 30.0, codec, None, numbered(3, 64, 48)).unwrap();
+    assert_eq!(Video::open(&real.0).unwrap().frame_count(), 3);
+    let name = real.0.file_name().unwrap().to_str().unwrap();
+    let scripts = [
+        format!("ffconcat version 1.0\nfile {name}\n"),
+        format!("#EXTM3U\n#EXT-X-TARGETDURATION:1\n#EXTINF:1,\n{name}\n#EXT-X-ENDLIST\n"),
+    ];
+    for script in scripts {
+        let file = clip("playlist.mp4");
+        std::fs::write(&file.0, &script).unwrap();
+        let opened = Video::open(&file.0);
+        assert!(
+            matches!(opened, Err(VideoError::Unreadable(_))),
+            "{script} gave {opened:?}"
+        );
+    }
+}
+
+/// A clip whose file claims this pixel shape.
+fn shaped(name: &str, shape: &str) -> Clip {
+    let file = clip(name);
+    let made = Command::new(find_ffmpeg().unwrap())
+        .args(["-loglevel", "error", "-nostdin", "-y", "-f", "lavfi"])
+        .args(["-i", "color=s=64x48:r=30:d=0.1", "-vf"])
+        .arg(format!("setsar=sar={shape}:max=100000"))
+        .args(["-c:v", "ffv1"])
+        .arg(&file.0)
+        .status()
+        .unwrap();
+    assert!(made.success());
+    file
+}
+
+#[test]
+fn pixel_shapes_are_honoured_only_when_plausible() {
+    let wide = shaped("wide.mkv", "3/2");
+    let video = Video::open(&wide.0).unwrap();
+    assert_eq!((video.width, video.height), (96, 48));
+    let frame = video
+        .frames(0, Picture::Yuv)
+        .unwrap()
+        .next()
+        .unwrap()
+        .unwrap();
+    assert_eq!(frame.into_yuv().unwrap().width, 96);
+    // Files can carry these. ffmpeg itself drops wilder ones.
+    for shape in ["10/1", "1/8"] {
+        let opened = Video::open(&shaped("absurd.mkv", shape).0);
+        assert!(
+            matches!(opened, Err(VideoError::Unreadable(_))),
+            "{shape} gave {opened:?}"
+        );
+    }
 }
 
 #[test]
