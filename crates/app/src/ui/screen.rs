@@ -3,8 +3,14 @@
 use super::remarks::Headline;
 use super::touch::Drag;
 use crate::model::{Pictures, Session, for_screen};
-use eframe::egui::{ColorImage, Context, TextureHandle, TextureId, TextureOptions, Vec2, vec2};
+use eframe::egui::{
+    ColorImage, Context, Event, Key, TextureHandle, TextureId, TextureOptions, Ui, Vec2, vec2,
+};
 use tracker_core::geom::Point;
+
+/// How long a picture has to be on show before a press can be meant for it, in seconds. The
+/// second one of a double click comes sooner.
+const A_LOOK: f64 = 0.4;
 
 #[derive(Default)]
 pub struct Screen {
@@ -12,6 +18,8 @@ pub struct Screen {
     /// The part of the video that the texture shows, in the video's pixels.
     covers: Vec2,
     shown: Option<usize>,
+    /// When it came up, by the clock of the window.
+    since: f64,
     /// Whether the clip has no picture for the frame on show.
     blank: bool,
     /// Where the keyboard points on the video, in its pixels.
@@ -48,6 +56,16 @@ impl Screen {
         Some((texture.id(), self.covers))
     }
 
+    /// Whether a press can be about the frame on show, and not about the one before it. A key
+    /// that is held down goes on pressing whatever is shown.
+    pub fn takes_answers(&self, ui: &Ui) -> bool {
+        let is_held = |event: &Event| match event {
+            Event::Key { key, repeat, .. } => *repeat && matches!(key, Key::Enter | Key::Space),
+            _ => false,
+        };
+        ui.input(|i| i.time - self.since >= A_LOOK && !i.events.iter().any(is_held))
+    }
+
     pub fn is_ready(&self, frame: usize) -> bool {
         self.shown == Some(frame)
     }
@@ -76,6 +94,7 @@ impl Screen {
             }
             self.covers = vec2(shown.covers.0 as f32, shown.covers.1 as f32);
             self.shown = Some(picture.frame);
+            self.since = ctx.input(|i| i.time);
             self.blank = false;
         } else if pictures.has_none(frame) {
             self.shown = Some(frame);

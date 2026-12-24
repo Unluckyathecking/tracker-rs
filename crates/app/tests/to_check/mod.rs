@@ -27,7 +27,7 @@ fn left(person: &Person<'_>) -> (Vec<usize>, usize) {
 
 #[test]
 fn one_click_keeps_moves_or_removes_a_place() {
-    for size in [LAPTOP_AT_200, LAPTOP] {
+    for size in [SMALLEST, LAPTOP_AT_200, LAPTOP] {
         let mut person = person_who_lost_it(size);
         assert!(person.sees(
             "Check the last 3 places before this. Some may be wrong, and the uncertainty does not allow for that."
@@ -49,6 +49,44 @@ fn one_click_keeps_moves_or_removes_a_place() {
         assert!(marks[&LAST[1]].run.is_none() && !marks.contains_key(&LAST[2]));
         assert!(person.window.query_by_label("All are right").is_none());
     }
+}
+
+/// With every picture seen before, so that the next one is there at once.
+fn person_at_the_first_place<'a>() -> Person<'a> {
+    let mut person = person_who_lost_it(LAPTOP);
+    for _ in 0..=LAST.len() {
+        person.click("Next place to check");
+        see_picture(&mut person);
+    }
+    assert_eq!(left(&person), (LAST.to_vec(), LAST[0]));
+    person
+}
+
+/// Nobody has looked at the next place when the second press comes.
+#[test]
+fn a_double_click_or_a_held_key_settles_one_place_only() {
+    let one_less = (LAST[1..].to_vec(), LAST[1]);
+    for name in ["This is right", "Remove"] {
+        let mut person = person_at_the_first_place();
+        let at = person.find(name);
+        person.double_click(at);
+        assert_eq!(left(&person), one_less, "{name}, twice");
+        person.click(name);
+        assert_eq!(left(&person).0, LAST[2..], "{name}, after a look");
+
+        let mut person = person_at_the_first_place();
+        person.tab_to(name);
+        person.hold(Key::Enter);
+        assert_eq!(left(&person), one_less, "{name}, held");
+        // The keyboard is still there.
+        person.press(Key::Enter);
+        assert_eq!(left(&person).0, LAST[2..], "{name}, pressed again");
+    }
+    let mut person = person_at_the_first_place();
+    person.click("Move");
+    let ball = person.on_screen(BALL);
+    person.double_click(ball);
+    assert_eq!(left(&person), one_less, "moved, twice");
 }
 
 #[test]

@@ -73,7 +73,7 @@ pub fn bar(ui: &mut Ui, session: &mut Session, screen: &Screen) {
         .show_separator_line(false)
         .show(ui, |ui| {
             say(ui, &session.about_to_check(), true);
-            ui.horizontal(|ui| {
+            ui.horizontal_wrapped(|ui| {
                 ui.spacing_mut().item_spacing.x = 5.0;
                 list(ui, session, &places);
                 controls(ui, session, screen, &places);
@@ -132,24 +132,26 @@ fn controls(ui: &mut Ui, session: &mut Session, screen: &Screen, places: &[usize
     // Nobody can judge a place before its picture is on show.
     let has_picture = screen.is_ready(here) && !screen.is_blank();
     let is_seen = has_picture && places.contains(&here);
-    ui.add_enabled_ui(is_seen, |ui| {
-        let hint = "Go to a place to check first.";
-        let mut button = |name: &str, does: &str| {
-            let button = ui.button(name).on_hover_text(does);
-            button.on_disabled_hover_text(hint).clicked()
-        };
-        if button("This is right", "Keep this place, and go to the next one.") {
-            session.confirm(&[here]);
-            session.check_after(here);
-        }
-        if button("Move", "Then click the middle of the object.") {
-            session.use_tool(Some(Tool::Mark));
-        }
-        if button("Remove", "Take this place away, and go to the next one.") {
-            session.remove_point();
-            session.check_after(here);
-        }
-    });
+    // Two of these go on to the next place, which the same press may not settle as well. A
+    // button that is greyed out would lose the keyboard.
+    let is_meant = screen.takes_answers(ui);
+    let hint = "Go to a place to check first.";
+    let mut button = |name: &str, does: &str| {
+        let button = ui.add_enabled(is_seen, Button::new(name));
+        let button = button.on_hover_text(does).on_disabled_hover_text(hint);
+        button.clicked() && is_meant
+    };
+    if button("This is right", "Keep this place, and go to the next one.") {
+        session.confirm(&[here]);
+        session.check_after(here);
+    }
+    if button("Move", "Then click the middle of the object.") {
+        session.use_tool(Some(Tool::Mark));
+    }
+    if button("Remove", "Take this place away, and go to the next one.") {
+        session.remove_point();
+        session.check_after(here);
+    }
     let all = ui.button("All are right");
     if all
         .on_hover_text("Keep all of them. Look at each one first.")

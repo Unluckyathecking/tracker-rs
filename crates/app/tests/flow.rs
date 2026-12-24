@@ -16,7 +16,7 @@ use clips::phone;
 use eframe::egui::{Key, Modifiers, Role, Vec2, pos2};
 use egui_kittest::kittest::Queryable;
 use person::sample::{go_to, graph_the_sample, open_sample};
-use person::{LAPTOP, LAPTOP_AT_200, Person};
+use person::{LAPTOP, LAPTOP_AT_200, Person, SMALLEST};
 use std::path::{Path, PathBuf};
 use std::thread::sleep;
 use std::time::{Duration, Instant};

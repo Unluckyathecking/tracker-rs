@@ -106,7 +106,7 @@ fn point(
     if response.clicked()
         && let Some(at) = if by_pointer { pointer } else { screen.cross }
     {
-        click(session, screen, aim, at);
+        click(ui, session, screen, aim, at);
     } else if let (Some(first), Some(at)) = (screen.first_end, target) {
         session.draw_line(first, at);
     }
@@ -144,11 +144,15 @@ pub fn move_cross(ui: &Ui, response: &Response, session: &Session, screen: &mut 
     }
 }
 
-fn click(session: &mut Session, screen: &mut Screen, aim: Aim, at: Point) {
+fn click(ui: &Ui, session: &mut Session, screen: &mut Screen, aim: Aim, at: Point) {
     if aim != Aim::Length {
         // Nobody can see where the object is in a frame without a picture.
         if let Some(frame) = screen.shown().filter(|_| !screen.is_blank()) {
-            session.click(frame, at);
+            // One click settles a place to check and goes on to the next.
+            let is_early = session.to_check().contains(&frame) && !screen.takes_answers(ui);
+            if !is_early {
+                session.click(frame, at);
+            }
         }
         return;
     }
