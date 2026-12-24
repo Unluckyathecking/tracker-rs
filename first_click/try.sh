@@ -33,5 +33,12 @@ for t, answer, want in (
 ):
     got = count.judge(t, answer, notes)[0]
     assert got == want, (answer, got, want)
+offer = "x: {}, y: {} }}, radius: {}"
+first, second = offer.format(200, 140, 45), offer.format(300, 200, 45)
+for answer, want in (
+    (f"Far({first})", ("far", "first")), (f"Unclear([{first}, {second}])", ("picks", "first")),
+    (f"Unclear([{second}, {first}])", ("picks", "later")), (f"Unclear([{second}])", ("picks", "drawn")), ("Nothing", ("none", "drawn")),
+):
+    assert count.judge(square, answer, notes)[:2] == want, (answer, want)
 print("the scripts agree with the made-up film")
 P

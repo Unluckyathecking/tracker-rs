@@ -33,6 +33,12 @@ Second half only. The outline is drawn by hand, and the middle is the middle of 
 object more than 1.3 times as long as it is wide is counted on lines of its own, and only by
 whether the mark is on it: "right" and an outline that would do then mean no more than that.
 
+Questions, asked for before the first count of a new rule. In total and for each set-up, with
+clicks on the object (middle and edge) and beside it on lines of their own: how many led to a
+question that shows outlines (picks or far), and of those, how often the first outline, a later
+one or none was right, by the same limits as a right mark. "none" answers show no outline, so
+they are listed beside the questions and not among them.
+
 The number of WRONG and how often it asks or finds nothing are always given together, as a program that
 always asks is never wrong. No average is given.
 """
@@ -169,6 +175,15 @@ def line(name, those):
     print(f"{name:34} {len(those):>6} {counts}")
 
 
+def questions(name, those):
+    """How often it asks, and what it offers first."""
+    for title, part in (("on", [t for t in those if t["kind"] != "off"]), ("beside", [t for t in those if t["kind"] == "off"])):
+        asked = Counter(t["cost"] for t in part if t["got"] in ("picks", "far"))
+        nothing = sum(t["got"] == "none" for t in part)
+        counts = " ".join(f"{n:>6}" for n in (len(part), asked.total(), *(asked[c] for c in COSTS), nothing))
+        print(f"{name + ', ' + title:42} {counts}")
+
+
 def table(half, notes, answers, commit):
     truth = json.loads((notes / "truth.json").read_text())
     told = dict(row.split("\t", 1) for row in answers.read_text().splitlines())
@@ -194,6 +209,11 @@ def table(half, notes, answers, commit):
     for setup, those in setups.items():
         line(f"{setup} ({len(those)})", [t for t in truth if t["setup"] == setup])
         line("  of these on the object", [t for t in truth if t["setup"] == setup and t["kind"] != "off"])
+    print(f"{'questions with outlines':42} {'clicks':>6} {'asked':>6} {'first':>6} {'later':>6} {'none':>6} {'empty':>6}")
+    for long in sorted({t["long"] for t in truth}):
+        questions("longer objects" if long else "compact objects", [t for t in truth if t["long"] == long])
+    for setup in setups:
+        questions(setup, [t for t in truth if t["setup"] == setup])
     for way in WAYS | SLANTS:
         line(f"off, {way}", [t for t in truth if t["kind"] == "off" and t["way"] == way])
     for title, picked in (("is wrong", ("WRONG",)), ("asks or finds nothing", ASKS)):
