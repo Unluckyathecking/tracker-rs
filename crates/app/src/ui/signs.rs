@@ -13,6 +13,7 @@ pub enum Sign {
     Pause,
     Menu,
     Tick,
+    Plus,
 }
 
 /// Half the height of a sign, in points.
@@ -39,6 +40,10 @@ pub fn paint(painter: &Painter, sign: Sign, at: Pos2, colour: Color32) {
         Sign::Tick => {
             let corners = [vec2(-4.5, 0.5), vec2(-1.5, 3.5), vec2(4.5, -3.5)];
             painter.line(corners.map(|c| at + c).to_vec(), line);
+        }
+        Sign::Plus => {
+            painter.hline(at.x - 6.0..=at.x + 6.0, at.y, line);
+            painter.vline(at.x, at.y - 6.0..=at.y + 6.0, line);
         }
     }
 }

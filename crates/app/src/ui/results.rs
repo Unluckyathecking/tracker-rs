@@ -1,5 +1,6 @@
 //! Under the graph: the best-fit curve, its numbers, and what to be wary of.
 
+use super::objects;
 use super::remarks::{Headline, say};
 use super::screen::Screen;
 use super::theme::{is_short, palette};
@@ -30,7 +31,10 @@ const NAMED: f32 = 440.0;
 
 const MORE_DETAIL: &str = "More detail";
 
-pub fn show(ui: &mut Ui, session: &mut Session, screen: &mut Screen, room: f32) {
+/// There is `room` for the graph and this. The `names` of several objects have taken some
+/// already, which comes from the details too, so that they cost the graph nothing.
+pub fn show(ui: &mut Ui, session: &mut Session, screen: &mut Screen, room: f32, names: f32) {
+    let room = room + names;
     let top = ui.cursor().top();
     curves(ui, session);
     let remarks = session.remarks();
@@ -69,7 +73,8 @@ pub fn show(ui: &mut Ui, session: &mut Session, screen: &mut Screen, room: f32) 
         let from = if cut { 0 } else { 1 };
         let rest = remarks.get(from..).unwrap_or_default();
         let is_asked_for = screen.detail == Some(true);
-        let height = room_for_detail(ui, room, ui.cursor().top() - top, is_asked_for);
+        let above = ui.cursor().top() - top + names;
+        let height = room_for_detail(ui, room, above, is_asked_for);
         detail(ui, session, rest, height);
     }
 }
@@ -136,6 +141,9 @@ fn detail(ui: &mut Ui, session: &mut Session, remarks: &[Remark], height: f32) {
             if !about.is_empty() {
                 say(ui, &about, false);
             }
+            if let Some(from) = session.measured_from() {
+                say(ui, from, false);
+            }
             if session.kind() != Kind::Position {
                 smoothing(ui, session);
             }
@@ -145,7 +153,8 @@ fn detail(ui: &mut Ui, session: &mut Session, remarks: &[Remark], height: f32) {
 fn curves(ui: &mut Ui, session: &mut Session) {
     let chosen = session.curve_chosen().map(|f| f.model);
     let can = session.way().axis().is_some() && session.is_settled();
-    ui.horizontal(|ui| {
+    let is_narrow = objects::is_narrow(ui);
+    let has_room = ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = 5.0;
         ui.label("Best fit");
         for model in COMMON {
@@ -168,7 +177,16 @@ fn curves(ui: &mut Ui, session: &mut Session) {
                 }
             });
         });
+        // A row that is wider than its place would push what is under it out of sight.
+        let has_room = ui.available_width() >= ui.spacing().interact_size.x;
+        if is_narrow && has_room {
+            objects::add_to_one(ui, session, false);
+        }
+        has_room
     });
+    if is_narrow && !has_room.inner {
+        objects::add_to_one(ui, session, false);
+    }
 }
 
 fn curve(ui: &mut Ui, can: bool, model: Model, chosen: bool) -> bool {

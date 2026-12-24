@@ -2,6 +2,7 @@
 //! timer punches, and the controls to move along it.
 
 use super::given::{self, Told};
+use super::looks;
 use super::screen::Screen;
 use super::signs::Sign;
 use super::speed;
@@ -121,6 +122,7 @@ fn tape(ui: &mut Ui, session: &mut Session, screen: &Screen) {
 
 fn paint(ui: &Ui, session: &Session, rect: Rect, focused: bool, x: impl Fn(usize) -> f32) {
     let p = palette(ui);
+    let data = looks::colour(ui, session.chosen_object().look);
     let painter = ui.painter();
     let edge = if focused {
         Stroke::new(2.0, p.accent)
@@ -143,7 +145,7 @@ fn paint(ui: &Ui, session: &Session, rect: Rect, focused: bool, x: impl Fn(usize
             let square = Rect::from_center_size(pos2(x, y), vec2(1.8, 1.8) * radius);
             painter.rect_filled(square, 0.0, p.fit);
         } else {
-            painter.circle_filled(pos2(x, y), radius, p.data);
+            painter.circle_filled(pos2(x, y), radius, data);
         }
     }
     if session.step() == Step::Graph
