@@ -57,6 +57,22 @@ const AIM: f64 = 0.01;
 const WITHIN: f64 = 0.75;
 
 impl Object {
+    /// Lab only.
+    pub fn why(image: &Yuv, click: Point) {
+        for r in View::new(image, click).outlines() {
+            println!(
+                "  FOUND plane {} centre {:.2} {:.2} radius {:.2} clarity {:.1} whole {:.2} doubts {:?}",
+                r.object.plane,
+                r.object.centre.x,
+                r.object.centre.y,
+                r.object.radius,
+                r.clarity,
+                r.whole,
+                r.doubts
+            );
+        }
+    }
+
     /// What a click means. Only a clear answer may be followed without asking. To follow it
     /// or one that was chosen, give its centre and radius as the
     /// [`Target`](crate::follow::Target).
