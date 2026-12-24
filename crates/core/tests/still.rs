@@ -297,6 +297,19 @@ fn clicks_before_something_at_rest_do_not_show_that_it_moved() {
     assert!(is_still(&project));
 }
 
+/// The wall was followed first, and it is still in the curve.
+#[test]
+fn clicks_after_the_wall_was_followed_do_not_show_that_it_moved() {
+    let mut rng = Noise::new(9);
+    let mut project = empty(1920, MARKS);
+    follow(&mut project, 0..MARKS - 2, at_rest, SHARP, &mut rng);
+    let ball = |t: f64| Point::new(20.0 * t * RATE - 400.0, 0.0);
+    for frame in [MARKS - 2, MARKS - 1] {
+        follow(&mut project, frame..frame + 1, ball, SHARP, &mut rng);
+    }
+    assert!(is_still(&project));
+}
+
 #[test]
 fn nothing_is_said_of_few_marks_or_of_places_put_by_hand() {
     let mut rng = Noise::new(5);
