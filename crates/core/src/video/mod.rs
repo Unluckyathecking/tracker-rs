@@ -3,10 +3,12 @@
 mod decode;
 mod encode;
 mod log;
+mod open;
 mod program;
 
-pub use decode::{Frame, Frames, Picture, Video};
+pub use decode::{Frame, Frames, Picture};
 pub use encode::{Codec, encode};
+pub use open::Video;
 pub use program::find_ffmpeg;
 
 use thiserror::Error;

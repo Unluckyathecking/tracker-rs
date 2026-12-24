@@ -37,10 +37,14 @@ pub fn find_ffmpeg() -> Result<PathBuf, VideoError> {
 /// addresses, and it recognises them by content whatever the file is called.
 const FORMATS: &str = "mov,mp4,matroska,webm,avi,mpegts,mpeg,asf,flv,ogg,gif";
 
+/// Larger pictures are refused, by ffmpeg before it makes room for them.
+pub const MAX_PIXELS: usize = 1 << 26;
+
 /// Name the file to read. Everything that opens a user's file goes through here.
 pub fn read_from(command: &mut Command, path: &Path) -> std::io::Result<()> {
     command
         .args(["-protocol_whitelist", "file"])
+        .args(["-max_pixels", &MAX_PIXELS.to_string()])
         .args(["-format_whitelist", FORMATS, "-i"])
         // A bare name such as `-y.mp4` or `a:b.mp4` would be read as something else.
         .arg(std::path::absolute(path)?);

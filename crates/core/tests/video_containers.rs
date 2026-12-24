@@ -1,0 +1,158 @@
+//! The right frame at the right time from awkward kinds of file.
+
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use tracker_core::image::Yuv;
+use tracker_core::video::{Codec, Picture, Video, encode, find_ffmpeg};
+
+const WIDTH: usize = 64;
+const HEIGHT: usize = 48;
+const COUNT: usize = 60;
+
+struct Clip(PathBuf);
+
+impl Drop for Clip {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.0);
+    }
+}
+
+fn clip(name: &str) -> Clip {
+    Clip(std::env::temp_dir().join(format!("tracker-{}-{name}", std::process::id())))
+}
+
+fn grey(n: usize) -> u8 {
+    (20 + 3 * n) as u8
+}
+
+/// Sixty flat pictures at 30 a second, each as bright as its number.
+fn source(name: &str) -> Clip {
+    let file = clip(name);
+    let pictures = (0..COUNT).map(|n| {
+        let mut data = vec![128; Yuv::byte_len(WIDTH, HEIGHT)];
+        data[..WIDTH * HEIGHT].fill(grey(n));
+        Yuv::new(WIDTH, HEIGHT, data).unwrap()
+    });
+    encode(&file.0, 30.0, Codec::Lossless, None, pictures).unwrap();
+    file
+}
+
+fn convert(before: &[&str], from: &Path, after: &[&str], name: &str) -> Clip {
+    let file = clip(name);
+    let made = Command::new(find_ffmpeg().unwrap())
+        .args(["-loglevel", "error", "-nostdin", "-y"])
+        .args(before)
+        .arg("-i")
+        .arg(from)
+        .args(after)
+        .arg(&file.0)
+        .status()
+        .unwrap();
+    assert!(made.success());
+    file
+}
+
+/// Whichever frame we start from, its number, time and picture agree.
+fn check(file: &Clip, first_shown: usize) {
+    let video = Video::open(&file.0).unwrap();
+    let count = COUNT - first_shown;
+    assert_eq!(video.frame_count(), count);
+    for start in (0..count).step_by(3).chain([1, count - 2, count - 1]) {
+        let mut frames = video.frames(start, Picture::Yuv).unwrap();
+        for index in start..(start + 2).min(count) {
+            let frame = frames.next().unwrap().unwrap();
+            assert_eq!(frame.index, index, "from {start}");
+            let seen = frame.data[WIDTH * HEIGHT / 2 + WIDTH / 2];
+            let expected = grey(index + first_shown);
+            assert!(
+                seen.abs_diff(expected) <= 1,
+                "{index} shows {seen}, not {expected}"
+            );
+            let time = index as f64 / 30.0;
+            assert!(
+                (frame.time - time).abs() < 0.0011,
+                "{index} at {}",
+                frame.time
+            );
+            assert!((video.time(index) - time).abs() < 0.0011);
+        }
+    }
+    let all = video.frames(0, Picture::Yuv).unwrap();
+    assert_eq!(all.map(Result::unwrap).count(), count);
+}
+
+/// Good quality, with a whole picture only once in thirty. Left to itself the
+/// encoder stores each of these flat pictures whole, and seeking is then trivial.
+const FINE: [&str; 6] = ["-q:v", "2", "-g", "30", "-sc_threshold", "1000000000"];
+
+#[test]
+fn a_plain_clip_with_few_whole_pictures() {
+    let from = source("plain-source.mkv");
+    let codec = ["-c:v", "mpeg4", "-r", "30", "-bf", "2"];
+    check(
+        &convert(&[], &from.0, &[&codec[..], &FINE].concat(), "plain.mp4"),
+        0,
+    );
+}
+
+#[test]
+fn a_stream_that_does_not_start_at_zero() {
+    let from = source("ts-source.mkv");
+    let codec = ["-c:v", "mpeg2video", "-bf", "2", "-muxdelay", "0.7"];
+    check(
+        &convert(&[], &from.0, &[&codec[..], &FINE].concat(), "late.ts"),
+        0,
+    );
+}
+
+#[test]
+fn an_avi_whose_clock_ticks_once_a_frame() {
+    let from = source("avi-source.mkv");
+    let codec = ["-c:v", "mpeg4", "-r", "30"];
+    check(
+        &convert(&[], &from.0, &[&codec[..], &FINE].concat(), "coarse.avi"),
+        0,
+    );
+}
+
+#[test]
+fn an_avi_with_frames_stored_out_of_order() {
+    let from = source("b-source.mkv");
+    let codec = ["-c:v", "mpeg4", "-r", "30", "-bf", "2"];
+    check(
+        &convert(&[], &from.0, &[&codec[..], &FINE].concat(), "reordered.avi"),
+        0,
+    );
+}
+
+#[test]
+fn a_trimmed_clip_that_still_holds_the_frames_cut_off() {
+    let from = source("trim-source.mkv");
+    let codec = ["-c:v", "mpeg4", "-r", "30"];
+    let whole = convert(&[], &from.0, &[&codec[..], &FINE].concat(), "whole.mp4");
+    let trimmed = convert(&["-ss", "0.7"], &whole.0, &["-c", "copy"], "trimmed.mp4");
+    check(&trimmed, 21);
+}
+
+#[test]
+fn a_clip_filmed_with_the_phone_on_its_side() {
+    let from = source("side-source.mkv");
+    let codec = ["-c:v", "mpeg4", "-r", "30"];
+    let flat = convert(&[], &from.0, &[&codec[..], &FINE].concat(), "flat.mp4");
+    let turned = convert(
+        &["-display_rotation", "90"],
+        &flat.0,
+        &["-c", "copy"],
+        "turned.mp4",
+    );
+    let video = Video::open(&turned.0).unwrap();
+    assert_eq!((video.width, video.height), (HEIGHT, WIDTH));
+    let frame = video
+        .frames(5, Picture::Yuv)
+        .unwrap()
+        .next()
+        .unwrap()
+        .unwrap();
+    assert_eq!((frame.width, frame.height), (HEIGHT, WIDTH));
+    assert!(frame.data[0].abs_diff(grey(5)) <= 1);
+}
