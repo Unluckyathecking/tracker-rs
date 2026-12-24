@@ -143,8 +143,8 @@ fn add_points(chart: &mut Chart, table: &Table, x: &Place, y: &Place) -> Result<
     Ok(())
 }
 
-/// The graph and the values of the fit, down to the last row of them, without the columns of numbers beside
-/// them, which would cut the graph into pieces on paper.
+/// The graph and the values of the fit, down to the last row of them, without the columns of
+/// numbers beside them, which would cut the graph into pieces on paper.
 fn print_on_one_page(sheet: &mut Worksheet, last: RowNum) -> Result<(), WorkbookError> {
     sheet.set_print_area(0, 0, last, USED - 1)?;
     sheet.set_landscape().set_print_fit_to_pages(1, 1);

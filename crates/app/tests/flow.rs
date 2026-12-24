@@ -332,7 +332,7 @@ fn the_graph_is_large_enough_on_a_small_screen() {
         person.wait("tracking to end", |p| p.is_tracked());
         person.click("Parabola");
         // With the note that it moved fast, both of them in sight.
-        let told = "No scale is set, so lengths are in pixels. Note: This object moved fast, so some places may be wrong.";
+        let told = "No scale is set, so lengths are in pixels. Note: This object moved far between pictures for its size, so some places may be wrong.";
         let told = person.window.get_by_label_contains(told).rect();
         assert!(person.window.ctx.content_rect().contains_rect(told));
         heights.push((scale, "a warning", scale * person.graph_height()));

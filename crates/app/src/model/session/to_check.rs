@@ -54,23 +54,20 @@ impl Session {
         }
     }
 
-    /// Take away the places still to check, from the one on show or else the first, and be
-    /// ready to mark the object there by hand.
+    /// Take away the place on show and those still to check after it, and be ready to mark
+    /// the object there by hand. In any other frame nobody has said which are wrong.
     pub fn mark_to_check(&mut self) {
         let mut wrong = self.to_check();
-        if !self.is_settled() || wrong.is_empty() {
+        if !self.is_settled() || !wrong.contains(&self.frame) {
             return;
         }
-        if wrong.contains(&self.frame) {
-            wrong.retain(|frame| *frame >= self.frame);
-        }
+        wrong.retain(|frame| *frame >= self.frame);
         let object = self.object;
         self.edit("removing places to check", |p| {
             for frame in &wrong {
                 p.objects[object].marks.remove(frame);
             }
         });
-        self.show(wrong[0]);
         self.click_again(Tool::Mark);
     }
 }

@@ -104,6 +104,10 @@ pub struct TrackedObject {
     /// the places near where it was lost. See [`TrackedObject::reason`].
     #[serde(default)]
     pub hard_to_follow: bool,
+    /// Following lost it near places that are to check. `missed` does not tell, as those
+    /// frames may have been clicked or marked since.
+    #[serde(default)]
+    pub was_lost: bool,
     pub fit: Option<FitChoice>,
 }
 

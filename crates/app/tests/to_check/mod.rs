@@ -101,6 +101,47 @@ fn a_double_click_or_a_held_key_settles_one_place_only() {
     let ball = person.on_screen(BALL);
     person.double_click(ball);
     assert_eq!(left(&person), one_less, "moved, twice");
+
+    // The places before this one are not among those it speaks of.
+    let mut person = person_at_the_first_place();
+    person.click("Next place to check");
+    see_picture(&mut person);
+    let at = person.find("Remove these and mark by hand");
+    person.double_click(at);
+    assert_eq!(left(&person), (vec![LAST[0]], LAST[1]), "by hand, twice");
+}
+
+/// Moving a place says that it is right. The first press of an arrow key shows the last one,
+/// and what comes from the same press, or right after it, comes before a look.
+#[test]
+fn an_arrow_key_moves_a_place_only_after_a_look() {
+    let [_, before, last] = LAST;
+    for held in [true, false] {
+        let mut person = person_at_the_first_place();
+        for frame in [last, last + 1] {
+            let session = person.window.state_mut().desk.session_mut().unwrap();
+            session.show(frame);
+            see_picture(&mut person);
+        }
+        let session = person.window.state_mut().desk.session_mut().unwrap();
+        session.use_tool(Some(Tool::Mark));
+        let at = |person: &Person<'_>| person.session().object().marks[&last];
+        let found = at(&person);
+        if held {
+            person.hold(Key::ArrowRight);
+        } else {
+            for _ in 0..2 {
+                person.window.key_press(Key::ArrowRight);
+                person.window.step();
+            }
+            person.look();
+        }
+        assert_eq!(left(&person), (LAST.to_vec(), last), "held: {held}");
+        assert_eq!(at(&person), found, "held: {held}");
+        person.press(Key::ArrowRight);
+        assert_eq!(left(&person).0, [LAST[0], before], "held: {held}");
+        assert_ne!(at(&person), found, "held: {held}");
+    }
 }
 
 #[test]
@@ -127,7 +168,7 @@ fn the_keyboard_is_enough_to_check_places() {
     person.press(Key::Enter);
     assert_eq!(left(&person), (LAST[1..].to_vec(), LAST[1]));
     see_picture(&mut person);
-    person.tab_to("Mark these by hand");
+    person.tab_to("Remove these and mark by hand");
     person.press(Key::Enter);
     assert_eq!(left(&person), (vec![], LAST[1]));
     assert!(!person.session().object().marks.contains_key(&LAST[2]));
@@ -154,17 +195,19 @@ fn a_short_window_keeps_the_room_for_the_graph_until_the_bar_is_wanted() {
     let mut person = Person::at(LAPTOP_AT_200);
     graph_the_sample(&mut person);
     person.click("Parabola");
-    assert!(person.sees("Note: This object moved fast, so some places may be wrong."));
+    assert!(person.sees(
+        "Note: This object moved far between pictures for its size, so some places may be wrong."
+    ));
     assert!(person.window.query_by_label(NEXT).is_none());
     let height = person.graph_height();
-    person.tab_to("Look at the places to check");
+    person.tab_to("Show the places to check");
     person.press(Key::Enter);
     person.click(NEXT);
     assert_eq!(person.session().frame(), 1);
     see_picture(&mut person);
     person.click("This is right");
     assert_eq!(person.session().to_check()[0], 2);
-    person.click("Look at the places to check");
+    person.click("Show the places to check");
     assert!(person.window.query_by_label(NEXT).is_none());
     assert_eq!(person.graph_height(), height);
 
@@ -174,7 +217,7 @@ fn a_short_window_keeps_the_room_for_the_graph_until_the_bar_is_wanted() {
     assert!(
         person
             .window
-            .query_by_label("Look at the places to check")
+            .query_by_label("Show the places to check")
             .is_none()
     );
 }

@@ -217,8 +217,9 @@ impl Project {
                 object.marks.retain(|f, m| !ahead(*f) || by_hand(m));
                 object.missed.retain(|f| !ahead(*f));
                 object.to_check.retain(|f| !ahead(*f));
-                // The reason goes with the last place that it was given for.
+                // The reasons go with the last place that they were given for.
                 object.hard_to_follow &= !object.to_check.is_empty();
+                object.was_lost &= !object.to_check.is_empty();
             }
             Ok(_) if is_corrected => {}
             Ok(mark) => {

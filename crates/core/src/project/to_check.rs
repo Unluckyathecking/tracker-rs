@@ -18,8 +18,9 @@ const FAR: f64 = 1.5;
 
 /// What to say where an object moved far for its size and was never lost. Most of its places
 /// are right, so this says what to do and does not sound like a fault.
-pub const FAST: &str = "This object moved fast, so some places may be wrong. Check some of them, \
-                        or mark it by hand.";
+pub const FAST: &str = "This object moved far between pictures for its size, so some places may \
+                        be wrong. Check them, or mark it by hand. This note stays until all are \
+                        checked.";
 
 /// Why places are to check. It decides how to say so.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -37,8 +38,9 @@ impl Reason {
             Self::Lost => None,
             Self::Fast => Some(FAST),
             Self::LostAndFast => Some(
-                "The object was lost, and it moved fast, so some places may be wrong. Check some \
-                 of them, or mark it by hand.",
+                "The object was lost, and it moved far between pictures for its size, so some \
+                 places may be wrong. Check them, or mark it by hand. This warning stays until \
+                 all are checked.",
             ),
         }
     }
@@ -94,6 +96,7 @@ impl TrackedObject {
             .take_while(|(_, mark)| !mark.is_click());
         let last: Vec<usize> = run.take(BEFORE_A_MISS).map(|(frame, _)| *frame).collect();
         last.into_iter().for_each(|frame| self.doubt(frame));
+        self.was_lost = true;
     }
 
     /// What is found again after a miss may be something else, and so may all that follows.
@@ -135,10 +138,10 @@ impl TrackedObject {
     }
 
     pub fn reason(&self) -> Reason {
-        match (self.hard_to_follow, self.missed.is_empty()) {
+        match (self.hard_to_follow, self.was_lost) {
             (false, _) => Reason::Lost,
-            (true, true) => Reason::Fast,
-            (true, false) => Reason::LostAndFast,
+            (true, false) => Reason::Fast,
+            (true, true) => Reason::LostAndFast,
         }
     }
 
