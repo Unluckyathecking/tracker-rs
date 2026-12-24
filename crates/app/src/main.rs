@@ -5,7 +5,8 @@
 
 use eframe::egui::{IconData, ViewportBuilder};
 use std::path::PathBuf;
-use tracker_app::{NAME, native::Shell};
+use tracker_app::NAME;
+use tracker_app::native::{OPENING_SIZE, Shell};
 
 /// macOS takes the icon of the app's own bundle, if none is given here.
 fn icon() -> IconData {
@@ -20,7 +21,7 @@ fn main() -> eframe::Result {
     let options = eframe::NativeOptions {
         viewport: ViewportBuilder::default()
             .with_icon(icon())
-            .with_inner_size([1200.0, 720.0])
+            .with_inner_size(OPENING_SIZE)
             .with_min_inner_size([480.0, 320.0]),
         ..Default::default()
     };
