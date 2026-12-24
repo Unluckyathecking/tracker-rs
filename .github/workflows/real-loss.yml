@@ -26,10 +26,15 @@ jobs:
       - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
         timeout-minutes: 8
       - run: |
-          git checkout -q HEAD~1
-          cargo test --locked -p tracker-core --lib track::kernel 2>&1 | grep -E '^test |panicked|^wall|^ball|result|error' | sed 's/^/WITHOUT /'
-          # The other tests were run without the fix before.
-          git checkout -q flat-wall
-          cargo test --locked -p tracker-core --lib track 2>&1 | grep -E '^test |panicked|^wall|^ball|result|error|warning' | sed 's/^/WITH /'
-          cargo test --locked -p tracker-core --test tracking --test tracking_objects --test tracking_physics --test tracking_twins 2>&1 | grep -E 'result|FAILED|error' | sed 's/^/WITH /'
-          cargo clippy --locked -p tracker-core --all-targets 2>&1 | tail -3 | sed 's/^/WITH /'
+          file=crates/core/src/track/kernel.rs
+          show() { grep -E '^test |panicked|^[0-9.]+$|^wall|^ball|result|^error|^warning' | sed "s/^/$1 /"; }
+          cp "$file" /tmp/new.rs
+          # The new tests on the code before the last commit.
+          { git show "HEAD~1:$file" | sed '/^#\[cfg(test)\]/,$d'; sed -n '/^#\[cfg(test)\]/,$p' /tmp/new.rs; } > "$file"
+          git diff --stat
+          cargo test --locked -p tracker-core --lib track::kernel 2>&1 | show BEFORE
+          git checkout -q -- "$file"
+          git status --short
+          cargo test --locked -p tracker-core --lib 2>&1 | show AFTER
+          cargo test --locked -p tracker-core --test follow --test tracking --test tracking_objects --test tracking_physics --test tracking_twins 2>&1 | show AFTER
+          cargo clippy --locked -p tracker-core --all-targets -- -D warnings 2>&1 | tail -2 | sed 's/^/AFTER /'
