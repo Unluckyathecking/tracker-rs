@@ -19,6 +19,7 @@ struct Causes {
     stretch: bool,
     packed: bool,
     small: bool,
+    bounce: bool,
 }
 
 struct Fall {
@@ -41,6 +42,8 @@ struct Fall {
     noise: f64,
     /// Pictures before it is let go.
     held: f64,
+    /// How far it falls to a floor, and the share of its speed that it keeps there.
+    floor: Option<(f64, f64)>,
 }
 
 fn fall(seed: u64, on: Causes) -> Fall {
@@ -56,12 +59,13 @@ fn fall(seed: u64, on: Causes) -> Fall {
     let metre = within(650.0, 1000.0);
     let wall = within(110.0, 190.0);
     let dark = within(0.0, 1.0) < 0.6;
+    let gain = 9.81 * metre / (rate * rate);
     Fall {
         width: 200,
         height,
         radius,
         start: Point::new(within(90.0, 110.0), 2.0 * radius + 10.0),
-        gain: 9.81 * metre / (rate * rate),
+        gain,
         shutter: if on.blur {
             within(0.3, 0.6)
         } else {
@@ -81,13 +85,45 @@ fn fall(seed: u64, on: Causes) -> Fall {
         coarse: if on.packed { within(14.0, 30.0) } else { 0.0 },
         noise: within(0.5, 2.5),
         held: within(1.0, 3.0),
+        floor: on.bounce.then(|| {
+            // It hits the floor at this many radii a picture.
+            let speed = within(0.5, 3.2) * radius;
+            (0.5 * speed * speed / gain, within(0.6, 0.9))
+        }),
     }
 }
 
 impl Fall {
     fn at(&self, k: f64) -> Point {
-        let t = (k - self.held).max(0.0);
-        self.start + Point::new(0.0, 0.5 * self.gain * t * t)
+        let mut t = (k - self.held).max(0.0);
+        let Some((drop, keeps)) = self.floor else {
+            return self.start + Point::new(0.0, 0.5 * self.gain * t * t);
+        };
+        let down = (2.0 * drop / self.gain).sqrt();
+        if t < down {
+            return self.start + Point::new(0.0, 0.5 * self.gain * t * t);
+        }
+        t -= down;
+        let mut speed = keeps * self.gain * down;
+        while t > 2.0 * speed / self.gain && speed > 0.05 {
+            t -= 2.0 * speed / self.gain;
+            speed *= keeps;
+        }
+        let up = if speed > 0.05 {
+            speed * t - 0.5 * self.gain * t * t
+        } else {
+            0.0
+        };
+        self.start + Point::new(0.0, drop - up)
+    }
+
+    /// How far it goes, up and down, while the shutter is open.
+    fn swept(&self, k: f64) -> f64 {
+        let y = |n: i32| self.at(k + self.shutter * (0.05 * f64::from(n) - 0.5)).y;
+        if self.floor.is_none() {
+            return y(20) - y(0);
+        }
+        (0..20).map(|n| (y(n + 1) - y(n)).abs()).sum()
     }
 
     /// Longer along the fall towards both ends of the picture, as a wide lens draws it.
@@ -137,8 +173,7 @@ impl Fall {
         let mut random = Noise::new(seed * 1000 + k as u64);
         let when =
             |n: usize, of: usize| k as f64 + self.shutter * ((n as f64 + 0.5) / of as f64 - 0.5);
-        let swept =
-            self.at(k as f64 + 0.5 * self.shutter).y - self.at(k as f64 - 0.5 * self.shutter).y;
+        let swept = self.swept(k as f64);
         let count = (swept / 0.7).ceil().max(1.0) as usize;
         let poses: Vec<Point> = (0..count).map(|n| self.at(when(n, count))).collect();
         let mut data = Vec::new();
@@ -149,8 +184,11 @@ impl Fall {
                 for i in 0..w {
                     let p = Point::new(i as f64 + 0.5, j as f64 + 0.5) * size as f64;
                     let mut value = self.behind(plane, p);
-                    let first = poses[0].y - 1.5 * self.radius - 3.0;
-                    let last = poses[count - 1].y + 1.5 * self.radius + 3.0;
+                    let first = poses.iter().map(|p| p.y).fold(f64::INFINITY, f64::min)
+                        - 1.5 * self.radius
+                        - 3.0;
+                    let last =
+                        poses.iter().map(|p| p.y).fold(0.0, f64::max) + 1.5 * self.radius + 3.0;
                     if p.y > first && p.y < last {
                         let mut sum = 0.0;
                         for centre in &poses {
@@ -485,7 +523,8 @@ fn all_stretches(
 /// The ones looked at before, or new ones.
 fn seeds() -> Vec<u64> {
     match std::env::var("SEEDS").as_deref() {
-        Ok("new") => (700..900).collect(),
+        Ok("new") => (900..1050).collect(),
+        Ok("newer") => (1050..1200).collect(),
         _ => (500..580).chain(600..680).collect(),
     }
 }
@@ -529,6 +568,34 @@ fn falls(part: u64, big: bool) {
                 ..blur
             }),
         ),
+        (
+            "bounce, small",
+            Causes {
+                bounce: true,
+                ..small
+            },
+        ),
+        (
+            "bounce, small, 30",
+            slow(Causes {
+                bounce: true,
+                ..small
+            }),
+        ),
+        (
+            "bounce",
+            Causes {
+                bounce: true,
+                ..all
+            },
+        ),
+        (
+            "bounce, 30",
+            slow(Causes {
+                bounce: true,
+                ..all
+            }),
+        ),
     ];
 
     for (name, causes) in &kinds {
@@ -546,10 +613,7 @@ fn falls(part: u64, big: bool) {
                 .collect();
             // Every click by the same student, a little off in a new way each time.
             let truths: Vec<Point> = (0..pictures.len()).map(|k| scene.at(k as f64)).collect();
-            let smear = |k: usize| {
-                let k = k as f64;
-                scene.at(k + 0.5 * scene.shutter).y - scene.at(k - 0.5 * scene.shutter).y
-            };
+            let smear = |k: usize| scene.swept(k as f64);
             let head = format!("{name}|{seed}");
             let mut random = Noise::new(seed + 7);
             let misses: Vec<Point> = truths
@@ -671,6 +735,10 @@ fn student(
         if off > 0.5 {
             wrong += 1;
             unmarked += usize::from(!is_asked);
+            println!(
+                "WRONG|{head}|{at_first}|{frame}|{off:.2}|{:.1}|{:.1},{:.1}|asked {is_asked}",
+                mark.radius, mark.pixel.x, mark.pixel.y
+            );
         } else {
             right_marked += usize::from(is_asked);
         }

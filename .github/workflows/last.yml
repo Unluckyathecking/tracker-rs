@@ -5,7 +5,7 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: last-lab
+  group: last-lab-${{ github.sha }}
   cancel-in-progress: true
 jobs:
   stops:
@@ -13,7 +13,7 @@ jobs:
       fail-fast: false
       matrix:
         which: [falls, big]
-        seeds: [old, new]
+        seeds: [old, new, newer]
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
