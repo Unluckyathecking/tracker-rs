@@ -1,145 +1,156 @@
 //! What the tape measure saves and works out.
 
 use crate::model::{Session, told};
+use crate::tools::angle::AngleUnit;
+use crate::tools::ends::{self, End};
+use crate::tools::kept::{All, Kept};
 use serde::{Deserialize, Serialize};
-use tracker_core::geom::{Measured, Point};
-use tracker_core::measure::{Place, Ruler};
+use tracker_core::measure::{self, MeasureError, Place, Ruler};
 use tracker_core::table::{Column, Value};
-
-pub const KEY: &str = "tape";
-
-/// More would hide the picture.
-const MOST: usize = 50;
 
 /// Shorter than this, in pixels, it is a slip.
 const SHORTEST: f64 = 1.0;
 
-#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Tape {
-    /// Kept when another is deleted, as it may be written down somewhere.
     pub number: u32,
-    pub from: Point,
-    pub to: Point,
+    pub from: End,
+    pub to: End,
 }
 
-#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct Tapes {
-    pub all: Vec<Tape>,
+pub type Tapes = All<Tape>;
+
+impl Kept for Tape {
+    const KEY: &'static str = "tape";
+    const WHAT: &'static str = "tape";
+    const ADD: &'static str = "tape measure";
+    const MOVE: &'static str = "moving a tape";
+    const DELETE: &'static str = "deleting a tape";
+
+    fn number(&self) -> u32 {
+        self.number
+    }
+
+    fn ends(&self) -> Vec<&End> {
+        vec![&self.from, &self.to]
+    }
 }
 
 impl Tape {
     pub fn name(&self) -> String {
         format!("Tape {}", self.number)
     }
-}
 
-impl Tapes {
-    pub fn of(session: &Session) -> Result<Self, String> {
-        let tapes: Self = session.part(KEY)?;
-        let (w, h) = (session.clip.width as f64, session.clip.height as f64);
-        let inside = |p: Point| (0.0..=w).contains(&p.x) && (0.0..=h).contains(&p.y);
-        let is_right = |(k, tape): (usize, &Tape)| {
-            let before = k.checked_sub(1).map_or(0, |k| tapes.all[k].number);
-            tape.number > before && inside(tape.from) && inside(tape.to)
-        };
-        if tapes.all.len() <= MOST && tapes.all.iter().enumerate().all(is_right) {
-            Ok(tapes)
-        } else {
-            Err("The tapes in this project make no sense, so they are not shown.".into())
-        }
+    /// The name of the column with its direction.
+    fn direction(&self) -> String {
+        format!("{}, direction", self.name())
     }
 
-    fn save(&self, session: &mut Session, label: &'static str) -> Result<(), String> {
-        session.set_part(KEY, label, self)
-    }
-
-    /// Put another tape on the picture. One without a length is passed over.
-    pub fn add(session: &mut Session, from: Point, to: Point) -> Result<(), String> {
-        let mut tapes = Self::of(session)?;
-        let (from, to) = (on_picture(session, from), on_picture(session, to));
-        if from.distance(to) < SHORTEST {
-            return Ok(());
-        }
-        let last = tapes.all.last().map_or(0, |tape| tape.number);
-        let number = last.checked_add(1).filter(|_| tapes.all.len() < MOST);
-        let number = number.ok_or("There is no room for more tapes. Delete one first.")?;
-        tapes.all.push(Tape { number, from, to });
-        tapes.save(session, "tape measure")
-    }
-
-    pub fn delete(session: &mut Session, number: u32) -> Result<(), String> {
-        let mut tapes = Self::of(session)?;
-        tapes.all.retain(|tape| tape.number != number);
-        tapes.save(session, "deleting a tape")
-    }
-
-    /// While an end is dragged. Call [`Session::settle`] after it.
-    pub fn change(session: &mut Session, changed: Tape) -> Result<(), String> {
-        let mut tapes = Self::of(session)?;
-        for tape in &mut tapes.all {
-            if tape.number == changed.number {
-                tape.from = on_picture(session, changed.from);
-                tape.to = on_picture(session, changed.to);
-            }
-        }
-        session.adjust_part(KEY, "moving a tape", &tapes)
+    pub fn moves(&self) -> bool {
+        self.ends().iter().any(|end| end.on.is_some())
     }
 }
 
-/// A place at the very edge of the screen's picture can be a hair outside.
-fn on_picture(session: &Session, at: Point) -> Point {
-    let (w, h) = (session.clip.width as f64, session.clip.height as f64);
-    Point::new(at.x.clamp(0.0, w), at.y.clamp(0.0, h))
+/// Put another tape on the picture. One without a length is passed over.
+pub fn add(session: &mut Session, from: End, to: End) -> Result<(), String> {
+    if from.at.distance(to.at) < SHORTEST {
+        return Ok(());
+    }
+    Tapes::add(session, |number| Tape { number, from, to })
 }
 
-/// How long it is really, or why nobody can say.
-pub fn length(session: &Session, tape: &Tape) -> Result<Measured, String> {
-    let ruler = Ruler::new(session.project()).map_err(|why| why.to_string())?;
-    let (from, to) = (Place::click(tape.from), Place::click(tape.to));
-    let found = ruler.tape(from, to).map_err(|why| why.to_string())?;
-    Ok(found.length.measured())
+fn read(ruler: &Ruler, places: &[Place]) -> Result<measure::Tape, MeasureError> {
+    ruler.tape(places[0], places[1])
+}
+
+/// How long it is really in a frame, and its direction, or why nobody can say.
+pub fn measured(session: &Session, tape: &Tape, frame: usize) -> Result<measure::Tape, String> {
+    ends::in_frame(session, frame, &tape.ends(), read)
 }
 
 pub fn unit(session: &Session) -> &str {
     session.project().calibration.unit()
 }
 
-/// The length as text, or why there is none.
-pub fn reading(session: &Session, tape: &Tape) -> String {
-    length(session, tape).map_or_else(|why| why, |length| told(length, unit(session)))
+/// The length and direction as text, or why there are none.
+pub fn reading(session: &Session, tape: &Tape, frame: usize) -> String {
+    let found = match measured(session, tape, frame) {
+        Ok(found) => found,
+        Err(why) => return why,
+    };
+    let length = told(found.length.measured(), unit(session));
+    match found.angle {
+        Some(angle) => {
+            let angle = AngleUnit::of(session).told(angle.measured());
+            format!("{length}, {angle}")
+        }
+        None => length,
+    }
 }
 
 /// What the uncertainty covers and what it does not.
 pub fn about_uncertainty(session: &Session) -> &'static str {
     if session.project().calibration.scale.is_some() {
         "± gives a 95 % interval. It covers placing the ends and the scale. It does not \
-         cover a wrong known length, or something nearer to the camera or further away."
+         cover a wrong known length, a camera that was not square-on, or something nearer to \
+         the camera or further away."
     } else {
         "No scale is set, so tapes are in pixels. ± gives a 95 % interval for placing the ends."
     }
 }
 
-/// The same length in every row, as a tape does not move.
+/// Its length, and its direction too if that can change.
+fn columns_of(session: &Session, tape: &Tape) -> Vec<Column> {
+    let found = ends::by_row(session, &tape.ends(), read);
+    let length = |tape: &Option<measure::Tape>| Value::measured(tape.as_ref()?.length.measured());
+    let mut columns = vec![Column::numbers(
+        &tape.name(),
+        "",
+        unit(session),
+        found.iter().map(length),
+    )];
+    if tape.moves() {
+        let angles: Vec<_> = found.iter().map(|tape| tape.as_ref()?.angle).collect();
+        columns.push(AngleUnit::of(session).column(&tape.direction(), &angles));
+    }
+    columns
+}
+
 pub fn columns(session: &Session) -> Vec<Column> {
-    let rows = session.analysis().rows.len();
     let tapes = Tapes::of(session).unwrap_or_default();
-    let column = |tape: &Tape| {
-        let length = length(session, tape).ok().and_then(Value::measured);
-        let lengths = std::iter::repeat_n(length, rows);
-        Column::numbers(&tape.name(), "", unit(session), lengths)
-    };
-    tapes.all.iter().map(column).collect()
+    let columns = tapes.all.iter().flat_map(|tape| columns_of(session, tape));
+    columns.collect()
+}
+
+/// Whether the direction of a tape goes round and round.
+pub fn has_turned(session: &Session) -> bool {
+    let tapes = Tapes::of(session).unwrap_or_default();
+    let is_direction = |c: &&Column| tapes.all.iter().any(|tape| tape.direction() == c.name);
+    let mut directions = session.tool_columns().iter().filter(is_direction);
+    directions.any(|column| AngleUnit::of(session).has_turned(column))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::model::testing::session;
+    use crate::model::testing::{opened, place, session, tracked};
+    use crate::tools::kept::MOST;
+    use tracker_core::geom::{Measured, Point};
+    use tracker_core::project::TrackedObject;
 
     fn tapes(session: &Session) -> Vec<Tape> {
         Tapes::of(session).unwrap().all
+    }
+
+    fn add(session: &mut Session, from: Point, to: Point) -> Result<(), String> {
+        let ends = [from, to].map(|at| End::fixed(session, at));
+        let [from, to] = ends;
+        super::add(session, from, to)
+    }
+
+    fn length(session: &Session, tape: &Tape) -> Measured {
+        measured(session, tape, 0).unwrap().length.measured()
     }
 
     /// 100 pixels to the metre.
@@ -154,7 +165,7 @@ mod tests {
     #[test]
     fn a_tape_is_as_long_as_the_scale_says() {
         let mut session = scaled();
-        Tapes::add(
+        add(
             &mut session,
             Point::new(100.0, 100.0),
             Point::new(400.0, 500.0),
@@ -162,7 +173,7 @@ mod tests {
         .unwrap();
         // The far end is held inside the picture, which is 480 high.
         let real = 300.0_f64.hypot(380.0) / 100.0;
-        let length = length(&session, &tapes(&session)[0]).unwrap();
+        let length = length(&session, &tapes(&session)[0]);
         assert!(
             (length.value - real).abs() < 1e-9 && length.sigma > 0.0,
             "{length:?}"
@@ -173,8 +184,8 @@ mod tests {
     #[test]
     fn without_a_scale_it_is_in_pixels_and_says_so() {
         let mut session = session();
-        Tapes::add(&mut session, Point::new(0.0, 0.0), Point::new(30.0, 40.0)).unwrap();
-        let length = length(&session, &tapes(&session)[0]).unwrap();
+        add(&mut session, Point::new(0.0, 0.0), Point::new(30.0, 40.0)).unwrap();
+        let length = length(&session, &tapes(&session)[0]);
         assert!((length.value - 50.0).abs() < 1e-9 && length.sigma > 0.0);
         assert!(about_uncertainty(&session).starts_with("No scale is set"));
     }
@@ -183,13 +194,13 @@ mod tests {
     fn each_change_is_one_step_to_undo() {
         let mut session = session();
         let (a, b) = (Point::new(10.0, 10.0), Point::new(90.0, 10.0));
-        Tapes::add(&mut session, a, b).unwrap();
-        Tapes::add(&mut session, b, a).unwrap();
+        add(&mut session, a, b).unwrap();
+        add(&mut session, b, a).unwrap();
         let two = tapes(&session);
         for x in 1..5 {
             let moved = Tape {
-                to: Point::new(f64::from(x), 50.0),
-                ..two[0]
+                to: End::fixed(&session, Point::new(f64::from(x), 50.0)),
+                ..two[0].clone()
             };
             Tapes::change(&mut session, moved).unwrap();
         }
@@ -197,7 +208,7 @@ mod tests {
         Tapes::delete(&mut session, 1).unwrap();
         assert_eq!(tapes(&session)[0].name(), "Tape 2");
         session.undo();
-        assert_eq!(tapes(&session)[0].to, Point::new(4.0, 50.0));
+        assert_eq!(tapes(&session)[0].to.at, Point::new(4.0, 50.0));
         session.undo();
         assert_eq!(tapes(&session), two);
         session.undo();
@@ -213,12 +224,12 @@ mod tests {
     fn a_slip_makes_no_tape_and_there_is_a_most() {
         let mut session = session();
         let a = Point::new(10.0, 10.0);
-        Tapes::add(&mut session, a, a).unwrap();
+        add(&mut session, a, a).unwrap();
         assert!(tapes(&session).is_empty());
         for _ in 0..MOST {
-            Tapes::add(&mut session, a, Point::new(50.0, 50.0)).unwrap();
+            add(&mut session, a, Point::new(50.0, 50.0)).unwrap();
         }
-        let more = Tapes::add(&mut session, a, Point::new(50.0, 50.0));
+        let more = add(&mut session, a, Point::new(50.0, 50.0));
         assert!(more.is_err() && tapes(&session).len() == MOST);
     }
 
@@ -227,8 +238,11 @@ mod tests {
         let on = Point::new(10.0, 10.0);
         let tape = |number, x| Tape {
             number,
-            from: on,
-            to: Point::new(x, 10.0),
+            from: End { at: on, on: None },
+            to: End {
+                at: Point::new(x, 10.0),
+                on: None,
+            },
         };
         for all in [
             vec![tape(1, 1e9)],
@@ -238,10 +252,10 @@ mod tests {
             (1..=60).map(|n| tape(n, 50.0)).collect(),
         ] {
             let mut session = session();
-            session.set_part(KEY, "", &Tapes { all }).unwrap();
+            session.set_part(Tape::KEY, "", &Tapes { all }).unwrap();
             let before = session.project().clone();
             assert!(Tapes::of(&session).is_err() && columns(&session).is_empty());
-            assert!(Tapes::add(&mut session, on, Point::new(50.0, 50.0)).is_err());
+            assert!(add(&mut session, on, Point::new(50.0, 50.0)).is_err());
             assert_eq!(session.project(), &before);
         }
     }
@@ -268,11 +282,51 @@ mod tests {
         };
         let mut session = session();
         let later = Later { all: vec![tape] };
-        session.set_part(KEY, "", &later).unwrap();
+        session.set_part(Tape::KEY, "", &later).unwrap();
         let before = session.project().clone();
         assert!(Tapes::of(&session).is_err());
-        assert!(Tapes::add(&mut session, from, to).is_err());
+        assert!(add(&mut session, from, to).is_err());
         assert!(Tapes::delete(&mut session, 1).is_err());
         assert_eq!(session.project(), &before);
+    }
+
+    /// From the start of a throw to the ball.
+    #[test]
+    fn a_tape_goes_along_with_an_object_and_leaves_gaps() {
+        let mut opened = opened();
+        let mut ball = TrackedObject::new("Ball");
+        for frame in 0..6 {
+            ball.marks.insert(frame, tracked(frame, 0, 1));
+        }
+        ball.left_out.insert(3);
+        // The rows are those of an object that is there throughout.
+        let mut other = ball.clone();
+        other.left_out.clear();
+        other.name = "Other".into();
+        opened.project.objects = vec![other, ball];
+        let mut session = Session::new(opened);
+        let from = End::fixed(&session, Point::new(100.0, 200.0));
+        let to = End {
+            at: place(0),
+            on: Some("Ball".into()),
+        };
+        super::add(&mut session, from.clone(), to).unwrap();
+        let columns = columns(&session);
+        let names: Vec<_> = columns.iter().map(|c| c.heading()).collect();
+        assert_eq!(names, ["Tape 1 / px", "Tape 1, direction / °"]);
+        for frame in 0..6 {
+            let length = columns[0].value(frame);
+            let Some(length) = length else {
+                assert_eq!((frame, columns[1].value(frame)), (3, None));
+                continue;
+            };
+            let line = place(frame) - from.at;
+            assert!((length.value() - line.length()).abs() < 1e-9);
+            assert!(length.half().is_some_and(|half| half > 0.0));
+            let up = (-line.y).atan2(line.x).to_degrees();
+            assert!((columns[1].value(frame).unwrap().value() - up).abs() < 1e-9);
+        }
+        let why = reading(&session, &tapes(&session)[0], 3);
+        assert!(why.contains("no point in use"), "{why}");
     }
 }
