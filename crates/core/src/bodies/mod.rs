@@ -8,11 +8,15 @@ mod centre;
 mod collision;
 mod contact;
 mod lines;
+mod moments;
+mod path;
 mod steady;
 
 pub use centre::{Motion, Reference, centre_of_mass, relative};
 pub use collision::{Collision, Comparison, Restitution, Verdict, collide};
 pub use contact::{Contact, find_contact};
+pub use moments::{Moment, moments};
+pub use path::{PathLength, path_length};
 pub use steady::{Moving, Span, Steady, steady};
 
 use crate::geom::Measured;
@@ -90,6 +94,8 @@ pub enum BodyError {
         "These objects are at different distances from the camera, so their positions cannot be combined."
     )]
     DifferentDistances,
+    #[error("{0} needs a position in at least three frames.")]
+    TooFewPoints(String),
     #[error("Choose at least one object.")]
     NoObjects,
     #[error(

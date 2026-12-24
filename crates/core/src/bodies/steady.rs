@@ -76,17 +76,7 @@ impl Model {
         at: Option<Measured>,
         scale_uncertainty: f64,
     ) -> Result<Self, BodyError> {
-        if bodies.is_empty() {
-            return Err(BodyError::NoObjects);
-        }
-        for body in bodies {
-            body.check()?;
-        }
-        if !(scale_uncertainty.is_finite() && scale_uncertainty >= 0.0) {
-            return Err(BodyError::BadScale);
-        }
-        // Velocities come first, in the order span, object, direction. Then how
-        // much later the moment is, the masses, the nearnesses and the scale.
+        check_all(bodies, scale_uncertainty)?;
         let mut inputs = Inputs::default();
         let mut described = Vec::new();
         let mut changing = Vec::new();
@@ -99,6 +89,34 @@ impl Model {
             acceleration_error = acceleration_error.max(lines.acceleration_error);
         }
         inputs.add(Measured::new(0.0, at.map_or(0.0, |t| t.sigma)));
+        Ok(Self {
+            acceleration_error,
+            ..Self::with(inputs, changing, bodies, described, scale_uncertainty)
+        })
+    }
+
+    /// From velocities already known at one moment, as read from the video.
+    pub fn at_moment(bodies: &[Body], velocities: &[Vector], scale_uncertainty: f64) -> Self {
+        let mut inputs = Inputs::default();
+        for v in velocities {
+            inputs.add(v.x);
+            inputs.add(v.y);
+        }
+        inputs.add(Measured::default());
+        let steady = vec![0.0; 2 * bodies.len()];
+        Self::with(inputs, steady, bodies, Vec::new(), scale_uncertainty)
+    }
+
+    /// `inputs` holds the velocities, in the order span, object, direction, and how
+    /// much later than they were read the moment is. The masses, the nearnesses and
+    /// the scale go after them.
+    fn with(
+        mut inputs: Inputs,
+        changing: Vec<f64>,
+        bodies: &[Body],
+        spans: Vec<(usize, Vec<String>)>,
+        scale_uncertainty: f64,
+    ) -> Self {
         for body in bodies {
             inputs.add(body.mass);
         }
@@ -107,13 +125,13 @@ impl Model {
             inputs.add(one);
         }
         inputs.add(Measured::new(1.0, scale_uncertainty));
-        Ok(Self {
+        Self {
             inputs,
             objects: bodies.len(),
             changing,
-            acceleration_error,
-            spans: described,
-        })
+            acceleration_error: 0.0,
+            spans,
+        }
     }
 
     pub fn velocity(&self, x: &[f64], span: usize, object: usize) -> Point {
@@ -156,25 +174,46 @@ impl Model {
         }
     }
 
-    pub fn describe(&self, span: usize) -> Steady {
+    /// Each object.
+    pub fn each(&self, span: usize) -> Vec<Moving> {
         let object = |k| Moving {
             velocity: self.vector(|x| self.velocity(x, span, k)),
             momentum: self.vector(|x| self.momentum(x, span, k)),
             kinetic_energy: self.scaled(2, |x| self.energy(x, span, k)),
         };
+        (0..self.objects).map(object).collect()
+    }
+
+    /// All objects together.
+    pub fn total(&self, span: usize) -> Moving {
         let mass = |x: &[f64]| (0..self.objects).map(|k| self.mass(x, k)).sum::<f64>();
+        Moving {
+            velocity: self.vector(|x| self.total_momentum(x, span) * (1.0 / mass(x))),
+            momentum: self.vector(|x| self.total_momentum(x, span)),
+            kinetic_energy: self.scaled(2, |x| self.total_energy(x, span)),
+        }
+    }
+
+    pub fn describe(&self, span: usize) -> Steady {
         let (frames, notes) = self.spans[span].clone();
         Steady {
             frames,
-            objects: (0..self.objects).map(object).collect(),
-            total: Moving {
-                velocity: self.vector(|x| self.total_momentum(x, span) * (1.0 / mass(x))),
-                momentum: self.vector(|x| self.total_momentum(x, span)),
-                kinetic_energy: self.scaled(2, |x| self.total_energy(x, span)),
-            },
+            objects: self.each(span),
+            total: self.total(span),
             notes,
         }
     }
+}
+
+/// Refuse objects or a scale that no answer could come from.
+pub fn check_all(bodies: &[Body], scale_uncertainty: f64) -> Result<(), BodyError> {
+    if bodies.is_empty() {
+        return Err(BodyError::NoObjects);
+    }
+    if !(scale_uncertainty.is_finite() && scale_uncertainty >= 0.0) {
+        return Err(BodyError::BadScale);
+    }
+    bodies.iter().try_for_each(Body::check)
 }
 
 /// How much nearer the camera each object is, and the scale's uncertainty. The
