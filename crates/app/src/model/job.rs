@@ -15,6 +15,8 @@ pub enum Job {
         waiting: Box<NoVideo>,
         video: PathBuf,
     },
+    /// Open work that a crash left behind, if its video can be found without asking.
+    Recover(Box<NoVideo>),
     /// Make the sample clip and open it.
     Sample,
     /// Give up on whatever is being opened.
@@ -100,8 +102,10 @@ pub struct Version {
 #[derive(Clone, Debug, PartialEq)]
 pub struct NoVideo {
     pub project: Project,
-    /// Where the project was read from.
-    pub file: PathBuf,
+    /// Where the project was read from. `None` for work that a crash left behind.
+    pub file: Option<PathBuf>,
+    /// Which work it is, if a crash left it behind.
+    pub recovered: Option<u64>,
     /// What was wrong with the video that was tried, if one was.
     pub why: Option<String>,
 }
@@ -110,8 +114,10 @@ pub struct NoVideo {
 pub struct Opened {
     pub clip: Clip,
     pub project: Project,
-    /// Where the project was read from. `None` for a new one.
+    /// Where the project was read from. `None` for one that was never saved.
     pub file: Option<PathBuf>,
+    /// Which work it is, if a crash left it behind. Then it is not saved yet.
+    pub recovered: Option<u64>,
 }
 
 /// What the window needs to know about a video.

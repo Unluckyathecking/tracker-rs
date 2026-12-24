@@ -1,7 +1,10 @@
 //! The whole window: an open clip or none, and the questions around it.
 
-use super::{Engine, Job, News, NoVideo, Pictures, Session, Version, is_project};
+use super::{
+    Decision, Engine, Job, LeftBehind, News, NoVideo, Pictures, Session, Version, is_project,
+};
 use std::path::{Path, PathBuf};
+use tracker_core::project::Project;
 
 /// Something the user has to wait for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -14,6 +17,8 @@ pub enum Busy {
 #[derive(Clone, Debug, PartialEq)]
 pub enum Leaving {
     Open(PathBuf),
+    /// Work that a crash left behind.
+    Recover(u64),
     Sample,
     Quit,
 }
@@ -52,6 +57,9 @@ pub struct Desk {
     last_save: Option<Version>,
     /// Where the project was not saved, as something else has saved there since.
     changed: Option<PathBuf>,
+    /// What crashes left behind, until the user has decided.
+    left_behind: Vec<LeftBehind>,
+    decisions: Vec<Decision>,
     requests: Vec<Request>,
     jobs: Vec<Job>,
     /// Counts clips opened, to tell what belongs to the last one.
@@ -85,6 +93,40 @@ impl Desk {
     /// Give up on a project whose video is missing.
     pub fn forget_missing(&mut self) {
         self.missing = None;
+    }
+
+    /// Work was left behind by a crash.
+    pub fn offer(&mut self, left_behind: Vec<LeftBehind>) {
+        self.left_behind = left_behind;
+    }
+
+    /// What to offer now. Nothing while something is being opened.
+    pub fn offered(&self) -> &[LeftBehind] {
+        let waits = self.busy.is_some()
+            || self.missing.is_some()
+            || self.changed.is_some()
+            || self.leaving.is_some();
+        if waits { &[] } else { &self.left_behind }
+    }
+
+    /// Open work left behind. It stays on offer until it is open.
+    pub fn recover(&mut self, id: u64) {
+        self.leave(Leaving::Recover(id));
+    }
+
+    pub fn discard(&mut self, id: u64) {
+        self.left_behind.retain(|one| one.id != id);
+        self.decisions.push(Decision::Discard(id));
+    }
+
+    /// Decide the next time the program starts.
+    pub fn recover_later(&mut self) {
+        self.left_behind.clear();
+        self.decisions.push(Decision::Later);
+    }
+
+    pub fn take_decisions(&mut self) -> Vec<Decision> {
+        std::mem::take(&mut self.decisions)
     }
 
     /// What is waiting for an answer about unsaved work.
@@ -137,8 +179,14 @@ impl Desk {
         !self.has_unsaved_work() && self.writing == 0
     }
 
+    /// The work that would be lost now, and which state of it this is.
+    pub fn unsaved_work(&self) -> Option<(Version, &Project)> {
+        let session = self.open.as_ref().filter(|s| s.is_unsaved())?;
+        Some((session.version(self.opened), session.project()))
+    }
+
     fn has_unsaved_work(&self) -> bool {
-        self.open.as_ref().is_some_and(Session::is_unsaved)
+        self.unsaved_work().is_some()
     }
 
     /// Whether the work is on its way to its file just as it is now.
@@ -179,11 +227,25 @@ impl Desk {
                     _ => Job::Open(path),
                 });
             }
+            Leaving::Recover(id) => self.find_video_of(id),
             Leaving::Sample => {
                 self.busy = Some(Busy::MakingSample);
                 self.jobs.push(Job::Sample);
             }
             Leaving::Quit => self.requests.push(Request::Quit),
+        }
+    }
+
+    fn find_video_of(&mut self, id: u64) {
+        let one = self.left_behind.iter().find(|one| one.id == id);
+        if let Some(Ok(project)) = one.map(|one| &one.work) {
+            self.busy = Some(Busy::Opening);
+            self.jobs.push(Job::Recover(Box::new(NoVideo {
+                project: (**project).clone(),
+                file: None,
+                recovered: Some(id),
+                why: None,
+            })));
         }
     }
 
@@ -321,6 +383,10 @@ impl Desk {
                 self.busy = None;
                 self.missing = None;
                 self.opened += 1;
+                if let Some(id) = opened.recovered {
+                    self.left_behind.clear();
+                    self.decisions.push(Decision::Recovered(id));
+                }
                 self.open = Some(Session::new(*opened));
             }
             News::VideoMissing(waiting) => {
@@ -401,7 +467,7 @@ fn name(file: &Path) -> String {
 mod tests {
     use super::*;
     use crate::model::testing::{opened, place, step, tracked};
-    use crate::model::{Aim, Picture, Tool};
+    use crate::model::{Aim, Opened, Picture, Tool};
     use std::collections::VecDeque;
     use tracker_core::geom::Point;
     use tracker_core::image::Yuv;
@@ -649,7 +715,8 @@ mod tests {
     fn waiting(why: Option<&str>) -> Box<NoVideo> {
         Box::new(NoVideo {
             project: opened().project,
-            file: "throw.motion".into(),
+            file: Some("throw.motion".into()),
+            recovered: None,
             why: why.map(Into::into),
         })
     }
@@ -820,5 +887,77 @@ mod tests {
         engine.news.push_back(News::Opened(Box::new(opened())));
         desk.exchange(&mut engine, &mut pictures);
         assert!(pictures.get(0).is_none());
+    }
+
+    fn left_behind(id: u64) -> LeftBehind {
+        LeftBehind {
+            id,
+            time: std::time::SystemTime::UNIX_EPOCH,
+            work: Ok(Box::new(opened().project)),
+        }
+    }
+
+    fn recovered(id: u64) -> Box<NoVideo> {
+        Box::new(NoVideo {
+            project: opened().project,
+            file: None,
+            recovered: Some(id),
+            why: None,
+        })
+    }
+
+    #[test]
+    fn work_left_behind_is_on_offer_until_it_is_open_and_then_unsaved() {
+        let (mut desk, mut engine) = (Desk::default(), Fake::default());
+        desk.offer(vec![left_behind(3), left_behind(4)]);
+        desk.recover(4);
+        assert!(desk.offered().is_empty());
+        desk.exchange(&mut engine, &mut Pictures::default());
+        assert_eq!(engine.jobs, [Job::Recover(recovered(4))]);
+        engine.news.push_back(News::VideoMissing(recovered(4)));
+        desk.exchange(&mut engine, &mut Pictures::default());
+        assert!(desk.missing().is_some() && desk.offered().is_empty());
+        // The user cannot find the video now.
+        desk.forget_missing();
+        assert_eq!(desk.offered().len(), 2);
+        assert_eq!(desk.take_decisions(), []);
+
+        desk.recover(4);
+        let found = Opened {
+            recovered: Some(4),
+            ..opened()
+        };
+        engine.news.push_back(News::Opened(Box::new(found)));
+        desk.exchange(&mut engine, &mut Pictures::default());
+        assert_eq!(desk.take_decisions(), [Decision::Recovered(4)]);
+        assert!(desk.offered().is_empty() && !desk.may_quit());
+        // Saving asks where, and must not write over the copy.
+        desk.save();
+        assert_eq!(desk.take_requests(), [Request::AskWhereToSave]);
+    }
+
+    #[test]
+    fn recovering_asks_about_the_work_that_is_open_first() {
+        let (mut desk, mut engine) = desk_with_clip();
+        desk.offer(vec![left_behind(3)]);
+        change(&mut desk);
+        desk.recover(3);
+        assert_eq!(desk.leaving(), Some(&Leaving::Recover(3)));
+        desk.exchange(&mut engine, &mut Pictures::default());
+        assert!(engine.jobs.is_empty());
+        desk.stay();
+        assert_eq!(desk.offered().len(), 1);
+    }
+
+    #[test]
+    fn work_left_behind_can_be_discarded_or_left() {
+        let mut desk = Desk::default();
+        desk.offer(vec![left_behind(3), left_behind(4)]);
+        desk.discard(3);
+        assert_eq!(desk.offered(), [left_behind(4)]);
+        desk.recover_later();
+        assert!(desk.offered().is_empty());
+        let decided = [Decision::Discard(3), Decision::Later];
+        assert_eq!(desk.take_decisions(), decided);
     }
 }

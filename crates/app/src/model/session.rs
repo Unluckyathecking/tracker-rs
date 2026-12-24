@@ -125,6 +125,7 @@ impl Session {
             clip,
             mut project,
             file,
+            recovered,
         } = opened;
         if project.objects.is_empty() {
             project.objects.push(TrackedObject::new("Object"));
@@ -144,7 +145,7 @@ impl Session {
         let history = History::new(project);
         let mut session = Self {
             clip,
-            saved: Some(history.revision()),
+            saved: recovered.is_none().then(|| history.revision()),
             file,
             history,
             object,
