@@ -11,6 +11,7 @@ PROMPT, ASK = UI + "prompt.rs", UI + "distance.rs"
 LENGTH, KEPT = MODEL + "session/length.rs", MODEL + "session/line.rs"
 SESSION, CHANGE = MODEL + "session.rs", MODEL + "session/change.rs"
 FAR, TAPE = MODEL + "distance.rs", "crates/app/src/tools/tape/mod.rs"
+TAPES = "crates/app/src/tools/tape/model.rs"
 CORE = "crates/core/src/"
 ABOUT, ANALYSIS, NOTES = CORE + "analysis/distance.rs", CORE + "analysis/mod.rs", CORE + "analysis/notes.rs"
 SHOW, SCALE = CORE + "analysis/show.rs", CORE + "calibration.rs"
@@ -46,7 +47,7 @@ PIECES = [
     ("no word why the answer was not kept", PROMPT, "if let Err(why) = done.inner {\n                desk.problem = Some(why);", "if let Err(why) = done.inner {\n                let _ = why;"),
     ("the menu does not show the typed unit", PROMPT, "Ok((_, typed)) => typed,", "Ok(_) => session.length_unit,"),
     ("no way back to the box after a Yes", PROMPT, "screen.wants_length |= distance::ask(ui, session)?;", "distance::ask(ui, session)?;"),
-    ("a unit chosen on the menu does not win", LENGTH, "        if self.typed_length().is_ok() {\n            self.length_text", "        if false {\n            self.length_text"),
+    ("a unit chosen on the menu does not win", LENGTH, "        if Unit::typed(&self.length_text).is_some() {\n            self.length_text", "        if false {\n            self.length_text"),
     ("an answer stays for a new line", LENGTH, "        self.asked = Distance::default();\n", ""),
     ("the line leaves the picture", LENGTH, "by.clamp(-low.max(0.0), high.max(0.0))", "{\n                let _ = (low, high);\n                by\n            }"),
     ("a new line does not move", LENGTH, "        if self.draft.is_some() {\n            self.draft = Some((a, b));", "        if false {\n            self.draft = Some((a, b));"),
@@ -86,7 +87,6 @@ PIECES = [
     ("the lens is not doubted after a Yes", SCALE, 'format!("{AS_FAR}, and does not cover {LENS}.")', 'format!("{AS_FAR}.")'),
     ("no doubt beside the results", SESSION, "            .chain(doubt.clone())\n", ""),
     ("the doubt is said twice", SESSION, "        let notes = notes.filter(|note| doubt.as_ref() != Some(*note));\n", ""),
-    ("no doubt beside the tapes", TAPE, "if let Some(doubt) = session.project().distance_doubt() {", "if let Some(doubt) = session.project().distance_doubt().filter(|_| false) {"),
     ("a typed unit is forgotten", PROMPT, "        session.retyped(&before);\n", "        let _ = &before;\n"),
     ("a unit in passing is kept", LENGTH, "if before.starts_with(now) && without_unit(before) == without_unit(now) {", "if false {"),
     ("deleting a unit forgets it", LENGTH, "for text in [before, now] {", "for text in [now] {"),
@@ -105,6 +105,17 @@ PIECES = [
     ("no word why a distance was not taken", ASK, "                data.insert_temp(field.id, Wrong(why));\n", "                let _ = why;\n"),
     ("the reason stays", ASK, "None => data.remove::<Wrong>(field.id),", "None => {}"),
     ("the reason of another line", ASK, "        ui.data_mut(|data| data.remove_by_type::<Wrong>());\n", ""),
+    ("no doubt beside the tapes", TAPE, "if let Some(doubt) = session.project().distance_doubt() {", "if let Some(doubt) = session.project().distance_doubt().filter(|_| false) {"),
+    ("no word in the panel on which tapes are right", TAPE, 'format!("{doubt} {}", model::AS_FAR)', "doubt.clone()"),
+    ("the doubt is out of sight below the tapes", TAPE, "            ui.label(RichText::new(told)", "            ui.add_space(400.0);\n            ui.label(RichText::new(told)"),
+    ("no word in the table on which tapes are right", TAPES, 'Some(_) => format!("{AS_FAR} "),', "Some(_) => String::new(),"),
+    ("tapes are always told apart", TAPES, "        None => String::new(),\n    };\n    let note", '        None => format!("{AS_FAR} "),\n    };\n    let note'),
+    ("the note of a tape is lost", TAPES, 'format!("Tape measure: {as_far}{}", about_uncertainty(session))', 'format!("Tape measure: {as_far}")'),
+    ("a unit after a refused number is lost", LENGTH, "if let Some(unit) = Unit::typed(text) {", "if let Ok((_, unit)) = self.length_unit.read(text) {"),
+    ("a unit after a refused number beats the menu", LENGTH, "if Unit::typed(&self.length_text).is_some() {", "if self.typed_length().is_ok() {"),
+    ("no word that the marks go", PROMPT, "if session.drops_marks() =>", "if false && session.drops_marks() =>"),
+    ("the marks go for any line", LENGTH, "self.is_drafting() && !self.project().calibration.marks_between.is_empty()", "!self.project().calibration.marks_between.is_empty()"),
+    ("the graph is spoken of too early", PROMPT, "if session.can_go_to(Step::Graph) {", "if true {"),
 ]
 
 TESTS = ["--lib", "--test", "length_line", "--test", "distance", "--test", "units", "--test", "tape", "--test", "flow", "--test", "command"]
