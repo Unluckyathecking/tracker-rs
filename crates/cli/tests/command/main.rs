@@ -542,6 +542,16 @@ fn axes_can_be_moved_and_tilted_and_time_slowed() {
 }
 
 #[test]
+fn a_filming_speed_below_that_of_the_clip_is_asked_about() {
+    let folder = Folder::with_clip("slower");
+    let slower = "Filmed at 2 pictures a second? That's slower than the clip plays.";
+    for (speed, is_asked) in [("2", true), ("240", false)] {
+        let said = folder.works(&with(&["--end", "9", "--filmed-at", speed]));
+        assert_eq!(said.notes.contains(slower), is_asked, "{}", said.notes);
+    }
+}
+
+#[test]
 fn very_small_results_are_not_shown_as_zero() {
     let folder = Folder::new("small");
     let mut project = made_up(&["Cell"]);

@@ -2,6 +2,7 @@
 //! length is over.
 
 mod row;
+mod slower;
 
 use super::*;
 use eframe::egui::{Event, PointerButton, Pos2, vec2};
