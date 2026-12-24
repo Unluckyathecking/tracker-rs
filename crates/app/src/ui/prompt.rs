@@ -348,7 +348,7 @@ fn tools(ui: &mut Ui, session: &mut Session) {
     let has_point = session.object().marks.contains_key(&session.frame());
     let delete = ui
         .add_enabled(has_point, Button::new("Delete point"))
-        .on_hover_text(format!("Take away the point {whose}in this frame."))
+        .on_hover_text(format!("Delete the point {whose}in this frame."))
         .on_disabled_hover_text("There is no point in this frame.");
     if delete.clicked() {
         session.remove_point();
