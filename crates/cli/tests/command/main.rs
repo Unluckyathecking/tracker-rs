@@ -342,6 +342,25 @@ fn a_project_with_several_objects_needs_a_choice() {
 }
 
 #[test]
+fn a_curve_that_misses_the_points_gets_a_warning_and_no_plain_uncertainty() {
+    let folder = Folder::with_clip("misses");
+    let said = folder.works(&with(&["--fit", "y=line"]));
+    let warning = "Warning: The curve misses the points";
+    assert_eq!(said.notes.matches(warning).count(), 1, "{}", said.notes);
+    // One for each number of a line, and none that looks as good as any other.
+    let limits = said.results.matches(", uncertainty at least ").count();
+    assert_eq!(limits, 2, "{}", said.results);
+    assert!(!said.results.contains('±'), "{}", said.results);
+    let meaning = "Each uncertainty is only a lower limit.";
+    assert_eq!(said.notes.matches(meaning).count(), 1, "{}", said.notes);
+
+    let said = folder.works(&with(&["--fit", "y=parabola"]));
+    assert!(!said.notes.contains("Warning"), "{}", said.notes);
+    assert_eq!(said.results.matches(" ± ").count(), 3, "{}", said.results);
+    assert!(!said.results.contains("at least"), "{}", said.results);
+}
+
+#[test]
 fn a_reader_may_stop_early() {
     let folder = Folder::new("pipe");
     folder.save("a", &made_up(&["Ball"]));

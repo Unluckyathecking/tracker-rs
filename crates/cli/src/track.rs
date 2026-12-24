@@ -123,9 +123,9 @@ pub fn run(options: &Options) -> Result<()> {
     }
     let mut results = format!("{} positions.\n", analysis.rows.len());
     match options.fit.map(|choice| report::curve(&analysis, choice)) {
-        Some(Ok((curve, notes))) => {
-            report::notes(&notes);
-            results += &curve;
+        Some(Ok(curve)) => {
+            curve.print_notes();
+            results += &curve.text;
         }
         Some(Err(why)) => problems.push(format!("The curve does not fit. {why}")),
         None => {}
