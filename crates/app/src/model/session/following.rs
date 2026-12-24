@@ -32,6 +32,11 @@ impl Session {
         self.trouble
     }
 
+    /// Whether tracking stopped short and the user has not said yet how to go on.
+    pub fn has_stopped(&self) -> bool {
+        self.trouble.is_some() && self.tool.is_none() && self.step == Step::Graph
+    }
+
     /// Whether a run has been asked for and nothing has come of it yet.
     pub(super) fn is_starting(&self) -> bool {
         self.following.is_some_and(|following| !following.begun)
