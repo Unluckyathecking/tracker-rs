@@ -176,7 +176,11 @@ fn from_sample_clip_to_g_and_a_table() {
     // The same numbers come back from the project alone, ready to be piped.
     fs::remove_file(folder.0.join(CLIP)).unwrap();
     let said = folder.works(&["export", "a.motion"]);
-    assert_eq!(said.results, table);
+    // Other programs would take a mark for UTF-8, or the end of a line on Windows, for a
+    // part of the first and last cells.
+    assert!(said.results.starts_with("Frame,") && !said.results.contains('\r'));
+    let file = table.strip_prefix('\u{feff}').expect("a mark for UTF-8");
+    assert_eq!(said.results, file.replace("\r\n", "\n"));
     assert!(said.notes.contains("  a = "), "{}", said.notes);
     assert!(
         covers.iter().all(|text| said.notes.contains(text)),

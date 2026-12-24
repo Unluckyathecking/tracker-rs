@@ -53,7 +53,7 @@ pub(super) fn drawing(
     let x = Axis::new(low, high, decimal, fit).ok_or(GraphError::ImpossibleSize)?;
 
     let mut body = String::new();
-    let top = header(&mut body, graph, &points, decimal);
+    let top = header(&mut body, graph, &points, &table.coverage().brief, decimal);
     let frame = Frame {
         left,
         right,
@@ -119,7 +119,13 @@ enum Sample {
 
 /// Title, what each mark means, and the values found by the fit. Kept above the
 /// graph, where they cannot cover a point. Returns where the graph may start.
-fn header(body: &mut String, graph: &Graph, points: &[Point], decimal: Decimal) -> f64 {
+fn header(
+    body: &mut String,
+    graph: &Graph,
+    points: &[Point],
+    brief: &str,
+    decimal: Decimal,
+) -> f64 {
     let room = WIDTH - 2.0 * MARGIN;
     let mut y = MARGIN;
     for line in paragraph(&graph.title, TITLE, room) {
@@ -127,7 +133,7 @@ fn header(body: &mut String, graph: &Graph, points: &[Point], decimal: Decimal) 
         let size = fitted(&line, TITLE, room);
         text(body, &line, size, (WIDTH / 2.0, y - 0.3 * TITLE), MIDDLE);
     }
-    for group in key(graph, points, decimal) {
+    for group in key(graph, points, brief, decimal) {
         let widths: Vec<f64> = group
             .iter()
             .map(|(s, t)| s.room() + width(t, SMALL))
@@ -149,7 +155,14 @@ fn header(body: &mut String, graph: &Graph, points: &[Point], decimal: Decimal) 
 }
 
 /// Pieces of the key. Each group starts on a new line.
-fn key(graph: &Graph, points: &[Point], decimal: Decimal) -> Vec<Vec<(Sample, String)>> {
+///
+/// `brief` is what the uncertainties do not cover. Without any it is not said.
+fn key(
+    graph: &Graph,
+    points: &[Point],
+    brief: &str,
+    decimal: Decimal,
+) -> Vec<Vec<(Sample, String)>> {
     let mut marks = vec![(Sample::Point, "Measured".to_owned())];
     let left_out = points.iter().filter(|p| p.left_out).count();
     if left_out > 0 {
@@ -179,8 +192,19 @@ fn key(graph: &Graph, points: &[Point], decimal: Decimal) -> Vec<Vec<(Sample, St
         (false, true) => "± shows a 95 % interval.",
         (false, false) => "",
     };
-    let notes = (!note.is_empty()).then(|| (Sample::Nothing, note.to_owned()));
-    vec![marks, values, notes.into_iter().collect()]
+    let mut groups = vec![marks, values];
+    if !note.is_empty() {
+        groups.extend(sentences(vec![note.to_owned(), brief.to_owned()]));
+    }
+    groups
+}
+
+/// Long texts, split so that they keep their size.
+fn sentences(texts: Vec<String>) -> impl Iterator<Item = Vec<(Sample, String)>> {
+    let lines = texts
+        .into_iter()
+        .flat_map(|text| paragraph(&text, SMALL, WIDTH - 2.0 * MARGIN));
+    lines.map(|line| vec![(Sample::Nothing, line)])
 }
 
 impl Sample {

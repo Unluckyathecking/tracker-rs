@@ -5,6 +5,7 @@ use crate::fit::Fit;
 use crate::geom::Measured;
 use crate::kinematics::State;
 use crate::project::FitChoice;
+use crate::table::Coverage;
 
 /// Something that can be drawn against time.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -106,6 +107,14 @@ impl Analysis {
         self.about("lengths, speeds and accelerations", "")
     }
 
+    /// The same without what ± means, and in one line. [`Analysis::table`] carries it.
+    pub fn coverage(&self) -> Coverage {
+        Coverage {
+            full: self.about_table().trim_start().to_owned(),
+            brief: self.not_covered.clone(),
+        }
+    }
+
     /// What the uncertainties of a curve's parameters stand for, as [`Fit::value`] shows them.
     pub fn about_fit(&self, choice: FitChoice, fit: &Fit) -> String {
         let (with, without): (Vec<_>, Vec<_>) = choice
@@ -150,43 +159,6 @@ impl Analysis {
              click share it, so distances between them are known better."
         )
     }
-
-    /// A table for a spreadsheet. Columns with `95%` are the half widths of 95 %
-    /// intervals, and include the error that every length shares from the scale. The
-    /// last column says what they cover, once, so that every line has as many cells.
-    ///
-    /// Nothing here marks the text as UTF-8, and without that Excel misreads any sign
-    /// that is not plain ASCII. So only the unit can hold one.
-    pub fn csv(&self) -> String {
-        let mut text = String::from("frame,video time (s),t (s)");
-        for q in Quantity::ALL {
-            let (symbol, unit) = (q.symbol(), q.unit(&self.unit));
-            let error = format!("{symbol} 95% incl. scale ({unit})");
-            text += &format!(
-                ",{},{}",
-                quoted(&format!("{symbol} ({unit})")),
-                quoted(&error)
-            );
-        }
-        text += ",placed by hand,own click error assumed (px),notes\n";
-        let about = self.about_table();
-        let mut about = quoted(&format!(
-            "Each uncertainty is half the width of a 95 % interval.{about}"
-        ));
-        for row in &self.rows {
-            text += &format!("{},{},{}", row.frame, row.video_time, row.state.time);
-            for q in Quantity::ALL {
-                match self.value(row, q) {
-                    Some(m) => text += &format!(",{},{}", m.value, 1.96 * m.sigma),
-                    None => text += ",,",
-                }
-            }
-            let by_hand = if row.by_hand { "yes" } else { "no" };
-            let assumed = row.assumed.map(|px| px.to_string()).unwrap_or_default();
-            text += &format!(",{by_hand},{assumed},{}\n", std::mem::take(&mut about));
-        }
-        text
-    }
 }
 
 /// `a, b and c`.
@@ -195,13 +167,5 @@ fn listed(names: &[String], last: &str) -> String {
         [] => String::new(),
         [one] => one.clone(),
         [most @ .., end] => format!("{} {last} {end}", most.join(", ")),
-    }
-}
-
-fn quoted(field: &str) -> String {
-    if field.contains([',', '"', '\n', '\r']) {
-        format!("\"{}\"", field.replace('"', "\"\""))
-    } else {
-        field.to_owned()
     }
 }
