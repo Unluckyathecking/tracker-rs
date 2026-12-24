@@ -131,6 +131,11 @@ fn the_curve_follows_the_graph_from_height_to_distance() {
     s.draw(Kind::Position, Way::Across);
     assert_eq!(s.fit().unwrap().0, Axis::X);
     assert!((parameter(&s, 1).value - 1.5).abs() < 1e-6);
+    // Undoing that takes the graph back as well.
+    s.undo();
+    assert_eq!((s.way(), s.fit().unwrap().0), (Way::Up, Axis::Y));
+    s.draw(Kind::Velocity, Way::Overall);
+    assert!(s.fit().is_none() && s.fitted_stretch().is_none());
 }
 
 #[test]
