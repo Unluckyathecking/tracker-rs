@@ -151,6 +151,7 @@ fn quick_circles_keep_their_length() {
         let held = 100.0 * f64::from(inside) / f64::from(RUNS);
         println!("PASSMARK circle of {name}: {change:+.2} %, {held:.1} % held, {noted} noted");
         assert!(change.abs() < 0.5 && noted == 0, "{name} {change} {noted}");
+        assert!(held >= 90.0, "{name} {held}");
     }
 }
 
