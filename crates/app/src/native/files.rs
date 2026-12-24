@@ -17,9 +17,35 @@ const VIDEOS: [&str; 14] = [
     "3gp",
 ];
 
+/// Something asked in a dialog of the system.
+#[derive(Clone, Copy, Debug)]
+pub struct Question {
+    request: Request,
+}
+
+impl Question {
+    pub fn new(request: Request, _desk: &Desk) -> Self {
+        Self { request }
+    }
+
+    /// Do what the user chose, if anything.
+    pub fn answer(self, desk: &mut Desk, path: Option<PathBuf>) {
+        let Some(path) = path else {
+            desk.nothing_chosen();
+            return;
+        };
+        match self.request {
+            Request::AskWhatToOpen | Request::AskForVideo => desk.open_file(path),
+            Request::AskWhereToSave => save(desk, path, PROJECT_ENDING, Desk::save_to),
+            Request::AskWhereToPutTable => save(desk, path, "csv", Desk::save_table_to),
+            Request::Quit => {}
+        }
+    }
+}
+
 pub struct Dialogs {
-    out: Sender<(Request, Option<PathBuf>)>,
-    answers: Receiver<(Request, Option<PathBuf>)>,
+    out: Sender<(Question, Option<PathBuf>)>,
+    answers: Receiver<(Question, Option<PathBuf>)>,
     /// One at a time.
     open: bool,
 }
@@ -35,7 +61,7 @@ impl Dialogs {
     }
 
     /// Put a question. `name` is the clip's name without its ending.
-    pub fn ask(&mut self, request: Request, name: &str, frame: &eframe::Frame, ctx: &Context) {
+    pub fn ask(&mut self, question: Question, name: &str, frame: &eframe::Frame, ctx: &Context) {
         if self.open {
             return;
         }
@@ -43,26 +69,26 @@ impl Dialogs {
         let dialog = AsyncFileDialog::new().set_parent(frame);
         let all: Vec<&str> = VIDEOS.into_iter().chain([PROJECT_ENDING, "json"]).collect();
         // macOS needs dialogs to be made on this thread, but not waited for.
-        match request {
+        match question.request {
             Request::AskWhatToOpen => {
                 let dialog = dialog.add_filter("Videos and projects", &all);
-                self.wait(request, dialog.pick_file(), ctx);
+                self.wait(question, dialog.pick_file(), ctx);
             }
             Request::AskForVideo => {
                 let dialog = dialog.add_filter("Videos", &VIDEOS);
-                self.wait(request, dialog.pick_file(), ctx);
+                self.wait(question, dialog.pick_file(), ctx);
             }
             Request::AskWhereToSave => {
                 let dialog = dialog
                     .add_filter(format!("{NAME} project"), &[PROJECT_ENDING])
                     .set_file_name(format!("{name}.{PROJECT_ENDING}"));
-                self.wait(request, dialog.save_file(), ctx);
+                self.wait(question, dialog.save_file(), ctx);
             }
             Request::AskWhereToPutTable => {
                 let dialog = dialog
                     .add_filter("Table for a spreadsheet", &["csv"])
                     .set_file_name(format!("{name}.csv"));
-                self.wait(request, dialog.save_file(), ctx);
+                self.wait(question, dialog.save_file(), ctx);
             }
             Request::Quit => self.open = false,
         }
@@ -70,7 +96,7 @@ impl Dialogs {
 
     fn wait(
         &self,
-        request: Request,
+        question: Question,
         answer: impl Future<Output = Option<FileHandle>> + Send + 'static,
         ctx: &Context,
     ) {
@@ -78,25 +104,16 @@ impl Dialogs {
         thread::spawn(move || {
             let path = block_on(answer).map(|file| file.path().to_owned());
             // The window may have closed meanwhile.
-            let _ = out.send((request, path));
+            let _ = out.send((question, path));
             ctx.request_repaint();
         });
     }
 
     /// Pass on what was chosen.
     pub fn answer(&mut self, desk: &mut Desk) {
-        while let Ok((request, path)) = self.answers.try_recv() {
+        while let Ok((question, path)) = self.answers.try_recv() {
             self.open = false;
-            let Some(path) = path else {
-                desk.nothing_chosen();
-                continue;
-            };
-            match request {
-                Request::AskWhatToOpen | Request::AskForVideo => desk.open_file(path),
-                Request::AskWhereToSave => save(desk, path, PROJECT_ENDING, Desk::save_to),
-                Request::AskWhereToPutTable => save(desk, path, "csv", Desk::save_table_to),
-                Request::Quit => {}
-            }
+            question.answer(desk, path);
         }
     }
 }
