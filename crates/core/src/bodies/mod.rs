@@ -7,11 +7,11 @@ mod carry;
 mod lines;
 mod steady;
 
-pub use lines::MIN_FRAMES;
 pub use steady::{Moving, Span, Steady, steady};
 
 use crate::geom::Measured;
 use crate::kinematics::Sample;
+use lines::MIN_FRAMES;
 use thiserror::Error;
 
 /// Two times closer than this, in seconds, are the same frame.

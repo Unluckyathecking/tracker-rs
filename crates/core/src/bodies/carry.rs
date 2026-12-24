@@ -10,8 +10,9 @@ use nalgebra::DMatrix;
 struct Group {
     start: usize,
     cov: DMatrix<f64>,
-    /// Spare points its noise level was judged from. `None` if it was given.
-    freedom: Option<usize>,
+    /// The part of `cov` whose size was judged from scatter, and the number of
+    /// spare points that was judged from. The rest was given.
+    judged: Option<(DMatrix<f64>, usize)>,
 }
 
 #[derive(Default)]
@@ -28,8 +29,16 @@ pub struct Spread {
 }
 
 impl Inputs {
-    pub fn add_group(&mut self, values: &[f64], cov: DMatrix<f64>, freedom: usize) {
-        self.push(values, cov, Some(freedom));
+    /// Inputs with noise judged from scatter, and a further variance for each.
+    pub fn add_group(&mut self, values: &[f64], cov: DMatrix<f64>, freedom: usize, more: &[f64]) {
+        let more = DMatrix::from_fn(
+            more.len(),
+            more.len(),
+            |j, k| {
+                if j == k { more[j] } else { 0.0 }
+            },
+        );
+        self.push(values, &cov + more, Some((cov, freedom)));
     }
 
     /// An input with an uncertainty that was given, not judged from scatter.
@@ -38,11 +47,11 @@ impl Inputs {
         self.push(&[input.value], DMatrix::from_element(1, 1, variance), None);
     }
 
-    fn push(&mut self, values: &[f64], cov: DMatrix<f64>, freedom: Option<usize>) {
+    fn push(&mut self, values: &[f64], cov: DMatrix<f64>, judged: Option<(DMatrix<f64>, usize)>) {
         self.groups.push(Group {
             start: self.values.len(),
             cov,
-            freedom,
+            judged,
         });
         self.values.extend(values);
     }
@@ -64,10 +73,10 @@ impl Inputs {
     pub fn spread(&self, f: impl Fn(&[f64]) -> f64) -> Spread {
         let (mut variance, mut shares) = (0.0, 0.0);
         for group in &self.groups {
-            let part = self.part(group, &f);
-            variance += part;
-            if let Some(freedom) = group.freedom {
-                shares += part * part / freedom as f64;
+            let shape = self.shape(group, &f);
+            variance += shape.variance(&group.cov);
+            if let Some((cov, freedom)) = &group.judged {
+                shares += shape.variance(cov).powi(2) / *freedom as f64;
             }
         }
         let freedom = if shares > 0.0 {
@@ -78,10 +87,8 @@ impl Inputs {
         Spread { variance, freedom }
     }
 
-    /// One group's share of the variance, to second order. The slope of a kinetic
-    /// energy is nothing at rest, yet noise still gives an object at rest some,
-    /// so the curvature counts both as spread and as a lean away from the truth.
-    fn part(&self, group: &Group, f: &impl Fn(&[f64]) -> f64) -> f64 {
+    /// How a result changes with the inputs of one group.
+    fn shape(&self, group: &Group, f: &impl Fn(&[f64]) -> f64) -> Shape {
         let n = group.cov.nrows();
         let step: Vec<f64> = (0..n).map(|k| group.cov[(k, k)].max(0.0).sqrt()).collect();
         // The result with inputs moved by their own standard deviations.
@@ -102,8 +109,22 @@ impl Inputs {
                 corner(1.0, 1.0) - corner(1.0, -1.0) - corner(-1.0, 1.0) + corner(-1.0, -1.0);
             per(j, per(k, change / 4.0))
         });
-        let bent = &curve * &group.cov;
-        let straight = (slope.transpose() * &group.cov * &slope)[(0, 0)];
+        Shape { slope, curve }
+    }
+}
+
+struct Shape {
+    slope: DMatrix<f64>,
+    curve: DMatrix<f64>,
+}
+
+impl Shape {
+    /// Of the result, to second order. The slope of a kinetic energy is nothing at
+    /// rest, yet noise still gives an object at rest some, so the curvature counts
+    /// both as spread and as a lean away from the truth.
+    fn variance(&self, cov: &DMatrix<f64>) -> f64 {
+        let bent = &self.curve * cov;
+        let straight = (self.slope.transpose() * cov * &self.slope)[(0, 0)];
         let lean = bent.trace() / 2.0;
         (straight + (&bent * &bent).trace() / 2.0 + lean * lean).max(0.0)
     }
@@ -130,7 +151,7 @@ mod tests {
     fn inputs_that_err_together_are_followed() {
         let mut inputs = Inputs::default();
         let cov = DMatrix::from_row_slice(2, 2, &[4.0, 3.0, 3.0, 9.0]);
-        inputs.add_group(&[1.0, 1.0], cov, 1_000_000);
+        inputs.add_group(&[1.0, 1.0], cov, 1_000_000, &[0.0; 2]);
         // 4 + 9 plus or minus twice 3.
         assert!((inputs.spread(|x| x[0] + x[1]).variance - 19.0).abs() < 1e-9);
         assert!((inputs.spread(|x| x[0] - x[1]).variance - 7.0).abs() < 1e-9);
@@ -149,9 +170,12 @@ mod tests {
     fn equal_groups_pool_their_freedom() {
         let mut inputs = Inputs::default();
         for _ in 0..2 {
-            inputs.add_group(&[1.0], DMatrix::from_element(1, 1, 1.0), 5);
+            inputs.add_group(&[1.0], DMatrix::from_element(1, 1, 1.0), 5, &[0.0]);
         }
         assert!((inputs.spread(|x| x[0] + x[1]).freedom - 10.0).abs() < 1e-9);
         assert!((inputs.spread(|x| x[0]).freedom - 5.0).abs() < 1e-9);
+        // An equal variance that is known halves the share in doubt.
+        inputs.add_group(&[1.0], DMatrix::from_element(1, 1, 1.0), 5, &[1.0]);
+        assert!((inputs.spread(|x| x[2]).freedom - 20.0).abs() < 1e-9);
     }
 }
