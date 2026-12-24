@@ -3,6 +3,7 @@
 use super::{
     Decision, Engine, Job, LeftBehind, News, NoVideo, Pictures, Session, Version, is_project,
 };
+use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
 use tracker_core::project::Project;
 
@@ -37,6 +38,18 @@ pub enum Request {
     Quit,
 }
 
+/// A project that was handed over to be saved.
+#[derive(Debug)]
+struct Saving {
+    version: Version,
+    project: Box<Project>,
+    /// Why it did not work, once that is known.
+    failed: Option<String>,
+}
+
+/// Follows what went wrong with a file, once the clip is no longer open.
+const LATER: &str = "The work is offered the next time the program starts.";
+
 #[derive(Debug, Default)]
 pub struct Desk {
     open: Option<Session>,
@@ -51,10 +64,13 @@ pub struct Desk {
     leaving: Option<Leaving>,
     /// Do what was asked once the project has been saved.
     leave_after_saving: bool,
-    /// Files handed over to be written that nothing has been heard of yet.
-    writing: usize,
-    /// What the last save asked for holds.
-    last_save: Option<Version>,
+    /// Files handed over to be written that nothing has been heard of yet, first to
+    /// last. A table has no version.
+    writing: VecDeque<Option<Version>>,
+    /// The last save of the open clip, until it is done.
+    last_save: Option<Saving>,
+    /// Such saves of clips that are no longer open.
+    unsure: Vec<Saving>,
     /// Where the project was not saved, as something else has saved there since.
     changed: Option<PathBuf>,
     /// What crashes left behind, until the user has decided.
@@ -136,7 +152,7 @@ impl Desk {
 
     /// Whether that is only waiting for files to be written.
     pub fn is_waiting_to_leave(&self) -> bool {
-        self.leaving.is_some() && self.leave_after_saving && self.writing > 0
+        self.leaving.is_some() && self.leave_after_saving && !self.writing.is_empty()
     }
 
     /// The project's file, if something else has changed it and the user has to say
@@ -176,13 +192,20 @@ impl Desk {
 
     /// Whether the window may close now.
     pub fn may_quit(&self) -> bool {
-        !self.has_unsaved_work() && self.writing == 0
+        !self.has_unsaved_work() && self.writing.is_empty()
     }
 
     /// The work that would be lost now, and which state of it this is.
     pub fn unsaved_work(&self) -> Option<(Version, &Project)> {
         let session = self.open.as_ref().filter(|s| s.is_unsaved())?;
         Some((session.version(self.opened), session.project()))
+    }
+
+    /// What was to be saved before its clip was left, and may not have been.
+    pub fn unsure(&self) -> impl Iterator<Item = (Version, &Project)> {
+        self.unsure
+            .iter()
+            .map(|save| (save.version, &*save.project))
     }
 
     fn has_unsaved_work(&self) -> bool {
@@ -192,13 +215,14 @@ impl Desk {
     /// Whether the work is on its way to its file just as it is now.
     fn is_being_saved(&self) -> bool {
         let now = self.open.as_ref().map(|s| s.version(self.opened));
-        self.writing > 0 && now.is_some() && now == self.last_save
+        let last = self.last_save.as_ref().filter(|save| save.failed.is_none());
+        !self.writing.is_empty() && now.is_some() && now == last.map(|save| save.version)
     }
 
     fn leave(&mut self, to: Leaving) {
         let unsaved = self.has_unsaved_work();
         // Closing the window would cut off a table as well.
-        let must_wait = to == Leaving::Quit && self.writing > 0 && !unsaved;
+        let must_wait = to == Leaving::Quit && !self.writing.is_empty() && !unsaved;
         if must_wait || (unsaved && self.is_being_saved()) {
             self.leaving = Some(to);
             self.leave_after_saving = true;
@@ -212,6 +236,8 @@ impl Desk {
     }
 
     fn go(&mut self, to: Leaving) {
+        // The user knows of that one, and has decided.
+        self.last_save.take_if(|save| save.failed.is_some());
         self.problem = None;
         self.notice = None;
         // What is found from now on would be lost.
@@ -265,8 +291,10 @@ impl Desk {
         self.leave_after_saving = false;
         if let Some(to) = self.leaving.take() {
             if to == Leaving::Quit {
+                self.unsure
+                    .extend(self.last_save.take_if(|save| save.failed.is_none()));
                 self.open = None;
-                self.writing = 0;
+                self.writing.clear();
             }
             self.go(to);
         }
@@ -315,14 +343,19 @@ impl Desk {
     fn start_saving(&mut self, to: PathBuf, replace: bool) {
         if let Some(session) = &self.open {
             let version = session.version(self.opened);
+            let project = Box::new(session.project().clone());
             self.jobs.push(Job::Save {
-                project: Box::new(session.project().clone()),
+                project: project.clone(),
                 to,
                 version,
                 replace,
             });
-            self.last_save = Some(version);
-            self.writing += 1;
+            self.last_save = Some(Saving {
+                version,
+                project,
+                failed: None,
+            });
+            self.writing.push_back(Some(version));
         }
     }
 
@@ -330,7 +363,7 @@ impl Desk {
         if let Some(session) = &self.open {
             let text = session.table_text();
             self.jobs.push(Job::SaveTable { text, to });
-            self.writing += 1;
+            self.writing.push_back(None);
         }
     }
 
@@ -380,14 +413,14 @@ impl Desk {
     }
 
     fn hear(&mut self, news: News) {
-        if let News::Saved { .. }
-        | News::ChangedElsewhere { .. }
-        | News::TableSaved(_)
-        | News::Failed(_) = news
-        {
-            // The user may have given up on it.
-            self.writing = self.writing.saturating_sub(1);
-        }
+        let written = match news {
+            News::Saved { .. }
+            | News::ChangedElsewhere { .. }
+            | News::TableSaved(_)
+            // They are written one after another. The user may have given up on it.
+            | News::Failed(_) => self.writing.pop_front().flatten(),
+            _ => None,
+        };
         match news {
             News::Opened(opened) => {
                 self.busy = None;
@@ -397,6 +430,7 @@ impl Desk {
                     self.stay();
                     self.problem = Some(not_saved(&file));
                 }
+                self.let_go();
                 self.opened += 1;
                 if let Some(id) = opened.recovered {
                     self.left_behind.clear();
@@ -414,13 +448,17 @@ impl Desk {
             }
             News::Failed(why) => {
                 self.stay();
-                self.problem = Some(why);
+                self.problem = Some(self.failed(written, why));
             }
             News::Saved { to, version } => self.saved(to, version),
-            News::ChangedElsewhere { to, version } if version.clip == self.opened => {
-                self.changed = Some(to);
+            News::ChangedElsewhere { to, version } => {
+                let why = self.failed(Some(version), not_saved(&to));
+                if version.clip == self.opened {
+                    self.changed = Some(to);
+                } else {
+                    self.problem = Some(why);
+                }
             }
-            News::ChangedElsewhere { to, .. } => self.problem = Some(not_saved(&to)),
             News::TableSaved(file) => {
                 self.notice = Some(format!("Saved {}", name(&file)));
                 // Not while the user still has to say where to save the rest.
@@ -444,6 +482,30 @@ impl Desk {
         }
     }
 
+    /// The open clip goes, and perhaps before its last save is done.
+    fn let_go(&mut self) {
+        let Some(save) = self.last_save.take() else {
+            return;
+        };
+        if let Some(why) = &save.failed {
+            self.problem = Some(format!("{why} {LATER}"));
+        }
+        self.unsure.push(save);
+    }
+
+    /// A save did not work. Gives what to tell the user.
+    fn failed(&mut self, version: Option<Version>, why: String) -> String {
+        if let Some(save) = &mut self.last_save
+            && Some(save.version) == version
+        {
+            save.failed = Some(why.clone());
+        }
+        if self.unsure.iter().any(|save| Some(save.version) == version) {
+            return format!("{why} {LATER}");
+        }
+        why
+    }
+
     fn with_session(&mut self, act: impl FnOnce(&mut Session)) {
         if let Some(session) = &mut self.open {
             act(session);
@@ -452,6 +514,8 @@ impl Desk {
 
     fn saved(&mut self, file: PathBuf, version: Version) {
         self.notice = Some(format!("Saved {}", name(&file)));
+        self.last_save.take_if(|save| save.version == version);
+        self.unsure.retain(|save| save.version != version);
         // Another clip may have been opened since.
         if version.clip == self.opened {
             self.with_session(|s| s.was_saved(file, version));
@@ -656,6 +720,7 @@ mod tests {
         desk.leave_without_saving();
         assert!(desk.may_quit());
         assert_eq!(desk.take_requests(), [Request::Quit]);
+        assert_eq!(desk.unsure().count(), 1, "nobody knows yet");
     }
 
     /// Something else has saved to the project's file, and then it is saved here.
@@ -726,6 +791,95 @@ mod tests {
         desk.stay();
         assert!(desk.changed().is_none() && desk.leaving().is_none());
         assert!(!desk.may_quit() && desk.take_requests().is_empty());
+    }
+
+    /// Leave the clip while its first change is being saved. The second is not wanted.
+    fn desk_left_during_a_save() -> (Desk, Fake, Version, Project) {
+        let (mut desk, mut engine) = desk_with_clip();
+        change(&mut desk);
+        desk.save_to("mine.motion".into());
+        let (version, project) = desk.unsaved_work().unwrap();
+        let (version, project) = (version, project.clone());
+        desk.session_mut().unwrap().set_window(15);
+        desk.open_file("other.mp4".into());
+        assert!(!desk.is_waiting_to_leave());
+        desk.leave_without_saving();
+        desk.exchange(&mut engine, &mut Pictures::default());
+        assert_eq!(desk.unsure().count(), 0, "the clip is still open");
+        (desk, engine, version, project)
+    }
+
+    #[test]
+    fn a_save_that_nobody_waits_for_is_remembered_until_it_is_done() {
+        let done: fn(Version) -> News = |version| News::Saved {
+            to: "mine.motion".into(),
+            version,
+        };
+        let changed: fn(Version) -> News = |version| News::ChangedElsewhere {
+            to: "mine.motion".into(),
+            version,
+        };
+        let failed: fn(Version) -> News = |_| News::Failed("The disk is full.".into());
+        for (news, works) in [(done, true), (changed, false), (failed, false)] {
+            // It may end after the next clip has opened, or before.
+            for is_late in [true, false] {
+                let (mut desk, mut engine, version, project) = desk_left_during_a_save();
+                let next = News::Opened(Box::new(opened()));
+                if is_late {
+                    engine.news.push_back(next.clone());
+                    desk.exchange(&mut engine, &mut Pictures::default());
+                    let unsure: Vec<_> = desk.unsure().collect();
+                    assert_eq!(unsure, [(version, &project)]);
+                    assert_eq!(desk.problem, None);
+                }
+                engine.news.push_back(news(version));
+                if !is_late {
+                    engine.news.push_back(next);
+                }
+                desk.exchange(&mut engine, &mut Pictures::default());
+                assert_eq!(desk.unsure().count(), usize::from(!works));
+                let told = desk.problem.as_ref();
+                assert_eq!(told.is_some_and(|why| why.ends_with(LATER)), !works);
+                assert!(desk.may_quit() && desk.changed().is_none());
+            }
+        }
+    }
+
+    /// A table is no reason to say that work was not saved.
+    #[test]
+    fn a_table_that_fails_says_nothing_of_the_clip_before() {
+        let (mut desk, mut engine, version, _) = desk_left_during_a_save();
+        engine.news.push_back(News::Opened(Box::new(opened())));
+        engine.news.push_back(News::Saved {
+            to: "mine.motion".into(),
+            version,
+        });
+        desk.exchange(&mut engine, &mut Pictures::default());
+        desk.save_table_to("a.csv".into());
+        engine
+            .news
+            .push_back(News::Failed("The disk is full.".into()));
+        desk.exchange(&mut engine, &mut Pictures::default());
+        assert_eq!(desk.problem.as_deref(), Some("The disk is full."));
+    }
+
+    #[test]
+    fn what_the_user_knows_was_not_saved_goes_if_the_user_says_so() {
+        for to in [Leaving::Quit, Leaving::Sample] {
+            let (mut desk, mut engine) = desk_with_clip();
+            change(&mut desk);
+            desk.save_to("mine.motion".into());
+            engine
+                .news
+                .push_back(News::Failed("The disk is full.".into()));
+            desk.exchange(&mut engine, &mut Pictures::default());
+            desk.leave(to);
+            assert!(!desk.is_waiting_to_leave());
+            desk.leave_without_saving();
+            engine.news.push_back(News::Opened(Box::new(opened())));
+            desk.exchange(&mut engine, &mut Pictures::default());
+            assert_eq!(desk.unsure().count(), 0);
+        }
     }
 
     /// The next clip would otherwise be saved over the project of the one before.

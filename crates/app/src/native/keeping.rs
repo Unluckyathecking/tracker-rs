@@ -1,7 +1,7 @@
 //! The thread that writes copies of unsaved work. It is not the one that saves
 //! files, as a slow drive can hold that one up for long.
 
-use crate::model::{Decision, LeftBehind, Unreadable};
+use crate::model::{Decision, LeftBehind, Unreadable, Version};
 use std::collections::BTreeMap;
 use std::path::Path;
 use std::sync::mpsc::{Receiver, RecvTimeoutError};
@@ -17,6 +17,10 @@ pub enum Order {
     Keep(Box<Project>),
     /// Nothing is unsaved now.
     Clear,
+    /// The clip has been left while this was being saved.
+    LetGo(Version, Box<Project>),
+    /// And that worked.
+    Saved(Version),
     Decided(Decision),
 }
 
@@ -32,6 +36,7 @@ pub fn keep(folder: &Path, orders: &Receiver<Order>, tell: &dyn Fn(Told)) {
         folder,
         tell,
         own: None,
+        let_go: Vec::new(),
         left_behind: BTreeMap::new(),
         failed: false,
     };
@@ -50,6 +55,11 @@ pub fn keep(folder: &Path, orders: &Receiver<Order>, tell: &dyn Fn(Told)) {
                 waiting = None;
                 copies.clear();
             }
+            Ok(Order::LetGo(version, project)) => {
+                waiting = None;
+                copies.let_go(version, &project);
+            }
+            Ok(Order::Saved(version)) => copies.saved(version),
             Ok(Order::Decided(decision)) => {
                 if matches!(decision, Decision::Recovered(_)) {
                     // It was of the clip before.
@@ -75,6 +85,9 @@ struct Copies<'a> {
     tell: &'a dyn Fn(Told),
     /// The copy of what is open here.
     own: Option<WorkingCopy>,
+    /// Copies of what was being saved when its clip was left. They stay unless that
+    /// worked.
+    let_go: Vec<(Version, WorkingCopy)>,
     /// While they are here, no other window is offered them.
     left_behind: BTreeMap<u64, Recoverable>,
     /// Whether the last copy could not be written. That is told once.
@@ -117,6 +130,19 @@ impl Copies<'_> {
     fn clear(&mut self) {
         if let Some(own) = self.own.take() {
             let _ = own.discard();
+        }
+    }
+
+    fn let_go(&mut self, version: Version, project: &Project) {
+        self.write(project);
+        if let Some(copy) = self.own.take() {
+            self.let_go.push((version, copy));
+        }
+    }
+
+    fn saved(&mut self, version: Version) {
+        for (_, copy) in self.let_go.extract_if(.., |(of, _)| *of == version) {
+            let _ = copy.discard();
         }
     }
 

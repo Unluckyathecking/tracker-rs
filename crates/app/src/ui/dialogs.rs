@@ -97,7 +97,7 @@ fn still_saving(ctx: &Context, desk: &mut Desk) {
     let response = modal(ctx, |ui| {
         ui.heading("Still saving");
         ui.label(format!(
-            "{then} as soon as your file is written. If you do not wait, what is new in it may be lost."
+            "{then} as soon as your file is written. If you do not wait, the file may be missing or out of date. Work that was not saved is then offered the next time the program starts."
         ));
         ui.add_space(8.0);
         ui.horizontal_wrapped(|ui| {
