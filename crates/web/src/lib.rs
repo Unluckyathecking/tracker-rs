@@ -17,13 +17,19 @@ pub struct Timing(order::Order);
 #[wasm_bindgen]
 impl Timing {
     /// `ticks` is the time of every packet in the order stored, `resolution` how many
-    /// make a second. For MP4 and MOV, `moov` holds the contents of that box.
+    /// make a second, and `hidden` the places of packets that are never shown. For MP4
+    /// and MOV, `moov` holds the contents of that box.
     #[wasm_bindgen(constructor)]
-    pub fn new(ticks: &[f64], resolution: f64, moov: Option<Vec<u8>>) -> Result<Self, JsError> {
+    pub fn new(
+        ticks: &[f64],
+        resolution: f64,
+        hidden: &[u32],
+        moov: Option<Vec<u8>>,
+    ) -> Result<Self, JsError> {
         let shown = moov.map_or(Ok(edits::ALL), |moov| edits::shown(&moov))?;
         let ticks: Vec<_> = ticks.iter().map(|tick| tick.round() as i64).collect();
         order::base(resolution)
-            .and_then(|base| order::order(base, &ticks, &shown))
+            .and_then(|base| order::order(base, &ticks, hidden, &shown))
             .map(Self)
             .ok_or_else(|| VideoError::Unreadable("It holds no frames.".into()).into())
     }
