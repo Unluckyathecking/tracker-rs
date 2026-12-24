@@ -5,6 +5,7 @@
 //! would claim several times too much.
 
 use super::Datum;
+use super::assumed::Assumed;
 use super::equations::{Meeting, take_means_out};
 use crate::geom::small_sample_widening;
 use nalgebra::{DMatrix, DVector};
@@ -24,6 +25,7 @@ pub struct Scatter<'a> {
     order: Vec<usize>,
     /// Slow waves over that order, a row for each point.
     waves: DMatrix<f64>,
+    assumed: Option<Assumed>,
 }
 
 /// An uncertainty, and about how many linked points say as much as a separate one.
@@ -38,6 +40,7 @@ impl<'a> Scatter<'a> {
         meeting: &'a Meeting,
         cov: &'a DMatrix<f64>,
         freedom: usize,
+        assumed: Option<Assumed>,
     ) -> Self {
         let times: Vec<f64> = runs.iter().copied().flatten().map(|d| d.time).collect();
         let mut order: Vec<usize> = (0..times.len()).collect();
@@ -56,6 +59,7 @@ impl<'a> Scatter<'a> {
             freedom,
             order,
             waves,
+            assumed,
         }
     }
 
@@ -80,8 +84,19 @@ impl<'a> Scatter<'a> {
         &self.meeting.slopes * (self.cov * mix)
     }
 
-    /// Uncertainty of a sum of such shares, never less than for separate errors.
+    /// Uncertainty of a sum of such shares, never less than for separate errors or for the
+    /// link that is assumed.
     pub fn of(&self, shares: &DVector<f64>) -> Spread {
+        let seen = self.seen(shares);
+        let assumed = self.assumed.as_ref().map_or(0.0, |a| a.sigma(shares));
+        Spread {
+            sigma: seen.sigma.max(assumed),
+            ..seen
+        }
+    }
+
+    /// The same from what the points themselves show.
+    fn seen(&self, shares: &DVector<f64>) -> Spread {
         let size = shares.norm();
         let separate = Spread {
             sigma: size * self.separate(),
@@ -149,7 +164,7 @@ impl<'a> Scatter<'a> {
 }
 
 /// [`small_sample_widening`] between whole numbers.
-fn widening(freedom: f64) -> f64 {
+pub fn widening(freedom: f64) -> f64 {
     let below = freedom.max(1.0).floor();
     let [low, high] = [0, 1].map(|more| small_sample_widening(below as usize + more));
     low + (high - low) * (freedom.max(1.0) - below)
