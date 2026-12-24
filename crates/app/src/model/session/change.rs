@@ -79,8 +79,9 @@ impl Session {
         };
         self.found_nothing = false;
         self.work();
-        // A tool changes nothing that the steps depend on.
-        if parts != self.project().tools {
+        // A tool changes nothing that the steps depend on. A length is set together with
+        // what was said about its distance.
+        if change != SET_LENGTH && parts != self.project().tools {
             return;
         }
         if let (Some(fit), Some(axis)) = (self.object().fit, self.way().axis())

@@ -1,0 +1,110 @@
+//! What was said about how far away the known length was.
+
+use super::*;
+use crate::model::Distance;
+
+const NEARER: Distance = Distance::Other {
+    line: 2.5,
+    motion: 2.0,
+};
+
+#[test]
+fn the_answer_is_kept_with_its_line_and_undone_with_it() {
+    let mut s = session();
+    s.draw_line(Point::new(50.0, 100.0), Point::new(50.0, 200.0));
+    let empty = s.project().clone();
+    s.set_distance(NEARER).unwrap();
+    assert_eq!(s.project(), &empty);
+    s.length_text = "1".into();
+    s.set_length();
+    assert_eq!(s.distance(), NEARER);
+    s.undo();
+    assert_eq!(s.project(), &empty);
+    assert_eq!((s.step(), s.distance()), (Step::Length, Distance::Unknown));
+    s.redo();
+    assert_eq!((s.step(), s.distance()), (Step::Object, NEARER));
+
+    // The same line in other places is still that line, and a new one is not.
+    s.move_end(End::Second, Point::new(50.0, 250.0));
+    s.move_line(Point::new(5.0, 0.0));
+    s.settle();
+    s.change_unit(Unit::Centimetres);
+    assert_eq!(s.distance(), NEARER);
+    s.go_to(Step::Length);
+    s.draw_line(Point::new(0.0, 0.0), Point::new(90.0, 0.0));
+    assert_eq!(s.distance(), Distance::Unknown);
+    s.length_text = "1".into();
+    s.set_length();
+    assert_eq!(s.distance(), Distance::Unknown);
+    assert_eq!(s.distance_doubt(), None);
+}
+
+#[test]
+fn a_no_is_said_wherever_there_are_results_and_changes_no_number() {
+    let mut s = finished();
+    s.set_curve(Some(Model::Parabola));
+    let (graph, before, warnings) = (s.graph(), s.table(), s.warnings());
+
+    s.set_distance(NEARER).unwrap();
+    s.settle();
+    let doubt = "Every length is about 25 % too large.";
+    assert!(s.warnings()[0].starts_with(doubt));
+    assert_eq!(s.warnings()[1..], warnings);
+    assert!(s.table_text().contains(doubt));
+    // Every export prints one or the other.
+    let after = s.table();
+    let covered = after.coverage();
+    assert!(covered.full.starts_with(doubt) && covered.full.ends_with(&before.coverage().full));
+    assert!(covered.brief.starts_with(doubt) && covered.brief.ends_with(&before.coverage().brief));
+    assert_eq!(after.columns(), before.columns());
+    assert_eq!(s.graph(), graph);
+
+    s.set_distance(Distance::Same).unwrap();
+    assert_eq!(s.warnings(), warnings);
+    assert_eq!(s.table(), before);
+    s.settle();
+    s.undo();
+    s.undo();
+    assert_eq!((s.step(), s.distance()), (Step::Graph, Distance::Unknown));
+}
+
+#[test]
+fn without_a_line_there_is_nothing_to_say_about_it() {
+    let mut s = session();
+    s.skip_length();
+    follow(&mut s, 0, FRAMES);
+    assert_eq!(s.distance_doubt(), None);
+}
+
+/// A later version may have said that every length is wrong.
+#[test]
+fn what_cannot_be_read_is_a_warning_and_is_left_alone() {
+    #[derive(Default, PartialEq, serde::Serialize, serde::Deserialize)]
+    enum Later {
+        #[default]
+        Unknown,
+        Behind,
+    }
+    #[derive(Default, PartialEq, serde::Serialize, serde::Deserialize)]
+    struct Kept {
+        distance: Later,
+    }
+    let mut s = finished();
+    let distance = Later::Behind;
+    s.set_part("length line", "", &Kept { distance }).unwrap();
+    let before = s.project().clone();
+    assert!(s.warnings()[0].contains("cannot be read"));
+    assert!(s.table_text().contains("cannot be read"));
+    assert!(s.set_distance(Distance::Same).is_err());
+    assert_eq!(s.project(), &before);
+}
+
+#[test]
+fn distances_from_a_file_are_checked() {
+    let mut s = finished();
+    let (line, motion) = (-1.0, 2.0);
+    s.set_distance(Distance::Other { line, motion }).unwrap();
+    let (line, motion) = (0.0, 0.0);
+    assert_eq!(s.distance(), Distance::Other { line, motion });
+    assert!(s.warnings()[0].starts_with("The line was not as far"));
+}
