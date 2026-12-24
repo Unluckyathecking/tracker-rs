@@ -107,7 +107,10 @@ fn what_an_uncertainty_covers_is_said_beside_the_table_and_the_curve() {
     let curve = "For c and A it includes the error of placing the scale, which shifts them all \
                  together. The scale cannot change p or T, so its error is not in them.";
     let end = "Times are taken as exact. Any error in the length given for the scale, where you \
-               put the zero point or how the axes were turned is not included.";
+               put the zero point or how the axes were turned is not included. The uncertainty \
+               of a position includes the error of your clicks, taken as 0.5 px for a followed \
+               object. Points followed from one click share it, so distances between them are \
+               known better.";
     let analysis = analyse(&scaled(project(marks()), 40.0));
     let about = |what: &str| format!("± gives a 95 % interval. {what} {end}");
     assert_eq!(analysis.about_uncertainties(), about(table));

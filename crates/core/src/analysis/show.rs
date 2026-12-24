@@ -163,7 +163,9 @@ impl Analysis {
         };
         format!(
             "{scale} Times are taken as exact. Any error in {length}where you put the zero point or \
-             how the axes were turned is not included."
+             how the axes were turned is not included. The uncertainty of a position includes the \
+             error of your clicks, taken as 0.5 px for a followed object. Points followed from one \
+             click share it, so distances between them are known better."
         )
     }
 
