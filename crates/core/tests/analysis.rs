@@ -265,11 +265,14 @@ fn a_table_says_what_its_uncertainties_cover() {
         lines[1]
     );
     assert!(!about.starts_with(['=', '+', '-', '@', '\t']) && !about.contains('"'));
+    // Then the note of the speeds, and nothing after it.
+    let (second, rest) = lines[2..].split_first().unwrap();
     assert!(
-        lines[2..]
-            .iter()
-            .all(|line| line.ends_with(",\"yes\",0.5,"))
+        second.contains(",\"yes\",0.5,\"Neighbouring speeds are "),
+        "{second}"
     );
+    assert_eq!(rest.len(), 1);
+    assert!(rest.iter().all(|line| line.ends_with(",\"yes\",0.5,")));
     // Without rows there is nothing to say it about.
     let none = analyse(&project([])).csv();
     assert_eq!(none.lines().count(), 1);

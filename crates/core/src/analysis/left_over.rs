@@ -7,6 +7,8 @@ use crate::project::FitChoice;
 use crate::table::{Column, Table, Value};
 use std::collections::BTreeMap;
 
+const OWN_ERROR: &str = "For distances from the curve, ± is only what differs from point to point.";
+
 /// How far one point lies from a curve.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct LeftOver {
@@ -63,13 +65,9 @@ impl Analysis {
         let frames = self.lines().into_iter().map(|line| line.frame());
         let values = frames.map(|frame| Value::measured(*left.get(&frame)?));
         let column = Column::numbers(Self::LEFT_OVER, "", &self.unit, values);
-        let table = self.table().with_column(column);
-        let mut coverage = self.coverage();
-        coverage.full +=
-            " For distances from the curve it is only what differs from point to point.";
+        let table = self.table().with_column(column.with_note(OWN_ERROR));
         table
             .expect("the column has an entry for each line")
-            .with_coverage(coverage)
             .with_doubts(fit.doubts.clone())
     }
 }
