@@ -1,11 +1,12 @@
 //! Speed and acceleration from positions at uneven times.
 
-use crate::geom::{Cov2, Measured, Point, small_sample_widening_between};
+use crate::geom::{Cov2, Measured, Point};
 use nalgebra::{Matrix3, Vector3};
 use serde::{Deserialize, Serialize};
 use spread::{Bends, Noise};
 use std::ops::Range;
 
+mod noise;
 mod spread;
 
 pub const MIN_WINDOW: usize = 3;
@@ -59,8 +60,10 @@ pub struct State {
 ///
 /// Samples must be in time order with no repeats. Any that are not finite are
 /// left out of the result. The stated uncertainties of
-/// the positions set their relative weights; the overall noise level comes from
-/// the scatter about the fits when there are enough points to judge it.
+/// the positions set their relative weights; the noise level comes from the scatter
+/// about the fits when there are enough points to judge it. Before and after a sudden
+/// change, such as a bounce or letting go, each part's scatter sets the uncertainty of
+/// its own positions, if there are at least five points on each side.
 ///
 /// The uncertainties of speed and acceleration also allow for errors that go together
 /// in neighbouring frames, and for motion that bends more than the window can follow.
@@ -71,8 +74,9 @@ pub struct State {
 /// - Quick changes that aren't as sharp: a cart let go at 30 frames a second (78 and
 ///   55 %), a ball caught over 0.1 s (54 and 17 %), a spring that takes 0.2 s for each
 ///   swing, or a picture that the video shows twice.
-/// - Fewer than 30 points whose errors go together: 79 and 84 % for 20 points with a link
-///   of 0.45 between neighbours.
+/// - Fewer than 30 points, or parts that short between gaps, whose errors go together: 79
+///   and 84 % for 20 points with a link of 0.45 between neighbours, and 78 and 84 % for
+///   three parts of 14.
 /// - Fewer than ten points, also between two gaps, or fewer than twelve to a swing in a
 ///   short run, don't show enough of a bend.
 pub fn differentiate(samples: &[Sample], window: usize) -> Vec<State> {
@@ -140,6 +144,8 @@ struct Datum {
     time: f64,
     value: f64,
     sigma: f64,
+    /// Real scatter over the stated.
+    noise: f64,
 }
 
 struct Quadratic {
@@ -167,21 +173,30 @@ fn along_axis(
                     time: s.time,
                     value,
                     sigma: sigma.max(least),
+                    noise: 1.0,
                 }
             };
             run.iter().map(datum).collect()
         })
         .collect();
-    let noise = noise_factor(&runs);
+    let levels = noise::levels(&runs);
+    let runs: Vec<Vec<Datum>> = runs
+        .into_iter()
+        .zip(levels)
+        .map(|(run, levels)| {
+            let with = |(datum, noise)| Datum { noise, ..datum };
+            run.into_iter().zip(levels).map(with).collect()
+        })
+        .collect();
     let spread = match errors {
-        Errors::All => Noise::judge(&runs, noise),
+        Errors::All => Noise::judge(&runs),
         // Stretches would take a tight turn for noise.
-        Errors::Scatter => Noise::separate(&runs, noise),
+        Errors::Scatter => Noise::separate(&runs),
     };
     runs.iter()
         .map(|points| {
             let bends = Bends::new(points, window, &spread, errors);
-            derivatives(points, window, noise, &bends)
+            derivatives(points, window, &bends)
         })
         .collect()
 }
@@ -202,10 +217,10 @@ fn least_sigma(points: impl Iterator<Item = (f64, f64)>) -> f64 {
     }
 }
 
-fn derivatives(points: &[Datum], window: usize, noise: f64, bends: &Bends) -> Vec<Derivatives> {
+fn derivatives(points: &[Datum], window: usize, bends: &Bends) -> Vec<Derivatives> {
     (0..points.len())
         .map(|i| {
-            let here = Measured::new(points[i].value, points[i].sigma * noise);
+            let here = Measured::new(points[i].value, points[i].sigma * points[i].noise);
             let fit = quadratic(nearest(points, i, window), points[i].time);
             let sigmas = bends.sigmas(i);
             let smoothed = |k: usize| {
@@ -234,45 +249,6 @@ fn nearest_range(points: &[Datum], i: usize, window: usize) -> Range<usize> {
         }
     }
     lo..hi
-}
-
-/// How much larger the real scatter is than the stated uncertainties.
-fn noise_factor(runs: &[Vec<Datum>]) -> f64 {
-    let long = || runs.iter().filter(|run| run.len() >= NOISE_WINDOW);
-    // Overlapping windows are fine for an average.
-    let groups: Vec<&[Datum]> = long()
-        .flat_map(|run| (0..run.len()).map(|i| nearest(run, i, NOISE_WINDOW)))
-        .collect();
-    let span = |g: &[Datum]| g[g.len() - 1].time - g[0].time;
-    let usual = median(groups.iter().map(|g| span(g)).collect());
-    let (mut chi2, mut freedom) = (0.0, 0.0);
-    // Misfit across a gap is not noise.
-    for group in groups.iter().filter(|g| span(g) <= 2.0 * usual) {
-        if let Some(fit) = quadratic(group, group[0].time) {
-            chi2 += fit.chi2;
-            freedom += (group.len() - 3) as f64;
-        }
-    }
-    if freedom == 0.0 {
-        return 1.0;
-    }
-    // No track is free of error, even one that never moves.
-    const LEAST: f64 = 0.1;
-    let spare = long()
-        .map(|run| spare_points(run, |g| span(g) <= 2.0 * usual))
-        .sum();
-    (chi2 / freedom).sqrt().max(LEAST) * small_sample_widening_between(spare)
-}
-
-/// How many spare points the windows that are used are worth. By the rule of
-/// Satterthwaite (1946), windows that overlap are worth 2 for the first, and 4/7 for
-/// each one after.
-fn spare_points(run: &[Datum], is_used: impl Fn(&[Datum]) -> bool) -> f64 {
-    let used: Vec<bool> = run.windows(NOISE_WINDOW).map(is_used).collect();
-    used.split(|is_used| !is_used)
-        .filter(|stretch| !stretch.is_empty())
-        .map(|stretch| 2.0 + (stretch.len() - 1) as f64 * 4.0 / 7.0)
-        .sum()
 }
 
 fn quadratic(points: &[Datum], at: f64) -> Option<Quadratic> {
