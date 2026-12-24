@@ -3,7 +3,7 @@
 use crate::geom::{Cov2, Point};
 use crate::image::Yuv;
 use crate::project::{Mark, Project};
-use crate::track::{Miss, Object, Tracker};
+use crate::track::{Guess, Miss, Object, Tracker};
 use crate::video::{Frame, Frames, Picture, Video, VideoError};
 use thiserror::Error;
 
@@ -23,6 +23,10 @@ pub enum FollowError {
     Video(#[from] VideoError),
     #[error("That point is outside the picture.")]
     Outside,
+    /// Any of these could be what was clicked, clearest first. To follow one, click
+    /// its centre and give its radius.
+    #[error("{}", unclear(.0))]
+    Unclear(Vec<Object>),
     #[error("The radius must be more than zero.")]
     Radius,
     #[error("The last frame to search comes before the frame that was clicked.")]
@@ -30,9 +34,17 @@ pub enum FollowError {
     #[error("Frame {0} of this video cannot be shown, so nothing can be followed from it.")]
     NoPicture(usize),
     #[error(
-        "There is nothing to follow there. Click something that stands out from what is behind it."
+        "Nothing there has a clear outline. Click something that stands out from what is behind it, or give its size."
     )]
     Nothing,
+}
+
+fn unclear(choices: &[Object]) -> &'static str {
+    if choices.len() == 1 {
+        "The place you clicked looks different from the rest of the outline around it. If that is the object, choose it. If not, give the size of the one you want."
+    } else {
+        "More than one object could be what you clicked. Choose the outline that fits it, or give its size."
+    }
 }
 
 /// Follows one click through pictures given to it one at a time, whoever decodes
@@ -62,7 +74,11 @@ impl Follower {
                 Object::sized(image, target.at, radius)
             }
             Some(_) => return Err(FollowError::Radius),
-            None => Object::under(image, target.at),
+            None => match Object::guess(image, target.at) {
+                Guess::Clear(object) => object,
+                Guess::Unclear(choices) => return Err(FollowError::Unclear(choices)),
+                Guess::Nothing => return Err(FollowError::Nothing),
+            },
         };
         let tracker = Tracker::new(image, object, time).ok_or(FollowError::Nothing)?;
         let mark = Mark {
