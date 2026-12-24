@@ -1,7 +1,7 @@
 //! Undo a bent lens and a tilt, and say how certain that is.
 
 use super::fit::{BULGE, Fitted, Numbers, TILT, seen};
-use crate::calibration::{CLICK_SIGMA, Lens, apply};
+use crate::calibration::{Lens, apply};
 use crate::geom::Point;
 use nalgebra::{Matrix3, Matrix6};
 
@@ -65,11 +65,12 @@ impl Correction {
     /// The best guess.
     pub const SURE: [f64; DOUBTS] = [0.0; DOUBTS];
 
-    /// How many standard errors of each doubt it is to move one of them.
-    pub fn moved(click: usize, by: Point) -> [f64; DOUBTS] {
+    /// How many standard errors of each doubt it is to move one of them. `error` is that of a
+    /// click.
+    pub fn moved(click: usize, by: Point, error: f64) -> [f64; DOUBTS] {
         std::array::from_fn(|doubt| match doubt.checked_sub(2 * click) {
-            Some(0) => by.x / CLICK_SIGMA,
-            Some(1) => by.y / CLICK_SIGMA,
+            Some(0) => by.x / error,
+            Some(1) => by.y / error,
             _ => 0.0,
         })
     }

@@ -97,7 +97,8 @@ fn on_picture(session: &Session, at: Point) -> Point {
 /// How long it is really, or why nobody can say.
 pub fn length(session: &Session, tape: &Tape) -> Result<Measured, String> {
     let ruler = Ruler::new(session.project()).map_err(|why| why.to_string())?;
-    let (from, to) = (Place::click(tape.from), Place::click(tape.to));
+    let click = session.project().calibration.click_error();
+    let (from, to) = (Place::click(tape.from, click), Place::click(tape.to, click));
     let found = ruler.tape(from, to).map_err(|why| why.to_string())?;
     Ok(found.length.measured())
 }

@@ -13,8 +13,14 @@ pub use marks::{MARKS_ADVICE, Replaced};
 /// Pixels between the ends of a line below which it has no length.
 const NO_LENGTH: f64 = 1e-6;
 
-/// How well a person can place a point by hand, in pixels.
+/// The best that a person can place a point by hand, in pixels. In most videos it is worse:
+/// ask [`Calibration::click_error`].
 pub const CLICK_SIGMA: f64 = 0.5;
+
+/// A click is out by about one point of the screen, and this many of them show the longer
+/// side of the picture. Nobody has measured either. To do so, let several students click the
+/// same sharp corners again and again, on the screens they use, and take the scatter.
+const POINTS_ACROSS: f64 = 800.0;
 
 /// What fixes the size of things.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
@@ -91,6 +97,13 @@ impl Lens {
         }
     }
 
+    /// See [`Calibration::click_error`]. It takes the longer side because that is the safe
+    /// one: an upright picture is often shown smaller, to fit its height.
+    fn click_error(&self) -> f64 {
+        let longer = 2.0 * self.centre.x.max(self.centre.y);
+        CLICK_SIGMA.max(longer / POINTS_ACROSS)
+    }
+
     fn straighten(&self, p: Point) -> Point {
         let d = p - self.centre;
         let r2 = (d.length() / self.half_diagonal).powi(2);
@@ -118,7 +131,7 @@ impl Lens {
         let bent = |bulge: f64| {
             let lens = Self { bulge, ..self };
             let pts: Vec<Point> = points.iter().map(|p| lens.straighten(*p)).collect();
-            crookedness(&pts) / CLICK_SIGMA.powi(2)
+            crookedness(&pts) / self.click_error().powi(2)
         };
         const LIMIT: f64 = 0.5;
         const STEPS: i32 = 100;
@@ -162,6 +175,15 @@ impl Calibration {
             angle: 0.0,
             unit: "m".into(),
         }
+    }
+
+    /// The standard error of a place put by hand, in pixels of the video. Whatever needs it
+    /// takes it from here, so that no two parts of the program disagree.
+    ///
+    /// The screen shows a large picture smaller than it is, so there a click covers several
+    /// pixels.
+    pub fn click_error(&self) -> f64 {
+        self.lens.click_error()
     }
 
     pub fn unit(&self) -> &str {
@@ -224,7 +246,7 @@ impl Calibration {
         if self.along_marks_uncertainty().is_some() {
             return None;
         }
-        let ends = CLICK_SIGMA * std::f64::consts::SQRT_2;
+        let ends = self.click_error() * std::f64::consts::SQRT_2;
         Some(match self.scale {
             None => 0.0,
             Some(Scale::Line { a, b, .. }) => ends / a.distance(b).max(1.0),
@@ -312,6 +334,11 @@ impl Mapping {
         (apply(&self.plane, self.lens.straighten(pixel)) - self.origin).rotated(-self.angle)
     }
 
+    /// As [`Calibration::click_error`].
+    pub(crate) fn click_error(&self) -> f64 {
+        self.lens.click_error()
+    }
+
     pub fn to_pixel(&self, world: Point) -> Point {
         let plane = world.rotated(self.angle) + self.origin;
         self.lens.bend(apply(&self.back, plane))
@@ -353,7 +380,21 @@ mod tests {
         );
         let cov = m.covariance(Point::new(200.0, 100.0), Cov2::round(1.0));
         assert!((cov.sigma_x() - 0.01).abs() < 1e-9);
-        assert!((cal.scale_uncertainty().unwrap() - 0.5 * 2f64.sqrt() / 200.0).abs() < 1e-12);
+        assert!((cal.scale_uncertainty().unwrap() - 0.8 * 2f64.sqrt() / 200.0).abs() < 1e-12);
+    }
+
+    #[test]
+    fn a_click_is_out_by_a_point_of_the_screen_and_never_under_half_a_pixel() {
+        for ((width, height), error) in [
+            ((320, 240), 0.5),
+            ((640, 480), 0.8),
+            ((1920, 1080), 2.4),
+            ((1080, 1920), 2.4),
+            ((3840, 2160), 4.8),
+        ] {
+            let found = Calibration::pixels(width, height).click_error();
+            assert!((found - error).abs() < 1e-12, "{width} x {height}: {found}");
+        }
     }
 
     #[test]

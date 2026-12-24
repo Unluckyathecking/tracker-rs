@@ -1,6 +1,6 @@
 //! How certain the mark is that places are measured from.
 
-use super::{Row, place_error};
+use super::{Row, place_error, runs};
 use crate::calibration::Mapping;
 use crate::geom::Measured;
 use crate::kinematics::Vector;
@@ -47,7 +47,8 @@ impl ZeroError {
             None => is_own && mark.run.is_none() && row.by_hand,
         };
         let next = rows.iter().find(is_alike);
-        let alone = || place_error(mapping, mark.pixel, mark.cov);
+        let own = runs::own_error(mark, mapping.click_error());
+        let alone = || place_error(mapping, mark.pixel, own);
         Self {
             frame: None,
             scatter: next.map_or_else(alone, |row| row.state.position),
