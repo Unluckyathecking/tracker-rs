@@ -332,6 +332,18 @@ fn the_graph_is_large_enough_on_a_small_screen() {
     assert!(least >= 250.0, "{heights:#?}");
 }
 
+/// The steps before it need more room.
+#[test]
+fn the_strip_above_the_graph_is_low_on_a_small_screen() {
+    let mut person = Person::at(LAPTOP_AT_200);
+    graph_the_sample(&mut person);
+    let below = person.window.get_by_label("What to draw").rect().top();
+    // A button is in the middle of the strip, which should be 27 high. The rest is a
+    // margin.
+    let half = below - person.find("Move point").y;
+    assert!(half < 25.0, "{half}");
+}
+
 #[test]
 fn more_detail_says_nothing_twice_and_keeps_each_number_on_one_line() {
     for size in [LAPTOP_AT_200, LAPTOP] {
