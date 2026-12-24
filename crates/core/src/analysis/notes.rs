@@ -3,7 +3,7 @@
 use super::Row;
 use super::runs::{Used, is_wanted};
 use crate::geom::Measured;
-use crate::project::{Project, TrackedObject};
+use crate::project::{Project, TrackedObject, quoted};
 use crate::table::{Decimal, Value};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -27,6 +27,7 @@ pub(super) fn notes(
         unknown_rate(project),
         misplaced(used),
         left_out(object),
+        zero_elsewhere(project, object, rows),
         gaps(project, object, rows),
         lost_at_end(project, object, rows),
         restarted(rows),
@@ -73,6 +74,29 @@ fn left_out(object: &TrackedObject) -> Option<String> {
         .filter(|f| marks.contains_key(f))
         .count();
     (n > 0).then(|| format!("You left out {}.", counted(n, "point")))
+}
+
+/// Why the table does not start from nothing, if the user did not choose that.
+fn zero_elsewhere(project: &Project, object: &TrackedObject, rows: &[Row]) -> Option<String> {
+    let (owner, frame, first) = project.first_mark()?;
+    rows.first()?;
+    let own = object.marks.get(&frame);
+    let used = own.filter(|_| !object.left_out.contains(&frame));
+    let time = project.time_origin.is_none() && used.is_none();
+    let place =
+        project.calibration.origin.is_none() && used.is_none_or(|own| own.pixel != first.pixel);
+    let what = match (time, place) {
+        (true, true) => "Time and place count",
+        (true, false) => "Time counts",
+        (false, true) => "Place counts",
+        (false, false) => return None,
+    };
+    Some(if own == Some(first) {
+        format!("{what} from the first point, in frame {frame}, though you left it out.")
+    } else {
+        let name = quoted(&owner.name);
+        format!("{what} from the first mark of another object, {name}, in frame {frame}.")
+    })
 }
 
 fn gaps(project: &Project, object: &TrackedObject, rows: &[Row]) -> Option<String> {
@@ -124,13 +148,15 @@ fn lost_at_end(project: &Project, object: &TrackedObject, rows: &[Row]) -> Optio
 
 fn restarted(rows: &[Row]) -> Option<String> {
     let runs: BTreeSet<u32> = rows.iter().filter_map(|row| row.run).collect();
-    (runs.len() > 1).then(|| {
-        format!(
-            "The object was clicked again {}. Positions can jump by about a pixel there. \
-             Speeds, accelerations and curves allow for it.",
-            counted(runs.len() - 1, "time")
-        )
-    })
+    let often = match runs.len() {
+        0 | 1 => return None,
+        2 => "once".into(),
+        n => counted(n - 1, "time"),
+    };
+    Some(format!(
+        "The object was clicked again {often}. Positions can jump by about a pixel there. \
+         Speeds, accelerations and curves allow for it."
+    ))
 }
 
 fn without_speed(rows: &[Row]) -> Option<String> {

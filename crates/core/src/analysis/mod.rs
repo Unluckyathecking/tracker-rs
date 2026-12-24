@@ -19,7 +19,7 @@ pub struct Row {
     pub frame: usize,
     /// Seconds from the start of the video, as the file tells it.
     pub video_time: f64,
-    /// The time is in real seconds from the project's time origin. The
+    /// The time is in real seconds from [`Project::zero`]. The
     /// uncertainties are those that differ from point to point, which is what
     /// fitting needs. To show a value, take it from [`Analysis::value`].
     pub state: State,
@@ -88,8 +88,8 @@ impl Analysis {
         Some(with_scale(placed, self.scale_error, 1))
     }
 
-    /// A curve through one axis. Its `t` counts from the project's time origin, as
-    /// in the table. Uncertainties include the clicks and the scale. Show
+    /// A curve through one axis. Its `t` counts from [`Project::zero`], as in
+    /// the table. Uncertainties include the clicks and the scale. Show
     /// [`Analysis::about_fit`] with it.
     pub fn fit(&self, choice: FitChoice) -> Result<Fit, FitError> {
         self.fit_with_notes(choice).map(|(fit, _)| fit)
