@@ -86,6 +86,52 @@ fn a_rival_is_on_show_too_but_fainter() {
     }
 }
 
+/// Where these words are, all of them on show and none on the video.
+fn words_on_show(person: &Person<'_>, size: Vec2, words: &str) -> Rect {
+    let is_it = |node: &AccessKitNode<'_>| {
+        node.role() == Role::Label && node.value().is_some_and(|value| value == words)
+    };
+    let place = person.window.get_by(is_it).rect();
+    let window = Rect::from_min_size(Pos2::ZERO, size);
+    assert!(window.contains_rect(place), "{words} at {size}: {place}");
+    let is_video =
+        |node: &AccessKitNode<'_>| node.label().is_some_and(|l| l.starts_with("Video. "));
+    let video = person.window.get_by(is_video).rect();
+    assert!(place.bottom() <= video.top(), "{words} at {size}: {place}");
+    place
+}
+
+/// Nor does the video move when the words change.
+#[test]
+fn a_click_that_finds_nothing_says_so_and_one_drag_is_enough() {
+    let how = "Drag from the object's middle to its edge. Or click its middle, then its edge.";
+    for size in SIZES {
+        let (mut person, held) = person_at(size);
+        let at = person.on_screen(HERE);
+        move_to(&mut person, at);
+        quick_click(&mut person, at);
+        assert_eq!(person.on_screen(HERE), at, "looking at {size}");
+        held.answer(Guess::Nothing);
+        pass(&mut person, 0.6);
+        assert_eq!(person.on_screen(HERE), at, "nothing at {size}");
+        words_on_show(&person, size, "No clear edge found here.");
+        words_on_show(&person, size, how);
+        let to = person.on_screen(HERE + Point::new(0.0, 25.0));
+        drag(&mut person, at, to);
+        assert_drawn(&held, HERE, 25.0);
+
+        // Whoever chose to draw it has not failed to find anything.
+        let (mut person, held) = ask(size, Guess::Unclear(vec![object(HERE, 60.0)]));
+        person.click("Draw it");
+        pass(&mut person, 0.6);
+        assert_eq!(person.on_screen(HERE), at, "drawing at {size}");
+        words_on_show(&person, size, "Draw a circle round the object.");
+        words_on_show(&person, size, how);
+        drag(&mut person, at, to);
+        assert_drawn(&held, HERE, 25.0);
+    }
+}
+
 /// Also what to do if it is something else, and all of it at once.
 #[test]
 fn the_question_says_what_to_do_if_the_circle_is_wrong() {
@@ -101,19 +147,10 @@ fn the_question_says_what_to_do_if_the_circle_is_wrong() {
     for size in SIZES {
         for (all, words) in cases.clone() {
             let (person, _) = ask(size, Guess::Unclear(all));
-            let is_it = |node: &AccessKitNode<'_>| {
-                node.role() == Role::Label && node.value().is_some_and(|value| value == words)
-            };
-            let place = person.window.get_by(is_it).rect();
-            let window = Rect::from_min_size(Pos2::ZERO, size);
-            assert!(window.contains_rect(place), "{words} at {size}: {place}");
+            let place = words_on_show(&person, size, words);
             assert!(place.height() < 20.0, "{words} at {size}: {place}");
             // It is no use to somebody who cannot drag.
             person.find("Draw it");
-            let is_video =
-                |node: &AccessKitNode<'_>| node.label().is_some_and(|l| l.starts_with("Video. "));
-            let video = person.window.get_by(is_video).rect();
-            assert!(place.bottom() <= video.top(), "{words} at {size}");
         }
     }
 }

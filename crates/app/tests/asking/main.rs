@@ -654,7 +654,7 @@ fn a_circle_is_drawn_with_two_clicks_or_the_keyboard() {
     quick_click(&mut person, at);
     held.answer(Guess::Nothing);
     pass(&mut person, 0.6);
-    assert!(person.sees("Draw a circle round the object."));
+    assert!(person.sees("No clear edge found here."));
     quick_click(&mut person, at);
     assert!(person.sees("Click the edge of the object."));
     // The second half of a double click is no edge.

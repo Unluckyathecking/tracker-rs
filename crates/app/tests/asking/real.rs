@@ -92,7 +92,7 @@ fn open_by<'a>(size: Vec2, clip: PathBuf, is_dropped: bool) -> Person<'a> {
     person
 }
 
-fn assert_ball_is_followed(person: &Person<'_>) {
+fn assert_is_followed(person: &Person<'_>) {
     let marks = &person.session().object().marks;
     assert_eq!(marks.len(), FRAMES);
     for (frame, mark) in marks {
@@ -117,7 +117,7 @@ fn one_more_click_says_that_a_ball_in_the_light_is_meant() {
             let has_asked = person.click_the_circle_at(rolled(0));
             assert!(has_asked, "or this counts something else, at {size}");
             person.wait("tracking to end", |p| p.is_tracked());
-            assert_ball_is_followed(&person);
+            assert_is_followed(&person);
             person.tell_actions(&format!("{way}, ball in the light, to graph"), has_asked);
             assert_eq!(person.did.len(), most, "{:#?}", person.did);
 
@@ -142,8 +142,40 @@ fn one_drag_is_enough_when_the_program_is_not_sure() {
         person.wait("the question", |p| p.session().is_asking());
         person.drag_on_video(rolled(0), rolled(0) + Point::new(0.0, BALL));
         person.wait("tracking to end", |p| p.is_tracked());
-        assert_ball_is_followed(&person);
+        assert_is_followed(&person);
         assert!(person.did.len() <= 6, "{:#?}", person.did);
+    }
+}
+
+/// No circle fits a long block, so a click on it finds nothing.
+#[test]
+fn a_click_that_finds_nothing_and_one_drag_lead_to_a_graph() {
+    let half = Point::new(45.0, 9.0);
+    for size in [LAPTOP_AT_200, LAPTOP] {
+        let folder = TempDir::new().unwrap();
+        let clip = write(&folder, |frame| {
+            picture(|p| {
+                let off = p - rolled(frame);
+                let is_here = off.x.abs() < half.x && off.y.abs() < half.y;
+                if is_here { 250 } else { 100 }
+            })
+        });
+        let mut person = open(size, clip);
+        person.click_on_video(rolled(0));
+        person.wait("an answer", |p| p.session().is_asking());
+        assert_eq!(
+            person.session().offered(),
+            None,
+            "or this counts something else"
+        );
+        assert!(person.sees("No clear edge found here."), "at {size}");
+        person.drag_on_video(rolled(0), rolled(0) + Point::new(half.x, 0.0));
+        person.wait("tracking to end", |p| p.is_tracked());
+        assert_is_followed(&person);
+        person.tell_actions("dropped clip, nothing found, then a drag, to graph", true);
+        assert_eq!(person.did.len(), MOST_ACTIONS, "{:#?}", person.did);
+        person.click("Parabola");
+        person.tell_actions("dropped clip, nothing found, then a drag, to curve", true);
     }
 }
 

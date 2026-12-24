@@ -16,7 +16,8 @@ const ONE: &str = "If so, click in it. If not, drag from the object's middle to 
 const TWO: &str = "Click in it. If neither, drag from the object's middle to its edge.";
 const MORE: &str = "Click in it. If none, drag from the object's middle to its edge.";
 
-/// The same for somebody who got here with the keyboard.
+const DRAG: &str = "Drag from the object's middle to its edge. Or click its middle, then its edge.";
+/// The same as with a circle for somebody who got here with the keyboard.
 const BY_KEY: &str = "If so, press Enter. If not, choose Draw it.";
 const CHOOSE_BY_KEY: &str = "Arrow keys show each, Enter takes it. If none, choose Draw it.";
 
@@ -59,8 +60,8 @@ pub fn height(ui: &Ui, session: &Session, screen: &Screen) -> f32 {
     // Rounding must not make it one line less here.
     let left = all - buttons - 2.0;
     let title = size(ui, WHICH, FontId::proportional(TITLE), left).y;
-    let hint = [ONE, TWO].map(|hint| size(ui, hint, FontId::proportional(HINT), all).y);
-    let words = title.max(spacing.interact_size.y) + 1.0 + hint[0].max(hint[1]);
+    let hints = [ONE, TWO, DRAG].map(|hint| size(ui, hint, FontId::proportional(HINT), all).y);
+    let words = title.max(spacing.interact_size.y) + 1.0 + hints.into_iter().fold(0.0, f32::max);
     words.max(before)
 }
 
@@ -73,7 +74,6 @@ fn size(ui: &Ui, text: &str, font: FontId, width: f32) -> Vec2 {
 /// What tracking has to know first.
 pub fn words(session: &Session, screen: &Screen) -> (String, String) {
     let own = |title: &str, hint: &str| (title.to_owned(), hint.to_owned());
-    let how = "Press on its middle and drag to its edge.";
     match session.offered() {
         Some(_) => match session.other_outlines().count() {
             // Moving the pointer takes the cross away.
@@ -91,10 +91,9 @@ pub fn words(session: &Session, screen: &Screen) -> (String, String) {
             "Mark the object by hand in each frame instead.",
             &format!("{TAKEN_BACK} {AFTER_LOSS}"),
         ),
-        None => own(
-            "Draw a circle round the object.",
-            &format!("{how} Or click its middle and then its edge."),
-        ),
+        // There was a click, and no circle came of it.
+        None if session.asked_at().is_some() => own("No clear edge found here.", DRAG),
+        None => own("Draw a circle round the object.", DRAG),
     }
 }
 
