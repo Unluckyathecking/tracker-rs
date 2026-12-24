@@ -33,15 +33,20 @@ fn by_hand(frame: usize) -> Mark {
     Mark::by_hand(t, Point::new(100.0 + 90.0 * t, 50.0 + 80.0 * t * t), 6.0)
 }
 
-/// Click in frame `start` and follow. In `seen` a dot is a frame where the object is found
-/// and an x is one where it is missed.
+/// Click in frame `start` and follow; see [`go_on`].
 fn follow(project: &mut Project, start: usize, seen: &str) {
-    let run = Some(project.objects[0].next_run());
-    for (frame, seen) in (start..).zip(std::iter::once('.').chain(seen.chars())) {
-        let sigma = if frame == start { 0.0 } else { 0.05 };
+    let run = project.objects[0].next_run();
+    go_on(project, run, start, &format!("!{seen}"));
+}
+
+/// What a run finds from frame `from` on. In `seen` a dot is a frame where the object is
+/// found, an x is one where it is missed, and ! is the click.
+fn go_on(project: &mut Project, run: u32, from: usize, seen: &str) {
+    for (frame, seen) in (from..).zip(seen.chars()) {
+        let sigma = if seen == '!' { 0.0 } else { 0.05 };
         let mark = Mark {
             cov: Cov2::round(sigma),
-            run,
+            run: Some(run),
             ..by_hand(frame)
         };
         let step = Step {
@@ -197,6 +202,24 @@ fn a_mark_stays_until_the_place_is_put_again_or_confirmed() {
     let mut project = stopped();
     follow(&mut project, 10, "..");
     assert_eq!(project.objects[0].to_check, [].into());
+}
+
+#[test]
+fn a_run_with_a_miss_stays_in_doubt_whatever_is_done_to_its_places() {
+    // Placing the missed frame by hand settles that frame alone, during the run or after.
+    let mut project = followed(0, "x");
+    project.put(0, 1, by_hand(1));
+    go_on(&mut project, 0, 2, "..");
+    assert_eq!(project.to_check(0), [2, 3]);
+    let mut project = followed(0, "........x...");
+    let marked = project.to_check(0);
+    assert_eq!(marked[BEFORE_A_MISS - 1..], [8, 10, 11, 12]);
+    project.put(0, 9, by_hand(9));
+    assert_eq!(project.to_check(0), marked);
+    // Confirming what was found says nothing of what comes after it.
+    project.confirm(0, &marked);
+    go_on(&mut project, 0, 13, ".");
+    assert_eq!(project.to_check(0), [13]);
 }
 
 #[test]

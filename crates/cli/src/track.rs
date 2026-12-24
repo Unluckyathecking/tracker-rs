@@ -246,7 +246,12 @@ fn follow(video: &Video, project: &mut Project, options: &Options) -> Result<Opt
         project.record(0, &step);
     }
     match lost {
-        Some(why) if run.gave_up() => note(&format!("Stopped at frame {reached}. {why}")),
+        Some(why) if run.gave_up() => {
+            note(&format!("Stopped at frame {reached}. {why}"));
+            if let Some(ask) = project.check_before(0, reached) {
+                note(&ask.words);
+            }
+        }
         _ if reached < end => note(&format!(
             "Note: The video has no pictures after frame {reached}, though it lists more."
         )),

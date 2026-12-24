@@ -9,7 +9,9 @@ use tracker_core::calibration::Scale;
 use tracker_core::demo;
 use tracker_core::fit::Model;
 use tracker_core::geom::Point;
-use tracker_core::project::{Axis, Clip, FitChoice, Mark, Project, TrackedObject};
+use tracker_core::project::{Axis, BEFORE_A_MISS, Clip, FitChoice, Mark, Project, TrackedObject};
+use tracker_core::synth::{Pose, Scene};
+use tracker_core::video::{Codec, encode};
 
 const TRACK: [&str; 6] = [
     "track",
@@ -339,6 +341,54 @@ fn a_project_with_several_objects_needs_a_choice() {
             .fails(1, &["export", "empty"])
             .contains("no positions")
     );
+}
+
+#[test]
+fn places_near_a_loss_are_to_check_until_confirmed() {
+    let folder = Folder::new("lost");
+    let pictures = (0..40).map(|k| {
+        // It rolls along, and then it is not there.
+        let x = if k < 20 {
+            100.0 + 5.0 * k as f64
+        } else {
+            -500.0
+        };
+        let centre = Point::new(x, 200.0);
+        Scene::default().render(Pose { centre, angle: 0.0 }, k)
+    });
+    encode(
+        &folder.0.join("a.mkv"),
+        30.0,
+        Codec::Lossless,
+        None,
+        pictures,
+    )
+    .unwrap();
+    let unsure = "Some may be wrong, and the ± does not allow for that.";
+    let ask = format!("Check the last {BEFORE_A_MISS} places before this. {unsure}");
+    let warning = format!(
+        "Warning: The curve uses {BEFORE_A_MISS} places that have not been checked. {unsure}"
+    );
+    let track = "track a.mkv --at 100,200 --fit x=line --project a";
+    let said = folder.works(&track.split(' ').collect::<Vec<_>>()).notes;
+    let mut after = said.lines().skip_while(|line| !line.starts_with("Stopped"));
+    assert_eq!(after.nth(1), Some(ask.as_str()), "{said}");
+    assert_eq!(said.matches(&warning).count(), 1, "{said}");
+
+    let mut project = Project::open(&folder.0.join("a")).unwrap();
+    project.confirm(0, &project.to_check(0));
+    folder.save("b", &project);
+    for (file, times) in [("a", 1), ("b", 0)] {
+        let said = folder.works(&["export", file]);
+        assert_eq!(
+            said.notes.matches(&warning).count(),
+            times,
+            "{}",
+            said.notes
+        );
+        let columns = said.results.matches("Check this place,").count();
+        assert_eq!(columns, times, "{}", said.results);
+    }
 }
 
 #[test]

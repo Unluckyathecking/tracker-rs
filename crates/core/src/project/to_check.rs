@@ -40,11 +40,15 @@ impl TrackedObject {
 
     /// What is found again after a miss may be something else, and so may all that follows.
     pub(crate) fn doubt_after_miss(&mut self, found: usize) {
-        let mut earlier = self.marks.range(..found).rev();
-        let last = earlier.find(|(_, mark)| mark.run.is_some());
-        // A run starts with a click, which is never in doubt, so this stays in the run.
-        let is_after_miss =
-            last.is_some_and(|(last, _)| self.to_check.range(last..&found).next().is_some());
+        // A click takes all doubt from the frames ahead of it, so any since then is of this run.
+        let is_after_miss = self
+            .to_check
+            .range(..found)
+            .next_back()
+            .is_some_and(|last| {
+                let mut since = self.marks.range(last..&found);
+                !since.any(|(_, mark)| mark.is_click())
+            });
         if is_after_miss {
             self.to_check.insert(found);
         }

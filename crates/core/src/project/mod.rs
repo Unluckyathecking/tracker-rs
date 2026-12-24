@@ -87,7 +87,7 @@ pub struct TrackedObject {
     #[serde(default)]
     pub left_out: BTreeSet<usize>,
     /// Frames where following may have been wrong and nobody has looked. Some have no
-    /// place, so ask [`Project::to_check`].
+    /// place, or one put by hand, so ask [`Project::to_check`].
     #[serde(default)]
     pub to_check: BTreeSet<usize>,
     pub fit: Option<FitChoice>,
@@ -274,7 +274,11 @@ impl Project {
     pub fn put(&mut self, object: usize, frame: usize, mark: Mark) {
         let object = &mut self.objects[object];
         object.missed.remove(&frame);
-        object.to_check.remove(&frame);
+        // A place put by hand needs no checking, but the rest of a run still has to know
+        // that the object was missed there.
+        if mark.run.is_some() {
+            object.to_check.remove(&frame);
+        }
         object.marks.insert(frame, mark);
     }
 }
