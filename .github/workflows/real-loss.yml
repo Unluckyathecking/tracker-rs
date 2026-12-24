@@ -28,7 +28,7 @@ jobs:
       - run: |
           git checkout -q HEAD~1
           cargo test --locked -p tracker-core --lib track::kernel 2>&1 | grep -E '^test |panicked|^wall|^ball|result|error' | sed 's/^/WITHOUT /'
-          cargo test --locked -p tracker-core --test tracking --test tracking_objects --test tracking_physics --test tracking_twins 2>&1 | grep -E 'result|FAILED|error' | sed 's/^/WITHOUT /'
+          # The other tests were run without the fix before.
           git checkout -q flat-wall
           cargo test --locked -p tracker-core --lib track 2>&1 | grep -E '^test |panicked|^wall|^ball|result|error|warning' | sed 's/^/WITH /'
           cargo test --locked -p tracker-core --test tracking --test tracking_objects --test tracking_physics --test tracking_twins 2>&1 | grep -E 'result|FAILED|error' | sed 's/^/WITH /'
