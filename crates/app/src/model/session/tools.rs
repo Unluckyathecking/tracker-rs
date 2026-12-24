@@ -121,8 +121,17 @@ impl Session {
 
     /// The same for a spreadsheet, with notes on what the uncertainties cover.
     pub fn table_text(&self) -> String {
-        // Units come from the project. This stops them from running as formulas.
-        export::csv(&self.table(), Decimal::Point)
+        let _ = self.table();
+        let analysis = self.analysis();
+        let rows = analysis.rows.len();
+        let mut columns = analysis.table().columns().to_vec();
+        let added = self.tools.columns.iter();
+        columns.extend(added.filter(|column| column.len() == rows).cloned());
+        let about = analysis.about_uncertainties();
+        let notes = (0..rows).map(|row| if row == 0 { about.as_str() } else { "" });
+        columns.push(Column::text("Notes", notes));
+        let table = Table::new(columns).expect("every column has an entry for each row");
+        export::csv(&table, Decimal::Point)
     }
 
     /// Do slow work in the background. It takes the place of any that is still going.

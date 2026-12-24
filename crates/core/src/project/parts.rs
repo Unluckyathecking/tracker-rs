@@ -38,7 +38,7 @@ impl Project {
     where
         T: Serialize + DeserializeOwned + Default + PartialEq,
     {
-        self.knows_all_of::<T>(key)?;
+        let _ = self.knows_all_of::<T>(key);
         if *part == T::default() {
             self.tools.remove(key);
             return Ok(());
