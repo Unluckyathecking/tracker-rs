@@ -19,7 +19,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 45
     env:
-      TRACKER: 9d9ee063f145808dccfc57eccf659a1ac18bed29
+      TRACKER: 5e6df7e7d9b07ac4696743cd4faf2201e187f1e3
       HERE: ${{ github.workspace }}/score/lab
       CLIPS: /tmp/clips
       NOTES: /tmp/notes
@@ -49,9 +49,6 @@ jobs:
           mkdir -p crates/cli/examples && cp -R "$HERE/real_clips" crates/cli/examples/
           cargo build --release --locked -p tracker-cli --example real_clips
           cp target/release/examples/real_clips /tmp/plain
-          python3 -I "$HERE/rules_off.py" crates/core/src/track/mod.rs
-          cargo build --release --locked -p tracker-cli --example real_clips
-          cp target/release/examples/real_clips /tmp/switch
         working-directory: tracker
       - run: bash "$HERE/real_clips/fetch.sh" "$CLIPS"
       - run: |
@@ -59,11 +56,12 @@ jobs:
           python3 -I "$HERE/real_clips/outlines.py" "$CLIPS" "$NOTES" > /dev/null
       # Free clips only from here on, so what is said about each may be shown.
       - run: |
-          PYTHONPATH="$HERE" python3 "$HERE/rule.py" "$CLIPS" "$NOTES" "$OUT" | tee "$OUT/rule.txt"
-          # Where the bob of the one swing that is lost reaches, and whether it is cut off there.
-          sed -n '1p;2,62p' "$NOTES/b-pend-90-01-outline.csv" | sed 's/^/LAB BOB /' | tee "$OUT/bob.txt"
-        env:
-          PYTHONDONTWRITEBYTECODE: 1
+          for n in slr-02 slr-03 slr-04 slr-07 slr-09 slr-10 phone-02 phone-03 phone-05 phone-07 phone-09 phone-10; do
+            printf 'a-%s\na-%s-sized\n' "$n" "$n"
+          done > /tmp/names/drops
+          echo b-pend-90-01 >> /tmp/names/drops
+          /tmp/plain "$CLIPS" "$OUT/found" /tmp/names/drops > "$OUT/told.txt"
+          python3 -I "$HERE/errors.py" "$NOTES" "$OUT"/found/a-*.csv | tee "$OUT/errors.txt"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
