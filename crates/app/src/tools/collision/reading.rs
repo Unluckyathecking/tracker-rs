@@ -1,0 +1,243 @@
+//! What comes of a collision, with all there is to say about it.
+
+use super::model::{Choice, Frames, Sides, metres};
+use crate::model::{Listed, Session};
+use std::collections::BTreeSet;
+use tracker_core::analysis::Seen;
+use tracker_core::bodies::{Body, BodyError, Collision, Span, collide, find_contact};
+use tracker_core::geom::{Cov2, Measured};
+use tracker_core::kinematics::Sample;
+
+/// Said beside every ± if any place was followed. Neighbours that are off together look
+/// surer than they are.
+const FOLLOWED: &str = "For objects that were followed, ± can be too small, as neighbouring \
+                        points are often off together.";
+
+/// Said when somebody chose the frames and the points show no clear contact to compare with.
+const UNSEEN: &str = "The points do not show clearly when the objects touch. Look at the frames \
+                      on each side yourself, and leave out any in which they touch already.";
+
+/// What no video can show.
+pub const PHYSICS: &str = "Momentum is only kept if nothing else pushes the objects along, so \
+                           friction or a sloping bench changes it. If an object turns, follow its \
+                           middle. The energy of its spin is left out.";
+
+/// Cannot happen while [`super::model::why_not`] has nothing to say.
+const GONE: &str = "Two objects with points and a known length are needed.";
+
+pub struct Reading {
+    pub objects: [Listed; 2],
+    /// The frames in which both have a point, in order.
+    pub shared: Vec<usize>,
+    /// The frames used, or why none were found.
+    pub sides: Result<Sides, String>,
+    /// Whether they were found from the points and not chosen by anybody.
+    pub is_suggested: bool,
+    /// Nothing while a mass is missing or there are no frames to use.
+    pub collision: Option<Result<Collision, String>>,
+    /// Reasons to put something right before using the result.
+    pub warnings: Vec<String>,
+    /// What the ± covers and what it does not.
+    pub about: String,
+    pub notes: Vec<String>,
+}
+
+pub fn read(session: &Session) -> Result<Reading, String> {
+    let ([one, other], chosen) = Choice::of(session)?.pair(session).ok_or(GONE)?;
+    let objects = [one.clone(), other.clone()];
+    let metres = metres(session).ok_or(GONE)?;
+    let seen = [seen(session, one)?, seen(session, other)?];
+    let shared = shared(&seen);
+    let masses = [one, other].map(|object| session.mass(object.place));
+    let bodies =
+        |masses: [Measured; 2]| [0, 1].map(|k| body(&objects[k].name, masses[k], &seen[k], metres));
+    let mut notes = Vec::new();
+    // It looks at how they move, whatever their masses are.
+    let contact = find_contact(&bodies([Measured::new(1.0, 0.0); 2]));
+    let clear = contact.as_ref().map_err(Clone::clone).map(|contact| Sides {
+        before: frames(&seen[0], contact.before),
+        after: frames(&seen[0], contact.after),
+    });
+    let sides = chosen.map_or(clear.clone(), Ok);
+    if let (None, Ok(contact)) = (chosen, contact) {
+        notes.extend(contact.notes);
+    }
+    let sides = sides.map_err(|why| match why {
+        BodyError::NoContact => "No clear collision was found. Move along the video to where \
+                                 they touch, and say so below."
+            .into(),
+        why => why.to_string(),
+    });
+    let collision = match (&sides, masses) {
+        (Ok(sides), [Some(one), Some(other)]) => {
+            Some(work_out(session, &bodies([one, other]), &seen[0], *sides))
+        }
+        _ => None,
+    };
+    let mut warnings = match &sides {
+        Ok(sides) => warnings(session, &objects, &seen, *sides, clear.ok()),
+        Err(_) => Vec::new(),
+    };
+    if let Some(Ok(collision)) = &collision {
+        // Such as that one of them did not move evenly.
+        let sides = collision.before.notes.iter().chain(&collision.after.notes);
+        warnings.extend(sides.cloned());
+        notes.extend(collision.notes.iter().cloned());
+    }
+    Ok(Reading {
+        warnings,
+        about: about(session, &objects, &seen),
+        is_suggested: chosen.is_none(),
+        objects,
+        shared,
+        sides,
+        collision,
+        notes,
+    })
+}
+
+fn seen(session: &Session, object: &Listed) -> Result<Vec<Seen>, String> {
+    let project = session.project();
+    let seen = project.seen(&project.objects[object.place]);
+    seen.map_err(|why| why.to_string())
+}
+
+fn shared([one, other]: &[Vec<Seen>; 2]) -> Vec<usize> {
+    let other: BTreeSet<usize> = other.iter().map(|seen| seen.frame).collect();
+    let frames = one.iter().map(|seen| seen.frame);
+    frames.filter(|frame| other.contains(frame)).collect()
+}
+
+/// The core allows for as much friction as a bench has in metres.
+fn body(name: &str, mass: Measured, seen: &[Seen], metres: f64) -> Body {
+    let sample = |seen: &Seen| {
+        let Sample {
+            time,
+            position,
+            cov,
+        } = seen.sample;
+        let square = metres * metres;
+        Sample {
+            time,
+            position: position * metres,
+            cov: Cov2 {
+                xx: cov.xx * square,
+                xy: cov.xy * square,
+                yy: cov.yy * square,
+            },
+        }
+    };
+    Body::new(name, mass, seen.iter().map(sample).collect())
+}
+
+/// The frames that a span begins and ends with.
+fn frames(seen: &[Seen], span: Span) -> Frames {
+    let at = |time: f64| {
+        let away = |one: &&Seen| (one.sample.time - time).abs();
+        let nearest = seen.iter().min_by(|a, b| away(a).total_cmp(&away(b)));
+        nearest.map_or(0, |one| one.frame)
+    };
+    Frames {
+        from: at(span.from),
+        to: at(span.to),
+    }
+}
+
+/// The time from the first to the last point in these frames.
+fn span(seen: &[Seen], frames: Frames) -> Option<Span> {
+    let inside = seen.iter().filter(|one| frames.contain(one.frame));
+    let mut times = inside.map(|one| one.sample.time);
+    let from = times.next()?;
+    let to = times.next_back().unwrap_or(from);
+    Some(Span { from, to })
+}
+
+fn work_out(
+    session: &Session,
+    bodies: &[Body; 2],
+    seen: &[Seen],
+    sides: Sides,
+) -> Result<Collision, String> {
+    let scale = session.project().calibration.scale_uncertainty();
+    let none = || format!("{} has no points in the frames chosen.", bodies[0].name);
+    let before = span(seen, sides.before).ok_or_else(none)?;
+    let after = span(seen, sides.after).ok_or_else(none)?;
+    let found = collide(bodies, "m", before, after, scale.ok_or(GONE)?);
+    found.map_err(|why| match why {
+        BodyError::TooFewFrames { .. } => {
+            format!("{why} Mark more of them, or film at more frames a second.")
+        }
+        why => why.to_string(),
+    })
+}
+
+fn warnings(
+    session: &Session,
+    objects: &[Listed; 2],
+    seen: &[Vec<Seen>; 2],
+    sides: Sides,
+    clear: Option<Sides>,
+) -> Vec<String> {
+    let reach = clear.map_or([false; 2], |clear| sides.reach_into(clear));
+    let reach = ["before", "after"].into_iter().zip(reach);
+    let reach = reach.filter(|(_, reaches)| *reaches).map(|(side, _)| {
+        format!(
+            "The frames used {side} the contact reach into it, as far as the points show. Their \
+             speeds are not steady there, so the result can be wrong by more than its ±. Leave \
+             out more frames beside the contact."
+        )
+    });
+    let mut told: Vec<String> = reach.collect();
+    if clear.is_none() {
+        told.push(UNSEEN.into());
+    }
+    for (object, seen) in objects.iter().zip(seen) {
+        let name = &object.name;
+        let to_check = session.project().to_check(object.place);
+        let used = |frame: &&usize| sides.before.contain(**frame) || sides.after.contain(**frame);
+        match to_check.iter().filter(used).count() {
+            0 => {}
+            1 => told.push(format!(
+                "{name}: 1 place used here has not been checked, so the result may be wrong."
+            )),
+            count => told.push(format!(
+                "{name}: {count} places used here have not been checked, so the result may be \
+                 wrong."
+            )),
+        }
+        for (side, frames) in [("before", sides.before), ("after", sides.after)] {
+            let inside = seen.iter().filter(|one| frames.contain(one.frame));
+            let clicks: BTreeSet<Option<u32>> = inside.map(|one| one.run).collect();
+            // Places that were all put by hand each have the error of their own click.
+            if clicks.len() > 1 {
+                told.push(format!(
+                    "{name} was clicked again in the frames used {side} the contact. Each click \
+                     can be a little off, and ± does not cover that."
+                ));
+            }
+        }
+    }
+    told
+}
+
+fn about(session: &Session, objects: &[Listed; 2], seen: &[Vec<Seen>; 2]) -> String {
+    let covered = "± gives a 95 % interval. It covers how much the points scatter, placing the \
+                   known length, and the ± of the masses.";
+    let mut told = vec![covered.to_owned()];
+    if seen.iter().flatten().any(|one| one.run.is_some()) {
+        told.push(FOLLOWED.into());
+    }
+    for object in objects {
+        if session
+            .mass(object.place)
+            .is_some_and(|mass| mass.sigma == 0.0)
+        {
+            let name = &object.name;
+            told.push(format!(
+                "The mass of {name} has no ±, so it is taken as exact."
+            ));
+        }
+    }
+    told.push(session.project().calibration.not_covered());
+    told.join(" ")
+}

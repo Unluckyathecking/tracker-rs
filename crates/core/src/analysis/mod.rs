@@ -6,11 +6,13 @@ mod marked;
 mod notes;
 mod repeats;
 mod runs;
+mod seen;
 mod show;
 mod table;
 mod zero;
 
 pub use left_over::LeftOver;
+pub use seen::Seen;
 pub use show::{Quantity, unit};
 
 use crate::calibration::{CalibrationError, Mapping};

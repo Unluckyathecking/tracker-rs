@@ -11,6 +11,7 @@ mod history;
 mod job;
 mod left_behind;
 mod length;
+mod mass;
 mod pictures;
 mod session;
 #[cfg(test)]
@@ -25,6 +26,7 @@ pub use history::History;
 pub use job::{Clip, Engine, Job, News, NoVideo, Opened, Picture, Version, is_project};
 pub use left_behind::{Decision, LeftBehind, Unreadable};
 pub use length::Unit;
+pub use mass::{read_mass, write_mass};
 pub use pictures::Pictures;
 pub use session::{Aim, End, LOOKS, Listed, Remark, Session, Step, Tool, Trouble};
 pub use words::{

@@ -46,13 +46,7 @@ impl Unit {
             "" => self,
             typed => Self::from_symbol(&typed.to_lowercase()).ok_or(EXAMPLE)?,
         };
-        if is_ambiguous(digits) {
-            let (without, point) = (digits.replace(',', ""), digits.replace(',', "."));
-            return Err(format!(
-                "{digits} could mean {without} or {point}. Type the one you mean."
-            ));
-        }
-        let value: f64 = digits.replace(',', ".").parse().map_err(|_| EXAMPLE)?;
+        let value = number(digits, EXAMPLE)?;
         if SAVED.contains(&value) {
             Ok((value, unit))
         } else {
@@ -69,6 +63,19 @@ impl Unit {
 }
 
 const EXAMPLE: &str = "Type a length above zero, such as 30 cm.";
+
+/// A number with a point or a comma in it, or what to type instead.
+pub(super) fn number(digits: &str, example: &str) -> Result<f64, String> {
+    let digits = digits.trim();
+    if is_ambiguous(digits) {
+        let (without, point) = (digits.replace(',', ""), digits.replace(',', "."));
+        return Err(format!(
+            "{digits} could mean {without} or {point}. Type the one you mean."
+        ));
+    }
+    let value = digits.replace(',', ".").parse();
+    value.map_err(|_| example.to_owned())
+}
 
 /// Whether the comma could mark thousands or decimals, as in `1,000`.
 fn is_ambiguous(number: &str) -> bool {
