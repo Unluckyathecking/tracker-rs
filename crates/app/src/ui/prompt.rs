@@ -120,8 +120,20 @@ fn words(session: &Session, screen: &Screen) -> (String, String) {
         return (title, hint);
     }
     let name = short_name(&session.chosen_object().name);
-    (title.replace("the object", &name), hint)
+    (naming(&title, &name), hint)
 }
+
+fn naming(title: &str, name: &str) -> String {
+    if let Some(rest) = title.strip_prefix("Tracking") {
+        return format!("Tracking {name}{rest}");
+    }
+    if title == HAS_POINT {
+        return format!("{name} has its point in this frame.");
+    }
+    title.replace("the object", name)
+}
+
+const HAS_POINT: &str = "This frame has its point.";
 
 /// What to do now, and a few words of help with it.
 fn plain_words(session: &Session, screen: &Screen) -> (String, String) {
@@ -187,7 +199,7 @@ fn marking(session: &Session) -> (String, String) {
         )
     } else if marks.contains_key(&session.frame()) {
         (
-            "This frame has its point.",
+            HAS_POINT,
             "Click to put it again, or move it with the arrow keys.".into(),
         )
     } else {
@@ -329,10 +341,14 @@ fn pace(ui: &mut Ui, session: &mut Session) {
 
 /// Things to mend in the frame on show. Laid out from the right.
 fn tools(ui: &mut Ui, session: &mut Session) {
+    let whose = match session.has_several() {
+        true => format!("of {} ", short_name(&session.chosen_object().name)),
+        false => String::new(),
+    };
     let has_point = session.object().marks.contains_key(&session.frame());
     let delete = ui
         .add_enabled(has_point, Button::new("Delete point"))
-        .on_hover_text("Take away the point in this frame.")
+        .on_hover_text(format!("Take away the point {whose}in this frame."))
         .on_disabled_hover_text("There is no point in this frame.");
     if delete.clicked() {
         session.remove_point();
@@ -340,7 +356,7 @@ fn tools(ui: &mut Ui, session: &mut Session) {
     let place = if has_point { "Move point" } else { "Add point" };
     if ui
         .button(place)
-        .on_hover_text("Put the point in this frame yourself.")
+        .on_hover_text(format!("Put the point {whose}in this frame yourself."))
         .clicked()
     {
         session.use_tool(Some(Tool::Mark));
@@ -428,4 +444,25 @@ fn select_all(ui: &Ui, field: Id, text: &str) {
     let all = CCursorRange::select_all_str(text);
     state.cursor.set_char_range(Some(all));
     TextEdit::store_state(ui.ctx(), field, state);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{HAS_POINT, naming};
+
+    #[test]
+    fn what_is_said_names_the_object_if_there_are_several() {
+        for (title, named) in [
+            ("Tracking", "Tracking Ball"),
+            (
+                "Tracking stopped at 0.50 s. The object is at the edge of the picture.",
+                "Tracking Ball stopped at 0.50 s. The object is at the edge of the picture.",
+            ),
+            (HAS_POINT, "Ball has its point in this frame."),
+            ("Click where the object is now.", "Click where Ball is now."),
+            ("Here is your graph.", "Here is your graph."),
+        ] {
+            assert_eq!(naming(title, "Ball"), named);
+        }
+    }
 }
