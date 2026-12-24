@@ -30,9 +30,9 @@ fn cost() {
                     .collect();
                 data.resize(Yuv::byte_len(width, height), 128);
                 let image = Yuv::new(width, height, data).unwrap();
-                let mut times: Vec<f64> = (0..15)
+                let mut times: Vec<f64> = (0..45)
                     .map(|k| {
-                        let click = centre + Point::new(0.1 * k as f64, 0.0);
+                        let click = centre + Point::new(0.03 * k as f64, 0.0);
                         let began = Instant::now();
                         std::hint::black_box(Object::guess(&image, click));
                         1e3 * began.elapsed().as_secs_f64()
@@ -41,7 +41,7 @@ fn cost() {
                 times.sort_by(f64::total_cmp);
                 println!(
                     "COST {width}x{height} radius {radius} lines {lines}: median {:.1} ms, most {:.1} ms",
-                    times[7], times[14]
+                    times[22], times[44]
                 );
             }
         }

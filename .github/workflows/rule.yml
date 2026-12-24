@@ -1,18 +1,18 @@
 name: Rule
 on:
   push:
-    branches: [rule-lab]
+    branches: [risk-lab]
 permissions:
   contents: read
 concurrency:
-  group: rule-lab
+  group: risk-lab
   cancel-in-progress: true
 jobs:
   rule:
     strategy:
       fail-fast: false
       matrix:
-        part: [window, plain, old]
+        part: [now, soft, click]
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -25,14 +25,10 @@ jobs:
           save-if: false
       - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg libwayland-dev
         timeout-minutes: 8
-      - if: matrix.part == 'plain'
-        run: |
-          sed -i 's/ && !self.is_shaded(crop, click)$//; s/            && !found.is_shaded(&self.calm\[plane\], self.click)//' crates/core/src/track/*.rs
-          git diff
-          cargo test --release -p tracker-core --locked --no-fail-fast --test tracking_click -- --nocapture 2>&1
-      - if: matrix.part != 'plain'
-        run: |
-          if [ ${{ matrix.part }} = old ]; then for f in find outline; do cp lab/old/$f.rs.txt crates/core/src/track/$f.rs; done; fi
-          sed -i 's/        match Self::outlined(image, click) {/        println!("ASKED {click:?} {}x{}: {:?}", image.width, image.height, Self::outlined(image, click));\n&/' crates/core/src/track/find.rs
-          git diff
-          cargo test -p tracker-app --locked --test flow points_after -- --nocapture 2>&1
+      - run: lscpu | grep -E "Model name|^CPU\(s\)"; ffmpeg -version | head -1
+      - if: matrix.part == 'soft'
+        run: python3 -I lab/soft.py; git diff
+      - if: matrix.part != 'click'
+        run: cargo test --release -p tracker-core --locked --no-fail-fast --test risk_lab --test lab --test cost_lab -- --nocapture 2>&1
+      - if: matrix.part == 'click'
+        run: python3 -I lab/soft.py; cargo test --release -p tracker-core --locked --no-fail-fast --test tracking_click -- --nocapture 2>&1
