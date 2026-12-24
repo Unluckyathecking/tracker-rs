@@ -246,13 +246,12 @@ fn a_curve_warns_of_the_doubtful_places_that_it_uses() {
     let last = project.to_check(0);
     let several = |n: usize| {
         Some(format!(
-            "The curve uses {n} places that have not been checked. Some may be wrong, {UNSURE}"
+            "The curve uses {n} unchecked places. Some may be wrong, {UNSURE}"
         ))
     };
     assert_eq!(warning(&project, curve(None)), several(last.len()));
     assert_eq!(warning(&project, curve(Some((0, last[1])))), several(2));
-    let one =
-        format!("The curve uses a place that has not been checked. It may be wrong, {UNSURE}");
+    let one = format!("The curve uses an unchecked place. It may be wrong, {UNSURE}");
     assert_eq!(warning(&project, curve(Some((0, last[0])))), Some(one));
     assert_eq!(warning(&project, curve(Some((0, last[0] - 1)))), None);
     project.objects[0].left_out = [last[2]].into();

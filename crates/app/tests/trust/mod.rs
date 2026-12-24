@@ -158,7 +158,7 @@ fn neighbours_that_miss_the_curve_together_are_told() {
 /// The last places before the object was lost may be wrong already.
 #[test]
 fn a_curve_through_places_to_check_says_so_beside_its_number() {
-    const WHY: &str = "The curve uses 5 places that have not been checked.";
+    const WHY: &str = "The curve uses 5 unchecked places.";
     const ASK: &str = "Check the last 5 places before this.";
     let folder = new_folder("unchecked");
     let clip = clips::hidden(&folder);
@@ -212,7 +212,7 @@ fn least_height(size: Vec2, has_stopped: bool) -> f32 {
 #[test]
 fn an_object_that_hardly_moved_is_told_before_anything_else() {
     const WHY: &str = "This object hardly moved in the picture.";
-    const CHECK: &str = "The curve uses 5 places that have not been checked.";
+    const CHECK: &str = "The curve uses 5 unchecked places.";
     let folder = new_folder("at rest");
     let clip = clips::at_rest(&folder);
     for size in [LAPTOP_AT_200, LAPTOP] {
