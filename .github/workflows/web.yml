@@ -15,8 +15,8 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  # A browser has no files, threads or processes, so the core must do without.
-  core:
+  # A browser has no files, threads or processes, so these must do without.
+  build:
     # Branches of this repository are checked when they are pushed.
     if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.fork
     runs-on: ubuntu-latest
@@ -30,5 +30,7 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           save-if: ${{ github.ref == 'refs/heads/main' }}
-      - run: cargo clippy -p tracker-core --target wasm32-unknown-unknown --locked -- -D warnings
-      - run: cargo build -p tracker-core --target wasm32-unknown-unknown --locked
+      - run: cargo clippy -p tracker-core -p tracker-web --target wasm32-unknown-unknown --locked -- -D warnings
+      - run: cargo build -p tracker-core -p tracker-web --target wasm32-unknown-unknown --locked
+      - run: cargo clippy -p tracker-web --all-targets --locked -- -D warnings
+      - run: cargo test -p tracker-web --locked
