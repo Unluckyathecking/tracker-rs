@@ -1,34 +1,53 @@
 # Plan
 
-Turn a video of something moving into a correct graph of its motion, with honest error bars, in a handful of actions.
+Open Physics Tracker turns a video of something moving into a correct graph of its motion, with honest error bars, in a handful of actions.
 
 ## The user's job
 
-Open a clip, drag along something of known length, click the object, press Track, read the graph, export CSV. Everything else is optional and has a sensible default.
+Open a clip, drag along something of known length, click the object, press Track, read the graph, export. Everything else is optional and has a sensible default.
+
+From opening a clip to a correct graph takes at most 6 user actions, and that number must not grow as features arrive. Extra tools stay out of the way until wanted, and any tool can be found by typing its name.
 
 ## Version 1
 
 - Open MP4, MOV, MKV, WebM, AVI, MPEG, WMV, FLV, Ogg and GIF files, by drop or by file dialog. Playlists are refused, because they can point ffmpeg at other files. Real frame timestamps, never `frame / fps`. A "filmed at" setting for slow-motion clips.
 - Scale from one drag. Movable, rotatable axes.
 - Optional camera correction: a known rectangle for a tilted camera, and points along a straight edge for a bulging lens.
-- Click to track, with the object size found automatically and adjustable. Follows in-plane turning and gradual change of size.
+- Play and step through frames. Click to track, with the object size found automatically and adjustable. Follows in-plane turning and gradual change of size.
 - Stops and asks when it is unsure. Click to carry on, or place points by hand.
-- Position, speed and acceleration, each with an uncertainty. One smoothing control.
-- Fits to position: line, parabola, sine, damped sine, exponential, with parameter uncertainties.
-- Undo and redo, save and open, CSV export.
+- Two objects in one clip, with their momentum before and after a collision.
+- Position, speed and acceleration, each with an uncertainty. One smoothing control. A data table beside the graph.
+- Fits to position: line, parabola, sine, damped sine, exponential, with parameter uncertainties. Gradient and area under the line.
+- Undo and redo, save and open, autosave, and a sample clip.
+- Export by copying for spreadsheets, as CSV or .xlsx, and the graph as PNG or SVG.
+- Desktop apps for Windows and macOS, and a browser version. The desktop installers bring a suitable ffmpeg, so nobody has to find one.
 - The same work from a command line, and from Rust without a window.
 
-## Left out of version 1
+## After version 1
 
-Several objects at once, tracking backwards, dynamic model building, centre of mass and vector-sum tracks, moving-camera correction, video filters, image sequences, audio, webcam capture, spectrum analysis, 3D, plug-ins, translations, reading or writing the old program's `.trk` and `.trz` files, deinterlacing, rolling-shutter correction.
+The aim is to do everything Tracker can. [FEATURES.md](FEATURES.md) lists each part and its release.
+
+1. School practicals (1.1): conservation of momentum, then `g` by free fall, pendulum, and mass on a spring.
+2. Small, common tools: clip range, tape measure and protractor, energy, calculated columns, your own curves, video export, a packaged Linux app.
+3. Motion models, then centre of mass, then vectors and sums.
+4. Moving cameras, then many objects at once.
+5. Video filters, then image sequences and webcam.
+6. Spectrum and line profiles, then spectroscopy.
+7. Tracker's own files, then the library, lesson pages and languages.
+
+A feature is done when a test covers it and there is a picture of it in the real window.
+
+Not planned: tracking backwards, audio, 3D, plug-ins, writing `.trk` and `.trz` files, rolling-shutter correction.
 
 ## Structure
 
 | Crate | Holds |
 | --- | --- |
 | `crates/core` | decoding, tracking, calibration, derivatives, fits, project file, CSV, synthetic scenes |
-| `crates/cli` | the `tracker` command |
+| `crates/cli` | the `opt-track` command |
 | `crates/app` | the window (egui) |
+
+Each feature group is its own module behind a small shared interface. Adding one changes shared files by a line at most, so groups can be built side by side and none can break the short path to a graph.
 
 Decoding runs `ffmpeg` as a separate process and reads raw YUV frames from a pipe. Phone clips are often HEVC, which rules out the Rust decoders, and a separate process avoids linking a C library on each platform. Raw frames carry no times, so ffmpeg passes every frame through once (`-fps_mode passthrough`) and reports each one's integer timestamp and time base on its second pipe. The two are paired by frame number, and a mismatch in count is an error.
 
@@ -64,13 +83,14 @@ The test object is a disc of radius 12 to 20 px with a marking, contrast at leas
 | Object hidden beside an identical one, or colliding with it at up to twice its radius a picture | never swapped |
 | Object fully hidden for 5 or more frames, or leaving the frame, 50 random scenes | no confident point more than 3 px wrong |
 | The same scenes with nothing in the way | flagged in at most 2 of 50 |
-| Open to CSV as a scripted UI test | at most 8 user actions |
+| Opening a clip to a correct graph, as a scripted UI test | at most 6 user actions |
 | Tracking cost at 1080p, 20 px object | at most 2 ms a frame on one core of an i7-10700K |
 
 Speed is measured against the current version, stage by stage, on the same clips and machine. Whatever the numbers are is what gets reported.
 
 ## Limits to state in the app
 
+- With ffmpeg 4.4, clips stored as mirrored show the wrong way round. The version the installers bring must not have this fault.
 - One camera sees one plane. Something nearer the camera than the scale by a fraction `d` of the camera distance reads about `d` too large.
 - Rolling shutters time each row of the sensor differently. Fast motion along the readout direction is slightly stretched or squeezed.
 - Error bars cover image noise and tracking, not a wrong scale length.
