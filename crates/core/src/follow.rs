@@ -1,0 +1,209 @@
+//! Following a clicked object through a video.
+
+use crate::geom::{Cov2, Point};
+use crate::image::Yuv;
+use crate::project::{Mark, Project};
+use crate::track::{Miss, Object, Tracker};
+use crate::video::{Frame, Frames, Picture, Video, VideoError};
+use thiserror::Error;
+
+/// Stop after this many frames in a row without the object.
+pub const GIVE_UP: usize = 10;
+
+/// What was clicked. Without a radius the size is judged from the picture.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Target {
+    pub at: Point,
+    pub radius: Option<f64>,
+}
+
+#[derive(Debug, Error)]
+pub enum FollowError {
+    #[error(transparent)]
+    Video(#[from] VideoError),
+    #[error("That point is outside the picture.")]
+    Outside,
+    #[error("The radius must be more than zero.")]
+    Radius,
+    #[error("The last frame to search comes before the frame that was clicked.")]
+    Order,
+    #[error("Frame {0} of this video cannot be shown, so nothing can be followed from it.")]
+    NoPicture(usize),
+    #[error(
+        "There is nothing to follow there. Click something that stands out from what is behind it."
+    )]
+    Nothing,
+}
+
+/// Follows one click through pictures given to it one at a time, whoever decodes
+/// them. [`Run`] does the same for a whole video.
+pub struct Follower {
+    tracker: Tracker,
+    /// Size when clicked.
+    radius: f64,
+    run: u32,
+}
+
+impl Follower {
+    /// Find the object that was clicked. Marks get the number `run`, which must be
+    /// new to the object; see [`TrackedObject::next_run`](crate::project::TrackedObject::next_run).
+    pub fn start(
+        image: &Yuv,
+        time: f64,
+        target: Target,
+        run: u32,
+    ) -> Result<(Self, Mark), FollowError> {
+        let (w, h) = (image.width as f64, image.height as f64);
+        if !((0.0..w).contains(&target.at.x) && (0.0..h).contains(&target.at.y)) {
+            return Err(FollowError::Outside);
+        }
+        let object = match target.radius {
+            Some(radius) if radius.is_finite() && radius > 0.0 => {
+                Object::sized(image, target.at, radius)
+            }
+            Some(_) => return Err(FollowError::Radius),
+            None => Object::under(image, target.at),
+        };
+        let tracker = Tracker::new(image, object, time).ok_or(FollowError::Nothing)?;
+        let mark = Mark {
+            time,
+            pixel: object.centre,
+            // The rest of the run is measured against this place; see `Mark::cov`.
+            cov: Cov2::default(),
+            radius: object.radius,
+            run: Some(run),
+        };
+        let follower = Self {
+            tracker,
+            radius: object.radius,
+            run,
+        };
+        Ok((follower, mark))
+    }
+
+    /// Look for the object in the next picture.
+    pub fn step(&mut self, image: Yuv, time: f64) -> Result<Mark, Miss> {
+        self.tracker.step(image, time).map(|fix| Mark {
+            time,
+            pixel: fix.centre,
+            cov: fix.cov,
+            radius: self.radius * fix.size,
+            run: Some(self.run),
+        })
+    }
+
+    /// Whether the object has been missing for so long that only a new click helps.
+    pub fn gave_up(&self) -> bool {
+        self.tracker.misses() >= GIVE_UP
+    }
+}
+
+/// What happened in one frame.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Step {
+    pub frame: usize,
+    pub found: Result<Mark, Miss>,
+    /// The picture searched, so that showing it needs no second decoding.
+    pub picture: Yuv,
+}
+
+/// Following under way. The first item is the frame that was clicked, and each
+/// item after it is the next frame. It ends after frame `end`, at the end of the
+/// video, or when the follower gives up.
+pub struct Run {
+    follower: Follower,
+    clicked: Option<Step>,
+    frames: Frames,
+    end: usize,
+}
+
+impl Run {
+    /// Find the object in frame `start`. This waits for the first picture, so call
+    /// it away from any thread that draws.
+    pub fn start(
+        video: &Video,
+        start: usize,
+        end: usize,
+        target: Target,
+        run: u32,
+    ) -> Result<Self, FollowError> {
+        if end < start {
+            return Err(FollowError::Order);
+        }
+        let mut frames = video.frames(start, Picture::Yuv)?;
+        let frame = frames.next().ok_or(FollowError::NoPicture(start))??;
+        // A damaged clip can begin later than asked. The click was not made there.
+        if frame.index != start {
+            return Err(FollowError::NoPicture(start));
+        }
+        let time = frame.time;
+        let picture = frame.into_yuv().ok_or_else(ended)?;
+        let (follower, mark) = Follower::start(&picture, time, target, run)?;
+        let clicked = Step {
+            frame: start,
+            found: Ok(mark),
+            picture,
+        };
+        Ok(Self {
+            follower,
+            clicked: Some(clicked),
+            frames,
+            end,
+        })
+    }
+
+    /// Whether it stopped because the object was lost.
+    pub fn gave_up(&self) -> bool {
+        self.follower.gave_up()
+    }
+
+    fn step(&mut self, frame: Frame) -> Result<Step, VideoError> {
+        let (index, time) = (frame.index, frame.time);
+        let picture = frame.into_yuv().ok_or_else(ended)?;
+        Ok(Step {
+            frame: index,
+            found: self.follower.step(picture.clone(), time),
+            picture,
+        })
+    }
+}
+
+fn ended() -> VideoError {
+    VideoError::Stopped("No picture arrived.".into())
+}
+
+impl Iterator for Run {
+    type Item = Result<Step, VideoError>;
+
+    fn next(&mut self) -> Option<Self::Item> {
+        if let Some(clicked) = self.clicked.take() {
+            return Some(Ok(clicked));
+        }
+        if self.gave_up() {
+            return None;
+        }
+        match self.frames.next()? {
+            Ok(frame) if frame.index > self.end => None,
+            Ok(frame) => Some(self.step(frame)),
+            Err(why) => Some(Err(why)),
+        }
+    }
+}
+
+impl Project {
+    /// Keep what a step found. It takes the place of what tracking found in that
+    /// frame before, a miss included. A place put by hand stays, as it corrects the
+    /// tracking, unless the user has now clicked the object in that very frame.
+    pub fn record(&mut self, object: usize, step: &Step) {
+        let marks = &mut self.objects[object].marks;
+        let by_hand = marks.get(&step.frame).is_some_and(|m| m.run.is_none());
+        match step.found {
+            Ok(mark) if !by_hand || mark.is_click() => self.put(object, step.frame, mark),
+            Err(_) if !by_hand => {
+                marks.remove(&step.frame);
+                self.objects[object].missed.insert(step.frame);
+            }
+            _ => {}
+        }
+    }
+}
