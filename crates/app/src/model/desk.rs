@@ -592,25 +592,54 @@ mod tests {
         assert_eq!(desk.take_requests(), [Request::Quit]);
     }
 
-    /// Something else has saved to the project's file, and then it is saved here.
+    /// Something else has saved to the project's file. Then it is saved here, to close
+    /// the window.
     fn desk_with_changed_file() -> (Desk, Fake) {
+        let (mut desk, mut engine) = desk_with_saved_file();
+        desk.quit();
+        desk.save_and_leave();
+        find_changed(&mut desk, &mut engine);
+        (desk, engine)
+    }
+
+    /// Changed since.
+    fn desk_with_saved_file() -> (Desk, Fake) {
         let (mut desk, mut engine) = desk_with_clip();
         desk.save_to("mine.motion".into());
         desk.exchange(&mut engine, &mut Pictures::default());
         save_done(&mut engine);
         desk.exchange(&mut engine, &mut Pictures::default());
         change(&mut desk);
-        desk.quit();
-        desk.save_and_leave();
-        desk.exchange(&mut engine, &mut Pictures::default());
+        (desk, engine)
+    }
+
+    /// The save asked for finds that something else has saved there.
+    fn find_changed(desk: &mut Desk, engine: &mut Fake) {
+        desk.exchange(engine, &mut Pictures::default());
         let Some(Job::Save { to, version, .. }) = engine.jobs.last().cloned() else {
             panic!("{:?}", engine.jobs);
         };
         engine
             .news
             .push_back(News::ChangedElsewhere { to, version });
+        desk.exchange(engine, &mut Pictures::default());
+    }
+
+    #[test]
+    fn closing_goes_on_once_there_is_nothing_left_to_save() {
+        let (mut desk, mut engine) = desk_with_saved_file();
+        desk.save();
+        find_changed(&mut desk, &mut engine);
+        // While the user is asked which version to keep.
+        desk.quit();
+        assert_eq!(desk.leaving(), Some(&Leaving::Quit));
+        desk.replace_changed();
         desk.exchange(&mut engine, &mut Pictures::default());
-        (desk, engine)
+        assert!(desk.take_requests().is_empty());
+        save_done(&mut engine);
+        desk.exchange(&mut engine, &mut Pictures::default());
+        assert!(desk.leaving().is_none() && desk.may_quit());
+        assert_eq!(desk.take_requests(), [Request::Quit]);
     }
 
     /// Where the last save asked for goes, and whether it may replace what is there.
@@ -636,6 +665,50 @@ mod tests {
         // The window was to close after that.
         assert!(desk.may_quit() && desk.changed().is_none());
         assert_eq!(desk.take_requests(), [Request::Quit]);
+    }
+
+    /// The dialog opens a moment after it is asked for, and then saves what is open.
+    #[test]
+    fn a_name_asked_for_one_clip_is_not_for_the_next() {
+        let (mut desk, mut engine) = desk_with_clip();
+        for request in [
+            Request::AskWhereToSave,
+            Request::AskWhereToSaveCopy,
+            Request::AskWhereToPutTable,
+        ] {
+            desk.request(Request::AskWhatToOpen);
+            desk.request(request);
+            engine.news.push_back(News::Opened(Box::new(opened())));
+            desk.exchange(&mut engine, &mut Pictures::default());
+            assert_eq!(desk.take_requests(), [Request::AskWhatToOpen]);
+            let why = desk.problem.take().expect("it is said");
+            assert!(why.starts_with("Not saved"), "{why}");
+        }
+    }
+
+    #[test]
+    fn a_question_about_one_clip_is_not_asked_of_the_next() {
+        let (mut desk, mut engine) = desk_with_clip();
+        change(&mut desk);
+        desk.open_file("other.mp4".into());
+        desk.leave_without_saving();
+        // Closing the window while the other clip is on its way, and saving after all.
+        desk.quit();
+        assert_eq!(desk.leaving(), Some(&Leaving::Quit));
+        desk.save_and_leave();
+        engine.news.push_back(News::Opened(Box::new(opened())));
+        desk.exchange(&mut engine, &mut Pictures::default());
+        assert_eq!(desk.leaving(), None, "the new clip has no unsaved work");
+        assert!(desk.take_requests().is_empty());
+        let why = desk.problem.as_deref().expect("it is said");
+        assert!(why.starts_with("Not saved"), "{why}");
+        // Nor does saving something later close the window.
+        change(&mut desk);
+        desk.save_to("new.motion".into());
+        desk.exchange(&mut engine, &mut Pictures::default());
+        save_done(&mut engine);
+        desk.exchange(&mut engine, &mut Pictures::default());
+        assert!(desk.take_requests().is_empty());
     }
 
     #[test]

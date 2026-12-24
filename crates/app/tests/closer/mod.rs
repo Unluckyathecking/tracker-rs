@@ -186,3 +186,48 @@ fn a_point_is_moved_in_an_enlarged_picture() {
         assert!((scale(&person) - whole).abs() < 0.2 * whole);
     }
 }
+
+/// It has not moved so far, so the picture is enlarged where it no longer is.
+#[test]
+fn an_object_that_jumps_out_of_the_enlarged_picture_is_found_again() {
+    let (rest, away) = (Point::new(100.0, 100.0), Point::new(600.0, 440.0));
+    for size in [LAPTOP_AT_200, LAPTOP] {
+        for skips in [true, false] {
+            let mut person = by_hand(size);
+            for _ in 0..4 {
+                person.click_on_video(rest);
+            }
+            ball(&mut person);
+            let shows = |p: &Person<'_>| p.canvas().contains(p.on_screen(away));
+            assert!(!shows(&person), "it is out of sight at {size}");
+            let (jump, before) = (person.session().frame(), person.did.len());
+            // The button for a frame where the object cannot be seen, or the one that
+            // turns enlarging off.
+            person.click(if skips { "Skip this frame" } else { "Enlarge" });
+            ball(&mut person);
+            assert!(shows(&person), "the whole picture shows at {size}");
+            let frame = person.session().frame();
+            assert_eq!(frame == jump, !skips);
+            person.click_on_video(away);
+            assert_eq!(person.did.len() - before, 2, "{:#?}", person.did);
+            assert!(person.session().object().marks.contains_key(&frame));
+            // The next picture has to show the place that it may have gone to.
+            ball(&mut person);
+            assert!(shows(&person), "it is followed at {size}");
+            if skips {
+                // The frame left out can still be marked.
+                for _ in frame..person.session().frame() {
+                    person.click("Back one frame");
+                }
+                for _ in jump..frame {
+                    person.click("Back one frame");
+                }
+                ball(&mut person);
+                assert_eq!(person.session().frame(), jump);
+                assert!(shows(&person), "gone back to at {size}");
+                person.click_on_video(away);
+                assert!(person.session().object().marks.contains_key(&jump));
+            }
+        }
+    }
+}
