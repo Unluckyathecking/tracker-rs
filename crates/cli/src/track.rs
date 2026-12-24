@@ -9,11 +9,12 @@ use std::path::{Path, PathBuf, absolute};
 use std::time::Instant;
 use tracker_core::calibration::Scale;
 use tracker_core::export::csv as csv_file;
-use tracker_core::follow::{FollowError, Run, Target};
+use tracker_core::follow::{FollowError, Run, TAKEN_BACK, Target};
 use tracker_core::geom::{Measured, Point};
 use tracker_core::kinematics::DEFAULT_WINDOW;
 use tracker_core::project::{Clip, ClipRange, FitChoice, Project, ProjectError, TrackedObject};
 use tracker_core::table::Decimal;
+use tracker_core::track::Object;
 use tracker_core::video::Video;
 
 #[derive(Args)]
@@ -213,6 +214,32 @@ fn set_up(video: &Video, options: &Options) -> Result<Project> {
     Ok(project)
 }
 
+/// Everything that could have been clicked, and what to type for each.
+fn unclear(choices: &[Object]) -> String {
+    let ask = match choices {
+        [_] => {
+            "The place given looks different from the rest of what is inside the outline \
+             around it. If this is the object, give its middle and radius. If not, give those \
+             of the one you want."
+        }
+        _ => {
+            "More than one object could be at the place given. Give the middle and radius of \
+             the one you want."
+        }
+    };
+    ask.to_owned() + &to_type(choices)
+}
+
+fn to_type(choices: &[Object]) -> String {
+    let options = choices.iter().map(|o| {
+        format!(
+            "\n  --at {:.1},{:.1} --radius {:.1}",
+            o.centre.x, o.centre.y, o.radius
+        )
+    });
+    options.collect()
+}
+
 /// Fill in the marks. Gives what went wrong if the video could not be read to the end.
 fn follow(video: &Video, project: &mut Project, options: &Options) -> Result<Option<String>> {
     let last = video.frame_count() - 1;
@@ -227,19 +254,27 @@ fn follow(video: &Video, project: &mut Project, options: &Options) -> Result<Opt
             video.width,
             video.height
         ),
+        FollowError::Unclear(choices) => anyhow!("{}", unclear(&choices)),
+        FollowError::Far(object) => anyhow!(
+            "The outline found there has its middle far from the place given. If it is the \
+             object, give its middle and radius. If not, give those of the one you want.{}",
+            to_type(&[object])
+        ),
         why => anyhow!(shown(&why.to_string())),
     })?;
     let mut reached = start;
     let mut lost = None;
+    let mut damaged = None;
     for step in run.by_ref() {
         let step = match step {
             Ok(step) => step,
             Err(why) => {
                 let why = shown(&why.to_string());
-                return Ok(Some(format!(
+                damaged = Some(format!(
                     "The video could only be read as far as frame {reached}. {why}\n\
                      The results stop there. For the rest, copy the video again."
-                )));
+                ));
+                break;
             }
         };
         reached = step.frame;
@@ -253,17 +288,25 @@ fn follow(video: &Video, project: &mut Project, options: &Options) -> Result<Opt
         }
         project.record(0, &step);
     }
+    let led_nowhere = run.led_nowhere();
     match lost {
         Some(why) if run.gave_up() => {
             note(&format!("Stopped at frame {reached}. {why}"));
-            if let Some(ask) = project.check_before(0, reached) {
+            let ask = project.check_before(0, reached);
+            if let Some(ask) = ask.filter(|_| !led_nowhere) {
                 note(&ask.words);
             }
         }
-        _ if reached < end => note(&format!(
+        _ if reached < end && damaged.is_none() => note(&format!(
             "Note: The video has no pictures after frame {reached}, though it lists more."
         )),
         _ => {}
     }
-    Ok(None)
+    if led_nowhere {
+        project.take_back_click(0, start);
+        note(&format!(
+            "{TAKEN_BACK} To mark it by hand, open the clip in the window."
+        ));
+    }
+    Ok(damaged)
 }
