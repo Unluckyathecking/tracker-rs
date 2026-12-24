@@ -1,0 +1,23 @@
+diff --git a/crates/core/src/track/outline.rs b/crates/core/src/track/outline.rs
+index 068ace81..3905d7a1 100644
+--- a/crates/core/src/track/outline.rs
++++ b/crates/core/src/track/outline.rs
+@@ -54,16 +54,14 @@ impl Outline {
+         for k in (0..AROUND).map(|n| n * STRIDE % AROUND) {
+             (inside[k], across[k]) = step(crop, centre, radius, gap, k);
+             weak += usize::from(across[k] <= beat);
+-            if weak > SPARE {
+-                return None;
+-            }
+         }
+         let mut along: [f64; AROUND] =
+             std::array::from_fn(|k| (inside[k] - inside[(k + 1) % AROUND]).abs());
+         across.sort_unstable_by(f64::total_cmp);
+         along.sort_unstable_by(f64::total_cmp);
+         inside.sort_unstable_by(f64::total_cmp);
+-        let edge = across[SPARE] - along[AROUND - 1 - SPARE];
++        let _ = (&along, weak);
++        let edge = across.iter().sum::<f64>() / AROUND as f64;
+         (edge > beat).then_some(Self {
+             centre,
+             radius,

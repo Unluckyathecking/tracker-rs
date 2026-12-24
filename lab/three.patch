@@ -1,0 +1,13 @@
+diff --git a/crates/core/src/track/find.rs b/crates/core/src/track/find.rs
+index 2c204326..ffb611c3 100644
+--- a/crates/core/src/track/find.rs
++++ b/crates/core/src/track/find.rs
+@@ -80,7 +80,7 @@ impl Object {
+         let rivals = rivals(outlines(image, click));
+         match rivals[..] {
+             [] => Guess::Nothing,
+-            [only] if only.alike => Guess::Clear(only.object),
++            [only] => Guess::Clear(only.object),
+             _ => Guess::Unclear(rivals.iter().map(|r| r.object).collect()),
+         }
+     }

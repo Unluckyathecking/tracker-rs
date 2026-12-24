@@ -1,0 +1,36 @@
+name: Rule
+on:
+  push:
+    branches: [rule-lab]
+permissions:
+  contents: read
+concurrency:
+  group: rule-lab
+  cancel-in-progress: true
+jobs:
+  rule:
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [cost, one, two, three, four]
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup show active-toolchain || rustup toolchain install
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          save-if: false
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
+        timeout-minutes: 8
+      - name: Time one guess
+        if: matrix.part == 'cost'
+        run: lscpu | grep Model && cargo test --release -p tracker-core --locked --test cost_lab -- --nocapture
+      - name: Tests without one point of the rule
+        if: matrix.part != 'cost'
+        run: |
+          git apply lab/${{ matrix.part }}.patch
+          cargo test -p tracker-core --locked --no-fail-fast --test tracking_click --test follow 2>&1 | tee out.txt || true
+          grep -q "FAILED" out.txt
