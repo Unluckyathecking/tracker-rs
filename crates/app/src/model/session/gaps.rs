@@ -177,6 +177,35 @@ mod tests {
         }
     }
 
+    /// Its frames are those that were agreed to, but the estimates have to follow the
+    /// places beside it.
+    #[test]
+    fn a_change_to_the_places_beside_a_gap_changes_its_estimates_too() {
+        let mut session = without(&[20, 21]);
+        let gap = session.analysis().gaps[0];
+        session.fill(&gap).unwrap();
+        let first = |session: &Session| session.estimates().next().copied();
+        let before = first(&session).unwrap();
+
+        // Followed again, and not checked since.
+        session.edit("doubt", |p| p.objects[0].to_check = [19, 22].into());
+        assert_eq!(first(&session), None);
+        let why = session.estimates_in(&gap).unwrap().as_ref().unwrap_err();
+        assert!(why.contains("nobody has checked them"), "{why}");
+        session.edit("check", |p| p.confirm(0, &[19, 22]));
+        assert_eq!(first(&session), Some(before));
+
+        session.edit("move", |p| {
+            p.objects[0].marks.get_mut(&19).unwrap().pixel.y += 0.02;
+        });
+        assert_ne!(first(&session).unwrap().pixel, before.pixel);
+        // Put by hand, so it no longer shares the error of the click.
+        session.edit("place", |p| {
+            p.objects[0].marks.get_mut(&19).unwrap().run = None;
+        });
+        assert_eq!(first(&session), None);
+    }
+
     /// The numbers, the curve and the table are those of the measured points.
     #[test]
     fn estimates_change_no_result() {

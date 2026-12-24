@@ -14,8 +14,9 @@ const RANGE: &str = "The ± is a 95 % range if the motion was smooth. It does no
 
 #[derive(Default)]
 pub struct Gaps {
-    /// The gap that could not be filled just now, and why.
-    refused: Option<(Gap, String)>,
+    /// The gap that could not be filled just now, and why. It holds for this revision of
+    /// the project only, as places can be checked or moved since.
+    refused: Option<(Gap, u64, String)>,
 }
 
 impl Gaps {
@@ -36,14 +37,18 @@ impl Gaps {
                 self.refused = None;
                 match found {
                     Some(_) => session.empty(gap),
-                    None => self.refused = session.fill(gap).err().map(|why| (*gap, why)),
+                    None => {
+                        let refused = session.fill(gap).err();
+                        self.refused = refused.map(|why| (*gap, session.revision(), why));
+                    }
                 }
             }
         });
-        let refused = self.refused.iter().find(|(of, _)| of == gap);
+        let now = (*gap, session.revision());
+        let refused = self.refused.iter().find(|(of, at, _)| (*of, *at) == now);
         match (&found, refused) {
             (Some(Ok(found)), _) => estimated(ui, session, found),
-            (Some(Err(why)), _) | (None, Some((_, why))) => warn(ui, why),
+            (Some(Err(why)), _) | (None, Some((.., why))) => warn(ui, why),
             (None, None) => {}
         }
         ui.add_space(8.0);

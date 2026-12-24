@@ -248,3 +248,36 @@ fn times_that_make_no_sense_are_refused() {
         assert!(estimates.is_err(), "{wrong}");
     }
 }
+
+/// Those around a miss, where following may have gone wrong.
+#[test]
+fn no_gap_is_estimated_from_places_that_nobody_has_checked() {
+    let mut project = without(&[20, 21]);
+    for (frames, why) in [
+        (&[19][..], "The place in frame 19 may be wrong"),
+        (&[17, 18, 19, 22], "Some places from frame 17 to 22 may be"),
+    ] {
+        project.objects[0].to_check = frames.iter().copied().collect();
+        let refused = estimate(&project).1.unwrap_err();
+        assert!(refused.contains(why), "{refused}");
+        project.confirm(0, frames);
+        assert!(estimate(&project).1.is_ok());
+    }
+    // A missing frame is no place to check, and following marks it too.
+    project.objects[0].to_check = [20, 21].into();
+    assert!(estimate(&project).1.is_ok());
+}
+
+/// Its error is not one fraction of every length, so it could not be told.
+#[test]
+fn no_gap_is_estimated_with_a_scale_from_marks_along_a_ruler() {
+    let mut project = without(&[20, 21]);
+    let marks: Vec<Point> = (0..7)
+        .map(|n| Point::new(320.0, 440.0 - 66.0 * f64::from(n)))
+        .collect();
+    let marked = project.calibration.with_marks(&marks, 0.1).unwrap();
+    project.calibration = marked.calibration;
+    assert!(!project.calibration.marks_between.is_empty());
+    let refused = estimate(&project).1.unwrap_err();
+    assert!(refused.contains("marks along a ruler"), "{refused}");
+}
