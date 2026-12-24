@@ -306,22 +306,26 @@ impl Engine for Native {
             return Some(news);
         }
     }
+
+    fn finish(&mut self) {
+        self.stop_opening();
+        self.follow_turn.next();
+        self.work_turn.next();
+        if let Some(Writer { work, written }) = self.writer.take() {
+            drop(work);
+            let _ = written.recv_timeout(PATIENCE);
+        }
+    }
 }
 
 impl Drop for Native {
     /// Finish writing, so that nothing said to be saved is lost, and leave no ffmpeg
     /// behind. It would keep the clip open, and the sample could not be deleted.
     fn drop(&mut self) {
-        self.stop_opening();
-        self.follow_turn.next();
-        self.work_turn.next();
         if let Some(orders) = &self.orders {
             orders.close();
         }
-        if let Some(Writer { work, written }) = self.writer.take() {
-            drop(work);
-            let _ = written.recv_timeout(PATIENCE);
-        }
+        self.finish();
         let (copy, all_ended) = std::mem::replace(&mut self.decoding, channel());
         drop(copy);
         let _ = all_ended.recv_timeout(STOPPING);

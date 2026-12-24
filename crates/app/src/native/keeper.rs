@@ -23,6 +23,8 @@ pub struct Keeper {
     done: Receiver<()>,
     /// The unsaved work that was last handed over.
     last: Option<Version>,
+    /// What was handed over because nobody knew whether it was saved.
+    unsure: Vec<Version>,
     /// What the user has still to be told.
     problem: Option<String>,
 }
@@ -65,6 +67,7 @@ impl Keeper {
             told,
             done,
             last: None,
+            unsure: Vec::new(),
             problem: None,
         };
         let Some(folder) = folder else {
@@ -91,6 +94,13 @@ impl Keeper {
     /// Hand over what is unsaved now, and tell the window what there is to tell. To
     /// be called whenever something may have changed.
     pub fn follow(&mut self, desk: &mut Desk) {
+        // First, as another clip has taken the place of theirs.
+        for (version, project) in desk.unsure() {
+            if !self.unsure.contains(&version) {
+                self.unsure.push(version);
+                self.send(Order::LetGo(version, Box::new(project.clone())));
+            }
+        }
         for decision in desk.take_decisions() {
             self.send(Order::Decided(decision));
         }
@@ -103,6 +113,11 @@ impl Keeper {
                 None => Order::Clear,
             };
             self.send(order);
+        }
+        let is_unsure = |version: &Version| desk.unsure().any(|(one, _)| one == *version);
+        let gone: Vec<_> = self.unsure.extract_if(.., |one| !is_unsure(one)).collect();
+        for version in gone {
+            self.send(Order::Saved(version));
         }
         while let Ok(told) = self.told.try_recv() {
             match told {
