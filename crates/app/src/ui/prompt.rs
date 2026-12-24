@@ -71,10 +71,10 @@ fn is_alert(session: &Session) -> bool {
 fn words(session: &Session, screen: &Screen) -> (String, String) {
     let own = |title: &str, hint: &str| (title.to_owned(), hint.to_owned());
     if session.is_following() {
-        let points = session.object().marks.len();
+        let points = so_far(session.object().marks.len());
         return (
             "Tracking".into(),
-            format!("{points} points so far. The graph grows as they come in."),
+            format!("{points} The graph grows as they come in."),
         );
     }
     match (session.aim(), session.trouble()) {
@@ -124,10 +124,7 @@ fn marking(session: &Session) -> (String, String) {
             "Click to put it again, or move it with the arrow keys.".into(),
         )
     } else {
-        let points = match marks.len() {
-            1 => "1 point so far.".into(),
-            n => format!("{n} points so far."),
-        };
+        let points = so_far(marks.len());
         (
             "Click where the object is now.",
             format!("{points} Arrow keys move the last one."),
@@ -165,7 +162,11 @@ fn controls(ui: &mut Ui, session: &mut Session) {
             if ui.button("Finish here").clicked() {
                 session.finish();
             }
-            ways(ui, session);
+            if is_tracked(session) {
+                went_wrong(ui, session);
+            } else {
+                ways(ui, session);
+            }
         }
         Aim::Object(way) => {
             if session.is_done(Step::Object) && main_button(ui, "Done").clicked() {
@@ -251,7 +252,9 @@ fn tools(ui: &mut Ui, session: &mut Session) {
     {
         session.use_tool(Some(Tool::Mark));
     }
-    if ui
+    if is_tracked(session) {
+        went_wrong(ui, session);
+    } else if ui
         .button("Track from here")
         .on_hover_text("Click the object again and track it from this frame on.")
         .clicked()
@@ -260,11 +263,32 @@ fn tools(ui: &mut Ui, session: &mut Session) {
     }
 }
 
+/// Whether tracking put the point in the frame on show.
+fn is_tracked(session: &Session) -> bool {
+    let mark = session.object().marks.get(&session.frame());
+    mark.is_some_and(|mark| mark.run.is_some())
+}
+
+fn went_wrong(ui: &mut Ui, session: &mut Session) {
+    let hint = "Take away what was tracked from this frame on, then click the object again.";
+    let button = ui.button("It went wrong here").on_hover_text(hint);
+    if button.clicked() {
+        session.went_wrong_here();
+    }
+}
+
+fn so_far(points: usize) -> String {
+    match points {
+        1 => "1 point so far.".into(),
+        n => format!("{n} points so far."),
+    }
+}
+
 /// The box for the known length.
 fn length(ui: &mut Ui, session: &mut Session, screen: &mut Screen) {
     let field = TextEdit::singleline(&mut session.length_text)
         .id_salt("length")
-        .hint_text("1.0")
+        .hint_text("e.g. 0.3")
         .desired_width(64.0)
         .margin(Margin::symmetric(8, 6));
     let field = ui.add(field).accessible_name("Length");

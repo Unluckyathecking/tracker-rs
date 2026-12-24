@@ -276,6 +276,28 @@ fn the_graph_leads_back_to_the_video() {
     person.click("Done");
 }
 
+#[test]
+fn points_after_it_went_wrong_are_tracked_again() {
+    for size in [LAPTOP_AT_200, LAPTOP] {
+        let mut person = Person::at(size);
+        graph_the_sample(&mut person);
+        let first_run = person.session().object().marks[&0].run;
+        person.press(Key::Home);
+        for _ in 0..20 {
+            person.press(Key::ArrowRight);
+        }
+        person.wait("its picture", |p| p.window.state().is_up_to_date());
+        person.click("It went wrong here");
+        assert_eq!(person.session().object().marks.len(), 20);
+        let time = person.session().clip.time(20);
+        person.click_on_video(demo::pixel(time));
+        person.wait("tracking to end", |p| p.is_tracked());
+        assert_graph_is_right(&person);
+        let marks = &person.session().object().marks;
+        assert!(marks[&19].run == first_run && marks[&20].run != first_run);
+    }
+}
+
 fn new_folder(name: &str) -> PathBuf {
     let name = format!("tracker-app-{name}-{}", std::process::id());
     let folder = std::env::temp_dir().join(name);
@@ -412,7 +434,7 @@ fn a_long_clip_from_a_phone_stays_quick() {
     person.click("Parabola");
     let g = gravity(&person);
     assert!((g / demo::G - 1.0).abs() < 0.01, "{g}");
-    for name in ["Track from here", "Move point", "Slow motion?", "Menu"] {
+    for name in ["It went wrong here", "Move point", "Slow motion?", "Menu"] {
         person.find(name);
     }
 
