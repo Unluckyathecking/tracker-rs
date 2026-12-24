@@ -228,8 +228,8 @@ fn clicking_again_says_what_places_assume() {
     let runs = [followed(0..10, 0, &mut rng), followed(20..30, 1, &mut rng)];
     let analysis = analyse(&project(runs.concat()));
     let note = "The object was clicked again once. Positions can jump by about a pixel there, and \
-                assume an error of 0.5 px for each click. Speeds, accelerations and curves allow \
-                for the jump.";
+                assume an error of 0.5 px for each click. Speeds, accelerations and curves leave \
+                that jump out.";
     assert!(
         analysis.notes.iter().any(|n| n == note),
         "{:?}",

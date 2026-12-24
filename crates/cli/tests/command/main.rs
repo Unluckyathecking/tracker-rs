@@ -149,6 +149,7 @@ fn from_sample_clip_to_g_and_a_table() {
     let covers = [
         "For lengths, speeds and accelerations it",
         "For y0, v0 and a it",
+        "If tracking is off the same way for several frames, values may be less certain than stated.",
     ];
     assert!(
         covers.iter().all(|text| said.notes.contains(text)),
@@ -161,7 +162,8 @@ fn from_sample_clip_to_g_and_a_table() {
     assert_eq!(said.notes.matches(beyond).count(), 2, "{}", said.notes);
 
     let table = folder.read("a.csv");
-    assert!(table.contains(covers[0]) && table.contains(beyond));
+    let said_in_table = [covers[0], covers[2], beyond];
+    assert!(said_in_table.iter().all(|text| table.contains(text)));
     assert_eq!(table.lines().count(), 1 + demo::FRAMES);
     for (frame, line) in table.lines().skip(1).enumerate() {
         let cells: Vec<&str> = line.split(',').collect();
