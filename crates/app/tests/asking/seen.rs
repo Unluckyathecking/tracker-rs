@@ -86,7 +86,7 @@ fn a_rival_is_on_show_too_but_fainter() {
 }
 
 /// Where these words are, all of them on show and none on the video.
-fn words_on_show(person: &Person<'_>, size: Vec2, words: &str) -> Rect {
+pub fn words_on_show(person: &Person<'_>, size: Vec2, words: &str) -> Rect {
     let is_it = |node: &AccessKitNode<'_>| {
         node.role() == Role::Label && node.value().is_some_and(|value| value == words)
     };

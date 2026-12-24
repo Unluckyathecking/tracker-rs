@@ -85,19 +85,27 @@ impl Held {
 
     /// The last run finds the object in the frame of the click and in no other.
     pub fn lose(&self) {
+        self.find(1);
+    }
+
+    /// The last run finds the object in this many frames, a little further on in each, and
+    /// in no other.
+    pub fn find(&self, count: usize) {
         let (start, run) = self.0.borrow().run.expect("nothing was followed");
         let circle = self.followed().pop().unwrap();
         let (Circle::Found(Object { centre, radius, .. }) | Circle::Drawn { centre, radius }) =
             circle;
         for frame in start..FRAMES {
+            let gone = 6.0 * (frame - start) as f64;
+            let place = centre + Point::new(gone, 0.0);
             let mark = Mark {
                 cov: Cov2::round(0.0),
                 run: Some(run),
-                ..Mark::by_hand(frame as f64 / RATE, centre, radius)
+                ..Mark::by_hand(frame as f64 / RATE, place, radius)
             };
             self.tell(News::Step(follow::Step {
                 frame,
-                found: (frame == start).then_some(mark).ok_or(Miss::Unlike),
+                found: (frame < start + count).then_some(mark).ok_or(Miss::Unlike),
                 end: FRAMES - 1,
                 picture: Yuv::new(2, 2, vec![0; 6]).unwrap(),
             }));
