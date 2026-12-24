@@ -45,10 +45,15 @@ jobs:
           target/release/examples/real_clips "$CLIPS" "$RESULTS" sized
           target/release/examples/real_clips "$CLIPS" "$RESULTS/e" clip-e
       - run: |
+          for f in "$CLIPS"/*.m* "$CLIPS"/*.webm; do
+            echo "$(basename "$f") $(ffprobe -v error -select_streams v:0 -show_entries stream=codec_name,field_order,bit_rate,pix_fmt -of csv=p=0 "$f")"
+          done
+          python3 -I "$HERE/losses.py" "$CLIPS" "$NOTES" "$RESULTS"
+      - run: |
           ffprobe -v error -select_streams v:0 -show_entries frame=pts_time -of csv=p=0 "$CLIPS/d.mp4" > "$RESULTS/d-ffprobe.csv"
           cd "$RESULTS"
           for f in *.ppm e/*.ppm; do ffmpeg -v error -nostdin -i "$f" "${f%.ppm}.png"; rm "$f"; done
-      # Numbers, and crops 220 pixels wide to look at once.
+      # Numbers, and small crops to look at once.
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:

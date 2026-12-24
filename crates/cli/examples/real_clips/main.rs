@@ -118,8 +118,10 @@ fn report(trial: &Trial, video: &Video, used: &[Mark]) -> Result<Option<Fit>> {
         }
     }
     if !trial.marks.is_empty() {
-        let found = fit(trial.model, &by_marks(trial, used))?;
-        println!("  {:14} {:8} {}", "every mark", "all", words(&found, 0.0));
+        match fit(trial.model, &by_marks(trial, used)) {
+            Ok(found) => println!("  {:14} {:8} {}", "every mark", "all", words(&found, 0.0)),
+            Err(why) => println!("  {:14} {:8} {why}", "every mark", "all"),
+        }
         let edge: Vec<Point> = trial.marks.clone();
         let lens = Calibration::pixels(video.width, video.height).lens;
         println!(

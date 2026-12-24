@@ -3,7 +3,8 @@
 //! Credits. The clips are fetched for each run and never kept here.
 //! - `a-`: Oziane Lima de Andrade and Jackson Martins de Souza, CC BY 4.0,
 //!   <https://zenodo.org/records/23146349>. The clicks and scale lines are the
-//!   authors' own, rounded to a whole pixel.
+//!   authors' own, rounded to a whole pixel, and so are the places in
+//!   `a-places.csv`.
 //! - `b-`: Delfys75 by Castañeda Garcia, Warchocki, van Gemert, Brinks and
 //!   Tömen, <https://arxiv.org/abs/2410.01376>, shared by Jaswar on Kaggle
 //!   under the MIT licence.
