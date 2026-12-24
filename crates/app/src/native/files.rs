@@ -38,9 +38,7 @@ impl Question {
             return;
         };
         if self.request.is_to_save() && self.clip != desk.opened() {
-            return desk.refuse_to_save(
-                "Not saved: the name was chosen for the clip that was open before.".into(),
-            );
+            return desk.refuse_name_for(self.clip);
         }
         match self.request {
             Request::AskWhatToOpen | Request::AskForVideo => desk.open_file(path),

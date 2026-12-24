@@ -87,6 +87,8 @@ pub struct Desk {
     /// Whether copies are being kept, so that work that is not saved can be offered the
     /// next time.
     pub keeps_copies: bool,
+    /// The user is choosing where to save the open clip.
+    asks_where: bool,
     /// Where the project was not saved, as something else has saved there since.
     changed: Option<PathBuf>,
     /// What crashes left behind, until the user has decided.
@@ -368,7 +370,7 @@ impl Desk {
     fn save_now(&mut self) {
         match self.open.as_ref().map(|s| s.file.clone()) {
             Some(Some(file)) => self.start_saving(file, false),
-            Some(None) => self.request(Request::AskWhereToSave),
+            Some(None) => self.ask_where(Request::AskWhereToSave),
             None => {}
         }
     }
@@ -381,8 +383,13 @@ impl Desk {
     /// Keep what something else saved, and save this beside it.
     pub fn save_copy(&mut self) {
         if self.changed.take().is_some() {
-            self.request(Request::AskWhereToSaveCopy);
+            self.ask_where(Request::AskWhereToSaveCopy);
         }
+    }
+
+    fn ask_where(&mut self, request: Request) {
+        self.asks_where = true;
+        self.request(request);
     }
 
     pub fn replace_changed(&mut self) {
@@ -392,6 +399,7 @@ impl Desk {
     }
 
     fn start_saving(&mut self, to: PathBuf, replace: bool) {
+        self.asks_where = false;
         if let Some(session) = &self.open {
             let version = session.version(self.opened);
             let project = Box::new(session.project().clone());
@@ -420,12 +428,26 @@ impl Desk {
 
     /// Nothing was written, and this is why. A question about unsaved work stays open.
     pub fn refuse_to_save(&mut self, why: String) {
+        self.asks_where = false;
         self.leave_after_saving = false;
         self.problem = Some(why);
     }
 
+    /// A name was chosen for this clip, and another one is open now.
+    pub fn refuse_name_for(&mut self, clip: u64) {
+        let why = "Not saved: the name was chosen for the clip that was open before.";
+        let is_kept = self.unsure.iter().any(|save| save.version.clip == clip);
+        let why = if is_kept {
+            self.and_later(why)
+        } else {
+            why.into()
+        };
+        self.refuse_to_save(why);
+    }
+
     /// The user closed a file dialog without choosing.
     pub fn nothing_chosen(&mut self) {
+        self.asks_where = false;
         self.stay();
     }
 
@@ -496,9 +518,14 @@ impl Desk {
                 if self.requests.len() < asked {
                     self.stay();
                     let why = "Not saved: another clip has been opened since.";
-                    self.problem = Some(why.into());
+                    self.problem = Some(if self.asks_where && self.has_unsaved_work() {
+                        self.and_later(why)
+                    } else {
+                        why.into()
+                    });
                 }
                 self.let_go();
+                self.let_go_unnamed();
                 self.opened += 1;
                 if let Some(id) = opened.recovered {
                     self.left_behind.clear();
@@ -572,6 +599,21 @@ impl Desk {
             self.problem = Some(self.and_later(why));
         }
         self.unsure.push(save);
+    }
+
+    /// The open clip goes before the user has said where to save it. Whatever was
+    /// answered before that, the last answer was to save.
+    fn let_go_unnamed(&mut self) {
+        if !std::mem::take(&mut self.asks_where) {
+            return;
+        }
+        let unsaved = self.unsaved_work();
+        let save = unsaved.map(|(version, project)| Saving {
+            version,
+            project: Box::new(project.clone()),
+            failed: None,
+        });
+        self.unsure.extend(save);
     }
 
     /// A save did not work. Gives what to tell the user.
@@ -931,6 +973,54 @@ mod tests {
         save_done(&mut engine);
         desk.exchange(&mut engine, &mut Pictures::default());
         assert!(desk.take_requests().is_empty());
+    }
+
+    /// The last answer was to save, whether or not the dialog is open yet.
+    #[test]
+    fn work_that_got_no_name_in_time_is_kept() {
+        for (is_open, keeps_copies) in [(false, true), (true, true), (false, false)] {
+            let (mut desk, mut engine) = desk_with_clip();
+            desk.keeps_copies = keeps_copies;
+            change(&mut desk);
+            let (version, project) = desk.unsaved_work().unwrap();
+            let project = project.clone();
+            desk.open_file("other.mp4".into());
+            desk.leave_without_saving();
+            desk.quit();
+            desk.save_and_leave();
+            if is_open {
+                assert_eq!(desk.take_requests(), [Request::AskWhereToSave]);
+            }
+            engine.news.push_back(News::Opened(Box::new(opened())));
+            desk.exchange(&mut engine, &mut Pictures::default());
+            let unsure: Vec<_> = desk.unsure().collect();
+            assert_eq!(unsure, [(version, &project)]);
+            if is_open {
+                desk.refuse_name_for(version.clip);
+            }
+            let why = desk.problem.take().expect("it is said");
+            assert!(why.starts_with("Not saved"), "{why}");
+            assert_eq!(why.ends_with(LATER), keeps_copies, "{why}");
+        }
+    }
+
+    #[test]
+    fn work_that_the_user_gave_up_is_not_kept() {
+        let (mut desk, mut engine) = desk_with_clip();
+        desk.keeps_copies = true;
+        change(&mut desk);
+        desk.open_file("other.mp4".into());
+        desk.save_and_leave();
+        desk.nothing_chosen();
+        desk.open_file("other.mp4".into());
+        desk.leave_without_saving();
+        // A table is not the work.
+        desk.request(Request::AskWhereToPutTable);
+        engine.news.push_back(News::Opened(Box::new(opened())));
+        desk.exchange(&mut engine, &mut Pictures::default());
+        assert_eq!(desk.unsure().count(), 0);
+        let why = desk.problem.as_deref();
+        assert_eq!(why, Some("Not saved: another clip has been opened since."));
     }
 
     /// Before the question is answered, or while the dialog for a file is open.

@@ -477,6 +477,28 @@ fn opening_without_saving_keeps_what_an_earlier_save_may_have_lost() {
     assert_eq!(place.frames_kept(), [[0, 2]]);
 }
 
+/// The last answer was to save, and the next clip was faster than the dialog.
+#[test]
+fn work_is_offered_if_the_next_clip_opens_before_it_has_a_name() {
+    let _alone = alone();
+    let place = Place::new();
+    let mut program = Program::start(place.copies());
+    program.open(&place.video());
+    program.mark(0);
+    program.mark(2);
+    program.wait("a copy", |_| place.frames_kept() == [[0, 2]]);
+    let desk = &mut program.person.window.state_mut().desk;
+    desk.open_file(place.video());
+    desk.leave_without_saving();
+    desk.quit();
+    desk.save_and_leave();
+    program.wait("the next clip", |p| p.window.state().desk.opened() == 2);
+    let told = program.next_problem();
+    assert!(told.contains("offered the next time"), "{told}");
+    program.close();
+    assert_eq!(place.frames_kept(), [[0, 2]]);
+}
+
 #[test]
 fn nothing_is_promised_where_no_copy_can_be_written() {
     let _alone = alone();
