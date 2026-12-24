@@ -230,7 +230,7 @@ fn unit_after(texts: &[&str]) -> Unit {
 #[test]
 fn a_typed_unit_is_kept_for_the_next_number() {
     use Unit::{Centimetres, Metres, Millimetres};
-    let cases: [(&[&str], Unit); 10] = [
+    let cases: [(&[&str], Unit); 12] = [
         (&["100 cm", "30"], Centimetres),
         (&["100 cm", "", "3", "30"], Centimetres),
         (
@@ -246,6 +246,12 @@ fn a_typed_unit_is_kept_for_the_next_number() {
         (&["1,000 mm", "1000"], Millimetres),
         (&["1,000 cm", "1000"], Centimetres),
         (&["1,000 mm", "1,000 m", "1,000", "1000"], Millimetres),
+        (&["100 cms", "30"], Centimetres),
+        // This passes through "m" too.
+        (
+            &["5 m", "5 mi", "5 millimetre", "5 millimetres", "3"],
+            Millimetres,
+        ),
     ];
     for (texts, unit) in cases {
         assert_eq!(unit_after(texts), unit, "{texts:?}");
