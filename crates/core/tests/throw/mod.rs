@@ -14,6 +14,8 @@ const STATED: f64 = 0.02;
 /// Pixels a second each second, downwards.
 pub const G: f64 = 2550.0;
 
+// Not every test file that uses this module fits a curve.
+#[allow(dead_code)]
 pub const HEIGHT: FitChoice = FitChoice {
     axis: Axis::Y,
     model: Model::Parabola,
