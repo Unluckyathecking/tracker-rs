@@ -44,6 +44,9 @@ pub struct Analysis {
     /// scale.
     pub scale_error: f64,
     zero: ZeroError,
+    /// One sentence on what no uncertainty here covers. Show it in sight beside any value
+    /// that a scale changes, and not beside others, such as a period. Empty without a scale.
+    pub not_covered: String,
 }
 
 impl Project {
@@ -58,6 +61,7 @@ impl Project {
             rows,
             unit: self.calibration.unit().to_owned(),
             scale_error: self.calibration.scale_uncertainty(),
+            not_covered: self.calibration.not_covered(),
         })
     }
 }
