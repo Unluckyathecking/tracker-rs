@@ -40,12 +40,22 @@ impl LeftBehind {
         };
         let points: usize = project.objects.iter().map(|o| o.marks.len()).sum();
         let points = match points {
+            0 if has_other_work(project) => "no points yet, but other work".into(),
             0 => "no points yet".into(),
             1 => "1 point".into(),
             many => format!("{many} points"),
         };
         format!("“{}”, {points}, {age}", project.clip.name)
     }
+}
+
+/// Whether anything is set but the points: a length, a tape, or whatever else there is.
+fn has_other_work(project: &Project) -> bool {
+    let untouched = Project {
+        objects: project.objects.clone(),
+        ..Project::new(project.clip.clone())
+    };
+    *project != untouched
 }
 
 fn age(age: Duration) -> String {
@@ -64,6 +74,8 @@ fn age(age: Duration) -> String {
 mod tests {
     use super::*;
     use crate::model::testing::{project, tracked};
+    use tracker_core::calibration::Scale;
+    use tracker_core::geom::Point;
 
     #[test]
     fn the_line_says_which_work_it_is() {
@@ -88,6 +100,32 @@ mod tests {
         ] {
             work.put(0, points, tracked(points, 0, 0));
             assert_eq!(title(&work, seconds), format!("“clip.mp4”, {end}"));
+        }
+    }
+
+    #[test]
+    fn work_without_points_does_not_look_empty() {
+        let length: fn(&mut Project) = |work| {
+            work.calibration.scale = Some(Scale::Line {
+                a: Point::new(10.0, 10.0),
+                b: Point::new(60.0, 10.0),
+                length: 1.5,
+            });
+        };
+        let tape: fn(&mut Project) = |work| work.set_part("tape", &vec![1.5]).unwrap();
+        let slow_motion: fn(&mut Project) = |work| work.filmed_at = Some(240.0);
+        for change in [length, tape, slow_motion] {
+            let mut work = project();
+            change(&mut work);
+            let one = LeftBehind {
+                id: 0,
+                time: SystemTime::UNIX_EPOCH,
+                work: Ok(Box::new(work)),
+            };
+            assert_eq!(
+                one.title(one.time),
+                "“clip.mp4”, no points yet, but other work, less than a minute ago"
+            );
         }
     }
 
