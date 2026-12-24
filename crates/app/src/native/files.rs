@@ -37,12 +37,11 @@ impl Question {
             desk.nothing_chosen();
             return;
         };
-        let saves = [
-            Request::AskWhereToSave,
-            Request::AskWhereToSaveCopy,
-            Request::AskWhereToPutTable,
-        ];
-        if saves.contains(&self.request) && self.clip != desk.opened() {
+        let saves = matches!(
+            self.request,
+            Request::AskWhereToSave | Request::AskWhereToSaveCopy | Request::AskWhereToExport(_)
+        );
+        if saves && self.clip != desk.opened() {
             return desk.refuse_to_save(
                 "Not saved: the name was chosen for the clip that was open before.".into(),
             );
@@ -52,7 +51,10 @@ impl Question {
             Request::AskWhereToSave | Request::AskWhereToSaveCopy => {
                 save(desk, path, PROJECT_ENDING, Desk::save_to)
             }
-            Request::AskWhereToPutTable => save(desk, path, "csv", Desk::save_table_to),
+            Request::AskWhereToExport(format) => {
+                let export = |desk: &mut Desk, to| desk.export_to(format, to);
+                save(desk, path, format.ending(), export)
+            }
             Request::Quit => {}
         }
     }
@@ -99,10 +101,11 @@ impl Dialogs {
                     .set_file_name(format!("{name}.{PROJECT_ENDING}"));
                 self.wait(question, dialog.save_file(), ctx);
             }
-            Request::AskWhereToPutTable => {
+            Request::AskWhereToExport(format) => {
+                let ending = format.ending();
                 let dialog = dialog
-                    .add_filter("Table for a spreadsheet", &["csv"])
-                    .set_file_name(format!("{name}.csv"));
+                    .add_filter(format.name(), &[ending])
+                    .set_file_name(format!("{name}.{ending}"));
                 self.wait(question, dialog.save_file(), ctx);
             }
             Request::Quit => self.open = false,

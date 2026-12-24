@@ -1,6 +1,6 @@
 //! The whole window: an open clip or none, and the questions around it.
 
-use super::{Engine, Job, News, NoVideo, Pictures, Session, Version, is_project};
+use super::{Engine, Format, Job, News, NoVideo, Pictures, Session, Version, is_project};
 use std::path::{Path, PathBuf};
 
 /// Something the user has to wait for.
@@ -28,7 +28,7 @@ pub enum Request {
     AskWhereToSave,
     /// The same, for a copy beside the project's own file.
     AskWhereToSaveCopy,
-    AskWhereToPutTable,
+    AskWhereToExport(Format),
     Quit,
 }
 
@@ -257,11 +257,23 @@ impl Desk {
         }
     }
 
-    pub fn save_table_to(&mut self, to: PathBuf) {
-        if let Some(session) = &self.open {
-            let text = session.table_text();
-            self.jobs.push(Job::SaveTable { text, to });
-            self.writing += 1;
+    /// Hand a table to other programs, to be pasted there.
+    pub fn copy(&mut self, text: String) {
+        self.jobs.push(Job::Copy(text));
+    }
+
+    /// Make a file of the results as they are now.
+    pub fn export_to(&mut self, format: Format, to: PathBuf) {
+        let Some(session) = &self.open else {
+            return;
+        };
+        match session.export(format) {
+            Ok(export) => {
+                let export = Box::new(export);
+                self.jobs.push(Job::Export { export, to });
+                self.writing += 1;
+            }
+            Err(why) => self.refuse_to_save(why),
         }
     }
 
@@ -313,7 +325,7 @@ impl Desk {
     fn hear(&mut self, news: News) {
         if let News::Saved { .. }
         | News::ChangedElsewhere { .. }
-        | News::TableSaved(_)
+        | News::Exported(_)
         | News::Failed(_) = news
         {
             // The user may have given up on it.
@@ -348,7 +360,11 @@ impl Desk {
                     "{name} was not saved, because something else has changed it since."
                 ));
             }
-            News::TableSaved(file) => {
+            News::Copied(Ok(())) => {
+                self.notice = Some("Copied. Paste it into a spreadsheet.".into());
+            }
+            News::Copied(Err(why)) => self.problem = Some(why),
+            News::Exported(file) => {
                 self.notice = Some(format!("Saved {}", name(&file)));
                 // Not while the user still has to say where to save the rest.
                 if !self.has_unsaved_work() {
@@ -523,12 +539,12 @@ mod tests {
     #[test]
     fn closing_waits_for_a_table_still_being_written() {
         let (mut desk, mut engine) = desk_with_clip();
-        desk.save_table_to("a.csv".into());
+        desk.export_to(Format::Csv, "a.csv".into());
         desk.exchange(&mut engine, &mut Pictures::default());
         assert!(!desk.may_quit());
         desk.quit();
         assert!(desk.is_waiting_to_leave() && desk.take_requests().is_empty());
-        engine.news.push_back(News::TableSaved("a.csv".into()));
+        engine.news.push_back(News::Exported("a.csv".into()));
         desk.exchange(&mut engine, &mut Pictures::default());
         assert!(desk.may_quit() && desk.leaving().is_none());
         assert_eq!(desk.take_requests(), [Request::Quit]);

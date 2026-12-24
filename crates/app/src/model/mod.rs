@@ -6,6 +6,7 @@
 
 mod colour;
 mod desk;
+mod export;
 mod graph;
 mod history;
 mod job;
@@ -19,6 +20,7 @@ mod work;
 
 pub use colour::{Shown, for_screen};
 pub use desk::{Busy, Desk, Leaving, Request};
+pub use export::{Export, Format};
 pub use graph::{Dot, Graph, Kind, Way};
 pub use history::History;
 pub use job::{Clip, Engine, Job, News, NoVideo, Opened, Picture, Version, is_project};

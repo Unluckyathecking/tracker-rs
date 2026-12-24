@@ -1,10 +1,11 @@
 //! Runs jobs on threads of their own, because decoding and slow disks make them
 //! wait. Every job is answered, whatever happens to it.
 
+use super::copying::Copying;
 use super::open::{Found, Opener, Opening};
 use super::orders::{Follow, Orders, Show};
 use super::reader::Reader;
-use super::saving::{LastSeen, save, save_table};
+use super::saving::{LastSeen, save, save_export};
 use super::tell::{Message, Teller, Ticket, Turn, Wake, What};
 use super::{BROKEN, NO_ROOM, Start, guarded, start_thread};
 use crate::model::{Engine, Job, News, Work};
@@ -48,6 +49,7 @@ pub struct Native {
     decoding: (Sender<()>, Receiver<()>),
     writer: Option<Writer>,
     seen: LastSeen,
+    copying: Copying,
 }
 
 /// The thread that writes files.
@@ -81,6 +83,7 @@ impl Native {
             decoding: channel(),
             writer: None,
             seen: LastSeen::default(),
+            copying: Copying::default(),
         }
     }
 
@@ -259,7 +262,11 @@ impl Engine for Native {
                 let seen = self.seen.clone();
                 self.write(move || save(&project, to, version, replace, &seen));
             }
-            Job::SaveTable { text, to } => self.write(move || save_table(&text, to)),
+            Job::Copy(text) => {
+                let news = self.copying.copy(text);
+                self.answer(news);
+            }
+            Job::Export { export, to } => self.write(move || save_export(&export, to)),
             Job::Work(work) => self.work(work),
             Job::StopWork => {
                 self.work_turn.next();
@@ -337,7 +344,8 @@ fn write_in_order(writings: &Receiver<Writing>, tell: &Sender<Message>, wake: &W
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::model::testing::{step, tracked};
+    use crate::model::Format;
+    use crate::model::testing::{session, step, tracked};
     use std::io::ErrorKind;
     use std::thread;
     use tracker_core::demo;
@@ -385,7 +393,7 @@ mod tests {
     fn work_that_breaks_is_answered_and_the_next_is_done() {
         let mut native = native();
         native.write(|| panic!("on purpose"));
-        native.write(|| News::TableSaved("next.csv".into()));
+        native.write(|| News::Exported("next.csv".into()));
         native.open(Job::Sample, |_, _| panic!("on purpose"));
         let mut told = Vec::new();
         while told.len() < 3 {
@@ -394,7 +402,7 @@ mod tests {
         }
         let some = |test: fn(&News) -> bool| told.iter().any(test);
         assert!(some(|n| matches!(n, News::Failed(_))));
-        assert!(some(|n| matches!(n, News::TableSaved(_))));
+        assert!(some(|n| matches!(n, News::Exported(_))));
         assert!(some(|n| matches!(n, News::NotOpened(_))));
         assert!(native.opening.is_none());
     }
@@ -409,16 +417,16 @@ mod tests {
             native.start(Job::Sample);
             let told = native.news();
             assert!(matches!(told, Some(News::NotOpened(why)) if why.contains("Close")));
-            native.start(Job::SaveTable {
-                text: String::new(),
+            native.start(Job::Export {
+                export: Box::new(session().export(Format::Csv).unwrap()),
                 to: "nowhere/a.csv".into(),
             });
             let told = native.news();
             assert!(matches!(told, Some(News::Failed(why)) if why.contains("Close")));
         }
         native.start = start_thread;
-        native.write(|| News::TableSaved("next.csv".into()));
-        assert!(matches!(next(&mut native), News::TableSaved(_)));
+        native.write(|| News::Exported("next.csv".into()));
+        assert!(matches!(next(&mut native), News::Exported(_)));
     }
 
     /// Its message is on its way when the user asks for something else.

@@ -6,9 +6,9 @@ use super::theme::{is_short, on_header, palette};
 use super::toolbox::Toolbox;
 use super::widgets::{paint_sign, sign_button};
 use crate::NAME;
-use crate::model::{Desk, Request, Step};
+use crate::model::{Desk, Format, Request, Step};
 use eframe::egui::{
-    Align, Button, Color32, Frame, Label, Layout, Margin, Panel, RichText, Role, Sense,
+    Align, Button, Color32, Frame, Label, Layout, Margin, Panel, Response, RichText, Role, Sense,
     ThemePreference, Ui, WidgetInfo,
     containers::menu::{MenuButton, menu_style},
     vec2,
@@ -16,6 +16,9 @@ use eframe::egui::{
 
 /// Below this width there is room for the steps only.
 const ROOMY: f32 = 900.0;
+
+/// Below this one, exporting moves into the menu.
+const NARROW: f32 = 600.0;
 
 pub fn show(ui: &mut Ui, desk: &mut Desk, dialog: &mut Option<Dialog>, tools: &mut Toolbox) {
     let frame = Frame::new()
@@ -38,6 +41,9 @@ pub fn show(ui: &mut Ui, desk: &mut Desk, dialog: &mut Option<Dialog>, tools: &m
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     menu(ui, desk, dialog);
                     undo(ui, desk);
+                    if !is_narrow(ui) {
+                        export(ui, desk);
+                    }
                     if desk.session_mut().is_some() && tools_button(ui) {
                         tools.open();
                         *dialog = Some(Dialog::Tools);
@@ -123,10 +129,10 @@ fn notice(ui: &mut Ui, desk: &Desk) {
     }
 }
 
-fn menu(ui: &mut Ui, desk: &mut Desk, dialog: &mut Option<Dialog>) {
-    // Reset what `on_header` changed, inside the menu.
+/// A button that opens a list.
+fn list(ui: &mut Ui, button: Button<'_>, items: impl FnOnce(&mut Ui)) -> Response {
+    // Reset what `on_header` changed, inside the list.
     let style = ui.ctx().style_of(ui.ctx().theme());
-    let button = Button::new("").min_size(ui.spacing().interact_size);
     let (response, _) = MenuButton::from_button(button).ui(ui, |ui| {
         ui.set_style(style);
         let has_keyboard = ui.visuals().widgets.active.bg_stroke;
@@ -134,7 +140,61 @@ fn menu(ui: &mut Ui, desk: &mut Desk, dialog: &mut Option<Dialog>) {
         ui.visuals_mut().widgets.active.bg_stroke = has_keyboard;
         ui.spacing_mut().button_padding = vec2(10.0, 4.0);
         ui.set_min_width(210.0);
+        items(ui);
+    });
+    response
+}
+
+fn is_narrow(ui: &Ui) -> bool {
+    ui.ctx().content_rect().width() < NARROW
+}
+
+/// Every way to take the results out.
+fn export(ui: &mut Ui, desk: &mut Desk) {
+    let Some(session) = desk.session_mut() else {
+        return;
+    };
+    let ready = session.can_export();
+    ui.add_space(6.0);
+    let items = |ui: &mut Ui| export_items(ui, desk);
+    let button = |ui: &mut Ui| list(ui, Button::new("Export"), items);
+    let response = ui.add_enabled_ui(ready, button).inner;
+    response
+        .on_hover_text("Take the table or the graph to another program")
+        .on_disabled_hover_text("There is nothing to export until the object has been tracked");
+}
+
+fn export_items(ui: &mut Ui, desk: &mut Desk) {
+    let Some(session) = desk.session() else {
+        return;
+    };
+    let has_graph = session.has_graph();
+    if ui.button("Copy for a spreadsheet").clicked() {
+        let text = session.text_to_paste();
+        desk.copy(text);
+    }
+    for format in Format::ALL {
+        if format == Format::Png {
+            ui.separator();
+        }
+        let item = Button::new(format!("{}…", format.name()));
+        let item = ui.add_enabled(has_graph || !format.is_picture(), item);
+        if item.clicked() {
+            desk.request(Request::AskWhereToExport(format));
+        }
+    }
+}
+
+fn menu(ui: &mut Ui, desk: &mut Desk, dialog: &mut Option<Dialog>) {
+    let button = Button::new("").min_size(ui.spacing().interact_size);
+    let response = list(ui, button, |ui| {
         files(ui, desk);
+        if is_narrow(ui) {
+            let ready = desk.session_mut().is_some_and(|s| s.can_export());
+            ui.add_enabled_ui(ready, |ui| {
+                ui.menu_button("Export", |ui| export_items(ui, desk));
+            });
+        }
         ui.separator();
         look(ui);
         ui.separator();
@@ -166,11 +226,6 @@ fn files(ui: &mut Ui, desk: &mut Desk) {
         .clicked()
     {
         desk.request(Request::AskWhereToSave);
-    }
-    let graphed = desk.session_mut().is_some_and(|s| s.is_done(Step::Object));
-    let table = Button::new("Save table for a spreadsheet…");
-    if ui.add_enabled(graphed, table).clicked() {
-        desk.request(Request::AskWhereToPutTable);
     }
 }
 

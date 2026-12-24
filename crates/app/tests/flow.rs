@@ -453,7 +453,13 @@ fn a_long_clip_from_a_phone_stays_quick() {
     person.click("Parabola");
     let g = gravity(&person);
     assert!((g / demo::G - 1.0).abs() < 0.01, "{g}");
-    for name in ["It went wrong here", "Move point", "Slow motion?", "Menu"] {
+    for name in [
+        "It went wrong here",
+        "Move point",
+        "Slow motion?",
+        "Export",
+        "Menu",
+    ] {
         person.find(name);
     }
 
