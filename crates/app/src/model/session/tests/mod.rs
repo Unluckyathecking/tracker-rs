@@ -169,6 +169,46 @@ fn what_the_core_notes_about_a_curve_is_told_before_the_rest() {
     assert_eq!(s.warnings(), warnings[1..]);
 }
 
+/// Swinging up and down twice a second.
+fn swinging() -> Session {
+    let mut s = session();
+    set_length(&mut s, "1");
+    s.click(0, place(0));
+    let run = started(&mut s);
+    for frame in 0..FRAMES {
+        let mut mark = tracked(frame, 0, run);
+        mark.pixel.y = 240.0 - 50.0 * (2.0 * std::f64::consts::TAU * mark.time).sin();
+        s.follow_step(&step(frame, Ok(mark)));
+    }
+    s.follow_ended();
+    s.caught_up();
+    s
+}
+
+#[test]
+fn what_the_scale_leaves_out_is_said_of_lengths_only() {
+    let mut s = session();
+    s.use_tool(Some(Tool::Follow));
+    follow(&mut s, 0, FRAMES);
+    s.follow_ended();
+    s.caught_up();
+    assert_eq!(s.left_out(), None, "there is no scale");
+
+    let mut s = swinging();
+    let all = s.analysis().not_covered.clone();
+    assert!(!all.is_empty());
+    assert_eq!(s.left_out(), Some(all.as_str()));
+    assert!(!s.about_uncertainties().contains(&all), "or it shows twice");
+    s.set_curve(Some(Model::Line));
+    assert_eq!(s.left_out(), Some(all.as_str()));
+    assert!(!s.about_uncertainties().contains(&all));
+    // Its main number is a time, but it has lengths among the others.
+    s.set_curve(Some(Model::Sine));
+    assert!((parameter(&s, 3).value - 0.5).abs() < 1e-3);
+    assert_eq!(s.left_out(), None);
+    assert!(s.about_uncertainties().contains(&all));
+}
+
 #[test]
 fn a_click_on_the_graph_shows_that_frame() {
     let mut s = finished();
