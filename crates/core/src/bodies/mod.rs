@@ -4,9 +4,11 @@
 //! a frame has the same time in each.
 
 mod carry;
+mod collision;
 mod lines;
 mod steady;
 
+pub use collision::{Collision, Comparison, Restitution, Verdict, collide};
 pub use steady::{Moving, Span, Steady, steady};
 
 use crate::geom::Measured;
@@ -70,6 +72,12 @@ pub enum BodyError {
     OutOfOrder(String),
     #[error("The scale's uncertainty must be a number, zero or more.")]
     BadScale,
+    #[error(
+        "A collision can only be worked out in metres, and the unit of these positions is \"{0}\". Set the scale in metres, for example 0.30 m for 30 cm."
+    )]
+    NotMetres(String),
+    #[error("The frames before the contact must end before the frames after it begin.")]
+    SpansOverlap,
     #[error("Choose at least one object.")]
     NoObjects,
     #[error(
