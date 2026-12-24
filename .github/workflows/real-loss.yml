@@ -1,6 +1,8 @@
 name: Real loss
 
-# Compares fixed versions of one file, each named by its full hash. Not for merging.
+# Why free clips are lost, and what the program answers for those it follows, with the
+# tracker at one fixed commit. Not for merging. The clips are other people's, so only
+# small crops of free clips are kept, for one day.
 on:
   push:
     branches: [real-loss]
@@ -17,65 +19,76 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 45
     env:
-      BEFORE: d65fd188e029769d3b9cd92bee1327b7a7cf047a
-      FIRST: e0437193d53df1f79c6bc3a62744d192cc9f8bc3
-      FINAL: 138343cdb51ec37b7f811fd7d72078d9e23309a0
+      TRACKER: 9d9ee063f145808dccfc57eccf659a1ac18bed29
+      HERE: ${{ github.workspace }}/score/lab
+      CLIPS: /tmp/clips
+      NOTES: /tmp/notes
+      OUT: /tmp/out
+      RUSTFLAGS: --cfg can_ask
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          fetch-depth: 0
+          path: score
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: tracker
+          ref: ${{ env.TRACKER }}
           persist-credentials: false
       - run: rustup show active-toolchain || rustup toolchain install
-      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
+        working-directory: tracker
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          prefix-key: v1-real-score
+          workspaces: tracker
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg python3-numpy
         timeout-minutes: 8
+      # Built before anything is fetched.
       - run: |
-          set -o pipefail
-          file=crates/core/src/track/kernel.rs
-          mkdir /tmp/mix
-          for name in BEFORE FIRST FINAL; do
-            git worktree add --quiet --detach "/tmp/$name" "${!name}"
-            echo "LAB $name is $(git -C "/tmp/$name" rev-parse HEAD)"
+          echo "LAB tracker is $(git rev-parse HEAD)"
+          mkdir -p crates/cli/examples && cp -R "$HERE/real_clips" crates/cli/examples/
+          cargo build --release --locked -p tracker-cli --example real_clips
+          cp target/release/examples/real_clips /tmp/plain
+          python3 -I "$HERE/tell.py" crates/core/src/track/mod.rs
+          cargo build --release --locked -p tracker-cli --example real_clips
+          cp target/release/examples/real_clips /tmp/telling
+        working-directory: tracker
+      - run: bash "$HERE/real_clips/fetch.sh" "$CLIPS"
+      - run: |
+          mkdir "$NOTES" "$OUT" /tmp/names
+          python3 -I "$HERE/real_clips/outlines.py" "$CLIPS" "$NOTES" > /dev/null
+      # Free clips only, so what is said about each may be shown.
+      - run: |
+          python3 -I "$HERE/real_clips/score.py" names free /tmp/names
+          for part in 0 1 2 3; do
+            /tmp/plain "$CLIPS" "/tmp/part$part" "/tmp/names/free-$part" > "$OUT/said-$part.txt" 2>&1 &
+            waiting[part]=$!
           done
-          python3 -I lab/variants.py /tmp/BEFORE/$file /tmp/FIRST/$file /tmp/FINAL/$file /tmp/mix
-      # Which change each new test needs. These are expected to fail.
+          for part in 0 1 2 3; do wait "${waiting[part]}" || { tail -5 "$OUT/said-$part.txt"; exit 1; }; done
+          mkdir /tmp/results && cp /tmp/part?/*.csv /tmp/results/ && cp -R /tmp/results "$OUT/results"
+          python3 -I "$HERE/real_clips/score.py" table free /tmp/results "$NOTES" "$TRACKER" | sed 's/^/LAB /'
+          printf 'a-slr-02\na-phone-02\n' > /tmp/names/hand
+          /tmp/plain "$CLIPS" /tmp/hand /tmp/names/hand hand | tee "$OUT/hand.txt" | sed 's/^/LAB /'
       - run: |
-          file=crates/core/src/track/kernel.rs
-          cd /tmp/FINAL
-          for name in before first old_mean_new_blank new_mean_old_blank single_both; do
-            cp "/tmp/mix/$name.rs" "$file"
-            cargo test --locked -p tracker-core --lib track::kernel 2>&1 | grep -E '^test |^error|^[0-9.]+$|^noise|^wall|^ball|result' | sed "s/^/LAB $name: /"
-          done
-          git checkout -q -- "$file"
-          echo "LAB clean: [$(git status --short)] at $(git rev-parse HEAD)"
-      - run: |
-          cd /tmp/FINAL
-          show() { grep -E '^test .*FAILED|panicked|result|^error|^warning' | sed "s/^/LAB final: /"; }
-          cargo test --locked -p tracker-core --lib 2>&1 | show
-          cargo test --locked -p tracker-core --test follow --test tracking --test tracking_objects --test tracking_physics --test tracking_twins 2>&1 | show
-          cargo clippy --locked -p tracker-core --all-targets -- -D warnings 2>&1 | tail -2 | sed 's/^/LAB final: /'
-          cargo fmt --all -- --check && echo "LAB final: formatted"
-      # Time for one picture, the versions taking turns on this machine.
-      - run: |
-          file=crates/core/src/track/kernel.rs
-          build() {
-            mkdir -p "/tmp/$1/crates/core/examples"
-            cp lab/timing.rs "/tmp/$1/crates/core/examples/timing.rs"
-            (cd "/tmp/$1" && cargo build --release --locked --quiet -p tracker-core --example timing)
-            cp "/tmp/$1/target/release/examples/timing" "/tmp/time-$2"
+          mkdir /tmp/told
+          tell() { # clip, trial
+            python3 -I "$HERE/truth.py" "/tmp/results/$2.csv" "$1" "$NOTES" > "/tmp/told/$2.truth"
+            TRUTH="/tmp/told/$2.truth" /tmp/telling "$CLIPS" "/tmp/told/$2" <(echo "$3") > "$OUT/told-$2.txt" 2>&1
+            cmp "/tmp/told/$2/$2.csv" "/tmp/results/$2.csv"
           }
-          build BEFORE before
-          build FINAL final
-          cp /tmp/mix/single_both.rs "/tmp/FINAL/$file"
-          build FINAL single_both
-          for turn in 1 2 3 4 5 6 7; do
-            for name in before final single_both; do "/tmp/time-$name" | sed "s/^/$name /"; done
-          done > /tmp/times
-          python3 -I - <<'EOF'
-          import collections, statistics
-          times = collections.defaultdict(list); found = collections.defaultdict(set)
-          for line in open("/tmp/times"):
-              name, radius, ms, n = line.split()
-              times[radius, name].append(float(ms)); found[radius, name].add(n)
-          for (radius, name), t in times.items():
-              print(f"LAB time, radius {radius}, {name}: middle {statistics.median(t):.3f} ms, least {min(t):.3f}, most {max(t):.3f}, {len(t)} runs, found {sorted(found[radius, name])} of 24")
-          EOF
+          for n in low-01 low-04 low-05 mid-01 mid-04 mid-05 high-01 high-04 high-05; do tell "b-slid-$n" "b-slid-$n-sized" "b-slid-$n-sized"; done
+          for n in slr-04 slr-07 slr-10 phone-03 phone-05 phone-07 phone-09 phone-10; do tell "a-$n" "a-$n-chosen" "a-$n"; done
+      - run: |
+          for n in low-01 low-04 low-05 mid-01 mid-04 mid-05 high-01 high-04 high-05; do
+            python3 -I "$HERE/parts.py" "$CLIPS" "$NOTES" /tmp/results "b-slid-$n-sized" 40
+          done > "$OUT/parts.txt"
+          for n in 45-01 90-03 150-03; do python3 -I "$HERE/parts.py" "$CLIPS" "$NOTES" /tmp/results "b-pend-$n" 40; done >> "$OUT/parts.txt"
+          python3 -I "$HERE/sheets.py" "$CLIPS" "$NOTES" /tmp/results
+          cp /tmp/results/*.png "$OUT/"
+          du -sh "$OUT"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: look
+          path: /tmp/out
+          retention-days: 1
