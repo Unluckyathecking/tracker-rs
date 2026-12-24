@@ -1,6 +1,7 @@
 //! Questions and notes that take over the window for a moment.
 
 use super::theme::palette;
+use super::toolbox::Toolbox;
 use super::widgets::main_button;
 use crate::NAME;
 use crate::model::{Desk, Leaving, Request};
@@ -10,9 +11,10 @@ use eframe::egui::{Context, Frame, Grid, Id, Modal, ModalResponse, RichText, Scr
 pub enum Dialog {
     About,
     Keys,
+    Tools,
 }
 
-pub fn show(ctx: &Context, desk: &mut Desk, dialog: &mut Option<Dialog>) {
+pub fn show(ctx: &Context, desk: &mut Desk, dialog: &mut Option<Dialog>, tools: &mut Toolbox) {
     if desk.changed().is_some() {
         changed(ctx, desk);
     } else if desk.is_waiting_to_leave() {
@@ -23,12 +25,17 @@ pub fn show(ctx: &Context, desk: &mut Desk, dialog: &mut Option<Dialog>) {
         missing(ctx, desk);
     } else if let Some(shown) = *dialog {
         let response = modal(ctx, |ui| {
+            let mut is_done = false;
             match shown {
                 Dialog::About => about(ui),
                 Dialog::Keys => keys(ui),
+                Dialog::Tools => {
+                    let session = desk.session_mut();
+                    is_done = session.is_none_or(|session| tools.choose(ui, session));
+                }
             }
             ui.add_space(8.0);
-            main_button(ui, "Close").clicked()
+            main_button(ui, "Close").clicked() || is_done
         });
         if response.inner || response.should_close() {
             *dialog = None;
@@ -202,6 +209,7 @@ fn keys(ui: &mut Ui) {
         ("Enter".into(), "Marking by hand: skip this frame"),
         ("Delete".into(), "Delete the point in this frame"),
         ("Esc".into(), "Stop tracking, or put a tool away"),
+        (format!("{command} T"), "Find a tool"),
         (format!("{command} O"), "Open"),
         (format!("{command} S"), "Save the project"),
         (format!("{command} Z"), "Undo"),

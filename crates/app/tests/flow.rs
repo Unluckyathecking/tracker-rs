@@ -12,6 +12,7 @@ mod writing;
 use clips::phone;
 use eframe::egui::{Key, Modifiers, Role, Vec2, pos2};
 use egui_kittest::kittest::Queryable;
+use person::sample::{go_to, graph_the_sample, open_sample};
 use person::{LAPTOP, LAPTOP_AT_200, Person};
 use std::path::{Path, PathBuf};
 use std::thread::sleep;
@@ -26,21 +27,6 @@ use tracker_core::track::Miss;
 /// From nothing to a correct graph in at most this many actions. An action is a
 /// click, a drag, a key pressed, a file dropped, or typing into one box.
 const MOST_ACTIONS: usize = 6;
-
-fn open_sample(person: &mut Person<'_>) {
-    person.click("Try the sample clip");
-    person.wait("the clip to open", |p| p.shows_video());
-}
-
-fn graph_the_sample(person: &mut Person<'_>) {
-    open_sample(person);
-    person.drag_on_video(RULE.0, RULE.1);
-    person.type_text("1");
-    person.press(Key::Enter);
-    assert_eq!(person.session().step(), Step::Object);
-    person.click_on_video(demo::pixel(0.0));
-    person.wait("tracking to end", |p| p.is_tracked());
-}
 
 fn gravity(person: &Person<'_>) -> f64 {
     let (_, fit) = person.session().fit().expect("a curve was chosen");
@@ -112,24 +98,6 @@ fn the_keyboard_is_enough() {
     let zero = person.session().project().zero().place;
     let start = person.session().object().marks[&0].pixel;
     assert!((start.y - zero.y - 1.0).abs() < 1e-3, "{start:?} {zero:?}");
-}
-
-/// Move the cross with the arrow keys, ten pixels at a time and then one.
-fn go_to(person: &mut Person<'_>, from: Point, to: Point) {
-    let ways = [
-        (to.x - from.x, Key::ArrowRight, Key::ArrowLeft),
-        (to.y - from.y, Key::ArrowDown, Key::ArrowUp),
-    ];
-    for (far, on, back) in ways {
-        let key = if far > 0.0 { on } else { back };
-        let far = far.abs().round() as usize;
-        for _ in 0..far / 10 {
-            person.press_with(Modifiers::SHIFT, key);
-        }
-        for _ in 0..far % 10 {
-            person.press(key);
-        }
-    }
 }
 
 #[test]

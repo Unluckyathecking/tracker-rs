@@ -1,0 +1,99 @@
+//! What a tool can do. Only the first three have to be written.
+
+use super::Canvas;
+use crate::model::{Answer, Session};
+use eframe::egui::Ui;
+use tracker_core::geom::Point;
+use tracker_core::table::Column;
+
+/// Something done to the picture with the pointer or the keyboard, in the video's
+/// pixels. `frame` is the one that was on the screen, which may not be the one asked
+/// for. Nothing comes while there is no picture to see.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Touch {
+    Click {
+        frame: usize,
+        at: Point,
+    },
+    /// The button is still down.
+    Drag {
+        frame: usize,
+        from: Point,
+        to: Point,
+    },
+    /// It has been let go. Every drag ends with this or with [`Plugin::leave`].
+    Drop {
+        frame: usize,
+        from: Point,
+        to: Point,
+    },
+}
+
+/// A tool. It is made anew for each clip, so its own fields are for what may be
+/// forgotten, such as half a line. What has to be saved and undone goes into the
+/// project with [`Session::set_part`].
+pub trait Plugin {
+    /// Names its part of a project file, so it can never change. The name of its
+    /// folder.
+    fn key(&self) -> &'static str;
+
+    /// As on the button that starts it.
+    fn name(&self) -> &'static str;
+
+    /// One short sentence on what it is for.
+    fn about(&self) -> &'static str;
+
+    /// Other words that someone might look for it with, with spaces between them.
+    fn search(&self) -> &'static str {
+        ""
+    }
+
+    /// Why it cannot be used now, in one sentence that says what to do about it. It
+    /// gets no touches and shows no panel meanwhile. Give the error of
+    /// [`Session::part`] here.
+    fn why_not(&self, _session: &Session) -> Option<String> {
+        None
+    }
+
+    /// It has just been given the clicks.
+    fn enter(&mut self, _session: &mut Session) {}
+
+    /// Something else has the clicks now. Forget anything half done.
+    fn leave(&mut self, _session: &mut Session) {}
+
+    /// What to do next, shown above the video while it is in use.
+    fn hint(&self, _session: &Session) -> String {
+        self.about().into()
+    }
+
+    /// Whether [`Self::touch`] does anything. If not, there is no cross to aim with.
+    fn takes_touches(&self) -> bool {
+        false
+    }
+
+    fn touch(&mut self, _session: &mut Session, _touch: Touch) {}
+
+    /// Draw on the video. Every tool is asked to, in use or not; see
+    /// [`Canvas::is_active`].
+    fn paint(&mut self, _canvas: &Canvas<'_>, _session: &mut Session) {}
+
+    /// Whether [`Self::panel`] shows anything.
+    fn has_panel(&self) -> bool {
+        false
+    }
+
+    /// What stands beside the video while the tool is in use, in the place of the
+    /// graph. It scrolls if it is long. The name of the tool is above the video.
+    fn panel(&mut self, _ui: &mut Ui, _session: &mut Session) {}
+
+    /// Columns for the table, with an entry for each row of [`Session::analysis`],
+    /// in that order. Asked for when the project has changed or an answer has come.
+    /// Two of all the tools' columns must not have the same name.
+    fn columns(&self, _session: &Session) -> Vec<Column> {
+        Vec::new()
+    }
+
+    /// What [`Session::start_work`] came to, or a sentence on why it came to nothing.
+    /// Nothing comes of work that was stopped.
+    fn hear(&mut self, _session: &mut Session, _answer: Result<Answer, String>) {}
+}
