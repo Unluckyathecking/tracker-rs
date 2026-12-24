@@ -13,7 +13,7 @@ use tracker_core::table::Decimal;
 use tracker_core::track::Miss;
 
 const FRAMES: usize = 60;
-const UNSURE: &str = "and the ± does not allow for that.";
+const UNSURE: &str = "and the uncertainty does not allow for that.";
 
 fn empty() -> Project {
     let clip = Clip {
@@ -319,7 +319,7 @@ fn every_table_marks_places_to_check_while_there_are_any() {
     }
     let words = "Some places near where the object was lost may be wrong. They say yes under \
                  \"Check this place\".";
-    let shown = format!(" {words} The ± does not allow for that.");
+    let shown = format!(" {words} The uncertainty does not allow for that.");
     let about = analysis.about_uncertainties();
     assert!(about.ends_with(&shown), "{about}");
     for lines in written(&analysis) {
