@@ -210,14 +210,7 @@ impl Session {
 
     /// Times of the first and last point that the curve is fitted to, on the graph.
     pub fn fitted_stretch(&self) -> Option<(f64, f64)> {
-        let (from, to) = self
-            .curve_chosen()?
-            .between
-            .unwrap_or((f64::NEG_INFINITY, f64::INFINITY));
-        let fitted = |row: &&Row| (from..=to).contains(&row.video_time);
-        let rows = &self.analysis().rows;
-        let (first, last) = (rows.iter().find(fitted)?, rows.iter().rfind(fitted)?);
-        Some((first.state.time, last.state.time))
+        self.analysis().fitted_between(self.curve_chosen()?)
     }
 }
 

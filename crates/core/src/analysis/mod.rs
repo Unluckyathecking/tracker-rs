@@ -314,8 +314,11 @@ impl Analysis {
     /// The rows that a curve is drawn through, by run. It goes through the first, the
     /// run that says most about where it is.
     fn runs(&self, choice: FitChoice) -> Vec<Vec<Row>> {
-        let (from, to) = choice.between.unwrap_or((f64::NEG_INFINITY, f64::INFINITY));
-        let is_in = |row: &&Row| (from..=to).contains(&row.video_time);
+        let holds = |(from, to): (f64, f64), row: &Row| (from..=to).contains(&row.video_time);
+        // Times that hold no point now count again once their points are back.
+        let has_points = |times: &(f64, f64)| self.rows.iter().any(|row| holds(*times, row));
+        let between = choice.between.filter(has_points);
+        let is_in = |row: &&Row| between.is_none_or(|times| holds(times, row));
         let mut sizes: BTreeMap<Option<u32>, usize> = BTreeMap::new();
         for row in self.rows.iter().filter(is_in) {
             *sizes.entry(row.run).or_default() += 1;

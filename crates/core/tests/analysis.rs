@@ -435,6 +435,28 @@ fn the_chosen_part_stays_put_when_the_first_mark_goes() {
 }
 
 #[test]
+fn a_chosen_part_that_holds_no_point_in_use_gives_way_to_all_of_them() {
+    let mut project = project((10..40).map(|k| (k, tracked(k, 0))));
+    let choice = FitChoice {
+        between: Some((0.49, 0.91)),
+        ..ALONG
+    };
+    let before = analyse(&project).fit(choice).unwrap();
+    project.range = Some(ClipRange {
+        start: 30,
+        end: 39,
+        step: 1.try_into().unwrap(),
+    });
+    let after = analyse(&project);
+    assert_eq!(after.fit(choice), after.fit(ALONG));
+    assert_eq!(after.fitted_between(choice), after.fitted_between(ALONG));
+    let last = after.rows.last().unwrap().state.time;
+    assert_eq!(after.fitted_between(choice), Some((0.0, last)));
+    project.range = None;
+    assert_eq!(analyse(&project).fit(choice).unwrap(), before);
+}
+
+#[test]
 fn slow_motion_is_put_back_to_life_speed() {
     let mut project = project((0..20).map(|k| (k, tracked(k, 0))));
     let speed = |p: &Project| analyse(p).rows[10].state.velocity.unwrap().x.value;
