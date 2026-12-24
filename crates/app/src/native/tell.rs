@@ -1,11 +1,11 @@
 //! How threads tell the window what came of their work, and how news that nobody
 //! waits for any more is dropped.
 
-use crate::model::{News, Opened, Picture};
+use super::open::Found;
+use crate::model::{News, Picture};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::mpsc::Sender;
-use tracker_core::video::Video;
 
 /// Tells the window that there is news.
 pub type Wake = Arc<dyn Fn() + Send + Sync>;
@@ -53,7 +53,7 @@ pub struct Message {
 pub enum What {
     News(News),
     /// An opened clip, together with what is needed to read it.
-    Opened(Box<(Video, Opened)>),
+    Opened(Box<Found>),
 }
 
 impl Message {
@@ -109,8 +109,8 @@ impl Teller {
         self.send(What::News(news), None)
     }
 
-    pub fn opened(&self, video: Video, opened: Opened) -> bool {
-        self.send(What::Opened(Box::new((video, opened))), None)
+    pub fn opened(&self, found: Found) -> bool {
+        self.send(What::Opened(Box::new(found)), None)
     }
 
     /// Pass on the picture of a followed frame, unless the window is behind. It can

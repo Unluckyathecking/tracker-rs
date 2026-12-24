@@ -9,8 +9,16 @@ use tracker_core::video::{Stop, Video};
 
 const STUCK: &str = "This file is still being read from the last time. If it is on a network or USB drive, check that drive, then try again.";
 
-/// What opening came to, or the news that it did not work.
-pub type Found = Result<(Video, Opened), News>;
+/// Something opened.
+pub struct Found {
+    pub video: Video,
+    pub opened: Opened,
+    /// The project as it is in its file.
+    pub in_file: Option<Project>,
+}
+
+/// The news is that it did not work.
+pub type Opening = Result<Found, News>;
 
 #[derive(Clone, Default)]
 pub struct Opener {
@@ -19,7 +27,7 @@ pub struct Opener {
 }
 
 impl Opener {
-    pub fn file(&self, path: &Path, stop: &Stop) -> Found {
+    pub fn file(&self, path: &Path, stop: &Stop) -> Opening {
         // So that it means the same file from any folder.
         let path = std::path::absolute(path).unwrap_or_else(|_| path.to_owned());
         if is_project(&path) {
@@ -29,7 +37,7 @@ impl Opener {
         }
     }
 
-    pub fn sample(&self, stop: &Stop) -> Found {
+    pub fn sample(&self, stop: &Stop) -> Opening {
         let path = self.sample.clip(stop);
         let path = path.map_err(|why| News::NotOpened(why.to_string()))?;
         self.new_project(&path, stop)
@@ -37,22 +45,26 @@ impl Opener {
 
     /// Open a project with the video that the user found for it. If that is the
     /// wrong one, the project goes on waiting.
-    pub fn attach(&self, waiting: NoVideo, video: &Path, stop: &Stop) -> Found {
+    pub fn attach(&self, waiting: NoVideo, video: &Path, stop: &Stop) -> Opening {
         let video = std::path::absolute(video).unwrap_or_else(|_| video.to_owned());
         self.join(waiting, &video, stop)
     }
 
-    fn new_project(&self, path: &Path, stop: &Stop) -> Found {
+    fn new_project(&self, path: &Path, stop: &Stop) -> Opening {
         let video = self.video(path, stop).map_err(News::NotOpened)?;
         let opened = Opened {
             clip: self.clip(&video),
             project: Project::new(project::Clip::of(&video)),
             file: None,
         };
-        Ok((video, opened))
+        Ok(Found {
+            video,
+            opened,
+            in_file: None,
+        })
     }
 
-    fn project(&self, file: PathBuf, stop: &Stop) -> Found {
+    fn project(&self, file: PathBuf, stop: &Stop) -> Opening {
         let project = {
             let using = self.files.once_free(&file);
             let _using = using.ok_or_else(|| News::NotOpened(STUCK.into()))?;
@@ -78,7 +90,7 @@ impl Opener {
         self.join(waiting, &video, stop)
     }
 
-    fn join(&self, waiting: NoVideo, path: &Path, stop: &Stop) -> Found {
+    fn join(&self, waiting: NoVideo, path: &Path, stop: &Stop) -> Opening {
         let video = self.video(path, stop).and_then(|video| {
             let same = waiting.project.clip.check(&video);
             same.map(|()| video).map_err(|why| why.to_string())
@@ -91,6 +103,7 @@ impl Opener {
             }
         };
         let NoVideo { project, file, .. } = waiting;
+        let in_file = Some(project.clone());
         // It may have been renamed. The new name is where to look next time.
         let name = project::Clip::of(&video).name;
         let opened = Opened {
@@ -104,7 +117,11 @@ impl Opener {
             },
             file: Some(file),
         };
-        Ok((video, opened))
+        Ok(Found {
+            video,
+            opened,
+            in_file,
+        })
     }
 
     fn video(&self, path: &Path, stop: &Stop) -> Result<Video, String> {
