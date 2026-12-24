@@ -19,6 +19,8 @@ tempfile.workspace = true
 tracker-quit.workspace = true
 
 [dev-dependencies]
+# Reads back the workbooks that a unit has to be right in.
+calamine.workspace = true
 csv.workspace = true
 egui_kittest.workspace = true
 
