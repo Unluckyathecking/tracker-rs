@@ -36,6 +36,11 @@ fn checks(side: f64, light: f64, dark: f64) -> Layer {
 
 /// Paint the layers in order, sampled 3 by 3 inside each pixel.
 fn paint(layers: &[Layer], noise: f64, seed: u64) -> Yuv {
+    paint_moving(&[layers], noise, seed)
+}
+
+/// As [`paint`], averaged over what there is to see while the shutter is open.
+fn paint_moving(moments: &[&[Layer]], noise: f64, seed: u64) -> Yuv {
     const SUB: usize = 3;
     let mut random = Noise::new(seed);
     let mut data = Vec::with_capacity(Yuv::byte_len(WIDTH, HEIGHT));
@@ -45,7 +50,9 @@ fn paint(layers: &[Layer], noise: f64, seed: u64) -> Yuv {
                 .map(|k| {
                     let inside = |n: usize| (n as f64 + 0.5) / SUB as f64;
                     let p = Point::new(i as f64 + inside(k % SUB), j as f64 + inside(k / SUB));
-                    layers.iter().rev().find_map(|l| l(p)).unwrap_or(100.0)
+                    let grey =
+                        |layers: &&[Layer]| layers.iter().rev().find_map(|l| l(p)).unwrap_or(100.0);
+                    moments.iter().map(grey).sum::<f64>() / moments.len() as f64
                 })
                 .sum();
             let grey = sum / (SUB * SUB) as f64 + noise * random.gaussian();
@@ -156,6 +163,39 @@ fn a_faint_ball_before_a_clear_board_is_a_question() {
         panic!("{found:?}");
     };
     assert!(choices.iter().any(|o| is(o, BALL, 18.0)), "{found:?}");
+}
+
+/// Blur leaves the ball without an outline, so the board has the only one there is.
+fn blurred_ball_before_a_board(name: &str, board: (Point, f64), radius: f64, smear: Point) {
+    let moments: Vec<[Layer; 3]> = (0..15)
+        .map(|k| {
+            let along = smear * ((f64::from(k) + 0.5) / 15.0 - 0.5);
+            [
+                slab(BALL, (999.0, 999.0), 0.0, 90.0),
+                disc(BALL + board.0, board.1, 200.0),
+                disc(BALL + along, radius, 150.0),
+            ]
+        })
+        .collect();
+    let moments: Vec<&[Layer]> = moments.iter().map(|m| &m[..]).collect();
+    for noise in [1.0, 2.0, 4.0] {
+        let found = Object::guess(&paint_moving(&moments, noise, 5), BALL);
+        assert!(
+            !matches!(found, Guess::Clear(_)),
+            "{name}, {noise}: {found:?}"
+        );
+    }
+}
+
+#[test]
+fn a_blurred_ball_before_a_clear_board_is_not_the_board() {
+    let level = |smear: f64| Point::new(smear, 0.0);
+    let middle = (Point::new(15.0, -10.0), 90.0);
+    blurred_ball_before_a_board("in the middle", middle, 10.0, level(30.0));
+    let rim = (Point::new(-60.0, 48.0), 100.0);
+    blurred_ball_before_a_board("near the rim", rim, 9.0, level(14.0));
+    let small = (Point::default(), 55.0);
+    blurred_ball_before_a_board("past both rims", small, 18.0, level(72.0));
 }
 
 /// The other way about: the ball is by far the clearest thing.
