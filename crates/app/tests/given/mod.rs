@@ -22,6 +22,10 @@ fn graph_with(size: Vec2, length: &str) -> Person<'static> {
     person
 }
 
+fn width(person: &Person<'_>, name: &str) -> f32 {
+    person.window.get_by_label(name).rect().width()
+}
+
 /// Nothing depends on what comes out, so the words give nothing away. The unit is the
 /// one that was typed, as a wrong one is what this should show.
 #[test]
@@ -37,7 +41,7 @@ fn the_length_and_the_speed_are_told_whatever_comes_out() {
             assert!(person.did.len() <= MOST_ACTIONS);
             let (length, speed) = (person.find(told), person.find(NORMAL));
             assert!((length.y - speed.y).abs() < 1.0, "at {size} for {typed}");
-            let tape = person.window.get_by_label("Frame").rect().width();
+            let tape = width(&person, "Frame");
             println!("tape at {size} for {typed}: {tape}");
             assert!(tape >= LEAST_TAPE, "{tape} at {size} for {typed}");
             // They stay where they are.
@@ -45,6 +49,25 @@ fn the_length_and_the_speed_are_told_whatever_comes_out() {
             person.find(told);
             person.find(NORMAL);
         }
+    }
+}
+
+/// Half of a small screen with larger text, and the smallest window there can be.
+#[test]
+fn a_narrow_window_has_fewer_words_and_keeps_the_tape() {
+    let (half, smallest) = (Vec2::new(546.0, 614.0), Vec2::new(480.0, 320.0));
+    let told = "Your line is 100 cm";
+    let wide = graph_with(LAPTOP, "100 cm");
+    for (size, least) in [(half, LEAST_TAPE), (smallest, 80.0)] {
+        let person = graph_with(size, "100 cm");
+        for name in [told, NORMAL] {
+            // Its name is in full, but not what is written on it.
+            person.find(name);
+            assert!(width(&person, name) < 0.8 * width(&wide, name), "{name}");
+        }
+        let tape = width(&person, "Frame");
+        println!("tape at {size}: {tape}");
+        assert!(tape >= least, "{tape} at {size}");
     }
 }
 
