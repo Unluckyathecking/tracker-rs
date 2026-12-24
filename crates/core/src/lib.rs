@@ -13,6 +13,7 @@ pub mod demo;
 pub mod export;
 pub mod custom;
 pub mod expr;
+pub mod filters;
 pub mod fit;
 pub mod follow;
 pub mod geom;
