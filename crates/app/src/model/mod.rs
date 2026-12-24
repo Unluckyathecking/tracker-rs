@@ -4,6 +4,7 @@
 //! version for the browser can share it. Work of that kind is asked for with a
 //! [`Job`] and its results come back as [`News`].
 
+mod desk;
 mod graph;
 mod history;
 mod job;
@@ -14,6 +15,7 @@ mod session;
 mod testing;
 mod words;
 
+pub use desk::{Busy, Desk, Leaving, Request};
 pub use graph::{Dot, Graph, Kind, Way};
 pub use history::History;
 pub use job::{Clip, Engine, Job, News, NoVideo, Opened, Picture, Version, is_project};
