@@ -21,21 +21,15 @@ pub struct Pane {
     widths: Option<(Rc<View>, Vec<f32>)>,
     /// The frame that was last scrolled to.
     followed: Option<usize>,
-    /// What came of copying.
-    said: Option<String>,
+    /// Text on its way to the clipboard.
+    pub to_copy: Option<String>,
 }
 
 impl Pane {
-    fn copy(&mut self, ui: &Ui, view: &View, style: Style) {
-        let copied = self.sheet.copy(view, style);
-        let nothing = || "There are no points to copy yet.".to_owned();
-        self.said = Some(copied.map_or_else(nothing, |(text, said)| {
-            ui.ctx().copy_text(text);
-            said
-        }));
+    fn copy(&mut self, view: &View, style: Style) {
+        self.to_copy = self.sheet.copy(view, style);
     }
 
-    /// The widths for a view. One that is new begins without old news.
     fn widths(&mut self, ui: &Ui, view: &Rc<View>) -> Vec<f32> {
         if let Some((of, widths)) = &self.widths
             && Rc::ptr_eq(of, view)
@@ -45,7 +39,6 @@ impl Pane {
         let widths = grid::widths(ui, view);
         self.widths = Some((view.clone(), widths.clone()));
         self.followed = None;
-        self.said = None;
         widths
     }
 }
@@ -64,9 +57,6 @@ pub fn show(ui: &mut Ui, session: &mut Session, screen: &mut Screen) {
         }))
         .show_separator_line(false)
         .show(ui, |ui| {
-            if let Some(said) = &pane.said {
-                say(ui, said, false);
-            }
             gaps(ui, session, &view);
             notes(ui, session, screen, &view.about, room);
         });
@@ -99,13 +89,14 @@ fn bar(ui: &mut Ui, pane: &mut Pane, view: &View) {
             false => "Copy table",
         };
         let hint = "Every digit, with each uncertainty in a column of its own.";
-        if ui.button(face).on_hover_text(hint).clicked() {
-            pane.copy(ui, view, Style::Full);
+        let button = ui.add_enabled(!view.lines.is_empty(), Button::new(face));
+        if button.on_hover_text(hint).clicked() {
+            pane.copy(view, Style::Full);
         }
         MenuButton::new("More").config(stays).ui(ui, |ui| {
             let hint = "Rounded, with ± beside each number. This is for reading, not for sums.";
             if ui.button("Copy as shown").on_hover_text(hint).clicked() {
-                pane.copy(ui, view, Style::AsShown);
+                pane.copy(view, Style::AsShown);
                 ui.close();
             }
             let hint = "Tick this if your spreadsheet writes 9,81 and not 9.81.";

@@ -169,6 +169,9 @@ impl Window {
                     .show(ui, |ui| results::left_out(ui, session));
             }
         }
+        if let Some(text) = self.screen.table.to_copy.take() {
+            ui.ctx().copy_text(text);
+        }
         let surround = Color32::from_rgb(0x0B, 0x10, 0x12);
         CentralPanel::default()
             .frame(Frame::new().fill(surround).inner_margin(6))

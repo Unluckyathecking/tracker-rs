@@ -16,8 +16,8 @@ pub enum Style {
 
 impl Sheet {
     /// The selected cells, or the whole table on show if there are none, as text for a
-    /// spreadsheet. Then what to say about it.
-    pub fn copy(&self, view: &View, style: Style) -> Option<(String, String)> {
+    /// spreadsheet.
+    pub fn copy(&self, view: &View, style: Style) -> Option<String> {
         let selection = self.selection.filter(|selection| selection.is_range());
         let (lines, columns) = match selection {
             Some(selection) => (selection.lines(), selection.columns()),
@@ -32,20 +32,15 @@ impl Sheet {
         } else {
             Decimal::Point
         };
+        let shown = columns.clone();
+        let columns: Vec<usize> = columns.collect();
+        let picked = view.table.pick(&rows).and_then(|t| t.choose(&columns));
+        let picked = picked.expect("what is selected is on show");
         let table = match style {
-            Style::Full => view.exact(&rows, columns.clone()),
-            Style::AsShown => view.as_shown(&rows, columns.clone(), decimal),
+            Style::Full => picked,
+            Style::AsShown => view.as_shown(&picked, &rows, shown, decimal),
         };
-        let what = match selection {
-            Some(_) => format!(
-                "{} from {}",
-                counted(columns.count(), "column"),
-                counted(rows.len(), "row")
-            ),
-            None => format!("the whole table, {}", counted(rows.len(), "row")),
-        };
-        let said = format!("Copied {what}. You can paste it into a spreadsheet.");
-        Some((export::clipboard(&table, decimal), said))
+        Some(export::clipboard(&view.with_gaps(table, &rows), decimal))
     }
 }
 
@@ -56,21 +51,15 @@ fn row(line: &Line) -> Option<usize> {
     }
 }
 
-fn counted(n: usize, thing: &str) -> String {
-    let end = if n == 1 { "" } else { "s" };
-    format!("{n} {thing}{end}")
-}
-
 impl View {
-    fn exact(&self, rows: &[usize], columns: RangeInclusive<usize>) -> Table {
-        let columns: Vec<usize> = columns.collect();
-        let picked = self.table.pick(rows).and_then(|t| t.choose(&columns));
-        let picked = picked.expect("what is selected is on show");
-        self.with_gaps(picked, rows)
-    }
-
-    /// Text says nothing of what an uncertainty covers, so that goes with it.
-    fn as_shown(&self, rows: &[usize], columns: RangeInclusive<usize>, decimal: Decimal) -> Table {
+    /// The export explains numbers and not text, so what it would say goes with it.
+    fn as_shown(
+        &self,
+        picked: &Table,
+        rows: &[usize],
+        columns: RangeInclusive<usize>,
+        decimal: Decimal,
+    ) -> Table {
         let words = |column: usize| {
             let cells = rows.iter().map(|&row| self.text(row, column, decimal));
             Column::text(&self.heading(column), cells)
@@ -81,10 +70,11 @@ impl View {
             let left_out = self.table.is_left_out(row);
             table.with_left_out(k, left_out).expect("the row is there")
         });
-        let table = self.with_gaps(table, rows);
-        let about = (0..rows.len()).map(|k| if k == 0 { self.about.as_str() } else { "" });
-        let table = table.with_column(Column::text("Notes", about));
-        table.expect("the notes have these rows")
+        let about = [&[self.about.as_str()], &picked.column_notes()[..]].concat();
+        let about = std::iter::once(about.join(" ")).chain(std::iter::repeat(String::new()));
+        let about = Column::text("About the numbers", about.take(rows.len()));
+        let table = table.with_column(about).expect("it has these rows");
+        table.with_doubts(picked.doubts().to_vec())
     }
 
     /// Gaps have no row, so the one after says it.
@@ -100,7 +90,8 @@ impl View {
         }
         let words = missing.into_iter().map(|n| match n {
             0 => String::new(),
-            n => format!("{} without a point", counted(n, "frame")),
+            1 => "1 frame without a point".into(),
+            n => format!("{n} frames without a point"),
         });
         let wider = table.with_column(Column::text("Just before this", words));
         wider.expect("there is one for each row")
