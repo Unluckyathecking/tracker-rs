@@ -1,7 +1,7 @@
 //! What is done before a picture has reached the screen must not count for it.
 
 use crate::gap::Gap;
-use crate::person::{LAPTOP, Person};
+use crate::person::{LAPTOP, LAPTOP_AT_200, Person};
 use eframe::egui::{Event, Key, Modifiers, Painter, PointerButton, Pos2, Role, pos2};
 use egui_kittest::kittest::Queryable;
 use std::cell::RefCell;
@@ -314,6 +314,47 @@ fn the_zero_goes_back_if_the_picture_changes_under_it() {
         // The mark made before that is not undone with it.
         assert_eq!(marked(&person), [0]);
     }
+}
+
+#[test]
+fn a_refusal_is_said_along_with_a_problem() {
+    let mut person = marking();
+    let problem = "The disk is full.";
+    person.window.state_mut().desk.problem = Some(problem.into());
+    draw(&mut person);
+    click(&mut person, HERE);
+    click(&mut person, THERE);
+    assert_eq!(marked(&person), [0]);
+    assert!(says(&person, problem));
+    assert!(says(
+        &person,
+        "The next picture is still arriving. \
+         What you did came too early, so it was not used. Wait a moment."
+    ));
+}
+
+/// On a small screen both are said in the same place.
+#[test]
+fn a_refusal_comes_before_a_warning_about_the_results() {
+    let mut person = Person::with(LAPTOP_AT_200, Box::new(Gap::new()));
+    person.window.state_mut().watch(slowly);
+    person.wait("the clip to open", |p| p.shows_video());
+    person.click("Skip");
+    person.click("Mark by hand");
+    for at in [HERE, THERE] {
+        draw(&mut person);
+        click(&mut person, at);
+    }
+    draw(&mut person);
+    person.click("Done");
+    draw(&mut person);
+    assert!(!person.session().remarks().is_empty());
+    person.press(Key::PageUp);
+    let from = person.on_screen(person.session().project().zero().place);
+    let to = person.on_screen(THERE);
+    take_hold(&mut person, from, to);
+    let_go(&mut person, to);
+    assert!(person.session().project().zero().place.distance(HERE) < 1.0);
 }
 
 /// Another repaint in the meantime, such as for the pointer, takes away the one asked

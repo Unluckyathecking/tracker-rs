@@ -325,6 +325,10 @@ impl Sight {
         act.on
     }
 
+    pub fn has_refused(&self) -> bool {
+        self.refused.is_some()
+    }
+
     /// What to say about what did not count. It is said until the person has had time to
     /// read it and then does something that counts, or is at another frame.
     pub fn refusal(&mut self, session: &Session) -> Option<(String, String)> {
