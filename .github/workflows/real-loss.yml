@@ -59,48 +59,11 @@ jobs:
           python3 -I "$HERE/real_clips/outlines.py" "$CLIPS" "$NOTES" > /dev/null
       # Free clips only from here on, so what is said about each may be shown.
       - run: |
-          for what in rule clock width likeness; do
-            PYTHONPATH="$HERE" python3 "$HERE/$what.py" "$CLIPS" "$NOTES" > "$OUT/$what.txt" 2>&1 &
-          done
-          wait
-          cat "$OUT"/{rule,clock,width,likeness}.txt
+          PYTHONPATH="$HERE" python3 "$HERE/rule.py" "$CLIPS" "$NOTES" | tee "$OUT/rule.txt"
+          # Where the bob of the one swing that is lost reaches, and whether it is cut off there.
+          sed -n '1p;2,62p' "$NOTES/b-pend-90-01-outline.csv" | sed 's/^/LAB BOB /' | tee "$OUT/bob.txt"
         env:
           PYTHONDONTWRITEBYTECODE: 1
-      # Each rule off alone, then some together. With none off it must be the plain program.
-      - run: |
-          drops="slr-04 slr-07 slr-10 phone-03 phone-05 phone-07 phone-09 phone-10"
-          for n in $drops; do printf 'a-%s\na-%s-sized\n' "$n" "$n"; done > /tmp/names/drops
-          echo b-pend-90-01 > /tmp/names/swing
-          /tmp/plain "$CLIPS" /tmp/none /tmp/names/drops > /dev/null
-          # The same pictures from the blue part alone, which the red glow hardly touches, and
-          # as ordinary grey, to show what copying them does by itself.
-          grey() { # folder, mix
-            mkdir "/tmp/$1" && cp "$CLIPS"/*-click.txt "/tmp/$1/"
-            for n in $drops; do
-              from=$(ls "$CLIPS/a-$n".m*)
-              ffmpeg -v error -nostdin -i "$from" -an -vf "format=gbrp,colorchannelmixer=$2,format=yuv420p" -fps_mode passthrough \
-                -c:v libx264 -preset veryfast -crf 4 "/tmp/$1/$(basename "$from")"
-            done
-          }
-          grey blue "rr=0:rb=1:gg=0:gb=1:bb=1" &
-          grey plain-grey "rr=.3:rg=.59:rb=.11:gr=.3:gg=.59:gb=.11:br=.3:bg=.59:bb=.11" &
-          wait
-          /tmp/plain /tmp/blue /tmp/in-blue /tmp/names/drops > /tmp/blue.txt 2>&1 || tail -3 /tmp/blue.txt
-          /tmp/plain /tmp/plain-grey /tmp/in-grey /tmp/names/drops > /tmp/grey.txt 2>&1 || tail -3 /tmp/grey.txt
-          sets="nothing size alike first after twin vague size+alike alike+after size+alike+after size+alike+after+first all"
-          for off in $sets; do OFF=$off /tmp/switch "$CLIPS" "/tmp/off-$off" /tmp/names/drops > "$OUT/off-$off.txt" 2>&1; done
-          for n in $drops; do for kind in chosen sized; do
-            echo "LAB a-$n $kind"
-            [ "$kind" = sized ] || [ -e "/tmp/none/a-$n-chosen.csv" ] || continue
-            cmp "/tmp/none/a-$n-$kind.csv" "/tmp/off-nothing/a-$n-$kind.csv"
-            args=(); for off in $sets; do args+=("without-$off=/tmp/off-$off/a-$n-$kind.csv"); done
-            python3 -I "$HERE/rules_told.py" "$NOTES" "${args[@]}" "blue-only=/tmp/in-blue/a-$n-$kind.csv" "grey-copy=/tmp/in-grey/a-$n-$kind.csv"
-          done; done | tee "$OUT/rules.txt"
-          for off in nothing size alike first after twin vague; do
-            OFF=$off timeout 300 /tmp/switch "$CLIPS" "/tmp/swing-$off" /tmp/names/swing > "$OUT/swing-$off.txt" 2>&1 || true
-            python3 -I "$HERE/rules_told.py" "$NOTES" "swing-without-$off=/tmp/swing-$off/b-pend-90-01.csv"
-            grep -m4 'frame' "$OUT/swing-$off.txt" | sed 's/^/LAB /'
-          done | tee -a "$OUT/rules.txt"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:

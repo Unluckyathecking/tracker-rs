@@ -11,7 +11,7 @@ WINDOW = 260
 
 
 def strength(signal, period):
-    t = np.arange(len(signal))
+    t = np.arange(signal.shape[-1])
     return np.abs((signal * np.exp(-2j * np.pi * t / period)).sum(-1))
 
 
