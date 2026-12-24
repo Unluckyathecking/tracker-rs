@@ -1,0 +1,308 @@
+//! The strip that says what to do next, with the controls for it.
+
+use super::screen::Screen;
+use super::theme::palette;
+use super::widgets::{main_button, main_button_if};
+use crate::model::{Aim, Desk, Session, Step, Tool, Trouble, Unit, advice};
+use eframe::egui::{
+    Align, Button, Color32, ComboBox, DragValue, Frame, Key, Layout, Margin, Panel, RichText,
+    Stroke, StrokeKind, TextEdit, Ui, vec2,
+};
+
+pub fn show(ui: &mut Ui, desk: &mut Desk, screen: &mut Screen) {
+    let p = palette(ui);
+    let alert = desk.problem.is_some() || desk.session().is_some_and(is_alert);
+    let fill = if alert { p.alert } else { p.card };
+    let frame = Frame::new()
+        .fill(fill)
+        .inner_margin(Margin::symmetric(14, 7))
+        .stroke(Stroke::new(1.0, p.line));
+    Panel::top("next step").frame(frame).show(ui, |ui| {
+        ui.set_min_height(40.0);
+        if desk.problem.is_none()
+            && let Some(session) = desk.session_mut()
+            && session.aim() == Aim::Length
+            && session.line().is_some()
+        {
+            ui.horizontal(|ui| {
+                ui.vertical(|ui| say(ui, words(session, screen), p.ink, p.weak));
+                ui.add_space(16.0);
+                length(ui, session, screen);
+            });
+            return;
+        }
+        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            let words = if let Some(problem) = &desk.problem {
+                let problem = problem.clone();
+                if main_button(ui, "OK").clicked() {
+                    desk.problem = None;
+                }
+                (problem, String::new())
+            } else if let Some(session) = desk.session_mut() {
+                controls(ui, session);
+                words(session, screen)
+            } else {
+                return;
+            };
+            let (ink, weak) = if alert {
+                (p.on_alert, p.on_alert)
+            } else {
+                (p.ink, p.weak)
+            };
+            let side = Layout::top_down(Align::Min);
+            ui.with_layout(side, |ui| say(ui, words, ink, weak));
+        });
+    });
+}
+
+fn say(ui: &mut Ui, (title, hint): (String, String), ink: Color32, weak: Color32) {
+    ui.spacing_mut().item_spacing.y = 1.0;
+    ui.label(RichText::new(title).size(16.5).color(ink));
+    if !hint.is_empty() {
+        ui.label(RichText::new(hint).size(13.0).color(weak));
+    }
+}
+
+fn is_alert(session: &Session) -> bool {
+    session.tool().is_none() && session.step() == Step::Graph && session.trouble().is_some()
+}
+
+/// What to do now, and a few words of help with it.
+fn words(session: &Session, screen: &Screen) -> (String, String) {
+    let own = |title: &str, hint: &str| (title.to_owned(), hint.to_owned());
+    if session.is_following() {
+        let points = session.object().marks.len();
+        return (
+            "Tracking".into(),
+            format!("{points} points so far. The graph grows as they come in."),
+        );
+    }
+    match (session.aim(), session.trouble()) {
+        (Aim::Length, _) if session.is_drafting() => {
+            own("How long is it really?", "Type the length and press Enter.")
+        }
+        (Aim::Length, _) if session.line().is_some() => own(
+            "How long is it really?",
+            "Drag the ends of the line to move them.",
+        ),
+        (Aim::Length, _) if session.clip.sample => own(
+            "Drag along the white rod.",
+            "It is 1 m long. In your own clip, use anything whose length you know.",
+        ),
+        (Aim::Length, _) => own(
+            "Drag along something whose length you know.",
+            "Best is something long, as far from the camera as the motion is.",
+        ),
+        (Aim::Object(_), _) if screen.is_blank() => own(
+            "This frame has no picture.",
+            "Go on to the next one. The graph does not need every frame.",
+        ),
+        (Aim::Object(_), Some(trouble)) if session.tool().is_none() => stopped(session, trouble),
+        (Aim::Object(Tool::Mark), _) => marking(session),
+        (Aim::Object(Tool::Follow), _) if session.is_done(Step::Object) => own(
+            "Click the object to track it from this frame on.",
+            "Points before this frame are kept.",
+        ),
+        (Aim::Object(Tool::Follow), _) => own(
+            "Click the object to track it.",
+            "To start later in the clip, first move along the tape below.",
+        ),
+        (Aim::Nothing, _) => own("Here is your graph.", "Click a point to see that moment."),
+    }
+}
+
+fn marking(session: &Session) -> (String, String) {
+    let marks = &session.object().marks;
+    let (title, hint) = if marks.is_empty() {
+        (
+            "Click the middle of the object.",
+            "Each click puts a point and moves on to the next frame to mark.".into(),
+        )
+    } else if marks.contains_key(&session.frame()) {
+        (
+            "This frame has its point.",
+            "Click to put it again, or move it with the arrow keys.".into(),
+        )
+    } else {
+        let points = match marks.len() {
+            1 => "1 point so far.".into(),
+            n => format!("{n} points so far."),
+        };
+        (
+            "Click where the object is now.",
+            format!("{points} Arrow keys move the last one."),
+        )
+    };
+    (title.into(), hint)
+}
+
+fn stopped(session: &Session, trouble: Trouble) -> (String, String) {
+    let time = session.clip.time(trouble.frame);
+    (
+        format!("Tracking stopped at {time:.2} s. {}", trouble.why),
+        advice(trouble.why).into(),
+    )
+}
+
+/// Laid out from the right.
+fn controls(ui: &mut Ui, session: &mut Session) {
+    if session.is_following() {
+        if ui.button("Stop").clicked() {
+            session.stop();
+        }
+        return;
+    }
+    match session.aim() {
+        Aim::Length => {
+            let skip = ui
+                .button("Skip")
+                .on_hover_text("Go on without a length. The graph will be in pixels.");
+            if skip.clicked() {
+                session.skip_length();
+            }
+        }
+        Aim::Object(_) if is_alert(session) => {
+            if main_button(ui, "Finish here").clicked() {
+                session.finish();
+            }
+            ways(ui, session);
+        }
+        Aim::Object(way) => {
+            if session.is_done(Step::Object) && main_button(ui, "Done").clicked() {
+                session.use_tool(None);
+                return;
+            }
+            match way {
+                Tool::Mark if session.is_done(Step::Object) => pace(ui, session),
+                _ if session.is_done(Step::Object) => {}
+                _ => ways(ui, session),
+            }
+        }
+        Aim::Nothing => tools(ui, session),
+    }
+}
+
+/// The two ways to say where the object is. The one chosen lasts until the other is.
+/// Laid out from the right.
+fn ways(ui: &mut Ui, session: &mut Session) {
+    let now = session.aim();
+    for (way, name, hint) in [
+        (
+            Tool::Mark,
+            "Mark by hand",
+            "Click the object in one frame after another. This works on any clip.",
+        ),
+        (
+            Tool::Follow,
+            "Track it",
+            "Click the object once, and it is followed through the clip.",
+        ),
+    ] {
+        let button = Button::selectable(now == Aim::Object(way), name).frame_when_inactive(true);
+        if ui.add(button).on_hover_text(hint).clicked() {
+            session.use_tool(Some(way));
+        }
+    }
+}
+
+/// How marking by hand goes on. Laid out from the right.
+fn pace(ui: &mut Ui, session: &mut Session) {
+    let has_point = session.object().marks.contains_key(&session.frame());
+    let (name, hint) = if has_point {
+        ("Go on", "Leave the point as it is.")
+    } else {
+        (
+            "Skip this frame",
+            "Go on if you cannot see the object here.",
+        )
+    };
+    if ui.button(name).on_hover_text(hint).clicked() {
+        session.skip();
+    }
+    let mut every = session.every();
+    let last = session.clip.last().max(1);
+    let noun = if every == 1 { " frame" } else { " frames" };
+    let field = DragValue::new(&mut every).range(1..=last).suffix(noun);
+    let field = ui
+        .add(field)
+        .accessible_name("Frames from one point to the next");
+    let hint = "How many frames each click moves on. 10 to 20 points show most motions well.";
+    if field.on_hover_text(hint).changed() {
+        session.set_every(every);
+    }
+    ui.label("Every");
+}
+
+/// Things to mend in the frame on show. Laid out from the right.
+fn tools(ui: &mut Ui, session: &mut Session) {
+    let has_point = session.object().marks.contains_key(&session.frame());
+    let delete = ui
+        .add_enabled(has_point, Button::new("Delete point"))
+        .on_hover_text("Take away the point in this frame.")
+        .on_disabled_hover_text("There is no point in this frame.");
+    if delete.clicked() {
+        session.remove_point();
+    }
+    let place = if has_point { "Move point" } else { "Add point" };
+    if ui
+        .button(place)
+        .on_hover_text("Put the point in this frame yourself.")
+        .clicked()
+    {
+        session.use_tool(Some(Tool::Mark));
+    }
+    if ui
+        .button("Track from here")
+        .on_hover_text("Click the object again and track it from this frame on.")
+        .clicked()
+    {
+        session.use_tool(Some(Tool::Follow));
+    }
+}
+
+/// The box for the known length.
+fn length(ui: &mut Ui, session: &mut Session, screen: &mut Screen) {
+    let field = TextEdit::singleline(&mut session.length_text)
+        .id_salt("length")
+        .hint_text("1.0")
+        .desired_width(64.0)
+        .margin(Margin::symmetric(8, 6));
+    let field = ui.add(field).accessible_name("Length");
+    if std::mem::take(&mut screen.wants_length) {
+        field.request_focus();
+    }
+    if field.has_focus() {
+        let ring = Stroke::new(2.0, palette(ui).now);
+        let around = field.rect.expand(1.0);
+        ui.painter()
+            .rect_stroke(around, 5.0, ring, StrokeKind::Outside);
+    }
+    unit(ui, session);
+    let typed = session.typed_length();
+    let ready = typed.is_ok();
+    let set = main_button_if(ui, ready, "Set length");
+    let set = match typed {
+        Ok(_) => set.clicked(),
+        Err(why) => set.on_disabled_hover_text(why).clicked(),
+    };
+    let entered = field.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter));
+    if entered && !ready {
+        field.request_focus();
+    }
+    if ready && (set || entered) {
+        session.set_length();
+    }
+}
+
+fn unit(ui: &mut Ui, session: &mut Session) {
+    let combo = ComboBox::from_id_salt("unit")
+        .width(58.0)
+        .selected_text(session.length_unit.symbol());
+    let combo = combo.show_ui(ui, |ui| {
+        ui.set_min_size(vec2(58.0, 0.0));
+        for unit in Unit::ALL {
+            ui.selectable_value(&mut session.length_unit, unit, unit.symbol());
+        }
+    });
+    combo.response.accessible_name("Unit of length");
+}
