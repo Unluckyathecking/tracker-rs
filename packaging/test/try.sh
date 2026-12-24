@@ -85,6 +85,11 @@ else
 fi
 
 if [ "${download##*.}" = exe ]; then
+  shortcut="$(cygpath -u "$APPDATA")/Microsoft/Windows/Start Menu/Programs/$name.lnk"
+  # Windows' list of installed programs, under the AppId in setup.iss.
+  entry='HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\{1C4A45FC-FDB1-4F01-8C28-579A9A15C031}_is1'
+  ls -l "$shortcut"
+  reg query "$entry"
   if [ "$WINDOW_OPENS_CLIPS" = true ]; then taskkill //F //IM "$name.exe"; fi
   "$folder/unins000.exe" //VERYSILENT //SUPPRESSMSGBOXES
   # The uninstaller goes on in the background, to remove itself.
@@ -94,6 +99,10 @@ if [ "${download##*.}" = exe ]; then
   done
   if [ -e "$folder" ]; then
     ls -R "$folder"
+    exit 1
+  fi
+  if [ -e "$shortcut" ] || reg query "$entry"; then
+    echo "The Start menu or the list of installed programs still has it" >&2
     exit 1
   fi
   echo "Uninstalled, with nothing left behind"

@@ -126,6 +126,8 @@ jobs:
   # workflow refers to it, so the owner sets SIGNING_READY after making the rules:
   # https://docs.github.com/en/actions/how-tos/deploy/configure-and-manage-deployments/manage-environments
   sign:
+    # `==` ignores upper and lower case, so a branch called `Main` passes this line.
+    # The environment's own rule, which allows only `main`, is what should stop it.
     if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && vars.SIGNING_READY == 'true'
     environment: release-signing
     needs: [ffmpeg, programs, extras]

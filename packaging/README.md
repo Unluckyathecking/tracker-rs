@@ -18,16 +18,19 @@ Files that nobody has signed say `unsigned` in their names. Linux files always d
 
 ## Signing
 
-Pushes never sign. The `sign` job runs only when somebody starts the workflow by hand on `main` and the variable `SIGNING_READY` is `true`. Such a run uses no caches, and signs only what it built itself. If you press "Re-run failed jobs", GitHub keeps [the same commit](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/re-run-workflows-and-jobs), and the job can only fetch files kept by that same run.
+Pushes and pull requests never sign. The `sign` job runs only when somebody starts the workflow by hand on `main` and the variable `SIGNING_READY` is `true`. Such a run uses no caches, and signs only what it built itself. If you press "Re-run failed jobs", GitHub keeps [the same commit](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/re-run-workflows-and-jobs), and the job can only fetch files kept by that same run.
 
 None of this has been tried with a real certificate. To set it up, as the owner, in this order:
 
-1. In the repository's settings, create the environment `release-signing`. If it exists already, check that it has no rules or secrets that you did not add.
-2. Under "Deployment branches", choose "Selected branches and tags" and add only the branch `main`.
-3. Under "Required reviewers", add yourself. Leave "Prevent self-review" off if nobody else can start the run. Turn off "Allow administrators to bypass configured protection rules".
-4. Add the secrets below to that environment only. Never add them as repository secrets, because a workflow on any branch can read those.
-5. At SignPath, limit the `release-signing` policy to the branch `main` of this repository.
-6. Last, add the repository variable `SIGNING_READY` with the value `true`.
+1. Protect `main` first, before any secret exists: whoever can push to it can change the workflow that signs. Under "Rules", then "Rulesets", add an active branch ruleset for `main` with an empty bypass list. Turn on "Require a pull request before merging", "Block force pushes", "Restrict deletions", and "Require status checks to pass before merging" with `lint` and every `test (...)` check. Leave out checks that run only when certain files change, because a pull request without them would wait for ever. GitHub [describes each rule](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-rulesets/available-rules-for-rulesets).
+2. Create the environment `release-signing`. If it exists already, check that it has no rules or secrets that you did not add.
+3. Under "Deployment branches", choose "Selected branches and tags" and add only the branch `main`.
+4. Under "Required reviewers", add yourself. Leave "Prevent self-review" off if nobody else can start the run. Turn off "Allow administrators to bypass configured protection rules".
+5. Add the secrets below to that environment only. Never add them as repository secrets, because a workflow on any branch can read those.
+6. At SignPath, add the predefined build system "GitHub.com" to the organisation and [link it to the project](https://docs.signpath.io/trusted-build-systems/github). Then, in the `release-signing` policy, turn on ["Verify origin"](https://docs.signpath.io/origin-verification), and only then set "Allowed branch names" to `main`.
+7. Last, add the repository variable `SIGNING_READY` with the value `true`.
+
+Approve each signing run yourself, in person, on GitHub's own page. Never let a tool that is signed in as you do it: that approval is the last check before something is signed in your name.
 
 | Kind | Name | What it is |
 | --- | --- | --- |
