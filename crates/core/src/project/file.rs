@@ -10,7 +10,8 @@ use thiserror::Error;
 
 /// Raise this for every new field and every new choice within one, even an optional
 /// one, once a version has been released. An older program would otherwise open the
-/// file, and lose what it does not know when it saves.
+/// file, and lose what it does not know when it saves. What a tool keeps in its own
+/// part is the exception, as [`Project::set_part`] does not let that happen.
 const VERSION: u32 = 1;
 
 /// Room for about half a million marks. Anything larger is something else.

@@ -125,10 +125,11 @@ pub fn about_uncertainty(session: &Session) -> &'static str {
 pub fn columns(session: &Session) -> Vec<Column> {
     let rows = session.analysis().rows.len();
     let tapes = Tapes::of(session).unwrap_or_default();
+    let note = format!("Tape measure: {}", about_uncertainty(session));
     let column = |tape: &Tape| {
         let length = length(session, tape).ok().and_then(Value::measured);
         let lengths = std::iter::repeat_n(length, rows);
-        Column::numbers(&tape.name(), "", unit(session), lengths)
+        Column::numbers(&tape.name(), "", unit(session), lengths).with_note(&note)
     };
     tapes.all.iter().map(column).collect()
 }

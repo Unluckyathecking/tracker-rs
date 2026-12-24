@@ -117,9 +117,66 @@ fn what_would_come_back_as_something_else_is_refused() {
 fn a_part_that_its_tool_cannot_read_is_kept() {
     let part = json!({"from a": ["later", "version", 7, null, true]});
     let project = opened(part.clone()).unwrap();
-    assert!(project.part::<Lamps>(KEY).is_err());
+    let why = project.part::<Lamps>(KEY).unwrap_err();
+    assert!(why.contains("a newer version of the program"), "{why}");
     let again = Project::from_bytes(&project.to_bytes().unwrap()).unwrap();
     assert_eq!(*again.tools[KEY], part);
+}
+
+/// Whether or not the tool says that it does not know all of it.
+#[test]
+fn a_tool_cannot_delete_what_a_later_version_saved() {
+    #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+    struct Room {
+        width: f64,
+        lamps: Vec<Lamp>,
+        #[serde(default)]
+        added_since: u32,
+    }
+    #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+    enum Lamp {
+        Hanging { length: f64 },
+        Fixed(Lamps),
+    }
+    let known = json!({"width": 2.0, "lamps": [
+        {"Hanging": {"length": 1.0}}, {"Fixed": {"name": "Red", "at": [1.0]}},
+    ]});
+    let with = |at: &str, name: &str| {
+        let mut part = known.clone();
+        part.pointer_mut(at).unwrap()[name] = json!(null);
+        part
+    };
+    for part in [
+        with("", "colour"),
+        with("/lamps/0/Hanging", "colour"),
+        with("/lamps/1/Fixed", "colour"),
+    ] {
+        let mut project = opened(part.clone()).unwrap();
+        let room: Room = project.part(KEY).unwrap();
+        let wider = Room { width: 3.0, ..room };
+        for change in [wider, Room::default()] {
+            let why = project.set_part(KEY, &change).unwrap_err();
+            assert!(why.contains("update the program"), "{why}");
+            assert_eq!(*project.tools[KEY], part);
+        }
+    }
+    // One from before a field was added can still be changed.
+    let mut project = opened(known).unwrap();
+    let room: Room = project.part(KEY).unwrap();
+    let wider = Room { width: 3.0, ..room };
+    project.set_part(KEY, &wider).unwrap();
+    assert_eq!(project.part(KEY), Ok(wider));
+}
+
+/// Its own next change would delete it.
+#[test]
+fn a_part_that_its_tool_cannot_read_is_not_replaced() {
+    let part = json!(["something", "else"]);
+    let mut project = opened(part.clone()).unwrap();
+    for change in [lamps("Red", &[]), Lamps::default()] {
+        assert!(project.set_part(KEY, &change).is_err());
+        assert_eq!(*project.tools[KEY], part);
+    }
 }
 
 #[test]
