@@ -11,6 +11,7 @@ mod given;
 mod header;
 mod keys;
 mod lens;
+mod length_line;
 mod overlay;
 mod prompt;
 mod question;
