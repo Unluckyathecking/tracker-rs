@@ -176,9 +176,12 @@ fn a_fitted_stretch_outside_the_part_gives_way_and_comes_back() {
         assert!((start.x - from.x).abs() < 40.0 && (end.x - to.x).abs() < 40.0);
         assert!((gravity(&person) / demo::G - 1.0).abs() < 0.05, "at {size}");
         assert!(!person.sees("at least 4 points"), "at {size}");
+        let said = "The stretch chosen for the curve has no points in use";
+        assert!(person.sees(said), "at {size}");
         person.click(MENU);
         person.click("Use the whole clip");
         assert_eq!(person.session().fitted_stretch(), stretch);
+        assert!(!person.sees(said), "at {size}");
     }
 }
 

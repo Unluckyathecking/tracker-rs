@@ -61,6 +61,10 @@ impl Row {
         }
     }
 
+    fn is_within(&self, (from, to): (f64, f64)) -> bool {
+        (from..=to).contains(&self.video_time)
+    }
+
     /// The same place, with all of its own error and that of its click as its own.
     fn alone(&self) -> Self {
         let with_click =
@@ -259,7 +263,7 @@ impl Analysis {
             self.with_scale(placed, *lengths, &moved)
         });
         let parameters = parameters.collect();
-        let notes = self.off_the_curve(choice, &runs, &found);
+        let notes = self.notes_on_curve(choice, &runs, &found);
         Ok((
             Fit {
                 parameters,
@@ -311,14 +315,18 @@ impl Analysis {
         self.marked.each(moved).ok_or(FitError::Undetermined)
     }
 
+    /// The times chosen for the curve. If they hold no point now, they count again once
+    /// their points are back.
+    fn stretch(&self, choice: FitChoice) -> Option<(f64, f64)> {
+        let has_points = |times: &(f64, f64)| self.rows.iter().any(|row| row.is_within(*times));
+        choice.between.filter(has_points)
+    }
+
     /// The rows that a curve is drawn through, by run. It goes through the first, the
     /// run that says most about where it is.
     fn runs(&self, choice: FitChoice) -> Vec<Vec<Row>> {
-        let holds = |(from, to): (f64, f64), row: &Row| (from..=to).contains(&row.video_time);
-        // Times that hold no point now count again once their points are back.
-        let has_points = |times: &(f64, f64)| self.rows.iter().any(|row| holds(*times, row));
-        let between = choice.between.filter(has_points);
-        let is_in = |row: &&Row| between.is_none_or(|times| holds(times, row));
+        let between = self.stretch(choice);
+        let is_in = |row: &&Row| between.is_none_or(|times| row.is_within(times));
         let mut sizes: BTreeMap<Option<u32>, usize> = BTreeMap::new();
         for row in self.rows.iter().filter(is_in) {
             *sizes.entry(row.run).or_default() += 1;
@@ -338,7 +346,9 @@ impl Analysis {
         runs
     }
 
-    fn off_the_curve(&self, choice: FitChoice, runs: &[Vec<Row>], found: &Fit) -> Vec<String> {
+    fn notes_on_curve(&self, choice: FitChoice, runs: &[Vec<Row>], found: &Fit) -> Vec<String> {
+        let is_left = choice.between != self.stretch(choice);
+        let left = is_left.then(|| notes::NONE_IN_STRETCH.to_owned());
         let click = |run: &[Row]| choice.along(run[0].click).sigma;
         let told = |(run, offset): (&Vec<Row>, &Option<Measured>)| {
             let offset = (*offset)?;
@@ -347,7 +357,8 @@ impl Analysis {
             let size = found.value(Measured::new(offset.value.abs(), offset.sigma))?;
             far.then(|| notes::off_the_curve(run, size, &self.unit))
         };
-        runs.iter().zip(&found.offsets).filter_map(told).collect()
+        let off = runs.iter().zip(&found.offsets).filter_map(told);
+        left.into_iter().chain(off).collect()
     }
 }
 

@@ -12,6 +12,9 @@ const RESIZED: f64 = 1.1;
 /// Error of the scale that is worth a warning.
 const LOOSE: f64 = 0.01;
 
+pub(super) const NONE_IN_STRETCH: &str =
+    "The stretch chosen for the curve has no points in use, so all points in use are fitted.";
+
 pub(super) fn notes(
     project: &Project,
     object: &TrackedObject,

@@ -449,11 +449,17 @@ fn a_chosen_part_that_holds_no_point_in_use_gives_way_to_all_of_them() {
     });
     let after = analyse(&project);
     assert_eq!(after.fit(choice), after.fit(ALONG));
+    // It is said, as whoever chose it may think that it holds.
+    let notes = |a: &Analysis, choice| a.fit_with_notes(choice).unwrap().1.join("\n");
+    assert!(notes(&after, choice).starts_with("The stretch chosen for the curve has no points"));
+    assert!(!notes(&after, ALONG).contains("stretch"));
     assert_eq!(after.fitted_between(choice), after.fitted_between(ALONG));
     let last = after.rows.last().unwrap().state.time;
     assert_eq!(after.fitted_between(choice), Some((0.0, last)));
     project.range = None;
-    assert_eq!(analyse(&project).fit(choice).unwrap(), before);
+    let again = analyse(&project);
+    assert_eq!(again.fit(choice).unwrap(), before);
+    assert!(!notes(&again, choice).contains("stretch"));
 }
 
 #[test]
