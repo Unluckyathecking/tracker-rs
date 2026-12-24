@@ -178,11 +178,7 @@ fn the_whole_table_is_copied_with_every_digit_and_each_uncertainty() {
     let view = sheet.view(&session);
     // One cell is only where the keyboard is.
     sheet.select(Cell { line: 1, column: 1 });
-    let (text, said) = sheet.copy(&view, Style::Full).unwrap();
-    assert!(
-        said.starts_with("Copied the whole table, 7 rows."),
-        "{said}"
-    );
+    let text = sheet.copy(&view, Style::Full).unwrap();
     let rows = cells(&text);
     let at = |name: &str| {
         let place = rows[0].iter().position(|heading| *heading == name);
@@ -221,10 +217,9 @@ fn only_the_selected_cells_are_copied_in_the_order_on_show() {
         line: 0,
         column: up,
     });
-    let (text, said) = sheet.copy(&view, Style::AsShown).unwrap();
-    assert!(said.starts_with("Copied 2 columns from 3 rows."), "{said}");
+    let text = sheet.copy(&view, Style::AsShown).unwrap();
     let rows = cells(&text);
-    assert_eq!(rows[0], ["y / m", "Twice", "Notes"]);
+    assert_eq!(rows[0], ["y / m", "Twice", "About the numbers"]);
     assert_eq!(rows[1][0], view.text(0, up, Decimal::Comma));
     assert!(rows[1][0].contains(',') && rows[1][0].contains(" ± "));
     let twice: Vec<&str> = rows[1..].iter().map(|row| row[1]).collect();
