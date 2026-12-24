@@ -43,8 +43,8 @@ pub struct Run {
     pub numbers: Vec<Number>,
     /// Fractional uncertainty of its lengths, from placing the line.
     pub scale_error: f64,
-    /// Whether the curve misses the points, so that the uncertainties are not known.
-    pub misses: bool,
+    /// What the core doubts about its curve and the uncertainties.
+    pub doubts: Vec<Doubt>,
     /// What to be wary of in this run.
     pub warnings: Vec<String>,
     pub filmed_at: Option<f64>,
@@ -115,7 +115,7 @@ impl Run {
             unit: analysis.unit.clone(),
             numbers: numbers.collect(),
             scale_error: error,
-            misses: fit.doubts.contains(&Doubt::Misses),
+            doubts: fit.doubts.clone(),
             warnings: warnings(session),
             filmed_at: session.project().filmed_at,
             in_part: choice.between.is_some(),
@@ -137,9 +137,15 @@ impl Run {
                 .all(|n| n.value.is_finite() && is_error(n.sigma))
             && is_error(self.scale_error)
             && self.warnings.len() <= MOST_WARNINGS
+            && self.doubts.len() <= MOST_WARNINGS
             && self
                 .filmed_at
                 .is_none_or(|rate| rate.is_finite() && rate > 0.0)
+    }
+
+    /// Whether the curve misses the points, so that the uncertainties are not known.
+    pub fn misses(&self) -> bool {
+        self.doubts.contains(&Doubt::Misses)
     }
 
     fn has_curve_of(&self, other: &Self) -> bool {
@@ -160,7 +166,7 @@ impl Run {
             parameters: whole.collect(),
             rms: 0.0,
             offsets: Vec::new(),
-            doubts: self.misses.then_some(Doubt::Misses).into_iter().collect(),
+            doubts: self.doubts.clone(),
         };
         parameters(&fit, self.axis, &self.unit)
     }
@@ -343,7 +349,7 @@ pub fn counted(list: &[Listed]) -> Vec<usize> {
 /// Whether the uncertainty of the average is known. It is not if the curve misses the
 /// points of any run in it.
 pub fn is_known(list: &[Listed]) -> bool {
-    counted(list).iter().all(|&k| !list[k].run.misses)
+    counted(list).iter().all(|&k| !list[k].run.misses())
 }
 
 /// The average of the runs that count, once there are two, and the same as text.
@@ -363,7 +369,7 @@ pub fn result(list: &[Listed], model: Model, place: usize) -> Option<(Average, S
     let whole = Run {
         numbers: vec![number; first.numbers.len()],
         scale_error,
-        misses: !is_known(list),
+        doubts: runs.iter().flat_map(|run| run.doubts.clone()).collect(),
         ..first.clone()
     };
     Some((average, whole.value(place)))

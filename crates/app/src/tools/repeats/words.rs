@@ -3,6 +3,7 @@
 use super::average::Average;
 use super::model::{Listed, counted, is_known, name};
 use std::collections::BTreeMap;
+use tracker_core::fit::Doubt;
 use tracker_core::table::{Decimal, Value};
 
 /// With fewer runs than this, their spread says little.
@@ -76,13 +77,30 @@ pub fn about(average: &Average, list: &[Listed], unit: &str) -> Vec<String> {
     all.into_iter().flatten().collect()
 }
 
+/// Why the uncertainty of a run may be too small, once for all the runs that count.
+pub fn notes(list: &[Listed]) -> Vec<String> {
+    if !is_known(list) {
+        return Vec::new();
+    }
+    let counted = counted(list);
+    let note = |doubt: Doubt| {
+        let runs = counted
+            .iter()
+            .filter(|&&k| list[k].run.doubts.contains(&doubt));
+        let names: Vec<String> = runs.map(|&k| name(k)).collect();
+        (!names.is_empty()).then(|| format!("{}: {doubt}", names.join(", ")))
+    };
+    let all = [Doubt::Linked, Doubt::TooShort];
+    all.into_iter().filter_map(note).collect()
+}
+
 /// What could make the average wrong, from the runs that count.
 pub fn warnings(list: &[Listed]) -> Vec<String> {
     let counted = counted(list);
     let runs = || counted.iter().map(|&place| (place, &list[place].run));
     let mut warnings: Vec<String> = own_warnings(list).into_iter().collect();
     let misses: Vec<String> = runs()
-        .filter(|(_, run)| run.misses)
+        .filter(|(_, run)| run.misses())
         .map(|(place, _)| name(place))
         .collect();
     // One run alone says it in the list.
@@ -177,7 +195,7 @@ mod tests {
                 unit: "m".into(),
                 numbers: vec![number; 2],
                 scale_error: 0.01,
-                misses: false,
+                doubts: Vec::new(),
                 warnings: Vec::new(),
                 filmed_at: None,
                 in_part: false,
@@ -257,13 +275,39 @@ mod tests {
             told[0].clone()
         };
         assert!(changed(|run| run.clip = "a".into()).starts_with("Run 1 and Run 2 have videos"));
-        assert!(changed(|run| run.misses = true).contains("in Run 2, so"));
+        assert!(changed(|run| run.doubts = vec![Doubt::Misses]).contains("in Run 2, so"));
         assert!(changed(|run| run.filmed_at = Some(240.0)).contains("slow motion"));
         assert!(changed(|run| run.in_part = true).contains("a part of the motion"));
         assert_eq!(
             changed(|run| run.warnings = vec!["Too few points.".into()]),
             "Run 2 has warnings. Read them in the list before you use the average."
         );
+    }
+
+    /// The graph says it only for the clip that is open.
+    #[test]
+    fn why_an_uncertainty_may_be_too_small_is_still_said_of_earlier_runs() {
+        let mut list = vec![run("a"), run("b"), run("c")];
+        assert!(notes(&list).is_empty());
+        for k in [0, 2] {
+            list[k].run.doubts = vec![Doubt::TooShort];
+        }
+        list[1].run.doubts = vec![Doubt::Linked];
+        assert_eq!(
+            notes(&list),
+            [
+                format!("Run 2: {}", Doubt::Linked),
+                format!("Run 1, Run 3: {}", Doubt::TooShort)
+            ]
+        );
+        // Without a ± there is nothing to be too small.
+        list[1].run.doubts.push(Doubt::Misses);
+        assert!(notes(&list).is_empty());
+        // It is no trouble in a run that does not count.
+        for k in [0, 1] {
+            list[k].run.left_out = true;
+        }
+        assert_eq!(notes(&list), [format!("Run 3: {}", Doubt::TooShort)]);
     }
 
     #[test]

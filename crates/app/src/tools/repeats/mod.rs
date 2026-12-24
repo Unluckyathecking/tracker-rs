@@ -71,7 +71,8 @@ impl RepeatRuns {
         self.list(ui, session, &list, place, this.is_some());
         if let Some((average, _)) = result {
             let unit = model::unit_of(&list, curve, place);
-            for text in words::about(&average, &list, &unit) {
+            let about = words::about(&average, &list, &unit).into_iter();
+            for text in about.chain(words::notes(&list)) {
                 ui.label(RichText::new(text).size(13.0));
             }
             let has_lengths = curve.parameters()[place].1 != 0;

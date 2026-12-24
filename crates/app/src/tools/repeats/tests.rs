@@ -4,7 +4,7 @@ use super::model::*;
 use crate::model::testing::{circle, opened, place, step, tracked};
 use crate::model::{Opened, Session, Unit, main_parameter};
 use tracker_core::calibration::Scale;
-use tracker_core::fit::Model;
+use tracker_core::fit::{Doubt, Model};
 use tracker_core::geom::Point;
 use tracker_core::project::{Axis, FitChoice, Mark, TrackedObject};
 use tracker_core::track::Miss;
@@ -126,6 +126,12 @@ fn a_clip_is_no_run_until_it_is_followed_and_says_if_the_object_was_lost() {
     assert!(!session.warnings().iter().any(|text| text.starts_with(lost)));
     let run = Run::now(&session).unwrap();
     assert!(run.warnings[0].starts_with(lost), "{:?}", run.warnings);
+    // Nor would anything else say it of an earlier run that its points are few.
+    assert_eq!(
+        run.doubts,
+        session.fit().unwrap().1.as_ref().unwrap().doubts
+    );
+    assert!(!run.doubts.is_empty());
 }
 
 /// The clip that is open can still be changed, and the average has to follow.
@@ -188,7 +194,7 @@ fn a_run_in_another_unit_is_not_averaged_and_says_how_to_change_it() {
 fn an_average_with_a_curve_that_misses_its_points_has_no_plus_or_minus() {
     let g = main_parameter(Model::Parabola);
     let mut runs = Runs::of(&after(2)).unwrap();
-    runs.earlier[0].misses = true;
+    runs.earlier[0].doubts = vec![Doubt::Misses];
     let said = |runs: &Runs| {
         let list = runs.all(None);
         let (average, told) = result(&list, Model::Parabola, g).unwrap();
@@ -307,7 +313,8 @@ fn another_number_can_be_chosen_but_never_a_phase() {
 #[test]
 fn runs_that_make_no_sense_are_refused_and_kept() {
     let good = Runs::of(&after(2)).unwrap();
-    let broken: [fn(&mut Runs); 7] = [
+    let broken: [fn(&mut Runs); 8] = [
+        |runs| runs.earlier[1].doubts = vec![Doubt::Linked; 99],
         |runs| runs.earlier[1].numbers.truncate(1),
         |runs| runs.earlier[1].numbers[2].sigma = -1.0,
         |runs| runs.earlier[0].scale_error = -0.1,
