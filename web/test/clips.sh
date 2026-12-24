@@ -69,6 +69,10 @@ hiding=(-c:v libvpx -deadline good -cpu-used 4 -b:v 4M -g 48 -auto-alt-ref 1 -la
 make even.nut vp8-pass.webm "${hiding[@]}" -pass 1
 make even.nut vp8-hidden.webm "${hiding[@]}" -pass 2
 rm vp8-pass.webm ffmpeg2pass-0.log
+# A whole picture in the middle, stored with the one before it. That takes pictures
+# this small, as ffmpeg otherwise starts a new part of the file at each whole one.
+make even.nut vp8-jump.webm -c:v libvpx -deadline realtime -cpu-used 8 -b:v 500k -g 1000 \
+  -vf scale=1280:720 -force_key_frames 'expr:eq(n,63)' -cluster_time_limit 1020
 # Then one hidden that has a time of its own, and some with one picture wiped to zeros.
 python3 "$(dirname "$0")/vp8.py"
 rm even.nut uneven.nut
