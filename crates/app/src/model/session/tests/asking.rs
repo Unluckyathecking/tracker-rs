@@ -176,7 +176,8 @@ fn a_click_says_yes_only_to_the_outline_on_show() {
         assert_eq!(s.offered(), shown, "{x}");
         // Anywhere else is a new question.
         assert_eq!(s.is_looking(), tracked.or(shown).is_none(), "{x}");
-        assert_eq!(s.questions() > before, shown.is_some(), "{x}");
+        // What was pressed before this is no answer any more, whatever came of it.
+        assert!(s.questions() > before, "{x}");
     }
     let mut s = unclear();
     for next in [ball, beside, board, ball] {
