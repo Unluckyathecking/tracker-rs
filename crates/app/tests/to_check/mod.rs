@@ -2,6 +2,8 @@
 
 use super::*;
 use eframe::egui::{Color32, Rect, Shape};
+use egui_kittest::kittest::NodeT;
+use gap::MISSING;
 use graph::{graph_rect, shapes};
 use stuck::{BALL, START, click_the_ball, person_at_start};
 
@@ -142,6 +144,35 @@ fn an_arrow_key_moves_a_place_only_after_a_look() {
         assert_eq!(left(&person).0, [LAST[0], before], "held: {held}");
         assert_ne!(at(&person), found, "held: {held}");
     }
+}
+
+/// Nobody can say where the object is in a picture that is not there.
+#[test]
+fn a_place_without_a_picture_can_only_be_passed() {
+    let places = [MISSING, MISSING + 1, MISSING + 2];
+    let mut person = person_at_start(LAPTOP, &[Ok(4)]);
+    for _ in MISSING..=START {
+        person.press(Key::ArrowLeft);
+    }
+    click_the_ball(&mut person);
+    person.click("Next place to check");
+    see_picture(&mut person);
+    assert_eq!(left(&person), (places.to_vec(), MISSING));
+    for name in [
+        "This is right",
+        "Move",
+        "Remove",
+        "Remove these and mark by hand",
+    ] {
+        let button = person.window.get_by_label(name);
+        assert!(button.accesskit_node().is_disabled(), "{name}");
+    }
+    let session = person.window.state_mut().desk.session_mut().unwrap();
+    session.use_tool(Some(Tool::Mark));
+    person.press(Key::ArrowDown);
+    assert_eq!(left(&person), (places.to_vec(), MISSING));
+    person.click("Next place to check");
+    assert_eq!(left(&person), (places.to_vec(), MISSING + 1));
 }
 
 #[test]
