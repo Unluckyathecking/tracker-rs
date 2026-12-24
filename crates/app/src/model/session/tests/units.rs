@@ -216,3 +216,53 @@ fn a_unit_that_is_not_known_stays_as_it_is() {
         }
     }
 }
+
+/// What the menu goes back to after each of these is typed over the one before.
+fn unit_after(texts: &[&str]) -> Unit {
+    let mut s = session();
+    for text in texts {
+        let before = std::mem::replace(&mut s.length_text, (*text).into());
+        s.retyped(&before);
+    }
+    s.length_unit
+}
+
+#[test]
+fn a_typed_unit_is_kept_for_the_next_number() {
+    use Unit::{Centimetres, Metres, Millimetres};
+    let cases: [(&[&str], Unit); 7] = [
+        (&["100 cm", "30"], Centimetres),
+        (&["100 cm", "", "3", "30"], Centimetres),
+        (
+            &["1", "10", "100", "100 ", "100 c", "100 cm", "3"],
+            Centimetres,
+        ),
+        // Deleting " mm" passes through "m", which nobody typed.
+        (&["100 mm", "100 m", "100 ", "100", "10"], Millimetres),
+        (&["100 mm", "100 m", "30"], Metres),
+        (&["100 cm", "100 mm", "3"], Millimetres),
+        (&["30 cm", "30 miles", "3"], Centimetres),
+    ];
+    for (texts, unit) in cases {
+        assert_eq!(unit_after(texts), unit, "{texts:?}");
+    }
+}
+
+#[test]
+fn only_another_unit_for_the_same_number_is_asked_about() {
+    let mut s = session();
+    let asked = |s: &Session| s.same_number();
+    s.draw_line(Point::new(50.0, 100.0), Point::new(50.0, 200.0));
+    s.length_text = "1 cm".into();
+    assert_eq!(asked(&s), None);
+    set_length(&mut s, "1");
+    s.go_to(Step::Length);
+    assert_eq!(asked(&s), None);
+    s.choose_unit(Unit::Centimetres);
+    assert_eq!(asked(&s), Some(("1 m".into(), "1 cm".into())));
+    s.length_text = "100".into();
+    assert_eq!(asked(&s), None);
+    s.length_text = "1 cm".into();
+    s.draw_line(Point::new(0.0, 0.0), Point::new(90.0, 0.0));
+    assert_eq!(asked(&s), None);
+}

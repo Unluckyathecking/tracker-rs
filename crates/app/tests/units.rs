@@ -10,6 +10,7 @@ use person::{LAPTOP, LAPTOP_AT_200, Person};
 use std::path::PathBuf;
 use tracker_app::model::{Kind, Step, Unit, Way};
 use tracker_app::native::RULE;
+use tracker_core::calibration::Scale;
 use tracker_core::demo;
 use tracker_core::project::Project;
 
@@ -123,10 +124,7 @@ fn the_menu_beside_the_box_has_the_unit_that_counts() {
         let mut person = Person::at(size);
         open_sample(&mut person);
         person.drag_on_video(RULE.0, RULE.1);
-        let shown = |person: &Person<'_>| {
-            let menu = person.window.get_by_label("Unit of length");
-            menu.accesskit_node().value()
-        };
+        let shown = unit_shown;
         assert_eq!(shown(&person).as_deref(), Some("m"));
         person.type_text("100 cm");
         assert_eq!(shown(&person).as_deref(), Some("cm"), "at {size}");
@@ -136,6 +134,68 @@ fn the_menu_beside_the_box_has_the_unit_that_counts() {
         assert_eq!(person.session().length_text, "100");
         person.press(Key::Enter);
         assert_eq!(person.session().unit(), Some(Unit::Millimetres));
+    }
+}
+
+fn unit_shown(person: &Person<'_>) -> Option<String> {
+    let menu = person.window.get_by_label("Unit of length");
+    menu.accesskit_node().value()
+}
+
+/// Or the menu would go back to metres by itself, and 30 cm become 30 m.
+#[test]
+fn a_typed_unit_stays_when_the_number_is_corrected() {
+    for size in [LAPTOP_AT_200, LAPTOP] {
+        let mut person = Person::at(size);
+        open_sample(&mut person);
+        person.drag_on_video(RULE.0, RULE.1);
+        person.type_text("100 mm");
+        for shown in ["m", "mm", "mm"] {
+            person.press(Key::Backspace);
+            assert_eq!(unit_shown(&person).as_deref(), Some(shown), "at {size}");
+        }
+        assert_eq!(person.session().length_text, "100");
+        person.type_text(" cm");
+        person.press_with(Modifiers::COMMAND, Key::A);
+        person.type_text("30");
+        assert_eq!(unit_shown(&person).as_deref(), Some("cm"), "at {size}");
+        person.press(Key::Enter);
+        find_length(&person, "30 cm");
+    }
+}
+
+fn find_length(person: &Person<'_>, length: &str) {
+    let scale = person.session().project().calibration.scale;
+    let Some(Scale::Line { length: set, .. }) = scale else {
+        panic!("no line");
+    };
+    let unit = person.session().unit().unwrap().symbol();
+    assert_eq!(format!("{set} {unit}"), length);
+}
+
+/// It is easy to take the menu of the box for a menu of the results.
+#[test]
+fn another_unit_in_the_box_says_what_it_does() {
+    for size in [LAPTOP_AT_200, LAPTOP] {
+        let mut person = Person::at(size);
+        graph_the_sample(&mut person);
+        person.click("Parabola");
+        person.click("Change the length, 1 m");
+        let warning = "1 m becomes 1 cm. Is that right?";
+        assert!(!person.sees(warning));
+        person.click("Unit of length");
+        person.click("cm");
+        assert!(person.sees(warning), "at {size}");
+        assert_eq!(person.session().unit(), Some(Unit::Metres));
+        let right = person.window.get_by_label("Same distance away?").rect();
+        assert!(right.right() <= size.x, "{right:?} at {size}");
+        // The line really is that long then.
+        person.press(Key::Enter);
+        find_length(&person, "1 cm");
+        assert!(tells(&person, "cm s⁻²") && is_gravity(&person, 1.0));
+        person.press_with(Modifiers::COMMAND, Key::Z);
+        assert!(tells(&person, "m s⁻²") && is_gravity(&person, 1.0));
+        assert_eq!(person.session().unit(), Some(Unit::Metres));
     }
 }
 

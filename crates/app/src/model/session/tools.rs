@@ -6,7 +6,7 @@ use crate::model::{Answer, Job, Work};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use tracker_core::export;
-use tracker_core::table::{Cells, Column, Coverage, Decimal, Table};
+use tracker_core::table::{Cells, Column, Decimal, Table};
 
 /// Said if a tool tries to change something while points are arriving.
 const WAIT: &str = "Wait until tracking has finished, or stop it first.";
@@ -113,19 +113,10 @@ impl Session {
             })
             .collect();
         let columns = self.tools.columns.iter().map(|c| placed(c, &entries));
-        let table = columns.fold(table, |table, column| {
+        columns.fold(table, |table, column| {
             let wider = table.with_column(column);
             wider.expect("the column has an entry for each line")
-        });
-        let Some(doubt) = self.distance_doubt() else {
-            return table;
-        };
-        let covered = table.coverage();
-        let covered = Coverage {
-            full: format!("{doubt} {}", covered.full),
-            brief: format!("{doubt} {}", covered.brief),
-        };
-        table.with_coverage(covered)
+        })
     }
 
     /// The same for a spreadsheet, with notes on what the uncertainties cover.

@@ -1,13 +1,20 @@
 //! Asks whether the known length was as far from the camera as the motion.
 
-use crate::model::{Distance, FARTHEST, Session};
+use super::theme::palette;
+use crate::model::{Session, read_distance};
 use eframe::egui::{
     Button, DragValue, PopupCloseBehavior, RichText, Ui,
     containers::menu::{MenuButton, MenuConfig},
     style::StyleModifier,
 };
+use std::cell::RefCell;
+use tracker_core::analysis::{Distance, FARTHEST};
 
 const QUESTION: &str = "Was this length as far from the camera as the motion? If not, every length comes out wrong, because nearer things look larger.";
+
+/// Why the text typed for a distance was not taken, until it is typed again.
+#[derive(Clone)]
+struct Wrong(String);
 
 /// Nobody has to answer. Returns whether that is done with a "Yes".
 pub fn ask(ui: &mut Ui, session: &mut Session) -> Result<bool, String> {
@@ -51,8 +58,11 @@ fn answers(ui: &mut Ui, session: &mut Session) -> Result<bool, String> {
         let (line, motion) = (0.0, 0.0);
         session.set_distance(Distance::Other { line, motion })?;
         session.settle();
+        ui.data_mut(|data| data.remove_by_type::<Wrong>());
     }
     if let Distance::Other { line, motion } = now {
+        let how = "Measure both straight out from the camera, not at a slant.";
+        ui.vertical(|ui| ui.label(RichText::new(how).small()));
         let line = metres(ui, session, "Camera to the line", line);
         let motion = metres(ui, session, "Camera to the motion", motion);
         let typed = Distance::Other { line, motion };
@@ -69,12 +79,19 @@ fn answers(ui: &mut Ui, session: &mut Session) -> Result<bool, String> {
 /// A distance in metres to type or drag, where 0 is one that is not known.
 fn metres(ui: &mut Ui, session: &mut Session, name: &str, far: f64) -> f64 {
     let mut now = far;
-    ui.horizontal(|ui| {
+    let read = RefCell::new(None);
+    let field = ui.horizontal(|ui| {
         ui.label(name);
         let field = DragValue::new(&mut now)
             .range(0.0..=FARTHEST)
             .speed(0.02)
             .suffix(" m")
+            // Text that cannot be read must not leave the number before it.
+            .custom_parser(|text| {
+                let far = read_distance(text);
+                *read.borrow_mut() = Some(far.clone().err());
+                Some(far.unwrap_or(0.0))
+            })
             .custom_formatter(|far, _| match far {
                 0.0 => "?".into(),
                 far => far.to_string(),
@@ -83,7 +100,19 @@ fn metres(ui: &mut Ui, session: &mut Session, name: &str, far: f64) -> f64 {
         if field.drag_stopped() || field.lost_focus() {
             session.settle();
         }
+        field
     });
-    // Nobody measures it to less than a centimetre.
-    (100.0 * now).round() / 100.0
+    let field = field.inner;
+    let is_new = field.dragged() || field.gained_focus();
+    let read = read.take().or(is_new.then_some(None));
+    if let Some(wrong) = read {
+        ui.data_mut(|data| match wrong {
+            Some(why) => data.insert_temp(field.id, Wrong(why)),
+            None => data.remove::<Wrong>(field.id),
+        });
+    }
+    if let Some(Wrong(why)) = ui.data(|data| data.get_temp(field.id)) {
+        ui.vertical(|ui| ui.label(RichText::new(why).color(palette(ui).on_alert)));
+    }
+    now
 }

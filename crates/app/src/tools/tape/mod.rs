@@ -136,6 +136,9 @@ impl Plugin for TapeMeasure {
             }
             ui.add_space(8.0);
         }
+        if let Some(doubt) = session.project().distance_doubt() {
+            ui.label(RichText::new(doubt).color(palette(ui).on_alert));
+        }
         ui.label(model::about_uncertainty(session));
     }
 

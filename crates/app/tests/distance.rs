@@ -7,12 +7,14 @@ use eframe::egui::Key;
 use egui_kittest::kittest::Queryable;
 use person::sample::open_sample;
 use person::{LAPTOP, LAPTOP_AT_200, Person};
-use tracker_app::model::{Distance, Step};
+use tracker_app::model::Step;
 use tracker_app::native::RULE;
+use tracker_core::analysis::Distance;
 use tracker_core::demo;
 
 const QUESTION: &str = "Same distance away?";
-const DOUBT: &str = "Every length is about 25 % too large.";
+const DOUBT: &str = "Every length is too large: divide it by about 1.25.";
+const AS_FAR: &str = "as far from the camera as the object, as you said";
 
 /// Draw the line, and stay at the box for its length.
 fn draw(person: &mut Person<'_>) {
@@ -40,7 +42,7 @@ fn a_no_says_by_how_much_every_length_is_wrong() {
         person.click(QUESTION);
         person.click("No");
         assert!(person.sees("The line was not as far"), "at {size}");
-        for (name, far) in [("line", "2.5"), ("motion", "2")] {
+        for (name, far) in [("line", "250 cm"), ("motion", "2,0")] {
             person.click(&format!("Camera to the {name}, in metres"));
             person.type_text(far);
             person.press(Key::Enter);
@@ -64,7 +66,7 @@ fn a_no_says_by_how_much_every_length_is_wrong() {
         again.click("Yes");
         again.press(Key::Enter);
         assert_eq!(again.session().step(), Step::Graph);
-        assert!(!again.sees(DOUBT), "at {size}");
+        assert!(!again.sees(DOUBT) && again.sees(AS_FAR), "at {size}");
     }
     std::fs::remove_file(&file).unwrap();
 }
@@ -81,7 +83,8 @@ fn a_yes_leads_back_to_the_box() {
         person.press(Key::Enter);
         track(&mut person);
         assert_eq!(person.session().distance(), Distance::Same);
-        assert!(person.session().warnings().is_empty());
+        // The general doubt would look as if nobody had listened.
+        assert!(person.sees(AS_FAR) && !person.sees("nearer to the camera"));
     }
 }
 
@@ -96,4 +99,28 @@ fn the_keyboard_can_answer() {
     let (line, motion) = (0.0, 0.0);
     let no = Distance::Other { line, motion };
     assert_eq!(person.session().distance(), no);
+}
+
+/// Nor may the number before it stay, which nobody would notice.
+#[test]
+fn a_distance_that_cannot_be_read_is_not_passed_over() {
+    let why = "2,500 could mean 2500 or 2.500";
+    for size in [LAPTOP_AT_200, LAPTOP] {
+        let mut person = Person::at(size);
+        draw(&mut person);
+        person.click(QUESTION);
+        person.click("No");
+        let mut fill = |text: &str| {
+            person.click("Camera to the line, in metres");
+            person.type_text(text);
+            person.press(Key::Enter);
+            let Distance::Other { line, .. } = person.session().distance() else {
+                panic!("it was a no");
+            };
+            (line, person.sees(why))
+        };
+        assert_eq!(fill("2.5"), (2.5, false), "at {size}");
+        assert_eq!(fill("2,500"), (0.0, true), "at {size}");
+        assert_eq!(fill("2505 mm"), (2.505, false), "at {size}");
+    }
 }

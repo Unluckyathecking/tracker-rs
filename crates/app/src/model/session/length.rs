@@ -2,8 +2,9 @@
 
 use super::change::SET_LENGTH;
 use super::{Session, Step, line};
+use crate::model::Unit;
 use crate::model::length::without_unit;
-use crate::model::{Distance, Unit};
+use tracker_core::analysis::Distance;
 use tracker_core::calibration::Scale;
 use tracker_core::geom::Point;
 
@@ -16,6 +17,8 @@ pub enum End {
 
 /// Shorter lines are slips of the hand, in pixels of the video.
 const SHORTEST: f64 = 3.0;
+
+const ENDS: &str = "ends of the line";
 
 /// The same scale in another unit, unless its numbers could not be saved.
 fn told_in(scale: Scale, from: Unit, into: Unit) -> Option<Scale> {
@@ -69,13 +72,14 @@ impl Session {
     pub fn move_end(&mut self, end: End, to: Point) {
         let to = self.inside(to);
         match (self.line(), end) {
-            (Some((_, b)), End::First) => self.put_line("ends of the line", to, b),
-            (Some((a, _)), End::Second) => self.put_line("ends of the line", a, to),
+            (Some((_, b)), End::First) => self.put_line(ENDS, to, b, Point::default()),
+            (Some((a, _)), End::Second) => self.put_line(ENDS, a, to, Point::default()),
             (None, _) => {}
         }
     }
 
-    /// Move the whole line by so much, which leaves the scale as it is.
+    /// Move the whole line by so much, with any marks along it. That leaves the scale as
+    /// it is where [`Session::is_scale_even`].
     pub fn move_line(&mut self, by: Point) {
         let Some((a, b)) = self.line() else {
             return;
@@ -91,12 +95,20 @@ impl Session {
             held(by.y, a.y, b.y, self.clip.height),
         );
         if by != Point::default() {
-            self.put_line("moving the line", a + by, b + by);
+            self.put_line("moving the line", a + by, b + by, by);
         }
     }
 
-    /// Both during a drag. Call [`Session::settle`] after it.
-    fn put_line(&mut self, label: &'static str, a: Point, b: Point) {
+    /// Whether a line would be as long anywhere in the picture. A correction of the lens,
+    /// or marks along a ruler, which only other programs set, make a difference.
+    pub fn is_scale_even(&self) -> bool {
+        let calibration = &self.project().calibration;
+        calibration.lens.bulge == 0.0 && calibration.marks_between.is_empty()
+    }
+
+    /// Both during a drag, which moves the marks between the ends `by` so much. Call
+    /// [`Session::settle`] after it.
+    fn put_line(&mut self, label: &'static str, a: Point, b: Point, by: Point) {
         if self.draft.is_some() {
             self.draft = Some((a, b));
         } else if let Some(Scale::Line { length, .. }) = self.project().calibration.scale
@@ -104,6 +116,9 @@ impl Session {
         {
             self.adjust(label, |p| {
                 p.calibration.scale = Some(Scale::Line { a, b, length });
+                for mark in &mut p.calibration.marks_between {
+                    *mark = *mark + by;
+                }
             });
         }
     }
@@ -111,6 +126,33 @@ impl Session {
     /// The typed length and its unit, or what to type instead.
     pub fn typed_length(&self) -> Result<(f64, Unit), String> {
         self.length_unit.read(&self.length_text)
+    }
+
+    /// The user has changed the text of the length, which was `before`. A unit that was
+    /// typed is then the one for the next number too.
+    pub fn retyped(&mut self, before: &str) {
+        let now = self.length_text.as_str();
+        // Deleting " mm" letter by letter passes through "m", which nobody typed.
+        if before.starts_with(now) && without_unit(before) == without_unit(now) {
+            return;
+        }
+        for text in [before, now] {
+            if let Ok((_, unit)) = self.length_unit.read(text) {
+                self.length_unit = unit;
+            }
+        }
+    }
+
+    /// The line's length and the typed one, if they differ in the unit alone. That makes
+    /// everything longer or shorter, and may be meant as another unit for the results.
+    pub fn same_number(&self) -> Option<(String, String)> {
+        let Some(Scale::Line { length, .. }) = self.project().calibration.scale else {
+            return None;
+        };
+        let (typed, unit) = self.typed_length().ok()?;
+        let before = self.unit().filter(|before| *before != unit)?;
+        let told = |unit: Unit| format!("{length} {}", unit.symbol());
+        (typed == length && !self.is_drafting()).then(|| (told(before), told(unit)))
     }
 
     /// Choose the unit of the typed length, instead of one typed after the number.
@@ -133,6 +175,8 @@ impl Session {
             p.calibration.unit = unit.symbol().into();
             if let Some(asked) = asked {
                 line::keep(p, asked);
+                // They were along the line before.
+                p.calibration.marks_between.clear();
             }
         });
         self.draft = None;
