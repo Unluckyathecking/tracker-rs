@@ -1,0 +1,38 @@
+name: Stops
+on:
+  push:
+    branches: [stop-lab]
+permissions:
+  contents: read
+concurrency:
+  group: stop-lab
+  cancel-in-progress: true
+jobs:
+  lab:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup show active-toolchain || rustup toolchain install
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          save-if: false
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
+        timeout-minutes: 8
+      - run: |
+          for version in main:b80317762dc623f6171327d99fe3d0f02a48557c size-guess:f11877c4fc4b110fd013a4107853dbc9bbceb825 moved-together:5864525b97feae83c4fcd7a6562f66dc41d9243b search-grows:4bfaa28229a122a56fd9f7781c7e278e3924f324; do
+            name=${version%%:*}
+            git fetch -q --depth 1 origin ${version#*:}
+            rm -r crates/core/src
+            git checkout -q FETCH_HEAD -- crates/core/src
+            cargo test --release -p tracker-core --locked --test tracking_stops -- --nocapture > $name.txt 2>&1 || tail -40 $name.txt
+            tail -n 3 $name.txt
+          done
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: stops
+          path: "*.txt"
+          retention-days: 1
