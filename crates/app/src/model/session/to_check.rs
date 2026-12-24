@@ -1,6 +1,7 @@
 //! Looking through the places where following may have been wrong.
 
-use super::{Session, Step};
+use super::{Session, Step, Tool};
+use tracker_core::project::FAST;
 
 impl Session {
     /// Frames whose places may be wrong and nobody has looked at. Others may be wrong
@@ -18,6 +19,9 @@ impl Session {
     pub fn about_to_check(&self) -> String {
         if self.to_check().contains(&self.frame) {
             return "Is the ring on the middle of the object? If not, move it or remove it.".into();
+        }
+        if self.object().hard_to_follow {
+            return format!("{FAST} The uncertainty does not allow for that.");
         }
         let stopped = self.trouble.filter(|_| self.has_stopped());
         let ask = stopped.and_then(|at| self.project().check_before(self.object, at.frame));
@@ -38,12 +42,33 @@ impl Session {
         next.is_some()
     }
 
-    /// The user has looked at these and they are right.
-    pub fn confirm(&mut self, frames: &[usize]) {
+    /// The user has looked at the place on show and it is right. There is no way to say so
+    /// of several at once, as nobody would have looked at them.
+    pub fn confirm(&mut self) {
+        let (object, frame) = (self.object, self.frame);
         // Where a run is still going, more doubt may come.
-        if self.is_settled() {
-            let object = self.object;
-            self.edit("checking places", |p| p.confirm(object, frames));
+        if self.is_settled() && self.to_check().contains(&frame) {
+            self.edit("checking places", |p| p.confirm(object, &[frame]));
         }
+    }
+
+    /// Take away the places still to check, from the one on show or else the first, and be
+    /// ready to mark the object there by hand.
+    pub fn mark_to_check(&mut self) {
+        let mut wrong = self.to_check();
+        if !self.is_settled() || wrong.is_empty() {
+            return;
+        }
+        if wrong.contains(&self.frame) {
+            wrong.retain(|frame| *frame >= self.frame);
+        }
+        let object = self.object;
+        self.edit("removing places to check", |p| {
+            for frame in &wrong {
+                p.objects[object].marks.remove(frame);
+            }
+        });
+        self.show(wrong[0]);
+        self.click_again(Tool::Mark);
     }
 }
