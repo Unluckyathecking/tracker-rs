@@ -216,6 +216,31 @@ fn places_in_doubt_are_taken_back_when_the_circle_held_more_than_the_object() {
     assert_eq!(object.missed, [3, 5, 6, 7].into());
 }
 
+/// The next picture might have shown that it was already lost.
+#[test]
+fn the_last_places_of_a_clip_are_to_check_if_the_object_is_fast_there() {
+    let folder = Folder::new("fast-end");
+    // Its radius is 4, and it moves this far to each next frame. Frame 9 is the last.
+    let to_check = |by: f64, last: f64| {
+        let mut project = empty(&folder.rolling(8, 8));
+        let start = tracked(0, 0, 0.0);
+        project.record(0, &step(0, Ok(start)));
+        for frame in 1..10 {
+            let x = by * frame as f64 + if frame == 9 { last - by } else { 0.0 };
+            let mark = Mark {
+                pixel: start.pixel + Point::new(x, 0.0),
+                ..tracked(frame, 0, 0.1)
+            };
+            project.record(0, &step(frame, Ok(mark)));
+        }
+        project.to_check(0)
+    };
+    assert!(to_check(7.9, 7.9).is_empty());
+    assert_eq!(to_check(7.9, 8.1), [5, 6, 7, 8, 9]);
+    // Before the end, a miss would tell.
+    assert!(to_check(8.1, 7.9).is_empty());
+}
+
 #[test]
 fn the_places_to_check_are_counted_from_those_that_are_not_taken_back() {
     let folder = Folder::new("apart-check");

@@ -2,13 +2,32 @@
 
 use crate::geom::{Cov2, Point};
 use crate::image::Yuv;
-use crate::project::{Mark, Project};
+use crate::project::{Mark, Project, TrackedObject};
 use crate::track::{Guess, Miss, Object, Tracker};
 use crate::video::{Frame, Frames, Picture, Video, VideoError};
 use thiserror::Error;
 
-/// Stop after this many frames in a row without the object.
+/// Stop after this many frames in a row without the object, or sooner; see
+/// [`Follower::gave_up`].
 pub const GIVE_UP: usize = 10;
+
+/// After a miss, an object of at least this radius in pixels, moving no further than
+/// this many radii from one picture to the next, is looked for in the pictures that
+/// follow. Any other is too often mistaken for something else, so only a click will do.
+const LARGE: f64 = 10.0;
+const SLOW: f64 = 1.0;
+
+/// Moving more radii than this from one picture to the next, an object can be smeared
+/// so much that it is placed wrongly without any sign of it.
+const FAST: f64 = 3.0;
+
+/// Above this many it is followed, but wrong now and then. A miss soon shows that, unless
+/// the clip ends first.
+const SMEARED: f64 = 2.0;
+
+/// If the movement of an object smaller than [`LARGE`] changes by more radii than this
+/// from one picture to the next, something nearby may have been taken for it.
+const SUDDEN: f64 = 2.0;
 
 /// What was clicked. Without a radius the size is judged from the picture.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -54,6 +73,11 @@ pub struct Follower {
     /// Size when clicked.
     radius: f64,
     run: u32,
+    last: Mark,
+    /// Pixels moved from picture to picture, once it has been found again.
+    moved: Option<Point>,
+    /// Why no later place can be trusted.
+    stopped: Option<Miss>,
 }
 
 impl Follower {
@@ -93,24 +117,49 @@ impl Follower {
             tracker,
             radius: object.radius,
             run,
+            last: mark,
+            moved: None,
+            stopped: None,
         };
         Ok((follower, mark))
     }
 
     /// Look for the object in the next picture.
     pub fn step(&mut self, image: Yuv, time: f64) -> Result<Mark, Miss> {
-        self.tracker.step(image, time).map(|fix| Mark {
+        let pictures = (self.tracker.misses() + 1) as f64;
+        let fix = self.tracker.step(image, time)?;
+        let mark = Mark {
             time,
             pixel: fix.centre,
             cov: fix.cov,
             radius: self.radius * fix.size,
             run: Some(self.run),
-        })
+        };
+        let moved = (mark.pixel - self.last.pixel) * (1.0 / pictures);
+        let is_sudden = |before: Point| moved.distance(before) > SUDDEN * mark.radius;
+        if moved.length() > FAST * mark.radius {
+            self.stopped = Some(Miss::Fast);
+        } else if mark.radius < LARGE && self.moved.is_some_and(is_sudden) {
+            self.stopped = Some(Miss::Ambiguous);
+        }
+        if let Some(why) = self.stopped {
+            return Err(why);
+        }
+        self.moved = Some(moved);
+        self.last = mark;
+        Ok(mark)
     }
 
-    /// Whether the object has been missing for so long that only a new click helps.
+    /// Whether only a new click helps: the object has been missing for long, it is
+    /// missing and too small or too fast to be told from something else, or it moves in a
+    /// way that cannot be followed at all.
     pub fn gave_up(&self) -> bool {
-        self.tracker.misses() >= GIVE_UP
+        let known_again = self.last.radius >= LARGE
+            && self
+                .moved
+                .is_some_and(|m| m.length() <= SLOW * self.last.radius);
+        let patience = if known_again { GIVE_UP } else { 1 };
+        self.stopped.is_some() || self.tracker.misses() >= patience
     }
 }
 
@@ -211,6 +260,15 @@ impl Iterator for Run {
     }
 }
 
+/// Whether an object has come far since the place before this one.
+fn is_smeared(object: &TrackedObject, frame: usize, mark: &Mark) -> bool {
+    let before = object.marks.range(..frame).next_back();
+    before.is_some_and(|(earlier, m)| {
+        let pictures = (frame - earlier) as f64;
+        mark.pixel.distance(m.pixel) > SMEARED * mark.radius * pictures
+    })
+}
+
 impl Project {
     /// Keep what a step found.
     ///
@@ -219,7 +277,8 @@ impl Project {
     /// put by hand stay, as they correct the tracking, unless the user has now
     /// clicked the object in that very frame.
     ///
-    /// Around a miss, places are marked for the user to check; see [`Project::to_check`].
+    /// Around a miss, and at the end if the object is fast there, places are marked for
+    /// the user to check; see [`Project::to_check`].
     pub fn record(&mut self, object: usize, step: &Step) {
         let by_hand = |mark: &Mark| mark.run.is_none();
         let old = self.objects[object].marks.get(&step.frame);
@@ -256,6 +315,11 @@ impl Project {
                 // where the user has put one, as such a frame is not in `missed`.
                 object.to_check.insert(step.frame);
             }
+        }
+        let object = &mut self.objects[object];
+        let is_last = step.frame == step.end;
+        if is_last && step.found.is_ok_and(|m| is_smeared(object, step.frame, &m)) {
+            object.doubt_before_miss(step.frame + 1);
         }
     }
 }
