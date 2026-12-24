@@ -9,6 +9,11 @@
 //! What is assumed: the uncertainties given are right (those from
 //! [`crate::kinematics`] and [`crate::fit`] already allow for the scatter of the
 //! points), different sources are independent, and times are exact.
+//!
+//! Speeds and accelerations given a source each lose what neighbours share through their
+//! marks, and a gradient of them then gets a ± that is too small. Nothing here gives a
+//! speed's share of each mark, so take the [`gradient`] of the places instead, where every
+//! mark can keep a source of its own.
 
 mod column;
 mod graph;

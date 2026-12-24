@@ -6,6 +6,11 @@
 //! the curve, as in [`crate::fit`], with a warning when that is far more than the
 //! uncertainties stated. `t` is used exactly as given, not counted from the first
 //! point.
+//!
+//! Speeds and accelerations from a track are not independent, since neighbours are worked
+//! out from some of the same marks. A curve through them gets a ± that is far too small:
+//! for a line through the speeds of ten marks on a fall, 95 % intervals held about half
+//! of the time, and with six or seven marks the ± was 0. Fit the places instead.
 
 mod search;
 mod work;
