@@ -102,10 +102,18 @@ fn what_an_uncertainty_covers_is_said_beside_the_table_and_the_curve() {
         model: Model::Sine,
         between: None,
     };
-    let table = "For lengths, speeds and accelerations it includes the error of placing the \
-                 scale, which shifts them all together.";
-    let curve = "For c and A it includes the error of placing the scale, which shifts them all \
-                 together. The scale cannot change p or T, so its error is not in them.";
+    let beyond = "It does not cover a scale nearer to the camera or further away than the motion, \
+                  or bending by the lens near the edge of the picture, so the true values can be \
+                  outside it. To keep both small, put the ruler as far from the camera as the \
+                  motion, stand well back and keep the motion near the middle of the picture.";
+    let table = format!(
+        "For lengths, speeds and accelerations it includes the error of placing the scale, which \
+         shifts them all together. {beyond}"
+    );
+    let curve = format!(
+        "For c and A it includes the error of placing the scale, which shifts them all together. \
+         {beyond} The scale cannot change p or T, so its error is not in them."
+    );
     let end = "Times are taken as exact. Any error in the length given for the scale, where the \
                zero point was put or how the axes were turned is not included.";
     let less = " Positions are less certain than stated, as the error of a mark, which shifts them \
@@ -116,13 +124,14 @@ fn what_an_uncertainty_covers_is_said_beside_the_table_and_the_curve() {
         clip.calibration.origin = origin;
         let analysis = analyse(&clip);
         let about = |what: &str| format!("± gives a 95 % interval. {what} {end}{more}");
-        assert_eq!(analysis.about_uncertainties(), about(table));
-        assert_eq!(analysis.about_fit(swing), about(curve));
+        assert_eq!(analysis.about_uncertainties(), about(&table));
+        assert_eq!(analysis.about_fit(swing), about(&curve));
     }
     // Without a scale it has no error to speak of.
     let unscaled = analyse(&project(marks()));
     assert!(!unscaled.about_uncertainties().contains("scale"));
     assert!(!unscaled.about_fit(swing).contains("scale"));
+    assert!(!unscaled.about_uncertainties().contains("lens"));
 }
 
 /// A place for each model, in pixels, with every parameter well settled by it.

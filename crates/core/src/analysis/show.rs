@@ -4,6 +4,17 @@ use super::Analysis;
 use crate::geom::Measured;
 use crate::kinematics::State;
 use crate::project::FitChoice;
+use crate::table::Coverage;
+
+/// What no error of placing the scale can tell, and how to film so that it is small.
+const BEYOND_THE_SCALE: &str = " It does not cover a scale nearer to the camera or further away \
+    than the motion, or bending by the lens near the edge of the picture, so the true values can \
+    be outside it. To keep both small, put the ruler as far from the camera as the motion, stand \
+    well back and keep the motion near the middle of the picture.";
+
+/// The same in a few words, for a graph.
+const NOT_COVERED: &str =
+    "Not covered: a scale nearer or further away than the motion, and bending by the lens.";
 
 /// Something that can be drawn against time.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -105,6 +116,15 @@ impl Analysis {
         self.about("lengths, speeds and accelerations", "")
     }
 
+    /// The same without what ± means, and in one line. [`Analysis::table`] carries it.
+    pub fn coverage(&self) -> Coverage {
+        let has_scale = self.scale_error > 0.0;
+        Coverage {
+            full: self.about_table().trim_start().to_owned(),
+            brief: if has_scale { NOT_COVERED } else { "" }.to_owned(),
+        }
+    }
+
     /// What the uncertainties of a curve's parameters stand for.
     pub fn about_fit(&self, choice: FitChoice) -> String {
         let (with, without): (Vec<_>, Vec<_>) = choice
@@ -129,7 +149,7 @@ impl Analysis {
         let (scale, length) = if self.scale_error > 0.0 {
             let scale = format!(
                 " For {with} it includes the error of placing the scale, which shifts them all \
-                 together.{without}"
+                 together.{BEYOND_THE_SCALE}{without}"
             );
             (scale, "the length given for the scale, ")
         } else {

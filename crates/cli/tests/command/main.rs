@@ -150,6 +150,9 @@ fn from_sample_clip_to_g_and_a_table() {
         "For lengths, speeds and accelerations it",
         "For y0, v0 and a it",
     ];
+    // Once with the table and once with the curve.
+    let beyond = "It does not cover a scale nearer to the camera or further away than the motion";
+    assert_eq!(said.notes.matches(beyond).count(), 2, "{}", said.notes);
     assert!(
         covers.iter().all(|text| said.notes.contains(text)),
         "{}",
