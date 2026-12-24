@@ -152,9 +152,9 @@ fn marking(session: &Session) -> (String, String) {
 }
 
 fn stopped(session: &Session, trouble: Trouble) -> (String, String) {
-    let time = session.clip.time(trouble.frame);
+    let time = session.clock(trouble.frame);
     (
-        format!("Tracking stopped at {time:.2} s. {}", trouble.why),
+        format!("Tracking stopped at {time}. {}", trouble.why),
         advice(trouble.why).into(),
     )
 }

@@ -66,6 +66,25 @@ fn the_fitted_part_ends_on_points_and_survives_slow_motion() {
 }
 
 #[test]
+fn the_clock_tells_the_time_on_the_graph() {
+    let mut s = finished();
+    assert_eq!(s.clock(30), "0.500 s");
+    s.set_filmed_at(Some(240.0));
+    assert_eq!(s.clock(30), "0.1250 s");
+    s.adjust("part of the video", |p| {
+        p.range = Some(ClipRange {
+            start: 12,
+            end: FRAMES - 1,
+            step: NonZeroUsize::MIN,
+        });
+    });
+    assert_eq!(s.clock(0), "−0.0500 s");
+    for row in &s.analysis().rows {
+        assert_eq!(s.time(row.frame), row.state.time);
+    }
+}
+
+#[test]
 fn an_end_of_the_fitted_part_moves_by_points_and_not_past_the_other() {
     let mut s = finished();
     s.adjust("part of the video", |p| {
