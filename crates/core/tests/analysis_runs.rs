@@ -21,8 +21,9 @@ fn g_is_right_after_carrying_on_from_a_second_click() {
     let mut rng = Noise::new(21);
     let (mut held, mut mistaken) = (Coverage::default(), Coverage::default());
     for _ in 0..1000 {
-        let first = follow(0..50, 0, &mut rng);
-        let second = follow(50..60, 1, &mut rng);
+        let first = follow(0..45, 0, &mut rng);
+        // Further off than most clicks are, so that it matters which run it is in.
+        let second = moved(follow(45..60, 1, &mut rng), 2.0);
         let marks: Vec<(usize, Mark)> = [first, second].concat();
         held.add(
             analyse(&project(marks.clone()))
@@ -41,7 +42,7 @@ fn g_is_right_after_carrying_on_from_a_second_click() {
             -G,
         );
     }
-    held.check("g across two runs");
+    held.check_followed("g across two runs");
     // Otherwise this test would prove nothing.
     assert!(mistaken.share("g if they were one run") < 0.3);
 }
@@ -73,9 +74,9 @@ fn every_kind_of_run_gives_honest_speeds_accelerations_and_places() {
         }
     }
     for k in 0..3 {
-        slopes[k][0].check(&format!("speed in the {} run", names[k]));
-        slopes[k][1].check(&format!("acceleration in the {} run", names[k]));
-        places[k].check(&format!("place in the {} run", names[k]));
+        slopes[k][0].check_followed(&format!("speed in the {} run", names[k]));
+        slopes[k][1].check_followed(&format!("acceleration in the {} run", names[k]));
+        places[k].check_followed(&format!("place in the {} run", names[k]));
     }
 }
 
@@ -196,7 +197,7 @@ fn a_curve_says_how_well_its_height_is_known() {
         }
     }
     for (coverage, name) in held.iter().zip(["height", "speed", "g"]) {
-        coverage.check(&format!("{name} from the longer run"));
+        coverage.check_followed(&format!("{name} from the longer run"));
     }
 }
 
@@ -223,7 +224,7 @@ fn places_put_by_hand_are_judged_by_themselves() {
         let alone = analyse(&project(marks.into_iter().skip(30)));
         held[2].add(alone.fit(HEIGHT).unwrap().parameters[2], -G);
     }
-    held[0].check("g from tracking and places by hand");
+    held[0].check_followed("g from tracking and places by hand");
     held[1].check("speed from places by hand");
     held[2].check("g from places by hand alone");
 }

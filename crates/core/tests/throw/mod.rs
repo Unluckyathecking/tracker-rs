@@ -9,7 +9,7 @@ use tracker_core::synth::Noise;
 const RATE: f64 = 60.0;
 pub const CLICK: f64 = 0.5;
 /// Scatter of each tracked point, and what the tracker says it is.
-const SCATTER: f64 = 0.05;
+pub const SCATTER: f64 = 0.05;
 const STATED: f64 = 0.02;
 /// Pixels a second each second, downwards.
 pub const G: f64 = 2550.0;
@@ -54,16 +54,30 @@ pub fn follow_linked(
     rng: &mut Noise,
 ) -> Vec<(usize, Mark)> {
     let click = error(rng, CLICK);
+    let off = linked_errors(frames.len(), link, rng);
+    follow_errors(frames, run, off.into_iter().map(|off| click + off))
+}
+
+pub fn linked_errors(count: usize, link: f64, rng: &mut Noise) -> Vec<Point> {
+    let mut off = error(rng, SCATTER);
+    let mut errors = vec![off];
+    for _ in 1..count {
+        off = off * link + error(rng, SCATTER * (1.0 - link * link).sqrt());
+        errors.push(off);
+    }
+    errors
+}
+
+/// Tracking whose places are off by just this much.
+pub fn follow_errors(
+    frames: std::ops::Range<usize>,
+    run: u32,
+    off: impl Iterator<Item = Point>,
+) -> Vec<(usize, Mark)> {
     let first = frames.start;
-    let mut off = Point::new(0.0, 0.0);
-    let marks = frames.map(|frame| {
-        let (stated, new) = if frame == first {
-            (0.0, 1.0)
-        } else {
-            (STATED, (1.0 - link * link).sqrt())
-        };
-        off = off * link + error(rng, SCATTER * new);
-        mark(frame, click + off, stated, Some(run))
+    let marks = frames.zip(off).map(|(frame, off)| {
+        let stated = if frame == first { 0.0 } else { STATED };
+        mark(frame, off, stated, Some(run))
     });
     marks.collect()
 }
@@ -95,12 +109,17 @@ pub fn analyse(project: &Project) -> Analysis {
 pub struct Coverage {
     inside: u32,
     total: u32,
+    /// Sums of the squares of the errors, and of the uncertainties.
+    missed: f64,
+    stated: f64,
 }
 
 impl Coverage {
     pub fn add(&mut self, found: Measured, truth: f64) {
         self.inside += u32::from((found.value - truth).abs() < 1.96 * found.sigma);
         self.total += 1;
+        self.missed += (found.value - truth).powi(2);
+        self.stated += found.sigma.powi(2);
     }
 
     pub fn share(&self, name: &str) -> f64 {
@@ -112,5 +131,18 @@ impl Coverage {
     pub fn check(&self, name: &str) {
         let share = self.share(name);
         assert!((0.92..=0.98).contains(&share), "{name}: {share}");
+    }
+
+    /// The same for places followed from picture to picture. How far their errors go
+    /// together is not known, so a strong link is allowed for. Without one, the interval
+    /// is too wide, by up to about four times. For a height measured from a place that the
+    /// curve itself goes through it is five.
+    pub fn check_followed(&self, name: &str) {
+        const WIDEST: f64 = 6.0;
+        let share = self.share(name);
+        let wide = (self.stated / self.missed).sqrt();
+        println!("PASSMARK {name}: {wide:.2} times the real error");
+        assert!(share >= 0.92, "{name}: {share}");
+        assert!(wide < WIDEST, "{name}: {wide}");
     }
 }

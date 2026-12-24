@@ -117,93 +117,39 @@ fn curves(link: f64) -> Vec<(String, Coverage)> {
     held
 }
 
-#[test]
-fn places_are_as_certain_as_they_say_whatever_they_are_measured_from() {
-    let held = last_places(0.0);
-    for (name, coverage) in &held {
-        coverage.share(name);
-    }
-    for (name, coverage) in &held {
-        coverage.check(name);
-    }
-}
-
-#[test]
-fn the_start_of_a_curve_is_as_certain_as_it_says_whatever_it_is_measured_from() {
-    let held = curves(0.0);
-    for (name, coverage) in &held {
-        coverage.share(name);
-    }
-    for (name, coverage) in &held {
+/// Whether each holds, however far the errors of neighbouring frames go together.
+fn check(held: &[(String, Coverage)]) {
+    for (name, coverage) in held {
         if name == "height of the curve, by hand" {
             // How far the curve lies from its zero is then a good part of the scatter
             // that it is judged by, so the allowance for few points is too large. It holds
             // 98.8 % of the time, whatever the draw.
             assert!((0.92..=0.995).contains(&coverage.share(name)));
+        } else if name.contains("tracked") {
+            coverage.check_followed(name);
         } else {
             coverage.check(name);
         }
     }
 }
 
-/// Known shortfalls, and not a pass. An interval should hold the truth 92 to 98 % of the
-/// time, but where tracking puts neighbouring frames off together, these do so less often.
-/// Until that is mended they must at least get no worse than these floors, about 1 % below
-/// what each holds. Raise a floor when its case gets better. At 92 % the test asks for its
-/// line to be taken out.
-const KNOWN_SHORTFALLS: [(&str, f64); 17] = [
-    ("the last place, tracked from zero", 0.83),
-    ("the last place, tracked from zero, left out", 0.83),
-    ("the last place, tracked from before zero", 0.83),
-    ("speed of the curve, tracked from zero", 0.895),
-    ("g of the curve, tracked from zero", 0.895),
-    ("speed of the curve, tracked from zero, left out", 0.89),
-    ("g of the curve, tracked from zero, left out", 0.89),
-    ("speed of the curve, tracked from before zero", 0.865),
-    ("g of the curve, tracked from before zero", 0.865),
-    ("speed of the curve, tracked, clicked again", 0.89),
-    ("g of the curve, tracked, clicked again", 0.89),
-    ("speed of the curve, tracked, zero by hand", 0.88),
-    ("g of the curve, tracked, zero by hand", 0.88),
-    ("speed of the curve, tracked, zero of another object", 0.88),
-    ("g of the curve, tracked, zero of another object", 0.88),
-    ("speed of the curve, tracked, zero placed", 0.895),
-    ("g of the curve, tracked, zero placed", 0.895),
-];
-
-/// Heights measured from a place that the curve itself goes through. These are stated a
-/// little too wide, which is the safe side.
-const TOO_WIDE: [&str; 3] = [
-    "height of the curve, tracked from zero",
-    "height of the curve, tracked from before zero",
-    "height of the curve, by hand",
-];
+#[test]
+fn places_are_as_certain_as_they_say_whatever_they_are_measured_from() {
+    check(&last_places(0.0));
+}
 
 #[test]
-fn linked_errors_make_some_uncertainties_too_small_by_no_more_than_is_known() {
-    // A made-up strength, not one measured in videos.
-    const LINK: f64 = 0.45;
-    let held = [last_places(LINK), curves(LINK)].concat();
-    let shares: Vec<(&str, f64)> = held
-        .iter()
-        .map(|(name, coverage)| (name.as_str(), coverage.share(name)))
-        .collect();
-    let floors = BTreeMap::from(KNOWN_SHORTFALLS);
-    for name in floors.keys().chain(&TOO_WIDE) {
-        assert!(shares.iter().any(|(known, _)| known == name), "{name}");
-    }
-    for (name, share) in shares {
-        if let Some(floor) = floors.get(name) {
-            println!("KNOWN SHORTFALL: {name} holds {share:.3}, and should hold 0.92 to 0.98");
-            assert!((*floor..0.92).contains(&share), "{name}: {share}");
-        } else {
-            let most = if TOO_WIDE.contains(&name) {
-                0.995
-            } else {
-                0.98
-            };
-            assert!((0.92..=most).contains(&share), "{name}: {share}");
-        }
+fn the_start_of_a_curve_is_as_certain_as_it_says_whatever_it_is_measured_from() {
+    check(&curves(0.0));
+}
+
+/// Made-up strengths, not ones measured in videos.
+#[test]
+fn both_hold_when_neighbouring_frames_are_off_together() {
+    for link in [0.45, 0.85] {
+        println!("PASSMARK a link of {link}:");
+        check(&last_places(link));
+        check(&curves(link));
     }
 }
 
@@ -279,8 +225,13 @@ fn speeds_and_g_hold_nothing_but_the_scatter_about_the_curve() {
         runs.sort_by_key(|run| std::cmp::Reverse(run.len()));
         let alone = fit_runs(HEIGHT.model, &runs, 0.0).unwrap();
         let found = analysis.fit(HEIGHT).unwrap();
-        assert_eq!(found.parameters[1..], alone.parameters[1..], "{name}");
-        assert_eq!(found.parameters[0].value, alone.parameters[0].value);
+        for (k, (a, b)) in found.parameters.iter().zip(&alone.parameters).enumerate() {
+            assert_eq!(a.value, b.value, "{name}");
+            // Tracking is also allowed a link between frames, which these don't have.
+            let most = if name.contains("tracked") { 4.5 } else { 1.0 };
+            let wider = a.sigma / b.sigma;
+            assert!(k == 0 || (1.0..=most).contains(&wider), "{name}: {wider}");
+        }
     }
 }
 

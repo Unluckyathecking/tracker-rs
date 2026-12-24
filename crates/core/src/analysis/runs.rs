@@ -3,7 +3,7 @@
 use super::{Row, click_error};
 use crate::calibration::{CLICK_SIGMA, Mapping};
 use crate::geom::Cov2;
-use crate::kinematics::{Sample, Vector, differentiate_runs, is_usable};
+use crate::kinematics::{Sample, Vector, differentiate_followed, differentiate_runs, is_usable};
 use crate::project::{Mark, Project, TrackedObject};
 use std::collections::BTreeMap;
 
@@ -134,12 +134,16 @@ pub(super) fn rows(project: &Project, points: &[Point], mapping: &Mapping) -> Ve
     let by_hand: Vec<Vec<&Point>> = runs.remove(&None).into_iter().collect();
     let followed: Vec<Vec<&Point>> = runs.into_values().collect();
     let mut rows = Vec::with_capacity(points.len());
-    for kind in [by_hand, followed] {
+    for (kind, is_followed) in [(by_hand, false), (followed, true)] {
         let samples: Vec<Vec<Sample>> = kind
             .iter()
             .map(|run| run.iter().map(|p| p.sample).collect())
             .collect();
-        let states = differentiate_runs(&samples, project.window);
+        let states = if is_followed {
+            differentiate_followed(&samples, project.window)
+        } else {
+            differentiate_runs(&samples, project.window)
+        };
         for (point, state) in kind.concat().into_iter().zip(states.concat()) {
             rows.push(Row {
                 frame: point.frame,

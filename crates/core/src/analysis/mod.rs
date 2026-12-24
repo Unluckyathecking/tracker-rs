@@ -10,7 +10,7 @@ pub use show::{Quantity, unit};
 use crate::calibration::{CLICK_SIGMA, CalibrationError, Mapping};
 use crate::fit::{Datum, Doubt, Fit, FitError, fit_runs_from};
 use crate::geom::{Cov2, Measured, Point};
-use crate::kinematics::{State, Vector};
+use crate::kinematics::{FOLLOWED_LINK, State, Vector, place_widening};
 use crate::project::{Axis, FitChoice, Mark, Project, TrackedObject};
 use std::collections::BTreeMap;
 use zero::ZeroError;
@@ -30,6 +30,19 @@ pub struct Row {
     pub run: Option<u32>,
     /// That error. None for places that share it with no other.
     click: Vector,
+}
+
+impl Row {
+    /// The place with all of its own error, which followed places share with their
+    /// neighbours and so don't show in their scatter.
+    fn whole_place(&self) -> Vector {
+        let more = self.run.map_or(1.0, |_| place_widening());
+        let wider = |m: Measured| Measured::new(m.value, m.sigma * more);
+        Vector {
+            x: wider(self.state.position.x),
+            y: wider(self.state.position.y),
+        }
+    }
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -104,7 +117,7 @@ impl Analysis {
         if self.zero.frame == Some(row.frame) {
             return Measured::new(0.0, 0.0);
         }
-        let own = along(row.state.position);
+        let own = along(row.whole_place());
         let zero = along(self.zero.scatter).sigma;
         let clicks = along(self.zero.clicks(row)).sigma;
         Measured::new(own.value, own.sigma.hypot(zero).hypot(clicks))
@@ -136,7 +149,12 @@ impl Analysis {
             .collect();
         let is_zero = |row: &&Row| self.zero.frame == Some(row.frame);
         let zero = runs.first().and_then(|run| run.iter().position(is_zero));
-        let mut found = fit_runs_from(choice.model, &data, 0.0, zero)?;
+        // The errors of separate clicks have nothing to link them.
+        let links: Vec<f64> = runs
+            .iter()
+            .map(|run| run[0].run.map_or(0.0, |_| FOLLOWED_LINK))
+            .collect();
+        let mut found = fit_runs_from(choice.model, &data, 0.0, zero, &links)?;
         // Separate clicks don't share errors, so few of them hide none. A link that was
         // found still counts: it means the curve is wrong.
         if runs.iter().flatten().all(|row| row.by_hand) {
