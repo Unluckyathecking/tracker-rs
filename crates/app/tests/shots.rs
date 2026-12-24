@@ -87,4 +87,5 @@ fn plans() {
     plan("light", "Light", 1.0);
     plan("dark", "Dark", 1.0);
     plan("double", "Light", 2.0);
+    plan("double-dark", "Dark", 2.0);
 }
