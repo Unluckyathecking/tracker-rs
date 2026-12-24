@@ -1,0 +1,81 @@
+name: Hardly moved
+
+# Whether an object that hardly moved is told, on published clips. The clips stay on the
+# runner. Pictures and tables are kept for one day, locked. Not for merging.
+on:
+  push:
+    branches: [still-check]
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: still-check
+  cancel-in-progress: true
+
+env:
+  # A run that made ffmpeg and the other parts of the download.
+  RUN: 51620188629
+  DISPLAY: ':99'
+  LC_ALL: C.UTF-8
+
+jobs:
+  linux:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: "{ffmpeg-linux,notices,icons}"
+          path: parts
+          run-id: ${{ env.RUN }}
+          github-token: ${{ github.token }}
+      - run: rustup show active-toolchain || rustup toolchain install
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - name: Install a screen, and what reads and drives it
+        run: |
+          sudo apt-get update -q > /dev/null
+          sudo apt-get install -qy --no-install-recommends libwayland-dev xvfb openbox xdotool wmctrl x11-utils zenity dbus \
+            libgl1-mesa-dri libglx-mesa0 libegl1 libxkbcommon-x11-0 tesseract-ocr tesseract-ocr-eng \
+            python3-numpy python3-scipy python3-pil python3-opencv ffmpeg > /dev/null
+      # Built before anything is fetched.
+      - run: packaging/programs.sh parts/programs-linux x86_64-unknown-linux-gnu
+      - run: packaging/pack.sh linux parts download && mkdir unpacked && tar -C unpacked -xzf download/*.tar.gz
+      - run: bash first_click/fetch.sh "$RUNNER_TEMP/films"
+      - name: Follow each film on the command line
+        run: /usr/bin/python3 person/still.py unpacked/*/opt-track "$RUNNER_TEMP/films" "$RUNNER_TEMP/seen/command"
+      - run: bash person/fetch.sh "$RUNNER_TEMP/clips"
+        if: always()
+      - name: Use the window on the same clip and on the swing
+        if: always()
+        run: |
+          sudo apt-get remove -qy ffmpeg > /dev/null
+          Xvfb :99 -screen 0 1366x768x24 > /dev/null 2>&1 &
+          for i in $(seq 50); do xdpyinfo > /dev/null 2>&1 && break; sleep 0.2; done
+          openbox > /dev/null 2>&1 &
+          sleep 1
+          folder=$(echo "$PWD"/unpacked/*)
+          for kind in fast swing; do
+            clip=$(echo "$RUNNER_TEMP/clips/$kind".m??)
+            /usr/bin/python3 person/trial.py $kind "$folder/Open Physics Tracker" \
+              "$clip" "$RUNNER_TEMP/seen/$kind" 2> "$RUNNER_TEMP/$kind.err" ||
+              { echo "$kind stopped early"; tail -1 "$RUNNER_TEMP/$kind.err"; }
+            pkill -f 'Open Physics Tracker' || true
+            echo "$kind: read on the screen in $(grep -c 'hardly moved' "$RUNNER_TEMP/seen/$kind/notes.txt") lines, in the table $(grep -c 'hardly moved' "$RUNNER_TEMP/seen/$kind/$kind.csv")"
+          done
+      - name: Lock the pictures
+        if: always()
+        run: |
+          mkdir locked
+          tar -C "$RUNNER_TEMP" -cf - seen |
+            openssl cms -encrypt -binary -stream -aes256 -outform DER -out locked/seen.cms person/cert.pem
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: seen
+          path: locked
+          retention-days: 1
