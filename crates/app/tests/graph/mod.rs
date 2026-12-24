@@ -385,6 +385,12 @@ fn every_dialog_can_be_drawn() {
             person.click("Menu");
             person.click(dialog);
             assert!(person.sees(says), "{dialog} at {size}");
+            // It must not jump away from somebody about to click.
+            let at = person.find("Close");
+            for _ in 0..6 {
+                person.window.step();
+                assert_eq!(person.find("Close"), at, "{dialog} at {size}");
+            }
             person.click("Close");
             assert!(!person.sees(says));
         }
