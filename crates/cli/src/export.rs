@@ -56,6 +56,7 @@ pub fn run(options: &Options) -> Result<()> {
         if !curve.is_empty() {
             note(curve.trim_end());
         }
+        report::notes(&table.column_notes());
         return print(&report::piped(&table));
     };
     write_new(csv, csv_file(&table, Decimal::Point).as_bytes())?;

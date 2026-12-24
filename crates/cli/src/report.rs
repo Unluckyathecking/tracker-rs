@@ -61,7 +61,7 @@ impl Curve {
     }
 }
 
-pub fn notes(notes: &[String]) {
+pub fn notes(notes: &[impl std::fmt::Display]) {
     for text in notes {
         note(&format!("Note: {text}"));
     }
