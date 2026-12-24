@@ -110,6 +110,14 @@ impl Outline {
         })
     }
 
+    /// Lab only: by how many grey levels `is_like` says yes, or no if negative.
+    pub fn room(&self, crop: &Crop, click: Point) -> f64 {
+        let (x, y) = crop.inside(click);
+        let here = f64::from(crop.linear(x, y));
+        let room = |inside: f64| 0.5 * self.edge - (here - inside).abs();
+        room(self.inside)
+    }
+
     /// Whether the place clicked looks like the inside of this. If not, it could be a
     /// glint or a marking, but also a small ball passing in front.
     pub fn is_like(&self, crop: &Crop, click: Point) -> bool {
