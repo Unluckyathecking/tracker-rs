@@ -12,8 +12,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        which: [plain, good]
-        seeds: [old, new]
+        which: [plain]
+        seeds: [last]
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:

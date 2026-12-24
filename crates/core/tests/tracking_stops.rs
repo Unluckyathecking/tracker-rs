@@ -328,6 +328,7 @@ impl Paint {
 /// The ones looked at before, or new ones.
 fn seeds() -> Vec<u64> {
     match std::env::var("SEEDS").as_deref() {
+        Ok("last") => (1350..1500).collect(),
         Ok("new") => (680..700).chain(1200..1350).collect(),
         _ => (500..580).chain(600..680).collect(),
     }
