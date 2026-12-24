@@ -1,0 +1,143 @@
+//! What to do in the real window, for a script to replay with a real pointer.
+#[allow(dead_code)]
+mod person;
+use eframe::egui::{Key, Modifiers, vec2};
+use person::Person;
+use person::sample::graph_the_sample;
+use std::path::{Path, PathBuf};
+use tracker_core::demo;
+use tracker_core::synth::{Pose, Scene};
+use tracker_core::video::{Codec, encode};
+
+struct Plan<'a> { name: &'static str, person: Person<'a>, lines: Vec<String>, seen: usize }
+
+impl Plan<'_> {
+    fn line(&mut self, line: String) {
+        self.lines.extend_from_slice(&self.person.did[self.seen..]);
+        self.seen = self.person.did.len();
+        self.lines.push(line);
+    }
+    fn shot(&mut self, name: &str) {
+        self.line("wait 1".into());
+        self.line(format!("shot {}-{name}", self.name));
+    }
+    fn take_tool(&mut self) {
+        self.person.press_with(Modifiers::COMMAND, Key::T);
+        *self.person.did.last_mut().unwrap() = "key ctrl+t".into();
+        self.person.type_text("average");
+        self.person.press(Key::Enter);
+        self.line("wait 1".into());
+    }
+    fn next(&mut self, clip: &Path, shot: &str) {
+        self.line(format!("answer {}", clip.display()));
+        self.person.click("Another run like this");
+        let question = self.person.question();
+        self.person.answer(question, clip);
+        self.line("wait 3".into());
+        self.shot(&format!("{shot}-asked"));
+        self.person.click("Open without saving");
+        let name = clip.file_name().unwrap().to_string_lossy().into_owned();
+        self.person.wait("the next clip", |p| p.shows_video() && p.session().clip.name == name);
+        self.line("wait 6".into());
+        self.shot(&format!("{shot}-line"));
+        self.person.click("Set length");
+        self.person.click_on_video(demo::pixel(0.0));
+        self.person.wait("tracking to end", |p| p.is_tracked());
+        self.line("wait 6".into());
+        self.take_tool();
+        self.shot(&format!("{shot}-list"));
+    }
+}
+
+fn shots() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../shots").canonicalize().unwrap()
+}
+
+fn throw(name: &str, faster: f64) -> PathBuf {
+    let path = shots().join(name);
+    let scene = Scene { noise: 2.0, ..Scene::default() };
+    let pictures = (0..demo::FRAMES).map(|frame| {
+        let t = faster * frame as f64 / 60.0;
+        let (centre, angle) = (demo::pixel(t), 5.0 * t);
+        let mut picture = scene.render(Pose { centre, angle }, frame as u64);
+        let rows = picture.data.chunks_mut(scene.width);
+        for row in rows.take(430).skip(170) {
+            row[18..44].fill(230);
+        }
+        picture
+    });
+    encode(&path, 60.0, Codec::Mpeg4 { quality: 3 }, None, pictures).unwrap();
+    path
+}
+
+fn plan(name: &'static str, look: &str, scale: f32) {
+    let size = std::fs::read_to_string(shots().join("size")).unwrap();
+    let size: Vec<f32> = size.split_whitespace().map(|n| n.parse().unwrap()).collect();
+    let mut plan = Plan {
+        name,
+        person: Person::at(vec2(size[0], size[1]) / scale),
+        lines: vec![format!("window {} {} {scale}", size[0], size[1])],
+        seen: 0,
+    };
+    plan.person.click("Menu");
+    plan.person.click(look);
+    plan.person.press(Key::Escape);
+    graph_the_sample(&mut plan.person);
+    let open = plan.person.did.iter().position(|did| did.starts_with("drag")).unwrap();
+    plan.person.did.insert(open, "wait 6".into());
+    plan.line("wait 6".into());
+    plan.take_tool();
+    plan.shot("0-no-curve");
+    plan.person.press(Key::Escape);
+    plan.person.click("Parabola");
+    plan.take_tool();
+    plan.shot("1-first");
+    plan.next(&throw("second-throw.mp4", 1.02), "2");
+    let middle = plan.person.find("Run 1");
+    plan.line(format!("wheel {} {} 15", middle.x, middle.y));
+    plan.shot("2-rest");
+    // The list went down in the real window only, so the tool is taken afresh.
+    plan.person.press(Key::Escape);
+    if scale == 2.0 {
+        wrong_clip(&mut plan);
+    } else {
+        plan.next_after(&throw("third-throw.mp4", 0.985));
+    }
+    std::fs::write(shots().join(format!("{name}.plan")), plan.lines.join("\n") + "\n").unwrap();
+}
+
+impl Plan<'_> {
+    fn next_after(&mut self, clip: &Path) {
+        self.take_tool();
+        self.next(clip, "3");
+        self.person.click("Run 2");
+        self.shot("4-left-out");
+        self.person.click("Number to average");
+        self.shot("5-choice");
+        self.person.click("Velocity at t = 0, v0");
+        self.shot("6-start");
+    }
+}
+
+/// A clip without points yet, with the tool in hand.
+fn wrong_clip(plan: &mut Plan<'_>) {
+    let clip = throw("wrong-clip.mp4", 1.0);
+    plan.take_tool();
+    plan.line(format!("answer {}", clip.display()));
+    plan.person.click("Another run like this");
+    let question = plan.person.question();
+    plan.person.answer(question, &clip);
+    plan.line("wait 3".into());
+    plan.person.click("Open without saving");
+    plan.person.wait("the next clip", |p| p.shows_video() && p.session().clip.name == "wrong-clip.mp4");
+    plan.line("wait 6".into());
+    plan.take_tool();
+    plan.shot("7-wrong");
+}
+
+#[test]
+fn plans() {
+    plan("runs", "Light", 1.0);
+    plan("runs-dark", "Dark", 1.0);
+    plan("runs-double", "Light", 2.0);
+}
