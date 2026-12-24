@@ -9,6 +9,7 @@ pub mod fit;
 pub mod geom;
 pub mod image;
 pub mod kinematics;
+pub mod light;
 pub mod sequence;
 pub mod spectrum;
 pub mod synth;
