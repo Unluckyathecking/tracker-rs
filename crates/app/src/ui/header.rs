@@ -8,7 +8,7 @@ use super::widgets::{paint_sign, sign_button};
 use crate::NAME;
 use crate::model::{Desk, Request, Step};
 use eframe::egui::{
-    Align, Button, Color32, Frame, Label, Layout, Margin, Panel, RichText, Role, Sense,
+    Align, Button, Checkbox, Color32, Frame, Label, Layout, Margin, Panel, RichText, Role, Sense,
     ThemePreference, Ui, WidgetInfo,
     containers::menu::{MenuButton, menu_style},
     vec2,
@@ -137,6 +137,7 @@ fn menu(ui: &mut Ui, desk: &mut Desk, dialog: &mut Option<Dialog>) {
         files(ui, desk);
         ui.separator();
         look(ui);
+        length_line(ui, desk);
         ui.separator();
         if ui.button("Keyboard shortcuts").clicked() {
             *dialog = Some(Dialog::Keys);
@@ -171,6 +172,20 @@ fn files(ui: &mut Ui, desk: &mut Desk) {
     let table = Button::new("Save table for a spreadsheet…");
     if ui.add_enabled(graphed, table).clicked() {
         desk.request(Request::AskWhereToPutTable);
+    }
+}
+
+/// The line has done its work once there is a graph, and may be in the way.
+fn length_line(ui: &mut Ui, desk: &mut Desk) {
+    let Some(session) = desk.session_mut().filter(|session| session.has_line()) else {
+        return;
+    };
+    let mut shown = !session.is_line_hidden();
+    let tick = Checkbox::new(&mut shown, "Show the length line");
+    if ui.add_enabled(session.is_settled(), tick).changed()
+        && let Err(why) = session.hide_line(!shown)
+    {
+        desk.problem = Some(why);
     }
 }
 
