@@ -1,12 +1,12 @@
 # Plan
 
-Open Physics Tracker turns a video of something moving into a correct graph of its motion, with honest error bars, in a handful of actions.
+Open Physics Tracker turns a video of something moving into a correct graph of its motion, with an error bar on each value, in a handful of actions.
 
 ## The user's job
 
 Open a clip, drag along something of known length, click the object, press Track, read the graph, export. Everything else is optional and has a sensible default.
 
-From opening a clip to a correct graph takes at most 6 user actions, and that number must not grow as features arrive. That is for an object the program can follow by itself. Marking by hand takes one click a frame. Extra tools stay out of the way until wanted, and any tool can be found by typing its name.
+The goal is at most 6 user actions from opening a clip to a correct graph, and that number must not grow as features arrive. Some paths take more today: see the [limits to state in the app](#limits-to-state-in-the-app). The goal is for an object the program can follow by itself. Marking by hand takes one click a frame. Extra tools stay out of the way until wanted, and any tool can be found by typing its name.
 
 ## Version 1
 
@@ -88,6 +88,8 @@ The test object is a disc of radius 12 to 20 px with a marking, contrast at leas
 | Opening a clip to a correct graph, as a scripted UI test | at most 6 user actions |
 | Tracking cost at 1080p, 20 px object | at most 2 ms a frame on one core of an i7-10700K |
 
+These are marks to reach, not results. The mark for 95 % intervals does not cover `g` from a curve fitted to a fall. The ± on that `g` does not hold yet, and the [limits](#limits-to-state-in-the-app) say by how much.
+
 Speed is measured against the current version, stage by stage, on the same clips and machine. Whatever the numbers are is what gets reported.
 
 ## Limits to state in the app
@@ -100,6 +102,16 @@ Speed is measured against the current version, stage by stage, on the same clips
 - Positions are relative to the place clicked. If that is off the centre of something that spins, the point circles with it. Scenery in the clicked view can also shift the whole track by a few hundredths of a pixel. Speeds, accelerations and distances moved are not affected by a shift.
 - A plain, unmarked object can be a few tenths of a pixel out as it crosses a sharp edge in the background. A mark on it helps.
 - In filmed clips, most pendulums are followed, but dropped balls and sliding objects are usually lost part of the way. Until that is repaired, free fall, throws, ramps and collisions may have to be marked by hand, one click a frame. The aim is that the program always stops and says so when it is unsure, but it does not yet. When it had to guess the size of an object in a filmed clip, it has followed the background instead without noticing. That is being repaired too, and version 1 will not be released until it never happens on our test clips.
+- The ± on `g` does not hold yet. It should miss the true value about 1 time in 20. On made-up falls that were followed well, the true `g` lay outside the stated ± in 127 of 1,568 (8.1 %), about 1 in 12. Over all made-up clips with a curve it was about 1 in 5, and for small balls nearly 1 in 3. No error in the length is included in these.
+- In made-up falls with larger balls, the typical error of `g` is 0.4 % at 30 pictures a second and under 0.1 % at 60. No error in the length is included.
+- Small balls filmed at 30 pictures a second are often not followed all the way. In made-up clips, following often stops after a few pictures, because the ball is smeared into a streak. Then click it again, drag from the object's middle to its edge, or mark it by hand. Filming closer helps.
+- Objects that slide, such as a block on a ramp, are usually not found by a click. Drag from the object's middle to its edge, and stop slightly short of the edge rather than past it. If tracking stops, check the last places and drag again. In 9 films of one block in one set-up, a script drew each circle at the block's true middle and size. With one to three circles a film, drawn again where tracking stopped, it gave places in 318 of 416 frames, 317 of them on the block. A place on the block is not always the right place: the circle can drift along the block, and the program does not always say so. With only the first circle, 34 of 194 followed places, in 6 films, were more than 29 pixels from the block's middle, about half the circle's radius, and 12 of those were not on the list to check. Check every place, and that the circle stays on the same part of the block. Do not trust an acceleration from such a run.
+- An object cut off by the edge of the picture may not be followed. In one film of a slow, heavy ball, tracking stopped after the first place, also after a drag from its middle to its edge. Mark such an object by hand.
+- On real films, look at the circle before you say yes. When the program showed a circle at a fall, a quick yes to the first one followed something else in 19 of 165 clicks, about 1 in 9. That was in 12 films from one set-up. Several circles were offered 63 times, all at falls, and the first was wrong in 20 of them.
+- If two circles show and the dashed one is right, click it, then click it again to say yes. Where circles overlap, the first click turns to the one whose middle is nearest and asks; click again to say yes. That is one action more. Once a circle has been turned to, any click in it says yes to it, even on a dashed circle inside it. A click just outside a small ball lies only in the disc behind it: it says yes to the disc if that is solid, and otherwise turns to the disc. So check which circle is solid before each click. If it is the wrong one, press "Next circle", or drag from the object's middle to its edge, which is one action and works where they overlap too.
+- A drag in the enlarged picture does nothing. Drag on the video itself.
+- A clip chosen through the file dialog can take 7 actions to the graph, one more than the goal. That happens when the program asks which object is meant, and when it finds nothing at the click and you drag instead.
+- Slow motion adds actions: up to 9 from the file dialog to the graph, and 11 if the speed is typed. Overlapping circles can add one more. These are counted by hand.
 - In rendered scenes, motion blur that builds up is followed. An object already streaking in the picture after the click may be refused; click where it is just as blurred.
 
 ## Order of work
