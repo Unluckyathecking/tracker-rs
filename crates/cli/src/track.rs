@@ -296,16 +296,17 @@ fn follow(video: &Video, project: &mut Project, options: &Options) -> Result<Opt
         project.record(0, &step);
     }
     let led_nowhere = run.led_nowhere();
+    let ask = lost.and_then(|_| project.check_before(0, reached));
+    let ask = ask.filter(|_| !led_nowhere);
     if let Some((from, why)) = lost {
         note(&if run.gave_up() {
             format!("Stopped at frame {reached}. {why}")
         } else {
             format!("Lost at frame {from}. {why}")
         });
-        let ask = project.check_before(0, reached);
-        if let Some(ask) = ask.filter(|_| !led_nowhere) {
-            note(&ask.words);
-        }
+    }
+    if let Some(ask) = &ask {
+        note(&ask.words);
     }
     if reached < end && damaged.is_none() && !run.gave_up() {
         note(&format!(
@@ -328,5 +329,37 @@ fn follow(video: &Video, project: &mut Project, options: &Options) -> Result<Opt
     if let Some(words) = blur {
         note(words);
     }
+    tell_of_others(project, ask.map_or(0, |ask| ask.frames.len()));
     Ok(damaged)
+}
+
+/// Say if there are more places to check than those just before the object was lost.
+fn tell_of_others(project: &Project, asked: usize) {
+    let count = project.to_check(0).len();
+    if count > asked {
+        note(&not_checked(count));
+    }
+}
+
+fn not_checked(count: usize) -> String {
+    if count == 1 {
+        return "Warning: 1 place near where the object was lost has not been checked. \
+                It may be wrong."
+            .into();
+    }
+    format!(
+        "Warning: {count} places near where the object was lost have not been checked. \
+         Some may be wrong."
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::not_checked;
+
+    #[test]
+    fn one_place_is_told_as_one() {
+        assert!(not_checked(1).contains("1 place near") && not_checked(1).contains(" has not "));
+        assert!(not_checked(2).contains("2 places near") && not_checked(2).contains(" have not "));
+    }
 }

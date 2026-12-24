@@ -240,6 +240,20 @@ fn what_to_know_first_is_on_the_page_with_the_graph() {
     }
 }
 
+/// The page may be all that is printed, so the line under the values has to be on it.
+#[test]
+fn a_warning_about_places_to_check_is_on_the_paper_above_and_below() {
+    let table = common::throw().with_to_check(0, true).unwrap();
+    let file = xlsx(&table, &origin(), Some(&graph())).unwrap();
+    let sheet = sheet(&file, "Graph");
+    let above = at(&sheet, 0, 0);
+    assert!(above.to_string().starts_with("Warning: A place"), "{above}");
+    // It moves the graph and the values one row down.
+    assert_eq!(at(&sheet, 30, 0).to_string(), "y₀");
+    assert_eq!(at(&sheet, 31, 0), above);
+    assert!(part(&file, "xl/workbook.xml").contains("Graph!$A$1:$N$32"));
+}
+
 #[test]
 fn a_table_without_left_out_rows_needs_no_marks() {
     let numbers = |unit| {
