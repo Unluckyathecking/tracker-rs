@@ -1,6 +1,6 @@
 //! Where tracking puts an object in each frame, beside where it is.
 //!
-//!     links made                                follow made-up clips
+//!     links made [more]                         follow made-up clips
 //!     links follow VIDEO FRAME X Y RADIUS END   follow an object in a clip
 //!
 //! Prints rows for `measure/links.py`: case, clip, frame, x, y, true x, true y, and the
@@ -40,6 +40,8 @@ struct Case {
     noise: f64,
     /// Radians a frame.
     spin: f64,
+    /// Whether the ball has a mark on it that shows how it is turned.
+    marked: bool,
     /// How long the shutter is open, as a share of a frame.
     shutter: f64,
     /// Click up to a pixel out, and let the tracker judge the size.
@@ -54,6 +56,7 @@ const BASE: Case = Case {
     rate: 30,
     noise: 2.0,
     spin: 0.05,
+    marked: true,
     shutter: 0.0,
     rough_click: false,
 };
@@ -61,7 +64,7 @@ const BASE: Case = Case {
 impl Case {
     fn name(&self) -> String {
         format!(
-            "{} texture={} radius={} speed={} rate={} noise={} spin={} shutter={} click={}",
+            "{} texture={} radius={} speed={} rate={} noise={} spin={} shutter={} click={}{}",
             self.codec.0,
             self.texture,
             self.radius,
@@ -71,6 +74,7 @@ impl Case {
             self.spin,
             self.shutter,
             if self.rough_click { "rough" } else { "exact" },
+            if self.marked { "" } else { " plain ball" },
         )
     }
 
@@ -97,13 +101,19 @@ impl Case {
     }
 
     fn pictures(&self, poses: &[Pose], seed: u64) -> Vec<Yuv> {
+        let usual = Scene::default();
         let scene = Scene {
+            marking: if self.marked {
+                usual.marking
+            } else {
+                usual.ball
+            },
             width: WIDTH,
             height: HEIGHT,
             radius: self.radius,
             texture: self.texture,
             noise: self.noise,
-            ..Scene::default()
+            ..usual
         };
         let seeds = |k: usize| seed * 1000 + k as u64;
         let blurred = |k: usize| {
@@ -255,16 +265,55 @@ fn cases() -> Vec<Case> {
     cases
 }
 
+/// Balls that do not turn, or turn at another speed, or do not show it.
+fn more_cases() -> Vec<Case> {
+    let mut cases = Vec::new();
+    for codec in [("phone", PHONE), ("low", LOW)] {
+        for texture in [0.0, 12.0] {
+            for radius in [6.0, 12.0, 24.0] {
+                for speed in [0.5, 3.0, 12.0] {
+                    cases.push(Case {
+                        codec,
+                        texture,
+                        radius,
+                        speed,
+                        spin: 0.0,
+                        ..BASE
+                    });
+                }
+            }
+        }
+        for speed in [0.5, 3.0] {
+            let base = Case {
+                codec,
+                speed,
+                ..BASE
+            };
+            cases.extend([0.01, 0.02, 0.1].map(|spin| Case { spin, ..base }));
+            cases.push(Case {
+                spin: 0.0,
+                marked: false,
+                ..base
+            });
+            cases.push(Case {
+                spin: 0.0,
+                rough_click: true,
+                ..base
+            });
+        }
+    }
+    cases
+}
+
 /// Every clip, over all the processors, printed in order.
-fn made() {
-    let cases = cases();
+fn made(cases: &[Case]) {
     let total = cases.len() * REPEATS;
     let next = AtomicUsize::new(0);
     let done = Mutex::new(vec![String::new(); total]);
     let threads = std::thread::available_parallelism().map_or(1, |n| n.get());
     std::thread::scope(|scope| {
         for thread in 0..threads {
-            let (cases, next, done) = (&cases, &next, &done);
+            let (next, done) = (&next, &done);
             scope.spawn(move || {
                 let file = std::env::temp_dir().join(format!("links-{thread}.mp4"));
                 loop {
@@ -287,7 +336,8 @@ fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let args: Vec<&str> = args.iter().map(String::as_str).collect();
     match args[..] {
-        ["made"] => made(),
+        ["made"] => made(&cases()),
+        ["made", "more"] => made(&more_cases()),
         ["follow", file, frame, x, y, radius, end] => {
             let number = |text: &str| text.parse::<f64>().expect("a number");
             let target = Target {
@@ -301,6 +351,6 @@ fn main() {
             let (start, end) = (number(frame) as usize, number(end) as usize);
             print!("{}", rows(&name, 0, &video, start, end, target, |_| None));
         }
-        _ => panic!("links made, or links follow VIDEO FRAME X Y RADIUS END"),
+        _ => panic!("links made [more], or links follow VIDEO FRAME X Y RADIUS END"),
     }
 }

@@ -12,8 +12,8 @@ groups = defaultdict(list)
 for (case, _), full in links.clips(sys.argv[1]).items():
     groups[case].append(full)
 found = {case: links.measure(case, group) for case, group in groups.items()}
-usual = "rate=30 noise=2 spin=0.05 shutter=0 click=exact"
-grid = {case: m for case, m in found.items() if usual in case and "size" in m}
+usual = sys.argv[2]
+grid = {case: m for case, m in found.items() if case.endswith(usual) and "size" in m}
 sets = defaultdict(list)
 for case, m in grid.items():
     codec = case.split()[0]
