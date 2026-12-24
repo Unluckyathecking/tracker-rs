@@ -1,12 +1,14 @@
 //! From marks in a video to motion in real units.
 
 mod doubt;
+mod estimates;
 mod gaps;
 mod notes;
 mod runs;
 mod show;
 mod zero;
 
+pub use estimates::{Estimate, Estimates};
 pub use gaps::Gap;
 pub use show::{Quantity, unit};
 
