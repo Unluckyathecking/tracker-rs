@@ -16,6 +16,9 @@ const ERRORS: f64 = 8.0;
 /// Whether an object was followed for a while, and no mark shows it anywhere else than its
 /// run began. `click` is the error of a click in pixels.
 ///
+/// This only helps with a camera that stands still. If the picture shakes by more than the
+/// limit, or one place of a run lies further off, nothing is told.
+///
 /// Every mark counts, even those that are not used. Something that rests in the part of the
 /// video that is used, and moves in another, is no mistake.
 pub(super) fn hardly_moved(object: &TrackedObject, click: f64) -> bool {
@@ -28,6 +31,18 @@ pub(super) fn hardly_moved(object: &TrackedObject, click: f64) -> bool {
     let was_followed = runs
         .iter()
         .any(|(run, marks)| run.is_some() && marks.len() >= ENOUGH);
+    // A mark alone in its run shows no motion by itself, so it counts with those places too.
+    // But not if something was followed for a while after it: clicks on a fast ball can give
+    // one place each until one takes hold of what is behind it.
+    let size = |mark: &Mark| mark.run.map_or(0, |_| runs[&mark.run].len());
+    let latest = object.marks.values().rev();
+    let alone: Vec<&Mark> = latest
+        .take_while(|&mark| size(mark) < ENOUGH)
+        .filter(|&mark| size(mark) == 1)
+        .collect();
+    for mark in alone {
+        runs.entry(None).or_default().push(mark);
+    }
     was_followed
         && runs.iter().all(|(run, marks)| {
             let limit = match run {

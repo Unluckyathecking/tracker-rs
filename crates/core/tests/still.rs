@@ -249,6 +249,54 @@ fn clicks_that_each_take_hold_of_something_at_rest_are_told() {
     assert!(is_still(&project));
 }
 
+/// A ball rests, is struck and lost, and is then clicked again in single frames.
+#[test]
+fn clicks_that_each_give_one_place_can_show_motion() {
+    let mut rng = Noise::new(6);
+    let mut project = empty(1920, MARKS);
+    follow(&mut project, 0..10, at_rest, SHARP, &mut rng);
+    let mut unmoved = project.clone();
+    let struck = |t: f64| Point::new(36.0 * (t * RATE - 20.0), 0.0);
+    for frame in [20, 30, 40] {
+        follow(&mut project, frame..frame + 1, struck, SHARP, &mut rng);
+        follow(&mut unmoved, frame..frame + 1, at_rest, SHARP, &mut rng);
+    }
+    assert!(!is_still(&project), "they are 720 pixels apart");
+    assert!(is_still(&unmoved));
+}
+
+/// Whoever clicks a fast ball twice for one place each, and then gets the wall behind it, has
+/// the wall in the curve.
+#[test]
+fn clicks_before_something_at_rest_do_not_show_that_it_moved() {
+    let fast = |t: f64| Point::new(20.0 * t * RATE - 400.0, 0.0);
+    for alone in [[0, 1], [10, 11], [10, 20]] {
+        let mut rng = Noise::new(7);
+        let mut project = empty(1920, MARKS);
+        let mut wall = 0;
+        for frame in alone {
+            follow(&mut project, wall..frame, at_rest, SHARP, &mut rng);
+            follow(&mut project, frame..frame + 1, fast, SHARP, &mut rng);
+            wall = frame + 1;
+        }
+        follow(&mut project, wall..MARKS, at_rest, SHARP, &mut rng);
+        assert_eq!(project.objects[0].marks.len(), MARKS);
+        assert!(is_still(&project), "{alone:?}");
+    }
+
+    // One of them, and a place put by hand.
+    let mut rng = Noise::new(8);
+    let mut project = empty(1920, MARKS);
+    follow(&mut project, 0..1, fast, SHARP, &mut rng);
+    project.put(
+        0,
+        1,
+        Mark::by_hand(1.0 / RATE, Point::new(960.0, 540.0), 12.0),
+    );
+    follow(&mut project, 2..MARKS, at_rest, SHARP, &mut rng);
+    assert!(is_still(&project));
+}
+
 #[test]
 fn nothing_is_said_of_few_marks_or_of_places_put_by_hand() {
     let mut rng = Noise::new(5);

@@ -78,3 +78,23 @@ fn a_few_places_before_a_loss_are_to_be_checked_instead() {
     let first = "The curve uses 3 unchecked places.";
     assert!(s.warnings()[0].starts_with(first), "{:?}", s.warnings());
 }
+
+/// Each time the ball is right in the frame that was clicked, and wrong in the next.
+#[test]
+fn it_is_told_after_it_went_wrong_twice_at_once() {
+    let mut s = session();
+    for frame in [0, 1] {
+        follow(&mut s, frame, FRAMES);
+        s.follow_ended();
+        s.caught_up();
+        s.show(frame + 1);
+        s.went_wrong_here();
+        assert_eq!(frames(&s), (0..=frame).collect::<Vec<_>>());
+    }
+    s.track(2, circle(place(2)));
+    stay(&mut s, 2, FRAMES);
+    s.follow_ended();
+    s.caught_up();
+    assert_eq!(frames(&s).len(), FRAMES);
+    assert_eq!(told(&s), 1, "{:?}", s.warnings());
+}
