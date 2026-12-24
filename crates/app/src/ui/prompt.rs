@@ -393,6 +393,7 @@ fn length(ui: &mut Ui, session: &mut Session, screen: &mut Screen) {
     if units::menu(ui, "Unit of length", 58.0, &mut session.length_unit).changed() {
         // Or the number typed next, or Enter, would go nowhere.
         field.request_focus();
+        screen.replaces_length = true;
     }
     let typed = session.typed_length();
     let ready = typed.is_ok();
