@@ -596,10 +596,7 @@ mod faulty {
     }
 
     fn with_stalls(folder: &Path) {
-        let started = || {
-            let log = fs::read_to_string(folder.join("log")).unwrap();
-            log.lines().count()
-        };
+        let ffmpeg = Processes(folder.to_owned());
         let stall = folder.join("stall");
         let mut bench = Bench::new();
         let a = bench.path("a.mp4");
@@ -609,7 +606,7 @@ mod faulty {
         // While showing the open clip.
         bench.open_clip();
         fs::write(&stall, "").unwrap();
-        let before = started();
+        let before = ffmpeg.started();
         for request in 1..=3 {
             bench.native.start(Job::Show {
                 request,
@@ -625,15 +622,18 @@ mod faulty {
                 "{told:?}"
             );
         }
-        assert_eq!(started(), before + 1);
+        assert_eq!(ffmpeg.started(), before + 1);
+        let shown = ffmpeg.running();
 
-        // While opening, and giving up on it.
+        // While opening, and giving up on it. Each stops before the next starts.
         for _ in 0..2 {
             bench.native.start(Job::Open(b.clone()));
             assert!(bench.is_quiet());
+            assert_eq!(ffmpeg.running(), shown + 1);
             bench.native.start(Job::StopOpening);
+            ffmpeg.wait_for("end", |f| f.running() == shown);
         }
-        assert_eq!(started(), before + 2);
+        assert_eq!(ffmpeg.started(), before + 3);
 
         // While making the sample.
         bench.native.start(Job::Sample);
