@@ -82,7 +82,7 @@ fn clock(ui: &mut Ui, session: &Session, screen: &Screen) {
 }
 
 fn tape(ui: &mut Ui, session: &mut Session, screen: &Screen) {
-    let size = vec2(ui.available_width(), 28.0);
+    let size = vec2(ui.available_width(), ui.spacing().interact_size.y);
     let (rect, response) = ui.allocate_exact_size(size, Sense::click_and_drag());
     let enabled = session.is_settled();
     let last = session.clip.last();

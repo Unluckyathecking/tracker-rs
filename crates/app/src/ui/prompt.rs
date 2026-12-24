@@ -18,7 +18,7 @@ pub fn show(ui: &mut Ui, desk: &mut Desk, screen: &mut Screen) {
     // Nothing has to be done now, so the words can stand back.
     let in_a_line = short && waits && desk.problem.is_none();
     let (margin, height) = match (in_a_line, short) {
-        (true, _) => (2, 28.0),
+        (true, _) => (2, 23.0),
         (_, true) => (4, 40.0),
         _ => (7, 40.0),
     };
