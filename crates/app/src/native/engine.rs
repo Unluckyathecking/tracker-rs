@@ -13,13 +13,14 @@ use std::sync::Arc;
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::time::Duration;
 use tracker_core::project::{Project, ProjectError, write_whole};
-use tracker_core::video::Video;
+use tracker_core::video::{Stop, Video};
 
 /// How long to wait for files still being written when the program ends.
 const PATIENCE: Duration = Duration::from_secs(5);
 
-/// How long to wait for ffmpeg to stop then. It may be stuck on a slow drive.
-const STOPPING: Duration = Duration::from_secs(2);
+/// How long to wait for ffmpeg to stop then. It may be stuck on a slow drive, and
+/// opening gives up on it after two seconds.
+const STOPPING: Duration = Duration::from_secs(3);
 
 type Writing = Box<dyn FnOnce() -> News + Send>;
 
@@ -31,14 +32,16 @@ pub struct Native {
     opener: Opener,
     /// What is being opened, until there is news of it.
     opening: Option<Job>,
+    /// For the last thing opened.
+    stop: Stop,
     open_turn: Turn,
     /// Apart from opening, so that the clip on show stays if the next one fails.
     clip_turn: Turn,
     follow_turn: Turn,
     /// For the thread that reads the open clip.
     orders: Option<Arc<Orders>>,
-    /// Closes when that thread has ended, and its ffmpeg with it.
-    reading: Option<Receiver<()>>,
+    /// Every thread that may run ffmpeg holds a copy of the first until it ends.
+    decoding: (Sender<()>, Receiver<()>),
     writer: Option<Writer>,
 }
 
@@ -63,11 +66,12 @@ impl Native {
             wake,
             opener: Opener::default(),
             opening: None,
+            stop: Stop::default(),
             open_turn: Turn::default(),
             clip_turn: Turn::default(),
             follow_turn: Turn::default(),
             orders: None,
-            reading: None,
+            decoding: channel(),
             writer: None,
         }
     }
@@ -85,15 +89,20 @@ impl Native {
 
     /// Open something. It takes the place of anything still being opened, but asking
     /// twice for the same thing does not start again.
-    fn open(&mut self, job: Job, work: impl FnOnce(&Opener) -> Found + Send + 'static) {
+    fn open(&mut self, job: Job, work: impl FnOnce(&Opener, &Stop) -> Found + Send + 'static) {
         if self.opening.as_ref() == Some(&job) {
             return;
         }
+        self.stop_opening();
         self.opening = Some(job);
         let teller = self.teller(self.open_turn.next());
-        let opener = self.opener.clone();
+        let (opener, stop) = (self.opener.clone(), self.stop.clone());
+        let decoding = self.decoding.0.clone();
         let started = (self.start)(Box::new(move || {
-            let found = guarded(|| work(&opener));
+            let _decoding = decoding;
+            // Let go of first, as the last one to do so clears the sample away.
+            let opener = opener;
+            let found = guarded(|| work(&opener, &stop));
             match found.unwrap_or_else(|| Err(News::NotOpened(BROKEN.into()))) {
                 Ok((video, opened)) => teller.opened(video, opened),
                 Err(news) => teller.tell(news),
@@ -104,13 +113,20 @@ impl Native {
         }
     }
 
+    /// Give up on what is being opened, and stop its ffmpeg.
+    fn stop_opening(&mut self) {
+        self.opening = None;
+        self.open_turn.next();
+        std::mem::take(&mut self.stop).stop();
+    }
+
     /// Read this clip from now on, and leave the one before. If that cannot be, the
     /// one before stays.
     fn use_video(&mut self, video: Video) -> io::Result<()> {
         let (reader, take) = channel::<Reader>();
-        let (finished, reading) = channel();
+        let decoding = self.decoding.0.clone();
         (self.start)(Box::new(move || {
-            let _finished: Sender<()> = finished;
+            let _decoding = decoding;
             if let Ok(reader) = take.recv() {
                 reader.run();
             }
@@ -123,7 +139,6 @@ impl Native {
         let orders = Arc::new(Orders::default());
         self.orders = Some(orders.clone());
         let teller = self.teller(self.clip_turn.next());
-        self.reading = Some(reading);
         // The thread waits for it, so this cannot fail.
         let _ = reader.send(Reader::new(
             video,
@@ -165,20 +180,19 @@ impl Engine for Native {
         match job {
             Job::Open(ref path) => {
                 let path = path.clone();
-                self.open(job, move |opener| opener.file(&path));
+                self.open(job, move |opener, stop| opener.file(&path, stop));
             }
             Job::Attach {
                 ref waiting,
                 ref video,
             } => {
                 let (waiting, video) = (waiting.clone(), video.clone());
-                self.open(job, move |opener| opener.attach(*waiting, &video));
+                self.open(job, move |opener, stop| {
+                    opener.attach(*waiting, &video, stop)
+                });
             }
             Job::Sample => self.open(job, Opener::sample),
-            Job::StopOpening => {
-                self.opening = None;
-                self.open_turn.next();
-            }
+            Job::StopOpening => self.stop_opening(),
             Job::Show { request, from, to } => match &self.orders {
                 Some(orders) => orders.show(Show { request, from, to }),
                 None => self.answer(News::Shown { request }),
@@ -242,6 +256,7 @@ impl Drop for Native {
     /// Finish writing, so that nothing said to be saved is lost, and leave no ffmpeg
     /// behind. It would keep the clip open, and the sample could not be deleted.
     fn drop(&mut self) {
+        self.stop_opening();
         self.follow_turn.next();
         if let Some(orders) = &self.orders {
             orders.close();
@@ -250,9 +265,9 @@ impl Drop for Native {
             drop(work);
             let _ = written.recv_timeout(PATIENCE);
         }
-        if let Some(reading) = &self.reading {
-            let _ = reading.recv_timeout(STOPPING);
-        }
+        let (copy, all_ended) = std::mem::replace(&mut self.decoding, channel());
+        drop(copy);
+        let _ = all_ended.recv_timeout(STOPPING);
     }
 }
 
@@ -338,7 +353,7 @@ mod tests {
         let mut native = native();
         native.write(|| panic!("on purpose"));
         native.write(|| News::TableSaved("next.csv".into()));
-        native.open(Job::Sample, |_| panic!("on purpose"));
+        native.open(Job::Sample, |_, _| panic!("on purpose"));
         let mut told = Vec::new();
         while told.len() < 3 {
             told.extend(native.news());

@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use tempfile::TempDir;
 use tracker_core::demo;
-use tracker_core::video::VideoError;
+use tracker_core::video::{Stop, VideoError};
 
 /// The sample's file name. A project made from it can be opened after the clip
 /// itself has been cleared away, because it can be made again.
@@ -21,13 +21,13 @@ impl Sample {
     }
 
     /// The clip, made now if it is not there.
-    pub fn clip(&self) -> Result<PathBuf, VideoError> {
+    pub fn clip(&self, stop: &Stop) -> Result<PathBuf, VideoError> {
         if let Some(path) = there(self.folder().as_ref()) {
             return Ok(path);
         }
         // Nothing may wait for this, as ffmpeg can take for ever.
         let new = private_folder()?;
-        demo::write(&new.path().join(NAME))?;
+        demo::write_until(&new.path().join(NAME), stop)?;
         let mut folder = self.folder();
         // One made meanwhile may be open by now, so it stays.
         if let Some(path) = there(folder.as_ref()) {
@@ -71,11 +71,12 @@ mod tests {
     #[test]
     fn the_sample_is_made_once_in_a_folder_of_its_own() {
         let (one, other) = (Sample::default(), Sample::default());
-        let path = one.clip().unwrap();
-        assert_eq!(one.clip().unwrap(), path);
+        let stop = Stop::default();
+        let path = one.clip(&stop).unwrap();
+        assert_eq!(one.clip(&stop).unwrap(), path);
         assert!(one.is(&path) && !other.is(&path));
         let folder = path.parent().unwrap();
-        assert_ne!(other.clip().unwrap().parent(), Some(folder));
+        assert_ne!(other.clip(&stop).unwrap().parent(), Some(folder));
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
@@ -84,7 +85,7 @@ mod tests {
         }
         // Cleared away by the system, as happens to temporary files.
         fs::remove_file(&path).unwrap();
-        let again = one.clip().unwrap();
+        let again = one.clip(&stop).unwrap();
         assert!(again.is_file());
         drop(one);
         assert!(!again.exists());
@@ -94,7 +95,7 @@ mod tests {
     fn a_file_with_the_same_name_is_not_the_sample() {
         let sample = Sample::default();
         assert!(!sample.is(Path::new(NAME)));
-        sample.clip().unwrap();
+        sample.clip(&Stop::default()).unwrap();
         assert!(!sample.is(Path::new(NAME)));
     }
 }

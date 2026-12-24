@@ -5,7 +5,7 @@ use super::sample::{self, Sample};
 use crate::model::{Clip, News, NoVideo, Opened, is_project};
 use std::path::{Path, PathBuf};
 use tracker_core::project::{self, Project};
-use tracker_core::video::Video;
+use tracker_core::video::{Stop, Video};
 
 const STUCK: &str = "This file is still being read from the last time. If it is on a network or USB drive, check that drive, then try again.";
 
@@ -19,31 +19,31 @@ pub struct Opener {
 }
 
 impl Opener {
-    pub fn file(&self, path: &Path) -> Found {
+    pub fn file(&self, path: &Path, stop: &Stop) -> Found {
         // So that it means the same file from any folder.
         let path = std::path::absolute(path).unwrap_or_else(|_| path.to_owned());
         if is_project(&path) {
-            self.project(path)
+            self.project(path, stop)
         } else {
-            self.new_project(&path)
+            self.new_project(&path, stop)
         }
     }
 
-    pub fn sample(&self) -> Found {
-        let path = self.sample.clip();
+    pub fn sample(&self, stop: &Stop) -> Found {
+        let path = self.sample.clip(stop);
         let path = path.map_err(|why| News::NotOpened(why.to_string()))?;
-        self.new_project(&path)
+        self.new_project(&path, stop)
     }
 
     /// Open a project with the video that the user found for it. If that is the
     /// wrong one, the project goes on waiting.
-    pub fn attach(&self, waiting: NoVideo, video: &Path) -> Found {
+    pub fn attach(&self, waiting: NoVideo, video: &Path, stop: &Stop) -> Found {
         let video = std::path::absolute(video).unwrap_or_else(|_| video.to_owned());
-        self.join(waiting, &video)
+        self.join(waiting, &video, stop)
     }
 
-    fn new_project(&self, path: &Path) -> Found {
-        let video = self.video(path).map_err(News::NotOpened)?;
+    fn new_project(&self, path: &Path, stop: &Stop) -> Found {
+        let video = self.video(path, stop).map_err(News::NotOpened)?;
         let opened = Opened {
             clip: self.clip(&video),
             project: Project::new(project::Clip::of(&video)),
@@ -52,7 +52,7 @@ impl Opener {
         Ok((video, opened))
     }
 
-    fn project(&self, file: PathBuf) -> Found {
+    fn project(&self, file: PathBuf, stop: &Stop) -> Found {
         let project = {
             let using = self.files.once_free(&file);
             let _using = using.ok_or_else(|| News::NotOpened(STUCK.into()))?;
@@ -66,7 +66,7 @@ impl Opener {
         let beside = waiting.project.video_beside(&waiting.file);
         let video = match beside {
             Some(video) => video,
-            None if waiting.project.clip.name == sample::NAME => match self.sample.clip() {
+            None if waiting.project.clip.name == sample::NAME => match self.sample.clip(stop) {
                 Ok(video) => video,
                 Err(why) => {
                     waiting.why = Some(why.to_string());
@@ -75,11 +75,11 @@ impl Opener {
             },
             None => return Err(News::VideoMissing(Box::new(waiting))),
         };
-        self.join(waiting, &video)
+        self.join(waiting, &video, stop)
     }
 
-    fn join(&self, waiting: NoVideo, path: &Path) -> Found {
-        let video = self.video(path).and_then(|video| {
+    fn join(&self, waiting: NoVideo, path: &Path, stop: &Stop) -> Found {
+        let video = self.video(path, stop).and_then(|video| {
             let same = waiting.project.clip.check(&video);
             same.map(|()| video).map_err(|why| why.to_string())
         });
@@ -107,9 +107,9 @@ impl Opener {
         Ok((video, opened))
     }
 
-    fn video(&self, path: &Path) -> Result<Video, String> {
+    fn video(&self, path: &Path, stop: &Stop) -> Result<Video, String> {
         let _using = self.files.once_free(path).ok_or(STUCK)?;
-        Video::open(path).map_err(|why| why.to_string())
+        Video::open_until(path, stop).map_err(|why| why.to_string())
     }
 
     fn clip(&self, video: &Video) -> Clip {
