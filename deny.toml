@@ -18,6 +18,8 @@ allow = [
     "0BSD",
 ]
 private = { ignore = true }
+# egui's built-in fonts. Both licences allow bundling the fonts in a program.
+exceptions = [{ allow = ["OFL-1.1", "Ubuntu-font-1.0"], crate = "epaint_default_fonts" }]
 
 [bans]
 multiple-versions = "allow"
