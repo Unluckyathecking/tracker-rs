@@ -3,9 +3,17 @@
 use super::signs::{self, Sign};
 use super::theme::{BIG_BUTTON, palette};
 use eframe::egui::{
-    Button, Color32, CursorIcon, EventFilter, Id, Key, Modifiers, Pos2, Rect, Response, RichText,
-    Role, Sense, Stroke, Ui, Vec2, WidgetInfo, vec2,
+    Button, Color32, CursorIcon, EventFilter, FontId, Id, Key, Modifiers, Pos2, Rect, Response,
+    RichText, Role, Sense, Stroke, Ui, Vec2, WidgetInfo, vec2,
 };
+
+/// Whether a text fits on one line of this width.
+pub fn fits(ui: &Ui, text: &str, font: FontId, width: f32) -> bool {
+    let line = ui
+        .painter()
+        .layout_no_wrap(text.into(), font, Color32::PLACEHOLDER);
+    line.size().x <= width
+}
 
 /// The one button that is the obvious next thing to press.
 pub fn main_button(ui: &mut Ui, text: &str) -> Response {

@@ -19,6 +19,9 @@ use tracker_core::fit::Fit;
 use tracker_core::geom::Point;
 use tracker_core::project::{Axis, Project, TrackedObject};
 
+/// How the core begins its note about an object that was lost.
+const LOST: &str = "The object was not found in the last";
+
 pub use following::Trouble;
 pub use length::End;
 
@@ -283,8 +286,15 @@ impl Session {
                 self.object().name
             )
         });
-        let notes = self.analysis().notes.iter().cloned();
-        no_curve.into_iter().chain(notes).chain(others).collect()
+        // The strip above the video says this until the user goes on.
+        let told = self.has_stopped();
+        let notes = self.analysis().notes.iter();
+        let notes = notes.filter(|note| !(told && note.starts_with(LOST)));
+        no_curve
+            .into_iter()
+            .chain(notes.cloned())
+            .chain(others)
+            .collect()
     }
 
     /// Why there are no numbers, if there are none.
