@@ -30,7 +30,7 @@ fn one_click_keeps_moves_or_removes_a_place() {
     for size in [LAPTOP_AT_200, LAPTOP] {
         let mut person = person_who_lost_it(size);
         assert!(person.sees(
-            "Check the last 3 places before this. Some may be wrong, and the ± does not allow for that."
+            "Check the last 3 places before this. Some may be wrong, and the uncertainty does not allow for that."
         ));
         person.click("Next place to check");
         see_picture(&mut person);
@@ -78,6 +78,23 @@ fn the_keyboard_is_enough_to_check_places() {
     person.tab_to("All are right");
     person.press(Key::Enter);
     assert!(left(&person).0.is_empty());
+}
+
+/// Nobody should have to save anything to learn that a result uses them.
+#[test]
+fn a_result_comes_with_the_warning_and_a_way_to_the_places() {
+    let warning = "The curve uses 3 places that have not been checked.";
+    for size in [LAPTOP_AT_200, LAPTOP] {
+        let mut person = person_who_lost_it(size);
+        person.click("Finish here");
+        assert!(!person.sees(warning), "at {size} there is no curve yet");
+        person.click("Straight line");
+        assert!(person.sees(warning), "at {size}");
+        person.click("Next place to check");
+        assert_eq!(person.session().frame(), LAST[0], "at {size}");
+        person.click("All are right");
+        assert!(!person.sees(warning), "at {size}");
+    }
 }
 
 /// Hollow triangles in part of the window.
