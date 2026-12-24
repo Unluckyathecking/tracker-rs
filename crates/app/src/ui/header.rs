@@ -116,7 +116,7 @@ fn notice(ui: &mut Ui, desk: &Desk) {
 fn menu(ui: &mut Ui, desk: &mut Desk, dialog: &mut Option<Dialog>) {
     // Reset what `on_header` changed, inside the menu.
     let style = ui.ctx().style_of(ui.ctx().theme());
-    let button = Button::new("").min_size(vec2(32.0, 28.0));
+    let button = Button::new("").min_size(ui.spacing().interact_size);
     let (response, _) = MenuButton::from_button(button).ui(ui, |ui| {
         ui.set_style(style);
         let has_keyboard = ui.visuals().widgets.active.bg_stroke;

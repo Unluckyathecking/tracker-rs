@@ -21,7 +21,7 @@ pub fn main_button_if(ui: &mut Ui, enabled: bool, text: &str) -> Response {
 
 /// A button whose face is a sign, with a name for screen readers and a tooltip.
 pub fn sign_button(ui: &mut Ui, enabled: bool, sign: Sign, name: &str, hint: &str) -> Response {
-    let button = Button::new("").min_size(vec2(32.0, 28.0));
+    let button = Button::new("").min_size(ui.spacing().interact_size);
     let response = ui.add_enabled(enabled, button);
     paint_sign(ui, &response, sign);
     response.widget_info(|| WidgetInfo::labeled(Role::Button, enabled, name));
