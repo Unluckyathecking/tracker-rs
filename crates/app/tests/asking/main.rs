@@ -713,6 +713,39 @@ fn a_circle_is_drawn_with_two_clicks_or_the_keyboard() {
     assert_drawn(&held, Point::new(160.0, 120.0), 10.0);
 }
 
+#[test]
+fn the_middle_of_a_circle_does_not_begin_a_line() {
+    for size in [LAPTOP_AT_200, LAPTOP] {
+        let (mut person, held) = person_at(size);
+        let at = person.on_screen(HERE);
+        move_to(&mut person, at);
+        quick_click(&mut person, at);
+        held.answer(Guess::Nothing);
+        pass(&mut person, 0.6);
+        let at = person.on_screen(HERE);
+        move_to(&mut person, at);
+        quick_click(&mut person, at);
+        assert_eq!(aim(&person), Aim::Circle);
+        assert!(person.session().is_drawing(), "at {size}");
+
+        person.click("Step: Length");
+        assert_eq!(aim(&person), Aim::Length);
+        let ends = [Point::new(150.0, 60.0), Point::new(150.0, 160.0)];
+        let on_screen = ends.map(|end| person.on_screen(end));
+        move_to(&mut person, on_screen[0]);
+        pass(&mut person, 0.2);
+        assert_eq!(person.session().line(), None, "at {size}");
+        quick_click(&mut person, on_screen[0]);
+        // The words may have changed the room for the picture.
+        let last = person.on_screen(ends[1]);
+        move_to(&mut person, last);
+        quick_click(&mut person, last);
+        let (a, b) = person.session().line().expect("a line was drawn");
+        assert!(a.distance(ends[0]) < 0.01, "{a:?} at {size}");
+        assert!(b.distance(ends[1]) < 0.01, "{b:?} at {size}");
+    }
+}
+
 /// A place put by hand is where the user clicks, and nothing is looked for.
 #[test]
 fn marking_by_hand_shows_no_circle() {
