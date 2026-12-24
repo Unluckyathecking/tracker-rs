@@ -1,0 +1,29 @@
+[package]
+name = "tracker-quit"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+# The versions that eframe uses.
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = "0.6"
+objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSApplication", "NSResponder", "NSWindow"] }
+
+[target.'cfg(target_os = "macos")'.dev-dependencies]
+winit.workspace = true
+
+# macOS wants windows on the main thread, which the usual tests do not run on.
+[[test]]
+name = "asked"
+harness = false
+
+# The one crate that may use `unsafe`, because AppKit cannot be told without it.
+[lints.rust]
+unsafe_code = "allow"
+unsafe_op_in_unsafe_fn = "deny"
+
+[lints.clippy]
+all = { level = "warn", priority = -1 }
+undocumented_unsafe_blocks = "deny"
