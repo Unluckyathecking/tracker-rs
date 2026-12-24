@@ -11,6 +11,7 @@ mod lines;
 mod moments;
 mod path;
 mod steady;
+mod turning;
 
 pub use centre::{Motion, Reference, centre_of_mass, relative};
 pub use collision::{Collision, Comparison, Restitution, Verdict, collide};
@@ -18,6 +19,7 @@ pub use contact::{Contact, find_contact};
 pub use moments::{Moment, moments};
 pub use path::{PathLength, path_length};
 pub use steady::{Moving, Span, Steady, steady};
+pub use turning::{Turn, Turning, turning};
 
 use crate::geom::Measured;
 use crate::kinematics::Sample;
@@ -96,6 +98,8 @@ pub enum BodyError {
     DifferentDistances,
     #[error("{0} needs a position in at least three frames.")]
     TooFewPoints(String),
+    #[error("{0} is never far enough from the centre to tell which way it lies.")]
+    AtCentre(String),
     #[error("Choose at least one object.")]
     NoObjects,
     #[error(
