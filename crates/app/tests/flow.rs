@@ -13,6 +13,7 @@ mod speed;
 mod steps;
 mod stuck;
 mod trust;
+mod typing;
 mod writing;
 
 use clips::phone;

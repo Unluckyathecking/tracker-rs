@@ -119,6 +119,7 @@ impl Window {
     pub fn ui(&mut self, ui: &mut Ui) {
         self.take_files(ui);
         keys::drop_held(ui.ctx());
+        widgets::drop_long_pastes(ui);
         if theme::is_short(ui) {
             theme::tighten(ui);
         }
