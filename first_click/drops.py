@@ -11,11 +11,12 @@ on each part is tested when it is read. Nothing of it is kept here.
 
 import io
 import re
-import subprocess
 import sys
 import urllib.request
 import zipfile
 from pathlib import Path
+
+from PIL import Image, ImageDraw
 
 ADDRESS = (
     "https://huggingface.co/datasets/nyu-visionx/pisa-experiments/resolve/"
@@ -81,22 +82,19 @@ def overview(archive, out):
     films = members(archive, "movie.mp4")
     print(f"{len(films)} films, {len(pictures)} first pictures")
     names = sorted(pictures)
-    for k, name in enumerate(names):
-        (out / f"{k:04}.jpg").write_bytes(archive.read(pictures[name]))
     each = ACROSS * DOWN
-    for sheet in range(0, len(names), each):
-        number = r"%{eif\:n+" + str(sheet) + r"\:d}"
-        subprocess.run(
-            ["ffmpeg", "-v", "error", "-y", "-start_number", str(sheet), "-i", out / "%04d.jpg",
-             "-frames:v", "1", "-vf",
-             f"scale={SIDE}:{SIDE}:force_original_aspect_ratio=decrease,pad={SIDE}:{SIDE}:-1:-1,"
-             f"drawtext=text='{number}':x=4:y=4:fontsize=22:fontcolor=red:box=1:boxcolor=white,"
-             f"tile={ACROSS}x{DOWN}", out / f"sheet-{sheet:04}.png"],
-            check=True, stdin=subprocess.DEVNULL,
-        )  # fmt: skip
-    for k in range(len(names)):
-        (out / f"{k:04}.jpg").unlink()
-    (out / "names.txt").write_text("".join(f"{k} {n} {films[n].file_size}\n" for k, n in enumerate(names)))
+    for first in range(0, len(names), each):
+        sheet = Image.new("RGB", (ACROSS * SIDE, DOWN * SIDE))
+        draw = ImageDraw.Draw(sheet)
+        for k, name in enumerate(names[first : first + each]):
+            picture = Image.open(io.BytesIO(archive.read(pictures[name]))).convert("RGB")
+            picture.thumbnail((SIDE, SIDE))
+            at = (k % ACROSS * SIDE, k // ACROSS * SIDE)
+            sheet.paste(picture, at)
+            draw.rectangle((*at, at[0] + 34, at[1] + 14), fill="white")
+            draw.text((at[0] + 4, at[1] + 2), name, fill="red")
+        sheet.save(out / f"sheet-{first:04}.png")
+    (out / "names.txt").write_text("".join(f"{n} {films[n].file_size}\n" for n in names))
 
 
 def main(what, out, *wanted):

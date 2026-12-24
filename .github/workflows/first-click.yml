@@ -14,6 +14,7 @@ concurrency:
 
 jobs:
   count:
+    if: contains(github.event.head_commit.message, 'count')
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
@@ -57,13 +58,14 @@ jobs:
           path: locked
           retention-days: 1
   overviews:
+    if: contains(github.event.head_commit.message, 'look at')
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - run: sudo apt-get update -q && sudo apt-get install -qy --no-install-recommends ffmpeg fonts-dejavu-core
+      - run: sudo apt-get update -q && sudo apt-get install -qy --no-install-recommends ffmpeg python3-pil fonts-dejavu-core
         timeout-minutes: 8
       - run: /usr/bin/python3 first_click/drops.py overview /tmp/seen
       - name: Lock the pictures
