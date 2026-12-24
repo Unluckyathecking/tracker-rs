@@ -212,6 +212,19 @@ fn points_on_a_changed_picture_are_left_out() {
     assert!(imported.left_out[0].starts_with("Every point, the axes and the scale."));
 }
 
+/// Tracker keeps the size of the picture as its filters leave it.
+#[test]
+fn a_video_that_a_filter_turned_is_still_the_right_one() {
+    let filters = r#"throw.mp4</property><property name="filters" type="collection"/>"#;
+    let text = changed("throw.mp4</property>", filters);
+    let opened = read(text.as_bytes()).unwrap();
+    let imported = opened.project(&video((480, 640), FRAMES, 30)).unwrap();
+    assert!(imported.left_out[0].starts_with("Every point, the axes and the scale."));
+    let why = opened.project(&video((480, 640), FRAMES - 1, 30));
+    let why = why.unwrap_err().to_string();
+    assert!(why.contains("The project's has 60 frames."), "{why}");
+}
+
 #[test]
 fn masses_that_say_nothing_are_left_out() {
     // Tracker gives 1 to every new point mass.
