@@ -3,12 +3,12 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 use tracker_core::demo;
-use tracker_core::follow::{FollowError, GIVE_UP, Run, Step, Target};
+use tracker_core::follow::{Circle, FollowError, GIVE_UP, Run, Step, Target};
 use tracker_core::geom::{Cov2, Point};
 use tracker_core::image::Yuv;
 use tracker_core::project::{Clip, Mark, Project, TrackedObject};
 use tracker_core::synth::{Pose, Scene};
-use tracker_core::track::Miss;
+use tracker_core::track::{Guess, Miss, Object};
 use tracker_core::video::{
     Codec, Frames, Picture, Ratio, Source, Times, Video, VideoError, encode,
 };
@@ -63,6 +63,13 @@ fn click(at: Point) -> Target {
     Target { at, radius: None }
 }
 
+fn chosen(outline: &Object) -> Target {
+    Target {
+        at: outline.centre,
+        radius: Some(outline.radius),
+    }
+}
+
 fn empty(video: &Video) -> Project {
     Project {
         objects: vec![TrackedObject::new("Ball")],
@@ -70,12 +77,53 @@ fn empty(video: &Video) -> Project {
     }
 }
 
+/// Tracking can start again anywhere, however the ball is turned there. In its middle one
+/// click is enough. A little off, the click can be at the edge of the ball's marking, and
+/// then the ball is offered first.
+#[test]
+fn a_click_on_the_sample_finds_the_ball_or_offers_it_first() {
+    let folder = Folder::new("anywhere");
+    let video = folder.demo();
+    let mut asked = 0;
+    for (k, frame) in video.frames(0, Picture::Yuv).unwrap().enumerate() {
+        let image = frame.unwrap().into_yuv().unwrap();
+        if k % 3 != 2 {
+            continue;
+        }
+        let ball = demo::pixel(demo::time(k));
+        for (x, y) in [(0.0, 0.0), (1.0, 0.0), (-1.0, 0.5), (0.5, 1.0), (0.0, -1.0)] {
+            let away = Point::new(x, y);
+            let first = match Object::guess(&image, ball + away) {
+                Guess::Clear(object) => object,
+                Guess::Unclear(all) if away != Point::default() => {
+                    asked += 1;
+                    all[0]
+                }
+                other => panic!("{k}, {away:?}: {other:?}"),
+            };
+            assert!(
+                first.centre.distance(ball) < 0.5,
+                "{k}, {away:?}: {first:?}"
+            );
+        }
+    }
+    println!("PASSMARK clicks 1 px off on the sample: {asked} of 80 asked");
+    assert!(asked < 20);
+}
+
 #[test]
 fn a_thrown_ball_is_followed_from_a_rough_click() {
     let folder = Folder::new("throw");
     let video = folder.demo();
     let mut project = empty(&video);
-    let target = click(demo::pixel(0.0) + Point::new(4.0, -3.0));
+    // This lands on a marking, so it asks, and offers the ball first.
+    let rough = click(demo::pixel(0.0) + Point::new(4.0, -3.0));
+    let Some(FollowError::Unclear(choices)) = Run::start(&video, 0, usize::MAX, rough, 7).err()
+    else {
+        panic!("it did not ask");
+    };
+    assert!((choices[0].radius - 14.0).abs() < 1.0, "{choices:?}");
+    let target = chosen(&choices[0]);
     for step in Run::start(&video, 0, usize::MAX, target, 7).unwrap() {
         project.record(0, &step.unwrap());
     }
@@ -295,4 +343,153 @@ fn the_clip_is_free_again_as_soon_as_following_ends() {
     let run = Run::start(&video, 0, 5, click(demo::pixel(0.0)), 0).unwrap();
     assert_eq!(run.count(), 6);
     std::fs::rename(&video.path, folder.0.join("moved.mp4")).unwrap();
+}
+
+/// A ball rolling in front of a board that stands out as much as it does.
+fn before_a_board(frame: u64) -> Yuv {
+    let (board, ball) = (Point::new(170.0, 150.0), rolled(frame));
+    let (width, height) = (480, 360);
+    let mut data: Vec<u8> = (0..width * height)
+        .map(|k| Point::new((k % width) as f64 + 0.5, (k / width) as f64 + 0.5))
+        .map(|p| match p {
+            _ if p.distance(ball) < 18.0 => 250,
+            _ if p.distance(board) < 110.0 => 170,
+            _ => 100,
+        })
+        .collect();
+    data.resize(Yuv::byte_len(width, height), 128);
+    Yuv::new(width, height, data).unwrap()
+}
+
+#[test]
+fn nothing_is_followed_until_the_user_has_said_which_object() {
+    let folder = Folder::new("unclear");
+    let path = folder.0.join("board.mkv");
+    encode(
+        &path,
+        30.0,
+        Codec::Lossless,
+        None,
+        (0..6).map(before_a_board),
+    )
+    .unwrap();
+    let video = Video::open(&path).unwrap();
+    let mut project = empty(&video);
+    let follow = |project: &mut Project, target| -> Result<(), FollowError> {
+        for step in Run::start(&video, 0, usize::MAX, target, 0)? {
+            project.record(0, &step?);
+        }
+        Ok(())
+    };
+    let Err(FollowError::Unclear(choices)) = follow(&mut project, click(rolled(0))) else {
+        panic!("it did not ask");
+    };
+    assert_eq!(project, empty(&video));
+    let ball = choices.iter().find(|o| o.radius < 25.0).unwrap();
+    assert!(choices.iter().any(|o| o.radius > 80.0), "{choices:?}");
+
+    // The choice is used exactly as it was offered.
+    follow(&mut project, chosen(ball)).unwrap();
+    let marks = &project.objects[0].marks;
+    assert_eq!(
+        (marks[&0].pixel, marks[&0].radius),
+        (ball.centre, ball.radius)
+    );
+    assert_eq!(marks.len(), 6);
+    assert!(marks[&5].pixel.distance(rolled(5)) < 1.0);
+}
+
+/// Something clear in the frame that was clicked, and gone in the next.
+#[test]
+fn a_click_that_led_nowhere_leaves_no_mark() {
+    let folder = Folder::new("nowhere");
+    let path = folder.0.join("gone.mkv");
+    let grey = Yuv::new(480, 360, vec![100; Yuv::byte_len(480, 360)]).unwrap();
+    let pictures = std::iter::once(before_a_board(0)).chain(vec![grey; 12]);
+    encode(&path, 30.0, Codec::Lossless, None, pictures).unwrap();
+    let video = Video::open(&path).unwrap();
+    let mut project = empty(&video);
+    let target = Target {
+        at: rolled(0),
+        radius: Some(18.0),
+    };
+    let mut run = Run::start(&video, 0, usize::MAX, target, 0).unwrap();
+    for step in run.by_ref() {
+        project.record(0, &step.unwrap());
+    }
+    assert!(run.gave_up() && run.led_nowhere());
+    let taken = project.take_back_click(0, 0).unwrap();
+    assert_eq!((taken.pixel, taken.radius), (rolled(0), 18.0));
+    assert!(project.objects[0].marks.is_empty());
+    assert_eq!(project.take_back_click(0, 0), None);
+}
+
+/// The places found are not kept where the user has put some, but the click was right.
+#[test]
+fn a_click_that_led_to_places_put_by_hand_stays() {
+    let folder = Folder::new("stays");
+    let video = folder.rolling(20, 4);
+    let mut project = empty(&video);
+    for frame in 1..4 {
+        let time = frame as f64 / 30.0;
+        project.put(0, frame, Mark::by_hand(time, rolled(frame as u64), 14.0));
+    }
+    let mut run = Run::start(&video, 0, usize::MAX, click(rolled(0)), 0).unwrap();
+    for step in run.by_ref() {
+        project.record(0, &step.unwrap());
+    }
+    assert!(run.gave_up() && !run.led_nowhere());
+    let of_run = project.objects[0]
+        .marks
+        .values()
+        .filter(|m| m.run == Some(0));
+    assert_eq!(of_run.count(), 1);
+    // Only a click is ever taken away.
+    assert_eq!(project.take_back_click(0, 2), None);
+    assert_eq!(project.objects[0].marks.len(), 4);
+}
+
+#[test]
+fn a_click_in_the_last_frame_did_not_lead_nowhere() {
+    let folder = Folder::new("last");
+    let video = folder.rolling(3, 3);
+    let mut run = Run::start(&video, 2, usize::MAX, click(rolled(2)), 0).unwrap();
+    assert_eq!(run.by_ref().count(), 1);
+    assert!(!run.led_nowhere());
+}
+
+/// The circle that was on show is the one that is followed, whoever put it there.
+#[test]
+fn a_circle_on_show_is_followed_as_it_is() {
+    let folder = Folder::new("shown");
+    let video = folder.rolling(6, 6);
+    let picture = ball(rolled(0).x, 0);
+    let Guess::Clear(found) = Object::guess(&picture, rolled(0)) else {
+        panic!("the ball is clear");
+    };
+    let centre = rolled(0) + Point::new(2.0, 0.0);
+    let circles = [
+        (Circle::Found(found), found.centre, found.radius),
+        (
+            Circle::Drawn {
+                centre,
+                radius: 9.0,
+            },
+            centre,
+            9.0,
+        ),
+    ];
+    for (circle, centre, radius) in circles {
+        let mut run = Run::start_on(&video, 0, usize::MAX, circle, 0).unwrap();
+        let first = run.next().unwrap().unwrap().found.unwrap();
+        assert_eq!((first.pixel, first.radius), (centre, radius));
+        assert!(run.all(|step| step.unwrap().found.is_ok()), "{circle:?}");
+    }
+    let start = |centre, radius| {
+        let circle = Circle::Drawn { centre, radius };
+        Run::start_on(&video, 0, usize::MAX, circle, 0).err()
+    };
+    let outside = start(Point::new(-1.0, 5.0), 9.0);
+    assert!(matches!(outside, Some(FollowError::Outside)));
+    assert!(matches!(start(centre, 0.0), Some(FollowError::Radius)));
 }

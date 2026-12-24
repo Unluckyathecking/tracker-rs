@@ -10,6 +10,7 @@ use tracker_core::calibration::Scale;
 use tracker_core::demo;
 use tracker_core::fit::Model;
 use tracker_core::geom::Point;
+use tracker_core::image::Yuv;
 use tracker_core::project::{Axis, BEFORE_A_MISS, Clip, FitChoice, Mark, Project, TrackedObject};
 use tracker_core::synth::{Pose, Scene};
 use tracker_core::video::{Codec, encode};
@@ -199,6 +200,71 @@ fn from_sample_clip_to_g_and_a_table() {
     // As for every interval shown, 95 % of the time it is within this.
     let mass = project.objects[0].mass.unwrap();
     assert_eq!((mass.value, mass.sigma), (0.058, 0.002 / 1.96));
+}
+
+/// The marking on the ball could be the thing to follow, or the ball itself.
+#[test]
+fn an_unclear_place_lists_what_to_type() {
+    let folder = Folder::with_clip("unclear");
+    let said = folder.fails(1, &["track", CLIP, "--at", "87,400"]);
+    assert!(!said.contains(CLIP), "{said}");
+    let options: Vec<Vec<&str>> = said
+        .lines()
+        .filter(|line| line.starts_with("  --at "))
+        .map(|line| line.split_whitespace().collect())
+        .collect();
+    let ball = options.iter().find(|option| {
+        let radius: f64 = option[3].parse().unwrap();
+        (13.0..15.0).contains(&radius)
+    });
+    let ball = ball.unwrap_or_else(|| panic!("{said}"));
+    let said = folder.works(&[&["track", CLIP], &ball[..]].concat());
+    assert!(said.results.starts_with("60 positions."), "{}", said.notes);
+}
+
+/// A ball in the first picture only, clicked well off its middle.
+#[test]
+fn a_ball_that_is_gone_at_once_leaves_no_position() {
+    let folder = Folder::new("gone");
+    let (width, height) = (480, 360);
+    let picture = |ball: f64| {
+        let place = |k: usize| Point::new((k % width) as f64 + 0.5, (k / width) as f64 + 0.5);
+        let is_ball = |k| place(k).distance(Point::new(200.0, 150.0)) < ball;
+        let mut data: Vec<u8> = (0..width * height)
+            .map(|k| if is_ball(k) { 220 } else { 100 })
+            .collect();
+        data.resize(Yuv::byte_len(width, height), 128);
+        Yuv::new(width, height, data).unwrap()
+    };
+    let pictures = (0..24).map(|k| picture(if k == 0 { 40.0 } else { 0.0 }));
+    encode(
+        &folder.0.join("a.mkv"),
+        30.0,
+        Codec::Lossless,
+        None,
+        pictures,
+    )
+    .unwrap();
+    let said = folder.fails(1, &["track", "a.mkv", "--at", "220,150"]);
+    assert!(said.contains("middle far from the place given"), "{said}");
+    let line = said.lines().find(|line| line.starts_with("  --at "));
+    let typed: Vec<&str> = line.unwrap().split_whitespace().collect();
+    // Whether it gives up or the part to use ends first.
+    for end in ["23", "5", "1"] {
+        let more = ["--end", end];
+        let said = folder.works(&[&["track", "a.mkv"], &typed[..], &more].concat());
+        let words = "the point there was removed.";
+        assert_eq!(
+            said.notes.matches(words).count(),
+            1,
+            "{end}: {}",
+            said.notes
+        );
+        assert_eq!(said.results, "0 positions.\n", "{end}");
+    }
+    // With no picture after the click there is nothing against it.
+    let said = folder.works(&[&["track", "a.mkv"], &typed[..], &["--end", "0"]].concat());
+    assert_eq!(said.results, "1 positions.\n");
 }
 
 #[test]

@@ -3,7 +3,7 @@
 use crate::geom::{Cov2, Point};
 use crate::image::Yuv;
 use crate::project::{Mark, Project};
-use crate::track::{Miss, Object, Tracker};
+use crate::track::{Guess, Miss, Object, Tracker};
 use crate::video::{Frame, Frames, Picture, Video, VideoError};
 use thiserror::Error;
 
@@ -17,12 +17,33 @@ pub struct Target {
     pub radius: Option<f64>,
 }
 
+/// A circle that was on show before anything was followed, so it is taken as it is. The two
+/// are kept apart because only the first is known to lie on an outline.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Circle {
+    /// Found by the program. Only for a [`Guess::Clear`] answer, or for one of the others
+    /// once the user has chosen it.
+    Found(Object),
+    /// Drawn by the user.
+    Drawn { centre: Point, radius: f64 },
+}
+
 #[derive(Debug, Error)]
 pub enum FollowError {
     #[error(transparent)]
     Video(#[from] VideoError),
     #[error("That point is outside the picture.")]
     Outside,
+    /// Any of these could be what was clicked, clearest first. To follow one, start on it as
+    /// [`Circle::Found`].
+    #[error("{}", unclear(.0))]
+    Unclear(Vec<Object>),
+    /// This is the only outline there, but its middle is far from what was clicked. To follow
+    /// it, start on it as [`Circle::Found`].
+    #[error(
+        "The outline found there has its middle far from the place you clicked. If it is the object, choose it. If not, give the size of the one you want."
+    )]
+    Far(Object),
     #[error("The radius must be more than zero.")]
     Radius,
     #[error("The last frame to search comes before the frame that was clicked.")]
@@ -30,9 +51,17 @@ pub enum FollowError {
     #[error("Frame {0} of this video cannot be shown, so nothing can be followed from it.")]
     NoPicture(usize),
     #[error(
-        "There is nothing to follow there. Click something that stands out from what is behind it."
+        "Nothing there has a clear outline. Click something that stands out from what is behind it, or give its size."
     )]
     Nothing,
+}
+
+fn unclear(choices: &[Object]) -> &'static str {
+    if choices.len() == 1 {
+        "The place you clicked looks different from the rest of what is inside the outline around it. If that is the object, choose it. If not, give the size of the one you want."
+    } else {
+        "More than one object could be what you clicked. Choose the outline that fits it, or give its size."
+    }
 }
 
 /// Follows one click through pictures given to it one at a time, whoever decodes
@@ -42,6 +71,8 @@ pub struct Follower {
     /// Size when clicked.
     radius: f64,
     run: u32,
+    /// Whether it was found in any picture after the click.
+    found: bool,
 }
 
 impl Follower {
@@ -53,16 +84,38 @@ impl Follower {
         target: Target,
         run: u32,
     ) -> Result<(Self, Mark), FollowError> {
-        let (w, h) = (image.width as f64, image.height as f64);
-        if !((0.0..w).contains(&target.at.x) && (0.0..h).contains(&target.at.y)) {
+        let centre = target.at;
+        if !is_inside(image, centre) {
             return Err(FollowError::Outside);
         }
-        let object = match target.radius {
-            Some(radius) if radius.is_finite() && radius > 0.0 => {
-                Object::sized(image, target.at, radius)
+        let circle = match target.radius {
+            Some(radius) => Circle::Drawn { centre, radius },
+            None => match Object::guess(image, centre) {
+                Guess::Clear(object) => Circle::Found(object),
+                Guess::Unclear(choices) => return Err(FollowError::Unclear(choices)),
+                Guess::Far(object) => return Err(FollowError::Far(object)),
+                Guess::Nothing => return Err(FollowError::Nothing),
+            },
+        };
+        Self::start_on(image, time, circle, run)
+    }
+
+    /// As [`start`](Self::start), but judge nothing: the first mark is the circle itself.
+    pub fn start_on(
+        image: &Yuv,
+        time: f64,
+        circle: Circle,
+        run: u32,
+    ) -> Result<(Self, Mark), FollowError> {
+        let object = match circle {
+            Circle::Found(object) => object,
+            Circle::Drawn { centre, .. } if !is_inside(image, centre) => {
+                return Err(FollowError::Outside);
             }
-            Some(_) => return Err(FollowError::Radius),
-            None => Object::under(image, target.at),
+            Circle::Drawn { centre, radius } if radius.is_finite() && radius > 0.0 => {
+                Object::sized(image, centre, radius)
+            }
+            Circle::Drawn { .. } => return Err(FollowError::Radius),
         };
         let tracker = Tracker::new(image, object, time).ok_or(FollowError::Nothing)?;
         let mark = Mark {
@@ -77,13 +130,16 @@ impl Follower {
             tracker,
             radius: object.radius,
             run,
+            found: false,
         };
         Ok((follower, mark))
     }
 
     /// Look for the object in the next picture.
     pub fn step(&mut self, image: Yuv, time: f64) -> Result<Mark, Miss> {
-        self.tracker.step(image, time).map(|fix| Mark {
+        let fix = self.tracker.step(image, time)?;
+        self.found = true;
+        Ok(Mark {
             time,
             pixel: fix.centre,
             cov: fix.cov,
@@ -92,10 +148,20 @@ impl Follower {
         })
     }
 
+    /// Whether the object has been missed in every picture since the click.
+    pub fn led_nowhere(&self) -> bool {
+        !self.found && self.tracker.misses() > 0
+    }
+
     /// Whether the object has been missing for so long that only a new click helps.
     pub fn gave_up(&self) -> bool {
         self.tracker.misses() >= GIVE_UP
     }
+}
+
+fn is_inside(image: &Yuv, place: Point) -> bool {
+    let (w, h) = (image.width as f64, image.height as f64);
+    (0.0..w).contains(&place.x) && (0.0..h).contains(&place.y)
 }
 
 /// What happened in one frame.
@@ -129,6 +195,30 @@ impl Run {
         target: Target,
         run: u32,
     ) -> Result<Self, FollowError> {
+        Self::begin(video, start, end, |picture, time| {
+            Follower::start(picture, time, target, run)
+        })
+    }
+
+    /// As [`start`](Self::start), from a circle that was on show in that frame.
+    pub fn start_on(
+        video: &Video,
+        start: usize,
+        end: usize,
+        circle: Circle,
+        run: u32,
+    ) -> Result<Self, FollowError> {
+        Self::begin(video, start, end, |picture, time| {
+            Follower::start_on(picture, time, circle, run)
+        })
+    }
+
+    fn begin(
+        video: &Video,
+        start: usize,
+        end: usize,
+        follower: impl FnOnce(&Yuv, f64) -> Result<(Follower, Mark), FollowError>,
+    ) -> Result<Self, FollowError> {
         if end < start {
             return Err(FollowError::Order);
         }
@@ -140,7 +230,7 @@ impl Run {
         }
         let time = frame.time;
         let picture = frame.into_yuv().ok_or_else(ended)?;
-        let (follower, mark) = Follower::start(&picture, time, target, run)?;
+        let (follower, mark) = follower(&picture, time)?;
         let end = end.min(video.frame_count() - 1);
         let clicked = Step {
             frame: start,
@@ -159,6 +249,12 @@ impl Run {
     /// Whether it stopped because the object was lost.
     pub fn gave_up(&self) -> bool {
         self.follower.gave_up()
+    }
+
+    /// Whether the object has been missed in every frame since the click. If so when the run
+    /// has ended, for whatever reason, see [`Project::take_back_click`].
+    pub fn led_nowhere(&self) -> bool {
+        self.follower.led_nowhere()
     }
 
     fn step(&mut self, frame: Frame) -> Result<Step, VideoError> {
@@ -195,7 +291,19 @@ impl Iterator for Run {
     }
 }
 
+/// What to say when [`Project::take_back_click`] has taken a mark away.
+pub const TAKEN_BACK: &str = "The object was lost straight after the click, so nothing was followed and the point there was removed.";
+
 impl Project {
+    /// Take the clicked mark away. Only for a run that has ended and [led
+    /// nowhere](Run::led_nowhere): nothing shows that the right thing was found there, so it
+    /// must not count in a curve. Gives that mark, to show with [`TAKEN_BACK`].
+    pub fn take_back_click(&mut self, object: usize, clicked: usize) -> Option<Mark> {
+        let marks = &mut self.objects[object].marks;
+        marks.get(&clicked).filter(|mark| mark.is_click())?;
+        marks.remove(&clicked)
+    }
+
     /// Keep what a step found.
     ///
     /// A click starts afresh, so what tracking found before in the frames ahead goes,
