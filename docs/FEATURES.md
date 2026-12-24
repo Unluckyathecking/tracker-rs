@@ -166,7 +166,7 @@ The numbers give the order, not dates. "1" means version 1.
 | Tracker feature | Release | How ours will do it |
 | --- | --- | --- |
 | Windows and macOS apps | 1 | Same idea |
-| Browser version | 1 | Same idea |
+| Browser version | 1 | Same idea. Some browsers cannot read HEVC, which many iPhones film in, so those clips may need the desktop program. See [the plan](PLAN.md#limits-to-state-in-the-app) |
 | Undo and redo | 1 | Same idea |
 | Linux app | 1.2 | The code is already tested on Linux |
 | Running from a USB stick, and notice of new versions | 1.2 | Same idea |

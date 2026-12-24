@@ -1,0 +1,53 @@
+<!--
+title: What the browser version can and can’t do
+description: Which videos open in the browser version of Open Physics Tracker, what to do if an iPhone video does not, and what has not been tested yet.
+-->
+<div class="wrap reading">
+<h1>What the browser version can and can’t do</h1>
+<p class="lead">Your browser reads the video, so what opens depends on the browser. In our tests, Safari and Chrome on a Mac opened clips in both of the usual iPhone formats. On Windows, the format many iPhones film in did not open, but the other one did.</p>
+{{if browser}}{{else}}<p class="note"><strong>The browser version is still being built.</strong> These results are from testing the part that reads videos.</p>
+{{end}}
+<h2 id="browsers">Will my video open?</h2>
+<p>It depends on your browser and on the format your phone films in. This is what happened to our test clips:</p>
+<table class="compare">
+<thead><tr><th scope="col">Browser</th><th scope="col">HEVC (many iPhones)</th><th scope="col">H.264 (iPhones set to Most Compatible)</th></tr></thead>
+<tbody>
+<tr><th scope="row">Safari on a Mac</th><td>Opened</td><td>Opened</td></tr>
+<tr><th scope="row">Chrome on a Mac</th><td>Opened</td><td>Opened</td></tr>
+<tr><th scope="row">Chrome or Edge on Windows or Linux</th><td>Did not open</td><td>Opened, except one cut clip</td></tr>
+<tr><th scope="row">Firefox on a Mac or Windows</th><td>Did not open</td><td>Opened</td></tr>
+<tr><th scope="row">Firefox on Linux</th><td>Did not open</td><td>Did not open</td></tr>
+</tbody>
+</table>
+<p>The one H.264 clip that Chrome and Edge refused on Windows and Linux had its start cut off. If yours has been trimmed and does not open, try the original.</p>
+<p>We tested Safari 27.2, Chrome 159, Edge 159 and Firefox 162 in December 2026. The clips were short ones made by a computer, not filmed. The H.264 column is for the ordinary 8-bit kind.</p>
+<p>The browser version runs in a web page, with nothing to install, and your video is not uploaded. It takes MP4, MOV, WebM and MKV files. For other kinds, such as AVI, use the desktop version.</p>
+
+<h2 id="hevc">If a phone video does not open</h2>
+<p>Many iPhones film in a format called HEVC, also known as H.265. If your browser cannot read it, you will see this message:</p>
+<p class="note">This browser cannot play HEVC video, which many phones record. Open it in the desktop version, or save it again as an H.264 MP4 and open that.</p>
+<p>This does not mean that anything is wrong with your video. The desktop version is the program you install on Windows or macOS, and it does not rely on the browser. {{if downloads}}If you have already filmed, <a href="/#get">use that</a>.{{else}}It is still being built too.{{end}}</p>
+<p>If you have not filmed yet, you can set an iPhone to use the older H.264 format:</p>
+<ol>
+<li>Open Settings, then tap Camera.</li>
+<li>Tap Formats, then tap Most Compatible.</li>
+<li>Film a few seconds in the way you plan to film the experiment, including slow motion if you will use it. Check that this clip opens.</li>
+</ol>
+<p>The setting changes only new videos, not ones you already have. To go back afterwards, choose High Efficiency in the same place. Apple explains both in <a href="https://support.apple.com/en-gb/116944">Using HEIF or HEVC media on Apple devices</a>.</p>
+
+<h2 id="hdr">HDR videos and brightness</h2>
+<p>HDR is a way of filming that keeps more detail in very bright and very dark places. In Chrome on a Mac, the brightness of our one HDR test clip, made by a computer, was up to 45 levels away from the desktop version’s, on a scale from 0 to 255. That was the worst place in the clip. The difference depends on what is filmed, so yours could be smaller or larger.</p>
+<p>Measuring light is planned for after the first version. The browser version will not offer light readings from HDR clips.</p>
+
+<h2 id="not-tested">What we have not tested</h2>
+<p>We do not know yet how well the browser version works with these. They may be fine.</p>
+<ul>
+<li>Videos filmed on a real phone, whether an iPhone or an Android phone.</li>
+<li>Android phones and tablets, for running the browser version.</li>
+<li>Chromebooks.</li>
+<li>iPads.</li>
+<li>School laptops.</li>
+<li>HEVC on a Windows computer with its own graphics hardware. The computers we used probably had none, and it may make a difference.</li>
+</ul>
+<p>Before you rely on it, open one of your own videos on the computer and in the browser you will use.</p>
+</div>

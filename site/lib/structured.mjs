@@ -9,7 +9,7 @@ function application({ settings }) {
     '@type': 'SoftwareApplication',
     name: program,
     applicationCategory: 'EducationalApplication',
-    operatingSystem: [...(settings.browserApp ? ['Any, in a web browser'] : []), ...systems].join(', '),
+    operatingSystem: [...(settings.browserApp ? ['Web browser'] : []), ...systems].join(', '),
     isAccessibleForFree: true,
     offers: { '@type': 'Offer', price: '0', priceCurrency: 'GBP' },
   };

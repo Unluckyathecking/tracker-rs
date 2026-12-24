@@ -5,13 +5,17 @@ import { setup } from './setups.mjs';
 import { mini, sketches } from './sketches.mjs';
 
 const about = {
-  browser: 'Nothing to install. For Chromebooks, and for school computers you cannot install things on.',
+  browser: 'Nothing to install. Some phone videos may not open in some browsers. <a href="/browser/">See what it can and can’t do</a>.',
   Windows: 'A program you install once. It works without the internet.',
   macOS: 'The same program for a Mac.',
 };
 
 const row = (name, text, action) =>
   `<li><h3>${name}</h3><p>${text}</p><p class="action">${action}</p></li>`;
+
+/** For every list of filming advice. The facts themselves are on the page it links to. */
+const tryClip =
+  '<li><strong>Try a short clip first.</strong> If you will use the browser version, check that a clip from your phone opens in it before you film the experiment. <a href="/browser/#hevc">What to do if it does not</a>.</li>';
 
 const soon = '<span class="soon">Being built</span>';
 
@@ -86,6 +90,7 @@ export function parts(site, page) {
     ways: waysToGet(site.settings),
     ...versions(site.settings),
     hero: hero(),
+    tryClip,
     guides: guideList(guides, page.path === '/' ? 3 : 2),
     courseTable: courseTable(guides),
     ...guideParts(page, guides),

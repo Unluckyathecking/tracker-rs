@@ -10,6 +10,8 @@ writes the site to `dist/`. Each file in `pages/` becomes one page. Its first co
 
 A page whose comment has a `short` name is a practical guide. It appears in the lists of guides, and takes its drawing, sketch graphs and course list from `lib/setups.mjs`, `lib/sketches.mjs` and `lib/courses.mjs`. Check `lib/courses.mjs` against the exam boards' own documents each summer.
 
+`pages/browser.html` holds everything about which videos and browsers work. Other pages link to it instead of repeating it, so that a new test result changes one page.
+
 ## Switching on the program
 
 `settings.json` holds everything that changes when the program is ready:

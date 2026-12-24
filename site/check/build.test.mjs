@@ -71,10 +71,27 @@ test('the pages in words match whichever versions exist', async () => {
     const { read } = await home(changes);
     const compare = await read('compare');
     assert.ok(compare.includes(`<td>${installs}. Linux is planned for later</td>`), installs);
-    assert.ok(compare.includes(`Tracker Online</a></td><td>${browser}</td>`), browser);
+    assert.ok(compare.includes(`Tracker Online</a></td><td>${browser}. <a href="/browser/">`), browser);
     assert.equal(compare.includes('(planned)</th>'), Object.keys(changes).length === 0);
     assert.ok((await read('teachers')).includes(words), words);
   }
+});
+
+test('every page that offers the browser version or filming advice leads to its limits', async () => {
+  const guides = ['', 'free-fall', 'collisions', 'pendulum', 'spring', 'liquid'].map((name) => join('guides', name));
+  for (const browserApp of [null, 'https://example.org/app/']) {
+    const { html, read } = await home({ browserApp });
+    for (const page of [html, await read('teachers'), await read('compare')]) assert.match(page, /href="\/browser\/"/);
+    for (const guide of guides) assert.match(await read(guide), /href="\/browser\/#hevc"/, guide);
+    const limits = await read('browser');
+    assert.equal(limits.includes('The browser version is still being built.'), browserApp === null);
+    assert.match(limits, /does not rely on the browser\. It is still being built too\./);
+  }
+});
+
+test('the page of limits leads to the installed program once there is one', async () => {
+  const { read } = await home({ downloads: { Windows: 'https://example.org/w.msi', macOS: null } });
+  assert.match(await read('browser'), /If you have already filmed, <a href="\/#get">use that<\/a>/);
 });
 
 test('a public address gives a site map that leaves out the error page', async () => {
