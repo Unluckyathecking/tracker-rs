@@ -6,6 +6,7 @@ use super::room;
 use super::{Native, drawn};
 use crate::model::Request;
 use crate::ui::{Window, theme};
+use eframe::CreationContext;
 use eframe::egui::{Context, Ui, ViewportCommand};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -20,12 +21,16 @@ pub struct Shell {
 
 impl Shell {
     /// Start with a file, if one was given.
-    pub fn new(ctx: &Context, file: Option<PathBuf>) -> Self {
+    pub fn new(cc: &CreationContext<'_>, file: Option<PathBuf>) -> Self {
+        let ctx = &cc.egui_ctx;
         theme::apply(ctx);
         let waker = ctx.clone();
         let engine = Native::new(Arc::new(move || waker.request_repaint()));
         let mut window = Window::new(Box::new(engine));
-        window.watch(drawn::by_opengl);
+        window.watch(drawn::by(cc));
+        if drawn::is_slow(cc) {
+            window.draw_less();
+        }
         if let Some(file) = file {
             window.desk.open_file(file);
         }

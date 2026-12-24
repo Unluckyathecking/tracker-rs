@@ -18,6 +18,12 @@ tempfile.workspace = true
 [target.'cfg(target_os = "macos")'.dependencies]
 tracker-quit.workspace = true
 
+# Windows has OpenGL only with a driver from the maker of the graphics. DirectX 12 comes
+# with Windows, and can draw without any.
+[target.'cfg(windows)'.dependencies]
+eframe = { workspace = true, features = ["wgpu_no_default_features"] }
+wgpu = { workspace = true, features = ["dx12"] }
+
 [dev-dependencies]
 # Reads back the workbooks that a unit has to be right in.
 calamine.workspace = true

@@ -4,7 +4,7 @@ use tracker_core::image::Yuv;
 
 /// Longest side of a picture for the screen. Every graphics card takes this much,
 /// and few screens show more.
-const LONGEST: usize = 2048;
+pub const LONGEST: usize = 2048;
 
 /// Pictures at least this many pixels both ways use the colours of HD video.
 const HD: usize = 720;
@@ -65,28 +65,19 @@ impl Matrix {
     }
 }
 
-/// Make a picture for the screen, a whole number of times smaller if it is very
-/// large. Each of its pixels is the mean of the square it stands for.
-pub fn for_screen(image: &Yuv) -> Shown {
-    let shrink = image.width.max(image.height).div_ceil(LONGEST);
+/// Make a picture for the screen, a whole number of times smaller if a side is longer
+/// than `longest`. Each of its pixels is the mean of the square it stands for.
+pub fn for_screen(image: &Yuv, longest: usize) -> Shown {
+    let shrink = image.width.max(image.height).div_ceil(longest);
     let size = |all: usize| (all / shrink).max(1);
     let (width, height) = (size(image.width), size(image.height));
-    let matrix = if image.width.min(image.height) >= HD {
-        &HD_MATRIX
-    } else {
-        &SD_MATRIX
-    };
-    let mut rgba = Vec::with_capacity(4 * width * height);
-    for row in 0..height {
-        for column in 0..width {
-            let (y, u, v) = if shrink == 1 {
-                pixel(image, column, row)
-            } else {
-                square(image, column * shrink, row * shrink, shrink)
-            };
-            rgba.extend_from_slice(&matrix.rgba(y, u, v));
+    let rgba = colours(image, (width, height), |column, row| {
+        if shrink == 1 {
+            pixel(image, column, row)
+        } else {
+            square(image, column * shrink, row * shrink, shrink)
         }
-    }
+    });
     Shown {
         width,
         height,
@@ -96,6 +87,41 @@ pub fn for_screen(image: &Yuv) -> Shown {
             (height * shrink).min(image.height),
         ),
     }
+}
+
+/// A part of a picture with every pixel it has, for a closer look. Its corner is at
+/// `left`, `top`, and it ends where the picture does.
+pub fn part(image: &Yuv, (left, top): (usize, usize), side: usize) -> Shown {
+    let (left, top) = (left.min(image.width - 1), top.min(image.height - 1));
+    let (width, height) = (side.min(image.width - left), side.min(image.height - top));
+    let at = |column, row| pixel(image, left + column, top + row);
+    Shown {
+        width,
+        height,
+        rgba: colours(image, (width, height), at),
+        covers: (width, height),
+    }
+}
+
+/// Red, green, blue and alpha for each pixel, from its brightness and colour.
+fn colours(
+    image: &Yuv,
+    (width, height): (usize, usize),
+    at: impl Fn(usize, usize) -> (i32, i32, i32),
+) -> Vec<u8> {
+    let matrix = if image.width.min(image.height) >= HD {
+        &HD_MATRIX
+    } else {
+        &SD_MATRIX
+    };
+    let mut rgba = Vec::with_capacity(4 * width * height);
+    for row in 0..height {
+        for column in 0..width {
+            let (y, u, v) = at(column, row);
+            rgba.extend_from_slice(&matrix.rgba(y, u, v));
+        }
+    }
+    rgba
 }
 
 fn pixel(image: &Yuv, x: usize, y: usize) -> (i32, i32, i32) {
@@ -163,8 +189,8 @@ mod tests {
             ([0, 0, 255], [41, 240, 110], [32, 240, 118]),
         ];
         for (colour, small, hd) in bars {
-            assert_colour(&for_screen(&plain(6, 4, small)), colour);
-            assert_colour(&for_screen(&plain(HD, HD, hd)), colour);
+            assert_colour(&for_screen(&plain(6, 4, small), LONGEST), colour);
+            assert_colour(&for_screen(&plain(HD, HD, hd), LONGEST), colour);
         }
     }
 
@@ -172,7 +198,7 @@ mod tests {
     fn an_ordinary_picture_keeps_every_pixel_in_its_place() {
         let mut image = plain(5, 3, [16, 128, 128]);
         image.data[5 + 3] = 235;
-        let shown = for_screen(&image);
+        let shown = for_screen(&image, LONGEST);
         assert_eq!((shown.width, shown.height, shown.covers), (5, 3, (5, 3)));
         let white: Vec<usize> = (0..15).filter(|i| shown.rgba[4 * i] > 128).collect();
         assert_eq!(white, [5 + 3]);
@@ -186,7 +212,7 @@ mod tests {
         for row in 3..6 {
             image.data[row * width + 300..row * width + 303].fill(235);
         }
-        let shown = for_screen(&image);
+        let shown = for_screen(&image, LONGEST);
         assert_eq!((shown.width, shown.height), (LONGEST - 1, 2));
         assert_eq!(shown.covers, (3 * (LONGEST - 1), 6));
         let white: Vec<usize> = (0..2 * shown.width)
@@ -195,15 +221,56 @@ mod tests {
         assert_eq!(white, [shown.width + 100]);
     }
 
+    /// What a person would click on, in the video's pixels.
+    #[test]
+    fn a_small_ball_does_not_move_in_a_smaller_picture() {
+        let (width, height, ball, radius) = (1920, 1080, (701.0, 503.0), 6.0);
+        let mut image = plain(width, height, [16, 128, 128]);
+        for (i, value) in image.data[..width * height].iter_mut().enumerate() {
+            let (x, y) = ((i % width) as f64 + 0.5, (i / width) as f64 + 0.5);
+            if f64::hypot(x - ball.0, y - ball.1) < radius {
+                *value = 235;
+            }
+        }
+        for longest in [LONGEST, 960, 640] {
+            let shown = for_screen(&image, longest);
+            let shrink = shown.covers.0 as f64 / shown.width as f64;
+            let (mut sum, mut x, mut y) = (0.0, 0.0, 0.0);
+            for (i, pixel) in shown.rgba.chunks(4).enumerate() {
+                let light = f64::from(pixel[0]);
+                sum += light;
+                x += light * ((i % shown.width) as f64 + 0.5) * shrink;
+                y += light * ((i / shown.width) as f64 + 0.5) * shrink;
+            }
+            let off = f64::hypot(x / sum - ball.0, y / sum - ball.1);
+            assert!(off < 0.05, "{off} at {longest}");
+        }
+    }
+
+    #[test]
+    fn a_part_has_every_pixel_of_the_video() {
+        let mut image = plain(HD + 1, HD + 1, [16, 128, 128]);
+        image.data[700 * (HD + 1) + 715] = 235;
+        let whole = for_screen(&image, LONGEST);
+        let near = part(&image, (712, 699), 40);
+        assert_eq!((near.width, near.height), (9, 22));
+        for row in 0..near.height {
+            let from = 4 * ((699 + row) * whole.width + 712);
+            let here = 4 * row * near.width..4 * (row + 1) * near.width;
+            assert_eq!(near.rgba[here], whole.rgba[from..from + 4 * near.width]);
+        }
+        assert_eq!(near.rgba[4 * (near.width + 3)], 255);
+    }
+
     #[test]
     fn a_shrunk_picture_keeps_its_colour() {
-        let shown = for_screen(&plain(2 * LONGEST + 1, 5, [81, 90, 240]));
+        let shown = for_screen(&plain(2 * LONGEST + 1, 5, [81, 90, 240]), LONGEST);
         assert_colour(&shown, [255, 0, 0]);
     }
 
     #[test]
     fn a_sliver_can_be_shown() {
-        let shown = for_screen(&plain(2 * LONGEST, 1, [235, 128, 128]));
+        let shown = for_screen(&plain(2 * LONGEST, 1, [235, 128, 128]), LONGEST);
         assert_eq!((shown.width, shown.height), (LONGEST, 1));
         assert_eq!(shown.covers, (2 * LONGEST, 1));
         assert_colour(&shown, [255, 255, 255]);

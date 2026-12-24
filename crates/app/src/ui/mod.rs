@@ -42,6 +42,7 @@ pub struct Window {
     pictures: Pictures,
     screen: Screen,
     when_drawn: Option<WhenDrawn>,
+    is_slow: bool,
     dialog: Option<Dialog>,
     tools: Toolbox,
     /// Which opened clip the screen belongs to.
@@ -61,6 +62,7 @@ impl Window {
             pictures: Pictures::default(),
             screen: Screen::default(),
             when_drawn: None,
+            is_slow: false,
             dialog: None,
             tools: Toolbox::new(make),
             clip: 0,
@@ -71,7 +73,14 @@ impl Window {
     /// there at once.
     pub fn watch(&mut self, when_drawn: WhenDrawn) {
         self.when_drawn = Some(when_drawn);
-        self.screen = Screen::new(self.when_drawn);
+        self.screen = Screen::new(self.when_drawn, self.is_slow);
+    }
+
+    /// Spare a computer that is slow to draw, by showing less detail. All that is
+    /// measured still uses the video as it is.
+    pub fn draw_less(&mut self) {
+        self.is_slow = true;
+        self.screen = Screen::new(self.when_drawn, self.is_slow);
     }
 
     /// Whether there is a picture to look at yet.
@@ -92,7 +101,7 @@ impl Window {
         self.desk.exchange(&mut *self.engine, &mut self.pictures);
         if self.clip != self.desk.opened() {
             self.clip = self.desk.opened();
-            self.screen = Screen::new(self.when_drawn);
+            self.screen = Screen::new(self.when_drawn, self.is_slow);
             self.tools.reset();
         }
         self.tell_tools();

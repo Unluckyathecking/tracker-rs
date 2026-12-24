@@ -27,6 +27,8 @@ eframe = { version = "0.38", default-features = false, features = ["default_font
 egui_plot = "0.39"
 # The version that eframe uses.
 winit = { version = "0.30", default-features = false }
+# The version that eframe uses, for the part of it that Windows needs.
+wgpu = { version = "30", default-features = false }
 rfd = { version = "0.18", default-features = false, features = ["xdg-portal"] }
 egui_kittest = "0.38"
 csv = "1.4"

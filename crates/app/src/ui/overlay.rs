@@ -234,11 +234,8 @@ fn snap(to: Vec2) -> Vec2 {
 }
 
 /// An enlarged look at the place aimed at, off to one side of it.
-pub fn loupe(ui: &Ui, screen: &Screen, view: View, target: Point) {
+pub fn loupe(ui: &Ui, screen: &mut Screen, view: View, target: Point) {
     const ENLARGE: f32 = 5.0;
-    let Some((texture, covers)) = screen.picture() else {
-        return;
-    };
     let at = view.to_screen(target);
     let room = ui.max_rect().shrink(4.0);
     let size = (0.45 * room.height()).min(116.0);
@@ -253,14 +250,12 @@ pub fn loupe(ui: &Ui, screen: &Screen, view: View, target: Point) {
     let y = beside(at.y, room.bottom()).max(room.top());
     let rect = Rect::from_min_size(pos2(x, y), Vec2::splat(size));
     let across = size / (view.scale * ENLARGE).max(3.0);
+    let Some((texture, part)) = screen.around(ui.ctx(), target, across) else {
+        return;
+    };
     let painter = ui.painter();
     painter.rect_filled(rect.expand(2.0), 4.0, Color32::BLACK);
-    painter.image(
-        texture,
-        rect,
-        View::around(covers, target, across),
-        Color32::WHITE,
-    );
+    painter.image(texture, rect, part, Color32::WHITE);
     let edge = Stroke::new(2.0, Color32::WHITE);
     painter.rect_stroke(rect.expand(1.0), 4.0, edge, StrokeKind::Outside);
     crosshair(painter, rect.center(), 10.0);

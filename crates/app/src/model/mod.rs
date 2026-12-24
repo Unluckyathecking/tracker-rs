@@ -17,7 +17,7 @@ pub(crate) mod testing;
 mod words;
 mod work;
 
-pub use colour::{Shown, for_screen};
+pub use colour::{LONGEST, Shown, for_screen, part};
 pub use desk::{Busy, Desk, Leaving, Request};
 pub use graph::{Dot, Graph, Kind, Way};
 pub use history::History;
