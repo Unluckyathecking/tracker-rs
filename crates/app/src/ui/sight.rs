@@ -32,6 +32,8 @@ pub type WhenDrawn = fn(&Painter, Box<dyn Fn() + Send + Sync>);
 pub struct Sent {
     pub frame: usize,
     pub view: View,
+    /// Whether it says that there is no picture for this frame. One may still come.
+    pub is_blank: bool,
     /// The pass that sent it first.
     pass: u64,
 }
@@ -92,11 +94,25 @@ pub struct Press {
     line: Option<(Point, Point)>,
 }
 
+/// How far the cross of the keyboard has got since it was last put on the video.
+#[derive(Debug, Default)]
+struct Cross {
+    /// The pass that painted it first.
+    painted: Option<u64>,
+    /// Whether it had reached the screen when this pass began.
+    arrived: bool,
+    /// Whether it was on the screen when the keys of this pass were pressed.
+    seen: bool,
+}
+
 #[derive(Default)]
 pub struct Sight {
     /// Without it, as in tests, everything is on the screen at once.
     when_drawn: Option<WhenDrawn>,
+    /// Counts the passes that drew the video.
     pass: u64,
+    /// Whether the clicks and keys so far have been dealt with.
+    has_listened: bool,
     sent: Option<Sent>,
     /// Whether what was sent had reached the screen when this pass began.
     arrived: bool,
@@ -107,6 +123,7 @@ pub struct Sight {
     /// The latest picture to be drawn, by the pass that sent it, and when it was.
     drawn: Arc<Mutex<Option<(u64, Instant)>>>,
     press: Option<Press>,
+    cross: Cross,
     /// How many things have been done so far.
     acts: u64,
     refused: Option<Refused>,
@@ -123,9 +140,16 @@ impl Sight {
     /// A pass begins. What it hears of was done after the one before began, and that
     /// one may have changed the screen.
     pub fn begin(&mut self) {
-        self.pass += 1;
-        self.seen = self.sent.filter(|_| self.arrived);
+        // A window that is covered or late begins without drawing, and hears of the same
+        // things again when it does draw.
+        if std::mem::take(&mut self.has_listened) {
+            self.pass += 1;
+            self.seen = self.sent.filter(|_| self.arrived);
+            self.cross.seen = self.cross.arrived;
+        }
         self.arrived = self.arrived || self.sent.is_some_and(|sent| self.is_drawn(sent.pass));
+        let painted = self.cross.painted;
+        self.cross.arrived = painted.is_some_and(|pass| self.cross.arrived || self.is_drawn(pass));
         let said = self.refused.as_ref().and_then(|refused| refused.said);
         let is_said = said.is_some_and(|pass| self.is_drawn(pass));
         if let Some(refused) = self.refused.as_mut().filter(|_| is_said) {
@@ -148,19 +172,26 @@ impl Sight {
     /// The latest pass that painted something not yet known to be on the screen.
     fn awaited(&self) -> Option<u64> {
         let picture = self.sent.filter(|_| !self.arrived).map(|sent| sent.pass);
+        let cross = self.cross.painted.filter(|_| !self.cross.arrived);
         let words = self.refused.as_ref().filter(|r| r.since.is_none());
-        picture.max(words.and_then(|refused| refused.said))
+        let words = words.and_then(|refused| refused.said);
+        picture.max(cross).max(words)
     }
 
-    /// This pass paints a frame here.
-    pub fn send(&mut self, ui: &Ui, frame: usize, view: View) {
-        let same = |sent: &Sent| (sent.frame, sent.view) == (frame, view);
+    /// This pass paints a frame here, or says that it has no picture.
+    pub fn send(&mut self, ui: &Ui, frame: usize, view: View, is_blank: bool) {
+        let same = |sent: &Sent| (sent.frame, sent.view, sent.is_blank) == (frame, view, is_blank);
         if !self.sent.as_ref().is_some_and(same) {
             let pass = self.pass;
             if self.arrived {
                 self.before = self.sent;
             }
-            self.sent = Some(Sent { frame, view, pass });
+            self.sent = Some(Sent {
+                frame,
+                view,
+                is_blank,
+                pass,
+            });
             self.arrived = false;
         }
         let Some(awaited) = self.awaited() else {
@@ -208,9 +239,30 @@ impl Sight {
         }
     }
 
+    /// The keyboard clicked where the cross is. The person has to have seen that too.
+    pub fn act_at_cross(&mut self, session: &Session) -> Act {
+        let act = self.act(session);
+        Act {
+            on: act.on.filter(|_| self.cross.seen),
+            ..act
+        }
+    }
+
+    /// Whether the cross is on the video from now on. It may move meanwhile, for the
+    /// person knows by how much.
+    pub fn keep_cross(&mut self, ctx: &Context, is_there: bool) {
+        if !is_there {
+            self.cross = Cross::default();
+        } else if self.cross.painted.is_none() {
+            self.cross.painted = Some(self.pass);
+            ctx.request_repaint();
+        }
+    }
+
     /// Follow the button through this pass. Returns the presses that ended, and where.
     /// A slow computer hears of several at once, and of where the pointer went after.
     pub fn listen(&mut self, ui: &Ui, session: &mut Session) -> Vec<(Press, Pos2)> {
+        self.has_listened = true;
         // The person has read that something did not count, and gone elsewhere.
         self.refused
             .take_if(|refused| refused.is_read() && refused.frame != session.frame());

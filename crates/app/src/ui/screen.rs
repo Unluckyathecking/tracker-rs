@@ -15,7 +15,8 @@ pub struct Screen {
     /// Whether the clip has no picture for the frame on show.
     blank: bool,
     pub sight: Sight,
-    /// Where the keyboard points on the video, in its pixels.
+    /// Where the keyboard points on the video, in its pixels. To change it, use
+    /// [`Self::put_cross`].
     pub cross: Option<Point>,
     /// The first end of a line, while the second is being chosen.
     pub first_end: Option<Point>,
@@ -41,6 +42,12 @@ impl Screen {
     /// can see by now, ask [`Sight`].
     pub fn shown(&self) -> Option<usize> {
         self.shown
+    }
+
+    /// Move the cross, or take it away.
+    pub fn put_cross(&mut self, ctx: &Context, at: Option<Point>) {
+        self.cross = at;
+        self.sight.keep_cross(ctx, at.is_some());
     }
 
     /// The frame on show has no picture to click on.

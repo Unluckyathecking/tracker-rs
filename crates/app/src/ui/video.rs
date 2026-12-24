@@ -1,10 +1,9 @@
 //! The video, and everything that can be done by pointing at it.
 
-use super::overlay;
 use super::screen::Screen;
 use super::sight::{Act, Press, Why};
 use super::view::View;
-use super::widgets::{arrows, keep_arrows};
+use super::{cross, overlay};
 use crate::model::{Aim, Session, Tool};
 use eframe::egui::{
     Align2, Color32, CursorIcon, FontId, Id, Pos2, Rect, Response, Role, Sense, Ui, WidgetInfo,
@@ -23,7 +22,7 @@ pub fn show(ui: &mut Ui, session: &mut Session, screen: &mut Screen) {
         ui.painter().image(texture, place, whole, Color32::WHITE);
     }
     if let Some(frame) = screen.shown() {
-        screen.sight.send(ui, frame, view);
+        screen.sight.send(ui, frame, view, screen.is_blank());
     }
     let response = canvas(ui, session, view);
     let target = point(ui, &response, session, screen, view);
@@ -75,7 +74,7 @@ fn point(
     let ended = screen.sight.listen(ui, session);
     let aim = session.aim();
     if aim == Aim::Nothing {
-        screen.cross = None;
+        screen.put_cross(ui.ctx(), None);
         screen.first_end = None;
         return None;
     }
@@ -88,12 +87,12 @@ fn point(
         .interact_pointer_pos()
         .or(response.hover_pos())
         .map(|p| view.to_video(p));
-    move_cross(ui, response, session, screen);
-    if ui.input(|i| i.pointer.is_moving()) {
-        screen.cross = None;
-    }
+    let keyed = cross::listen(ui, response, session, screen);
     let target = screen.cross.or(pointer);
-    if !ended.is_empty() {
+    if !keyed.is_empty() || !ended.is_empty() {
+        for (act, at) in keyed {
+            click(ui, session, screen, act, at);
+        }
         for (press, to) in ended {
             let_go(ui, response, session, screen, press, to);
         }
@@ -101,7 +100,8 @@ fn point(
         && !by_pointer
         && let Some(at) = screen.cross
     {
-        let act = screen.sight.act(session);
+        // A screen reader asked for it.
+        let act = screen.sight.act_at_cross(session);
         click(ui, session, screen, act, at);
     } else if let (Some(first), Some(at)) = (screen.first_end, target) {
         session.draw_line(first, at);
@@ -169,22 +169,6 @@ fn let_go(
     }
 }
 
-fn move_cross(ui: &Ui, response: &Response, session: &Session, screen: &mut Screen) {
-    if !response.has_focus() {
-        screen.cross = None;
-        return;
-    }
-    keep_arrows(ui, response.id);
-    let (w, h) = (session.clip.width as f64, session.clip.height as f64);
-    let by_keyboard = !ui.input(|i| i.pointer.any_down() || i.pointer.any_released());
-    if by_keyboard {
-        let at = screen.cross.unwrap_or(Point::new(w / 2.0, h / 2.0));
-        let by = arrows(ui).unwrap_or_default();
-        let (x, y) = (at.x + f64::from(by.x), at.y + f64::from(by.y));
-        screen.cross = Some(Point::new(x.clamp(0.0, w), y.clamp(0.0, h)));
-    }
-}
-
 /// Something was pointed out in a picture.
 fn click(ui: &Ui, session: &mut Session, screen: &mut Screen, mut act: Act, at: Point) {
     // An earlier click in this pass may have asked for another frame.
@@ -195,9 +179,14 @@ fn click(ui: &Ui, session: &mut Session, screen: &mut Screen, mut act: Act, at: 
         return;
     };
     if session.aim() != Aim::Length {
-        if screen.is_blank() {
-            // Nobody can see where the object is.
-            screen.sight.refuse(ui.ctx(), session, act, Why::Blank);
+        if on.is_blank {
+            // Nobody could see where the object is. The picture may have come since.
+            let why = if screen.is_blank() {
+                Why::Blank
+            } else {
+                Why::Early
+            };
+            screen.sight.refuse(ui.ctx(), session, act, why);
             return;
         }
         let is_mark = session.aim() == Aim::Object(Tool::Mark);
