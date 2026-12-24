@@ -16,6 +16,9 @@ const ERRORS: f64 = 8.0;
 /// Whether an object was followed for a while, and no mark shows it anywhere else than its
 /// run began. `click` is the error of a click in pixels.
 ///
+/// This only helps with a camera that stands still. If the picture shakes by more than the
+/// limit, or a single mark lies further off, nothing is told.
+///
 /// Every mark counts, even those that are not used. Something that rests in the part of the
 /// video that is used, and moves in another, is no mistake.
 pub(super) fn hardly_moved(object: &TrackedObject, click: f64) -> bool {
@@ -24,6 +27,13 @@ pub(super) fn hardly_moved(object: &TrackedObject, click: f64) -> bool {
     let mut runs: BTreeMap<Option<u32>, Vec<&Mark>> = BTreeMap::new();
     for mark in object.marks.values() {
         runs.entry(mark.run).or_default().push(mark);
+    }
+    // A mark alone in its run shows no motion by itself, so it counts with those places too.
+    let (alone, mut runs): (BTreeMap<_, _>, BTreeMap<_, _>) = runs
+        .into_iter()
+        .partition(|(run, marks)| run.is_some() && marks.len() == 1);
+    for mark in alone.into_values().flatten() {
+        runs.entry(None).or_default().push(mark);
     }
     let was_followed = runs
         .iter()
