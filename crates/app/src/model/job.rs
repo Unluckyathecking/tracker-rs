@@ -17,6 +17,8 @@ pub enum Job {
     },
     /// Make the sample clip and open it.
     Sample,
+    /// Give up on whatever is being opened.
+    StopOpening,
     /// Deliver these pictures, in order, and then [`News::Shown`]. A later request
     /// replaces this one.
     Show {
@@ -70,8 +72,8 @@ pub enum News {
     Failed(String),
 }
 
-/// Runs jobs in the background. News of a clip that has been replaced, or of a run
-/// that has been stopped, must not be passed on.
+/// Runs jobs in the background. News of a clip that has been replaced, of one that
+/// was given up, or of a run that has been stopped, must not be passed on.
 pub trait Engine {
     fn start(&mut self, job: Job);
     fn news(&mut self) -> Option<News>;
