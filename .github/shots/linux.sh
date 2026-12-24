@@ -49,7 +49,7 @@ replay() {
           move "$(awk "BEGIN{print $a+($c-$a)*$i/4}")" "$(awk "BEGIN{print $b+($d-$b)*$i/4}")"
         done
         xdotool mouseup 1 ;;
-      type) xdotool type "$a" ;;
+      type) xdotool type -- "$a" ;;
       key) [ "$a" = Enter ] && a=Return; xdotool key "${a#Arrow}" ;;
       wait) sleep "$a" ;;
       shot) picture "$a" ;;
