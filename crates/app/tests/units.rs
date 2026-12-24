@@ -31,6 +31,11 @@ fn is_gravity(person: &Person<'_>, one: f64) -> bool {
     (acceleration / (-demo::G * one) - 1.0).abs() < 0.005
 }
 
+/// Whether a number is shown in this unit. A line never ends between the two.
+fn tells(person: &Person<'_>, unit: &str) -> bool {
+    person.sees(&format!(" {unit}").replace(' ', "\u{a0}"))
+}
+
 fn folder(name: &str) -> PathBuf {
     let name = format!("tracker-units-{name}-{}", std::process::id());
     let folder = std::env::temp_dir().join(name);
@@ -52,7 +57,7 @@ fn centimetres_stay_centimetres_from_the_box_to_the_files() {
         graph_with(&mut person, "100 cm");
         assert_eq!(person.session().graph().label, "Position up, y (cm)");
         person.click("Parabola");
-        assert!(person.sees(" cm s⁻²") && is_gravity(&person, 100.0));
+        assert!(tells(&person, "cm s⁻²") && is_gravity(&person, 100.0));
 
         let desk = &mut person.window.state_mut().desk;
         desk.save_to(file.clone());
@@ -70,7 +75,7 @@ fn centimetres_stay_centimetres_from_the_box_to_the_files() {
         again.wait("the project to open", |p| p.shows_video());
         assert_eq!(again.session().project(), person.session().project());
         assert_eq!(again.session().graph().label, "Position up, y (cm)");
-        assert!(again.sees(" cm s⁻²") && is_gravity(&again, 100.0));
+        assert!(tells(&again, "cm s⁻²") && is_gravity(&again, 100.0));
     }
     std::fs::remove_dir_all(&folder).unwrap();
 }
@@ -85,12 +90,12 @@ fn the_unit_can_be_changed_beside_the_graph() {
         person.click("Unit of the graph");
         person.click("mm");
         assert_eq!(person.session().graph().label, "Position up, y (mm)");
-        assert!(person.sees(" mm s⁻²") && is_gravity(&person, 1000.0));
+        assert!(tells(&person, "mm s⁻²") && is_gravity(&person, 1000.0));
 
         person.press_with(Modifiers::COMMAND, Key::Z);
         assert_eq!(person.session().project(), &before);
         assert_eq!(person.session().step(), Step::Graph);
-        assert!(person.sees(" m s⁻²") && is_gravity(&person, 1.0));
+        assert!(tells(&person, "m s⁻²") && is_gravity(&person, 1.0));
         person.press_with(Modifiers::COMMAND, Key::Y);
         assert_eq!(person.session().unit(), Some(Unit::Millimetres));
         // The box has it too.
@@ -181,6 +186,6 @@ fn a_tape_is_in_the_same_unit_as_the_graph() {
         assert!((length / one - 1.0).abs() < 0.02, "{length} {unit}");
         assert_eq!(column.unit, unit);
         let table = person.session().table_text();
-        assert!(table.contains(&format!("Tape 1 / {unit},")), "{table}");
+        assert!(table.contains(&format!("\"Tape 1 / {unit}\",")), "{table}");
     }
 }
