@@ -64,6 +64,8 @@ struct Worked {
     fit: Option<Result<Fit, String>>,
     /// What to be wary of in that curve.
     fit_notes: Vec<String>,
+    /// Whether it uses places that may be wrong.
+    unchecked: Option<String>,
 }
 
 /// Something to know before trusting the results.
@@ -353,8 +355,12 @@ impl Session {
             Some(_) => self.worked.fit_notes.as_slice(),
             None => &[],
         };
+        // No doubt about the curve matters more than one about its points.
+        let is_drawn = matches!(self.fit(), Some((_, Ok(_))));
+        let unchecked = self.worked.unchecked.clone().filter(|_| is_drawn);
         no_curve
             .into_iter()
+            .chain(unchecked)
             .chain(self.doubts(true))
             .chain(of_curve.iter().cloned())
             .chain(notes.cloned())
@@ -398,12 +404,14 @@ impl Session {
             Some(Err(why)) => (Some(Err(why.to_string())), Vec::new()),
             None => (None, Vec::new()),
         };
+        let unchecked = object.fit.and_then(|choice| analysis.unchecked(choice));
         self.worked = Worked {
             revision: Some(revision),
             analysis,
             problem,
             fit,
             fit_notes,
+            unchecked,
         };
     }
 

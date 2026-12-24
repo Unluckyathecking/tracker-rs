@@ -67,8 +67,8 @@ pub const CHECK: &str = "Check this place";
 /// What to say beside a table with rows to check.
 pub(crate) fn about_to_check() -> String {
     format!(
-        "Some places near where the object was lost may be wrong. They say yes under \"{CHECK}\". \
-         The ± does not allow for that."
+        "Some places near where the object was lost may be wrong. In a saved table they say yes \
+         under \"{CHECK}\". The ± does not allow for that."
     )
 }
 

@@ -317,8 +317,8 @@ fn every_table_marks_places_to_check_while_there_are_any() {
         }
         assert_eq!(marked, last);
     }
-    let words = "Some places near where the object was lost may be wrong. They say yes under \
-                 \"Check this place\".";
+    let words = "Some places near where the object was lost may be wrong. In a saved \
+                 table they say yes under \"Check this place\".";
     let shown = format!(" {words} The ± does not allow for that.");
     let about = analysis.about_uncertainties();
     assert!(about.ends_with(&shown), "{about}");

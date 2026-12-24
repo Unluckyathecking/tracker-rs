@@ -34,6 +34,14 @@ impl Session {
         self.trouble
     }
 
+    /// Which places before the one where tracking stopped may be wrong, if any. The why
+    /// is told beside the numbers, as there is no room for it where this is shown.
+    pub fn check_before(&self) -> Option<String> {
+        let lost = self.trouble?.frame;
+        let ask = self.project().check_before(self.object, lost)?;
+        ask.words.split_inclusive('.').next().map(str::to_owned)
+    }
+
     /// Whether tracking stopped short and the user has not said yet how to go on.
     pub fn has_stopped(&self) -> bool {
         self.trouble.is_some() && self.tool.is_none() && self.step == Step::Graph
