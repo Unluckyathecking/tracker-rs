@@ -249,8 +249,6 @@ fn plans() {
         person.wait("tracking to end", |p| p.is_tracked());
         person.did.push("wait 4".into());
         note(&mut person, "5-size");
-        person.click("Show the circle");
-        note(&mut person, "6-circle");
         person.click("No, draw it");
         note(&mut person, "7-taken-back");
         let text = person.did.join("\n");
