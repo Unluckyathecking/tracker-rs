@@ -47,7 +47,6 @@ const apart = (a, b) =>
 
 /** How alike two sets of blocks are, from -1 to 1, however bright each is overall. */
 function alike(a, b) {
-  const mean = (values) => values.reduce((sum, v) => sum + v, 0) / values.length;
   const [middle, other] = [mean(a), mean(b)];
   const sum = (term) => a.reduce((total, v, i) => total + term(v - middle, b[i] - other), 0);
   return sum((x, y) => x * y) / Math.sqrt(sum((x) => x * x) * sum((_, y) => y * y));
@@ -75,6 +74,35 @@ async function check(clip, truth, start, most, picture) {
     if (seen.frames === most) break;
   }
   return seen;
+}
+
+const mean = (values) => values.reduce((sum, v) => sum + v, 0) / values.length;
+
+/** Typical distance from the truth, leaving out how far off the click was. */
+function astray(places, truth) {
+  const both = places.map((place, i) => [place, truth[i]]).filter(([a, b]) => a?.length && b);
+  const axis = (k) => {
+    const errors = both.map(([a, b]) => a[k] - b[k]);
+    return mean(errors.map((error) => (error - mean(errors)) ** 2));
+  };
+  return both.length ? Math.sqrt(axis(0) + axis(1)) : null;
+}
+
+/** Follow the ball from the first frame, clicked where the desktop version did. */
+async function follow(clip, { places, clicked: [x, y, radius], truth }) {
+  const seen = { steps: 0, found: 0, off: 0, disagreed: 0 };
+  const here = [];
+  const began = performance.now();
+  for await (const { index, found } of clip.follow(0, { x, y, radius })) {
+    const place = places[index];
+    here[index] = found ? [found.x, found.y] : [];
+    seen.steps++;
+    seen.found += found !== null;
+    if ((found !== null) !== place.length > 0) seen.disagreed++;
+    else if (found) seen.off = Math.max(seen.off, Math.hypot(found.x - place[0], found.y - place[1]));
+  }
+  const rate = (seen.steps / (performance.now() - began)) * 1000;
+  return { ...seen, rate, astray: [astray(here, truth), astray(places, truth)] };
 }
 
 /** Frames a second with nothing else to do. */
@@ -121,6 +149,7 @@ async function prove(name) {
       middle: await check(clip, truth, Math.floor(count / 2) + 3, 5, yuv),
       last: await check(clip, truth, count - 1, 5, yuv),
       shown: await check(clip, truth, 20, 10, { kind: "rgba", maxWidth: 640 }),
+      follow: await follow(clip, truth),
       rate: await speed(clip),
       held: await heldUp(clip),
     };

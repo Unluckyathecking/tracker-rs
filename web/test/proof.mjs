@@ -18,6 +18,15 @@ const NEAR_SHOWN = 12;
  * its colours mean. What is tracked is right. */
 const TOO_BRIGHT = { "safari vp9.webm": 1.5, "safari vp9-tagged.webm": 1.5 };
 
+/** Pixels a followed place may differ by. */
+const NEAR_PLACE = 0.05;
+/** The same for ten-bit HEVC, which each decoder rounds to eight bits in its own way. */
+const NEAR_PLACE_DEEP = 0.1;
+/** Pixels further from the truth than the desktop version a browser may be. */
+const WORSE = 0.01;
+/** The same where contrast changes with the range of brightness. */
+const WORSE_HDR = 0.05;
+
 /** Whether a browser on a hosted runner is known to play this kind of clip. */
 function expected(browser, clip) {
   const [kind] = clip.split(/[-.]/);
@@ -58,6 +67,20 @@ function faults(browser, name, clip) {
     const near = part === "shown" ? [shownNear, shownNear, shownNear] : [NEAR, colour, colour];
     if (!off.every((most, plane) => most <= near[plane])) found.push(`${part}: off by ${levels(off)}`);
   }
+  return [...found, ...strays(name, clip.follow)];
+}
+
+/** What is wrong with where the ball was followed. */
+function strays(name, { steps, disagreed, off, found: seen, astray: [here, desktop] }) {
+  const found = [];
+  if (disagreed > 0 || seen < steps / 2) {
+    found.push(`followed: ${seen} of ${steps} found, ${disagreed} not as on the desktop`);
+  }
+  const near = name.startsWith("hevc-10-bit") ? NEAR_PLACE_DEEP : NEAR_PLACE;
+  if (!levelsVary(name) && !(off <= near)) found.push(`followed: off by ${off} px`);
+  if (here !== null && !(here <= desktop + (levelsVary(name) ? WORSE_HDR : WORSE))) {
+    found.push(`followed: ${here} px from the truth, not ${desktop}`);
+  }
   return found;
 }
 
@@ -74,6 +97,8 @@ for (const browser of process.argv.slice(2)) {
         ? ""
         : `${clip.all.frames} frames, off by ${levels(clip.all.off)}${levelsVary(name) ? " (not judged)" : ""}, ` +
           `shown ${levels(clip.shown.off)}, ` +
+          `followed ${clip.follow.found} within ${clip.follow.off.toFixed(4)} px at ${clip.follow.rate.toFixed(0)}/s, ` +
+          `from the truth ${clip.follow.astray.map((off) => off?.toFixed(4) ?? "?").join(" and ")} px, ` +
           `${clip.rate.toFixed(0)} frames/s, page held ${clip.held.toFixed(0)} ms${wanted ? "" : " (a surprise)"}`;
     console.log(`${wrong.length ? "WRONG" : "right"} ${name.padEnd(26)} ${right} ${wrong.join("; ")}`);
     bad += wrong.length > 0;

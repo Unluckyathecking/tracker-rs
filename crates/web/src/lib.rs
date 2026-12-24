@@ -3,10 +3,12 @@
 //! browser, and everything happens on the student's own computer.
 
 pub mod edits;
+pub mod follow;
 pub mod order;
 pub mod picture;
 pub mod shape;
 
+use tracker_core::image::Yuv;
 use tracker_core::video::{Ratio, Times, VideoError};
 use wasm_bindgen::prelude::*;
 
@@ -120,12 +122,17 @@ impl Clip {
 
     /// The picture for tracking, planar 4:2:0, from the bytes a browser gave.
     pub fn picture(&self, layout: &Layout, data: &[u8]) -> Result<Vec<u8>, JsError> {
+        self.image(layout, data).map(|image| image.data)
+    }
+}
+
+impl Clip {
+    fn image(&self, layout: &Layout, data: &[u8]) -> Result<Yuv, JsError> {
         let (width, height) = self.shape.stored;
         layout
             .0
             .read(data, width, height)
             .and_then(|image| self.shape.show(image))
-            .map(|image| image.data)
             .ok_or_else(unfamiliar)
     }
 }

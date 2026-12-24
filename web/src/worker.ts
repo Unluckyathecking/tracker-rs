@@ -3,7 +3,8 @@
 import init, { Clip, type Layout } from "../wasm/tracker_web.js";
 import { Decoding, type Take } from "./decode.js";
 import { openFile, type Opened } from "./file.js";
-import type { Ask, Frame, Info, Picture, Reply } from "./messages.js";
+import { Following } from "./follow.js";
+import type { Ask, Frame, Info, Picture, Reply, Step, Thing } from "./messages.js";
 import { copy, draw } from "./pixels.js";
 import { Problem, damaged, fault, isFault, resized, tooOld, worded } from "./words.js";
 
@@ -25,7 +26,7 @@ const ready = init().then(
     return false;
   },
 );
-const runs = new Map<number, Decoding<Omit<Frame, "index" | "time">>>();
+const runs = new Map<number, { next(): Promise<Frame | Step | null>; stop(): void }>();
 let current: Open | null = null;
 
 async function open(name: File): Promise<Info> {
@@ -50,15 +51,32 @@ function sizeOf(frame: VideoFrame): { width: number; height: number } {
 }
 
 function start(run: number, frame: number, picture: Picture): void {
-  const { file, times, way, ...clip } = opened();
-  const from = Math.min(Math.max(Math.trunc(frame), 0), times.length - 1);
+  const { file, times, ...clip } = opened();
   const take = picture.kind === "yuv" ? forTracking(clip, file) : forShowing(clip, file, picture.maxWidth);
-  const checked: typeof take = (frame) => {
+  const decoding = decode(frame, take);
+  const next = async () => {
+    const taken = await decoding.next();
+    return taken && { index: taken.index, time: times[taken.index]!, ...taken.value };
+  };
+  runs.set(run, { next, stop: () => decoding.stop() });
+}
+
+function follow(run: number, frame: number, thing: Thing): void {
+  const { file, clip, times } = opened();
+  const decoding = decode(frame, (frame) => copy(frame, file.packets.codec));
+  runs.set(run, new Following(decoding, clip, times, thing));
+}
+
+/** Frames of the open clip, all of one size. */
+function decode<T>(start: number, take: Take<T>): Decoding<T> {
+  const { file, times, stored, way } = opened();
+  const from = Math.min(Math.max(Math.trunc(start), 0), times.length - 1);
+  const checked: Take<T> = (frame) => {
     const { width, height } = sizeOf(frame);
-    if (width !== clip.stored.width || height !== clip.stored.height) throw resized();
+    if (width !== stored.width || height !== stored.height) throw resized();
     return take(frame);
   };
-  runs.set(run, new Decoding(file.packets, from, checked, way));
+  return new Decoding(file.packets, from, checked, way);
 }
 
 type Taker = Take<Omit<Frame, "index" | "time">>;
@@ -86,13 +104,6 @@ function forShowing({ clip }: Pick<Open, "clip">, file: Opened, maxWidth: number
   return (frame) => ({ width, height, data: draw(frame, { width, height, turns, mirrored }) });
 }
 
-async function next(run: number): Promise<Frame | null> {
-  const frame = await runs.get(run)?.next();
-  if (!frame) return null;
-  const { index, value } = frame;
-  return { index, time: opened().times[index]!, ...value };
-}
-
 function opened(): Open {
   if (!current) throw new Error("No clip is open");
   return current;
@@ -104,8 +115,10 @@ async function answer(ask: Ask): Promise<unknown> {
       return open(ask.file);
     case "start":
       return start(ask.run, ask.frame, ask.picture);
+    case "follow":
+      return follow(ask.run, ask.frame, ask.thing);
     case "next":
-      return next(ask.run);
+      return (await runs.get(ask.run)?.next()) ?? null;
     case "stop":
       runs.get(ask.run)?.stop();
       runs.delete(ask.run);
@@ -116,8 +129,8 @@ self.onmessage = async ({ data }: MessageEvent<{ id: number; ask: Ask }>) => {
   const { id, ask } = data;
   try {
     const value = await answer(ask);
-    const moved = ask.do === "next" && value ? [(value as Frame).data.buffer] : [];
-    reply({ id, value }, moved);
+    const picture = (value as Partial<Frame> | null | undefined)?.data;
+    reply({ id, value }, picture ? [picture.buffer] : []);
   } catch (error) {
     if (!(error instanceof Problem)) console.error(error);
     reply({ id, problem: explain(ask, error).message });

@@ -5,7 +5,9 @@
 
 use std::error::Error;
 use std::path::Path;
+use tracker_core::follow::{Follower, Target};
 use tracker_core::geom::Point;
+use tracker_core::image::Yuv;
 use tracker_core::synth::{Pose, Scene};
 use tracker_core::video::{Codec, Picture, Video, encode};
 
@@ -53,18 +55,57 @@ fn make(folder: &Path) -> Result<(), Box<dyn Error>> {
 fn read(path: &Path) -> Result<(), Box<dyn Error>> {
     let video = Video::open(path)?;
     let times: Vec<_> = (0..video.frame_count()).map(|i| video.time(i)).collect();
-    let mut blocks = Vec::new();
+    let (mut blocks, mut places) = (Vec::new(), Vec::new());
+    let mut following: Option<(Follower, [f64; 3])> = None;
     for frame in video.frames(0, Picture::Yuv)? {
-        let image = frame?.into_yuv().ok_or("no picture")?;
+        let frame = frame?;
+        let time = frame.time;
+        let image = frame.into_yuv().ok_or("no picture")?;
         blocks.push([0, 1, 2].map(|plane| means(image.plane(plane))));
+        let mark = if let Some((follower, _)) = &mut following {
+            follower.step(image, time).ok()
+        } else {
+            let at = ball(&image);
+            let (follower, mark) = Follower::start(&image, time, Target { at, radius: None }, 0)?;
+            following = Some((follower, [mark.pixel.x, mark.pixel.y, mark.radius]));
+            Some(mark)
+        };
+        places.push(mark.map_or(vec![], |mark| vec![mark.pixel.x, mark.pixel.y]));
     }
+    let (_, clicked) = following.ok_or("no frames")?;
+    let truth = truth(path, places.len());
     // Lists of numbers look the same in Rust and JSON.
     let (width, height) = (video.width, video.height);
     let text = format!(
-        "{{\"width\":{width},\"height\":{height},\"times\":{times:?},\"blocks\":{blocks:?}}}"
+        "{{\"width\":{width},\"height\":{height},\"times\":{times:?},\"blocks\":{blocks:?},\
+         \"clicked\":{clicked:?},\"places\":{places:?},\"truth\":{truth:?}}}"
     );
     std::fs::write(path.with_added_extension("json"), text)?;
     Ok(())
+}
+
+/// Where the ball really was, for clips shown as they were drawn.
+fn truth(path: &Path, frames: usize) -> Vec<[f64; 2]> {
+    let name = path.to_string_lossy();
+    let is = |how: &str| name.contains(how);
+    if is("turned") || is("mirrored") || is("cropped") {
+        return Vec::new();
+    }
+    // All but one of the clips that are cut are cut at the front.
+    let first = if is("trimmed") { 0 } else { FRAMES - frames };
+    let centre = |k| pose(k).centre;
+    (first..first + frames)
+        .map(|k| [centre(k).x, centre(k).y])
+        .collect()
+}
+
+/// About where the ball is, as the only bright thing.
+fn ball(image: &Yuv) -> Point {
+    let bright = (0..image.width * image.height).filter(|i| image.data[*i] > 130);
+    let places = bright.map(|i| ((i % image.width) as f64, (i / image.width) as f64));
+    let (x, y, n) = places.fold((0.0, 0.0, 0.0), |(a, b, n), (x, y)| (a + x, b + y, n + 1.0));
+    // The middle of pixel k is half a pixel in.
+    Point::new(x / n + 0.5, y / n + 0.5)
 }
 
 /// Mean value in each block of a plane, row by row.

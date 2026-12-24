@@ -24,9 +24,32 @@ export interface Frame {
   data: Uint8Array;
 }
 
+/** What was clicked. Without a radius its size is judged from the picture. */
+export interface Thing {
+  x: number;
+  y: number;
+  radius?: number;
+}
+
+/** Where an object is in one frame, in pixels of the picture shown. */
+export interface Step {
+  index: number;
+  /** Seconds since the first frame. */
+  time: number;
+  found: {
+    x: number;
+    y: number;
+    covariance: { xx: number; xy: number; yy: number };
+    radius: number;
+  } | null;
+  /** Why it was not found, in words for the student. */
+  why: string | null;
+}
+
 export type Ask =
   | { do: "open"; file: File }
   | { do: "start"; run: number; frame: number; picture: Picture }
+  | { do: "follow"; run: number; frame: number; thing: Thing }
   | { do: "next"; run: number }
   | { do: "stop"; run: number };
 

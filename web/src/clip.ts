@@ -1,10 +1,10 @@
 // A video file opened in a browser. The file is read where it is and never sent
 // anywhere.
 
-import type { Ask, Frame, Info, Picture, Reply } from "./messages.js";
+import type { Ask, Frame, Info, Picture, Reply, Step, Thing } from "./messages.js";
 import { Problem, fault } from "./words.js";
 
-export type { Frame, Picture } from "./messages.js";
+export type { Frame, Picture, Step, Thing } from "./messages.js";
 export { Problem } from "./words.js";
 
 /** Asks of one worker, each answered in its own time. */
@@ -75,10 +75,18 @@ export class Clip {
   }
 
   /** Pictures in order from a frame to the end of the clip. */
-  frames(start: number, picture: Picture): Frames {
+  frames(start: number, picture: Picture): Run<Frame> {
     const run = ++this.#runs;
     const started = this.#line.ask<void>({ do: "start", run, frame: start, picture });
-    return new Frames(this.#line, run, started);
+    return new Run(this.#line, run, started);
+  }
+
+  /** Where something clicked in a frame is, from that frame on, to the end of the clip or
+   * until it has been missing for ten frames. */
+  follow(start: number, thing: Thing): Run<Step> {
+    const run = ++this.#runs;
+    const started = this.#line.ask<void>({ do: "follow", run, frame: start, thing });
+    return new Run(this.#line, run, started);
   }
 
   close(): void {
@@ -86,8 +94,8 @@ export class Clip {
   }
 }
 
-/** Pictures in order. Decoding goes only a few ahead of whoever is reading. */
-export class Frames implements AsyncIterable<Frame> {
+/** One for each frame, in order. Decoding goes only a few ahead of whoever is reading. */
+export class Run<T> implements AsyncIterable<T> {
   #line: Line;
   #run: number;
   #started: Promise<void>;
@@ -100,9 +108,9 @@ export class Frames implements AsyncIterable<Frame> {
   }
 
   /** The next frame, or null after the last. */
-  async next(): Promise<Frame | null> {
+  async next(): Promise<T | null> {
     await this.#started;
-    return this.#line.ask<Frame | null>({ do: "next", run: this.#run });
+    return this.#line.ask<T | null>({ do: "next", run: this.#run });
   }
 
   /** Stop decoding. Needed if not read to the end. */
@@ -110,7 +118,7 @@ export class Frames implements AsyncIterable<Frame> {
     this.#line.ask({ do: "stop", run: this.#run }).catch(() => {});
   }
 
-  async *[Symbol.asyncIterator](): AsyncGenerator<Frame> {
+  async *[Symbol.asyncIterator](): AsyncGenerator<T> {
     try {
       for (let frame = await this.next(); frame; frame = await this.next()) yield frame;
     } finally {
