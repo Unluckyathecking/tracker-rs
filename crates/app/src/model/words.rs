@@ -118,6 +118,13 @@ pub fn told(value: Measured, unit: &str) -> String {
     told_as(value, unit, Value::measured)
 }
 
+/// As [`told`], for a value whose uncertainty would be too small.
+pub fn told_without(value: Measured, unit: &str) -> String {
+    told_as(value, unit, |value| {
+        Value::measured(value).map(Value::not_known)
+    })
+}
+
 /// `value_of` knows whether the uncertainty is known.
 fn told_as(value: Measured, unit: &str, value_of: impl Fn(Measured) -> Option<Value>) -> String {
     let written = |value, unit: &str| {

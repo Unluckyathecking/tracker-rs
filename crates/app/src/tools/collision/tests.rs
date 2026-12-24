@@ -74,6 +74,15 @@ fn metre() -> Project {
     project(1.0, "m")
 }
 
+fn by_hand(mut project: Project) -> Project {
+    let marks = project.objects.iter_mut().map(|object| &mut object.marks);
+    for mark in marks.flat_map(|marks| marks.values_mut()) {
+        mark.run = None;
+        mark.cov = Cov2::round(0.05);
+    }
+    project
+}
+
 fn reading(session: &Session) -> Reading {
     assert_eq!(why_not(session), None);
     read(session).unwrap()
@@ -148,7 +157,7 @@ fn slow_motion_and_another_zero_are_allowed_for() {
 
 #[test]
 fn nothing_is_worked_out_until_both_masses_are_known() {
-    let mut session = open(metre());
+    let mut session = open(by_hand(metre()));
     assert!(reading(&session).collision.is_none());
     session.set_mass(0, Measured::new(0.2, 0.0));
     session.settle();
@@ -158,12 +167,29 @@ fn nothing_is_worked_out_until_both_masses_are_known() {
     let about = reading(&session).about;
     assert!(about.contains("mass of Red has no ±"), "{about}");
     assert!(!about.contains("mass of Green"), "{about}");
-    assert!(about.contains("that were followed, ± can be too small"));
     assert!(about.contains("does not cover a scale nearer"), "{about}");
     session.undo();
     assert_eq!(session.mass(1), None);
     assert_eq!(session.mass(0), Some(Measured::new(0.2, 0.0)));
     assert!(reading(&session).collision.is_none());
+}
+
+/// One followed place is enough, as its neighbours may be off together.
+#[test]
+fn only_places_put_by_hand_have_an_uncertainty() {
+    let mut project = by_hand(metre());
+    let hand = reading(&weighed(project.clone()));
+    assert!(!hand.is_followed && hand.about.contains("95 % interval"));
+    for mark in project.objects[1].marks.values_mut().skip(40) {
+        mark.run = Some(3);
+    }
+    let mixed = reading(&weighed(project));
+    assert!(mixed.is_followed && !mixed.about.contains("95 % interval"));
+    assert!(
+        mixed.about.contains("nearer to the camera"),
+        "{}",
+        mixed.about
+    );
 }
 
 #[test]

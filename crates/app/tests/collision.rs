@@ -10,7 +10,8 @@ use eframe::egui::{
 use egui_kittest::kittest::{NodeT, Queryable};
 use person::{LAPTOP, LAPTOP_AT_200, Person};
 use std::path::{Path, PathBuf};
-use tracker_core::geom::Point;
+use tracker_core::geom::{Cov2, Point};
+use tracker_core::project::Project;
 
 const FRAMES: usize = 60;
 /// Between two frames.
@@ -68,7 +69,9 @@ fn numbers(person: &Person<'_>, words: &str) -> Vec<f64> {
     let labels = person.window.query_all_by(|node| {
         let text = node.value().unwrap_or_default();
         // Each line of it is a node as well.
-        node.role() == Role::Label && text.starts_with(words) && text.contains('±')
+        node.role() == Role::Label
+            && text.starts_with(words)
+            && (text.contains('±') || text.contains("uncertainty"))
     });
     let number = |text: String| -> f64 {
         let text = text[words.len()..]
@@ -124,9 +127,9 @@ fn momentum_before_and_after_is_measured() {
         let mut person = Person::at(size);
         follow_both(&mut person, &clip);
         weigh_both(&mut person);
-        assert!(person.sees("Momentum before and after agree"));
-        assert!(person.sees("Kinetic energy changed by more than"));
-        assert!(person.sees("± can be too small"));
+        assert!(person.sees("The uncertainty is not known, because neighbouring points"));
+        // So nothing is said about whether anything was kept.
+        assert!(!person.sees("agree within") && !person.sees(" ± "));
         assert!(person.sees("friction or a sloping bench"));
         let (before, after) = (numbers(&person, "Before: "), numbers(&person, "After: "));
         println!("before {before:?}, after {after:?}");
@@ -143,7 +146,7 @@ fn momentum_before_and_after_is_measured() {
 
         reach(&mut person, "Leave out one more frame on each side");
         person.click("Leave out one more frame on each side");
-        assert!(person.sees("Momentum before and after agree"));
+        assert!(person.sees("Total momentum along x"));
         reach(&mut person, "Find the frames again");
         person.press_with(Modifiers::COMMAND, Key::Z);
         let again = "Find the frames again";
@@ -153,7 +156,7 @@ fn momentum_before_and_after_is_measured() {
         assert_eq!(person.session().mass(1), None);
         assert!(person.session().mass(0).is_some());
         person.press_with(Modifiers::COMMAND, Key::Y);
-        assert!(person.sees("Momentum before and after agree"));
+        assert!(person.sees("Total momentum along x"));
         person.press(Key::Escape);
         assert_eq!(person.session().in_hand(), None);
         person.find("What to draw");
@@ -199,6 +202,39 @@ fn a_collision_is_saved_and_opened_again() {
     std::fs::remove_dir_all(&folder).unwrap();
 }
 
+/// The same places as if somebody had put them all there.
+#[test]
+fn points_by_hand_tell_whether_momentum_was_kept() {
+    let folder = new_folder("hand");
+    let clip = balls::two_balls(&folder, FRAMES, places);
+    let mut person = Person::at(LAPTOP);
+    follow_both(&mut person, &clip);
+    weigh_both(&mut person);
+    let file = folder.join("balls.motion");
+    person.press_with(Modifiers::COMMAND, Key::S);
+    let question = person.question();
+    person.answer(question, &file);
+    person.wait("saving", |p| !p.session().is_unsaved());
+    let mut project = Project::open(&file).unwrap();
+    let marks = project.objects.iter_mut().map(|object| &mut object.marks);
+    for mark in marks.flat_map(|marks| marks.values_mut()) {
+        mark.run = None;
+        mark.cov = Cov2::round(0.5);
+    }
+    project.save(&file).unwrap();
+    let mut person = Person::at(LAPTOP);
+    person.drop_file(&file);
+    person.wait("the project to open", |p| p.shows_video());
+    person.click("Tools");
+    person.type_text("momentum");
+    person.press(Key::Enter);
+    assert!(person.sees("Momentum before and after agree"));
+    assert!(person.sees("Kinetic energy changed by more than"));
+    assert!(person.sees("± gives a 95 % interval"));
+    assert!(!person.sees("uncertainty is not known"));
+    std::fs::remove_dir_all(&folder).unwrap();
+}
+
 #[test]
 fn a_mass_that_is_not_clear_is_asked_for_again() {
     let folder = new_folder("typed");
@@ -211,10 +247,10 @@ fn a_mass_that_is_not_clear_is_asked_for_again() {
     person.type_text("250");
     // No result for a mass that is no longer in the box.
     assert!(person.sees("such as 200 g or 0.2 kg"));
-    assert!(!person.sees("Momentum before and after"));
+    assert!(!person.sees("Total momentum along x"));
     person.type_text(" g ± 2 g");
     assert!(!person.sees("such as 200 g or 0.2 kg"));
-    assert!(person.sees("Momentum before and after"));
+    assert!(person.sees("Total momentum along x"));
     let mass = person.session().mass(0).unwrap();
     assert!((mass.value - 0.25).abs() < 1e-12 && (1.96 * mass.sigma - 0.002).abs() < 1e-12);
     std::fs::remove_dir_all(&folder).unwrap();

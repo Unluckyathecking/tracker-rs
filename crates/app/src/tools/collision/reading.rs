@@ -8,10 +8,16 @@ use tracker_core::bodies::{Body, BodyError, Collision, Span, collide, find_conta
 use tracker_core::geom::{Cov2, Measured};
 use tracker_core::kinematics::Sample;
 
-/// Said beside every ± if any place was followed. Neighbours that are off together look
-/// surer than they are.
-const FOLLOWED: &str = "For objects that were followed, ± can be too small, as neighbouring \
-                        points are often off together.";
+/// Said in place of every ± if any place was followed. [`collide`] takes the errors of
+/// neighbours as separate, so its uncertainties would be too small.
+pub const FOLLOWED: &str = "The uncertainty is not known, because neighbouring points of a \
+                            followed object are often off together. So these numbers cannot \
+                            show whether momentum or energy was kept. Points that are all \
+                            marked by hand do get a ±.";
+
+/// What stands in place of what ± leaves out, where there is none.
+const SCALE: &str = "They are wrong too if the known length is nearer to the camera or further \
+                     away than the objects, or if the lens bends the picture.";
 
 /// Said when somebody chose the frames and the points show no clear contact to compare with.
 const UNSEEN: &str = "The points do not show clearly when the objects touch. Look at the frames \
@@ -33,6 +39,8 @@ pub struct Reading {
     pub sides: Result<Sides, String>,
     /// Whether they were found from the points and not chosen by anybody.
     pub is_suggested: bool,
+    /// Whether any place was followed, so that no uncertainty can be shown.
+    pub is_followed: bool,
     /// Nothing while a mass is missing or there are no frames to use.
     pub collision: Option<Result<Collision, String>>,
     /// Reasons to put something right before using the result.
@@ -88,6 +96,7 @@ pub fn read(session: &Session) -> Result<Reading, String> {
         warnings,
         about: about(session, &objects, &seen),
         is_suggested: chosen.is_none(),
+        is_followed: is_followed(&seen),
         objects,
         shared,
         sides,
@@ -183,7 +192,7 @@ fn warnings(
     let reach = reach.filter(|(_, reaches)| *reaches).map(|(side, _)| {
         format!(
             "The frames used {side} the contact reach into it, as far as the points show. Their \
-             speeds are not steady there, so the result can be wrong by more than its ±. Leave \
+             speeds are not steady there, so the result may be wrong. Leave \
              out more frames beside the contact."
         )
     });
@@ -212,7 +221,7 @@ fn warnings(
             if clicks.len() > 1 {
                 told.push(format!(
                     "{name} was clicked again in the frames used {side} the contact. Each click \
-                     can be a little off, and ± does not cover that."
+                     can be a little off, and the result does not allow for that."
                 ));
             }
         }
@@ -220,13 +229,17 @@ fn warnings(
     told
 }
 
+fn is_followed(seen: &[Vec<Seen>; 2]) -> bool {
+    seen.iter().flatten().any(|one| one.run.is_some())
+}
+
 fn about(session: &Session, objects: &[Listed; 2], seen: &[Vec<Seen>; 2]) -> String {
     let covered = "± gives a 95 % interval. It covers how much the points scatter, placing the \
                    known length, and the ± of the masses.";
-    let mut told = vec![covered.to_owned()];
-    if seen.iter().flatten().any(|one| one.run.is_some()) {
-        told.push(FOLLOWED.into());
+    if is_followed(seen) {
+        return SCALE.into();
     }
+    let mut told = vec![covered.to_owned()];
     for object in objects {
         if session
             .mass(object.place)

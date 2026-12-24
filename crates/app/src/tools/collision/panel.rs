@@ -1,8 +1,8 @@
 //! What stands beside the video while the collision tool is in use.
 
 use super::model::{Edge, Sides};
-use super::reading::{PHYSICS, Reading};
-use crate::model::{Listed, Session, told};
+use super::reading::{FOLLOWED, PHYSICS, Reading};
+use crate::model::{Listed, Session, told, told_without};
 use crate::ui::theme::palette;
 use eframe::egui::{Button, CollapsingHeader, ComboBox, Response, RichText, Role, Ui, WidgetInfo};
 use tracker_core::bodies::{Collision, Moving};
@@ -11,6 +11,9 @@ use tracker_core::geom::Measured;
 const MOMENTUM: &str = "kg m s⁻¹";
 const SPEED: &str = "m s⁻¹";
 const ENERGY: &str = "J";
+
+/// Writes a value with its unit, and its uncertainty if that is known.
+type Told = fn(Measured, &str) -> String;
 
 /// Which two objects it is about, if there are more. Returns the lasting numbers of two
 /// others once they are chosen.
@@ -59,15 +62,21 @@ pub fn result(ui: &mut Ui, reading: &Reading) {
     for why in &reading.warnings {
         ui.label(RichText::new(why).color(alert));
     }
-    ui.label(RichText::new(collision.momentum.sentence("Momentum")).strong());
-    ui.label(RichText::new(collision.energy.sentence("Kinetic energy")).strong());
-    totals(ui, collision);
+    let told: Told = if reading.is_followed {
+        ui.label(RichText::new(FOLLOWED).strong());
+        told_without
+    } else {
+        ui.label(RichText::new(collision.momentum.sentence("Momentum")).strong());
+        ui.label(RichText::new(collision.energy.sentence("Kinetic energy")).strong());
+        told
+    };
+    totals(ui, collision, told);
     ui.add_space(4.0);
     ui.label(&reading.about);
-    CollapsingHeader::new("Each object").show(ui, |ui| each(ui, reading, collision));
+    CollapsingHeader::new("Each object").show(ui, |ui| each(ui, reading, collision, told));
 }
 
-fn totals(ui: &mut Ui, collision: &Collision) {
+fn totals(ui: &mut Ui, collision: &Collision, told: Told) {
     let (before, after) = (&collision.before.total, &collision.after.total);
     let change = &collision.momentum_change;
     let along = [
@@ -101,7 +110,7 @@ fn quantity(ui: &mut Ui, name: &str) {
     ui.label(RichText::new(name).underline());
 }
 
-fn each(ui: &mut Ui, reading: &Reading, collision: &Collision) {
+fn each(ui: &mut Ui, reading: &Reading, collision: &Collision, told: Told) {
     let sides = collision
         .before
         .objects
