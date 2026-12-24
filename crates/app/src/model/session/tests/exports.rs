@@ -18,11 +18,11 @@ fn thrown(typed: &str) -> (Analysis, Table, Graph) {
     (analysis, table, graph)
 }
 
-/// The words of a drawing in the order they are drawn, one space between them.
+/// The words of a drawing in the order they are drawn, each with a space around it.
 fn printed(drawing: &str) -> String {
     let texts = drawing.split("<text").skip(1);
     let words = texts.filter_map(|text| text.split_once('>')?.1.split_once('<'));
-    words.map(|(words, _)| words).collect::<Vec<_>>().join(" ")
+    words.map(|(words, _)| format!(" {words} ")).collect()
 }
 
 fn sheet(file: &[u8], name: &str) -> Vec<Vec<Data>> {
@@ -57,7 +57,7 @@ fn a_drawing_is_in_the_unit_that_was_typed() {
         for (quantity, power) in [(Quantity::Vy, "⁻¹"), (Quantity::Ay, "⁻²")] {
             graph.y = quantity.column();
             let words = printed(&svg(&table, &graph, Decimal::Point).unwrap());
-            assert!(words.contains(&format!("{unit} s{power}")), "{words}");
+            assert!(words.contains(&format!(" {unit} s{power} ")), "{words}");
         }
     }
 }
@@ -84,7 +84,7 @@ fn a_workbook_is_in_the_unit_that_was_typed() {
 
         let data = sheet(&file, "Data");
         let of = |heading: &str| {
-            let found = data[0].iter().position(|cell| cell.to_string() == heading);
+            let found = data[0].iter().position(|cell| *cell == *heading);
             found.unwrap_or_else(|| panic!("{heading} in {:?}", data[0]))
         };
         let y = of(&format!("y / {unit}"));
@@ -105,7 +105,7 @@ fn a_workbook_is_in_the_unit_that_was_typed() {
         let page = sheet(&file, "Graph");
         let has_unit = |row: &&Vec<Data>| {
             let ending = format!("{unit} s⁻²");
-            row.get(3).is_some_and(|cell| cell.to_string() == ending)
+            row.get(3).is_some_and(|cell| *cell == *ending)
         };
         let row = page.iter().find(has_unit).expect(unit);
         let told = number(&row[1]);
