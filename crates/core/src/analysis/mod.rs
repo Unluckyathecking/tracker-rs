@@ -8,6 +8,7 @@ mod readings;
 mod repeats;
 mod runs;
 mod show;
+mod slid;
 mod still;
 mod table;
 mod zero;
@@ -127,8 +128,13 @@ impl Project {
         let used = runs::used(self, object, &mapping);
         let rows = runs::rows(self, object, &used.points, &mapping);
         let is_still = still::hardly_moved(object, self.calibration.click_error());
+        let slid = slid::first(self, object).map(|from| Doubt::MayHaveSlid { from });
         Ok(Analysis {
-            doubts: is_still.then_some(Doubt::HardlyMoved).into_iter().collect(),
+            doubts: is_still
+                .then_some(Doubt::HardlyMoved)
+                .into_iter()
+                .chain(slid)
+                .collect(),
             notes: notes::notes(self, object, &used, &rows),
             zero: ZeroError::new(self, object, &mapping, &rows),
             left_out: runs::left_out(self, object, &mapping),

@@ -3,6 +3,7 @@
 //! Predict, search by normalised cross-correlation, refine by least squares
 //! (Lucas and Kanade 1981; Baker and Matthews 2004), and refuse when unsure.
 
+mod apart;
 mod crop;
 mod find;
 mod kernel;
@@ -15,6 +16,7 @@ pub use find::{Guess, MAX_RADIUS, MIN_RADIUS, Object};
 
 use crate::geom::{Cov2, Point};
 use crate::image::Yuv;
+use apart::Start;
 use crop::{Crop, Region};
 use look::{Look, Sight, TOO_CLOSE};
 use std::fmt;
@@ -72,6 +74,18 @@ impl fmt::Display for Miss {
     }
 }
 
+/// Whether the circle is known to have stayed on the same part of the object.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Hold {
+    /// Nothing speaks against the last place found.
+    Firm,
+    /// Something does, but too little to say so.
+    Unsure,
+    /// It may have slid since it was last [`Firm`](Self::Firm). No later picture can take
+    /// that back.
+    Slid,
+}
+
 /// Likeness needed close to where the object should be, and anywhere else.
 const ALIKE: f64 = 0.75;
 const VERY_ALIKE: f64 = 0.85;
@@ -90,6 +104,11 @@ const STILL_THE_OBJECT: f64 = 0.6;
 /// Fastest change of size believed, as a fraction per picture. Something hiding
 /// part of the object can look like a faster one.
 const RESIZING: f64 = 0.05;
+
+/// Another place explaining this many times more of what has changed means that the circle
+/// may have slid. Up to `BORNE_OUT` nothing is wrong.
+const MOVED_APART: f64 = 1.5;
+const BORNE_OUT: f64 = 1.0;
 
 /// Worst standard uncertainty accepted, in pixels.
 const MAX_SIGMA: f64 = 1.0;
@@ -122,6 +141,9 @@ pub struct Tracker {
     misses: usize,
     /// Two places were equally like it, so from then on either could be the object.
     tied: bool,
+    /// Kept while the circle can still be found to have slid.
+    start: Option<Start>,
+    hold: Hold,
 }
 
 impl Tracker {
@@ -146,12 +168,19 @@ impl Tracker {
             last: image.clone(),
             misses: 0,
             tied: false,
+            start: Start::new(image, &object),
+            hold: Hold::Firm,
         })
     }
 
     /// Pictures since the object was last found.
     pub fn misses(&self) -> usize {
         self.misses
+    }
+
+    /// Whether the circle is still on the part that was clicked, as of the last picture.
+    pub fn hold(&self) -> Hold {
+        self.hold
     }
 
     /// Look for the object in the next picture.
@@ -164,7 +193,10 @@ impl Tracker {
         let found = self.seek(&image, expected);
         self.tied = self.misses == 0 && found == Err(Miss::Tied);
         match found {
-            Ok(fix) => self.accept(image, time, &fix),
+            Ok(fix) => {
+                self.watch(&image, &fix);
+                self.accept(image, time, &fix);
+            }
             Err(Miss::Unlike) if self.at_edge(&image, expected) => {
                 self.misses += 1;
                 return Err(Miss::Edge);
@@ -172,6 +204,22 @@ impl Tracker {
             Err(_) => self.misses += 1,
         }
         found
+    }
+
+    /// Judge whether the circle has slid. It is followed all the same.
+    fn watch(&mut self, image: &Yuv, fix: &Fix) {
+        let Some(start) = &self.start else {
+            return;
+        };
+        let doubt = start.doubt(image, fix);
+        self.hold = if doubt > MOVED_APART {
+            self.start = None;
+            Hold::Slid
+        } else if doubt > BORNE_OUT {
+            Hold::Unsure
+        } else {
+            Hold::Firm
+        };
     }
 
     fn seek(&self, image: &Yuv, expected: Pose) -> Result<Fix, Miss> {

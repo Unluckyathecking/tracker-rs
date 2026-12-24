@@ -8,14 +8,14 @@ impl Doubt {
     /// Whether it is a warning. The others only help to read the uncertainties.
     pub fn is_warning(self) -> bool {
         match self {
-            Self::HardlyMoved | Self::Misses => true,
+            Self::HardlyMoved | Self::MayHaveSlid { .. } | Self::Misses => true,
             Self::Linked | Self::TooShort => false,
         }
     }
 
     /// Whether it is about the object, and so about every number and not only a curve.
     pub fn is_about_object(self) -> bool {
-        self == Self::HardlyMoved
+        matches!(self, Self::HardlyMoved | Self::MayHaveSlid { .. })
     }
 
     /// Whether to say it when `all` of these are known. The others say that uncertainties may

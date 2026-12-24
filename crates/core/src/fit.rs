@@ -63,6 +63,14 @@ pub enum Doubt {
     /// The words also hold for something that really is at rest, or that only turns.
     #[error("This object hardly moved in the picture. Is the circle round the right thing?")]
     HardlyMoved,
+    /// The circle holds more than the object, and what has changed in the picture is explained
+    /// better by the object being somewhere else in it.
+    /// [`Project::analyse`](crate::project::Project::analyse) finds this too. Most places can
+    /// still be right, so none is marked.
+    #[error(
+        "From frame {from} the circle may have slid along the object. Check that it stays on the same part."
+    )]
+    MayHaveSlid { from: usize },
     /// Something is wrong, and the parameters may mean little. Their uncertainties rest on
     /// the points scattering about the right curve, so here they can come out far too small
     /// or far too large, and [`Fit::value`] gives none.

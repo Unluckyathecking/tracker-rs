@@ -100,6 +100,10 @@ pub struct TrackedObject {
     /// place, or one put by hand, so ask [`Project::to_check`].
     #[serde(default)]
     pub to_check: BTreeSet<usize>,
+    /// The frame from which the circle may have slid along the object, for each run where
+    /// that may be so. A run whose marks are gone can still be here.
+    #[serde(default)]
+    pub slid: BTreeMap<u32, usize>,
     pub fit: Option<FitChoice>,
 }
 
