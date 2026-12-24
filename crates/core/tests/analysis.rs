@@ -143,15 +143,29 @@ fn what_an_uncertainty_covers_is_said_beside_the_table_and_the_curve() {
     let about = |what: &str| format!("± gives a 95 % interval. {what} {end}");
     assert_eq!(analysis.about_uncertainties(), about(table));
     assert_eq!(analysis.about_fit(swing, &sound), about(curve));
-    // There is no ± then, so nothing is included in it.
+    // There is no ± then, so nothing is included in it, but these are still not checked.
+    let unknown = "The curve misses the points, so the uncertainties of these values are not \
+                   known.";
     assert_eq!(
         analysis.about_fit(swing, &misses),
-        "The curve misses the points, so the uncertainties of these values are not known."
+        format!(
+            "{unknown} The uncertainty does not cover a scale nearer to the camera or further \
+             away than the object, or a lens that bends the picture. Any error in the times, the \
+             length given for the scale, where you put the zero point or how the axes were turned \
+             can make some of them wrong too."
+        )
     );
     // Without a scale it has no error to speak of.
     let unscaled = analyse(&project(marks()));
     assert!(!unscaled.about_uncertainties().contains("scale"));
     assert!(!unscaled.about_fit(swing, &sound).contains("scale"));
+    assert_eq!(
+        unscaled.about_fit(swing, &misses),
+        format!(
+            "{unknown} Any error in the times, where you put the zero point or how the axes were \
+             turned can make some of them wrong too."
+        )
+    );
 }
 
 /// The two that a scale of two ends or four corners says nothing about.
