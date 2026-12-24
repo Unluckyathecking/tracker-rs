@@ -13,9 +13,9 @@ egui_plot.workspace = true
 rfd.workspace = true
 tempfile.workspace = true
 
-# To leave out the menu that ends the program without asking.
+# To ask about unsaved work however the program is ended.
 [target.'cfg(target_os = "macos")'.dependencies]
-winit.workspace = true
+tracker-quit.workspace = true
 
 [dev-dependencies]
 egui_kittest.workspace = true
