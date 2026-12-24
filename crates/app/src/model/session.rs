@@ -62,6 +62,23 @@ struct Worked {
     fit_notes: Vec<String>,
 }
 
+/// Something to know before trusting the results.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Remark {
+    pub text: String,
+    /// Whether something may be wrong. The others explain.
+    pub is_warning: bool,
+}
+
+impl Remark {
+    pub fn warning(text: String) -> Self {
+        Self {
+            text,
+            is_warning: true,
+        }
+    }
+}
+
 #[derive(Clone, Debug)]
 pub struct Session {
     pub clip: Clip,
@@ -278,6 +295,34 @@ impl Session {
         &self.worked.analysis
     }
 
+    /// All there is to know before trusting the results, warnings first.
+    pub fn remarks(&self) -> Vec<Remark> {
+        let explains = self.doubts(false).map(|text| Remark {
+            text,
+            is_warning: false,
+        });
+        let warnings = self.warnings().into_iter().map(Remark::warning);
+        warnings.chain(explains).collect()
+    }
+
+    /// What the core doubts about the curve: as warnings, or to explain its
+    /// uncertainties.
+    fn doubts(&self, warnings: bool) -> impl Iterator<Item = String> {
+        let fit = self.fit().and_then(|(_, fit)| fit.as_ref().ok());
+        let all = fit.map_or(&[][..], |fit| fit.doubts.as_slice());
+        all.iter()
+            .filter(move |doubt| doubt.is_worth_saying(all) && doubt.is_warning() == warnings)
+            .map(ToString::to_string)
+    }
+
+    /// What the uncertainties of the curve on show stand for.
+    pub fn about_fit(&self) -> String {
+        match (self.curve_chosen(), self.fit()) {
+            (Some(choice), Some((_, Ok(fit)))) => self.analysis().about_fit(choice, fit),
+            _ => String::new(),
+        }
+    }
+
     /// What could make the numbers wrong or not what they seem, most serious first.
     pub fn warnings(&self) -> Vec<String> {
         let no_curve = match self.fit() {
@@ -301,6 +346,7 @@ impl Session {
         };
         no_curve
             .into_iter()
+            .chain(self.doubts(true))
             .chain(of_curve.iter().cloned())
             .chain(notes.cloned())
             .chain(others)

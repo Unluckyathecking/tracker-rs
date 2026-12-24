@@ -1,5 +1,6 @@
 //! The picture on show.
 
+use super::remarks::Headline;
 use crate::model::{Pictures, Session, for_screen};
 use eframe::egui::{ColorImage, Context, TextureHandle, TextureId, TextureOptions, Vec2, vec2};
 use tracker_core::geom::Point;
@@ -22,6 +23,8 @@ pub struct Screen {
     pub replaces_length: bool,
     /// Whether to show everything about the results, if the user has said so.
     pub detail: Option<bool>,
+    /// What the strip above the video says of the results, if it does.
+    pub headline: Option<Headline>,
 }
 
 impl Screen {
