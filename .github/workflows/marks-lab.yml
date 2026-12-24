@@ -17,4 +17,4 @@ jobs:
         with:
           persist-credentials: false
       - run: rustup show active-toolchain || rustup toolchain install
-      - run: cargo run --release --locked -p tracker-core --example hits
+      - run: cargo run --release --locked -p tracker-core --example falls
