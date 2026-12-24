@@ -1,0 +1,41 @@
+name: Sticker
+on:
+  push:
+    branches: [sticker-lab]
+permissions:
+  contents: read
+concurrency:
+  group: sticker-lab-${{ github.sha }}
+  cancel-in-progress: true
+jobs:
+  sticker:
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [0]
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      WHAT: rehearsal
+      PARTS: 1
+      PART: ${{ matrix.part }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup show active-toolchain || rustup toolchain install
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          save-if: false
+      - run: cargo test --release -p tracker-core --locked --test sticker --no-run
+      - run: cargo test --release -p tracker-core --locked --test sticker -- --nocapture 2>&1 | tee said.txt
+        timeout-minutes: 35
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: sticker-${{ matrix.part }}
+          path: |
+            crates/core/sticker.txt
+            crates/core/*.png
+            said.txt
+          retention-days: 1
