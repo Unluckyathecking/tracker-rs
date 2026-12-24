@@ -10,7 +10,7 @@ use std::collections::BTreeMap;
 use std::ops::RangeInclusive;
 use std::rc::Rc;
 use tracker_core::analysis::{Analysis, Gap, Quantity};
-use tracker_core::table::{Cells, Column, Decimal, Direction, Table};
+use tracker_core::table::{CHECK, Cells, Column, Decimal, Direction, Table};
 
 pub use copy::Style;
 
@@ -62,6 +62,9 @@ pub struct Choice {
     pub is_shown: bool,
 }
 
+/// What stands beside the time of a place to check.
+const TO_CHECK: &str = "to check";
+
 /// The table as it is on show.
 #[derive(Debug)]
 pub struct View {
@@ -70,8 +73,10 @@ pub struct View {
     pub lines: Vec<Line>,
     /// Every column but time, which is always there.
     pub choices: Vec<Choice>,
-    /// What the uncertainties cover.
-    pub about: String,
+    /// What no uncertainty covers, which has to stay in sight.
+    pub not_covered: String,
+    /// What else there is to know about the numbers and the columns on show.
+    pub notes: Vec<String>,
     gaps: Vec<Gap>,
     /// The frame of each row.
     frames: Vec<usize>,
@@ -112,6 +117,9 @@ impl Sheet {
         }
         self.selection = None;
         let view = Rc::new(View::new(session, self));
+        // It would come back in that order, and until then no heading would say so.
+        let is_shown = |name: &str| view.table.columns().iter().any(|c| c.name == name);
+        self.order.take_if(|(name, _)| !is_shown(name));
         self.view = Some((now, view.clone()));
         view
     }
@@ -221,11 +229,13 @@ impl View {
         let frames: Vec<usize> = rows.iter().map(frame).collect();
         let gaps = session.analysis().gaps.clone();
         let picked = table.pick(&rows).and_then(|table| table.choose(&sources));
+        let table = picked.expect("these rows and columns are there");
         Self {
-            table: picked.expect("these rows and columns are there"),
+            not_covered: session.analysis().not_covered.clone(),
+            notes: notes(session.analysis(), &table),
+            table,
             lines: lines(&frames, if in_time { &gaps } else { &[] }),
             choices: choices.collect(),
-            about: session.analysis().about_uncertainties(),
             gaps,
             frames,
             sources,
@@ -308,7 +318,7 @@ impl View {
         if self.table.is_left_out(row) {
             Some("left out")
         } else if self.table.is_to_check(row) {
-            Some("to check")
+            Some(TO_CHECK)
         } else {
             None
         }
@@ -348,6 +358,20 @@ pub fn without_point(frames: usize) -> String {
         1 => "1 frame has no point".into(),
         n => format!("{n} frames have no point"),
     }
+}
+
+/// Without what is in sight already. Files have a column for places to check, and here
+/// their time says it.
+fn notes(analysis: &Analysis, table: &Table) -> Vec<String> {
+    let about = analysis.about_uncertainties();
+    let about = match analysis.not_covered.as_str() {
+        "" => about,
+        told => about.replace(&format!(" {told}"), ""),
+    };
+    let column = format!("yes under \"{CHECK}\"");
+    let about = about.replace(&column, &format!("\"{TO_CHECK}\" beside their time"));
+    let columns = table.column_notes().into_iter().map(str::to_owned);
+    [about].into_iter().chain(columns).collect()
 }
 
 fn choice(column: &Column, is_shown: bool) -> Choice {
