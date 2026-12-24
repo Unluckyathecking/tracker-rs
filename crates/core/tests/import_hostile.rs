@@ -70,6 +70,42 @@ fn xml_that_costs_too_much_is_refused_quickly() {
     );
 }
 
+/// The parser copies every namespace in force into each part that declares one.
+#[test]
+fn namespaces_are_refused_but_the_word_is_not() {
+    let declared = |level: usize| -> String {
+        (0..30)
+            .map(|n| format!(" xmlns:a{level}b{n}=\"u\""))
+            .collect()
+    };
+    let nested: String = (0..40)
+        .map(|level| format!("<a{}>", declared(level)))
+        .collect();
+    let siblings = "<a xmlns:c=\"u\"/>".repeat(1000);
+    let nested = format!("{nested}{siblings}{}", "</a>".repeat(40));
+    for part in [
+        nested.as_str(),
+        "<a xmlns=\"u\"/>",
+        "<a\n\txmlns:b = 'u'/>",
+        "<a b='\"' xmlns:c=\"u\"/>",
+    ] {
+        let text = changed(
+            "<property name=\"tracks\"",
+            &format!("{part}<property name=\"tracks\""),
+        );
+        let why = why(&text);
+        assert!(matches!(why, ImportError::Refused(_)), "{why}");
+    }
+
+    let honest = changed(">Ball<", ">a xmlns:b=\"u\" ball<").replace(
+        "name=\"visible\"",
+        "note=\"the xmlns:b='u' one\" name=\"visible\"",
+    );
+    let opened = read(honest.as_bytes()).unwrap();
+    let made = opened.project(&video((640, 480), FRAMES, 30)).unwrap();
+    assert_eq!(made.project.objects[0].name, "a xmlns:b=\"u\" ball");
+}
+
 #[test]
 fn a_file_cut_off_anywhere_is_never_opened() {
     // The last line break is the only thing that it can do without.
@@ -262,6 +298,44 @@ fn a_zip_that_unpacks_to_too_much_is_refused() {
     let mut video = Vec::new();
     assert!(archive.copy_video(&mut video).is_err());
     assert!(video.len() <= 10);
+}
+
+/// Change how large the last file of a zip claims to be while packed.
+fn claiming(mut zip: Vec<u8>, packed: usize) -> Vec<u8> {
+    let entry = zip
+        .windows(4)
+        .rposition(|four| four == b"PK\x01\x02")
+        .unwrap();
+    let packed = u32::try_from(packed).unwrap().to_le_bytes();
+    zip[entry + 20..entry + 24].copy_from_slice(&packed);
+    zip
+}
+
+#[test]
+fn a_zip_that_overstates_its_packed_sizes_is_refused() {
+    let zip = zipped(&[PROJECT, ("videos/a.mp4", b"0123456789")]);
+    // More than there is, and then only more than there is room for beside the rest.
+    for packed in [zip.len() + 1, zip.len() - 1] {
+        let why = refusal(claiming(zip.clone(), packed));
+        assert!(matches!(why, ImportError::Refused(_)), "{why}");
+    }
+}
+
+#[test]
+fn copying_stops_when_a_video_grows_too_much() {
+    let video = vec![0; 64 << 20];
+    let zip = zipped(&[PROJECT, ("videos/a.mp4", &video)]);
+    // Bytes in front of a zip belong to no file, so there is room for a false claim.
+    let padded = [vec![b'x'; 1 << 20], claiming(zip, 400 << 10)].concat();
+    let mut archive = Archive::open(Cursor::new(padded)).unwrap();
+    let mut written = Vec::new();
+    let why = archive.copy_video(&mut written).unwrap_err();
+    assert!(matches!(why, ImportError::Refused(_)), "{why}");
+    assert!(
+        written.len() < 16 << 20,
+        "{} bytes were written",
+        written.len()
+    );
 }
 
 #[test]
