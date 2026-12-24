@@ -3,7 +3,7 @@
 use super::dialogs::Dialog;
 use super::toolbox::Toolbox;
 use crate::model::{Aim, Desk, Request, Session, Step, Tool};
-use eframe::egui::{Context, Key, KeyboardShortcut, Modifiers};
+use eframe::egui::{Context, Event, Key, KeyboardShortcut, Modifiers};
 use tracker_core::geom::Point;
 
 const OPEN: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::O);
@@ -14,6 +14,20 @@ const UNDO: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::Z)
 const REDO: KeyboardShortcut =
     KeyboardShortcut::new(Modifiers::COMMAND.plus(Modifiers::SHIFT), Key::Z);
 const REDO_TOO: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::Y);
+
+/// A key held down presses once. Enter and Space say yes, and what a second yes would be
+/// for has only just come on show. Typing goes on as it is.
+pub fn drop_held(ctx: &Context) {
+    if ctx.text_edit_focused() {
+        return;
+    }
+    ctx.input_mut(|i| {
+        i.events.retain(|event| {
+            let is_yes = |key: &Key| matches!(key, Key::Enter | Key::Space);
+            !matches!(event, Event::Key { key, repeat: true, .. } if is_yes(key))
+        });
+    });
+}
 
 /// It works everywhere, as the window's own button does.
 pub fn quit(ctx: &Context, desk: &mut Desk) {

@@ -1,16 +1,24 @@
-//! Following the object from one click.
+//! Following the object from one circle.
 
+use super::change::TAKE_BACK;
 use super::{Aim, Session, Step, Tool};
 use crate::model::Job;
-use tracker_core::follow::{self, Target};
-use tracker_core::geom::Point;
+use tracker_core::follow::{self, Circle};
+use tracker_core::project::{Mark, TrackedObject};
 use tracker_core::track::Miss;
 
 /// A run under way.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug)]
 pub(super) struct Following {
+    start: usize,
+    /// Whether the user drew the circle.
+    is_drawn: bool,
+    /// The object before the click, and where tracking had stopped then.
+    before: (TrackedObject, Option<Trouble>),
     /// Whether the object has been found where it was clicked.
     begun: bool,
+    /// Whether it has been found in any frame after that.
+    found: bool,
     /// How many points there are if nothing more is found than the click.
     points: usize,
     /// Where it was first missed, if it has not been found since.
@@ -44,37 +52,40 @@ impl Session {
 
     /// Whether tracking stopped short and the user has not said yet how to go on.
     pub fn has_stopped(&self) -> bool {
-        self.trouble.is_some() && self.tool.is_none() && self.step == Step::Graph
+        let is_free = self.tool.is_none() && self.asked_aim().is_none();
+        self.trouble.is_some() && is_free && self.step == Step::Graph
     }
 
     /// Whether another click is needed and the last one led no further. Marking by hand
     /// then gets on faster.
     pub fn is_stuck(&self) -> bool {
-        self.found_nothing && self.aim() == Aim::Object(Tool::Follow)
+        let is_needed = matches!(self.aim(), Aim::Object(Tool::Follow) | Aim::Circle);
+        self.found_nothing && is_needed
     }
 
     /// Whether a run has been asked for and nothing has come of it yet.
     pub(super) fn is_starting(&self) -> bool {
-        self.following.is_some_and(|following| !following.begun)
+        self.following.as_ref().is_some_and(|run| !run.begun)
     }
 
-    pub(super) fn follow_click(&mut self, frame: usize, at: Point) {
-        self.follow(frame, Target { at, radius: None });
-    }
-
-    pub(super) fn follow(&mut self, start: usize, target: Target) {
+    pub(super) fn follow(&mut self, start: usize, circle: Circle) {
         self.pause();
+        self.stop_asking();
         self.found_nothing = false;
         let marks = &self.object().marks;
         let points = marks.len() + usize::from(!marks.contains_key(&start));
         self.following = Some(Following {
+            start,
+            is_drawn: matches!(circle, Circle::Drawn { .. }),
+            before: (self.object().clone(), self.trouble),
             begun: false,
+            found: false,
             points,
             lost: None,
         });
         self.show(start);
         let run = self.object().next_run();
-        self.jobs.push(Job::Follow { start, target, run });
+        self.jobs.push(Job::Follow { start, circle, run });
     }
 
     /// Keep what was found in one frame. The first is the click itself: points
@@ -86,7 +97,10 @@ impl Session {
         let begins = !following.begun;
         following.begun = true;
         match step.found {
-            Ok(_) => following.lost = None,
+            Ok(_) => {
+                following.lost = None;
+                following.found |= !begins;
+            }
             Err(why) => {
                 following.lost.get_or_insert(Trouble {
                     frame: step.frame,
@@ -121,17 +135,29 @@ impl Session {
 
     /// Nothing more will come from this run.
     pub fn follow_ended(&mut self) {
-        let Some(following) = self.following else {
+        let Some(following) = &self.following else {
             return;
         };
-        self.leave_run();
-        if following.begun {
-            let is_more = self.object().marks.len() > following.points;
+        let Following {
+            start,
+            begun,
+            points,
+            is_drawn,
+            ..
+        } = *following;
+        if self.leave_run() {
+            return;
+        }
+        if begun {
+            let is_more = self.object().marks.len() > points;
             self.found_nothing = self.trouble.is_some() && !is_more;
             self.show_trouble();
         } else {
             // The object is in the frame that was clicked, so stay there.
             self.found_nothing = true;
+            if is_drawn {
+                self.ask_to_draw(start);
+            }
         }
     }
 
@@ -142,26 +168,67 @@ impl Session {
         }
     }
 
-    /// Forget the run, but not where it lost the object.
-    fn leave_run(&mut self) {
-        let following = self.following.take();
-        if let Some(following) = following.filter(|following| following.begun) {
-            self.trouble = following.lost;
+    /// Forget the run, but not where it lost the object. If that was at once, ask for a
+    /// better circle. Gives whether it was.
+    fn leave_run(&mut self) -> bool {
+        let Some(following) = self.following.take().filter(|run| run.begun) else {
+            return false;
+        };
+        self.trouble = following.lost;
+        let Some(clicked) = self.take_back(&following) else {
+            return false;
+        };
+        self.trouble = following.before.1;
+        self.put_down();
+        self.found_nothing = following.is_drawn;
+        if !self.is_done(Step::Object) {
+            self.step = Step::Object;
         }
+        self.ask_again(following.start, clicked);
+        true
+    }
+
+    /// If nothing was found after the click, nothing shows that the right thing was found
+    /// there. Then all is again as it was before, except that undo brings the click back.
+    fn take_back(&mut self, following: &Following) -> Option<Mark> {
+        if following.found || following.lost.is_none() {
+            return None;
+        }
+        let (object, before) = (self.object, &following.before.0);
+        let mut clicked = None;
+        self.edit(TAKE_BACK, |p| {
+            clicked = p.take_back_click(object, following.start);
+            if clicked.is_some() {
+                let object = &mut p.objects[object];
+                object.marks.clone_from(&before.marks);
+                object.missed.clone_from(&before.missed);
+                object.left_out.clone_from(&before.left_out);
+                object.to_check.clone_from(&before.to_check);
+            }
+        });
+        clicked
     }
 
     /// Stop a run, keeping the points so far.
     pub fn stop(&mut self) {
-        if self.is_following() {
-            self.halt();
+        if self.is_following() && !self.halt() {
             self.show_trouble();
         }
     }
 
-    /// Stop a run without going to another frame.
-    pub(super) fn halt(&mut self) {
-        if self.is_following() {
-            self.leave_run();
+    /// Stop a run without going to where it lost the object. Gives whether that was at
+    /// once.
+    pub(super) fn halt(&mut self) -> bool {
+        if !self.is_following() {
+            return false;
+        }
+        self.jobs.push(Job::StopFollowing);
+        self.leave_run()
+    }
+
+    /// Stop a run that is about to be undone.
+    pub(super) fn drop_run(&mut self) {
+        if self.following.take().is_some() {
             self.jobs.push(Job::StopFollowing);
         }
     }

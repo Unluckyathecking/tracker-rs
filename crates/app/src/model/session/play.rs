@@ -16,6 +16,7 @@ impl Session {
             // What is moved in another frame is another change to undo.
             self.history.settle();
             self.resizing = None;
+            self.leave_frame();
         }
     }
 

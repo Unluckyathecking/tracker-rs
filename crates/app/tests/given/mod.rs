@@ -17,7 +17,7 @@ fn graph_with(size: Vec2, length: &str) -> Person<'static> {
     person.drag_on_video(RULE.0, RULE.1);
     person.type_text(length);
     person.press(Key::Enter);
-    person.click_on_video(demo::pixel(0.0));
+    person.click_the_circle_at(demo::pixel(0.0));
     person.wait("tracking to end", |p| p.is_tracked());
     person
 }
@@ -91,7 +91,7 @@ fn a_length_that_was_skipped_can_still_be_given() {
     let mut person = Person::at(LAPTOP);
     open_sample(&mut person);
     person.click("Skip");
-    person.click_on_video(demo::pixel(0.0));
+    person.click_the_circle_at(demo::pixel(0.0));
     person.wait("tracking to end", |p| p.is_tracked());
     person.click("No length given");
     assert_eq!(person.session().aim(), Aim::Length);

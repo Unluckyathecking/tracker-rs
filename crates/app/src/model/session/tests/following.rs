@@ -107,11 +107,13 @@ fn a_new_size_is_followed_again_from_the_click() {
     s.use_size();
     assert_eq!(s.frame(), 0);
     let jobs = s.take_jobs();
-    let [Job::Follow { start, target, run }] = &jobs[..] else {
-        panic!("{jobs:?}");
+    let centre = place(0);
+    let circle = Circle::Drawn {
+        centre,
+        radius: 18.0,
     };
-    assert_eq!((*start, target.at, *run), (0, place(0), 1));
-    assert_eq!(target.radius, Some(18.0));
+    let (start, run) = (0, 1);
+    assert_eq!(jobs, [Job::Follow { start, circle, run }]);
     s.follow_step(&step(0, Ok(tracked(0, 0, 1))));
     s.follow_ended();
     s.undo();
@@ -147,7 +149,7 @@ fn stopping_after_a_miss_still_says_why() {
 fn undo_before_anything_was_found_only_stops_the_run() {
     let mut s = session();
     set_length(&mut s, "1");
-    s.click(0, place(0));
+    s.track(0, circle(place(0)));
     started(&mut s);
     assert!(s.can_undo().is_some());
     s.undo();
@@ -171,11 +173,10 @@ fn a_click_that_adds_no_more_points_is_known() {
     assert!(!s.is_stuck());
     follow_and_lose(&mut s, 20, 22);
     assert!(!s.is_stuck(), "one more was found");
+    // Nothing after the click, so that is not kept either. See `asking.rs`.
     follow_and_lose(&mut s, 22, 23);
-    assert!(s.is_stuck());
-    assert_eq!((s.frame(), frames(&s).len()), (23, 23));
-    s.undo();
-    assert!(!s.is_stuck());
+    assert!(s.was_lost_at_once() && !s.is_stuck());
+    assert_eq!((s.frame(), frames(&s).len()), (22, 22));
 
     // The same places again are nothing new.
     let mut s = lost();
@@ -199,7 +200,7 @@ fn a_click_in_the_last_frame_is_not_a_failure() {
 fn a_run_that_the_user_stops_is_not_a_failure() {
     let mut s = lost();
     s.show(25);
-    s.click(25, place(25));
+    s.track(25, circle(place(25)));
     started(&mut s);
     s.stop();
     assert!(!s.is_stuck());

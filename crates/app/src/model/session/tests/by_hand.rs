@@ -261,7 +261,7 @@ fn zero_leaves_with_the_wrong_point_and_goes_to_the_right_one() {
     marked.remove_point();
     let mut followed = session();
     followed.skip_length();
-    followed.click(4, wrong);
+    followed.track(4, circle(wrong));
     let run = started(&mut followed);
     let mark = Mark {
         pixel: wrong,

@@ -90,7 +90,7 @@ fn a_clip_of_ones_own_takes_as_few_actions() {
         person.drag_on_video(demo::ROD.0, demo::ROD.1);
         person.type_text("1");
         person.press(Key::Enter);
-        person.click_on_video(demo::pixel(0.0));
+        person.click_the_circle_at(demo::pixel(0.0));
         person.wait("tracking to end", |p| p.is_tracked());
         assert_graph_is_right(&person);
         assert!(person.did.len() <= MOST_ACTIONS, "{:#?}", person.did);
@@ -122,6 +122,9 @@ fn the_keyboard_is_enough() {
     person.tab_to("Video. ");
     let ball = demo::pixel(0.0);
     go_to(&mut person, Point::new(320.0, 240.0), ball);
+    person.press(Key::Enter);
+    // The first shows what would be tracked, and the second says yes to it.
+    person.wait("the circle", |p| p.session().aim() == Aim::Outline);
     person.press(Key::Enter);
     person.wait("tracking to end", |p| p.is_tracked());
     assert_graph_is_right(&person);
@@ -301,7 +304,7 @@ fn points_after_it_went_wrong_are_tracked_again() {
         person.click("It went wrong here");
         assert_eq!(person.session().object().marks.len(), 20);
         let time = person.session().clip.time(20);
-        person.click_on_video(demo::pixel(time));
+        person.click_the_circle_at(demo::pixel(time));
         person.wait("tracking to end", |p| p.is_tracked());
         assert_graph_is_right(&person);
         let marks = &person.session().object().marks;
@@ -329,7 +332,7 @@ fn the_graph_is_large_enough_on_a_small_screen() {
         let mut person = Person::at(size);
         open_sample(&mut person);
         person.click("Skip");
-        person.click_on_video(demo::pixel(0.0));
+        person.click_the_circle_at(demo::pixel(0.0));
         person.wait("tracking to end", |p| p.is_tracked());
         person.click("Parabola");
         person.find("No scale is set, so lengths are in pixels.");
@@ -358,7 +361,7 @@ fn more_detail_says_nothing_twice_and_keeps_each_number_on_one_line() {
         let mut person = Person::at(size);
         open_sample(&mut person);
         person.click("Skip");
-        person.click_on_video(demo::pixel(0.0));
+        person.click_the_circle_at(demo::pixel(0.0));
         person.wait("tracking to end", |p| p.is_tracked());
         let window = &person.window;
         // What ± stands for is the only thing there is to say.
@@ -408,7 +411,7 @@ fn losing_the_object_stops_and_one_click_carries_on() {
     person.drop_file(&clips::hidden(&folder));
     person.wait("the clip to open", |p| p.shows_video());
     person.click("Skip");
-    person.click_on_video(demo::pixel(0.0));
+    person.click_the_circle_at(demo::pixel(0.0));
     person.wait("tracking to stop", |p| p.is_tracked());
 
     let trouble = person.session().trouble().expect("the post hides it");
@@ -429,7 +432,7 @@ fn losing_the_object_stops_and_one_click_carries_on() {
     person.click_at(pos2(x, tape.center().y));
     assert_eq!(person.session().frame(), seen);
     person.wait("its picture", |p| p.window.state().is_up_to_date());
-    person.click_on_video(demo::pixel(seen as f64 / 60.0));
+    person.click_the_circle_at(demo::pixel(seen as f64 / 60.0));
     person.wait("tracking to end", |p| p.is_tracked());
     assert_eq!(person.session().trouble(), None);
     let marks = &person.session().object().marks;
@@ -447,7 +450,7 @@ fn a_project_whose_video_moved_asks_where_it_is() {
     person.drop_file(&video);
     person.wait("the clip to open", |p| p.shows_video());
     person.click("Skip");
-    person.click_on_video(demo::pixel(0.0));
+    person.click_the_circle_at(demo::pixel(0.0));
     person.wait("tracking to end", |p| p.is_tracked());
     let marks = person.session().object().marks.clone();
     person.window.state_mut().desk.save_to(file.clone());
@@ -482,7 +485,7 @@ fn a_long_clip_from_a_phone_stays_quick() {
     person.drag_on_video(foot, top);
     person.type_text("1");
     person.press(Key::Enter);
-    person.click_on_video(phone::pixel(0.0));
+    person.click_the_circle_at(phone::pixel(0.0));
     let start = Instant::now();
     person.wait("tracking to end", |p| p.is_tracked());
     let tracking = start.elapsed();

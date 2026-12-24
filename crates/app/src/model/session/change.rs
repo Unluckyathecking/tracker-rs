@@ -11,6 +11,7 @@ pub(super) const SET_LENGTH: &str = "known length";
 pub(super) const MARK: &str = "point put by hand";
 pub(super) const MOVE: &str = "moving a point";
 pub(super) const REMOVE: &str = "removing a point";
+pub(super) const TAKE_BACK: &str = "taking back a click";
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Travel {
@@ -41,6 +42,9 @@ impl Session {
         if self.is_starting() {
             return Some("tracking");
         }
+        if self.can_unask() {
+            return Some("click");
+        }
         self.history.can_undo()
     }
 
@@ -54,7 +58,10 @@ impl Session {
         }
         if self.is_starting() {
             // Nothing has come of it yet, so there is nothing else to take back.
-            self.halt();
+            self.drop_run();
+            return;
+        }
+        if self.unask() {
             return;
         }
         self.travel(Travel::Back);
@@ -66,7 +73,8 @@ impl Session {
     }
 
     fn travel(&mut self, travel: Travel) {
-        self.halt();
+        self.drop_run();
+        self.stop_asking();
         self.resizing = None;
         let before = self.object().marks.clone();
         let parts = self.project().tools.clone();

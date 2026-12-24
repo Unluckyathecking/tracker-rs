@@ -3,6 +3,7 @@
 //! Each part draws one piece of the model and turns what the user does into calls
 //! on it. Nothing here waits for anything.
 
+mod asking;
 mod canvas;
 mod chart;
 mod dialogs;
@@ -11,6 +12,7 @@ mod header;
 mod keys;
 mod overlay;
 mod prompt;
+mod question;
 mod remarks;
 mod results;
 mod screen;
@@ -91,6 +93,11 @@ impl Window {
             session.tick(seconds, self.screen.is_ready(session.frame()));
             ctx.request_repaint();
         }
+        if let Some(session) = self.desk.session_mut()
+            && let Some(job) = session.next_look(&self.pictures)
+        {
+            self.engine.start(job);
+        }
         if let Some(session) = self.desk.session() {
             self.screen.update(ctx, session, &self.pictures);
             if let Some(job) = self.pictures.next(session) {
@@ -109,6 +116,9 @@ impl Window {
 
     pub fn ui(&mut self, ui: &mut Ui) {
         self.take_files(ui);
+        keys::drop_held(ui.ctx());
+        // A text box has let go of the keyboard by the time that its Enter is looked at here.
+        let is_free = asking::is_keyboard_free(ui.ctx());
         if theme::is_short(ui) {
             theme::tighten(ui);
         }
@@ -127,6 +137,9 @@ impl Window {
             || !self.desk.offered().is_empty();
         dialogs::show(ui.ctx(), &mut self.desk, &mut self.dialog, &mut self.tools);
         if !asking {
+            if let Some(session) = self.desk.session_mut() {
+                asking::answer(ui.ctx(), session, &self.screen, is_free);
+            }
             keys::act(ui.ctx(), &mut self.desk, &mut self.dialog, &mut self.tools);
         }
         self.tell_tools();

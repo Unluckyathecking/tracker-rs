@@ -1,8 +1,10 @@
 use super::*;
-use crate::model::testing::{FRAMES, place, session, step, tracked};
+use crate::model::testing::{FRAMES, circle, object, place, session, step, tracked};
 use tracker_core::fit::Model;
+use tracker_core::follow::Circle;
 use tracker_core::track::Miss;
 
+mod asking;
 mod by_hand;
 mod exports;
 mod following;
@@ -25,10 +27,10 @@ fn started(s: &mut Session) -> u32 {
     }
 }
 
-/// Click in frame `start`, and find the object in every frame up to `end`.
+/// Say yes to a circle in frame `start`, and find the object in every frame up to `end`.
 fn follow(s: &mut Session, start: usize, end: usize) -> u32 {
     s.show(start);
-    s.click(start, place(start));
+    s.track(start, circle(place(start)));
     let run = started(s);
     for frame in start..end {
         s.follow_step(&step(frame, Ok(tracked(frame, start, run))));
@@ -176,7 +178,7 @@ fn what_the_core_notes_about_a_curve_is_told_before_the_rest() {
 fn swinging() -> Session {
     let mut s = session();
     set_length(&mut s, "1");
-    s.click(0, place(0));
+    s.track(0, circle(place(0)));
     let run = started(&mut s);
     for frame in 0..FRAMES {
         let mut mark = tracked(frame, 0, run);

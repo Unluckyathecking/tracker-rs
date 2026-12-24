@@ -12,6 +12,9 @@ use std::io;
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::time::Duration;
+use tracker_core::geom::Point;
+use tracker_core::image::Yuv;
+use tracker_core::track::{Guess, Object};
 use tracker_core::video::{Stop, Video};
 
 /// How long to wait for files still being written when the program ends. The window
@@ -40,6 +43,7 @@ pub struct Native {
     clip_turn: Turn,
     follow_turn: Turn,
     work_turn: Turn,
+    look_turn: Turn,
     /// The open clip, for the work of tools.
     video: Option<Video>,
     /// For the thread that reads the open clip.
@@ -76,6 +80,7 @@ impl Native {
             clip_turn: Turn::default(),
             follow_turn: Turn::default(),
             work_turn: Turn::default(),
+            look_turn: Turn::default(),
             video: None,
             orders: None,
             decoding: channel(),
@@ -143,6 +148,7 @@ impl Native {
         // Whatever was being followed or worked on was in the clip before.
         self.follow_turn.next();
         self.work_turn.next();
+        self.look_turn.next();
         self.video = Some(video.clone());
         if let Some(before) = self.orders.take() {
             before.close();
@@ -184,6 +190,21 @@ impl Native {
         }));
         if started.is_err() {
             refused.tell(refuse(NO_ROOM));
+        }
+    }
+
+    /// Look at a picture on a thread of its own, as neither drawing nor decoding may wait
+    /// for it. When it cannot be done, nothing was found.
+    fn look(&self, request: u64, picture: Yuv, at: Point) {
+        let teller = self.teller(self.look_turn.next());
+        let answer = move |guess| News::Looked { request, guess };
+        let refused = teller.clone();
+        let started = (self.start)(Box::new(move || {
+            let guess = guarded(|| Object::guess(&picture, at));
+            teller.tell(answer(guess.unwrap_or(Guess::Nothing)));
+        }));
+        if started.is_err() {
+            refused.tell(answer(Guess::Nothing));
         }
     }
 
@@ -239,12 +260,17 @@ impl Engine for Native {
                 Some(orders) => orders.show(Show { request, from, to }),
                 None => self.answer(News::Shown { request }),
             },
-            Job::Follow { start, target, run } => {
+            Job::Look {
+                request,
+                picture,
+                at,
+            } => self.look(request, picture, at),
+            Job::Follow { start, circle, run } => {
                 let tell = self.teller(self.follow_turn.next());
                 match &self.orders {
                     Some(orders) => orders.follow(Follow {
                         start,
-                        target,
+                        circle,
                         run,
                         tell,
                     }),
@@ -311,6 +337,7 @@ impl Engine for Native {
         self.stop_opening();
         self.follow_turn.next();
         self.work_turn.next();
+        self.look_turn.next();
         if let Some(Writer { work, written }) = self.writer.take() {
             drop(work);
             let _ = written.recv_timeout(PATIENCE);
@@ -478,9 +505,9 @@ mod tests {
     fn follow() -> Job {
         Job::Follow {
             start: 0,
-            target: tracker_core::follow::Target {
-                at: tracker_core::geom::Point::new(1.0, 1.0),
-                radius: None,
+            circle: tracker_core::follow::Circle::Drawn {
+                centre: Point::new(1.0, 1.0),
+                radius: 5.0,
             },
             run: 0,
         }
