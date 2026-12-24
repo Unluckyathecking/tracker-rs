@@ -164,3 +164,29 @@ fn a_ball_in_plain_view_is_not_doubted() {
     println!("PASSMARK plain view: {doubted} of 50 scenes flagged (at most 2)");
     assert!(doubted <= 2);
 }
+
+/// Going back through a clip is the same motion with time running the other way.
+#[test]
+fn a_fast_ball_is_followed_as_well_backwards() {
+    let scene = Scene {
+        noise: 2.0,
+        ..Scene::default()
+    };
+    // Further each time than would be searched without knowing its speed.
+    let poses = |direction: f64| -> Vec<(f64, Pose)> {
+        [20.3, 80.3, 170.3, 290.3, 440.3, 610.3]
+            .into_iter()
+            .zip(0..)
+            .map(|(x, k)| {
+                let pose = Pose {
+                    centre: Point::new(x, 200.0),
+                    angle: 0.05 * f64::from(k * k),
+                };
+                (direction * f64::from(k) / 30.0, pose)
+            })
+            .collect()
+    };
+    let forwards = follow(&scene, &poses(1.0), 5);
+    assert!(rms(&forwards) < 0.1);
+    assert_eq!(forwards, follow(&scene, &poses(-1.0), 5));
+}

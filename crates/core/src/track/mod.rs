@@ -362,7 +362,8 @@ impl Tracker {
     fn accept(&mut self, image: Yuv, time: f64, fix: &Fix) {
         let pose = fix.pose();
         let elapsed = time - self.known.time;
-        let rates = (elapsed > 0.0).then(|| {
+        // Less than zero when following backwards.
+        let rates = (elapsed != 0.0).then(|| {
             let moved = pose.centre - self.known.pose.centre;
             let turned = pose.angle - self.known.pose.angle;
             (moved * (1.0 / elapsed), turned / elapsed)
