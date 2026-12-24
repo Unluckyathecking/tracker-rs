@@ -5,6 +5,14 @@ use nalgebra::{Matrix3, SMatrix, SVector, SymmetricEigen, Vector3};
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
+mod marks;
+
+pub(crate) use marks::{Correction, MOST as MOST_MARKS};
+pub use marks::{MARKS_ADVICE, Replaced};
+
+/// Pixels between the ends of a line below which it has no length.
+const NO_LENGTH: f64 = 1e-6;
+
 /// How well a person can place a point by hand, in pixels.
 pub const CLICK_SIGMA: f64 = 0.5;
 
@@ -37,6 +45,11 @@ pub struct Calibration {
     pub lens: Lens,
     /// Without a scale, lengths are in pixels.
     pub scale: Option<Scale>,
+    /// Marks between the two ends of a scale line along a ruler, in order. With its
+    /// ends, all are the same real distance apart. Set them with
+    /// [`Calibration::with_marks`]. For any other scale this must be empty.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub marks_between: Vec<Point>,
     /// Where the axes cross, in pixels, if the user has placed them. Otherwise
     /// [`Project::zero`](crate::project::Project::zero) says.
     pub origin: Option<Point>,
@@ -55,6 +68,17 @@ pub enum CalibrationError {
         "Those four corners do not make a rectangle seen at an angle. Place them in order around it."
     )]
     BadRectangle,
+    #[error(
+        "The gaps between the marks on the ruler differ too much. One may be missing, or out of \
+         order. Place a mark at every step from one end to the other."
+    )]
+    UnevenMarks,
+    #[error("The marks do not fit a straight ruler. At least one is out of place. Check each one.")]
+    StrayMark,
+    #[error("There are too many marks on the ruler. Place no more than {MOST_MARKS}.")]
+    TooManyMarks,
+    #[error("The marks along the ruler do not go with the scale that is set. Set the scale again.")]
+    LooseMarks,
 }
 
 impl Lens {
@@ -133,6 +157,7 @@ impl Calibration {
         Self {
             lens: Lens::perfect(width, height),
             scale: None,
+            marks_between: Vec::new(),
             origin: None,
             angle: 0.0,
             unit: "m".into(),
@@ -150,6 +175,9 @@ impl Calibration {
     /// `origin` is where the axes cross, which can depend on more than what is here.
     /// So ask [`Project::mapping`](crate::project::Project::mapping).
     pub(crate) fn mapping(&self, origin: Point) -> Result<Mapping, CalibrationError> {
+        if let Some(correction) = self.correction()? {
+            return self.corrected(&correction, &Correction::SURE, origin);
+        }
         let plane = match self.scale {
             None => scaling(1.0),
             Some(Scale::Line { a, b, length }) => {
@@ -157,7 +185,7 @@ impl Calibration {
                 if !(length.is_finite() && length > 0.0) {
                     return Err(CalibrationError::BadLength);
                 }
-                if !pixels.is_finite() || pixels < 1e-6 {
+                if !pixels.is_finite() || pixels < NO_LENGTH {
                     return Err(CalibrationError::NoLine);
                 }
                 scaling(length / pixels)
@@ -173,6 +201,10 @@ impl Calibration {
                 homography(corners.map(|c| self.lens.straighten(c)), width, height)?
             }
         };
+        self.on_plane(plane, origin)
+    }
+
+    fn on_plane(&self, plane: Matrix3<f64>, origin: Point) -> Result<Mapping, CalibrationError> {
         let back = plane.try_inverse().ok_or(CalibrationError::BadRectangle)?;
         let origin = apply(&plane, self.lens.straighten(origin));
         Ok(Mapping {
@@ -185,10 +217,15 @@ impl Calibration {
     }
 
     /// Fractional uncertainty of every length, from placing the scale by hand.
-    /// It is shared by all points, so it is not part of any one error bar.
-    pub fn scale_uncertainty(&self) -> f64 {
+    /// It is shared by all points, so it is not part of any one error bar. `None` if
+    /// marks along a ruler correct the picture: then it differs over the picture, and no
+    /// one number would do.
+    pub fn scale_uncertainty(&self) -> Option<f64> {
+        if self.along_marks_uncertainty().is_some() {
+            return None;
+        }
         let ends = CLICK_SIGMA * std::f64::consts::SQRT_2;
-        match self.scale {
+        Some(match self.scale {
             None => 0.0,
             Some(Scale::Line { a, b, .. }) => ends / a.distance(b).max(1.0),
             Some(Scale::Rectangle { corners, .. }) => {
@@ -197,7 +234,7 @@ impl Calibration {
                     .fold(f64::INFINITY, f64::min);
                 ends / shortest.max(1.0)
             }
-        }
+        })
     }
 
     /// What [`Calibration::scale_uncertainty`] cannot tell, as a sentence for the user. A
@@ -205,9 +242,11 @@ impl Calibration {
     pub fn not_covered(&self) -> String {
         const DISTANCE: &str = "a scale nearer to the camera or further away than the object";
         const LENS: &str = "a lens that bends the picture";
-        let limits = match self.scale {
+        let limits: &[&str] = match self.scale {
             None => return String::new(),
-            Some(Scale::Line { .. } | Scale::Rectangle { .. }) => [DISTANCE, LENS],
+            // The uncertainty then covers what the marks leave open about the lens.
+            Some(Scale::Line { .. }) if self.along_marks_uncertainty().is_some() => &[DISTANCE],
+            Some(Scale::Line { .. } | Scale::Rectangle { .. }) => &[DISTANCE, LENS],
         };
         format!("The uncertainty does not cover {}.", limits.join(", or "))
     }
@@ -314,7 +353,7 @@ mod tests {
         );
         let cov = m.covariance(Point::new(200.0, 100.0), Cov2::round(1.0));
         assert!((cov.sigma_x() - 0.01).abs() < 1e-9);
-        assert!((cal.scale_uncertainty() - 0.5 * 2f64.sqrt() / 200.0).abs() < 1e-12);
+        assert!((cal.scale_uncertainty().unwrap() - 0.5 * 2f64.sqrt() / 200.0).abs() < 1e-12);
     }
 
     #[test]

@@ -45,7 +45,7 @@ pub struct Steady {
 /// Velocities from straight lines through the positions in `span`, and what
 /// follows from them. `scale_uncertainty` is a fraction, as given by
 /// [`crate::calibration::Calibration::scale_uncertainty`], and is included in
-/// every uncertainty.
+/// every uncertainty. Marks along a ruler give no such fraction.
 ///
 /// Only frames showing every object count. The velocities are averages over
 /// them: if an object speeds up or slows down by too little to show, the

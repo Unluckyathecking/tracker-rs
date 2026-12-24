@@ -29,7 +29,7 @@ pub fn solve(model: Model, runs: &[&[Datum]]) -> Result<DVector<f64>, FitError> 
 }
 
 /// Levenberg-Marquardt from a good start.
-fn refine(model: Model, runs: &[&[Datum]], mut p: DVector<f64>) -> DVector<f64> {
+pub fn refine(model: Model, runs: &[&[Datum]], mut p: DVector<f64>) -> DVector<f64> {
     let mut damping = 1e-3;
     let mut here = Meeting::new(model, runs, &p);
     for _ in 0..100 {
