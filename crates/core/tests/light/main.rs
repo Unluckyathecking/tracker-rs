@@ -5,3 +5,4 @@ mod peaks;
 mod picture;
 mod profile;
 mod region;
+mod wavelength;
