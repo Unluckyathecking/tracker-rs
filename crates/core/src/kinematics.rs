@@ -1,6 +1,6 @@
 //! Speed and acceleration from positions at uneven times.
 
-use crate::geom::{Cov2, Measured, Point};
+use crate::geom::{Cov2, Measured, Point, small_sample_widening};
 use nalgebra::{Matrix3, Vector3};
 use serde::{Deserialize, Serialize};
 
@@ -8,7 +8,8 @@ pub const MIN_WINDOW: usize = 3;
 pub const MAX_WINDOW: usize = 31;
 pub const DEFAULT_WINDOW: usize = 7;
 
-/// Fits with fewer points than this say too little about the noise.
+/// Noise is judged from this many neighbours whatever the smoothing, so that the
+/// misfit of a wide window is not mistaken for noise.
 const NOISE_WINDOW: usize = 5;
 
 /// One tracked position in world units.
@@ -52,12 +53,15 @@ pub struct State {
 /// Fit a quadratic through the `window` points nearest each sample, using their
 /// real times (Savitzky and Golay 1964, without their even spacing).
 ///
-/// Samples must be in time order with no repeats. The stated uncertainties of
+/// Samples must be in time order with no repeats. Any that are not finite are
+/// left out of the result. The stated uncertainties of
 /// the positions set their relative weights; the overall noise level comes from
 /// the scatter about the fits when there are enough points to judge it.
 pub fn differentiate(samples: &[Sample], window: usize) -> Vec<State> {
     let window = window.clamp(MIN_WINDOW, MAX_WINDOW);
+    let samples: Vec<Sample> = samples.iter().copied().filter(is_usable).collect();
     let axis = |value: fn(&Sample) -> (f64, f64)| -> Vec<[Option<Measured>; 3]> {
+        let typical = median(samples.iter().map(|s| value(s).1).collect());
         let points: Vec<Datum> = samples
             .iter()
             .map(|s| {
@@ -65,7 +69,8 @@ pub fn differentiate(samples: &[Sample], window: usize) -> Vec<State> {
                 Datum {
                     time: s.time,
                     value,
-                    sigma: sigma.max(1e-12),
+                    // One point claiming perfection must not outweigh the rest.
+                    sigma: sigma.max(typical / 100.0).max(1e-12),
                 }
             })
             .collect();
@@ -86,6 +91,16 @@ pub fn differentiate(samples: &[Sample], window: usize) -> Vec<State> {
         .collect()
 }
 
+fn is_usable(s: &Sample) -> bool {
+    let c = s.cov;
+    s.time.is_finite() && s.position.is_finite() && (c.xx + c.xy + c.yy).is_finite()
+}
+
+fn median(mut values: Vec<f64>) -> f64 {
+    values.sort_by(f64::total_cmp);
+    values.get(values.len() / 2).copied().unwrap_or(0.0)
+}
+
 #[derive(Clone, Copy)]
 struct Datum {
     time: f64,
@@ -100,7 +115,7 @@ struct Quadratic {
 }
 
 fn along_axis(points: &[Datum], window: usize) -> Vec<[Option<Measured>; 3]> {
-    let noise = noise_factor(points, window.max(NOISE_WINDOW));
+    let noise = noise_factor(points);
     (0..points.len())
         .map(|i| {
             let here = Measured::new(points[i].value, points[i].sigma * noise);
@@ -116,34 +131,44 @@ fn along_axis(points: &[Datum], window: usize) -> Vec<[Option<Measured>; 3]> {
         .collect()
 }
 
-/// The `window` samples around `i`, shifted inwards at the ends.
+/// The `window` samples closest in time to sample `i`, which need not lie evenly
+/// about it beside a gap or at the ends.
 fn nearest(points: &[Datum], i: usize, window: usize) -> &[Datum] {
-    let n = window.min(points.len());
-    let start = i.saturating_sub(n / 2).min(points.len() - n);
-    &points[start..start + n]
+    let (mut lo, mut hi) = (i, i + 1);
+    let away = |k: usize| (points[k].time - points[i].time).abs();
+    while hi - lo < window.min(points.len()) {
+        if hi == points.len() || (lo > 0 && away(lo - 1) <= away(hi)) {
+            lo -= 1;
+        } else {
+            hi += 1;
+        }
+    }
+    &points[lo..hi]
 }
 
 /// How much larger the real scatter is than the stated uncertainties.
-fn noise_factor(points: &[Datum], window: usize) -> f64 {
-    let (mut chi2, mut freedom) = (0.0, 0.0);
+fn noise_factor(points: &[Datum]) -> f64 {
     // Overlapping windows are fine for an average.
-    for group in points.windows(window) {
-        if let Some(fit) = quadratic(group, group[window / 2].time) {
+    let groups: Vec<&[Datum]> = (0..points.len())
+        .map(|i| nearest(points, i, NOISE_WINDOW))
+        .filter(|g| g.len() == NOISE_WINDOW)
+        .collect();
+    let span = |g: &[Datum]| g[g.len() - 1].time - g[0].time;
+    let usual = median(groups.iter().map(|g| span(g)).collect());
+    let (mut chi2, mut freedom) = (0.0, 0.0);
+    // Misfit across a gap is not noise.
+    for group in groups.iter().filter(|g| span(g) <= 2.0 * usual) {
+        if let Some(fit) = quadratic(group, group[0].time) {
             chi2 += fit.chi2;
-            freedom += (window - 3) as f64;
+            freedom += (group.len() - 3) as f64;
         }
     }
     if freedom == 0.0 {
         return 1.0;
     }
-    let factor = (chi2 / freedom).sqrt();
-    // A short track can look quiet by luck. Do not let that shrink the bars.
-    const ENOUGH: usize = 15;
-    if points.len() < ENOUGH {
-        factor.max(1.0)
-    } else {
-        factor
-    }
+    // No track is free of error, even one that never moves.
+    const LEAST: f64 = 0.1;
+    (chi2 / freedom).sqrt().max(LEAST) * small_sample_widening(points.len() - 3)
 }
 
 fn quadratic(points: &[Datum], at: f64) -> Option<Quadratic> {
@@ -273,6 +298,73 @@ mod tests {
         assert_eq!(states.len(), 2);
         assert!(states[0].velocity.is_none() && states[0].acceleration.is_none());
         assert_eq!(states[1].position.x.value, 0.15000000000000002);
+    }
+
+    #[test]
+    fn a_short_noisy_track_still_widens_its_bars() {
+        let mut rng = Noise::new(11);
+        let (mut inside, mut total) = (0u32, 0u32);
+        for _ in 0..500 {
+            let samples: Vec<Sample> = (0..7)
+                .map(|i| {
+                    let t = f64::from(i) / 30.0;
+                    let error = Point::new(rng.gaussian(), rng.gaussian()) * 0.004;
+                    sample(t, throw(t) + error, 0.001)
+                })
+                .collect();
+            // The window is longer than the track.
+            for s in differentiate(&samples, 9) {
+                let speed = s.velocity.unwrap().y;
+                inside += u32::from((speed.value - 4.0 - G * s.time).abs() < 1.96 * speed.sigma);
+                total += 1;
+            }
+        }
+        let coverage = f64::from(inside) / f64::from(total);
+        println!(
+            "PASSMARK coverage of speed over 7 points: {:.1} %",
+            100.0 * coverage
+        );
+        assert!((0.90..=0.98).contains(&coverage), "{coverage}");
+    }
+
+    #[test]
+    fn a_gap_neither_bends_nor_blurs_its_neighbours() {
+        let turn = std::f64::consts::TAU;
+        let whole: Vec<Sample> = (0..90)
+            .map(|i| {
+                let t = f64::from(i) / 30.0;
+                sample(t, Point::new((turn * t).sin(), 0.0), 1e-3)
+            })
+            .collect();
+        let samples = [&whole[..40], &whole[55..]].concat();
+        let usual = differentiate(&whole, 7)[0].position.x.sigma;
+        for s in differentiate(&samples, 7) {
+            let truth = turn * (turn * s.time).cos();
+            let speed = s.velocity.unwrap().x.value;
+            // No worse than at the end of a track, where points lie on one side too.
+            assert!(
+                (speed - truth).abs() < 0.9,
+                "{speed} for {truth} at {}",
+                s.time
+            );
+            assert!(s.position.x.sigma < 1.2 * usual);
+        }
+    }
+
+    #[test]
+    fn broken_samples_are_left_out() {
+        let mut samples: Vec<Sample> = (0..20)
+            .map(|i| sample(f64::from(i) / 30.0, throw(f64::from(i) / 30.0), 0.001))
+            .collect();
+        samples[4].position.y = f64::NAN;
+        samples[9].cov.xx = f64::NAN;
+        samples[12].cov = Cov2::default();
+        let states = differentiate(&samples, 7);
+        assert_eq!(states.len(), 18);
+        assert!(states.iter().all(|s| {
+            let a = s.acceleration.unwrap().y;
+            (a.value - G).abs() < 1e-3 && a.sigma > 0.0 && a.sigma.is_finite()
+        }));
     }
 
     #[test]

@@ -1,6 +1,6 @@
 //! Fit standard curves to a position against time.
 
-use crate::geom::Measured;
+use crate::geom::{Measured, small_sample_widening};
 use nalgebra::{DMatrix, DVector};
 use serde::{Deserialize, Serialize};
 use std::f64::consts::TAU;
@@ -25,6 +25,8 @@ pub struct Datum {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Fit {
     pub model: Model,
+    /// Time of the first point. The curve's `t` counts from here.
+    pub start: f64,
     /// In the order of [`Model::parameters`]. Uncertainties include the scatter
     /// of the points about the curve.
     pub parameters: Vec<Measured>,
@@ -108,7 +110,7 @@ impl Fit {
         if self.model == Model::DampedSine {
             p[4] = 1.0 / p[4];
         }
-        self.model.inner(&p, time)
+        self.model.inner(&p, time - self.start)
     }
 }
 
@@ -118,13 +120,23 @@ pub fn fit(model: Model, data: &[Datum]) -> Result<Fit, FitError> {
     if data.len() <= count {
         return Err(FitError::TooFewPoints(count + 1));
     }
-    let start = first_guess(model, data).ok_or(FitError::Undetermined)?;
-    let best = refine(model, data, start);
-    let (normal, _, chi2) = normal_equations(model, data, &best);
+    // Counting from the first point keeps growing and turning terms well scaled.
+    let start = data.iter().map(|d| d.time).fold(f64::INFINITY, f64::min);
+    let data: Vec<Datum> = data
+        .iter()
+        .map(|d| Datum {
+            time: d.time - start,
+            ..*d
+        })
+        .collect();
+    let guess = first_guess(model, &data).ok_or(FitError::Undetermined)?;
+    let best = refine(model, &data, guess);
+    let (normal, _, chi2) = normal_equations(model, &data, &best);
     let cov = normal.try_inverse().ok_or(FitError::Undetermined)?;
     // The scatter about the curve sets the noise level, as for derivatives.
-    let noise = chi2 / (data.len() - count) as f64;
-    let sigma = |k: usize| (cov[(k, k)] * noise).max(0.0).sqrt();
+    let freedom = data.len() - count;
+    let noise = (chi2 / freedom as f64).sqrt() * small_sample_widening(freedom);
+    let sigma = |k: usize| cov[(k, k)].max(0.0).sqrt() * noise;
     let mut parameters: Vec<Measured> = (0..count)
         .map(|k| Measured::new(best[k], sigma(k)))
         .collect();
@@ -141,6 +153,7 @@ pub fn fit(model: Model, data: &[Datum]) -> Result<Fit, FitError> {
         .sum();
     Ok(Fit {
         model,
+        start,
         parameters,
         rms: (square / data.len() as f64).sqrt(),
     })
@@ -180,12 +193,7 @@ fn linear(data: &[Datum], shapes: &[&dyn Fn(f64) -> f64]) -> Option<(DVector<f64
 /// Only the frequency and decay rate are hard to guess, so try many of each and
 /// solve for the rest directly.
 fn first_guess(model: Model, data: &[Datum]) -> Option<DVector<f64>> {
-    let (first, last) = data
-        .iter()
-        .fold((f64::INFINITY, f64::NEG_INFINITY), |(a, b), d| {
-            (a.min(d.time), b.max(d.time))
-        });
-    let span = last - first;
+    let span = data.iter().map(|d| d.time).fold(0.0, f64::max);
     if span <= 0.0 {
         return None;
     }
@@ -199,9 +207,11 @@ fn first_guess(model: Model, data: &[Datum]) -> Option<DVector<f64>> {
     };
     let wave = |rates: &[f64]| {
         // From a third of a turn in the whole clip up to three samples a turn.
-        let top = data.len() / 3;
-        let turns = (1..=6 * top.max(1)).map(|i| 0.33 * 1.03f64.powi(i as i32).max(i as f64 / 2.0));
-        let tries = turns.take_while(|n| *n <= top.max(1) as f64).flat_map(|n| {
+        // Half-turn steps are the widest that cannot miss a peak.
+        const MOST_TURNS: usize = 300;
+        let top = (data.len() / 3).clamp(1, MOST_TURNS);
+        let turns = std::iter::once(0.33).chain((1..=2 * top).map(|i| i as f64 / 2.0));
+        let tries = turns.flat_map(|n| {
             let w = TAU * n / span;
             rates.iter().map(move |rate| (w, *rate))
         });
@@ -309,9 +319,12 @@ mod tests {
     }
 
     fn check(model: Model, truth: &[f64], n: usize) {
+        // Late in a long video, where times are large.
+        const LATE: f64 = 600.0;
+        const RUNS: u32 = 400;
         let mut rng = Noise::new(3);
-        let (mut inside, mut total) = (0u32, 0u32);
-        for _ in 0..100 {
+        let mut inside = vec![0u32; truth.len()];
+        for _ in 0..RUNS {
             let mut p = truth.to_vec();
             if matches!(model, Model::Sine | Model::DampedSine) {
                 p[3] = TAU / p[3];
@@ -319,21 +332,32 @@ mod tests {
             if model == Model::DampedSine {
                 p[4] = 1.0 / p[4];
             }
-            let points = data(n, 0.002, &mut rng, |t| model.inner(&p, t));
+            let mut points = data(n, 0.0, &mut rng, |_| 0.0);
+            let first = points[0].time;
+            for d in &mut points {
+                let t = d.time - first;
+                d.time = LATE + t;
+                d.value = model.inner(&p, t) + 0.002 * rng.gaussian();
+                d.sigma = 0.002;
+            }
             let found = fit(model, &points).unwrap();
             assert!(found.rms < 0.004, "{model:?} rms {}", found.rms);
-            assert!((found.at(0.5) - model.inner(&p, 0.5)).abs() < 0.004);
-            for (m, t) in found.parameters.iter().zip(truth) {
-                inside += u32::from((m.value - t).abs() < 1.96 * m.sigma);
-                total += 1;
+            assert!((found.at(LATE + 0.5) - model.inner(&p, 0.5)).abs() < 0.004);
+            for (k, (m, t)) in found.parameters.iter().zip(truth).enumerate() {
+                inside[k] += u32::from((m.value - t).abs() < 1.96 * m.sigma);
             }
         }
-        let coverage = f64::from(inside) / f64::from(total);
-        println!(
-            "PASSMARK coverage of {model:?} parameters: {:.1} %",
-            100.0 * coverage
-        );
-        assert!((0.90..=0.98).contains(&coverage), "{model:?} {coverage}");
+        for (count, (name, ..)) in inside.iter().zip(model.parameters()) {
+            let coverage = f64::from(*count) / f64::from(RUNS);
+            println!(
+                "PASSMARK coverage of {model:?} {name}: {:.1} %",
+                100.0 * coverage
+            );
+            assert!(
+                (0.90..=0.98).contains(&coverage),
+                "{model:?} {name} {coverage}"
+            );
+        }
     }
 
     #[test]
@@ -347,7 +371,13 @@ mod tests {
 
     #[test]
     fn half_a_swing_and_many_swings_are_both_found() {
-        for (period, n) in [(2.5, 45), (0.25, 150)] {
+        for (period, n) in [
+            (2.5, 45),
+            (0.25, 150),
+            (0.8, 1800),
+            (0.97, 1800),
+            (0.51, 1800),
+        ] {
             let mut rng = Noise::new(5);
             let points = data(n, 1e-4, &mut rng, |t| (TAU * t / period).sin());
             let found = fit(Model::Sine, &points).unwrap();

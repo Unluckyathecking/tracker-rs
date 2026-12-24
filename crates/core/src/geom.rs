@@ -124,6 +124,17 @@ impl Measured {
     }
 }
 
+/// How much to widen a standard uncertainty whose noise level was itself judged
+/// from few spare points, so that 1.96 of them still make a 95 % interval.
+/// Student's t by its expansion about the normal curve (Fisher 1925).
+pub fn small_sample_widening(freedom: usize) -> f64 {
+    const Z: f64 = 1.96;
+    let n = freedom.max(1) as f64;
+    let first = (Z.powi(3) + Z) / 4.0;
+    let second = (5.0 * Z.powi(5) + 16.0 * Z.powi(3) + 3.0 * Z) / 96.0;
+    (Z + first / n + second / (n * n)) / Z
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -132,6 +143,14 @@ mod tests {
     fn rotation_is_anticlockwise_with_y_up() {
         let p = Point::new(1.0, 0.0).rotated(std::f64::consts::FRAC_PI_2);
         assert!(p.distance(Point::new(0.0, 1.0)) < 1e-12);
+    }
+
+    #[test]
+    fn widening_matches_tables_of_t() {
+        for (freedom, t) in [(3, 3.182), (4, 2.776), (10, 2.228), (60, 2.000)] {
+            let found = 1.96 * small_sample_widening(freedom);
+            assert!((found / t - 1.0).abs() < 0.05, "{found} for {t}");
+        }
     }
 
     #[test]

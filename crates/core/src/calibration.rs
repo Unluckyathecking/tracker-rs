@@ -82,33 +82,39 @@ impl Lens {
     }
 
     /// The bulge that makes points along a straight edge line up again.
-    /// Needs three points; the more they span the picture the better.
+    ///
+    /// `None` when the edge says too little: fewer than three points, or an edge
+    /// through the middle of the picture, which a bulging lens leaves straight.
     pub fn from_straight_edge(self, points: &[Point]) -> Option<Self> {
         if points.len() < 3 {
             return None;
         }
+        // Sum of squares off the line, in units of the error of placing a point.
         let bent = |bulge: f64| {
             let lens = Self { bulge, ..self };
             let pts: Vec<Point> = points.iter().map(|p| lens.straighten(*p)).collect();
-            crookedness(&pts)
+            crookedness(&pts) / CLICK_SIGMA.powi(2)
         };
         const LIMIT: f64 = 0.5;
         const STEPS: i32 = 100;
         let at = |i: i32| LIMIT * f64::from(i) / f64::from(STEPS);
         let best = (-STEPS..=STEPS).min_by(|a, b| bent(at(*a)).total_cmp(&bent(at(*b))))?;
+        if best.abs() == STEPS {
+            return None;
+        }
         let (mut lo, mut hi) = (at(best - 1), at(best + 1));
         while hi - lo > 1e-7 {
             let (a, b) = (lo + (hi - lo) / 3.0, hi - (hi - lo) / 3.0);
             if bent(a) < bent(b) { hi = b } else { lo = a }
         }
-        Some(Self {
-            bulge: (lo + hi) / 2.0,
-            ..self
-        })
+        let bulge = (lo + hi) / 2.0;
+        // Ask that a change of 0.1 stand out at four standard deviations.
+        let nearby = bent(bulge - 0.1).min(bent(bulge + 0.1));
+        (nearby - bent(bulge) > 16.0).then_some(Self { bulge, ..self })
     }
 }
 
-/// Spread across the best line over spread along it.
+/// Sum of squared distances from the best line.
 fn crookedness(points: &[Point]) -> f64 {
     let n = points.len() as f64;
     let mean = points.iter().fold(Point::default(), |a, p| a + *p) * (1.0 / n);
@@ -117,8 +123,7 @@ fn crookedness(points: &[Point]) -> f64 {
         let d = nalgebra::Vector2::new(p.x - mean.x, p.y - mean.y);
         m += d * d.transpose();
     }
-    let e = SymmetricEigen::new(m).eigenvalues;
-    e.min().max(0.0) / e.max().max(f64::MIN_POSITIVE)
+    SymmetricEigen::new(m).eigenvalues.min().max(0.0)
 }
 
 impl Calibration {
@@ -360,6 +365,11 @@ mod tests {
             close(real.straighten(real.bend(p)), p, 1e-9);
         }
         assert!(ideal.from_straight_edge(&[Point::default(); 2]).is_none());
+        // Lines through the middle stay straight whatever the lens.
+        let level: Vec<Point> = (0..7)
+            .map(|i| Point::new(100.0 + 280.0 * f64::from(i), 540.0))
+            .collect();
+        assert!(ideal.from_straight_edge(&level).is_none());
     }
 
     #[test]
