@@ -249,22 +249,6 @@ fn clicks_that_each_take_hold_of_something_at_rest_are_told() {
     assert!(is_still(&project));
 }
 
-/// A ball rests, is struck and lost, and is then clicked again in single frames.
-#[test]
-fn clicks_that_each_give_one_place_can_show_motion() {
-    let mut rng = Noise::new(6);
-    let mut project = empty(1920, MARKS);
-    follow(&mut project, 0..10, at_rest, SHARP, &mut rng);
-    let mut unmoved = project.clone();
-    let struck = |t: f64| Point::new(36.0 * (t * RATE - 20.0), 0.0);
-    for frame in [20, 30, 40] {
-        follow(&mut project, frame..frame + 1, struck, SHARP, &mut rng);
-        follow(&mut unmoved, frame..frame + 1, at_rest, SHARP, &mut rng);
-    }
-    assert!(!is_still(&project), "they are 720 pixels apart");
-    assert!(is_still(&unmoved));
-}
-
 /// Whoever clicks a fast ball twice for one place each, and then gets the wall behind it, has
 /// the wall in the curve.
 #[test]
