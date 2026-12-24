@@ -49,14 +49,19 @@ impl Place {
         copies_in(self.0.path())
     }
 
-    /// The work in the only copy there is.
-    fn copy(&self) -> Option<Project> {
+    /// The only copy there is.
+    fn copy_file(&self) -> Option<PathBuf> {
         let folders = std::fs::read_dir(self.copies()).ok()?;
         let files = folders.filter_map(|one| Some(one.ok()?.path().join("project.json")));
         let mut files = files.filter(|file| file.is_file());
         let copy = files.next()?;
         assert_eq!(files.next(), None);
-        Project::open(&copy).ok()
+        Some(copy)
+    }
+
+    /// The work in it.
+    fn copy(&self) -> Option<Project> {
+        Project::open(&self.copy_file()?).ok()
     }
 
     /// Whether the next program has nothing to offer.
@@ -348,6 +353,45 @@ fn work_that_is_not_wanted_now_is_offered_again() {
 
     let mut program = Program::start(place.copies());
     program.wait("the offer", |p| p.sees("The program stopped before"));
+    program.person.click("Discard");
+    program.step();
+    drop(program);
+    assert!(place.is_clear());
+}
+
+/// Its disk may have failed, too.
+#[test]
+fn a_damaged_copy_is_shown_as_that_and_does_not_hide_the_other() {
+    let _alone = alone();
+    let place = Place::new();
+    let mut work = Program::start(place.copies());
+    work.open(&place.video());
+    work.mark(0);
+    let project = work.person.session().project().clone();
+    drop(work);
+    let copy = place.copy_file().unwrap();
+    let whole = std::fs::read(&copy).unwrap();
+    std::fs::write(&copy, &whole[..whole.len() / 2]).unwrap();
+    place.crash(&project);
+
+    let mut program = Program::start(place.copies());
+    program.wait("the offer", |p| p.sees("The program stopped before"));
+    let offered = program.person.window.state().desk.offered().to_vec();
+    let whys = offered.iter().filter_map(|one| one.work.as_ref().err());
+    let whys: Vec<_> = whys.collect();
+    assert!(offered.len() == 2 && whys.len() == 1 && whys[0].for_good);
+    assert!(program.person.sees(&whys[0].why));
+    // There is one to recover, and it is the whole one.
+    program.recover(&place.video());
+    assert_eq!(program.person.session().project(), &project);
+    program.save(place.0.path().join("mine.motion"));
+    drop(program);
+
+    // Nobody but the user removes the other.
+    let mut program = Program::start(place.copies());
+    program.wait("the offer", |p| p.sees("The program stopped before"));
+    let recover = program.person.window.query_by_label("Recover");
+    assert!(recover.is_none());
     program.person.click("Discard");
     program.step();
     drop(program);
