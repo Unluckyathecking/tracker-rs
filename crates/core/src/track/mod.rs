@@ -7,10 +7,11 @@ mod crop;
 mod find;
 mod kernel;
 mod look;
+mod outline;
 mod pattern;
 mod view;
 
-pub use find::{MAX_RADIUS, MIN_RADIUS, Object};
+pub use find::{Guess, MAX_RADIUS, MIN_RADIUS, Object};
 
 use crate::geom::{Cov2, Point};
 use crate::image::Yuv;
