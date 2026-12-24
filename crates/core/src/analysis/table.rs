@@ -6,7 +6,7 @@ use crate::table::{Column, Decimal, Table, Value};
 
 /// A line of the table: a point that is used, or one that is only shown.
 #[derive(Clone, Copy)]
-enum Line<'a> {
+pub(super) enum Line<'a> {
     Used(&'a Row),
     LeftOut(&'a LeftOut),
 }
@@ -18,6 +18,10 @@ impl Line<'_> {
             Self::Used(row) => (row.frame, row.video_time, row.state.time),
             Self::LeftOut(point) => (point.frame, point.video_time, point.time),
         }
+    }
+
+    pub(super) fn frame(self) -> usize {
+        self.when().0
     }
 
     fn by_hand(self) -> &'static str {
@@ -43,15 +47,14 @@ impl Analysis {
     /// The column of [`Analysis::table`] with real time, which curves use.
     pub const TIME_COLUMN: usize = 2;
 
+    /// What that column is called.
+    pub const TIME: &'static str = "Time";
+
     /// Every point with its whole uncertainties. Those left out by the user have their
     /// place only, and are marked as left out. Show [`Analysis::about_uncertainties`]
     /// with it. Graphs and workbooks made from it say what they need to by themselves.
     pub fn table(&self) -> Table {
-        let used = self.rows.iter().map(Line::Used);
-        let mut lines: Vec<Line> = used
-            .chain(self.left_out.iter().map(Line::LeftOut))
-            .collect();
-        lines.sort_by_key(|line| line.when().0);
+        let lines = self.lines();
         let plain = |of: fn((usize, f64, f64)) -> f64| {
             let lines = lines.iter();
             lines.map(move |line| Value::new(of(line.when()), None))
@@ -59,7 +62,7 @@ impl Analysis {
         let mut columns = vec![
             Column::numbers("Frame", "", "", plain(|when| when.0 as f64)),
             Column::numbers("Video time", "", "s", plain(|when| when.1)),
-            Column::numbers("Time", "t", "s", plain(|when| when.2)),
+            Column::numbers(Self::TIME, "t", "s", plain(|when| when.2)),
         ];
         columns.extend(Quantity::ALL.map(|q| {
             let values = lines.iter().map(|line| line.value(self, q));
@@ -83,6 +86,16 @@ impl Analysis {
         left_out.fold(table, |table, k| {
             table.with_left_out(k, true).expect("the line is there")
         })
+    }
+
+    /// One for each row of [`Analysis::table`].
+    pub(super) fn lines(&self) -> Vec<Line<'_>> {
+        let used = self.rows.iter().map(Line::Used);
+        let mut lines: Vec<Line> = used
+            .chain(self.left_out.iter().map(Line::LeftOut))
+            .collect();
+        lines.sort_by_key(|line| line.frame());
+        lines
     }
 
     /// [`Analysis::table`] as the contents of a file that spreadsheets open.

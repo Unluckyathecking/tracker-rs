@@ -1,8 +1,11 @@
 //! A fit that misses its points has uncertainties that are too small, so every number from
-//! it has to say so.
+//! it has to say so, in every file.
 
+use calamine::{Data, Reader, Xlsx};
+use std::io::Cursor;
 use tracker_core::analysis::Analysis;
 use tracker_core::calibration::Scale;
+use tracker_core::export::{Graph, Origin, clipboard, csv, svg, xlsx};
 use tracker_core::fit::{Doubt, Fit, Model};
 use tracker_core::geom::{Cov2, Measured, Point};
 use tracker_core::project::{Axis, Clip, FitChoice, Mark, Project, TrackedObject};
@@ -10,6 +13,7 @@ use tracker_core::synth::Noise;
 use tracker_core::table::{Decimal, Value};
 
 const RATE: f64 = 60.0;
+const AT_LEAST: &str = "uncertainty at least";
 
 /// A ball that speeds up downwards by `pull` metres a second each second, 200 pixels to a
 /// metre. It is followed from one click, and from `again` on from a second one that was
@@ -51,6 +55,65 @@ fn along_y(model: Model) -> FitChoice {
         axis: Axis::Y,
         model,
         between: None,
+    }
+}
+
+/// The page with the graph: what is in each cell of the rows about the fit.
+fn values_in(workbook: Vec<u8>) -> Vec<Vec<Data>> {
+    let mut book: Xlsx<_> = calamine::open_workbook_from_rs(Cursor::new(workbook)).unwrap();
+    let page = book.worksheet_range("Graph").unwrap();
+    let mut rows = page.rows().map(<[Data]>::to_vec);
+    let heading =
+        rows.find(|row| matches!(row.get(1), Some(Data::String(name)) if name == "value"));
+    let mut found = vec![heading.unwrap()];
+    found.extend(rows.take_while(|row| !row[0].to_string().is_empty()));
+    found
+}
+
+#[test]
+fn a_fit_that_misses_gives_no_plain_uncertainty_in_any_file() {
+    let analysis = falling(9.81, 38, 0.0);
+    for (model, misses) in [(Model::Line, true), (Model::Parabola, false)] {
+        let choice = along_y(model);
+        let fit = analysis.fit(choice).unwrap();
+        assert_eq!(fit.doubts.contains(&Doubt::Misses), misses, "{model:?}");
+        let (graph, _) = Graph::of_fit(&analysis, choice, Decimal::Point).unwrap();
+        let table = analysis.table_with_fit(choice, &fit);
+        let values = &graph.best_fit.as_ref().unwrap().values;
+        assert_eq!(values.len(), fit.parameters.len());
+
+        let drawing = svg(&table, &graph, Decimal::Point).unwrap();
+        for found in values {
+            let start = format!(">{}", found.symbol.replace('0', "₀"));
+            let line = drawing
+                .lines()
+                .find(|line| line.contains(&start) && line.contains(" = "));
+            let line = line.unwrap_or_else(|| panic!("no {start} in {drawing}"));
+            assert_eq!(line.contains(AT_LEAST), misses, "{line}");
+            assert_eq!(line.contains('±'), !misses, "{line}");
+        }
+        // What no uncertainty covers is still said.
+        assert!(drawing.contains("The uncertainty does not cover"));
+
+        let cells = values_in(xlsx(&table, &Origin::default(), Some(&graph)).unwrap());
+        let heading = cells[0][2].to_string();
+        assert_eq!(heading, if misses { AT_LEAST } else { "± (95 %)" });
+        assert_eq!(cells.len(), 1 + fit.parameters.len());
+        for (row, found) in cells[1..].iter().zip(&fit.parameters) {
+            // Not made any wider, and still a number.
+            let Data::Float(half) = row[2] else {
+                panic!("{row:?}");
+            };
+            assert!((half - 1.96 * found.sigma).abs() < 1e-12);
+        }
+
+        // These hold only the points, whose uncertainties do not come from the fit.
+        for text in [
+            csv(&table, Decimal::Point),
+            clipboard(&table, Decimal::Point),
+        ] {
+            assert!(text.contains("± y / m (95 %)") && !text.contains(AT_LEAST));
+        }
     }
 }
 

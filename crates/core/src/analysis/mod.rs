@@ -1,12 +1,14 @@
 //! From marks in a video to motion in real units.
 
 mod doubt;
+mod left_over;
 mod notes;
 mod runs;
 mod show;
 mod table;
 mod zero;
 
+pub use left_over::LeftOver;
 pub use show::{Quantity, unit};
 
 use crate::calibration::{CLICK_SIGMA, CalibrationError, Mapping};
@@ -59,7 +61,7 @@ pub struct Analysis {
     pub left_out: Vec<LeftOut>,
     /// Unit of length.
     pub unit: String,
-    /// Things the user should know before trusting the numbers.
+    /// Things the user should know before trusting the numbers, the most serious first.
     pub notes: Vec<String>,
     /// How far out every length may be together, as a fraction, from placing the
     /// scale.

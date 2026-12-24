@@ -4,7 +4,7 @@ use super::{BestFit, FitValue, Graph, GraphError, points};
 use crate::analysis::Analysis;
 use crate::fit::{Fit, Model};
 use crate::project::FitChoice;
-use crate::table::{Column, Decimal, Table, Value, superscript, unit_text};
+use crate::table::{Column, Decimal, Table, superscript, unit_text};
 
 impl Graph {
     /// A curve through the results, for [`Analysis::table`]. With it come notes on
@@ -25,6 +25,30 @@ impl Graph {
             best_fit: Some(best_fit),
         };
         Ok((graph, notes))
+    }
+
+    /// How far each point lies from the curve, for [`Analysis::table_with_fit`]. The curve
+    /// itself is a level line at zero. The title only asks what can be seen.
+    pub fn of_left_over(table: &Table) -> Result<Self, GraphError> {
+        let named = |name: &str| table.columns().iter().position(|c| c.name == name);
+        let (x, y) = named(Analysis::TIME)
+            .zip(named(Analysis::LEFT_OVER))
+            .ok_or(GraphError::NoPoints)?;
+        let mut graph = Self {
+            title: Analysis::PATTERN.into(),
+            x,
+            y,
+            best_fit: None,
+        };
+        let times = || points(table, &graph).map(|p| p.into_iter().map(|p| p.x.value()));
+        let first = times()?.fold(f64::INFINITY, f64::min);
+        let last = times()?.fold(f64::NEG_INFINITY, f64::max);
+        graph.best_fit = Some(BestFit {
+            curve: vec![(first, 0.0), (last, 0.0)],
+            doubts: table.doubts().to_vec(),
+            ..BestFit::default()
+        });
+        Ok(graph)
     }
 }
 
@@ -70,7 +94,7 @@ impl BestFit {
             Some(FitValue {
                 symbol,
                 unit: parameter_unit(&up.unit, &across.unit, ups, acrosses),
-                value: Value::measured(found)?,
+                value: fit.value(found)?,
             })
         });
         Ok(Self {
@@ -79,6 +103,7 @@ impl BestFit {
                 .collect::<Option<_>>()
                 .ok_or(GraphError::BrokenLine)?,
             curve: curve(fit, low, high),
+            doubts: fit.doubts.clone(),
         })
     }
 }
