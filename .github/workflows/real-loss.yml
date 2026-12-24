@@ -59,7 +59,7 @@ jobs:
           python3 -I "$HERE/real_clips/outlines.py" "$CLIPS" "$NOTES" > /dev/null
       # Free clips only from here on, so what is said about each may be shown.
       - run: |
-          PYTHONPATH="$HERE" python3 "$HERE/rule.py" "$CLIPS" "$NOTES" | tee "$OUT/rule.txt"
+          PYTHONPATH="$HERE" python3 "$HERE/rule.py" "$CLIPS" "$NOTES" "$OUT" | tee "$OUT/rule.txt"
           # Where the bob of the one swing that is lost reaches, and whether it is cut off there.
           sed -n '1p;2,62p' "$NOTES/b-pend-90-01-outline.csv" | sed 's/^/LAB BOB /' | tee "$OUT/bob.txt"
         env:

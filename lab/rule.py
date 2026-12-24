@@ -1,4 +1,4 @@
-"""Pixels for each mm along the rule, read from the picture itself: rule.py <clips>."""
+"""Pixels for each mm along the rule, read from the picture itself: rule.py <clips> <notes> <out>."""
 import sys
 from pathlib import Path
 
@@ -23,6 +23,9 @@ for name, along, lines in (("a-slr-02", 1, (440, 660)), ("a-slr-10", 1, (440, 66
     still = np.median(np.stack([p[:, :, 1] for p in seen.values()]), 0)
     if along == 0:
         still = still.T
+    # The rule and nothing else, to count its marks by eye.
+    crop = still[lines[0]:lines[1]].astype(np.uint8)
+    (Path(sys.argv[3]) / f"rule-{name}.pgm").write_bytes(b"P5 %d %d 255\n" % crop.shape[::-1] + crop.tobytes())
     band = still[lines[0]:lines[1]]
     band = (band[:-1] + band[1:]) / 2
     soft = np.stack([np.convolve(line, np.ones(31) / 31, "same") for line in band])
