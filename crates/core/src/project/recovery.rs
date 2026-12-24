@@ -17,10 +17,7 @@ use std::collections::BTreeSet;
 use std::fs::{self, DirBuilder, DirEntry, File, OpenOptions, TryLockError};
 use std::io::{self, ErrorKind};
 use std::path::{Path, PathBuf};
-use std::time::{Duration, SystemTime};
-
-/// A change should not wait longer than this for [`WorkingCopy::keep`].
-pub const KEEP_WITHIN: Duration = Duration::from_secs(3);
+use std::time::SystemTime;
 
 const COPY: &str = "project.json";
 /// Follows the name of the folder that it belongs to.
@@ -29,7 +26,7 @@ const LOCK: &str = ".lock";
 /// The copy of what is open in one window.
 ///
 /// Dropping it leaves the copy where it is, because that also happens when the
-/// program fails. Call [`WorkingCopy::discard`] when the window closes normally.
+/// program fails. Call [`WorkingCopy::discard`] once there is nothing unsaved.
 #[derive(Debug)]
 pub struct WorkingCopy {
     place: Place,
@@ -57,7 +54,7 @@ struct Place {
 }
 
 impl WorkingCopy {
-    /// Make room for the copy of a new window. `folder` is for nothing else, and
+    /// Make room for the copy of a window with unsaved work. `folder` is for nothing else, and
     /// belongs in the user's own data folder on this computer. It is made if it is
     /// not there, for this user only.
     ///
@@ -81,22 +78,7 @@ impl WorkingCopy {
         Ok(())
     }
 
-    /// Say what the student's own file holds, after saving it or opening it, and what
-    /// is open `now`. If that is the same, there is nothing to recover until it changes.
-    /// If the student went on working during the save, it is kept.
-    pub fn saved(&mut self, saved: &Project, now: &Project) -> Result<(), ProjectError> {
-        if saved == now {
-            self.place.remove_copy()?;
-            self.kept = Some(now.clone());
-            return Ok(());
-        }
-        // Write it even if it was the last to be kept, as that copy may be gone: the
-        // student can have gone back to what an earlier save held.
-        self.kept = None;
-        self.keep(now)
-    }
-
-    /// Leave nothing behind.
+    /// Leave nothing behind, as the work has been saved or is not wanted.
     pub fn discard(self) -> io::Result<()> {
         self.place.remove()
     }

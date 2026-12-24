@@ -7,7 +7,7 @@ mod write;
 
 pub use check::{LONGEST, quoted};
 pub use file::ProjectError;
-pub use recovery::{KEEP_WITHIN, LeftBehind, Recoverable, WorkingCopy, recoverable};
+pub use recovery::{LeftBehind, Recoverable, WorkingCopy, recoverable};
 pub use write::{flush, write_whole};
 
 use crate::calibration::{CLICK_SIGMA, Calibration, CalibrationError, Mapping};

@@ -143,56 +143,6 @@ fn a_normal_close_leaves_nothing_behind() {
 }
 
 #[test]
-fn saved_work_is_offered_again_only_once_it_has_changed() {
-    let folder = Folder::new("saved");
-    let mut window = WorkingCopy::new(&folder.0).unwrap();
-    let project = work("throw.mp4", 1);
-    window.keep(&project).unwrap();
-    window.saved(&project, &project).unwrap();
-    window.keep(&project).unwrap();
-    drop(window);
-    assert!(videos(&folder).is_empty());
-    assert!(folder.contents().is_empty());
-
-    let mut window = WorkingCopy::new(&folder.0).unwrap();
-    window.saved(&project, &project).unwrap();
-    window.keep(&work("throw.mp4", 2)).unwrap();
-    drop(window);
-    assert_eq!(videos(&folder), ["throw.mp4"]);
-}
-
-#[test]
-fn work_done_during_a_save_is_still_kept_after_it() {
-    let folder = Folder::new("meanwhile");
-    let [before, after] = [1, 2].map(|marks| work("throw.mp4", marks));
-    // The window got to keep it while the save was running, or it did not.
-    for kept in [true, false] {
-        let mut window = WorkingCopy::new(&folder.0).unwrap();
-        window.keep(&before).unwrap();
-        if kept {
-            window.keep(&after).unwrap();
-        }
-        window.saved(&before, &after).unwrap();
-        drop(window);
-        let one = copies(&folder).remove(0);
-        assert_eq!(*one.project.as_ref().unwrap(), after);
-        one.discard().unwrap();
-    }
-}
-
-#[test]
-fn going_back_to_an_earlier_save_during_a_save_is_kept_too() {
-    let folder = Folder::new("back");
-    let [first, second] = [1, 2].map(|marks| work("throw.mp4", marks));
-    let mut window = WorkingCopy::new(&folder.0).unwrap();
-    window.saved(&first, &first).unwrap();
-    window.saved(&second, &first).unwrap();
-    drop(window);
-    let one = copies(&folder).remove(0);
-    assert_eq!(one.project.unwrap(), first);
-}
-
-#[test]
 fn work_that_has_not_changed_is_not_written_again() {
     let folder = Folder::new("unchanged");
     let mut window = WorkingCopy::new(&folder.0).unwrap();
