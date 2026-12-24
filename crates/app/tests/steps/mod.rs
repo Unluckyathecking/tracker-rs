@@ -110,3 +110,72 @@ fn the_axes_tilt_with_a_drag() {
     person.click("Undo");
     assert_eq!(person.session().graph(), level);
 }
+
+#[test]
+fn the_line_ends_at_the_last_movement_of_a_drag() {
+    let mut person = Person::at(LAPTOP);
+    open_sample(&mut person);
+    let (from, to) = (person.on_screen(RULE.0), person.on_screen(RULE.1));
+    person.drag_heard_late(from, to);
+    let line = person.session().line();
+    assert!(has_line(&person, RULE.0, RULE.1), "{line:?}");
+    person.type_text("1");
+    person.press(Key::Enter);
+    assert_eq!(length(&person), (1.0, "m"));
+}
+
+/// Of the line, the axes and the fitted part.
+#[test]
+fn handles_go_along_with_the_last_movement_of_a_drag() {
+    let mut person = Person::at(LAPTOP);
+    open_sample(&mut person);
+    person.drag_on_video(RULE.0, RULE.1);
+    let (end, elsewhere) = (
+        person.find("Second end of the line"),
+        Point::new(300.0, 60.0),
+    );
+    let to = person.on_screen(elsewhere);
+    person.drag_heard_late(end, to);
+    let line = person.session().line();
+    assert!(has_line(&person, RULE.0, elsewhere), "{line:?}");
+
+    let mut person = Person::at(LAPTOP);
+    graph_the_sample(&mut person);
+    person.click("Parabola");
+    let (zero, arrow) = (
+        person.find("Zero point"),
+        person.find("Direction of the axes"),
+    );
+    let (start, end) = (
+        person.find("Start of the fitted part"),
+        person.find("End of the fitted part"),
+    );
+    let tilted = zero + Vec2::angled(-0.3) * zero.distance(arrow);
+    let moves = [
+        ("zero", zero, zero + Vec2::new(60.0, -40.0)),
+        ("axes", arrow, tilted),
+        ("fitted part", start, start.lerp(end, 0.4)),
+    ];
+    for (name, from, to) in moves {
+        let before = person.session().project().clone();
+        person.drag(from, to);
+        let right = place_of_handles(&person);
+        person.click("Undo");
+        assert_eq!(person.session().project(), &before, "{name}");
+        assert_ne!(place_of_handles(&person), right, "{name}");
+        person.drag_heard_late(from, to);
+        let found = place_of_handles(&person);
+        let is_right = found.iter().zip(right).all(|(a, b)| (a - b).abs() < 0.01);
+        assert!(is_right, "{name}: {found:?}, not {right:?}");
+        person.click("Undo");
+    }
+}
+
+/// The zero point, the angle of the axes, and the start of the fitted part.
+fn place_of_handles(person: &Person<'_>) -> [f64; 4] {
+    let session = person.session();
+    let calibration = &session.project().calibration;
+    let start = session.fitted_stretch().expect("a curve is drawn").0;
+    let origin = calibration.origin.unwrap_or_default();
+    [origin.x, origin.y, calibration.angle, start]
+}
