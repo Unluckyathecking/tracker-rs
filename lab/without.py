@@ -12,7 +12,7 @@ CASES = [
     ("a lost click before the places", LOOK, " && !self.was_lost_at_once()", "", FLOW, "comes_last_after_a_click"),
     ("only the part in use", "crates/core/src/project/to_check.rs", "self.range.is_none_or(|range| range.uses(frame)) && ", "", FLOW, "places_outside_the_part"),
     ("the blur straight after the places", TRACK, BLUR + OTHERS, OTHERS + BLUR, CLI, "what_helps_against_a_blur_is_said_once"),
-    ("asked at the end of the clip too", TRACK, "lost.and_then(", "lost.filter(|_| run.gave_up()).and_then(", CLI, "a_ball_lost_just_before_the_end"),
+    ("asked at the end of the clip too", TRACK, "lost.and_then(|_| ", "lost.filter(|_| run.gave_up()).and_then(|_| ", CLI, "a_ball_lost_just_before_the_end"),
 ]
 
 
