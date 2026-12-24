@@ -85,6 +85,35 @@ fn a_rival_is_on_show_too_but_fainter() {
     }
 }
 
+/// How many dashes there are to see. Each is made of short lines, one after another, and is
+/// drawn twice, the dark one first.
+fn separate_dashes(person: &Person<'_>, outline: Object) -> usize {
+    let middle = person.on_screen(outline.centre);
+    let edge = person.on_screen(outline.centre + Point::new(outline.radius, 0.0));
+    let on_edge = |p: &Pos2| (p.distance(middle) - middle.distance(edge)).abs() < 1.0;
+    let read = |shape: &Shape| match shape {
+        Shape::LineSegment { points, .. } if points.iter().all(on_edge) => Some(*points),
+        _ => None,
+    };
+    let lines: Vec<_> = shapes(person).iter().filter_map(read).collect();
+    let goes_on = |from: Pos2| lines.iter().any(|line| line[1].distance(from) < 0.01);
+    lines.iter().filter(|line| !goes_on(line[0])).count() / 2
+}
+
+/// Two or three dashes are no circle.
+#[test]
+fn a_very_small_rival_still_looks_like_a_circle() {
+    let ball = object(HERE, 30.0);
+    for size in [LAPTOP_AT_200, LAPTOP] {
+        for radius in [3.0, 5.0, 9.0] {
+            let speck = object(HERE + Point::new(60.0, 0.0), radius);
+            let (person, _) = ask(size, Guess::Unclear(vec![ball, speck]));
+            let count = separate_dashes(&person, speck);
+            assert!(count >= 5, "{count} for {radius} at {size}");
+        }
+    }
+}
+
 /// Where these words are, all of them on show and none on the video.
 fn words_on_show(person: &Person<'_>, size: Vec2, words: &str) -> Rect {
     let is_it = |node: &AccessKitNode<'_>| {
