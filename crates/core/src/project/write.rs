@@ -49,8 +49,12 @@ fn finish(
 /// file, which may already be as long as a name can be.
 fn names() -> impl Iterator<Item = String> {
     const TRIES: usize = 100;
-    let any = || RandomState::new().build_hasher().finish();
-    std::iter::repeat_with(move || format!("tracker-{:016x}.part", any())).take(TRIES)
+    std::iter::repeat_with(|| format!("tracker-{:016x}.part", any_number())).take(TRIES)
+}
+
+/// Different every time, and nobody can tell what comes next.
+pub(super) fn any_number() -> u64 {
+    RandomState::new().build_hasher().finish()
 }
 
 /// Make a file in the same folder as `path`, under the first name that is free. A
