@@ -81,10 +81,28 @@ fn a_project_comes_back_as_it_was_saved() {
     let project = full();
     project.save(&file).unwrap();
     assert_eq!(Project::open(&file).unwrap(), project);
-    assert_eq!(
-        project.video_beside(&file),
-        Some(folder.0.join("throw.mp4"))
-    );
+}
+
+#[test]
+fn only_a_real_file_beside_the_project_is_taken_for_its_video() {
+    let folder = Folder::new("beside");
+    let (file, video) = (folder.0.join("throw.json"), folder.0.join("throw.mp4"));
+    let project = full();
+    assert_eq!(project.video_beside(&file), None);
+    std::fs::create_dir(&video).unwrap();
+    assert_eq!(project.video_beside(&file), None);
+    std::fs::remove_dir(&video).unwrap();
+    std::fs::write(&video, "").unwrap();
+    assert_eq!(project.video_beside(&file), Some(video.clone()));
+    // A link can lead to another computer, and following it would contact that.
+    #[cfg(unix)]
+    {
+        let elsewhere = folder.0.join("elsewhere.mp4");
+        std::fs::rename(&video, &elsewhere).unwrap();
+        std::os::unix::fs::symlink(&elsewhere, &video).unwrap();
+        assert!(video.is_file());
+        assert_eq!(project.video_beside(&file), None);
+    }
 }
 
 fn written() -> Value {
