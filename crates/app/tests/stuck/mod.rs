@@ -1,7 +1,8 @@
 //! Clicks on the object that lead no further.
 
 use super::*;
-use egui_kittest::kittest::NodeT;
+use eframe::egui::accesskit::Live;
+use egui_kittest::kittest::{AccessKitNode, NodeT};
 use gap::Gap;
 use tracker_app::model::{Engine, Job, News};
 use tracker_core::follow::{self, Circle, IF_BLURRED, TAKEN_BACK};
@@ -291,8 +292,13 @@ fn person_who_lost_it<'a>(size: Vec2, moved: fn(f64) -> Point, why: Miss) -> Per
 }
 
 /// What helps against a blur comes after everything there is to do, and all of it shows.
+/// A question is read out with its hint, so that text says it as well.
 fn assert_ends_with_blur(person: &Person<'_>, what: &str) {
-    let label = person.window.get_by_label_contains(IF_BLURRED);
+    let is_shown = |node: &AccessKitNode<'_>| {
+        let says_it = node.value().is_some_and(|value| value.contains(IF_BLURRED));
+        node.role() == Role::Label && node.live() != Live::Polite && says_it
+    };
+    let label = person.window.get_by(is_shown);
     let words = label.accesskit_node().value().unwrap_or_default();
     assert!(words.ends_with(IF_BLURRED), "{what}: {words}");
     let (told, all) = (label.rect(), person.window.ctx.content_rect());
