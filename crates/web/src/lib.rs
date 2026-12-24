@@ -20,13 +20,8 @@ impl Timing {
     /// `ticks` is the time of every packet in the order stored, `resolution` how many
     /// make a second. For MP4 and MOV, `moov` holds the contents of that box.
     #[wasm_bindgen(constructor)]
-    pub fn new(
-        ticks: &[f64],
-        resolution: f64,
-        moov: Option<Vec<u8>>,
-        track: u32,
-    ) -> Result<Self, JsError> {
-        let shown = moov.map_or(Ok(edits::ALL), |moov| edits::shown(&moov, track))?;
+    pub fn new(ticks: &[f64], resolution: f64, moov: Option<Vec<u8>>) -> Result<Self, JsError> {
+        let shown = moov.map_or(Ok(edits::ALL), |moov| edits::shown(&moov))?;
         let ticks: Vec<_> = ticks.iter().map(|tick| tick.round() as i64).collect();
         order::base(resolution)
             .and_then(|base| order::order(base, &ticks, &shown))
