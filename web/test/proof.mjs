@@ -38,6 +38,9 @@ function expected(browser, clip) {
  * and the clip must say that light cannot be measured in it. */
 const levelsVary = (name) => name.includes("hdr");
 
+/** Clips that must end in a warning, with every frame before it right. */
+const damaged = (name) => name.includes("damaged");
+
 const levels = (off) => off.map((most) => most.toFixed(2)).join(" ");
 
 /** What is wrong with a clip that opened. */
@@ -50,8 +53,10 @@ function faults(browser, name, clip) {
   if (!clip.size) found.push("size");
   if (!clip.count) found.push("number of frames");
   if (!(clip.times < 1e-9)) found.push(`times differ by ${clip.times} s`);
-  for (const part of ["all", "middle", "last", "shown"]) {
-    const { frames, misplaced, wrongTimes, off } = clip[part];
+  if (damaged(name) !== Boolean(clip.all.problem)) found.push(clip.all.problem ?? "no warning");
+  for (const part of clip.all.problem ? ["all"] : ["all", "middle", "last", "shown"]) {
+    const { frames, misplaced, wrongTimes, off, problem } = clip[part];
+    if (problem && part !== "all") found.push(`${part}: ${problem}`);
     if (frames === 0) found.push(`${part}: no frames`);
     if (misplaced > 0) found.push(`${part}: ${misplaced} frames like their neighbours`);
     if (wrongTimes > 0) found.push(`${part}: ${wrongTimes} times`);
@@ -73,7 +78,9 @@ for (const browser of process.argv.slice(2)) {
       ? `not played: ${clip.problem}`
       : clip.fault
         ? ""
-        : `${clip.all.frames} frames, off by ${levels(clip.all.off)}${levelsVary(name) ? " (not judged)" : ""}, ` +
+        : clip.all.problem
+          ? `${clip.all.frames} frames, off by ${levels(clip.all.off)}, then: ${clip.all.problem}`
+          : `${clip.all.frames} frames, off by ${levels(clip.all.off)}${levelsVary(name) ? " (not judged)" : ""}, ` +
           `shown ${levels(clip.shown.off)}, ` +
           `${clip.rate.toFixed(0)} frames/s, page held ${clip.held.toFixed(0)} ms${wanted ? "" : " (a surprise)"}`;
     console.log(`${wrong.length ? "WRONG" : "right"} ${name.padEnd(26)} ${right} ${wrong.join("; ")}`);
