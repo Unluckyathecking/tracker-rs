@@ -23,6 +23,9 @@ pub enum Guess {
     /// picture cannot say which was meant, so ask. A single one does not look like the
     /// place clicked, so that could be something else in front of it.
     Unclear(Vec<Object>),
+    /// Only one thing there has a clear outline, but its middle is far from the click. Ask
+    /// whether it was meant.
+    Far(Object),
     /// Nothing there has an outline that goes all the way round.
     Nothing,
 }
@@ -46,9 +49,34 @@ const CLEARLY: f64 = 2.0;
 /// Most choices to offer.
 const CHOICES: usize = 3;
 
+/// How far from a click the middle of what was clicked may be, as a share of the picture's
+/// diagonal, since a large picture is shown smaller. A hand on a mouse is off by some pixels
+/// of the screen. An outline further off belongs to something else more often than not, such
+/// as the apparatus around a small ball. Chosen, not measured on people.
+const AIM: f64 = 0.01;
+
+/// The same as a share of the radius, for small things.
+const WITHIN: f64 = 0.75;
+
 impl Object {
-    /// Centre and size judged from the picture, when it is clear what was clicked.
+    /// What a click means. Only a clear answer may be followed without asking. To follow it
+    /// or one that was chosen, give its centre and radius as the
+    /// [`Target`](crate::follow::Target).
     pub fn guess(image: &Yuv, click: Point) -> Guess {
+        let diagonal = (image.width as f64).hypot(image.height as f64);
+        match Self::outlined(image, click) {
+            Guess::Clear(object)
+                if object.centre.distance(click) > (AIM * diagonal).min(WITHIN * object.radius) =>
+            {
+                Guess::Far(object)
+            }
+            guess => guess,
+        }
+    }
+
+    /// Centre and size judged from the picture alone, however far off the middle the click
+    /// is, so never [`Guess::Far`].
+    pub fn outlined(image: &Yuv, click: Point) -> Guess {
         let rivals = rivals(outlines(image, click));
         match rivals[..] {
             [] => Guess::Nothing,
@@ -57,7 +85,7 @@ impl Object {
         }
     }
 
-    /// As [`guess`](Self::guess), for when nobody can be asked. Of those about as
+    /// As [`outlined`](Self::outlined), for when nobody can be asked. Of those about as
     /// clear as the clearest, a marking takes up a good part of the object it is on,
     /// while a board is many times larger than the ball before it. With nothing
     /// there, the click and a usual size.

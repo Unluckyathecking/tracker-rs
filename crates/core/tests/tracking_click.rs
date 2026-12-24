@@ -71,7 +71,7 @@ fn is(found: &Object, centre: Point, radius: f64) -> bool {
 const BALL: Point = Point { x: 240.4, y: 170.7 };
 
 fn guess(layers: Vec<Layer>, away: Point) -> Guess {
-    Object::guess(&paint(&layers, 2.0, 5), BALL + away)
+    Object::outlined(&paint(&layers, 2.0, 5), BALL + away)
 }
 
 fn assert_clear(name: &str, layers: Vec<Layer>, radius: f64) {
@@ -117,7 +117,7 @@ fn a_click_on_a_glint_offers_the_ball() {
         let offered = match &found {
             Guess::Clear(one) => is(one, BALL, 20.0),
             Guess::Unclear(choices) => choices.iter().any(|o| is(o, BALL, 20.0)),
-            Guess::Nothing => false,
+            Guess::Far(_) | Guess::Nothing => false,
         };
         assert!(offered, "{radius}: {found:?}");
     }
@@ -179,7 +179,7 @@ fn blurred_ball_before_a_board(name: &str, board: (Point, f64), radius: f64, sme
         .collect();
     let moments: Vec<&[Layer]> = moments.iter().map(|m| &m[..]).collect();
     for noise in [1.0, 2.0, 4.0] {
-        let found = Object::guess(&paint_moving(&moments, noise, 5), BALL);
+        let found = Object::outlined(&paint_moving(&moments, noise, 5), BALL);
         assert!(
             !matches!(found, Guess::Clear(_)),
             "{name}, {noise}: {found:?}"
@@ -291,16 +291,38 @@ fn a_spinning_ball_is_clicked_at_its_centre() {
         let angle = within(0.0, 6.3);
         let away = Point::new(within(0.0, 0.6) * radius, 0.0).rotated(within(0.0, 6.3));
         let image = scene.render(Pose { centre, angle }, k as u64);
-        let off = match Object::guess(&image, centre + away) {
+        let off = match Object::outlined(&image, centre + away) {
             Guess::Clear(object) => object.centre.distance(centre),
             Guess::Unclear(all) => {
                 let largest = all.iter().max_by(|a, b| a.radius.total_cmp(&b.radius));
                 largest.unwrap().centre.distance(centre)
             }
-            Guess::Nothing => panic!("{k}: nothing found"),
+            other => panic!("{k}: {other:?}"),
         };
         println!("PASSMARK clicked centre, radius {radius}: {off:.2} px off");
         assert!(off < 0.5, "{k}");
+    }
+}
+
+/// The outline is right, but clicked so far off that something else may have been meant.
+#[test]
+fn an_outline_far_from_the_click_is_a_question() {
+    let image = |radius| paint(&[disc(BALL, radius, 190.0)], 2.0, 5);
+    // The picture is 600 px across its corners, so 6 px off is far, or less for a small ball.
+    for (radius, near, far) in [(60.0, 5.0, 7.0), (60.0, 5.0, 40.0), (7.0, 4.5, 6.0)] {
+        for angle in [0.0, 2.0, 4.0] {
+            let click = |away: f64| BALL + Point::new(away, 0.0).rotated(angle);
+            let found = Object::guess(&image(radius), click(near));
+            assert!(
+                matches!(&found, Guess::Clear(o) if is(o, BALL, radius)),
+                "{radius}, {near}: {found:?}"
+            );
+            let found = Object::guess(&image(radius), click(far));
+            assert!(
+                matches!(&found, Guess::Far(o) if is(o, BALL, radius)),
+                "{radius}, {far}: {found:?}"
+            );
+        }
     }
 }
 
@@ -353,7 +375,7 @@ fn a_ball_in_clutter_is_found_or_asked_about() {
     let mut tally = Tally::default();
     for seed in (0..SCENES).chain(HARD) {
         let (image, centre, radius, click) = cluttered(seed).unwrap();
-        match Object::guess(&image, click) {
+        match Object::outlined(&image, click) {
             Guess::Clear(o) if is(&o, centre, radius) => tally.right += 1,
             Guess::Clear(o) => {
                 println!("{seed}: {centre:?} {radius:.1} clicked {click:?} but {o:?}");
@@ -361,7 +383,7 @@ fn a_ball_in_clutter_is_found_or_asked_about() {
             }
             Guess::Unclear(all) if all.iter().any(|o| is(o, centre, radius)) => tally.asked += 1,
             Guess::Unclear(_) => tally.asked_without_it += 1,
-            Guess::Nothing => tally.nothing += 1,
+            Guess::Far(_) | Guess::Nothing => tally.nothing += 1,
         }
     }
     println!("PASSMARK a click in clutter, {SCENES} scenes: {tally:?}");
