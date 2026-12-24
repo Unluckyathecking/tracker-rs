@@ -156,3 +156,89 @@ fn the_window_wakes_itself_until_the_circle_counts_as_seen() {
         assert!(delay.unwrap().as_secs_f64() <= 0.4, "{delay:?}");
     }
 }
+
+/// Quick as a double click, but by a hand that is not still. A long press is no better.
+#[test]
+fn a_second_click_beside_the_first_is_no_edge_yet() {
+    let ways: [fn(&mut Person<'_>, Pos2); 3] = [
+        |person, at| {
+            move_to(person, at);
+            quick_click(person, at);
+        },
+        |person, at| {
+            move_to(person, at);
+            button(person, at, true);
+            pass(person, 1.0);
+            button(person, at, false);
+        },
+        tap_at,
+    ];
+    for click in ways {
+        let (mut person, held) = person_at(LAPTOP);
+        let at = person.on_screen(HERE);
+        click(&mut person, at);
+        held.answer(Guess::Nothing);
+        pass(&mut person, 0.6);
+
+        let beside = at + Vec2::new(4.0, 0.0);
+        click(&mut person, at);
+        click(&mut person, beside);
+        pass(&mut person, 0.6);
+        assert!(held.followed().is_empty());
+        assert!(person.sees("Click the edge of the object."));
+        click(&mut person, beside);
+        assert_drawn(&held, HERE, in_pixels(&person, 4.0));
+    }
+}
+
+/// That click is for the menu, and so is the rest of a double click.
+#[test]
+fn the_click_that_closes_a_menu_says_yes_to_nothing() {
+    for is_asked in [true, false] {
+        let (mut person, held) = person_at(LAPTOP);
+        let at = rest(&mut person, HERE);
+        if is_asked {
+            quick_click(&mut person, at);
+        }
+        held.answer(Guess::Clear(object(HERE, 15.0)));
+        pass(&mut person, 0.6);
+        // The pointer stays where it is.
+        person.tab_to("Menu");
+        person.press(Key::Space);
+        pass(&mut person, 0.6);
+        let is_open = |p: &Person<'_>| p.window.query_by_label("Keyboard shortcuts").is_some();
+        assert!(is_open(&person));
+        quick_click(&mut person, at);
+        assert!(!is_open(&person));
+        quick_click(&mut person, at);
+        pass(&mut person, 0.6);
+        assert_still_open(&person, &held, &format!("asked before: {is_asked}"));
+        quick_click(&mut person, at);
+        assert_eq!(held.followed().len(), 1);
+    }
+}
+
+/// Nobody saw it while another frame was on show.
+#[test]
+fn a_question_that_comes_back_has_to_be_seen_again() {
+    let (mut person, held) = person_at(LAPTOP);
+    let at = person.on_screen(HERE);
+    move_to(&mut person, at);
+    quick_click(&mut person, at);
+    held.answer(Guess::Clear(object(HERE, 15.0)));
+    pass(&mut person, 0.6);
+    key(&mut person, Key::ArrowRight, true);
+    key(&mut person, Key::ArrowRight, false);
+    pass(&mut person, 1.0);
+    assert_eq!(
+        (person.session().frame(), person.session().offered()),
+        (1, None)
+    );
+    key(&mut person, Key::ArrowLeft, true);
+    assert!(person.session().offered().is_some());
+    quick_click(&mut person, at);
+    pass(&mut person, 0.6);
+    assert_still_open(&person, &held, "back again");
+    quick_click(&mut person, at);
+    assert_eq!(held.followed().len(), 1);
+}
