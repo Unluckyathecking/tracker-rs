@@ -253,8 +253,8 @@ fn beyond_marks(project: &Project, used: &Used) -> Option<String> {
 }
 
 /// `run` has at least one row, all placed by one click or each by its own.
-pub(super) fn off_the_curve(run: &[&Row], size: Value, unit: &str) -> String {
-    let (first, last) = (run[0], run[run.len() - 1]);
+pub(super) fn off_the_curve(run: &[Row], size: Value, unit: &str) -> String {
+    let (first, last) = (&run[0], &run[run.len() - 1]);
     let which = if run.len() == 1 {
         format!("The point in frame {} lies", first.frame)
     } else {
