@@ -324,3 +324,37 @@ fn too_few_points_is_said_in_words() {
     let error = Graph::of_fit(&analyse(&bounce()), choice, Decimal::Point).unwrap_err();
     assert_eq!(error, GraphError::Fit(FitError::TooFewPoints(4)));
 }
+
+/// A spreadsheet's own line through them would have far too small an uncertainty.
+#[test]
+fn speeds_and_accelerations_come_with_a_warning_about_fitting_them() {
+    let note = "Neighbouring speeds are worked out from some of the same marks, and so are \
+                neighbouring accelerations. A line fitted to them in a spreadsheet looks more \
+                certain than it is. For a gradient with a more reliable ±, fit a curve to the \
+                positions in Open Physics Tracker.";
+    let table = analyse(&bounce()).table();
+    let only = |quantities: &[Quantity]| {
+        let columns: Vec<usize> = quantities.iter().map(|q| q.column()).collect();
+        table.choose(&columns).unwrap()
+    };
+    let mut two_marks = bounce();
+    two_marks.objects[0].marks.retain(|frame, _| *frame < 2);
+    for (table, times) in [
+        (table.clone(), 1),
+        (table.sorted_by(0, Direction::Down).unwrap(), 1),
+        (only(&[Quantity::Y, Quantity::Vy]), 1),
+        (only(&[Quantity::Ay]), 1),
+        (only(&[Quantity::X, Quantity::Y]), 0),
+        // Too few for any speed.
+        (analyse(&two_marks).table(), 0),
+    ] {
+        let page: Vec<String> = page(&table, None).into_iter().map(|line| line.1).collect();
+        for text in [
+            csv(&table, Decimal::Point),
+            clipboard(&table, Decimal::Point),
+            page.join("\n"),
+        ] {
+            assert_eq!(text.matches(note).count(), times, "{text}");
+        }
+    }
+}

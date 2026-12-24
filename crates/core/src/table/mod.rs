@@ -33,6 +33,8 @@ pub struct Column {
     /// Such as `m` or `m/s^2`. Empty if there is none.
     pub unit: String,
     pub cells: Cells,
+    /// What to know before using its numbers. Exports print it, once if columns share it.
+    pub note: String,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -88,6 +90,7 @@ impl Column {
             symbol: symbol.into(),
             unit: unit.into(),
             cells: Cells::Numbers(values.into_iter().collect()),
+            note: String::new(),
         }
     }
 
@@ -97,6 +100,14 @@ impl Column {
             symbol: String::new(),
             unit: String::new(),
             cells: Cells::Text(notes.into_iter().map(Into::into).collect()),
+            note: String::new(),
+        }
+    }
+
+    pub fn with_note(self, note: &str) -> Self {
+        Self {
+            note: note.into(),
+            ..self
         }
     }
 
@@ -252,6 +263,19 @@ impl Table {
             let start = "Each number in a column headed ± is half the width of a 95 % interval.";
             format!("{start} {full}").trim_end().to_owned()
         })
+    }
+
+    /// The notes of its columns that hold any number, each once.
+    pub(crate) fn column_notes(&self) -> Vec<&str> {
+        let mut notes = Vec::new();
+        for column in &self.columns {
+            let is_used = (0..column.len()).any(|row| column.value(row).is_some());
+            let note = column.note.as_str();
+            if is_used && !note.is_empty() && !notes.contains(&note) {
+                notes.push(note);
+            }
+        }
+        notes
     }
 
     /// Say what the uncertainties cover. Whatever is made from the table prints it.

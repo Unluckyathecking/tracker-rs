@@ -190,6 +190,7 @@ fn write_origin(
     if let Some(meaning) = &uncertainty {
         lines.push(("Uncertainty", meaning));
     }
+    lines.extend(table.column_notes().into_iter().map(|note| ("Note", note)));
     lines.extend(explained.iter().map(|words| ("Best fit", words.as_str())));
     if table.any_left_out() {
         let meaning = "Rows marked yes under \"left out\" were not used in any fit.";
