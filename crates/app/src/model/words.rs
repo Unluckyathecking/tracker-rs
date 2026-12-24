@@ -134,6 +134,7 @@ mod tests {
             ],
             rms: 0.0,
             offsets: Vec::new(),
+            doubts: Vec::new(),
         };
         let told = parameters(&fit, Axis::Y, "m");
         assert_eq!(told[0].1, "y0");
@@ -157,6 +158,7 @@ mod tests {
                 parameters: vec![Measured::new(1.0, 0.1); model.parameters().len()],
                 rms: 0.0,
                 offsets: Vec::new(),
+                doubts: Vec::new(),
             };
             let told = parameters(&fit, Axis::X, "m");
             assert_eq!(told.len(), model.parameters().len(), "{model:?}");
