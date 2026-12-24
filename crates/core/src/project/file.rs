@@ -15,7 +15,7 @@ use thiserror::Error;
 const VERSION: u32 = 1;
 
 /// Room for about half a million marks. Anything larger is something else.
-const MAX_BYTES: usize = 128 << 20;
+pub(super) const MAX_BYTES: usize = 128 << 20;
 
 #[derive(Debug, Error)]
 pub enum ProjectError {
@@ -130,7 +130,7 @@ const PORTS: [char; 13] = [
 ];
 
 /// Names that Windows gives to devices, whatever folder and ending they have.
-fn is_device(name: &str) -> bool {
+pub(super) fn is_device(name: &str) -> bool {
     let stem = name.split('.').next().unwrap_or_default().trim_end();
     let stem = stem.to_ascii_uppercase();
     let numbered = ["COM", "LPT"].iter().any(|port| {

@@ -9,6 +9,7 @@ publish.workspace = true
 [dependencies]
 tracker-core.workspace = true
 eframe.workspace = true
+fs4.workspace = true
 egui_plot.workspace = true
 rfd.workspace = true
 serde.workspace = true

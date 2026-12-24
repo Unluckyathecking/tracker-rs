@@ -5,6 +5,7 @@
 //! up, as on a graph.
 
 pub mod analysis;
+pub mod archive;
 pub mod bodies;
 pub mod calibration;
 pub mod clip;
