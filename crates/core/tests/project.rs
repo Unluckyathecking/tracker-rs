@@ -69,7 +69,7 @@ fn full() -> Project {
     ball.missed = [12, 13].into();
     ball.left_out = [4].into();
     ball.bounces = [9].into();
-    ball.filled = [6, 11].into();
+    ball.filled = [(6, 9), (11, 14)].into();
     ball.fit = Some(FitChoice {
         axis: Axis::Y,
         model: Model::Parabola,
@@ -194,8 +194,10 @@ fn impossible_numbers_are_refused() {
         ("/objects/0/missed", json!([u64::MAX])),
         ("/objects/0/left_out", json!([60])),
         ("/objects/0/bounces", json!([9, 60])),
-        ("/objects/0/filled", json!([60])),
-        ("/objects/0/filled", json!([-1])),
+        ("/objects/0/filled", json!({"6": 9, "11": 60})),
+        ("/objects/0/filled", json!({"60": 61})),
+        ("/objects/0/filled", json!({"6": 6})),
+        ("/objects/0/filled", json!({"-1": 6})),
         ("/objects/0/mass/value", json!(0.0)),
         ("/objects/0/mass/value", json!(1e300)),
         ("/objects/0/mass/sigma", json!(1e300)),
