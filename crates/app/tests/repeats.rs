@@ -157,7 +157,9 @@ fn an_average_of_curves_that_miss_their_points_has_no_plus_or_minus() {
     person.wait("tracking to end", |p| p.is_tracked());
     take_tool(&mut person);
     assert!(person.sees("Average of 2 runs."));
-    assert!(person.sees("points in Run 1, Run 2, so the uncertainty of the average is not known."));
+    assert!(
+        person.sees("points in Run 1 and Run 2, so the uncertainty of the average is not known.")
+    );
     let ends = |node: &AccessKitNode<'_>| {
         node.role() == Role::Label
             && node

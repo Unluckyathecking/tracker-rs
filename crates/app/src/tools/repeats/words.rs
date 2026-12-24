@@ -32,6 +32,14 @@ pub fn which(list: &[Listed]) -> Vec<String> {
     .collect()
 }
 
+/// The names in a sentence.
+fn all_of(names: &[String]) -> String {
+    match names {
+        [most @ .., last] if !most.is_empty() => format!("{} and {last}", most.join(", ")),
+        _ => names.concat(),
+    }
+}
+
 /// What the ± is made of, if there is one. `unit` is that of the average.
 pub fn about(average: &Average, list: &[Listed], unit: &str) -> Vec<String> {
     if !is_known(list) {
@@ -81,7 +89,7 @@ pub fn warnings(list: &[Listed]) -> Vec<String> {
     if !misses.is_empty() && counted.len() > 1 {
         warnings.push(format!(
             "The curve misses the points in {}, so the uncertainty of the average is not known.",
-            misses.join(", ")
+            all_of(&misses)
         ));
     }
     let mut clips: BTreeMap<&str, Vec<String>> = BTreeMap::new();
@@ -91,7 +99,7 @@ pub fn warnings(list: &[Listed]) -> Vec<String> {
     for names in clips.values().filter(|names| names.len() > 1) {
         warnings.push(format!(
             "{} have videos of the same name. The same video twice is not a repeat.",
-            names.join(", ")
+            all_of(names)
         ));
     }
     let speeds: Vec<Option<f64>> = runs().map(|(_, run)| run.filmed_at).collect();
@@ -119,17 +127,16 @@ fn own_warnings(list: &[Listed]) -> Option<String> {
         .iter()
         .filter(|&&k| !list[k].run.warnings.is_empty());
     let warned: Vec<String> = warned.map(|&k| name(k)).collect();
-    match warned.as_slice() {
-        _ if counted.len() < 2 => None,
-        [] => None,
-        [one] => Some(format!(
-            "{one} has a warning. Read it in the list before you use the average."
-        )),
-        many => Some(format!(
-            "{} have warnings. Read them in the list before you use the average.",
-            many.join(", ")
-        )),
-    }
+    let have = match warned.len() {
+        _ if counted.len() < 2 => return None,
+        0 => return None,
+        1 => "has",
+        _ => "have",
+    };
+    Some(format!(
+        "{} {have} warnings. Read them in the list before you use the average.",
+        all_of(&warned)
+    ))
 }
 
 /// What to check before averaging this number, by its name.
@@ -249,13 +256,13 @@ mod tests {
             assert!(warnings(&list).is_empty());
             told[0].clone()
         };
-        assert!(changed(|run| run.clip = "a".into()).starts_with("Run 1, Run 2 have videos"));
+        assert!(changed(|run| run.clip = "a".into()).starts_with("Run 1 and Run 2 have videos"));
         assert!(changed(|run| run.misses = true).contains("in Run 2, so"));
         assert!(changed(|run| run.filmed_at = Some(240.0)).contains("slow motion"));
         assert!(changed(|run| run.in_part = true).contains("a part of the motion"));
         assert_eq!(
             changed(|run| run.warnings = vec!["Too few points.".into()]),
-            "Run 2 has a warning. Read it in the list before you use the average."
+            "Run 2 has warnings. Read them in the list before you use the average."
         );
     }
 
@@ -267,11 +274,11 @@ mod tests {
         }
         assert_eq!(
             warnings(&list),
-            ["Run 1, Run 3 have warnings. Read them in the list before you use the average."]
+            ["Run 1 and Run 3 have warnings. Read them in the list before you use the average."]
         );
         // It is no trouble in a run that does not count.
         list[0].run.left_out = true;
-        assert!(warnings(&list)[0].starts_with("Run 3 has a warning."));
+        assert!(warnings(&list)[0].starts_with("Run 3 has warnings."));
         list[2].unlike = Some("Not counted.".into());
         list.push(run("d"));
         assert!(warnings(&list).is_empty());
