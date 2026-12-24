@@ -168,7 +168,7 @@ impl Analysis {
                 quoted(&error)
             );
         }
-        text += ",placed by hand,notes\n";
+        text += ",placed by hand,own click error assumed (px),notes\n";
         let about = self.about_table();
         let mut about = quoted(&format!(
             "Each uncertainty is half the width of a 95 % interval.{about}"
@@ -182,7 +182,8 @@ impl Analysis {
                 }
             }
             let by_hand = if row.by_hand { "yes" } else { "no" };
-            text += &format!(",{by_hand},{}\n", std::mem::take(&mut about));
+            let assumed = row.assumed.map(|px| px.to_string()).unwrap_or_default();
+            text += &format!(",{by_hand},{assumed},{}\n", std::mem::take(&mut about));
         }
         text
     }

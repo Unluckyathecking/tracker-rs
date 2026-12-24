@@ -1,7 +1,8 @@
 //! What the user should know before trusting the numbers.
 
 use super::Row;
-use super::runs::{Used, is_wanted};
+use super::runs::{ENOUGH, Used, is_wanted};
+use crate::calibration::CLICK_SIGMA;
 use crate::project::{Project, TrackedObject, quoted};
 use crate::table::{Decimal, Value};
 use std::collections::{BTreeMap, BTreeSet};
@@ -30,6 +31,7 @@ pub(super) fn notes(
         gaps(project, object, rows),
         lost_at_end(project, object, rows),
         restarted(rows),
+        few_clicks(rows),
         without_speed(rows),
         resized(used),
         loose_scale(project),
@@ -153,8 +155,24 @@ fn restarted(rows: &[Row]) -> Option<String> {
         n => counted(n - 1, "time"),
     };
     Some(format!(
-        "The object was clicked again {often}. Positions can jump by about a pixel there. \
-         Speeds, accelerations and curves allow for it."
+        "The object was clicked again {often}. Positions can jump by about a pixel there, \
+         and assume an error of {CLICK_SIGMA} px for each click. Speeds, accelerations and curves \
+         allow for the jump."
+    ))
+}
+
+/// One or two beside tracking get no speed, and to ask for more would be poor advice.
+fn few_clicks(rows: &[Row]) -> Option<String> {
+    let mut errors: Vec<f64> = rows.iter().filter_map(|row| row.assumed).collect();
+    if errors.len() < rows.len().min(3) {
+        return None;
+    }
+    errors.sort_by(f64::total_cmp);
+    let (least, most) = (errors.first()?, errors.last()?);
+    let up_to = if least < most { "up to " } else { "" };
+    Some(format!(
+        "Too few marks to judge your clicking, so positions, speeds and accelerations assume \
+         {up_to}{most} px. Mark at least {ENOUGH} frames by hand."
     ))
 }
 
@@ -165,8 +183,8 @@ fn without_speed(rows: &[Row]) -> Option<String> {
         .count();
     (n > 0).then(|| {
         format!(
-            "{} no speed or acceleration. That takes three followed from the same click, or \
-             three placed by hand.",
+            "{} no speed or acceleration. That takes 3 followed from the same click, or 3 \
+             placed by hand, though it takes {ENOUGH} to judge your clicking.",
             if n == 1 {
                 "1 point has".into()
             } else {
