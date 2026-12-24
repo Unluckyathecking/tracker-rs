@@ -46,10 +46,14 @@ pub fn run(options: &Options) -> Result<()> {
             (curve.text, curve.table)
         }
         Some(Err(why)) => {
+            report::warnings_without_curve(&analysis);
             note(&format!("Note: The curve does not fit. {why}"));
             (String::new(), analysis.table())
         }
-        None => (String::new(), analysis.table()),
+        None => {
+            report::warnings_without_curve(&analysis);
+            (String::new(), analysis.table())
+        }
     };
     let Some(csv) = &options.csv else {
         // Only the table, so that it can go straight into another program.

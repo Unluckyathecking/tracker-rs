@@ -206,6 +206,74 @@ fn printed(drawing: &str) -> String {
     words.map(|(words, _)| words).collect::<Vec<_>>().join(" ")
 }
 
+/// The ball followed from one click, for which the wall was taken.
+fn wall() -> Project {
+    let mut project = bounce();
+    for (frame, mark) in &mut project.objects[0].marks {
+        let off = 0.1 * (2.4 * *frame as f64).sin();
+        mark.pixel = Point::new(300.0 + off, 200.0 - off);
+        mark.run = Some(0);
+        mark.cov = Cov2::round(0.05);
+    }
+    project
+}
+
+#[test]
+fn an_object_that_hardly_moved_is_told_once_in_everything_that_is_saved() {
+    let warning = format!("Warning: {}", Doubt::HardlyMoved);
+    let (still, moving) = (wall(), bounce());
+    for (project, times) in [(&still, 1), (&moving, 0)] {
+        let analysis = analyse(project);
+        let with_curve = drawn(project, RISE);
+        let without = Graph {
+            best_fit: None,
+            ..with_curve.clone()
+        };
+        let fit = analysis.fit(RISE).unwrap();
+        let fitted = analysis.table_with_fit(RISE, &fit);
+        let left_over = Graph::of_left_over(&fitted).unwrap();
+        let plain = analysis.table();
+        let mut said = Vec::new();
+        for (table, graph) in [
+            (&plain, &without),
+            (&plain, &with_curve),
+            (&fitted, &without),
+            (&fitted, &with_curve),
+            (&fitted, &left_over),
+        ] {
+            said.push(printed(&svg(table, graph, Decimal::Point).unwrap()));
+            for name in ["Graph", "About"] {
+                said.push(words(table, graph, name));
+            }
+        }
+        for table in [&plain, &fitted] {
+            said.push(csv(table, Decimal::Point));
+            said.push(clipboard(table, Decimal::Point));
+            let about = page(table, None).into_iter().map(|(_, words)| words);
+            said.push(about.collect::<Vec<_>>().join("\n"));
+        }
+        for text in said {
+            assert_eq!(text.matches(&warning).count(), times, "{text}");
+        }
+        // It is not about the curve.
+        let about = page(&fitted, Some(&with_curve));
+        let line = about.iter().find(|(_, words)| *words == warning);
+        assert_eq!(
+            line.map(|(name, _)| name.as_str()),
+            (times > 0).then_some("Object")
+        );
+    }
+}
+
+/// Every word on one page of a workbook.
+fn words(table: &Table, graph: &Graph, name: &str) -> String {
+    let file = xlsx(table, &Origin::default(), Some(graph)).unwrap();
+    let mut book: Xlsx<_> = calamine::open_workbook_from_rs(Cursor::new(file)).unwrap();
+    let page = book.worksheet_range(name).unwrap();
+    let cells = page.used_cells().map(|(_, _, cell)| cell.to_string());
+    cells.collect::<Vec<_>>().join("\n")
+}
+
 #[test]
 fn doubts_are_said_once_wherever_the_curve_is() {
     let project = bounce();

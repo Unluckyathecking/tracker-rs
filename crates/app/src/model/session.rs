@@ -17,7 +17,7 @@ use super::history::History;
 use super::{Clip, Job, Opened, Unit, Version};
 use std::path::PathBuf;
 use tracker_core::analysis::Analysis;
-use tracker_core::fit::Fit;
+use tracker_core::fit::{Doubt, Fit};
 use tracker_core::geom::Point;
 use tracker_core::project::{Axis, FitChoice, Project, TrackedObject};
 
@@ -311,7 +311,8 @@ impl Session {
 
     /// All there is to know before trusting the results, warnings first.
     pub fn remarks(&self) -> Vec<Remark> {
-        let explains = self.doubts(false).chain(self.others());
+        let explains = self.doubts(|doubt| !doubt.is_warning());
+        let explains = explains.chain(self.others());
         let explains = explains.map(|text| Remark {
             text,
             is_warning: false,
@@ -320,13 +321,15 @@ impl Session {
         warnings.chain(explains).collect()
     }
 
-    /// What the core doubts about the curve: as warnings, or to explain its
-    /// uncertainties.
-    fn doubts(&self, warnings: bool) -> impl Iterator<Item = String> {
+    /// What the core doubts about the object, and about the curve if there is one.
+    fn doubts(&self, kind: fn(Doubt) -> bool) -> impl Iterator<Item = String> {
         let fit = self.fit().and_then(|(_, fit)| fit.as_ref().ok());
-        let all = fit.map_or(&[][..], |fit| fit.doubts.as_slice());
+        let all = fit.map_or(&self.analysis().doubts, |fit| &fit.doubts);
+        // While it is still being followed, an object at rest may be about to move.
+        let is_early = !self.is_settled();
         all.iter()
-            .filter(move |doubt| doubt.is_worth_saying(all) && doubt.is_warning() == warnings)
+            .filter(move |doubt| kind(**doubt) && doubt.is_worth_saying(all))
+            .filter(move |doubt| !(is_early && doubt.is_about_object()))
             .map(ToString::to_string)
     }
 
@@ -358,10 +361,11 @@ impl Session {
         // No doubt about the curve matters more than one about its points.
         let is_drawn = matches!(self.fit(), Some((_, Ok(_))));
         let unchecked = self.worked.unchecked.clone().filter(|_| is_drawn);
-        no_curve
-            .into_iter()
+        // If it is the wrong object, nothing else matters.
+        self.doubts(Doubt::is_about_object)
+            .chain(no_curve)
             .chain(unchecked)
-            .chain(self.doubts(true))
+            .chain(self.doubts(|doubt| doubt.is_warning() && !doubt.is_about_object()))
             .chain(of_curve.iter().cloned())
             .chain(notes.cloned())
             .collect()
