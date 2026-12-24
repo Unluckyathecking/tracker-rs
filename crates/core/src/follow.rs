@@ -17,18 +17,28 @@ pub struct Target {
     pub radius: Option<f64>,
 }
 
+/// A circle that was on show before anything was followed, so it is taken as it is. The two
+/// are kept apart because only the first is known to lie on an outline.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Circle {
+    /// Found by the program, see [`Object::guess`], or chosen from those it offered.
+    Found(Object),
+    /// Drawn by the user.
+    Drawn { centre: Point, radius: f64 },
+}
+
 #[derive(Debug, Error)]
 pub enum FollowError {
     #[error(transparent)]
     Video(#[from] VideoError),
     #[error("That point is outside the picture.")]
     Outside,
-    /// Any of these could be what was clicked, clearest first. To follow one, click
-    /// its centre and give its radius.
+    /// Any of these could be what was clicked, clearest first. To follow one, start on it as
+    /// [`Circle::Found`].
     #[error("{}", unclear(.0))]
     Unclear(Vec<Object>),
-    /// This is the only outline there, but its middle is far from what was clicked. To
-    /// follow it, click its centre and give its radius.
+    /// This is the only outline there, but its middle is far from what was clicked. To follow
+    /// it, start on it as [`Circle::Found`].
     #[error(
         "The outline found there has its middle far from the place you clicked. If it is the object, choose it. If not, give the size of the one you want."
     )]
@@ -71,21 +81,38 @@ impl Follower {
         target: Target,
         run: u32,
     ) -> Result<(Self, Mark), FollowError> {
-        let (w, h) = (image.width as f64, image.height as f64);
-        if !((0.0..w).contains(&target.at.x) && (0.0..h).contains(&target.at.y)) {
+        let centre = target.at;
+        if !is_inside(image, centre) {
             return Err(FollowError::Outside);
         }
-        let object = match target.radius {
-            Some(radius) if radius.is_finite() && radius > 0.0 => {
-                Object::sized(image, target.at, radius)
-            }
-            Some(_) => return Err(FollowError::Radius),
-            None => match Object::guess(image, target.at) {
-                Guess::Clear(object) => object,
+        let circle = match target.radius {
+            Some(radius) => Circle::Drawn { centre, radius },
+            None => match Object::guess(image, centre) {
+                Guess::Clear(object) => Circle::Found(object),
                 Guess::Unclear(choices) => return Err(FollowError::Unclear(choices)),
                 Guess::Far(object) => return Err(FollowError::Far(object)),
                 Guess::Nothing => return Err(FollowError::Nothing),
             },
+        };
+        Self::start_on(image, time, circle, run)
+    }
+
+    /// As [`start`](Self::start), but judge nothing: the first mark is the circle itself.
+    pub fn start_on(
+        image: &Yuv,
+        time: f64,
+        circle: Circle,
+        run: u32,
+    ) -> Result<(Self, Mark), FollowError> {
+        let object = match circle {
+            Circle::Found(object) => object,
+            Circle::Drawn { centre, .. } if !is_inside(image, centre) => {
+                return Err(FollowError::Outside);
+            }
+            Circle::Drawn { centre, radius } if radius.is_finite() && radius > 0.0 => {
+                Object::sized(image, centre, radius)
+            }
+            Circle::Drawn { .. } => return Err(FollowError::Radius),
         };
         let tracker = Tracker::new(image, object, time).ok_or(FollowError::Nothing)?;
         let mark = Mark {
@@ -121,6 +148,11 @@ impl Follower {
     }
 }
 
+fn is_inside(image: &Yuv, place: Point) -> bool {
+    let (w, h) = (image.width as f64, image.height as f64);
+    (0.0..w).contains(&place.x) && (0.0..h).contains(&place.y)
+}
+
 /// What happened in one frame.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Step {
@@ -152,6 +184,30 @@ impl Run {
         target: Target,
         run: u32,
     ) -> Result<Self, FollowError> {
+        Self::begin(video, start, end, |picture, time| {
+            Follower::start(picture, time, target, run)
+        })
+    }
+
+    /// As [`start`](Self::start), from a circle that was on show in that frame.
+    pub fn start_on(
+        video: &Video,
+        start: usize,
+        end: usize,
+        circle: Circle,
+        run: u32,
+    ) -> Result<Self, FollowError> {
+        Self::begin(video, start, end, |picture, time| {
+            Follower::start_on(picture, time, circle, run)
+        })
+    }
+
+    fn begin(
+        video: &Video,
+        start: usize,
+        end: usize,
+        follower: impl FnOnce(&Yuv, f64) -> Result<(Follower, Mark), FollowError>,
+    ) -> Result<Self, FollowError> {
         if end < start {
             return Err(FollowError::Order);
         }
@@ -163,7 +219,7 @@ impl Run {
         }
         let time = frame.time;
         let picture = frame.into_yuv().ok_or_else(ended)?;
-        let (follower, mark) = Follower::start(&picture, time, target, run)?;
+        let (follower, mark) = follower(&picture, time)?;
         let end = end.min(video.frame_count() - 1);
         let clicked = Step {
             frame: start,
