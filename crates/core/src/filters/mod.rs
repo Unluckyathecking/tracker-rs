@@ -23,9 +23,12 @@ mod negative;
 mod player;
 mod resize;
 mod shades;
+mod straighten;
 mod strobe;
 mod trails;
 mod turn;
+mod unbend;
+mod warp;
 
 pub use chain::{Chain, Clip};
 pub use moves::Carried;
@@ -114,6 +117,8 @@ filters! {
     deinterlace: Deinterlace,
     turn: Turn,
     resize: Resize,
+    straighten: Straighten,
+    unbend: Unbend,
 }
 
 /// What each filter's description can do.

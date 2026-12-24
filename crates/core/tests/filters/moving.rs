@@ -153,6 +153,10 @@ fn filters_without_a_caution_leave_a_moving_ball_in_place() {
     };
     let (with, without) = (shown(&scene), shown(&empty));
     for filter in Filter::examples(CLIP) {
+        // These change the shape of a ball drawn round, and so have their own tests.
+        if matches!(filter, Filter::Straighten(_) | Filter::Unbend(_)) {
+            continue;
+        }
         let chain = Chain::new(from_ref(&filter), CLIP).unwrap();
         if !chain.cautions().is_empty() {
             continue;
