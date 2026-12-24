@@ -2,6 +2,7 @@
 
 use crate::geom::{Cov2, Measured, Point};
 use nalgebra::{Matrix3, Vector3};
+pub(crate) use noise::hidden_by;
 use serde::{Deserialize, Serialize};
 use spread::{Bends, Noise};
 use std::ops::Range;
@@ -118,7 +119,7 @@ pub(crate) fn differentiate_followed<R: AsRef<[Sample]>>(
 /// How much further off a followed place may be than its scatter shows, because its
 /// neighbours are off with it.
 pub(crate) fn place_widening() -> f64 {
-    noise::hidden_by(FOLLOWED_LINK)
+    hidden_by(FOLLOWED_LINK)
 }
 
 /// As [`differentiate`], but the uncertainties of speed and acceleration are only for the

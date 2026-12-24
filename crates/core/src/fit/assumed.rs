@@ -6,12 +6,18 @@
 use super::equations::Meeting;
 use super::related::widening;
 use super::{Datum, median_step};
+use crate::kinematics::hidden_by;
 use nalgebra::{DMatrix, DVector};
 
 pub struct Assumed {
     /// How much of the error of the point before it in its run each point keeps.
     kept: Vec<f64>,
-    /// Real scatter over the stated, widened for how little there is to judge it by.
+    /// How many times its stated variance each point is taken to have, the same all along a
+    /// run. Stated errors are what the scatter shows, and a link hides part of that. Without
+    /// this, followed points would make places put by hand beside them look too good, and
+    /// those would hide how far off a whole run can be.
+    variances: Vec<f64>,
+    /// Real errors over those, widened for how little there is to judge it by.
     level: f64,
 }
 
@@ -31,16 +37,27 @@ impl Assumed {
             let kept = |p: &[Datum]| link.powf((p[1].time - p[0].time) / step);
             std::iter::once(0.0).chain(run.windows(2).map(kept))
         });
+        let variances = runs.iter().zip(links).flat_map(|(run, link)| {
+            let variance = hidden_by(*link).powi(2);
+            run.iter().map(move |_| variance)
+        });
         let mut assumed = Self {
             kept: kept.collect(),
+            variances: variances.collect(),
             level: 1.0,
         };
-        let (left, square) = assumed.left(runs, &(&meeting.slopes * cov.clone().cholesky()?.l()));
+        assumed.judge(runs, meeting, cov)?;
+        Some(assumed)
+    }
+
+    /// Find the level from how far the points lie from the curve.
+    fn judge(&mut self, runs: &[&[Datum]], meeting: &Meeting, cov: &DMatrix<f64>) -> Option<()> {
+        let (left, square) = self.left(runs, &(&meeting.slopes * cov.clone().cholesky()?.l()));
         if !(left > 0.0 && square > 0.0) {
             return None;
         }
-        assumed.level = (meeting.chi2() / left).sqrt() * widening(left * left / square);
-        Some(assumed)
+        self.level = (meeting.chi2() / left).sqrt() * widening(left * left / square);
+        Some(())
     }
 
     /// What such errors leave about the curve, on average, and the variance of that over
@@ -53,7 +70,7 @@ impl Assumed {
     fn left(&self, runs: &[&[Datum]], curve: &DMatrix<f64>) -> (f64, f64) {
         let linked = self.linked(curve);
         let shared = curve.tr_mul(&linked);
-        let mut left = self.kept.len() as f64 - shared.trace();
+        let mut left = self.variances.iter().sum::<f64>() - shared.trace();
         let mut square = self.squares() - 2.0 * linked.norm_squared() + shared.norm_squared();
         let means = DMatrix::from_column_slice(self.kept.len(), 1, &means(runs));
         let linked = self.linked(&means);
@@ -77,7 +94,7 @@ impl Assumed {
         self.level * variance.max(0.0).sqrt()
     }
 
-    /// The columns times the correlations of the points.
+    /// The columns times the covariances of the points.
     fn linked(&self, columns: &DMatrix<f64>) -> DMatrix<f64> {
         let mut sums = columns.clone();
         for (from, mut to) in columns.column_iter().zip(sums.column_iter_mut()) {
@@ -91,16 +108,19 @@ impl Assumed {
                 after = self.kept[i] * (after + from[i]);
                 to[i - 1] += after;
             }
+            for (sum, variance) in to.iter_mut().zip(&self.variances) {
+                *sum *= variance;
+            }
         }
         sums
     }
 
-    /// Sum of the squares of all correlations.
+    /// Sum of the squares of all covariances.
     fn squares(&self) -> f64 {
         let (mut sum, mut before) = (0.0, 0.0);
-        for kept in &self.kept {
+        for (kept, variance) in self.kept.iter().zip(&self.variances) {
             before = kept * kept * (before + 1.0);
-            sum += 1.0 + 2.0 * before;
+            sum += variance * variance * (1.0 + 2.0 * before);
         }
         sum
     }
@@ -118,14 +138,19 @@ fn means(runs: &[&[Datum]]) -> Vec<f64> {
 
 #[cfg(test)]
 mod tests {
+    use super::super::Model;
     use super::*;
 
     #[test]
-    fn sums_match_the_whole_matrix_of_correlations() {
-        let kept = vec![0.0, 0.8, 0.5, 0.0, 0.9, 0.7];
-        let assumed = Assumed { kept, level: 1.0 };
+    fn sums_match_the_whole_matrix_of_covariances() {
+        let assumed = Assumed {
+            kept: vec![0.0, 0.8, 0.5, 0.0, 0.9, 0.7],
+            variances: vec![7.0, 7.0, 7.0, 1.0, 1.0, 1.0],
+            level: 1.0,
+        };
         let whole = DMatrix::from_fn(6, 6, |i: usize, j: usize| {
-            (i.min(j) + 1..=i.max(j)).map(|k| assumed.kept[k]).product()
+            let kept = (i.min(j) + 1..=i.max(j)).map(|k| assumed.kept[k]);
+            assumed.variances[i] * kept.product::<f64>()
         });
         let columns = DMatrix::from_fn(6, 2, |i, j| ((i + 2) * (j + 3)) as f64 % 5.0 - 1.7);
         assert!((assumed.linked(&columns) - &whole * &columns).norm() < 1e-12);
@@ -134,6 +159,7 @@ mod tests {
         let variance = shares.dot(&(&whole * &shares));
         assert!((assumed.sigma(&shares) - variance.sqrt()).abs() < 1e-12);
     }
+
     #[test]
     fn what_is_left_matches_the_whole_matrix() {
         let datum = |i: usize| Datum {
@@ -146,6 +172,7 @@ mod tests {
         let kept = (0..12).map(|i| if [0, 5, 9].contains(&i) { 0.0 } else { 0.8 });
         let assumed = Assumed {
             kept: kept.collect(),
+            variances: [[7.0; 5].as_slice(), &[1.0; 4], &[3.0; 3]].concat(),
             level: 1.0,
         };
         let mut slopes = DMatrix::from_fn(12, 2, |i, j| (i as f64).powi(j as i32) / data[i].sigma);
@@ -158,5 +185,26 @@ mod tests {
         let (sum, square) = assumed.left(&runs, &curve);
         assert!((sum - shown.trace()).abs() < 1e-9);
         assert!((square - (&shown * &shown).trace()).abs() < 1e-9);
+    }
+
+    #[test]
+    fn larger_variances_for_all_points_change_nothing() {
+        let datum = |i: usize| Datum {
+            time: i as f64,
+            value: (1.7 * i as f64).sin(),
+            sigma: 0.5,
+        };
+        let data: Vec<Datum> = (0..12).map(datum).collect();
+        let runs = [&data[..7], &data[7..]];
+        let best = DVector::from_vec(vec![0.1, 0.0, 0.0]);
+        let meeting = Meeting::new(Model::Parabola, &runs, &best);
+        let cov = meeting.normal().try_inverse().unwrap();
+        let shares = meeting.slopes.column(1).into_owned();
+        let mut assumed = Assumed::new(&runs, &[0.85; 2], &meeting, &cov).unwrap();
+        let sigma = assumed.sigma(&shares);
+        assert!(assumed.variances[0] > 5.0);
+        assumed.variances.fill(1.0);
+        assumed.judge(&runs, &meeting, &cov).unwrap();
+        assert!((assumed.sigma(&shares) / sigma - 1.0).abs() < 1e-12);
     }
 }
