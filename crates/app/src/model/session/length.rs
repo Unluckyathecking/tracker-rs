@@ -106,6 +106,11 @@ impl Session {
         calibration.lens.bulge == 0.0 && calibration.marks_between.is_empty()
     }
 
+    /// Whether setting a length for the line just drawn takes marks along the old one away.
+    pub fn drops_marks(&self) -> bool {
+        self.is_drafting() && !self.project().calibration.marks_between.is_empty()
+    }
+
     /// Both during a drag, which moves the marks between the ends `by` so much. Call
     /// [`Session::settle`] after it.
     fn put_line(&mut self, label: &'static str, a: Point, b: Point, by: Point) {
@@ -137,7 +142,7 @@ impl Session {
             return;
         }
         for text in [before, now] {
-            if let Ok((_, unit)) = self.length_unit.read(text) {
+            if let Some(unit) = Unit::typed(text) {
                 self.length_unit = unit;
             }
         }
@@ -157,7 +162,7 @@ impl Session {
 
     /// Choose the unit of the typed length, instead of one typed after the number.
     pub fn choose_unit(&mut self, unit: Unit) {
-        if self.typed_length().is_ok() {
+        if Unit::typed(&self.length_text).is_some() {
             self.length_text = without_unit(&self.length_text).into();
         }
         self.length_unit = unit;

@@ -127,6 +127,12 @@ impl Plugin for TapeMeasure {
             ui.label("There are no tapes yet.");
             return;
         }
+        // Above the tapes, or many of them would push it out of sight.
+        if let Some(doubt) = session.project().distance_doubt() {
+            let told = format!("{doubt} {}", model::AS_FAR);
+            ui.label(RichText::new(told).color(palette(ui).on_alert));
+            ui.add_space(8.0);
+        }
         for tape in tapes.all {
             let name = tape.name();
             ui.label(RichText::new(&name).strong());
@@ -135,9 +141,6 @@ impl Plugin for TapeMeasure {
                 self.problem = Tapes::delete(session, tape.number).err();
             }
             ui.add_space(8.0);
-        }
-        if let Some(doubt) = session.project().distance_doubt() {
-            ui.label(RichText::new(doubt).color(palette(ui).on_alert));
         }
         ui.label(model::about_uncertainty(session));
     }

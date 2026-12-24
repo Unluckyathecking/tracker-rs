@@ -86,8 +86,14 @@ fn marks_along_a_ruler_go_with_the_line() {
     // One end alone leaves them, and a new line has none.
     s.move_end(End::Second, Point::new(80.5, 110.0));
     assert_eq!(marks(&s), moved);
-    set_length(&mut s, "1");
+    assert!(!s.drops_marks());
+    s.draw_line(Point::new(50.0, 100.0), Point::new(50.0, 200.0));
+    assert!(s.drops_marks());
+    s.length_text = "1".into();
+    s.set_length();
     assert_eq!((marks(&s), s.problem()), (vec![], None));
+    s.draw_line(Point::new(50.0, 100.0), Point::new(50.0, 200.0));
+    assert!(!s.drops_marks());
 }
 
 /// Or the window would promise that moving the line changes no results.

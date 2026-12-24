@@ -61,8 +61,8 @@ impl Distance {
             return Some(
                 "The line was not as far from the camera as the motion. Lengths, speeds and \
                  accelerations are too large if the motion was nearer, and too small if it was \
-                 further away. Times are not affected. ± does not cover this. At the Length step \
-                 you can type both distances to see by how much."
+                 further away. Times are not affected. The ± does not cover this. In the \
+                 window, at the Length step, you can type both distances to see by how much."
                     .into(),
             );
         }
@@ -77,7 +77,7 @@ impl Distance {
             format!(
                 "Every length is too {size}: {put_right} it by about {by}. Do the same with \
                  speeds, accelerations and their ±, as the motion was {place} the camera than \
-                 the line. Times are not affected. ± does not cover this."
+                 the line. Times are not affected. The ± does not cover this."
             )
         })
     }

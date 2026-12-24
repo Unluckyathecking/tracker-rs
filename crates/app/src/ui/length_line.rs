@@ -162,8 +162,8 @@ fn middle(ui: &Ui, session: &mut Session, screen: &mut Screen, view: View, activ
     let hint = if session.is_scale_even() {
         "Drag to move the whole line. This changes no results."
     } else {
-        "Drag to move the whole line. This can change the results, as the picture is \
-         corrected for the lens or the camera."
+        "Drag to move the whole line. This can change the results, because the \
+         picture is corrected for the lens or the camera."
     };
     handle.response.on_hover_text(hint);
 }

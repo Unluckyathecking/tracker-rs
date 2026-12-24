@@ -230,7 +230,7 @@ fn unit_after(texts: &[&str]) -> Unit {
 #[test]
 fn a_typed_unit_is_kept_for_the_next_number() {
     use Unit::{Centimetres, Metres, Millimetres};
-    let cases: [(&[&str], Unit); 7] = [
+    let cases: [(&[&str], Unit); 10] = [
         (&["100 cm", "30"], Centimetres),
         (&["100 cm", "", "3", "30"], Centimetres),
         (
@@ -242,10 +242,26 @@ fn a_typed_unit_is_kept_for_the_next_number() {
         (&["100 mm", "100 m", "30"], Metres),
         (&["100 cm", "100 mm", "3"], Millimetres),
         (&["30 cm", "30 miles", "3"], Centimetres),
+        // The number is refused for its comma, but not the unit.
+        (&["1,000 mm", "1000"], Millimetres),
+        (&["1,000 cm", "1000"], Centimetres),
+        (&["1,000 mm", "1,000 m", "1,000", "1000"], Millimetres),
     ];
     for (texts, unit) in cases {
         assert_eq!(unit_after(texts), unit, "{texts:?}");
     }
+}
+
+#[test]
+fn a_unit_from_the_menu_wins_over_one_after_a_refused_number() {
+    let mut s = session();
+    s.length_text = "1,000 mm".into();
+    s.retyped("");
+    s.choose_unit(Unit::Centimetres);
+    assert_eq!(s.length_text, "1,000");
+    s.length_text = "1000".into();
+    s.retyped("1,000");
+    assert_eq!(s.typed_length(), Ok((1000.0, Unit::Centimetres)));
 }
 
 #[test]

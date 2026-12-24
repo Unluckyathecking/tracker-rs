@@ -28,6 +28,12 @@ impl Unit {
         Self::ALL.into_iter().find(|u| u.symbol() == symbol)
     }
 
+    /// The one after a number, whether or not the number can be read.
+    pub fn typed(text: &str) -> Option<Self> {
+        let unit = text[without_unit(text).len()..].trim();
+        Self::from_symbol(&unit.to_lowercase())
+    }
+
     /// How many places the point moves to turn metres into this.
     fn places(self) -> i32 {
         match self {
@@ -42,9 +48,10 @@ impl Unit {
     pub fn read(self, text: &str) -> Result<(f64, Self), String> {
         let text = text.trim();
         let digits = without_unit(text);
-        let unit = match text[digits.len()..].trim() {
-            "" => self,
-            typed => Self::from_symbol(&typed.to_lowercase()).ok_or(EXAMPLE)?,
+        let unit = if digits == text {
+            self
+        } else {
+            Self::typed(text).ok_or(EXAMPLE)?
         };
         if is_ambiguous(digits) {
             let (without, point) = (digits.replace(',', ""), digits.replace(',', "."));
