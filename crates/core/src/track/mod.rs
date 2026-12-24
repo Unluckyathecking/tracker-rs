@@ -7,6 +7,7 @@ mod crop;
 mod find;
 mod kernel;
 mod look;
+mod old_find;
 mod outline;
 mod pattern;
 mod view;

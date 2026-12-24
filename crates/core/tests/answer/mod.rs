@@ -38,6 +38,9 @@ fn off(rng: &mut Noise) -> Point {
 /// A circle on show is taken if it looks right: the first that does, in the order the window
 /// shows them. If none does, the student draws one.
 pub fn answer(picture: &Yuv, click: Point, ball: Ball, rng: &mut Noise) -> Answer {
+    if std::env::var("ARM").is_ok_and(|arm| arm == "old") {
+        return judged("old", vec![Object::under(picture, click)], ball, rng);
+    }
     let guess = Object::guess(picture, click);
     let found = match &guess {
         Guess::Clear(_) => "clear",
@@ -51,6 +54,10 @@ pub fn answer(picture: &Yuv, click: Point, ball: Ball, rng: &mut Noise) -> Answe
         Guess::Unclear(all) => all,
         Guess::Nothing => Vec::new(),
     };
+    judged(found, offered, ball, rng)
+}
+
+fn judged(found: &'static str, offered: Vec<Object>, ball: Ball, rng: &mut Noise) -> Answer {
     let seen = ball.middle + off(rng);
     let sizes = ball.radius / SIZE..=SIZE * (ball.radius + 0.5 * ball.smear);
     let looks_right =

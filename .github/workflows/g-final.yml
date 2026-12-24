@@ -1,11 +1,11 @@
-name: Final count
+name: Middle of the circle
 on:
   push:
-    branches: [g-asks-lab]
+    branches: [g-middle-lab]
 permissions:
   contents: read
 concurrency:
-  group: g-asks-lab
+  group: g-middle-lab
   cancel-in-progress: true
 jobs:
   falls:
@@ -13,7 +13,7 @@ jobs:
       fail-fast: false
       matrix:
         seeds: [old, new]
-        hand: ["", "1.25"]
+        arm: [middle, same, old]
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
@@ -30,7 +30,7 @@ jobs:
         env:
           WHICH: plain
           SEEDS: ${{ matrix.seeds }}
-          HAND: ${{ matrix.hand }}
+          ARM: ${{ matrix.arm }}
         run: |
           cargo test --release -p tracker-core --locked --test tracking_stops -- --nocapture > falls.txt 2>&1
       - if: failure()
@@ -38,6 +38,6 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
-          name: falls-${{ matrix.seeds }}-${{ matrix.hand || 'clicks' }}
+          name: falls-${{ matrix.seeds }}-${{ matrix.arm }}
           path: "*.txt"
           retention-days: 1

@@ -669,6 +669,16 @@ fn demo_rate() -> f64 {
     60.0
 }
 
+fn moved(circle: Circle, to: Point) -> Circle {
+    match circle {
+        Circle::Found(object) => Circle::Found(Object {
+            centre: to,
+            ..object
+        }),
+        Circle::Drawn { radius, .. } => Circle::Drawn { centre: to, radius },
+    }
+}
+
 /// Click, and answer what the program shows or asks. Click again after the last place found if
 /// it gives up. As in the window, a click that led nowhere is taken back.
 #[allow(clippy::too_many_arguments)]
@@ -699,6 +709,8 @@ fn student(
         picture: Yuv::new(2, 2, vec![0; 6]).unwrap(),
     };
     let (mut from, mut clicks, mut refused) = (0, 0, 0);
+    let arm = std::env::var("ARM").unwrap_or_default();
+    let mut first_off = None;
     let mut eye = Noise::new(head.len() as u64 * 6101 + (truths[0].x * 1e6) as u64 + 1);
     while from < pictures.len() {
         clicks += 1;
@@ -720,9 +732,16 @@ fn student(
             size / radius,
             smears[from] / radius
         );
+        // Only where the circle sits is changed, after the student has answered.
+        let (circle, centre) = match (arm.as_str(), said.circle, first_off) {
+            ("middle", Circle::Found(_), _) => (moved(said.circle, truths[from]), truths[from]),
+            ("same", _, Some(off)) => (moved(said.circle, truths[from] + off), truths[from] + off),
+            ("" | "middle" | "same" | "old", circle, _) => (circle, centre),
+            _ => panic!("unknown ARM"),
+        };
         let run = project.objects[0].next_run();
         let before = project.objects[0].clone();
-        let started = Follower::start_on(&pictures[from], time(from), said.circle, run);
+        let started = Follower::start_on(&pictures[from], time(from), circle, run);
         let Ok((mut follower, mark)) = started else {
             // Not even a circle drawn there can be followed, so it is marked by hand.
             refused += 1;
@@ -765,6 +784,8 @@ fn student(
         if follower.led_nowhere() {
             project.objects[0] = before;
             println!("BACK|{head}|{from}");
+        } else if first_off.is_none() {
+            first_off = Some(centre - truths[from]);
         }
         // From the picture after the last place found, the student carries on by hand. A click
         // that led nowhere is taken back, so then that is the clicked picture itself.
