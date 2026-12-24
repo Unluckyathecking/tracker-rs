@@ -1,12 +1,13 @@
 //! What is drawn on top of the video: the known length, the points and the axes.
 
+use super::lens::Lens;
 use super::screen::Screen;
 use super::theme::palette;
 use super::view::View;
 use super::widgets::handle;
 use crate::model::{Aim, End, Session, Step, Tool};
 use eframe::egui::{
-    Align2, Color32, FontId, Painter, Pos2, Rect, Stroke, StrokeKind, Ui, Vec2, pos2, vec2,
+    Align2, Color32, FontId, Painter, Pos2, Rect, Shape, Stroke, StrokeKind, Ui, Vec2, pos2, vec2,
 };
 use tracker_core::calibration::Scale;
 use tracker_core::geom::Point;
@@ -36,6 +37,20 @@ pub fn ring(painter: &Painter, (middle, radius): (Pos2, f32), width: f32, colour
     let edge = Stroke::new(width + 2.0, Color32::from_black_alpha(170));
     painter.circle_stroke(middle, radius, edge);
     painter.circle_stroke(middle, radius, Stroke::new(width, colour));
+}
+
+/// A fainter circle, for what else it may be.
+pub fn dashed(painter: &Painter, (middle, radius): (Pos2, f32), colour: Color32) {
+    const CORNERS: usize = 72;
+    let corner = |n: usize| {
+        let angle = n as f32 / CORNERS as f32 * std::f32::consts::TAU;
+        middle + radius * Vec2::angled(angle)
+    };
+    let edge: Vec<Pos2> = (0..=CORNERS).map(corner).collect();
+    for (width, colour) in [(3.5, Color32::from_black_alpha(170)), (1.5, colour)] {
+        let line = Stroke::new(width, colour);
+        painter.extend(Shape::dashed_line(&edge, line, 5.0, 5.0));
+    }
 }
 
 /// Text on a dark plate, kept inside the picture.
@@ -234,12 +249,22 @@ fn snap(to: Vec2) -> Vec2 {
     )
 }
 
+/// What is looked at enlarged.
+#[derive(Clone, Copy)]
+pub enum Closer {
+    Place,
+    /// A circle of this radius, while it is being drawn.
+    Drawn(f64),
+    /// A circle to say yes to. However small it is, it fills much of the loupe.
+    Offered(f64),
+}
+
 /// An enlarged look at the place aimed at, or at a circle there, off to one side of it.
-pub fn loupe(ui: &Ui, screen: &Screen, view: View, target: Point, radius: Option<f64>) {
+pub fn loupe(ui: &Ui, screen: &Screen, view: View, target: Point, what: Closer) -> Option<Lens> {
     const ENLARGE: f32 = 5.0;
-    let Some((texture, covers)) = screen.picture() else {
-        return;
-    };
+    /// Fewer pixels than this across would only be squares.
+    const COARSEST: f32 = 10.0;
+    let (texture, covers) = screen.picture()?;
     let at = view.to_screen(target);
     let room = ui.max_rect().shrink(4.0);
     let size = (0.45 * room.height()).min(116.0);
@@ -255,7 +280,11 @@ pub fn loupe(ui: &Ui, screen: &Screen, view: View, target: Point, radius: Option
     let rect = Rect::from_min_size(pos2(x, y), Vec2::splat(size));
     let usual = size / (view.scale * ENLARGE).max(3.0);
     // With some of what is around the circle.
-    let across = radius.map_or(usual, |radius| usual.max(4.0 * radius as f32));
+    let (across, radius) = match what {
+        Closer::Place => (usual, None),
+        Closer::Drawn(radius) => (usual.max(4.0 * radius as f32), Some(radius)),
+        Closer::Offered(radius) => (COARSEST.max(3.0 * radius as f32), Some(radius)),
+    };
     let painter = ui.painter();
     painter.rect_filled(rect.expand(2.0), 4.0, Color32::BLACK);
     painter.image(
@@ -272,4 +301,10 @@ pub fn loupe(ui: &Ui, screen: &Screen, view: View, target: Point, radius: Option
     } else {
         crosshair(painter, rect.center(), 10.0);
     }
+    let scale = size / across;
+    Some(Lens {
+        rect,
+        middle: target,
+        scale,
+    })
 }

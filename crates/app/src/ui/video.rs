@@ -51,13 +51,11 @@ pub fn show(ui: &mut Ui, session: &mut Session, screen: &mut Screen, tools: &mut
     if screen.is_blank() {
         say_blank(ui, view);
     }
-    let small = asking::paint(ui, session, screen, view, target);
+    let is_enlarged = asking::paint(ui, session, screen, view, target);
     // Tracking finds the middle by itself, and the loupe would hide what to click.
     let exact = session.aim() != Aim::Object(Tool::Follow) || screen.cross.is_some();
-    if let Some((middle, radius)) = small {
-        overlay::loupe(ui, screen, view, middle, Some(radius));
-    } else if let Some(target) = target.filter(|_| exact) {
-        overlay::loupe(ui, screen, view, target, None);
+    if let Some(target) = target.filter(|_| exact && !is_enlarged) {
+        overlay::loupe(ui, screen, view, target, overlay::Closer::Place);
     }
 }
 
@@ -79,6 +77,9 @@ fn canvas(ui: &Ui, session: &Session, view: View, takes_clicks: bool) -> Respons
         Aim::Object(Tool::Follow) if session.is_looking() => "Video. Looking at what you clicked",
         Aim::Object(Tool::Follow) => {
             "Video. Arrow keys move the cross, Enter shows what would be tracked there"
+        }
+        Aim::Outline if !session.is_chosen() => {
+            "Video. Which circle is the object? Choose with the arrow keys, then Enter tracks it"
         }
         Aim::Outline if session.has_other_outlines() => {
             "Video. Arrow keys show another circle, Enter tracks what the circle holds"
