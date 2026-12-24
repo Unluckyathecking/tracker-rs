@@ -27,7 +27,7 @@ fn throw_graph(table: &Table) -> Graph {
         title: "A ball thrown upwards".into(),
         x: 0,
         y: 1,
-        best_fit: Some(BestFit::new(&found, table, 0, 1, Decimal::Point).unwrap()),
+        best_fit: Some(BestFit::new(&found, table, 0, 1, None, Decimal::Point).unwrap()),
     }
 }
 
@@ -121,7 +121,7 @@ fn a_graph_says_what_it_shows() {
         "y / m",
         "Measured",
         "Left out (1)",
-        "Best fit: y = x₀ + v₀ t + a t² / 2",
+        "Best fit: y = y₀ + v₀ t + a t² / 2",
         "Error bars and ± show 95 % intervals.",
         "0,2",
     ] {
