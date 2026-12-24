@@ -69,4 +69,12 @@ impl ZeroError {
             y: both(row.click.y, self.click.y),
         }
     }
+
+    /// The error of its own click and that of its zero's, unless they are the same.
+    pub fn separate_clicks(&self, row: &Row) -> [Vector; 2] {
+        match row.run.is_some() && row.run == self.run {
+            true => [Vector::default(); 2],
+            false => [row.click, self.click],
+        }
+    }
 }
