@@ -1,14 +1,24 @@
 //! What has to be true of every tool in the list.
 
 use super::*;
-use crate::model::Session;
 use crate::model::testing::{opened, place};
+use crate::model::{Opened, Session};
+use serde::de::DeserializeOwned;
+use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 use tracker_core::project::{Mark, TrackedObject};
 use tracker_core::table::Column;
 
-/// A clip with a few points, and this in the part of every tool.
-fn session(part: Option<&str>) -> Session {
+/// A clip with a few points.
+fn session() -> Session {
+    Session::new(opened_with(&()))
+}
+
+/// The same, and this in the part of every tool.
+fn opened_with<T>(part: &T) -> Opened
+where
+    T: Serialize + DeserializeOwned + Default + PartialEq,
+{
     let mut opened = opened();
     let mut object = TrackedObject::new("Ball");
     for frame in 0..5 {
@@ -16,13 +26,10 @@ fn session(part: Option<&str>) -> Session {
         object.marks.insert(frame, mark);
     }
     opened.project.objects.push(object);
-    if let Some(part) = part {
-        for tool in all() {
-            let kept = opened.project.set_part(tool.key(), &part.to_owned());
-            kept.unwrap();
-        }
+    for tool in all() {
+        opened.project.set_part(tool.key(), part).unwrap();
     }
-    Session::new(opened)
+    opened
 }
 
 #[test]
@@ -40,7 +47,7 @@ fn every_tool_has_a_key_and_a_name_of_its_own() {
 
 #[test]
 fn columns_fit_the_rows() {
-    let session = session(None);
+    let session = session();
     assert_eq!(session.analysis().rows.len(), 5);
     for tool in all() {
         for column in tool.columns(&session) {
@@ -52,7 +59,7 @@ fn columns_fit_the_rows() {
 /// A file may come from anybody. A tool that saves nothing has nothing to say.
 #[test]
 fn a_part_that_makes_no_sense_is_named_and_kept() {
-    let mut session = session(Some("nonsense"));
+    let mut session = Session::new(opened_with(&"nonsense".to_owned()));
     let before = session.project().clone();
     for mut tool in all() {
         let uneven = |column: &Column| column.len() != 5;
@@ -67,4 +74,23 @@ fn a_part_that_makes_no_sense_is_named_and_kept() {
         tool.leave(&mut session);
     }
     assert_eq!(session.project(), &before);
+}
+
+/// Or the first change made here would delete what a later version of the tool saved.
+#[test]
+fn a_part_from_a_later_version_is_not_half_read() {
+    #[derive(Default, PartialEq, Serialize, Deserialize)]
+    struct Later {
+        from_a_later_version: u32,
+    }
+    let nonsense = Session::new(opened_with(&"nonsense".to_owned()));
+    let later = Session::new(opened_with(&Later {
+        from_a_later_version: 1,
+    }));
+    for tool in all() {
+        // One that keeps nothing in the project reads neither.
+        if tool.why_not(&nonsense).is_some() {
+            assert!(tool.why_not(&later).is_some(), "{}", tool.name());
+        }
+    }
 }
