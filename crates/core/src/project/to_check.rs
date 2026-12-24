@@ -24,7 +24,7 @@ fn is_followed(mark: &Mark) -> bool {
 /// `Some may be wrong`, for as many places as there are.
 pub(crate) fn may_be_wrong(count: usize) -> String {
     let some = if count == 1 { "It" } else { "Some" };
-    format!("{some} may be wrong, and the ± does not allow for that.")
+    format!("{some} may be wrong, and the uncertainty does not allow for that.")
 }
 
 impl TrackedObject {
