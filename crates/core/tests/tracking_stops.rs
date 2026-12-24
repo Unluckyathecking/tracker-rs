@@ -455,7 +455,7 @@ fn stretch(
         }
     }
     println!(
-        "STRETCH|{head}|{from}|{radius:.2}|{:.1},{:.1}|{}|{said}",
+        "STRETCH|{head}|{from}|{radius:.2}|{:.1},{:.1}|{}|{said}|{given:.2}",
         truths[from].x,
         truths[from].y,
         pictures.len()
@@ -480,7 +480,7 @@ fn all_stretches(
     }
 }
 
-fn falls(part: u64) {
+fn falls(part: u64, big: bool) {
     let blur = Causes {
         blur: true,
         ..Causes::default()
@@ -549,13 +549,19 @@ fn falls(part: u64) {
             while let Some(from) = todo.pop() {
                 if from < pictures.len() && done.insert(from) {
                     let clicked: Vec<Point> = truths.iter().map(|t| *t + misses[from]).collect();
+                    // A student never draws it exactly, and may draw all of a smear.
+                    let given = if big {
+                        scene.radius + 0.5 * smear(from)
+                    } else {
+                        scene.radius * (0.85 + 0.3 * random.uniform())
+                    };
                     todo.extend(stretch(
                         &head,
                         from,
                         &pictures,
                         &clicked,
                         scene.radius,
-                        (scene.radius, rate),
+                        (given, rate),
                         &smear,
                     ));
                 }
@@ -632,11 +638,14 @@ fn demo_rate() -> f64 {
 fn lab() {
     std::thread::scope(|s| {
         for part in 0..4 {
-            s.spawn(move || {
-                falls(part);
-                good(part);
-                if part == 0 {
-                    sample();
+            s.spawn(move || match std::env::var("WHICH").unwrap().as_str() {
+                "falls" => falls(part, false),
+                "big" => falls(part, true),
+                _ => {
+                    good(part);
+                    if part == 0 {
+                        sample();
+                    }
                 }
             });
         }
