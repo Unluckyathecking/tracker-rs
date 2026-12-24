@@ -210,25 +210,32 @@ fn offer(ui: &mut Ui, desk: &mut Desk, one: &LeftBehind, now: SystemTime) {
     }
     // Asked twice, as it cannot be undone.
     let sure = ui.scope_id().with("sure");
-    let is_asked = ui.data(|data| data.get_temp(sure)).unwrap_or(false);
+    if ui.data(|data| data.get_temp(sure)).unwrap_or(false) {
+        // The keyboard stays with the id of a button. With ids of their own, a second
+        // Enter does no harm.
+        ui.push_id("sure", |ui| are_you_sure(ui, desk, one.id, sure));
+        return;
+    }
     ui.horizontal(|ui| {
-        if is_asked {
-            // Covers the buttons that were here, so that a second click does no harm.
-            let keep = Button::new("Keep it").min_size(vec2(180.0, 0.0));
-            if ui.add(keep).clicked() {
-                ui.data_mut(|data| data.insert_temp(sure, false));
-            }
-            if ui.button("Discard for good").clicked() {
-                desk.discard(one.id);
-            }
-            return;
-        }
         if one.work.is_ok() && main_button(ui, "Recover").clicked() {
             desk.recover(one.id);
         }
         let may_discard = one.work.as_ref().err().is_none_or(|why| why.for_good);
         if may_discard && ui.button("Discard").clicked() {
             ui.data_mut(|data| data.insert_temp(sure, true));
+        }
+    });
+}
+
+fn are_you_sure(ui: &mut Ui, desk: &mut Desk, id: u64, sure: Id) {
+    ui.horizontal(|ui| {
+        // Covers the buttons that were here, so that a second click does no harm.
+        let keep = Button::new("Keep it").min_size(vec2(180.0, 0.0));
+        if ui.add(keep).clicked() {
+            ui.data_mut(|data| data.insert_temp(sure, false));
+        }
+        if ui.button("Discard for good").clicked() {
+            desk.discard(id);
         }
     });
 }
