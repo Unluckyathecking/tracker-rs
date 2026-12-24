@@ -22,6 +22,23 @@ const BY_CHANCE: f64 = 1e-3;
 /// No track is free of error, even one that never moves.
 const LEAST: f64 = 0.1;
 
+/// How many times larger errors with such a link are than what they leave about a quadratic
+/// through [`WINDOW`] points shows.
+pub(super) fn hidden_by(link: f64) -> f64 {
+    // The two shapes that no quadratic can take up, and their squares.
+    const LEFT: [([f64; WINDOW], f64); 2] = [
+        ([-1.0, 2.0, 0.0, -2.0, 1.0], 10.0),
+        ([1.0, -4.0, 6.0, -4.0, 1.0], 70.0),
+    ];
+    let shown = LEFT.iter().map(|(shape, square)| {
+        let along = |i: usize| (0..WINDOW).map(move |j| (i, j));
+        let pairs = (0..WINDOW).flat_map(along);
+        let shown = pairs.map(|(i, j)| shape[i] * shape[j] * link.powi(i.abs_diff(j) as i32));
+        shown.sum::<f64>() / square
+    });
+    (shown.sum::<f64>() / LEFT.len() as f64).sqrt().recip()
+}
+
 /// Neighbouring windows with no change among them.
 struct Piece {
     points: Range<usize>,

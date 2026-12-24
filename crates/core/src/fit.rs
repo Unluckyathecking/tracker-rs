@@ -1,6 +1,7 @@
 //! Fit standard curves to a position against time.
 
 mod again;
+mod assumed;
 mod equations;
 mod guess;
 mod offset;
@@ -10,6 +11,7 @@ mod solve;
 
 use crate::geom::Measured;
 pub(crate) use again::Curve;
+use assumed::Assumed;
 use equations::{Meeting, inverse};
 use related::{Scatter, Spread};
 use serde::{Deserialize, Serialize};
@@ -77,11 +79,12 @@ pub enum Doubt {
     /// trials with 40 to 60 points, whose errors each kept half of the one before, 5 to 8 %
     /// of 95 % intervals were wrong with no doubt, for lines, parabolas and sines alike.
     /// Weak links that reach far are harder to notice: with the errors that tracking made
-    /// in 40 frames of compressed video, 9 to 20 % were.
+    /// in 40 frames of compressed video, 9 to 20 % were, in a separate trial of 192 made-up
+    /// clips. [`Analysis::fit`](crate::analysis::Analysis::fit) allows for a strong link in
+    /// all followed points, so its uncertainties don't depend on noticing one.
     ///
-    /// [`Analysis::fit`](crate::analysis::Analysis::fit) leaves this out when every point
-    /// was marked by hand. That rests on the errors of separate clicks being independent,
-    /// which has not been checked on people clicking. With fewer than about 26 marks a
+    /// It also leaves this out when every point was marked by hand. That rests on the errors
+    /// of separate clicks being independent, which has not been checked on people clicking. With fewer than about 26 marks a
     /// curve that is slightly wrong then raises no doubt at all, such as a line through 15
     /// marks on a cart that slows from 200 to 185 pixels a second.
     #[error(
@@ -216,17 +219,22 @@ pub fn fit(model: Model, data: &[Datum]) -> Result<Fit, FitError> {
 /// lie a little off the curve, by an amount found along with it and given in
 /// [`Fit::offsets`]. The curve's `t` counts from `start`.
 pub fn fit_runs<R: AsRef<[Datum]>>(model: Model, runs: &[R], start: f64) -> Result<Fit, FitError> {
-    fit_runs_from(model, runs, start, None).map(|(fit, _)| fit)
+    let links = vec![0.0; runs.len()];
+    fit_runs_from(model, runs, start, None, &links).map(|(fit, _)| fit)
 }
 
 /// As [`fit_runs`], for values that count from one of the points in the first run. The
 /// first parameter is then uncertain by how the curve lies from that point, which has
 /// a part in both. Also gives the curve to start from if the points move.
+///
+/// `links` says for each run how much of a point's error the next one is taken to keep,
+/// whether or not that shows. The uncertainties are never less than for separate errors.
 pub(crate) fn fit_runs_from<R: AsRef<[Datum]>>(
     model: Model,
     runs: &[R],
     start: f64,
     zero: Option<usize>,
+    links: &[f64],
 ) -> Result<(Fit, Curve), FitError> {
     let usable = |d: &Datum| (d.time + d.value + d.sigma).is_finite() && d.sigma > 0.0;
     if !runs.iter().flat_map(|run| run.as_ref()).all(usable) {
@@ -237,7 +245,7 @@ pub(crate) fn fit_runs_from<R: AsRef<[Datum]>>(
     let first = earliest(runs);
     let all = from_first(runs, first);
     let reference = reference(&all);
-    let runs = telling(&all, reference);
+    let (runs, links) = telling(&all, reference, links);
     let points: usize = runs.iter().map(|run| run.len()).sum();
     let unknown = count + runs.len().saturating_sub(1);
     if points <= unknown {
@@ -256,7 +264,8 @@ pub(crate) fn fit_runs_from<R: AsRef<[Datum]>>(
     let meeting = Meeting::new(model, &runs, &best);
     let cov = inverse(&meeting.normal()).ok_or(FitError::Undetermined)?;
     // The scatter about the curve sets the noise level, as for derivatives.
-    let scatter = Scatter::new(&runs, &meeting, &cov, points - unknown);
+    let assumed = Assumed::new(&runs, &links, &meeting, &cov);
+    let scatter = Scatter::new(&runs, &meeting, &cov, points - unknown, assumed);
     let offsets = offset::offsets(model, &all, reference, &best, &scatter);
     let (best, change) = origin::moved(model, &best, first - start);
     let spread = |k| {
@@ -294,13 +303,27 @@ fn reference(all: &[Vec<Datum>]) -> usize {
 }
 
 /// The runs that say something about the curve. A later run of one point does not: its
-/// own offset takes it to any.
-fn telling(all: &[Vec<Datum>], reference: usize) -> Vec<&[Datum]> {
+/// own offset takes it to any. Each comes with its link.
+fn telling<'a>(
+    all: &'a [Vec<Datum>],
+    reference: usize,
+    links: &[f64],
+) -> (Vec<&'a [Datum]>, Vec<f64>) {
     all.iter()
+        .zip(links)
         .enumerate()
-        .filter(|(k, run)| *k == reference || run.len() > 1)
-        .map(|(_, run)| run.as_slice())
-        .collect()
+        .filter(|(k, (run, _))| *k == reference || run.len() > 1)
+        .map(|(_, (run, link))| (run.as_slice(), *link))
+        .unzip()
+}
+
+/// Usual time between the points of a run.
+fn median_step(runs: &[&[Datum]]) -> f64 {
+    let steps = runs.iter().flat_map(|run| run.windows(2));
+    let mut steps: Vec<f64> = steps.map(|p| p[1].time - p[0].time).collect();
+    steps.sort_by(f64::total_cmp);
+    let middle = steps.get(steps.len() / 2).copied().unwrap_or(0.0);
+    middle.max(f64::MIN_POSITIVE)
 }
 
 fn doubts(scatter: &Scatter, spreads: &[Spread]) -> Vec<Doubt> {
