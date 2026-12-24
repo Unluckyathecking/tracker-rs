@@ -99,6 +99,14 @@ impl Session {
         debug_assert!(columns.iter().all(fits), "{rows} rows: {columns:?}");
         self.tools.columns = columns.into_iter().filter(fits).collect();
         self.tools.frames = frames;
+        self.keep_drawn();
+    }
+
+    /// Whether the columns are for the frames that the rows have now. After a change they
+    /// are not, until the tools have caught up.
+    pub(super) fn columns_fit(&self) -> bool {
+        let rows = self.analysis().rows.iter().map(|row| row.frame);
+        rows.eq(self.tools.frames.iter().copied())
     }
 
     /// Every point with the columns of the tools after the others. It also has the points

@@ -1,11 +1,13 @@
 //! What the graph shows, ready to draw.
 
 use super::Session;
-use super::words::tidy_unit;
+use super::session::short_unit;
+use super::words::{tidy_unit, told_as};
 use tracker_core::analysis::{Quantity, Row};
 use tracker_core::fit::Fit;
 use tracker_core::geom::Measured;
 use tracker_core::project::Axis;
+use tracker_core::table::{Column, Value};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind {
@@ -101,6 +103,8 @@ pub struct Dot {
     pub time: f64,
     pub value: f64,
     pub sigma: f64,
+    /// It then has no `sigma`. The place that is zero has none either, but that one is exact.
+    pub is_not_known: bool,
     pub by_hand: bool,
     /// Whether it may be wrong and nobody has looked at it.
     pub to_check: bool,
@@ -111,7 +115,7 @@ pub struct Graph {
     pub dots: Vec<Dot>,
     /// Points along the best-fit curve, where there is one for this quantity.
     pub curve: Vec<[f64; 2]>,
-    pub symbol: &'static str,
+    pub symbol: String,
     pub unit: String,
     /// Such as `Position up, y (m)`.
     pub label: String,
@@ -152,8 +156,65 @@ impl Dot {
     }
 }
 
+impl Graph {
+    /// A value with its uncertainty and unit.
+    pub fn told(&self, dot: &Dot) -> String {
+        let value = Measured::new(dot.value, dot.sigma);
+        told_as(value, &self.unit, |value| {
+            let value = Value::measured(value)?;
+            Some(if dot.is_not_known {
+                value.not_known()
+            } else {
+                value
+            })
+        })
+    }
+}
+
+/// Such as `Tape 1 (m)`.
+fn with_unit(name: &str, unit: &str) -> String {
+    if unit.is_empty() {
+        name.into()
+    } else {
+        format!("{name} ({unit})")
+    }
+}
+
 impl Session {
     pub fn graph(&self) -> Graph {
+        match self.drawn_column() {
+            Some((name, column)) => self.graph_of(name, column),
+            None => self.graph_of_motion(),
+        }
+    }
+
+    /// A column from a tool. Each of its entries belongs to one row.
+    fn graph_of(&self, name: String, column: &Column) -> Graph {
+        let rows = self.analysis().rows.iter().enumerate();
+        let dots = rows.filter_map(|(k, row)| {
+            let value = column.value(k)?;
+            Some(Dot {
+                frame: row.frame,
+                time: row.state.time,
+                value: value.value(),
+                sigma: value.half().map_or(0.0, |half| half / 1.96),
+                is_not_known: value.half().is_none(),
+                // Which of the points a tool uses, only the tool knows.
+                by_hand: false,
+                to_check: false,
+            })
+        });
+        let unit = short_unit(&tidy_unit(&column.unit));
+        Graph {
+            dots: dots.collect(),
+            curve: Vec::new(),
+            label: with_unit(&name, &unit),
+            symbol: name,
+            unit,
+        }
+    }
+
+    fn graph_of_motion(&self) -> Graph {
         let quantity = quantity(self.kind(), self.way());
         let analysis = self.analysis();
         let dots = analysis
@@ -167,6 +228,7 @@ impl Session {
                     time: row.state.time,
                     value,
                     sigma,
+                    is_not_known: false,
                     by_hand: row.by_hand,
                     to_check: row.to_check,
                 })
@@ -175,7 +237,7 @@ impl Session {
         Graph {
             dots,
             curve: self.curve(),
-            symbol: quantity.symbol(),
+            symbol: quantity.symbol().into(),
             unit: tidy_unit(&quantity.unit(&analysis.unit)),
             label: label(quantity, &analysis.unit),
         }

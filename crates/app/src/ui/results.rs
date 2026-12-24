@@ -86,9 +86,14 @@ pub fn left_out(ui: &mut Ui, session: &Session) {
     }
 }
 
+/// Whether the slider for smoothing changes the graph on show.
+fn is_smoothed(session: &Session) -> bool {
+    session.drawn_column().is_none() && session.kind() != Kind::Position
+}
+
 fn has_detail(session: &Session, remarks: &[Remark], cut: bool) -> bool {
     let explains = !session.about_uncertainties().is_empty();
-    explains || session.kind() != Kind::Position || remarks.len() > 1 || cut
+    explains || is_smoothed(session) || remarks.len() > 1 || cut
 }
 
 /// What explains the numbers. It scrolls if there is little room, so that the graph
@@ -111,7 +116,7 @@ fn detail(ui: &mut Ui, session: &mut Session, remarks: &[Remark], height: f32) {
             if !about.is_empty() {
                 say(ui, &about, false);
             }
-            if session.kind() != Kind::Position {
+            if is_smoothed(session) {
                 smoothing(ui, session);
             }
         });
@@ -119,7 +124,7 @@ fn detail(ui: &mut Ui, session: &mut Session, remarks: &[Remark], height: f32) {
 
 fn curves(ui: &mut Ui, session: &mut Session) {
     let chosen = session.curve_chosen().map(|f| f.model);
-    let can = session.way().axis().is_some() && session.is_settled();
+    let can = session.can_fit() && session.is_settled();
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = 5.0;
         ui.label("Best fit");

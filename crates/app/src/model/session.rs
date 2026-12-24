@@ -3,6 +3,7 @@
 mod by_hand;
 mod camera;
 mod change;
+mod drawn;
 mod following;
 mod length;
 mod play;
@@ -28,6 +29,7 @@ use tracker_core::project::{Axis, FitChoice, Project, TrackedObject};
 const LOST: &str = "The object was not found in the last";
 
 pub use camera::{Straightened, Unbent, in_order};
+pub use drawn::short_unit;
 pub use following::Trouble;
 pub use length::End;
 pub use ruler::Graduated;
@@ -116,6 +118,8 @@ pub struct Session {
     trouble: Option<Trouble>,
     /// Whether the last click to track the object found nothing new.
     found_nothing: bool,
+    /// The name of the column from a tool that is on the graph instead of the motion.
+    drawn: Option<String>,
     /// The outline while it is being resized.
     resizing: Option<f64>,
     /// A line drawn along something whose length is not yet given.
@@ -169,6 +173,7 @@ impl Session {
             following: None,
             trouble: None,
             found_nothing: false,
+            drawn: None,
             resizing: None,
             draft: None,
             length_text: String::new(),
@@ -319,8 +324,11 @@ impl Session {
             text,
             is_warning: false,
         });
-        let warnings = self.warnings().into_iter().map(Remark::warning);
-        warnings.chain(explains).collect()
+        let (warnings, words): (Vec<Remark>, Vec<Remark>) =
+            self.about_column().into_iter().partition(|r| r.is_warning);
+        let others = self.warnings().into_iter().map(Remark::warning);
+        let warnings = warnings.into_iter().chain(others);
+        warnings.chain(words).chain(explains).collect()
     }
 
     /// What the core doubts about the curve: as warnings, or to explain its
@@ -378,6 +386,9 @@ impl Session {
     /// The curve asked for, if it belongs to the graph on show. The size of a velocity
     /// has none, as curves are fitted along one axis.
     pub fn curve_chosen(&self) -> Option<FitChoice> {
+        if self.drawn_column().is_some() {
+            return None;
+        }
         let fit = self.object().fit?;
         (self.way().axis() == Some(fit.axis)).then_some(fit)
     }

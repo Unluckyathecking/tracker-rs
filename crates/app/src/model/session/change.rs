@@ -77,6 +77,7 @@ impl Session {
         self.resizing = None;
         let before = self.object().marks.clone();
         let parts = self.project().tools.clone();
+        let curve = self.object().fit;
         let change = match travel {
             Travel::Back => self.history.undo(),
             Travel::Forward => self.history.redo(),
@@ -89,6 +90,10 @@ impl Session {
         // A tool changes nothing that the steps depend on.
         if parts != self.project().tools {
             return;
+        }
+        if curve != self.object().fit {
+            // Or nothing on show would change.
+            self.drawn = None;
         }
         if let (Some(fit), Some(axis)) = (self.object().fit, self.way().axis())
             && fit.axis != axis
