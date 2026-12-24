@@ -42,6 +42,7 @@
 //! [`Session::revision`]: crate::model::Session::revision
 //! [`Work`]: crate::model::Work
 
+mod bounces;
 mod gaps;
 mod plugin;
 mod tape;
@@ -53,6 +54,7 @@ pub use plugin::{Plugin, Touch};
 pub fn all() -> Vec<Box<dyn Plugin>> {
     vec![
         // One to a line. This comment keeps them so.
+        Box::<bounces::Bounces>::default(),
         Box::<gaps::Gaps>::default(),
         Box::<tape::TapeMeasure>::default(),
     ]

@@ -111,6 +111,8 @@ pub struct Graph {
     pub estimates: Vec<Dot>,
     /// Times of the points before and after each gap.
     pub gaps: Vec<(f64, f64)>,
+    /// Times of the points before and after each bounce.
+    pub bounces: Vec<(f64, f64)>,
     /// Points along the best-fit curve, where there is one for this quantity.
     pub curve: Vec<[f64; 2]>,
     pub symbol: &'static str,
@@ -187,6 +189,7 @@ impl Session {
             dots,
             estimates: estimates.collect(),
             gaps: self.gap_times(),
+            bounces: self.bounce_times(),
             curve: self.curve(),
             symbol: quantity.symbol(),
             unit: tidy_unit(&quantity.unit(&analysis.unit)),

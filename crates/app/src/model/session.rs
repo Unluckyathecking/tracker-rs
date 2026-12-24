@@ -8,6 +8,7 @@ mod length;
 mod play;
 mod settings;
 mod size;
+mod split;
 #[cfg(test)]
 mod tests;
 mod tools;

@@ -3,6 +3,7 @@
 use super::gaps;
 use super::results;
 use super::screen::Screen;
+use super::split;
 use super::theme::{is_short, palette};
 use super::widgets::{Handle, arrows, fits, handle, keep_arrows};
 use crate::model::{Dot, End, Graph, Kind, Session, told};
@@ -45,6 +46,7 @@ pub fn show(ui: &mut Ui, session: &mut Session, screen: &mut Screen) {
         }
         let plot = plot(ui, &graph, now);
         gaps::on_graph(ui, &graph, &plot.transform);
+        split::on_graph(ui, &graph, &plot.transform);
         point(ui, session, &graph, &plot);
         stretch(ui, session, &plot.transform);
     });
@@ -204,7 +206,7 @@ fn draw(
     let per_unit = plot.transform().dpos_dvalue_y().abs();
     let widest = low.iter().zip(&high).map(|(a, b)| b - a);
     if widest.fold(0.0, f64::max) * per_unit > 1.0 {
-        for part in unbroken(&times) {
+        for part in split::apart(unbroken(&times), &times, graph) {
             let (low, high) = (&low[part.clone()], &high[part.clone()]);
             plot.add(
                 FilledArea::new("95 % interval", &times[part], low, high)
