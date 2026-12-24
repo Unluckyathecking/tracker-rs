@@ -310,6 +310,90 @@ fn undoing_during_a_save_leaves_a_copy_of_what_is_open() {
 }
 
 #[test]
+fn work_done_during_a_save_is_still_kept_after_it() {
+    let _alone = alone();
+    let place = Place::new();
+    let file = place.0.path().join("mine.motion");
+    let mut program = Program::start(place.copies());
+    program.open(&place.video());
+    program.mark(0);
+    let desk = &mut program.person.window.state_mut().desk;
+    desk.save_to(file.clone());
+    program.mark(2);
+    program.wait("the save", |p| p.session().file.is_some());
+    assert!(program.person.session().is_unsaved());
+    assert_eq!(points(&Project::open(&file).unwrap()), 1);
+    drop(program);
+    assert_eq!(points(&place.copy().unwrap()), 2);
+}
+
+/// The next clip opens while the user is still to say which version to keep, or before.
+#[test]
+fn the_user_is_told_of_work_that_was_not_saved_before_the_next_clip_opened() {
+    let _alone = alone();
+    let place = Place::new();
+    let file = place.0.path().join("mine.motion");
+    let mut program = Program::start(place.copies());
+    program.open(&place.video());
+    program.mark(0);
+    program.save(file.clone());
+    let mut other = program.person.session().project().clone();
+    other.filmed_at = Some(240.0);
+    other.save(&file).unwrap();
+    program.mark(2);
+    program.wait("a copy", |_| place.copy().is_some());
+
+    let desk = &mut program.person.window.state_mut().desk;
+    desk.save();
+    desk.open_file(place.video());
+    desk.leave_without_saving();
+    program.wait("the next clip", |p| {
+        let desk = &p.window.state().desk;
+        desk.opened() == 2 && desk.may_quit()
+    });
+    let desk = &program.person.window.state().desk;
+    assert!(desk.changed().is_none());
+    let told = desk.problem.clone().expect("it is told");
+    assert!(told.starts_with("mine.motion was not saved"), "{told}");
+    assert_eq!(Project::open(&file).unwrap(), other);
+    // The copy is always of the clip that is open.
+    program.mark(4);
+    drop(program);
+    let kept = place.copy().unwrap();
+    assert!(kept.objects[0].marks.keys().eq(&[4]));
+}
+
+#[test]
+fn a_second_click_in_the_same_place_discards_nothing() {
+    let _alone = alone();
+    let damaged = Unreadable {
+        why: "It is damaged.".into(),
+        for_good: true,
+    };
+    let whole = Project::new(tracker_core::project::Clip {
+        name: "throw.mp4".into(),
+        width: 640,
+        height: 480,
+        frames: 60,
+        rate: 60.0,
+    });
+    for work in [Ok(Box::new(whole)), Err(damaged)] {
+        let mut person = Person::at(LAPTOP);
+        let time = SystemTime::now();
+        let one = LeftBehind { id: 7, time, work };
+        person.window.state_mut().desk.offer(vec![one]);
+        person.look();
+        let at = person.find("Discard");
+        person.click_at(at);
+        person.find("Discard for good");
+        person.click_at(at);
+        assert_eq!(person.window.state().desk.offered().len(), 1);
+        // That was a no.
+        person.find("Discard");
+    }
+}
+
+#[test]
 fn work_that_is_not_wanted_now_is_offered_again() {
     let _alone = alone();
     let place = Place::new();
@@ -354,6 +438,7 @@ fn work_that_is_not_wanted_now_is_offered_again() {
     let mut program = Program::start(place.copies());
     program.wait("the offer", |p| p.sees("The program stopped before"));
     program.person.click("Discard");
+    program.person.click("Discard for good");
     program.step();
     drop(program);
     assert!(place.is_clear());
@@ -393,6 +478,7 @@ fn a_damaged_copy_is_shown_as_that_and_does_not_hide_the_other() {
     let recover = program.person.window.query_by_label("Recover");
     assert!(recover.is_none());
     program.person.click("Discard");
+    program.person.click("Discard for good");
     program.step();
     drop(program);
     assert!(place.is_clear());
@@ -460,8 +546,8 @@ fn every_answer_can_be_reached_in_the_smallest_window() {
     desk.problem = Some(why);
     person.look();
     let not_now = person.find("Not now");
-    let discard = |person: &Person<'_>, last: bool| {
-        let mut all = person.window.query_all_by_label("Discard");
+    let find = |person: &Person<'_>, name: &str, last: bool| {
+        let mut all = person.window.query_all_by_label(name);
         let one = if last { all.last() } else { all.next() };
         one.unwrap().rect()
     };
@@ -469,9 +555,10 @@ fn every_answer_can_be_reached_in_the_smallest_window() {
         let offered = person.window.state().desk.offered();
         offered.iter().map(|one| one.id).collect()
     };
-    let first = discard(&person, false);
+    let first = find(&person, "Discard", false);
     assert!(first.max.y < not_now.y, "{first:?} {not_now:?}");
     person.click_at(first.center());
+    person.click("Discard for good");
     assert_eq!(left(&person), [1, 2, 3]);
     // The others are further down.
     person.window.event(Event::MouseWheel {
@@ -482,8 +569,9 @@ fn every_answer_can_be_reached_in_the_smallest_window() {
         modifiers: Modifiers::NONE,
     });
     person.window.run_steps(60);
-    let last = discard(&person, true);
+    let last = find(&person, "Discard", true);
     person.click_at(last.center());
+    person.click("Discard for good");
     assert_eq!(left(&person), [1, 2]);
     person.click("Not now");
     assert!(left(&person).is_empty());
