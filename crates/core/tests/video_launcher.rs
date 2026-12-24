@@ -56,7 +56,7 @@ fn behind_a_launcher(name: &str, more: &str, part: impl Fn(&Path, &Video)) {
 #[test]
 fn ffmpeg_behind_a_launcher_has_finished_once_the_pictures_are_dropped() {
     let name = "ffmpeg_behind_a_launcher_has_finished_once_the_pictures_are_dropped";
-    behind_a_launcher(name, "sleep 0.3", |folder, video| {
+    behind_a_launcher(name, "sleep 0.1", |folder, video| {
         let still_running = || {
             let log = fs::read_to_string(folder.join("log")).unwrap();
             log.matches("began").count() - log.matches("ended").count()

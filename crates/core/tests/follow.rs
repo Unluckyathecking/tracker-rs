@@ -124,6 +124,7 @@ fn step(frame: usize, found: Result<Mark, Miss>) -> Step {
     Step {
         frame,
         found,
+        end: 9,
         picture: Yuv::new(2, 2, vec![0; 6]).unwrap(),
     }
 }
@@ -138,26 +139,28 @@ fn tracked(frame: usize, run: u32, sigma: f64) -> Mark {
 }
 
 #[test]
-fn tracking_again_replaces_old_tracking_but_nothing_put_by_hand() {
+fn tracking_again_clears_old_tracking_ahead_but_nothing_put_by_hand() {
     let folder = Folder::new("again");
-    let mut project = empty(&folder.rolling(12, 12));
-    for frame in 0..10 {
+    let mut project = empty(&folder.rolling(14, 14));
+    for frame in (0..10).chain(11..13) {
         let sigma = if frame == 0 { 0.0 } else { 0.1 };
         project.record(0, &step(frame, Ok(tracked(frame, 0, sigma))));
     }
-    project.record(0, &step(10, Err(Miss::Unlike)));
+    for frame in [8, 10, 13] {
+        project.record(0, &step(frame, Err(Miss::Unlike)));
+    }
     let by_hand = |frame: usize| Mark::by_hand(frame as f64 / 30.0, Point::new(5.0, 5.0), 4.0);
     for frame in [3, 5, 6] {
         project.put(0, frame, by_hand(frame));
     }
-    // A new click on a place put by hand, then over two others and a gap.
+    // A new click on a place put by hand. The run goes over two others and a gap,
+    // then stops at frame 7, though it might have gone on to frame 9.
     let found = [
         Ok(tracked(3, 1, 0.0)),
         Ok(tracked(4, 1, 0.1)),
         Ok(tracked(5, 1, 0.1)),
         Err(Miss::Unlike),
         Err(Miss::Unlike),
-        Ok(tracked(8, 1, 0.1)),
     ];
     for (frame, found) in (3..).zip(found) {
         project.record(0, &step(frame, found));
@@ -172,12 +175,13 @@ fn tracking_again_replaces_old_tracking_but_nothing_put_by_hand() {
         (4, Some(1)),
         (5, None),
         (6, None),
-        (8, Some(1)),
-        (9, Some(0)),
+        (11, Some(0)),
+        (12, Some(0)),
     ];
     assert_eq!(runs, expected);
     assert_eq!(object.marks[&5], by_hand(5));
-    assert_eq!(object.missed, [7, 10].into());
+    assert_eq!(project.time_origin, 0.0);
+    assert_eq!(object.missed, [7, 10, 13].into());
 }
 
 #[test]

@@ -88,15 +88,22 @@ impl Project {
         Self::from_bytes(&bytes)
     }
 
-    /// Where the video should be: beside the project. If it is not there, or this
-    /// is `None`, ask the user.
+    /// The video, if it is beside the project. If not, ask the user.
     ///
     /// Projects are passed around, and looking at a path chosen by someone else can
     /// contact another machine. So this never leaves the project's own folder, and
-    /// is settled from the text alone, before touching any file.
+    /// does not follow a link out of it.
     pub fn video_beside(&self, project: &Path) -> Option<PathBuf> {
-        Some(project.with_file_name(plain_name(&self.clip.name)?))
+        let path = beside(project, &self.clip.name)?;
+        // Looks at the link itself, where `is_file` would go where it leads.
+        let real = fs::symlink_metadata(&path).is_ok_and(|found| found.is_file());
+        real.then_some(path)
     }
+}
+
+/// Settled from the text alone, before touching any file.
+fn beside(project: &Path, name: &str) -> Option<PathBuf> {
+    Some(project.with_file_name(plain_name(name)?))
 }
 
 /// The last part of a path written on any system, if it can only be a file name.
@@ -139,18 +146,10 @@ pub fn write_whole(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::project::Clip;
 
     /// The one place that would be looked at, worked out without looking.
     fn looked_at(video: &str, project: &str) -> Option<PathBuf> {
-        let clip = Clip {
-            name: video.into(),
-            width: 640,
-            height: 480,
-            frames: 10,
-            rate: 30.0,
-        };
-        Project::new(clip).video_beside(Path::new(project))
+        beside(Path::new(project), video)
     }
 
     #[test]
