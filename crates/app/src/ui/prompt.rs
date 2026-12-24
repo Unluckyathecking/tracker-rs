@@ -1,5 +1,6 @@
 //! The strip that says what to do next, with the controls for it.
 
+use super::remarks::Headline;
 use super::screen::Screen;
 use super::theme::{is_short, palette};
 use super::widgets::{fits, main_button, main_button_if};
@@ -11,12 +12,19 @@ use eframe::egui::{
 
 pub fn show(ui: &mut Ui, desk: &mut Desk, screen: &mut Screen) {
     let p = palette(ui);
-    let alert = desk.problem.is_some() || desk.session().is_some_and(Session::has_stopped);
-    let fill = if alert { p.alert } else { p.card };
     let short = is_short(ui);
     let waits = desk.session().is_some_and(|s| s.aim() == Aim::Nothing);
     // Nothing has to be done now, so the words can stand back.
     let in_a_line = short && waits && desk.problem.is_none();
+    let settled = desk
+        .session()
+        .filter(|session| in_a_line && session.is_settled());
+    let remarks = settled.map_or(Vec::new(), Session::remarks);
+    let warns = remarks.first().is_some_and(|first| first.is_warning);
+    let stopped = desk.session().is_some_and(Session::has_stopped);
+    let alert = desk.problem.is_some() || stopped || warns;
+    screen.headline = None;
+    let fill = if alert { p.alert } else { p.card };
     let (margin, height) = match (in_a_line, short) {
         (true, _) => (2, 23.0),
         (_, true) => (4, 40.0),
@@ -67,7 +75,13 @@ pub fn show(ui: &mut Ui, desk: &mut Desk, screen: &mut Screen) {
             } else {
                 (p.ink, p.weak)
             };
-            if in_a_line {
+            let open = screen.detail == Some(true);
+            if let Some(headline) = Headline::new(ui, &remarks, open) {
+                // It would take room from the graph anywhere else.
+                let side = Layout::left_to_right(Align::Center);
+                ui.with_layout(side, |ui| headline.show(ui));
+                screen.headline = Some(headline);
+            } else if in_a_line {
                 let side = Layout::left_to_right(Align::Center);
                 ui.with_layout(side, |ui| say_in_a_line(ui, words, ink, weak));
             } else {

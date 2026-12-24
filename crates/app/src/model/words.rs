@@ -65,7 +65,7 @@ pub fn equation(model: Model, axis: Axis) -> String {
     }
 }
 
-/// Words, symbol, and value with its 95 % interval and unit, for each number in a
+/// Words, symbol, and value with its uncertainty and unit, for each number in a
 /// fitted curve.
 pub fn parameters(fit: &Fit, axis: Axis, length: &str) -> Vec<(&'static str, String, String)> {
     // Zero need not be where the fitted part starts.
@@ -94,7 +94,7 @@ pub fn parameters(fit: &Fit, axis: Axis, length: &str) -> Vec<(&'static str, Str
                 name => name.into(),
             };
             let unit = tidy_unit(&unit(length, *lengths, *seconds));
-            (*words, symbol, told(*value, &unit))
+            (*words, symbol, told_as(*value, &unit, |v| fit.value(v)))
         })
         .collect()
 }
@@ -115,6 +115,15 @@ const LENGTHS: [(&str, f64); 3] = [("km", 1e3), ("m", 1.0), ("mm", 1e-3)];
 /// A value with its 95 % interval and unit. A length that would need a power of ten
 /// is told in another unit if that helps.
 pub fn told(value: Measured, unit: &str) -> String {
+    told_as(value, unit, Value::measured)
+}
+
+/// `value_of` knows whether the uncertainty is a whole one or only a lower limit.
+fn told_as(value: Measured, unit: &str, value_of: impl Fn(Measured) -> Option<Value>) -> String {
+    let written = |value, unit: &str| {
+        let text = value_of(value).map(|value| value.with_unit(Decimal::Point, unit));
+        text.map_or("not known".into(), |text| minus(&text))
+    };
     let text = written(value, unit);
     if !text.contains('×') {
         return text;
@@ -138,14 +147,16 @@ fn in_other_unit(value: Measured, unit: &str) -> Option<(Measured, String)> {
     Some((value, format!("{name}{rest}")))
 }
 
-fn written(value: Measured, unit: &str) -> String {
-    let number = Value::measured(value).map_or("not known".into(), |v| v.rounded(Decimal::Point));
-    format!("{} {unit}", minus(&number)).trim_end().to_owned()
-}
-
-/// A true minus sign is as wide as a plus and does not look like a dash.
-fn minus(number: &str) -> String {
-    number.replace('-', "−")
+/// A true minus sign is as wide as a plus and does not look like a dash. The number comes
+/// first, and a unit keeps any dash of its own.
+fn minus(text: &str) -> String {
+    if let Some(rest) = text.strip_prefix('-') {
+        format!("−{rest}")
+    } else if let Some(rest) = text.strip_prefix("(-") {
+        format!("(−{rest}")
+    } else {
+        text.to_owned()
+    }
 }
 
 #[cfg(test)]
