@@ -4,7 +4,7 @@ mod balls;
 #[allow(dead_code, reason = "not every test needs all that a person can do")]
 mod person;
 
-use eframe::egui::{Key, Modifiers, pos2, vec2};
+use eframe::egui::{Event, Key, Modifiers, pos2, vec2};
 use egui_kittest::kittest::Queryable;
 use person::{LAPTOP, LAPTOP_AT_200, Person};
 use std::path::PathBuf;
@@ -187,6 +187,31 @@ fn objects_are_chosen_named_hidden_and_removed() {
     std::fs::remove_dir_all(&folder).unwrap();
 }
 
+/// It ends the typing, and is no yes to the circle that was on show before.
+#[test]
+fn enter_after_a_name_begins_no_tracking() {
+    let folder = new_folder("enter");
+    let clip = balls::two_balls(&folder, FRAMES, places);
+    let mut person = Person::at(LAPTOP);
+    follow_both(&mut person, &clip);
+    person.click("It went wrong here");
+    let points = person.session().object().marks.len();
+    person.click_on_video(places((FRAMES - 1) as f64 / 60.0)[1]);
+    person.wait("a question", |p| p.session().is_asking());
+    assert!(person.session().offered().is_some());
+
+    person.click("Change Object B");
+    person.click("Name");
+    person.press_with(Modifiers::COMMAND, Key::A);
+    person.type_text("Trolley");
+    person.press(Key::Enter);
+    let session = person.session();
+    assert!(session.is_asking() && session.is_settled());
+    assert_eq!(session.object().marks.len(), points);
+    assert!(person.sees(" Trolley?"), "asks about it by its name");
+    std::fs::remove_dir_all(&folder).unwrap();
+}
+
 /// Clicking the other object's points on the graph chooses it, unless the next click is
 /// for something else. That one would land on the wrong object.
 #[test]
@@ -215,7 +240,24 @@ fn a_click_on_the_graph_chooses_the_object_there() {
     let at = found.expect("a point of Object A can be clicked");
 
     person.click("Object B");
+    for (button, hint) in [
+        (
+            "Delete point",
+            "Delete the point of Object B in this frame.",
+        ),
+        (
+            "Move point",
+            "Put the point of Object B in this frame yourself.",
+        ),
+    ] {
+        let at = person.find(button);
+        person.window.event(Event::PointerMoved(at));
+        person.look();
+        person.look();
+        assert!(person.sees(hint), "{hint}");
+    }
     person.click("Move point");
+    assert!(person.sees("Object B has its point in this frame."));
     person.click_at(at);
     assert_eq!(person.session().chosen_object().place, 1);
     person.click("Done");
