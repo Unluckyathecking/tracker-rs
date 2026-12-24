@@ -12,7 +12,7 @@ while IFS=$'\t' read -r name size sum address; do
   [ "$(stat -c %s "$clips/$name.mp4")" = "$size" ]
   echo "$sum  $clips/$name.mp4" | md5sum --check --quiet
 done < "$here/piq.tsv"
-/usr/bin/python3 "$here/drops.py" strip "$out" "$clips"/piq-*.mp4
+/usr/bin/python3 "$here/drops.py" strip "$out" "$clips/piq-0002.mp4:86-97" "$clips/piq-0017.mp4:88-99"
 mapfile -t drops < <(cut -d' ' -f1 "$here/closeups.txt" | sort -u | sed -n 's/^drop-//p')
 /usr/bin/python3 "$here/drops.py" fetch "$clips" "${drops[@]}"
 /usr/bin/python3 "$here/closeups.py" "$here/closeups.txt" "$clips" "$out"

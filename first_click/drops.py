@@ -2,7 +2,7 @@
 
     drops.py overview OUT      sheets with the first picture of every film, to choose set-ups by eye
     drops.py strips OUT ID...  twelve moments of each of these films, or of frames A to B in ID:A-B
-    drops.py strip OUT FILM... the same of films that are here already
+    drops.py strip OUT FILM... the same, FILM or FILM:A-B, of films that are here already
     drops.py fetch OUT ID...   the chosen films
 
 The films are PisaBench by C. Li and others, "PISA Experiments: Exploring Physics Post-Training for
@@ -134,7 +134,7 @@ def main(what, out, *wanted):
     out = Path(out)
     out.mkdir(parents=True, exist_ok=True)
     if what == "strip":
-        return [strip(Path(film), "", out) for film in wanted]
+        return [strip(Path(film), between, out) for film, _, between in (part.partition(":") for part in wanted)]
     with zipfile.ZipFile(io.BufferedReader(Remote(), 1 << 16)) as archive:
         if what == "overview":
             return overview(archive, out)
