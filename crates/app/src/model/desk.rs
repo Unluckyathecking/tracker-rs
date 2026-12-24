@@ -1,5 +1,6 @@
 //! The whole window: an open clip or none, and the questions around it.
 
+use super::session::Next;
 use super::{
     Decision, Engine, Job, LeftBehind, News, NoVideo, Pictures, Session, Version, is_project,
 };
@@ -31,6 +32,8 @@ pub enum Request {
     AskWhatToOpen,
     /// Let the user find the video of a project.
     AskForVideo,
+    /// Let the user choose the next clip of the same experiment.
+    AskForAnother,
     AskWhereToSave,
     /// The same, for a copy beside the project's own file.
     AskWhereToSaveCopy,
@@ -43,7 +46,7 @@ impl Request {
     pub fn is_to_save(self) -> bool {
         match self {
             Self::AskWhereToSave | Self::AskWhereToSaveCopy | Self::AskWhereToPutTable => true,
-            Self::AskWhatToOpen | Self::AskForVideo | Self::Quit => false,
+            Self::AskWhatToOpen | Self::AskForVideo | Self::AskForAnother | Self::Quit => false,
         }
     }
 }
@@ -87,6 +90,9 @@ pub struct Desk {
     left_behind: Vec<LeftBehind>,
     decisions: Vec<Decision>,
     requests: Vec<Request>,
+    /// What the next clip of the same experiment starts with. Only a clip that was
+    /// chosen for it gets this.
+    another: Option<Box<Next>>,
     jobs: Vec<Job>,
     /// Counts clips opened, to tell what belongs to the last one.
     opened: u64,
@@ -160,6 +166,15 @@ impl Desk {
         self.leaving.as_ref()
     }
 
+    /// What is lost by going on to another run without saving this one, if that is what
+    /// waits. A clip with a file loses only what is new since then.
+    pub fn leaves_behind(&self) -> Option<&'static str> {
+        let is_open = matches!(self.leaving, Some(Leaving::Open(_)));
+        let has_file = self.open.as_ref().is_some_and(|s| s.file.is_some());
+        let next = self.another.as_ref().filter(|_| is_open && !has_file)?;
+        Some(next.leaves_behind())
+    }
+
     /// Whether that is only waiting for files to be written.
     pub fn is_waiting_to_leave(&self) -> bool {
         self.leaving.is_some() && self.leave_after_saving && !self.writing.is_empty()
@@ -181,6 +196,7 @@ impl Desk {
 
     /// Open a file that was chosen or dropped.
     pub fn open_file(&mut self, path: PathBuf) {
+        self.another = None;
         self.leave(Leaving::Open(path));
     }
 
@@ -192,7 +208,23 @@ impl Desk {
         }
     }
 
+    /// Open the video chosen as the next clip of the same experiment.
+    pub fn open_another(&mut self, path: PathBuf) {
+        if is_project(&path) {
+            self.problem = Some("That is a project. Choose the video of the next run.".into());
+        } else if self.another.is_some() {
+            // Or it would be taken for the video of that project.
+            self.missing = None;
+            self.leave(Leaving::Open(path));
+        } else {
+            self.problem = Some(
+                "Something else was opened meanwhile, so that video was not. Ask for the next run again.".into(),
+            );
+        }
+    }
+
     pub fn open_sample(&mut self) {
+        self.another = None;
         self.leave(Leaving::Sample);
     }
 
@@ -416,6 +448,10 @@ impl Desk {
     fn hand_over(&mut self, engine: &mut dyn Engine) {
         if let Some(session) = &mut self.open {
             self.jobs.extend(session.take_jobs());
+            if let Some(next) = session.take_another() {
+                self.another = Some(next);
+                self.requests.push(Request::AskForAnother);
+            }
         }
         for job in self.jobs.drain(..) {
             engine.start(job);
@@ -459,7 +495,13 @@ impl Desk {
                     self.left_behind.clear();
                     self.decisions.push(Decision::Recovered(id));
                 }
-                self.open = Some(Session::new(*opened));
+                self.open = Some(match self.another.take() {
+                    // A project has settings of its own.
+                    Some(next) if opened.file.is_none() && opened.recovered.is_none() => {
+                        next.begin(*opened)
+                    }
+                    _ => Session::new(*opened),
+                });
             }
             News::VideoMissing(waiting) => {
                 self.busy = None;
