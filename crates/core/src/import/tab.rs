@@ -52,7 +52,6 @@ const CLIP_PARTS: [&str; 8] = [
     "stepsize",
     "stepcount",
     "starttime",
-    // What the frame counter shows, and how playing back treats frames in between.
     "readout",
     "playallsteps",
 ];
@@ -67,6 +66,15 @@ const VIDEO_PARTS: [&str; 9] = [
     "platform",
     "delta_t",
     "filters",
+];
+
+/// The video's own times, length and rate, as Tracker found them.
+const VIDEO_TIMES: [&str; 5] = [
+    "start_times",
+    "duration",
+    "frame_count",
+    "frame_rate",
+    "delta_t",
 ];
 
 /// The clip as far as it is understood.
@@ -95,6 +103,7 @@ pub fn read(document: &Document) -> Result<Opened, ImportError> {
         },
     };
     let tracks = tracks::read(panel)?;
+    let (interval, unknown_time) = interval(panel)?;
     let mut left_out = other_parts(panel)?;
     left_out.extend(clip.left_out);
     if clip.steps.is_none() {
@@ -115,11 +124,15 @@ pub fn read(document: &Document) -> Result<Opened, ImportError> {
         frames: clip.frames,
         steps: clip.steps,
         start_time: clip.start_time,
-        interval: interval(panel)?,
+        interval,
         axes,
         mass_unit: panel.text("mass_unit")?.map(cleaned),
         is_filtered: clip.is_filtered,
-        warnings: unknown.into_iter().chain(tracks.warning()).collect(),
+        warnings: unknown
+            .into_iter()
+            .chain(unknown_time)
+            .chain(tracks.warnings())
+            .collect(),
         bodies: tracks.bodies,
         left_out,
     })
@@ -152,8 +165,15 @@ fn read_clip(clip: Object) -> Result<Clip, ImportError> {
 fn read_video(video: Object) -> Result<Clip, ImportError> {
     let has = |name| Ok::<_, ImportError>(video.property(name)?.is_some());
     let mut left_out = Vec::new();
-    if has("start_times")? {
-        left_out.push("The times it gives for the frames. The video's own are used.".into());
+    if video
+        .properties()
+        .any(|(name, _)| VIDEO_TIMES.contains(&name))
+    {
+        left_out.push(
+            "The length, frame rate and frame times it gives for the video itself. They are read \
+             from the video."
+                .into(),
+        );
     }
     if has("paths")? {
         left_out.push("The names of the pictures that its video was made of.".into());
@@ -173,16 +193,29 @@ fn read_video(video: Object) -> Result<Clip, ImportError> {
     })
 }
 
-/// Seconds from one frame to the next, as Tracker took them to be.
-fn interval(panel: Object) -> Result<Option<f64>, ImportError> {
+/// Seconds from one frame to the next, as Tracker took them to be, and a warning if
+/// something that is not known could change them.
+fn interval(panel: Object) -> Result<(Option<f64>, Option<String>), ImportError> {
     let control = panel.object("clipcontrol")?;
     let Some(control) = control.filter(|control| control.class() == CONTROL) else {
-        return Ok(None);
+        return Ok((None, None));
     };
-    match control.number("delta_t")? {
-        Some(ms) if ms <= 0.0 => Err(damaged("Its frames take no time.")),
-        ms => Ok(ms.map(|ms| ms / 1000.0)),
-    }
+    let interval = match control.number("delta_t")? {
+        Some(ms) if ms <= 0.0 => return Err(damaged("Its frames take no time.")),
+        ms => ms.map(|ms| ms / 1000.0),
+    };
+    // It is 1 in every file seen, and no public page says what another number does.
+    let is_usual = control.number("rate")?.is_none_or(|rate| rate == 1.0);
+    let is_known = |name: &str| matches!(name, "delta_t" | "frame") || name == "rate" && is_usual;
+    let unknown: BTreeSet<String> = control.unknown(is_known).collect();
+    let warning = (!unknown.is_empty()).then(|| {
+        format!(
+            "The time between frames is kept with parts that this program does not know: {}. \
+             Check the times and the speeds.",
+            named(&unknown)
+        )
+    });
+    Ok((interval, warning))
 }
 
 /// What the tab holds besides, in words.
@@ -201,8 +234,12 @@ fn other_parts(panel: Object) -> Result<Vec<String>, ImportError> {
         "Tables and fits made in Tracker's data tool. Fit the curves again here.",
     );
     left(
-        has("views") || has("selected_views") || has("toolbar"),
+        LAYOUT.iter().any(|name| has(name)),
         "How the window was laid out, and which graphs and tables were open.",
+    );
+    left(
+        has("videoclip") || has("clipcontrol"),
+        "How the video player was set, such as the frame it was on.",
     );
     if let Some(unit) = panel.text("time_unit")?.filter(|unit| *unit != "s") {
         let unit = quoted(&cleaned(unit));
