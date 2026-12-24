@@ -388,6 +388,23 @@ mod tests {
         assert!(matches!(next(&mut native), News::TableSaved(_)));
     }
 
+    /// Its message is on its way when the user asks for something else.
+    #[test]
+    fn an_opening_that_got_no_thread_says_nothing_once_it_is_out_of_date() {
+        let mut native = Native::starting_with(FULL, Arc::new(|| {}));
+        native.start(Job::Sample);
+        native.start(Job::StopOpening);
+        assert!(native.news().is_none());
+
+        native.start(Job::Sample);
+        native.start = start_thread;
+        native.start(Job::Open("nowhere/a.mp4".into()));
+        let news = next(&mut native);
+        let about_the_first = matches!(&news, News::NotOpened(why) if why == NO_ROOM);
+        assert!(!about_the_first, "{news:?}");
+        assert!(native.opening.is_none());
+    }
+
     #[test]
     fn the_clip_on_show_stays_if_the_next_gets_no_thread() {
         let folder = tempfile::tempdir().unwrap();
