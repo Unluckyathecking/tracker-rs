@@ -130,10 +130,18 @@ impl Measured {
 
 /// How much to widen a standard uncertainty whose noise level was itself judged
 /// from few spare points, so that 1.96 of them still make a 95 % interval.
-/// Student's t by its expansion about the normal curve (Fisher 1925).
 pub fn small_sample_widening(freedom: usize) -> f64 {
     const Z: f64 = 1.96;
-    let n = freedom.max(1) as f64;
+    /// Student's t for 95 % with 1 to 10 to spare, where its expansion falls short.
+    const FEW: [f64; 10] = [
+        12.7062, 4.30265, 3.18245, 2.77645, 2.57058, 2.44691, 2.36462, 2.306, 2.26216, 2.22814,
+    ];
+    let freedom = freedom.max(1);
+    if let Some(t) = FEW.get(freedom - 1) {
+        return t / Z;
+    }
+    // Its expansion about the normal curve (Fisher 1925).
+    let n = freedom as f64;
     let first = (Z.powi(3) + Z) / 4.0;
     let second = (5.0 * Z.powi(5) + 16.0 * Z.powi(3) + 3.0 * Z) / 96.0;
     (Z + first / n + second / (n * n)) / Z
@@ -151,9 +159,17 @@ mod tests {
 
     #[test]
     fn widening_matches_tables_of_t() {
-        for (freedom, t) in [(3, 3.182), (4, 2.776), (10, 2.228), (60, 2.000)] {
+        // The first ten counts, and some of the rest.
+        let first = [
+            12.706, 4.303, 3.182, 2.776, 2.571, 2.447, 2.365, 2.306, 2.262, 2.228,
+        ];
+        let rest = [(11, 2.201), (15, 2.131), (30, 2.042), (60, 2.000)];
+        for (freedom, t) in (1..).zip(first).chain(rest) {
             let found = 1.96 * small_sample_widening(freedom);
-            assert!((found / t - 1.0).abs() < 0.05, "{found} for {t}");
+            assert!(
+                (found / t - 1.0).abs() < 0.0015,
+                "{freedom}: {found} for {t}"
+            );
         }
     }
 

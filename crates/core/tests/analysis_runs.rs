@@ -219,7 +219,7 @@ fn places_put_by_hand_are_judged_by_themselves() {
 #[test]
 fn a_tracked_place_left_alone_is_no_better_than_its_click() {
     let mut rng = Noise::new(26);
-    let mut held: [Coverage; 3] = Default::default();
+    let mut held: [Coverage; 4] = Default::default();
     for _ in 0..1500 {
         let runs = (0..8).flat_map(|k| follow(10 * k..10 * k + 10, k as u32, &mut rng).1);
         let mut project = project(runs.collect::<Vec<_>>());
@@ -232,10 +232,12 @@ fn a_tracked_place_left_alone_is_no_better_than_its_click() {
             });
             let analysis = analyse(&project);
             assert_eq!(analysis.rows.len(), places);
+            let g = analysis.fit(HEIGHT).unwrap().parameters[2];
             if places == 8 {
-                held[1].add(analysis.fit(HEIGHT).unwrap().parameters[2], -G);
+                held[1].add(g, -G);
                 continue;
             }
+            held[3].add(g, -G);
             for row in &analysis.rows {
                 let speed = analysis.value(row, Quantity::Vy).unwrap();
                 held[0].add(speed, 1275.0 - G * time(row.frame));
@@ -251,6 +253,7 @@ fn a_tracked_place_left_alone_is_no_better_than_its_click() {
     held[0].check("speed from every tenth frame");
     held[1].check("g from every tenth frame");
     held[2].check("speed from three marks left in");
+    held[3].check("g from four marks");
 }
 
 #[test]
