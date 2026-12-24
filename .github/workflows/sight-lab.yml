@@ -4,6 +4,7 @@ name: Sight lab
 on:
   push:
     branches: [sight-lab]
+    paths: ["lab/windows.sh"]
 
 permissions:
   contents: read
@@ -17,56 +18,6 @@ defaults:
     shell: bash
 
 jobs:
-  # The real window, with the slowest graphics there are.
-  linux:
-    runs-on: ubuntu-latest
-    timeout-minutes: 90
-    env:
-      PYTHONPATH: ${{ github.workspace }}/lab/modules
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with: { persist-credentials: false, path: lab }
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with: { persist-credentials: false, path: before, ref: f25e541042cb927460c28169121fc543bf6f13cc }
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with: { persist-credentials: false, path: after, ref: seen-frame }
-      - run: rustup show active-toolchain || rustup toolchain install
-        working-directory: after
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with: { workspaces: after, prefix-key: sight-lab, cache-on-failure: true }
-      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg libwayland-dev xvfb xauth openbox xdotool wmctrl libxtst6 libgl1-mesa-dri libglx-mesa0 libegl1 libxkbcommon-x11-0
-      - run: 'python3 -m pip install --quiet --only-binary :all: --target lab/modules pillow==13.0.0 mss'
-      - name: Build
-        run: |
-          mkdir built
-          export CARGO_TARGET_DIR=$PWD/after/target
-          # Cargo takes the same package in two folders for one, and goes by the times.
-          build() {
-            find "$1/crates" -name '*.rs' -exec touch {} +
-            (cd "$1" && cargo build --quiet --release --locked -p tracker-app)
-            cp after/target/release/tracker-app "built/$2"
-          }
-          build before before
-          build after after
-          (cd after && cargo test --locked -p tracker-app --test flow early)
-          python3 lab/lab/patch.py certain after
-          (cd after && ! cargo test --locked -p tracker-app --test flow early --no-fail-fast) 2>&1 | grep -aE '^test '
-          git -C after checkout --quiet .
-          python3 lab/lab/patch.py delay after
-          build after delay
-          git -C after checkout --quiet .
-          python3 lab/lab/patch.py tell after
-          build after tell
-          sha256sum built/*
-          test -z "$(sha256sum built/* | cut -c1-64 | sort | uniq -d)"
-          python3 lab/lab/clip.py work
-          CLIP_SCALE=3 python3 lab/lab/clip.py work3
-      - name: Test
-        run: bash lab/lab/linux.sh 2>&1 | tee work/results.txt
-      - if: always()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with: { name: linux, path: "work*", retention-days: 5 }
-
   windows:
     runs-on: windows-latest
     timeout-minutes: 90

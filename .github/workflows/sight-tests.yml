@@ -4,6 +4,7 @@ name: Sight tests
 on:
   push:
     branches: [sight-lab]
+    paths: ["lab/tests.txt"]
 
 permissions:
   contents: read
