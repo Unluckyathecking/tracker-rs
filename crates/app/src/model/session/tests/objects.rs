@@ -331,12 +331,26 @@ fn choosing_an_object_puts_down_what_was_in_hand() {
 
 #[test]
 fn one_object_has_the_table_that_it_always_had() {
-    let mut s = finished();
-    let before = s.table_text();
+    let before = finished().table_text();
     let headings = cells(&before)[0].join(" ");
     assert!(!headings.contains("Object"), "{headings}");
-    s.add_object();
-    assert_eq!(s.table_text(), before);
+}
+
+/// Or the numbers of the second would look like those of the first.
+#[test]
+fn an_object_alone_with_points_has_its_name_in_the_table() {
+    let mut s = two();
+    s.restart_object(0);
+    let headings = &cells(&s.table_text())[0];
+    assert!(
+        headings.contains(&"x (Object B) / m".to_owned()),
+        "{headings:?}"
+    );
+    let whose = headings.iter().filter(|h| h.contains("(Object")).count();
+    assert!(
+        whose > 3 && !headings.join(" ").contains("Object A"),
+        "{headings:?}"
+    );
 }
 
 #[test]
