@@ -162,13 +162,21 @@ fn words(session: &Session, screen: &Screen) -> (String, String) {
         (Aim::Length, _) if screen.first_end.is_some() => {
             own("Click the other end.", "Or drag from one end to the other.")
         }
+        (Aim::Length, _) if session.drops_marks() => own(
+            "How long is it really?",
+            "The marks on the old line go, and no longer correct the picture.",
+        ),
         (Aim::Length, _) if session.is_drafting() => {
             own("How long is it really?", "Type the length and press Enter.")
         }
         (Aim::Length, _) if session.line().is_some() => match session.same_number() {
             Some((before, now)) => (
                 format!("{before} becomes {now}. Is that right?"),
-                "Use the graph's menu to see other units.".into(),
+                if session.can_go_to(Step::Graph) {
+                    "Use the graph's menu to see other units.".into()
+                } else {
+                    String::new()
+                },
             ),
             None => own(
                 "How long is it really?",

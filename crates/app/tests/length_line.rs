@@ -11,6 +11,7 @@ use tracker_app::model::{Step, Unit};
 use tracker_app::native::RULE;
 use tracker_core::demo;
 use tracker_core::geom::Point;
+use tracker_core::project::Project;
 
 const MIDDLE: &str = "Middle of the line";
 const NUMBER: &str = "Change the length, 1 m";
@@ -279,4 +280,37 @@ fn a_drag_for_the_object_leaves_the_line_alone() {
     person.click("Step: Length, done");
     person.drag_on_video(from, from + by);
     assert!(moved(before, line(&person), by), "{:?}", line(&person));
+}
+
+/// Only other programs set them, and nothing on the screen shows them.
+#[test]
+fn losing_the_marks_along_a_ruler_is_said_before_it_happens() {
+    let told = "The marks on the old line go, and no longer correct the picture.";
+    let file = std::env::temp_dir().join(format!("tracker-marks-{}.motion", std::process::id()));
+    let mut person = Person::at(LAPTOP);
+    graph_the_sample(&mut person);
+    person.window.state_mut().desk.save_to(file.clone());
+    person.wait("saving", |p| !p.session().is_unsaved());
+    let mut project = Project::open(&file).unwrap();
+    let ruler = RULE.1 - RULE.0;
+    let marks = [0.25, 0.5, 0.75].map(|part| RULE.0 + ruler * part);
+    project.calibration.marks_between = marks.to_vec();
+    std::fs::write(&file, project.to_bytes().unwrap()).unwrap();
+    for size in [LAPTOP_AT_200, LAPTOP] {
+        let mut person = Person::at(size);
+        person.drop_file(&file);
+        person.wait("the project to open", |p| p.shows_video());
+        person.click("Step: Length, done");
+        assert!(!person.sees(told), "at {size}");
+        let aside = Point::new(120.0, 0.0);
+        person.drag_on_video(RULE.0 + aside, RULE.1 + aside);
+        assert!(person.session().is_drafting() && person.sees(told));
+        let kept = &person.session().project().calibration.marks_between;
+        assert_eq!(kept.len(), 3, "at {size}");
+        person.find("Same distance away?");
+        person.click("Set length");
+        let kept = &person.session().project().calibration.marks_between;
+        assert!(kept.is_empty() && !person.sees(told), "at {size}");
+    }
+    std::fs::remove_file(&file).unwrap();
 }

@@ -164,6 +164,22 @@ fn a_typed_unit_stays_when_the_number_is_corrected() {
     }
 }
 
+/// A comma can mean two things, but the unit after it only one.
+#[test]
+fn a_unit_after_a_refused_number_is_kept() {
+    let mut person = Person::at(LAPTOP);
+    open_sample(&mut person);
+    person.drag_on_video(RULE.0, RULE.1);
+    person.type_text("1,000 mm");
+    person.press(Key::Enter);
+    assert_eq!(person.session().step(), Step::Length);
+    person.press_with(Modifiers::COMMAND, Key::A);
+    person.type_text("1000");
+    assert_eq!(unit_shown(&person).as_deref(), Some("mm"));
+    person.press(Key::Enter);
+    find_length(&person, "1000 mm");
+}
+
 fn find_length(person: &Person<'_>, length: &str) {
     let scale = person.session().project().calibration.scale;
     let Some(Scale::Line { length: set, .. }) = scale else {
@@ -182,10 +198,11 @@ fn another_unit_in_the_box_says_what_it_does() {
         person.click("Parabola");
         person.click("Change the length, 1 m");
         let warning = "1 m becomes 1 cm. Is that right?";
+        let elsewhere = "Use the graph's menu to see other units.";
         assert!(!person.sees(warning));
         person.click("Unit of length");
         person.click("cm");
-        assert!(person.sees(warning), "at {size}");
+        assert!(person.sees(warning) && person.sees(elsewhere), "at {size}");
         assert_eq!(person.session().unit(), Some(Unit::Metres));
         let right = person.window.get_by_label("Same distance away?").rect();
         assert!(right.right() <= size.x, "{right:?} at {size}");
@@ -271,4 +288,18 @@ fn a_tape_is_in_the_same_unit_as_the_graph() {
         let table = person.session().table_text();
         assert!(table.contains(&format!("\"Tape 1 / {unit}\",")), "{table}");
     }
+}
+
+#[test]
+fn no_graph_is_spoken_of_before_there_is_one() {
+    let mut person = Person::at(LAPTOP);
+    open_sample(&mut person);
+    person.drag_on_video(RULE.0, RULE.1);
+    person.type_text("1");
+    person.press(Key::Enter);
+    person.click("Change the length, 1 m");
+    person.click("Unit of length");
+    person.click("cm");
+    assert!(person.sees("1 m becomes 1 cm. Is that right?"));
+    assert!(!person.sees("Use the graph's menu"));
 }
