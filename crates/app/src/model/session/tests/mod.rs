@@ -128,7 +128,9 @@ fn a_project_with_several_objects_keeps_them_all_and_says_so() {
     let mut s = Session::new(opened);
     assert_eq!((s.object().name.as_str(), s.frame()), ("Red", 5));
     assert_eq!(s.project(), &before);
-    assert!(s.warnings().iter().any(|w| w.contains("\"Red\"")));
+    let remarks = s.remarks();
+    let told = remarks.iter().find(|r| r.text.contains("\"Red\"")).unwrap();
+    assert!(!told.is_warning, "nothing is wrong");
     s.use_tool(Some(Tool::Follow));
     follow(&mut s, 10, 20);
     assert_eq!(s.project().objects[0], before.objects[0]);
