@@ -4,6 +4,7 @@ mod lost;
 mod same;
 mod still;
 mod strangers;
+mod stretch;
 
 use std::fs;
 use std::path::PathBuf;

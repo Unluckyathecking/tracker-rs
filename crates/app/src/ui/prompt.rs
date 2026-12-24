@@ -196,7 +196,7 @@ const HAS_POINT: &str = "This frame has its point.";
 fn plain_words(session: &Session, screen: &Screen) -> (String, String) {
     let own = |title: &str, hint: &str| (title.to_owned(), hint.to_owned());
     if session.is_following() {
-        let points = so_far(session.object().marks.len());
+        let points = so_far(session.points_used());
         return (
             "Tracking".into(),
             format!("{points} The graph grows as they come in."),
@@ -235,6 +235,10 @@ fn plain_words(session: &Session, screen: &Screen) -> (String, String) {
             "Drag along something whose length you know.",
             "Best is something long, as far from the camera as the motion is.",
         ),
+        (Aim::Object(_), _) if !session.is_in_part(session.frame()) => own(
+            "This frame is outside the part you use.",
+            "Click to go to the nearest frame in it, or move its ends on the tape.",
+        ),
         (Aim::Object(_), _) if screen.is_blank() => own(
             "This frame has no picture.",
             "Go on to the next one. The graph does not need every frame.",
@@ -267,7 +271,8 @@ const STUCK: &str = "That click found no more points. Mark the rest by hand.";
 
 fn marking(session: &Session) -> (String, String) {
     let marks = &session.object().marks;
-    let (title, hint) = if marks.is_empty() {
+    let points = session.points_used();
+    let (title, hint) = if points == 0 {
         (
             "Click the middle of the object.",
             "Each click puts a point and moves on to the next frame to mark.".into(),
@@ -278,7 +283,7 @@ fn marking(session: &Session) -> (String, String) {
             "Click to put it again, or move it with the arrow keys.".into(),
         )
     } else {
-        let points = so_far(marks.len());
+        let points = so_far(points);
         (
             "Click where the object is now.",
             format!("{points} Arrow keys move the last one."),
@@ -455,7 +460,13 @@ fn is_tracked(session: &Session) -> bool {
 }
 
 fn went_wrong(ui: &mut Ui, session: &mut Session) {
-    let hint = "Take away what was tracked from this frame on, then click the object again.";
+    let until = if session.used_part().1 < session.clip.last() {
+        "to the end of the part you use"
+    } else {
+        "on"
+    };
+    let hint =
+        format!("Take away what was tracked from this frame {until}, then click the object again.");
     let button = ui.button("It went wrong here").on_hover_text(hint);
     if button.clicked() {
         session.went_wrong_here();

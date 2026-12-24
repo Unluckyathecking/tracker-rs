@@ -33,7 +33,7 @@ impl Stuck {
 
 impl Engine for Stuck {
     fn start(&mut self, job: Job) {
-        let (start, circle, run) = match job {
+        let (start, end, circle, run) = match job {
             Job::Look { request, at, .. } => {
                 let guess = Guess::Clear(Object {
                     centre: at,
@@ -42,7 +42,12 @@ impl Engine for Stuck {
                 });
                 return self.news.push(News::Looked { request, guess });
             }
-            Job::Follow { start, circle, run } => (start, circle, run),
+            Job::Follow {
+                start,
+                end,
+                circle,
+                run,
+            } => (start, end, circle, run),
             other => return self.clip.start(other),
         };
         let (Circle::Found(Object { centre, .. }) | Circle::Drawn { centre, .. }) = circle;
@@ -61,7 +66,7 @@ impl Engine for Stuck {
                 found: (frame < start + found)
                     .then(|| mark(frame))
                     .ok_or(Miss::Unlike),
-                end: gap::FRAMES - 1,
+                end,
                 picture: Yuv::new(2, 2, vec![0; 6]).unwrap(),
             })
         };
