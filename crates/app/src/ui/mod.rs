@@ -3,6 +3,7 @@
 //! Each part draws one piece of the model and turns what the user does into calls
 //! on it. Nothing here waits for anything.
 
+mod axes;
 mod canvas;
 mod chart;
 mod dialogs;
