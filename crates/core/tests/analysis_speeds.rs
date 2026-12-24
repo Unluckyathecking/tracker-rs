@@ -73,6 +73,7 @@ fn speeds_are_as_certain_as_they_say_but_for_what_is_known() {
     let mut wrong = Vec::new();
     for (name, coverage) in [0.0, 0.2, 0.45].into_iter().flat_map(speeds) {
         let share = coverage.share(&name);
+        coverage.width(&name);
         let fits = if let Some(floor) = floors.remove(name.as_str()) {
             println!("KNOWN SHORTFALL: {name} holds {share:.3}, and should hold 0.92 to 0.98");
             (floor..0.92).contains(&share)

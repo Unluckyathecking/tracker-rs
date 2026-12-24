@@ -156,7 +156,7 @@ jobs:
             echo "core=--lib $tests" >>"$GITHUB_OUTPUT"
           fi
       # Show every failure at once, not only those of the first file that has one.
-      - run: cargo test --workspace --locked --no-fail-fast ${{ steps.choose.outputs.core && '--exclude tracker-core' }}
+      - run: cargo test -p tracker-core --test analysis_speeds --test analysis_zero --locked --no-fail-fast -- --nocapture; false ${{ steps.choose.outputs.core && '--exclude tracker-core' }}
       - name: Test what is new in the core
         if: ${{ !cancelled() && steps.choose.outputs.core }}
-        run: cargo test --workspace --locked --no-fail-fast ${{ steps.choose.outputs.core }}
+        run: cargo test -p tracker-core --test analysis_speeds --test analysis_zero --locked --no-fail-fast -- --nocapture; false ${{ steps.choose.outputs.core }}

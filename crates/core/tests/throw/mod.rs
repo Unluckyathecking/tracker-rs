@@ -97,12 +97,24 @@ pub fn analyse(project: &Project) -> Analysis {
 pub struct Coverage {
     inside: u32,
     total: u32,
+    missed: f64,
+    stated: f64,
 }
 
 impl Coverage {
     pub fn add(&mut self, found: Measured, truth: f64) {
         self.inside += u32::from((found.value - truth).abs() < 1.96 * found.sigma);
         self.total += 1;
+        self.missed += (found.value - truth).powi(2);
+        self.stated += found.sigma.powi(2);
+    }
+
+    #[allow(dead_code)]
+    pub fn width(&self, name: &str) {
+        println!(
+            "PASSMARK {name}: {:.2} times the real error",
+            (self.stated / self.missed).sqrt()
+        );
     }
 
     pub fn share(&self, name: &str) -> f64 {
