@@ -1,0 +1,149 @@
+//! Places followed from picture to picture are off together, and a short clip doesn't show
+//! by how much. Their uncertainties must hold all the same.
+
+mod throw;
+
+use std::f64::consts::TAU;
+use throw::{
+    CLICK, Coverage, G, HEIGHT, SCATTER, analyse, error, follow_errors, follow_linked,
+    linked_errors, place, project, time,
+};
+use tracker_core::analysis::Quantity;
+use tracker_core::fit::Model;
+use tracker_core::geom::Point;
+use tracker_core::project::{Axis, FitChoice, Mark};
+use tracker_core::synth::Noise;
+
+const CLIPS: usize = 1200;
+
+const ACROSS: FitChoice = FitChoice {
+    axis: Axis::X,
+    model: Model::Line,
+    between: None,
+};
+
+#[derive(Clone, Copy, Debug)]
+enum Kind {
+    /// Each error keeps this much of the one before.
+    Linked(f64),
+    /// Half of the noise is separate, and the rest keeps this much.
+    Partly(f64),
+    /// Half is separate, and the rest is a spot on a ball that turns this much a frame.
+    Turning(f64),
+}
+
+fn errors(kind: Kind, count: usize, rng: &mut Noise) -> Vec<Point> {
+    let slow = match kind {
+        Kind::Linked(link) => return linked_errors(count, link, rng),
+        Kind::Partly(link) => linked_errors(count, link, rng),
+        Kind::Turning(rate) => {
+            let start = rng.uniform();
+            let spot = |k: usize| {
+                let (sin, cos) = (TAU * (start + rate * k as f64)).sin_cos();
+                Point::new(cos, sin) * (SCATTER * 2f64.sqrt())
+            };
+            (0..count).map(spot).collect()
+        }
+    };
+    let half = 0.5f64.sqrt();
+    slow.into_iter()
+        .map(|slow| slow * half + error(rng, SCATTER * half))
+        .collect()
+}
+
+const NAMES: [&str; 7] = [
+    "last place",
+    "speed in the middle",
+    "speed at the end",
+    "acceleration in the middle",
+    "steady speed from a line",
+    "speed from a parabola",
+    "g",
+];
+
+/// How often each of `NAMES` holds, in clips followed from one click. Its own error is
+/// not looked at here.
+fn held(kind: Kind, count: usize) -> [Coverage; 7] {
+    let mut rng = Noise::new(8_100 + count as u64);
+    let mut held: [Coverage; 7] = Default::default();
+    let (middle, last) = (count / 2, count - 1);
+    let speed = |k: usize| 1275.0 - G * time(k);
+    for _ in 0..CLIPS {
+        let off = errors(kind, count, &mut rng);
+        let analysis = analyse(&project(follow_errors(0..count, 0, off.into_iter())));
+        let of = |k: usize, what| analysis.value(&analysis.rows[k], what).unwrap();
+        let line = analysis.fit(ACROSS).unwrap().parameters;
+        let curve = analysis.fit(HEIGHT).unwrap().parameters;
+        // The click counts for a place, but only the tracking is off here.
+        let mut place_alone = of(last, Quantity::Y);
+        place_alone.sigma = (place_alone.sigma.powi(2) - CLICK.powi(2)).sqrt();
+        let found = [
+            (place_alone, place(time(last)).y),
+            (of(middle, Quantity::Vy), speed(middle)),
+            (of(last, Quantity::Vy), speed(last)),
+            (of(middle, Quantity::Ay), -G),
+            (line[1], 416.0),
+            (curve[1], 1275.0),
+            (curve[2], -G),
+        ];
+        for (coverage, (m, truth)) in held.iter_mut().zip(found) {
+            coverage.add(m, truth);
+        }
+    }
+    held
+}
+
+fn check(kinds: &[Kind]) {
+    for count in [9, 12, 15, 25, 40, 60] {
+        for kind in kinds {
+            for (name, coverage) in NAMES.iter().zip(held(*kind, count)) {
+                let name = format!("{name}, {kind:?}, {count} frames");
+                let share = coverage.share(&name);
+                assert!(share >= 0.92, "{name}: {share}");
+            }
+        }
+    }
+}
+
+#[test]
+fn intervals_hold_whatever_the_link_between_neighbours() {
+    check(&[0.0, 0.2, 0.45, 0.7, 0.85].map(Kind::Linked));
+}
+
+#[test]
+fn intervals_hold_when_only_part_of_the_error_is_linked() {
+    check(&[0.8, 0.9].map(Kind::Partly));
+}
+
+/// The spot is off the middle of the ball by no more than the scatter. One clicked half a
+/// pixel off is a different matter: see `FOLLOWED_LINK`.
+#[test]
+fn intervals_hold_when_the_place_followed_turns_with_a_ball() {
+    check(&[0.02, 0.05, 0.1].map(Kind::Turning));
+}
+
+/// Clicks have nothing to link them, and get no wider for it.
+#[test]
+fn separate_errors_cost_a_known_width_and_clicks_none() {
+    let mut rng = Noise::new(8_200);
+    let [mut followed, mut clicked] = [Coverage::default(), Coverage::default()];
+    for _ in 0..CLIPS {
+        let run = follow_linked(0..25, 0, 0.0, &mut rng);
+        let cov = run[1].1.cov;
+        let by_hand = run.iter().map(|(frame, m)| {
+            let mark = Mark {
+                run: None,
+                cov,
+                ..*m
+            };
+            (*frame, mark)
+        });
+        let by_hand = by_hand.collect::<Vec<_>>();
+        for (coverage, marks) in [(&mut followed, run), (&mut clicked, by_hand)] {
+            let curve = analyse(&project(marks)).fit(HEIGHT).unwrap();
+            coverage.add(curve.parameters[2], -G);
+        }
+    }
+    followed.check_followed("g from 25 followed places");
+    clicked.check("g from 25 clicks");
+}

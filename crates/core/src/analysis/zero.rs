@@ -30,7 +30,7 @@ impl ZeroError {
         if let Some(row) = rows.iter().find(|row| is_own && row.frame == frame) {
             return Self {
                 frame: Some(frame),
-                scatter: row.state.position,
+                scatter: row.whole_place(),
                 click: row.click,
                 run: row.run,
             };
@@ -50,7 +50,7 @@ impl ZeroError {
         let alone = || place_error(mapping, mark.pixel, mark.cov);
         Self {
             frame: None,
-            scatter: next.map_or_else(alone, |row| row.state.position),
+            scatter: next.map_or_else(alone, |row| row.whole_place()),
             click: super::click_error(mapping, mark),
             run,
         }
