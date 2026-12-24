@@ -1,8 +1,8 @@
 //! What the graph shows, ready to draw.
 
-use super::Session;
 use super::words::tidy_unit;
-use tracker_core::analysis::{Quantity, Row};
+use super::{Listed, Session};
+use tracker_core::analysis::{Analysis, Quantity, Row};
 use tracker_core::fit::Fit;
 use tracker_core::geom::Measured;
 use tracker_core::project::Axis;
@@ -73,9 +73,9 @@ impl Way {
 
     /// Up and down, unless the motion is nearly flat. Falling and throwing are what
     /// people film most, and there the height says more.
-    pub(super) fn clearest(rows: &[Row]) -> Self {
+    pub(super) fn clearest<'a>(objects: impl Iterator<Item = &'a [Row]> + Clone) -> Self {
         const NEARLY_FLAT: f64 = 0.2;
-        let spread = |of: fn(&Row) -> f64| {
+        let spread_of = |rows: &[Row], of: fn(&Row) -> f64| {
             let (low, high) = rows
                 .iter()
                 .map(of)
@@ -83,6 +83,11 @@ impl Way {
                     (low.min(v), high.max(v))
                 });
             (high - low).max(0.0)
+        };
+        // Of the one that moves most. How far apart they are says nothing about it.
+        let spread = |of: fn(&Row) -> f64| {
+            let each = objects.clone().map(|rows| spread_of(rows, of));
+            each.fold(0.0, f64::max)
         };
         let across = spread(|r| r.state.position.x.value);
         let up = spread(|r| r.state.position.y.value);
@@ -142,6 +147,22 @@ fn label(quantity: Quantity, length: &str) -> String {
     format!("{words} ({})", tidy_unit(&quantity.unit(length)))
 }
 
+fn dots(analysis: &Analysis, quantity: Quantity) -> Vec<Dot> {
+    let rows = analysis.rows.iter();
+    let dots = rows.filter_map(|row| {
+        // With the errors that points share, as each is read by itself.
+        let Measured { value, sigma } = analysis.value(row, quantity)?;
+        Some(Dot {
+            frame: row.frame,
+            time: row.state.time,
+            value,
+            sigma,
+            by_hand: row.by_hand,
+        })
+    });
+    dots.collect()
+}
+
 impl Dot {
     /// Ends of its 95 % interval.
     pub fn interval(&self) -> (f64, f64) {
@@ -154,28 +175,24 @@ impl Session {
     pub fn graph(&self) -> Graph {
         let quantity = quantity(self.kind(), self.way());
         let analysis = self.analysis();
-        let dots = analysis
-            .rows
-            .iter()
-            .filter_map(|row| {
-                // With the errors that points share, as each is read by itself.
-                let Measured { value, sigma } = analysis.value(row, quantity)?;
-                Some(Dot {
-                    frame: row.frame,
-                    time: row.state.time,
-                    value,
-                    sigma,
-                    by_hand: row.by_hand,
-                })
-            })
-            .collect();
         Graph {
-            dots,
+            dots: dots(analysis, quantity),
             curve: self.curve(),
             symbol: quantity.symbol(),
             unit: tidy_unit(&quantity.unit(&analysis.unit)),
             label: label(quantity, &analysis.unit),
         }
+    }
+
+    /// The same quantity of the other objects that are not hidden.
+    pub fn other_dots(&self) -> Vec<(&Listed, Vec<Dot>)> {
+        let quantity = quantity(self.kind(), self.way());
+        let others = self
+            .other_analyses()
+            .filter(|(object, _)| !object.is_hidden);
+        others
+            .map(|(object, analysis)| (object, dots(analysis, quantity)))
+            .collect()
     }
 
     /// The best-fit curve, or its slope on a velocity graph, over the stretch that

@@ -1,18 +1,20 @@
 //! The graph, and what to draw on it.
 
+use super::dots::{Others, band, nearest_other, points};
 use super::results;
 use super::screen::Screen;
 use super::theme::{is_short, palette};
 use super::units;
 use super::widgets::{Handle, arrows, fits, handle, keep_arrows};
-use crate::model::{Dot, End, Graph, Kind, Session, told};
+use super::{looks, objects};
+use crate::model::{Aim, Dot, End, Graph, Kind, Session, told};
 use eframe::egui::{
     CentralPanel, Color32, ComboBox, FontId, Frame, Margin, Panel, Rangef, RichText, Role, Shape,
     Stroke, Ui, WidgetInfo, pos2, vec2,
 };
 use egui_plot::{
-    AxisHints, FilledArea, Line, MarkerShape, Plot, PlotPoint, PlotPoints, PlotResponse,
-    PlotTransform, PlotUi, Points, VLine, uniform_grid_spacer,
+    AxisHints, Line, Plot, PlotPoint, PlotResponse, PlotTransform, PlotUi, Points, VLine,
+    uniform_grid_spacer,
 };
 use std::ops::{Range, RangeInclusive};
 use tracker_core::geom::Measured;
@@ -21,8 +23,15 @@ pub fn show(ui: &mut Ui, session: &mut Session, screen: &mut Screen) {
     let graph = session.graph();
     let shown = screen.shown();
     let now = graph.dots.iter().find(|d| Some(d.frame) == shown).copied();
+    let whole = ui.available_height();
+    objects::row(ui, session);
+    let names = whole - ui.available_height();
+    let is_narrow = objects::is_narrow(ui);
     ui.horizontal(|ui| {
         choose(ui, session);
+        if !is_narrow {
+            objects::add_to_one(ui, session, true);
+        }
         readout(ui, session, &graph, now);
     });
     let short = is_short(ui);
@@ -33,18 +42,21 @@ pub fn show(ui: &mut Ui, session: &mut Session, screen: &mut Screen) {
             ..Margin::ZERO
         }))
         .show_separator_line(false)
-        .show(ui, |ui| results::show(ui, session, screen, room));
+        .show(ui, |ui| results::show(ui, session, screen, room, names));
     CentralPanel::no_frame().show(ui, |ui| {
+        let others = session.other_dots();
+        let others: Vec<Others> = others.into_iter().map(Others::from).collect();
         // One point has no scale to draw it to.
-        if graph.dots.len() < 2 {
+        if graph.dots.len() < 2 && others.iter().all(|other| other.dots.len() < 2) {
             let why = session
                 .problem()
                 .unwrap_or("The graph starts after a few points.");
             ui.label(why);
             return;
         }
-        let plot = plot(ui, &graph, now);
-        point(ui, session, &graph, &plot);
+        let look = session.chosen_object().look;
+        let plot = plot(ui, &graph, &others, look, now);
+        point(ui, session, &graph, &others, &plot);
         stretch(ui, session, &plot.transform);
         units::beside_axes(ui, session, *plot.transform.frame());
     });
@@ -95,8 +107,15 @@ fn readout(ui: &mut Ui, session: &Session, graph: &Graph, now: Option<Dot>) {
     ui.label(RichText::new(text).font(font).color(palette(ui).ink));
 }
 
-fn plot(ui: &mut Ui, graph: &Graph, now: Option<Dot>) -> PlotResponse<()> {
+fn plot(
+    ui: &mut Ui,
+    graph: &Graph,
+    others: &[Others],
+    look: usize,
+    now: Option<Dot>,
+) -> PlotResponse<()> {
     let p = palette(ui);
+    let colours = looks::colours(ui);
     let words = |text: String| RichText::new(text).size(13.0).color(p.ink);
     // The full words need this much height, turned on their side.
     let across = if ui.available_height() > 190.0 {
@@ -141,7 +160,13 @@ fn plot(ui: &mut Ui, graph: &Graph, now: Option<Dot>) -> PlotResponse<()> {
         .show_crosshair(false)
         .set_margin_fraction(vec2(0.04, 0.09))
         .label_formatter(|_| None)
-        .show(ui, |plot| draw(plot, graph, now, p.data, p.fit, p.now))
+        .show(ui, |plot| {
+            for other in others {
+                band(plot, &other.dots, colours[other.look]);
+                points(plot, &other.dots, other.look, colours[other.look]);
+            }
+            draw(plot, graph, now, look, [colours[look], p.fit, p.now]);
+        })
 }
 
 /// Round steps between the lines, at least this far apart, so that each has room
@@ -179,7 +204,7 @@ fn is_clear_of_ends(value: f64, range: &RangeInclusive<f64>, part: f32) -> bool 
 
 /// Where points follow each other closely enough to draw something between them.
 /// Nobody knows how the object moved in a gap.
-fn unbroken(times: &[f64]) -> Vec<Range<usize>> {
+pub fn unbroken(times: &[f64]) -> Vec<Range<usize>> {
     let steps: Vec<f64> = times.windows(2).map(|pair| pair[1] - pair[0]).collect();
     let mut sorted = steps.clone();
     sorted.sort_by(f64::total_cmp);
@@ -194,25 +219,10 @@ fn draw(
     plot: &mut PlotUi<'_>,
     graph: &Graph,
     now: Option<Dot>,
-    data: Color32,
-    fit: Color32,
-    current: Color32,
+    look: usize,
+    [data, fit, current]: [Color32; 3],
 ) {
-    let times: Vec<f64> = graph.dots.iter().map(|d| d.time).collect();
-    let (low, high): (Vec<f64>, Vec<f64>) = graph.dots.iter().map(Dot::interval).unzip();
-    // Thinner than a pixel it only leaves specks.
-    let per_unit = plot.transform().dpos_dvalue_y().abs();
-    let widest = low.iter().zip(&high).map(|(a, b)| b - a);
-    if widest.fold(0.0, f64::max) * per_unit > 1.0 {
-        for part in unbroken(&times) {
-            let (low, high) = (&low[part.clone()], &high[part.clone()]);
-            plot.add(
-                FilledArea::new("95 % interval", &times[part], low, high)
-                    .fill_color(data.gamma_multiply(0.22))
-                    .allow_hover(false),
-            );
-        }
-    }
+    band(plot, &graph.dots, data);
     if let Some(now) = now {
         let line = VLine::new("now", now.time).color(current).width(1.5);
         plot.vline(line.allow_hover(false));
@@ -221,15 +231,7 @@ fn draw(
         let line = Line::new("best fit", graph.curve.clone());
         plot.line(line.color(fit).width(2.0).allow_hover(false));
     }
-    for (by_hand, shape) in [(false, MarkerShape::Circle), (true, MarkerShape::Square)] {
-        let dots = graph.dots.iter().filter(|d| d.by_hand == by_hand);
-        let dots: PlotPoints<'_> = dots.map(|d| [d.time, d.value]).collect();
-        let points = Points::new("points", dots)
-            .shape(shape)
-            .radius(3.0)
-            .color(data);
-        plot.points(points.allow_hover(false));
-    }
+    points(plot, &graph.dots, look, data);
     if let Some(now) = now {
         let point = Points::new("now", [now.time, now.value]).radius(6.0);
         plot.points(point.filled(false).color(current).allow_hover(false));
@@ -237,10 +239,20 @@ fn draw(
 }
 
 /// Go to the point that was clicked, or along with a drag.
-fn point(ui: &Ui, session: &mut Session, graph: &Graph, plot: &PlotResponse<()>) {
+fn point(
+    ui: &Ui,
+    session: &mut Session,
+    graph: &Graph,
+    others: &[Others],
+    plot: &PlotResponse<()>,
+) {
     let response = &plot.response;
+    let of = match session.has_several() {
+        true => format!(" of {}", session.chosen_object().name),
+        false => String::new(),
+    };
     let name = format!(
-        "Graph of {} against time, {} points",
+        "Graph of {} against time, {} points{of}",
         graph.label,
         graph.dots.len()
     );
@@ -249,6 +261,12 @@ fn point(ui: &Ui, session: &mut Session, graph: &Graph, plot: &PlotResponse<()>)
         return;
     }
     if let Some(at) = response.interact_pointer_pos() {
+        if response.clicked()
+            && session.aim() == Aim::Nothing
+            && let Some(place) = nearest_other(graph, others, &plot.transform, at)
+        {
+            session.choose_object(place);
+        }
         session.show_time(plot.transform.value_from_position(at).x);
     }
     if response.has_focus() {

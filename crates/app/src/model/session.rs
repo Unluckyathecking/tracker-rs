@@ -4,14 +4,18 @@ mod asking;
 mod by_hand;
 mod change;
 mod following;
+mod kept;
 mod length;
+mod objects;
 mod play;
 mod settings;
 mod size;
+mod table;
 #[cfg(test)]
 mod tests;
 mod tools;
 mod uncertainty;
+mod worked;
 
 use super::graph::{Kind, Way};
 use super::history::History;
@@ -26,7 +30,9 @@ use tracker_core::project::{Axis, FitChoice, Project, TrackedObject};
 const LOST: &str = "The object was not found in the last";
 
 pub use following::Trouble;
+pub use kept::LOOKS;
 pub use length::End;
+pub use objects::Listed;
 
 /// The steps after opening a video, in order.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -58,19 +64,6 @@ pub enum Aim {
     Circle,
     /// Whatever it means to the tool from the list that is in hand.
     InHand,
-}
-
-/// The graph's numbers, kept until something they depend on changes.
-#[derive(Clone, Debug, Default)]
-struct Worked {
-    revision: Option<u64>,
-    analysis: Analysis,
-    problem: Option<String>,
-    fit: Option<Result<Fit, String>>,
-    /// What to be wary of in that curve.
-    fit_notes: Vec<String>,
-    /// Whether it uses places that may be wrong.
-    unchecked: Option<String>,
 }
 
 /// Something to know before trusting the results.
@@ -127,7 +120,9 @@ pub struct Session {
     pub length_unit: Unit,
     /// The quantity chosen to draw. Until then the clearest one is drawn.
     chosen: Option<(Kind, Way)>,
-    worked: Worked,
+    worked: worked::Worked,
+    /// Why the last change to the objects was not made.
+    refused: Option<String>,
     tools: tools::Tools,
     jobs: Vec<Job>,
 }
@@ -141,12 +136,11 @@ impl Session {
             recovered,
         } = opened;
         if project.objects.is_empty() {
-            project.objects.push(TrackedObject::new("Object"));
+            project.objects.push(TrackedObject::new(objects::FIRST));
         }
-        let marked = |o: &TrackedObject| !o.marks.is_empty();
-        let object = project.objects.iter().position(marked).unwrap_or(0);
+        let object = objects::best(&project);
         let shown = &project.objects[object];
-        let step = if marked(shown) {
+        let step = if !shown.marks.is_empty() {
             Step::Graph
         } else if project.calibration.scale.is_some() {
             Step::Object
@@ -178,7 +172,8 @@ impl Session {
             length_text: String::new(),
             length_unit: Unit::default(),
             chosen,
-            worked: Worked::default(),
+            worked: worked::Worked::default(),
+            refused: None,
             tools: tools::Tools::default(),
             jobs: Vec::new(),
         };
@@ -220,13 +215,17 @@ impl Session {
 
     /// Whether a step can be gone to yet.
     pub fn can_go_to(&self, step: Step) -> bool {
-        self.is_settled() && (step != Step::Graph || self.is_done(Step::Object))
+        self.is_settled() && (step != Step::Graph || self.has_points())
     }
 
     /// Go to a step, to do it or to do it again. Later work is kept.
     pub fn go_to(&mut self, step: Step) {
         if !self.can_go_to(step) {
             return;
+        }
+        if step == Step::Graph && !self.is_done(Step::Object) {
+            // An object was added and then left without a click.
+            self.take(self.best_to_show());
         }
         self.step = step;
         self.put_away();
@@ -327,7 +326,6 @@ impl Session {
     /// All there is to know before trusting the results, warnings first.
     pub fn remarks(&self) -> Vec<Remark> {
         let explains = self.doubts(|doubt| !doubt.is_warning());
-        let explains = explains.chain(self.others());
         let explains = explains.map(|text| Remark {
             text,
             is_warning: false,
@@ -348,16 +346,6 @@ impl Session {
             .map(ToString::to_string)
     }
 
-    /// Which object this is, if there are several. Nothing is wrong then.
-    fn others(&self) -> Option<String> {
-        (self.project().objects.len() > 1).then(|| {
-            format!(
-                "This project has more objects. Only \"{}\" is shown here, and the rest stay in the project.",
-                self.object().name
-            )
-        })
-    }
-
     /// What could make the numbers wrong or not what they seem, most serious first.
     pub fn warnings(&self) -> Vec<String> {
         let no_curve = match self.fit() {
@@ -369,6 +357,7 @@ impl Session {
         let told = self.has_stopped() && self.in_hand().is_none();
         let notes = self.analysis().notes.iter();
         let notes = notes.filter(|note| !(told && note.starts_with(LOST)));
+        let notes = notes.filter(|note| self.measured_from() != Some(note.as_str()));
         let of_curve = match self.fit() {
             Some(_) => self.worked.fit_notes.as_slice(),
             None => &[],
@@ -376,13 +365,16 @@ impl Session {
         // No doubt about the curve matters more than one about its points.
         let is_drawn = matches!(self.fit(), Some((_, Ok(_))));
         let unchecked = self.worked.unchecked.clone().filter(|_| is_drawn);
+        let refused = self.refused.iter().cloned();
         // If it is the wrong object, nothing else matters.
-        self.doubts(Doubt::is_about_object)
+        refused
+            .chain(self.doubts(Doubt::is_about_object))
             .chain(no_curve)
             .chain(unchecked)
             .chain(self.doubts(|doubt| doubt.is_warning() && !doubt.is_about_object()))
             .chain(of_curve.iter().cloned())
             .chain(notes.cloned())
+            .chain(self.notes_on_others())
             .collect()
     }
 
@@ -401,37 +393,6 @@ impl Session {
     /// The curve on show, or why there is none.
     pub fn fit(&self) -> Option<(Axis, &Result<Fit, String>)> {
         Some((self.curve_chosen()?.axis, self.worked.fit.as_ref()?))
-    }
-
-    /// Work out the graph again if anything changed.
-    fn work(&mut self) {
-        let revision = self.history.revision();
-        if self.worked.revision == Some(revision) {
-            return;
-        }
-        let object = self.object();
-        let (analysis, problem) = match self.project().analyse(object) {
-            Ok(analysis) => (analysis, None),
-            Err(why) => (Analysis::default(), Some(why.to_string())),
-        };
-        let fit = object
-            .fit
-            .filter(|_| problem.is_none())
-            .map(|choice| analysis.fit_with_notes(choice));
-        let (fit, fit_notes) = match fit {
-            Some(Ok((fit, notes))) => (Some(Ok(fit)), notes),
-            Some(Err(why)) => (Some(Err(why.to_string())), Vec::new()),
-            None => (None, Vec::new()),
-        };
-        let unchecked = object.fit.and_then(|choice| analysis.unchecked(choice));
-        self.worked = Worked {
-            revision: Some(revision),
-            analysis,
-            problem,
-            fit,
-            fit_notes,
-            unchecked,
-        };
     }
 
     /// Jobs to start, once.

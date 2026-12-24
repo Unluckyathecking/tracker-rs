@@ -101,6 +101,16 @@ mod tests {
             work.put(0, points, tracked(points, 0, 0));
             assert_eq!(title(&work, seconds), format!("“clip.mp4”, {end}"));
         }
+        // All of them count, or work on the second one would seem lost.
+        work.objects
+            .push(tracker_core::project::TrackedObject::new("Red"));
+        for point in 0..4 {
+            work.put(1, point, tracked(point, 0, 0));
+        }
+        assert_eq!(
+            title(&work, 0),
+            "“clip.mp4”, 9 points, less than a minute ago"
+        );
     }
 
     #[test]
