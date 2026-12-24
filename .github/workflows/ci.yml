@@ -107,7 +107,7 @@ jobs:
       fail-fast: false
       matrix:
         # Ubuntu 22.04 has ffmpeg 4.4, the oldest version we support.
-        os: ${{ fromJSON(github.event_name == 'workflow_dispatch' && '["ubuntu-latest"]'
+        os: ${{ fromJSON(github.event_name == 'never' && '["ubuntu-latest"]'
           || '["ubuntu-latest", "ubuntu-22.04", "windows-latest", "macos-latest"]') }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
