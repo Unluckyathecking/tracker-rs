@@ -142,12 +142,28 @@ fn say_in_a_line(ui: &mut Ui, (title, hint): (String, String), ink: Color32, wea
 /// What to do now, naming the object if there are several.
 fn words(session: &Session, screen: &Screen) -> (String, String) {
     let (title, hint) = plain_words(session, screen);
-    if !session.has_several() {
-        return (title, hint);
-    }
-    let name = short_name(&session.chosen_object().name);
-    (title.replace("the object", &name), hint)
+    (named(session, &title), hint)
 }
+
+/// These words with the name of the object, if there are several.
+pub fn named(session: &Session, title: &str) -> String {
+    if !session.has_several() {
+        return title.to_owned();
+    }
+    naming(title, &short_name(&session.chosen_object().name))
+}
+
+fn naming(title: &str, name: &str) -> String {
+    if let Some(rest) = title.strip_prefix("Tracking") {
+        return format!("Tracking {name}{rest}");
+    }
+    if title == HAS_POINT {
+        return format!("{name} has its point in this frame.");
+    }
+    title.replace("the object", name)
+}
+
+const HAS_POINT: &str = "This frame has its point.";
 
 /// What to do now, and a few words of help with it.
 fn plain_words(session: &Session, screen: &Screen) -> (String, String) {
@@ -217,7 +233,7 @@ fn marking(session: &Session) -> (String, String) {
         )
     } else if marks.contains_key(&session.frame()) {
         (
-            "This frame has its point.",
+            HAS_POINT,
             "Click to put it again, or move it with the arrow keys.".into(),
         )
     } else {
@@ -360,10 +376,14 @@ fn pace(ui: &mut Ui, session: &mut Session) {
 
 /// Things to mend in the frame on show. Laid out from the right.
 fn tools(ui: &mut Ui, session: &mut Session) {
+    let whose = match session.has_several() {
+        true => format!("of {} ", short_name(&session.chosen_object().name)),
+        false => String::new(),
+    };
     let has_point = session.object().marks.contains_key(&session.frame());
     let delete = ui
         .add_enabled(has_point, Button::new("Delete point"))
-        .on_hover_text("Take away the point in this frame.")
+        .on_hover_text(format!("Delete the point {whose}in this frame."))
         .on_disabled_hover_text("There is no point in this frame.");
     if delete.clicked() {
         session.remove_point();
@@ -371,7 +391,7 @@ fn tools(ui: &mut Ui, session: &mut Session) {
     let place = if has_point { "Move point" } else { "Add point" };
     if ui
         .button(place)
-        .on_hover_text("Put the point in this frame yourself.")
+        .on_hover_text(format!("Put the point {whose}in this frame yourself."))
         .clicked()
     {
         session.use_tool(Some(Tool::Mark));
@@ -459,4 +479,49 @@ pub fn select_all(ui: &Ui, field: Id, text: &str) {
     let all = CCursorRange::select_all_str(text);
     state.cursor.set_char_range(Some(all));
     TextEdit::store_state(ui.ctx(), field, state);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{HAS_POINT, naming, words};
+    use crate::model::testing::{circle, place, session};
+    use crate::model::{Session, Tool};
+    use crate::ui::screen::Screen;
+
+    #[test]
+    fn the_strip_says_which_object_is_tracked_or_marked() {
+        let said = |s: &Session| words(s, &Screen::default()).0;
+        let mut s = session();
+        s.skip_length();
+        s.use_tool(Some(Tool::Mark));
+        s.click(3, place(3));
+        s.use_tool(None);
+        s.add_object();
+        s.use_tool(Some(Tool::Follow));
+        assert_eq!(said(&s), "Click Object B to track it.");
+        s.track(5, circle(place(5)));
+        assert_eq!(said(&s), "Tracking Object B");
+        s.use_tool(Some(Tool::Mark));
+        s.click(5, place(5));
+        s.show(5);
+        assert_eq!(said(&s), "Object B has its point in this frame.");
+    }
+
+    #[test]
+    fn what_is_said_names_the_object_if_there_are_several() {
+        for (title, named) in [
+            ("Tracking", "Tracking Ball"),
+            (
+                "Tracking stopped at 0.50 s. The object is at the edge of the picture.",
+                "Tracking Ball stopped at 0.50 s. The object is at the edge of the picture.",
+            ),
+            (HAS_POINT, "Ball has its point in this frame."),
+            ("Click where the object is now.", "Click where Ball is now."),
+            ("Which circle is the object?", "Which circle is Ball?"),
+            ("Is this the object?", "Is this Ball?"),
+            ("Here is your graph.", "Here is your graph."),
+        ] {
+            assert_eq!(naming(title, "Ball"), named);
+        }
+    }
 }
