@@ -1,0 +1,166 @@
+//! From the numbers a fit found to what a graph says about them.
+
+use super::{BestFit, FitValue, Graph, GraphError, points};
+use crate::fit::{Fit, Model};
+use crate::table::{Column, Decimal, Table, Value, superscript, unit_text};
+
+impl BestFit {
+    /// The line, equation and values of a fit of column `y` against column `x`,
+    /// in the units of those columns.
+    ///
+    /// A fit counts time from its first point. The equation takes that away from
+    /// `t`, as in `y = x0 + v (t - 0.1 s)`, so it holds for the times on the
+    /// graph.
+    pub fn new(
+        fit: &Fit,
+        table: &Table,
+        x: usize,
+        y: usize,
+        decimal: Decimal,
+    ) -> Result<Self, GraphError> {
+        let graph = Graph {
+            x,
+            y,
+            ..Graph::default()
+        };
+        let used = points(table, &graph)?.into_iter().filter(|p| !p.left_out);
+        let (low, high) = used
+            .map(|p| p.x.value())
+            .fold((f64::INFINITY, f64::NEG_INFINITY), |(low, high), x| {
+                (low.min(x), high.max(x))
+            });
+        if low > high {
+            return Err(GraphError::NoPoints);
+        }
+        let (across, up) = (table.column(x)?, table.column(y)?);
+        let time = time_from(called(across, fit.model), fit, high - low, across, decimal);
+        let right = with_time(fit.model.equation(), &time);
+        let values = fit.model.parameters().iter().zip(&fit.parameters);
+        let values = values.map(|(&(symbol, ups, acrosses), &found)| {
+            Some(FitValue {
+                symbol: symbol.into(),
+                unit: parameter_unit(&up.unit, &across.unit, ups, acrosses),
+                value: Value::measured(found)?,
+            })
+        });
+        Ok(Self {
+            equation: format!("{} = {right}", called(up, fit.model)),
+            values: values
+                .collect::<Option<_>>()
+                .ok_or(GraphError::BrokenLine)?,
+            curve: curve(fit, low, high),
+        })
+    }
+}
+
+/// The symbol of a column, or its name if the symbol means something else in the
+/// equation. In `v = x0 + v t`, `v` would be two different things.
+fn called(column: &Column, model: Model) -> &str {
+    let taken = model.parameters().iter().any(|p| p.0 == column.label());
+    match column.name.trim() {
+        name if taken && !name.is_empty() => name,
+        _ => column.label(),
+    }
+}
+
+/// Time since the first point, such as `(t - 0.1 s)`. What rounding takes away
+/// is less than a millionth of the length of the graph.
+fn time_from(name: &str, fit: &Fit, span: f64, across: &Column, decimal: Decimal) -> String {
+    let plain = match name.contains(' ') {
+        true => format!("({name})"),
+        false => name.to_owned(),
+    };
+    let start = fit.start;
+    if start == 0.0 {
+        return plain;
+    }
+    let span = span.max(1e-9 * start.abs());
+    let places = (6 - span.log10().floor() as i32).max(0) as usize;
+    let text = format!("{:.places$}", start.abs());
+    let text = match text.contains('.') {
+        true => text.trim_end_matches('0').trim_end_matches('.'),
+        false => &text,
+    };
+    if text == "0" {
+        return plain;
+    }
+    let sign = if start > 0.0 { '-' } else { '+' };
+    let shift = format!("{} {}", decimal.write(text), unit_text(&across.unit));
+    format!("({name} {sign} {})", shift.trim_end())
+}
+
+/// Put `time` in place of each `t` that stands alone, unlike the one in `tau`.
+fn with_time(equation: &str, time: &str) -> String {
+    let mut text = String::new();
+    let mut before = ' ';
+    let mut letters = equation.chars().peekable();
+    while let Some(letter) = letters.next() {
+        let alone =
+            !before.is_alphanumeric() && !letters.peek().is_some_and(|c| c.is_alphanumeric());
+        match letter {
+            't' if alone => text += time,
+            _ => text.push(letter),
+        }
+        before = letter;
+    }
+    text
+}
+
+/// Points along the line, enough of them to follow every swing.
+fn curve(fit: &Fit, low: f64, high: f64) -> Vec<(f64, f64)> {
+    let names = fit.model.parameters().iter().zip(&fit.parameters);
+    let period = names.filter(|(p, _)| p.0 == "T").map(|(_, m)| m.value);
+    let turns: f64 = period.map(|period| (high - low) / period.abs()).sum();
+    let steps = (40.0 * turns).clamp(200.0, 5000.0) as u32;
+    (0..=steps)
+        .map(|i| low + (high - low) * f64::from(i) / f64::from(steps))
+        .map(|time| (time, fit.at(time)))
+        .collect()
+}
+
+/// The unit of something that goes as powers of what is up the side and what is
+/// along the bottom: `m/s` and `s`, to the powers 1 and -1, give `m s⁻²`.
+fn parameter_unit(up: &str, across: &str, ups: i32, acrosses: i32) -> String {
+    match (ups, acrosses) {
+        // The only number without a size is the angle in a sine.
+        (0, 0) => return "rad".into(),
+        (1, 0) => return up.into(),
+        (0, 1) => return across.into(),
+        _ => {}
+    }
+    let raised = |unit: &str, power: i32| {
+        let factors = factors(unit).into_iter();
+        factors.map(move |(base, own)| (base, own * power))
+    };
+    let mut product: Vec<(String, i32)> = Vec::new();
+    for (base, power) in raised(up, ups).chain(raised(across, acrosses)) {
+        match product.iter_mut().find(|known| known.0 == base) {
+            Some(known) => known.1 += power,
+            None => product.push((base, power)),
+        }
+    }
+    let written = product.into_iter().filter_map(|(base, power)| match power {
+        0 => None,
+        1 => Some(base),
+        n => Some(base + &superscript(n)),
+    });
+    written.collect::<Vec<_>>().join(" ")
+}
+
+/// Parts of a unit and their powers. One that is not understood stays whole, in
+/// brackets.
+fn factors(unit: &str) -> Vec<(String, i32)> {
+    let text = unit_text(unit);
+    let factor = |factor: &str| {
+        let base = factor.trim_end_matches(|c| "⁻⁰¹²³⁴⁵⁶⁷⁸⁹".contains(c));
+        let raised = &factor[base.len()..];
+        let power = match raised {
+            "" => 1,
+            _ => (-99..=99).find(|&n| superscript(n) == raised)?,
+        };
+        let known = |c: char| c.is_alphabetic() || matches!(c, '%' | '°');
+        (!base.is_empty() && base.chars().all(known)).then(|| (base.to_owned(), power))
+    };
+    let parts: Option<Vec<_>> = text.split_whitespace().map(factor).collect();
+    parts.unwrap_or_else(|| vec![(format!("({text})"), 1)])
+}

@@ -4,7 +4,7 @@ mod common;
 
 use roxmltree::{Document, Node};
 use std::collections::HashSet;
-use tracker_core::export::{BestFit, FitValue, Graph, GraphError, svg};
+use tracker_core::export::{BestFit, Graph, GraphError, svg};
 use tracker_core::fit::{Datum, Model, fit};
 use tracker_core::table::{Column, Decimal, Table, Value};
 
@@ -23,28 +23,11 @@ fn throw_graph(table: &Table) -> Graph {
         })
         .collect();
     let found = fit(Model::Parabola, &data).unwrap();
-    let units = ["m", "m/s", "m/s^2"];
-    let names = found.model.parameters().iter().map(|p| p.0);
-    let values = names.zip(units).zip(&found.parameters);
-    let end = data.last().unwrap().time;
     Graph {
         title: "A ball thrown upwards".into(),
         x: 0,
         y: 1,
-        best_fit: Some(BestFit {
-            equation: format!("y = {}", found.model.equation()),
-            values: values
-                .map(|((symbol, unit), &m)| FitValue {
-                    symbol: symbol.into(),
-                    unit: unit.into(),
-                    value: Value::measured(m).unwrap(),
-                })
-                .collect(),
-            curve: (0..=100)
-                .map(|i| end * f64::from(i) / 100.0)
-                .map(|t| (t, found.at(t)))
-                .collect(),
-        }),
+        best_fit: Some(BestFit::new(&found, table, 0, 1, Decimal::Point).unwrap()),
     }
 }
 
