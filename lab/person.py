@@ -60,7 +60,7 @@ def save_table(path):
 def table(path):
     with open(path, encoding="utf-8-sig", newline="") as file:
         rows = list(csv.DictReader(file))
-    return [tuple(float(row[name]) for name in ("t (s)", "x (m)", "y (m)")) for row in rows]
+    return [tuple(float(row[name]) for name in ("t / s", "x / m", "y / m")) for row in rows]
 
 
 def fall(rows):
