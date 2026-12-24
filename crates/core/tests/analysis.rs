@@ -150,9 +150,9 @@ fn what_an_uncertainty_covers_is_said_beside_the_table_and_the_curve() {
         analysis.about_fit(swing, &misses),
         format!(
             "{unknown} The uncertainty does not cover a scale nearer to the camera or further \
-             away than the object, or a lens that bends the picture. Any error in the length \
-             given for the scale, where you put the zero point or how the axes were turned can \
-             make them wrong too."
+             away than the object, or a lens that bends the picture. Any error in the times, the \
+             length given for the scale, where you put the zero point or how the axes were turned \
+             can make some of them wrong too."
         )
     );
     // Without a scale it has no error to speak of.
@@ -162,8 +162,8 @@ fn what_an_uncertainty_covers_is_said_beside_the_table_and_the_curve() {
     assert_eq!(
         unscaled.about_fit(swing, &misses),
         format!(
-            "{unknown} Any error in where you put the zero point or how the axes were turned can \
-             make them wrong too."
+            "{unknown} Any error in the times, where you put the zero point or how the axes were \
+             turned can make some of them wrong too."
         )
     );
 }

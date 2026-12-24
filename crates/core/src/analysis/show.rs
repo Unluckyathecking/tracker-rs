@@ -132,7 +132,9 @@ impl Analysis {
                 about = format!("{about} {}", self.not_covered);
             }
             let given = self.taken_as_given();
-            return format!("{about} Any error in {given} can make them wrong too.");
+            return format!(
+                "{about} Any error in the times, {given} can make some of them wrong too."
+            );
         }
         let (with, without): (Vec<_>, Vec<_>) = choice
             .parameters()
