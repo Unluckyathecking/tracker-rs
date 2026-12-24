@@ -346,6 +346,11 @@ fn notes_warn_about_scale_gaps_and_growth() {
     for part in ["in pixels", "2 frames between", "43 %"] {
         assert!(text.contains(part), "{part}: {text}");
     }
+    // A lens can do this too, so it is no measure of how far out the lengths are.
+    let grown = "The object looked 43 % bigger in some frames than in others. Check whether it \
+                 moved towards or away from the camera. A lens can also cause this near the edges \
+                 of the picture.";
+    assert!(text.lines().any(|line| line == grown), "{text}");
     assert_eq!(notes(&project([])), "");
     let short = scaled(project((0..9).map(|k| (k, tracked(k, 0)))), 20.0);
     assert!(notes(&short).contains("6.9 %"), "{}", notes(&short));
