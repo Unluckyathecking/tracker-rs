@@ -83,7 +83,31 @@ const MARKS: [f64; 45] = [
 ];
 const MARKS_Y: f64 = 543.0;
 
+/// Every clip as clicked, then the clips where the size chosen from the click
+/// was wrong, again with a size given by hand.
 pub fn trials(clips: &Path) -> Vec<Trial> {
+    let sized = clicked(clips).into_iter().filter_map(with_size);
+    clicked(clips).into_iter().chain(sized).collect()
+}
+
+/// The size a person would draw round the object, read off the clicked picture or the
+/// outline that came with it.
+fn with_size(trial: Trial) -> Option<Trial> {
+    let radius = match trial.name.as_str() {
+        name if name.starts_with("a-") => 20.0,
+        name if name.starts_with("b-slid") => 58.0,
+        "d" => 40.0,
+        "clip-e-hook" => 70.0,
+        _ => return None,
+    };
+    Some(Trial {
+        name: format!("{}-sized", trial.name),
+        radius: Some(radius),
+        ..trial
+    })
+}
+
+fn clicked(clips: &Path) -> Vec<Trial> {
     let slr = SLR.iter().enumerate().map(|(i, drop)| falling(i, drop));
     let phone = PHONE.iter().enumerate().map(|(i, drop)| dropped(i, drop));
     let swings = [45, 90, 150]
@@ -95,7 +119,11 @@ pub fn trials(clips: &Path) -> Vec<Trial> {
     slr.chain(phone)
         .chain(swings.filter_map(|name| first_seen(clips, name, Model::DampedSine)))
         .chain(slides.filter_map(|name| first_seen(clips, name, Model::Parabola)))
-        .chain([spring()])
+        .chain([
+            spring(),
+            slow_swing("clip-e-ball", 960.0),
+            slow_swing("clip-e-hook", 600.0),
+        ])
         .collect()
 }
 
@@ -190,5 +218,15 @@ fn spring() -> Trial {
         model: Model::DampedSine,
         check_times: true,
         ..plain("d".into(), "d.mp4".into(), 0, Point::new(205.0, 320.0))
+    }
+}
+
+/// The first stretch of clip E at its true speed, from a turning point on. The
+/// ball is cut off by the bottom of the picture, so its hook is tried as well.
+fn slow_swing(name: &str, y: f64) -> Trial {
+    Trial {
+        last: 1820,
+        model: Model::Sine,
+        ..plain(name.into(), "e.webm".into(), 1703, Point::new(614.0, y))
     }
 }

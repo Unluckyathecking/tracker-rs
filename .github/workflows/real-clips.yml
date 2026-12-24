@@ -40,11 +40,14 @@ jobs:
           mkdir "$NOTES"
           python3 -I "$HERE/outlines.py" "$CLIPS" "$NOTES"
           python3 -I "$HERE/look.py" "$CLIPS" "$NOTES"
-      - run: target/release/examples/real_clips "$CLIPS" "$RESULTS"
+      # The clips with sizes given, then E. Run 51549604088 has the rest.
+      - run: |
+          target/release/examples/real_clips "$CLIPS" "$RESULTS" sized
+          target/release/examples/real_clips "$CLIPS" "$RESULTS/e" clip-e
       - run: |
           ffprobe -v error -select_streams v:0 -show_entries frame=pts_time -of csv=p=0 "$CLIPS/d.mp4" > "$RESULTS/d-ffprobe.csv"
           cd "$RESULTS"
-          for f in *.ppm; do ffmpeg -v error -nostdin -i "$f" "${f%.ppm}.png"; rm "$f"; done
+          for f in *.ppm e/*.ppm; do ffmpeg -v error -nostdin -i "$f" "${f%.ppm}.png"; rm "$f"; done
       # Numbers, and crops 220 pixels wide to look at once.
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
