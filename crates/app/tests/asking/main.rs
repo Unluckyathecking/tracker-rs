@@ -10,6 +10,7 @@ mod menu;
 mod real;
 mod seen;
 mod several;
+mod told;
 mod twice;
 
 use eframe::egui::{Event, Key, Modifiers, PointerButton, Pos2, Vec2};

@@ -204,8 +204,12 @@ fn a_small_circle_is_judged_and_answered_enlarged() {
                 "{when}: {reach}"
             );
             // A drag there would draw something else than it seems to.
+            let why = "The enlarged part is only for clicks. To draw a circle, choose Draw it.";
+            assert!(!person.sees(why), "{when}");
             drag(&mut person, middle, middle + Vec2::new(15.0, 0.0));
             pass(&mut person, 0.6);
+            assert!(person.sees(why), "{when}");
+            assert_eq!(person.on_screen(HERE), at, "{when}");
             assert!(held.followed().is_empty(), "{when}");
             assert_eq!(person.session().offered(), Some(ball), "{when}");
             let edge = middle + Vec2::new(0.8 * reach, 0.0);
