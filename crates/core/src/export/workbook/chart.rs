@@ -58,6 +58,11 @@ pub(super) fn write(
     add_points(&mut chart, table, &x, &y)?;
     if let Some(fit) = &graph.best_fit {
         write_fit(sheet, fit, top + VALUES)?;
+        // The values may be read, or copied, without what is above the graph.
+        if let Some(warning) = unchecked(table, graph)?.filter(|_| !fit.values.is_empty()) {
+            let row = top + VALUES + 1 + row_number(fit.values.len())?;
+            write_line(sheet, row, &warning)?;
+        }
         add_line(&mut chart, fit)?;
     }
     dress(&mut chart, table, graph);
@@ -78,15 +83,20 @@ fn write_words(
     words.extend(unchecked(table, graph)?);
     words.extend(notes.into_iter().map(str::to_owned));
     words.extend(explanations(doubts));
-    let format = Format::new().set_text_wrap().set_align(FormatAlign::Top);
     for (row, words) in words.iter().enumerate() {
-        let row = row_number(row)?;
-        // Nothing makes a row grow by itself where cells are joined.
-        let lines = words.chars().count().div_ceil(LINE_LENGTH);
-        sheet.set_row_height(row, LINE_HEIGHT * lines as f64)?;
-        sheet.merge_range(row, 0, row, USED - 1, words, &format)?;
+        write_line(sheet, row_number(row)?, words)?;
     }
     row_number(words.len())
+}
+
+/// Words across the whole width of the graph.
+fn write_line(sheet: &mut Worksheet, row: RowNum, words: &str) -> Result<(), WorkbookError> {
+    let format = Format::new().set_text_wrap().set_align(FormatAlign::Top);
+    // Nothing makes a row grow by itself where cells are joined.
+    let lines = words.chars().count().div_ceil(LINE_LENGTH);
+    sheet.set_row_height(row, LINE_HEIGHT * lines as f64)?;
+    sheet.merge_range(row, 0, row, USED - 1, words, &format)?;
+    Ok(())
 }
 
 fn add_points(chart: &mut Chart, table: &Table, x: &Place, y: &Place) -> Result<(), WorkbookError> {
@@ -138,7 +148,8 @@ fn print_on_one_page(
     under: RowNum,
 ) -> Result<(), WorkbookError> {
     let values = graph.best_fit.as_ref().map_or(0, |fit| fit.values.len());
-    sheet.set_print_area(0, 0, under + row_number(values)?, USED - 1)?;
+    // With a line under the values for a warning.
+    sheet.set_print_area(0, 0, under + 1 + row_number(values)?, USED - 1)?;
     sheet.set_landscape().set_print_fit_to_pages(1, 1);
     Ok(())
 }
