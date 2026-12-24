@@ -101,6 +101,10 @@ try:
     desk.save(folder / f"{name}-{way}-start.png")
     # "Mark by hand", from the right and the top of the screen.
     button = tuple(map(int, os.environ["BUTTON"].split()))
+    if "SAYS_SLOW" in os.environ:
+        # "OK" is in the same place, below what is said about a slow computer.
+        desk.click(desk.width() - button[0], button[1])
+        time.sleep(4)
     desk.click(desk.width() - button[0], button[1])
     time.sleep(2)
     # The words above the picture may have changed its size.
