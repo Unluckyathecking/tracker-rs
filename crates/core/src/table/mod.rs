@@ -13,7 +13,7 @@ pub(crate) use unit::superscript;
 pub(crate) use value::scaled;
 
 use crate::fit::Doubt;
-use crate::project::FAST;
+use crate::project::Reason;
 use std::cmp::Ordering;
 use thiserror::Error;
 
@@ -49,7 +49,7 @@ pub struct Table {
     columns: Vec<Column>,
     left_out: Vec<bool>,
     to_check: Vec<bool>,
-    hard_to_follow: bool,
+    reason: Reason,
     coverage: Coverage,
     doubts: Vec<Doubt>,
 }
@@ -67,10 +67,10 @@ pub struct Coverage {
 pub const CHECK: &str = "Check this place";
 
 /// What to say beside a table with rows to check.
-pub(crate) fn about_to_check(hard_to_follow: bool) -> String {
-    let wrong = match hard_to_follow {
-        true => format!("{FAST} Places that have not been checked"),
-        false => "Some places near where the object was lost may be wrong. They".to_owned(),
+pub(crate) fn about_to_check(reason: Reason) -> String {
+    let wrong = match reason.of_run() {
+        Some(words) => format!("{words} Places that have not been checked"),
+        None => "Some places near where the object was lost may be wrong. They".to_owned(),
     };
     format!("{wrong} say yes under \"{CHECK}\". The uncertainty does not allow for that.")
 }
@@ -241,7 +241,7 @@ impl Table {
             columns,
             left_out: vec![false; expected],
             to_check: vec![false; expected],
-            hard_to_follow: false,
+            reason: Reason::default(),
             coverage: Coverage::default(),
             doubts: Vec::new(),
         })
@@ -344,23 +344,18 @@ impl Table {
         Ok(self)
     }
 
-    /// Say that a whole run is to check because of how the object moves; see
-    /// [`TrackedObject::hard_to_follow`](crate::project::TrackedObject::hard_to_follow).
-    pub(crate) fn with_hard_to_follow(self, hard_to_follow: bool) -> Self {
-        Self {
-            hard_to_follow,
-            ..self
-        }
+    /// Say why rows are to check.
+    pub(crate) fn with_reason(self, reason: Reason) -> Self {
+        Self { reason, ..self }
     }
 
-    pub(crate) fn is_hard_to_follow(&self) -> bool {
-        self.hard_to_follow
+    pub(crate) fn reason(&self) -> Reason {
+        self.reason
     }
 
     /// What to say while any row is to check.
     pub(crate) fn about_to_check(&self) -> Option<String> {
-        self.any_to_check()
-            .then(|| about_to_check(self.hard_to_follow))
+        self.any_to_check().then(|| about_to_check(self.reason))
     }
 
     /// Only these columns, in this order.
@@ -374,7 +369,7 @@ impl Table {
             columns: chosen?,
             left_out: self.left_out.clone(),
             to_check: self.to_check.clone(),
-            hard_to_follow: self.hard_to_follow,
+            reason: self.reason,
             coverage: self.coverage.clone(),
             doubts: self.doubts.clone(),
         })
@@ -397,7 +392,7 @@ impl Table {
             columns: self.columns.iter().map(|c| c.picked(&rows)).collect(),
             left_out: rows.iter().map(|&r| self.left_out[r]).collect(),
             to_check: rows.iter().map(|&r| self.to_check[r]).collect(),
-            hard_to_follow: self.hard_to_follow,
+            reason: self.reason,
             coverage: self.coverage.clone(),
             doubts: self.doubts.clone(),
         })

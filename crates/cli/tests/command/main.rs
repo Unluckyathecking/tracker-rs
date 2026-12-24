@@ -434,7 +434,7 @@ fn every_place_of_a_fast_object_is_to_check() {
     // All but the click.
     let count = demo::FRAMES - 1;
     assert_eq!(project.to_check(0).len(), count);
-    let warning = format!("Warning: {FAST} Places that have not been checked: {count}.");
+    let warning = format!("Note: {FAST} Places that have not been checked: {count}.");
     assert_eq!(said.notes.matches(&warning).count(), 1, "{}", said.notes);
     assert!(said.results.contains(FAST), "{}", said.results);
     let all = said.notes + &said.results;

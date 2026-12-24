@@ -40,7 +40,7 @@ pub fn curve(analysis: &Analysis, choice: FitChoice) -> Result<Curve, FitError> 
         text += &format!("  {name} = {}\n", value.with_unit(Decimal::Point, &unit));
     }
     if let Some(warning) = analysis.unchecked(choice) {
-        text += &format!("Warning: {warning}\n");
+        text += &format!("{}: {warning}\n", analysis.reason.label());
     }
     Ok(Curve {
         text,

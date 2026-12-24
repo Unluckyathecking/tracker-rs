@@ -17,7 +17,7 @@ use crate::calibration::{CalibrationError, Mapping};
 use crate::fit::{Curve, Datum, Doubt, Fit, FitError, fit_runs_from};
 use crate::geom::{Cov2, Measured, Point};
 use crate::kinematics::{State, Vector};
-use crate::project::{Axis, FitChoice, Mark, Project, TrackedObject, not_checked};
+use crate::project::{Axis, FitChoice, Mark, Project, Reason, TrackedObject, not_checked};
 use marked::Marked;
 use std::collections::BTreeMap;
 use std::f64::consts::TAU;
@@ -77,8 +77,8 @@ pub struct Analysis {
     zero: ZeroError,
     /// The error of a click, in pixels of the video.
     click_error: f64,
-    /// See [`TrackedObject::hard_to_follow`].
-    pub hard_to_follow: bool,
+    /// Why places are to check, if any are.
+    pub reason: Reason,
     /// One sentence on what no uncertainty here covers. Show it in sight beside any value
     /// that a scale changes, and not beside others, such as a period. Empty without a scale.
     pub not_covered: String,
@@ -102,7 +102,7 @@ impl Project {
                 .unwrap_or(f64::INFINITY),
             marked: Marked::new(self, object)?,
             click_error: self.calibration.click_error(),
-            hard_to_follow: object.hard_to_follow,
+            reason: object.reason(),
             not_covered: self.calibration.not_covered(),
         })
     }
@@ -227,7 +227,7 @@ impl Analysis {
         Some((times().reduce(f64::min)?, times().reduce(f64::max)?))
     }
 
-    /// What to show as a warning beside a curve while any place that it uses is still to be
+    /// What to show beside a curve, as [`Reason::is_advice`] says, while any place that it uses is still to be
     /// checked.
     pub fn unchecked(&self, choice: FitChoice) -> Option<String> {
         let runs = self.runs(choice);
@@ -244,7 +244,7 @@ impl Analysis {
             n => format!("{n} places that have"),
         };
         let places = format!("The curve uses {places}");
-        Some(not_checked(&places, count, self.hard_to_follow))
+        Some(not_checked(&places, count, self.reason))
     }
 
     /// The parameters of the same curve for each pair in [`Marked`].

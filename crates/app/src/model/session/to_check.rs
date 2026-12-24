@@ -1,7 +1,6 @@
 //! Looking through the places where following may have been wrong.
 
 use super::{Session, Step, Tool};
-use tracker_core::project::FAST;
 
 impl Session {
     /// Frames whose places may be wrong and nobody has looked at. Others may be wrong
@@ -20,15 +19,18 @@ impl Session {
         if self.to_check().contains(&self.frame) {
             return "Is the ring on the middle of the object? If not, move it or remove it.".into();
         }
-        if self.object().hard_to_follow {
-            return format!("{FAST} The uncertainty does not allow for that.");
-        }
         let stopped = self.trouble.filter(|_| self.has_stopped());
         let ask = stopped.and_then(|at| self.project().check_before(self.object, at.frame));
-        match ask {
-            Some(ask) => ask.words,
-            None => "Some places near where the object was lost may be wrong. The uncertainty does not allow for that.".into(),
+        match (ask, self.object().reason().of_run()) {
+            (Some(ask), _) => ask.words,
+            (None, Some(words)) => words.into(),
+            (None, None) => "Some places near where the object was lost may be wrong. The uncertainty does not allow for that.".into(),
         }
+    }
+
+    /// Whether there is nothing worse to say of them than that the object moved fast.
+    pub fn is_check_advice(&self) -> bool {
+        self.object().reason().is_advice()
     }
 
     /// Show the next one after a frame, or else the first. Returns whether there is one.

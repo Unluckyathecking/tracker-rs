@@ -67,12 +67,14 @@ pub fn bar(ui: &mut Ui, session: &mut Session, screen: &Screen) {
         return;
     }
     let margin = Margin::symmetric(12, if is_short(ui) { 2 } else { 6 });
-    let frame = Frame::new().fill(palette(ui).alert).inner_margin(margin);
+    let (p, warns) = (palette(ui), !session.is_check_advice());
+    let fill = if warns { p.alert } else { p.card };
+    let frame = Frame::new().fill(fill).inner_margin(margin);
     Panel::bottom("to check")
         .frame(frame)
         .show_separator_line(false)
         .show(ui, |ui| {
-            say(ui, &session.about_to_check(), true);
+            say(ui, &session.about_to_check(), warns);
             ui.horizontal_wrapped(|ui| {
                 ui.spacing_mut().item_spacing.x = 5.0;
                 list(ui, session, &places);
@@ -83,7 +85,12 @@ pub fn bar(ui: &mut Ui, session: &mut Session, screen: &Screen) {
 
 /// Every place by its time. They go into a menu if they would not fit.
 fn list(ui: &mut Ui, session: &mut Session, places: &[usize]) {
-    let ink = palette(ui).on_alert;
+    let p = palette(ui);
+    let ink = if session.is_check_advice() {
+        p.ink
+    } else {
+        p.on_alert
+    };
     let (rect, _) = ui.allocate_exact_size(vec2(14.0, 14.0), Sense::hover());
     let at = rect.center() + vec2(0.0, 1.0);
     sign(ui.painter(), at, 6.0, Stroke::new(1.5, ink));

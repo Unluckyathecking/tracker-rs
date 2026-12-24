@@ -56,10 +56,14 @@ pub fn show(ui: &mut Ui, session: &mut Session, screen: &mut Screen, room: f32) 
         left_out(ui, session);
     }
     if open {
-        let from = if cut { 0 } else { 1 };
-        let rest = remarks.get(from..).unwrap_or_default();
+        let rest = remarks.iter().skip(1).filter(|remark| !remark.is_advice);
+        let rest: Vec<&Remark> = if cut {
+            remarks.iter().collect()
+        } else {
+            rest.collect()
+        };
         let height = room_for_detail(ui, room, ui.cursor().top() - top);
-        detail(ui, session, rest, height);
+        detail(ui, session, &rest, height);
     }
 }
 
@@ -93,7 +97,7 @@ fn has_detail(session: &Session, remarks: &[Remark], cut: bool) -> bool {
 
 /// What explains the numbers. It scrolls if there is little room, so that the graph
 /// keeps the rest.
-fn detail(ui: &mut Ui, session: &mut Session, remarks: &[Remark], height: f32) {
+fn detail(ui: &mut Ui, session: &mut Session, remarks: &[&Remark], height: f32) {
     // A deeper one would dim the only line that shows in a short window.
     ui.spacing_mut().scroll.fade.size = 6.0;
     ScrollArea::vertical()

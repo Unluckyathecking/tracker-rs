@@ -367,8 +367,22 @@ fn an_object_that_is_hard_to_follow_has_its_reason_beside_every_value() {
     }
     // It was never lost, so nothing may say so.
     let table = analysis.table();
-    let graph = Graph::of_fit(&analysis, curve(None), Decimal::Point).unwrap();
+    let (graph, _) = Graph::of_fit(&analysis, curve(None), Decimal::Point).unwrap();
     let drawn = svg(&table, &graph, Decimal::Point).unwrap();
     let all = drawn + &analysis.csv() + &analysis.about_uncertainties();
     assert!(!all.contains("lost"), "{all}");
+}
+
+/// Nobody looks at forty places when asked for them at once.
+#[test]
+fn no_more_than_the_last_few_places_are_asked_for_at_once() {
+    let mut project = followed(0, &".".repeat(FRAMES - 1));
+    project.objects[0].to_check = (0..FRAMES).collect();
+    let ask = project.check_before(0, FRAMES).unwrap();
+    let last: Vec<usize> = (FRAMES - BEFORE_A_MISS..FRAMES).collect();
+    assert_eq!(ask.frames, last);
+    assert!(
+        ask.words
+            .starts_with("Check the last 5 places before this. ")
+    );
 }

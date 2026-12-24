@@ -158,12 +158,35 @@ fn a_long_run_in_doubt_can_be_marked_by_hand_and_brought_back() {
     assert_eq!(s.object().marks, before);
 }
 
+/// Most falls that are right move this fast too, so it may not look like a fault.
 #[test]
-fn an_object_that_is_hard_to_follow_says_so_first() {
+fn a_fast_object_gets_advice_and_a_lost_one_a_warning() {
     let mut s = followed(1..2);
-    s.edit("", |p| p.objects[0].hard_to_follow = true);
+    s.edit("", |p| {
+        let object = &mut p.objects[0];
+        object.hard_to_follow = true;
+        object.missed.clear();
+    });
     s.set_curve(Some(Model::Line));
-    assert!(s.warnings()[0].starts_with(FAST), "{:?}", s.warnings());
     s.show(0);
-    assert!(s.about_to_check().starts_with(FAST));
+    let advice = |s: &Session| s.remarks().into_iter().find(|remark| remark.is_advice);
+    let told = advice(&s).unwrap();
+    assert!(
+        !told.is_warning
+            && told
+                .text
+                .starts_with(&format!("Note: {FAST} The curve uses"))
+    );
+    assert!(s.is_check_advice() && s.about_to_check() == FAST);
+    assert!(!s.warnings().iter().any(|text| text.contains("moved fast")));
+    // The other reason leads as soon as there is one.
+    s.edit("", |p| p.objects[0].missed = [1].into());
+    assert!(advice(&s).is_none() && !s.is_check_advice());
+    let first = &s.remarks()[0];
+    assert!(
+        first.is_warning
+            && first
+                .text
+                .starts_with("The object was lost, and it moved fast")
+    );
 }

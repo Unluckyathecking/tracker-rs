@@ -16,9 +16,43 @@ pub const BEFORE_A_MISS: usize = 5;
 /// no outline was found, or that of a smear.
 const FAR: f64 = 1.5;
 
-/// Why every place is to check where [`TrackedObject::hard_to_follow`] is set.
-pub const FAST: &str = "This object moves fast for its size, so it can be placed wrongly without a \
-                        sign. Check some places, or mark it by hand.";
+/// What to say where an object moved far for its size and was never lost. Most of its places
+/// are right, so this says what to do and does not sound like a fault.
+pub const FAST: &str = "This object moved fast, so some places may be wrong. Check some of them, \
+                        or mark it by hand.";
+
+/// Why places are to check. It decides how to say so.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Reason {
+    #[default]
+    Lost,
+    Fast,
+    LostAndFast,
+}
+
+impl Reason {
+    /// What to say of a whole run. Without it, only places near a loss are to check.
+    pub fn of_run(self) -> Option<&'static str> {
+        match self {
+            Self::Lost => None,
+            Self::Fast => Some(FAST),
+            Self::LostAndFast => Some(
+                "The object was lost, and it moved fast, so some places may be wrong. Check some \
+                 of them, or mark it by hand.",
+            ),
+        }
+    }
+
+    /// Whether this is only advice, and not a sign that something went wrong.
+    pub fn is_advice(self) -> bool {
+        self == Self::Fast
+    }
+
+    /// What to put before it, so that it is told apart without colour.
+    pub fn label(self) -> &'static str {
+        if self.is_advice() { "Note" } else { "Warning" }
+    }
+}
 
 /// What to say where following lost the object.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -41,10 +75,10 @@ fn may_be_wrong(count: usize) -> String {
 
 /// Says that places have not been checked, and why that matters. `places` is how a sentence
 /// about so many of them starts, up to `has` or `have`.
-pub(crate) fn not_checked(places: &str, count: usize, hard_to_follow: bool) -> String {
-    if hard_to_follow {
+pub(crate) fn not_checked(places: &str, count: usize, reason: Reason) -> String {
+    if let Some(words) = reason.of_run() {
         return format!(
-            "{FAST} {places} not been checked, and the uncertainty does not allow for that."
+            "{words} {places} not been checked, and the uncertainty does not allow for that."
         );
     }
     let wrong = may_be_wrong(count);
@@ -100,6 +134,14 @@ impl TrackedObject {
         self.hard_to_follow = true;
     }
 
+    pub fn reason(&self) -> Reason {
+        match (self.hard_to_follow, self.missed.is_empty()) {
+            (false, _) => Reason::Lost,
+            (true, true) => Reason::Fast,
+            (true, false) => Reason::LostAndFast,
+        }
+    }
+
     /// Have the place in a frame checked.
     pub(crate) fn doubt(&mut self, frame: usize) {
         self.to_check.insert(frame);
@@ -123,7 +165,8 @@ impl Project {
     }
 
     /// What to ask at a frame where following lost the object, if any place just before it
-    /// is still to be checked. It looks no further back than the click.
+    /// is still to be checked. It looks no further back than the click, and asks for no more
+    /// than [`BEFORE_A_MISS`] places at once.
     pub fn check_before(&self, object: usize, lost: usize) -> Option<ToCheck> {
         let object = &self.objects[object];
         let earlier = object.marks.range(..lost).rev();
@@ -131,7 +174,8 @@ impl Project {
             .take_while(|(_, mark)| !mark.is_click())
             .filter(|(frame, mark)| is_followed(mark) && self.is_wanted(object, **frame))
             .map(|(frame, _)| *frame);
-        let mut frames: Vec<usize> = followed.take_while(|f| object.is_to_check(*f)).collect();
+        let to_check = followed.take_while(|f| object.is_to_check(*f));
+        let mut frames: Vec<usize> = to_check.take(BEFORE_A_MISS).collect();
         frames.reverse();
         let places = match frames.len() {
             0 => return None,

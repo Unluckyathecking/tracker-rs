@@ -73,6 +73,8 @@ pub struct Remark {
     pub text: String,
     /// Whether something may be wrong. The others explain.
     pub is_warning: bool,
+    /// Whether it has to be in sight beside the numbers though it is no warning.
+    pub is_advice: bool,
 }
 
 impl Remark {
@@ -80,6 +82,7 @@ impl Remark {
         Self {
             text,
             is_warning: true,
+            is_advice: false,
         }
     }
 }
@@ -314,9 +317,28 @@ impl Session {
         let explains = explains.map(|text| Remark {
             text,
             is_warning: false,
+            is_advice: false,
         });
         let warnings = self.warnings().into_iter().map(Remark::warning);
-        warnings.chain(explains).collect()
+        warnings.chain(self.advice()).chain(explains).collect()
+    }
+
+    /// What to do about a curve through places of an object that only moved fast. Students
+    /// would stop reading warnings if every fall that is right had one.
+    fn advice(&self) -> Option<Remark> {
+        let text = self.unchecked().filter(|_| self.is_check_advice())?;
+        Some(Remark {
+            text: format!("Note: {text}"),
+            is_warning: false,
+            is_advice: true,
+        })
+    }
+
+    /// What the core says about places that the curve uses and nobody has checked.
+    fn unchecked(&self) -> Option<String> {
+        let fitted = matches!(self.fit(), Some((_, Ok(_))));
+        let choice = self.curve_chosen().filter(|_| fitted)?;
+        self.analysis().unchecked(choice)
     }
 
     /// What the core doubts about the curve: as warnings, or to explain its
@@ -341,9 +363,7 @@ impl Session {
 
     /// What could make the numbers wrong or not what they seem, most serious first.
     pub fn warnings(&self) -> Vec<String> {
-        let fitted = self.curve_chosen();
-        let fitted = fitted.filter(|_| matches!(self.fit(), Some((_, Ok(_)))));
-        let unchecked = fitted.and_then(|choice| self.analysis().unchecked(choice));
+        let unchecked = self.unchecked().filter(|_| !self.is_check_advice());
         let no_curve = match self.fit() {
             Some((_, Err(why))) => Some(why.clone()),
             _ => None,

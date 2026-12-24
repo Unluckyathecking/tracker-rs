@@ -425,10 +425,19 @@ fn places_to_check_are_warned_of_wherever_they_are_drawn_or_listed() {
 fn a_run_that_is_hard_to_follow_is_warned_of_wherever_it_is_drawn() {
     let mut project = to_check(&[43, 44]);
     project.objects[0].hard_to_follow = true;
-    let (table, graph) = (analyse(&project).table(), drawn(&project, RISE));
+    let lost = "Warning: The object was lost, and it moved fast, so some places may be wrong. \
+                Check some of them, or mark it by hand.";
+    for (missed, reason) in [(None, format!("Note: {FAST}")), (Some(59), lost.to_owned())] {
+        project.objects[0].missed = missed.into_iter().collect();
+        is_told_wherever_it_is_drawn(&project, &reason);
+    }
+}
+
+fn is_told_wherever_it_is_drawn(project: &Project, reason: &str) {
+    let (table, graph) = (analyse(project).table(), drawn(project, RISE));
     let warning = format!(
-        "Warning: {FAST} 2 places on this graph have not been checked, and the uncertainty does \
-         not allow for that."
+        "{reason} 2 places on this graph have not been checked, and the uncertainty does not \
+         allow for that."
     );
     let words = printed(&svg(&table, &graph, Decimal::Point).unwrap());
     assert_eq!(words.matches(&warning).count(), 1, "{words}");
