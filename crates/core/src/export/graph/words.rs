@@ -57,7 +57,7 @@ pub(super) fn paragraph(text: &str, size: f64, room: f64) -> Vec<String> {
 }
 
 /// An equation as it is printed: `x0 + v t^2 - 2 pi` becomes `x₀ + v t² − 2 π`.
-pub(super) fn equation(typed: &str) -> String {
+pub(in crate::export) fn equation(typed: &str) -> String {
     let mut text = String::new();
     let mut rest = typed;
     while let Some(first) = rest.chars().next() {

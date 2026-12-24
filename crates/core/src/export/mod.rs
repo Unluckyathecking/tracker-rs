@@ -4,17 +4,20 @@
 
 mod graph;
 mod text;
+mod workbook;
 
 pub use graph::{BestFit, FONT_LICENCE, FitValue, Graph, GraphError, png, svg};
 pub use text::{clipboard, csv};
+pub use workbook::{Origin, WorkbookError, xlsx};
 
-use crate::table::{Cells, Column, Table};
+use crate::table::{Cells, Column, Table, Value};
 
 /// One cell of a spreadsheet.
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Field<'a> {
     Empty,
-    Number(f64),
+    /// A number, and the power of ten of its last digit worth showing.
+    Number(f64, Option<i32>),
     Text(&'a str),
 }
 
@@ -42,18 +45,18 @@ fn strips(table: &Table) -> Vec<Strip<'_>> {
 }
 
 fn column_strips(column: &Column) -> Vec<Strip<'_>> {
-    let number = |n: Option<f64>| n.map_or(Field::Empty, Field::Number);
+    let field = |value: &Option<Value>, part: fn(Value) -> Option<f64>| {
+        let number = value.and_then(|v| Some(Field::Number(part(v)?, v.last_place())));
+        number.unwrap_or(Field::Empty)
+    };
     let (fields, halves) = match &column.cells {
         Cells::Text(notes) => (notes.iter().map(|n| Field::Text(n)).collect(), Vec::new()),
         Cells::Numbers(values) => (
             values
                 .iter()
-                .map(|v| number(v.map(|v| v.value())))
+                .map(|v| field(v, |v| Some(v.value())))
                 .collect(),
-            values
-                .iter()
-                .map(|v| number(v.and_then(|v| v.half())))
-                .collect(),
+            values.iter().map(|v| field(v, Value::half)).collect(),
         ),
     };
     let main = Strip {

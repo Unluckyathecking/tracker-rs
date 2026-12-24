@@ -10,15 +10,22 @@ publish.workspace = true
 dejavu.workspace = true
 nalgebra.workspace = true
 resvg.workspace = true
+rust_xlsxwriter.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
 unicode-properties.workspace = true
 
+# In a browser the clock, which dates the file, has to come from JavaScript.
+[target.'cfg(all(target_arch = "wasm32", target_os = "unknown"))'.dependencies]
+rust_xlsxwriter = { workspace = true, features = ["wasm"] }
+
 [dev-dependencies]
+calamine.workspace = true
 csv.workspace = true
 png.workspace = true
 roxmltree.workspace = true
+zip.workspace = true
 
 # It takes the place of ffmpeg, so it has to read its own arguments.
 [[test]]
