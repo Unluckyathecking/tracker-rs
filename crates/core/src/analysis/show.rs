@@ -1,6 +1,7 @@
 //! Quantities, units and numbers as text.
 
 use super::{Analysis, Row};
+use crate::fit::Fit;
 use crate::geom::Measured;
 use crate::kinematics::State;
 use crate::project::FitChoice;
@@ -131,8 +132,8 @@ impl Analysis {
         self.about("lengths, speeds and accelerations", "")
     }
 
-    /// What the uncertainties of a curve's parameters stand for.
-    pub fn about_fit(&self, choice: FitChoice) -> String {
+    /// What the uncertainties of a curve's parameters stand for, as [`Fit::value`] shows them.
+    pub fn about_fit(&self, choice: FitChoice, fit: &Fit) -> String {
         let (with, without): (Vec<_>, Vec<_>) = choice
             .parameters()
             .into_iter()
@@ -147,7 +148,13 @@ impl Analysis {
             some => format!(" The scale cannot change {some}, so its error is not in {them}."),
         };
         let about = self.about(&names(with, "and"), &without);
-        format!("± gives a 95 % interval.{about}")
+        let meaning = if fit.understates() {
+            "Each uncertainty is only a lower limit. The real one is larger, but it is not known \
+             by how much."
+        } else {
+            "± gives a 95 % interval."
+        };
+        format!("{meaning}{about}")
     }
 
     /// `with` is what the scale changes, and `without` a sentence on the rest.
