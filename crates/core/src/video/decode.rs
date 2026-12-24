@@ -306,7 +306,8 @@ impl Reader {
         }
     }
 
-    fn frame(&mut self, data: Vec<u8>) -> Result<Frame, VideoError> {
+    /// `None` if it is shown before the first frame of the clip.
+    fn frame(&mut self, data: Vec<u8>) -> Result<Option<Frame>, VideoError> {
         let Some(info) = self.next_info(None) else {
             return Err(self.stopped());
         };
@@ -319,16 +320,16 @@ impl Reader {
             let message = "A frame does not say when it is shown.";
             return Err(VideoError::Stopped(message.into()));
         };
-        let (index, time) = self.video.times().place(pts as f64 * base.value());
         self.began_whole |= !self.read_any && info.whole;
         self.read_any = true;
-        Ok(Frame {
+        let place = self.video.times().place(pts as f64 * base.value());
+        Ok(place.map(|(index, time)| Frame {
             index,
             time,
             width: self.width,
             height: self.height,
             data,
-        })
+        }))
     }
 }
 
@@ -342,17 +343,22 @@ impl Iterator for Reader {
     type Item = Result<Frame, VideoError>;
 
     fn next(&mut self) -> Option<Self::Item> {
-        let stdout = self.stdout.as_mut()?;
-        let mut data = Vec::new();
-        if data.try_reserve_exact(self.bytes).is_err() {
-            let message = "There is not enough memory for a picture.";
-            return Some(Err(VideoError::Stopped(message.into())));
-        }
-        let got = stdout.take(self.bytes as u64).read_to_end(&mut data);
-        match got {
-            Ok(n) if n == self.bytes => Some(self.frame(data)),
-            Ok(0) => self.finish(),
-            _ => Some(Err(self.stopped())),
+        loop {
+            let stdout = self.stdout.as_mut()?;
+            let mut data = Vec::new();
+            if data.try_reserve_exact(self.bytes).is_err() {
+                let message = "There is not enough memory for a picture.";
+                return Some(Err(VideoError::Stopped(message.into())));
+            }
+            let got = stdout.take(self.bytes as u64).read_to_end(&mut data);
+            let frame = match got {
+                Ok(n) if n == self.bytes => self.frame(data).transpose(),
+                Ok(0) => return self.finish(),
+                _ => Some(Err(self.stopped())),
+            };
+            if frame.is_some() {
+                return frame;
+            }
         }
     }
 }

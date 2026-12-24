@@ -81,9 +81,14 @@ impl Times {
     }
 
     /// Which frame is shown at one of the file's own times, and the seconds since
-    /// the first frame.
+    /// the first frame. `None` before that frame, where some decoders put pictures made
+    /// without all they need.
     #[cfg(not(target_arch = "wasm32"))]
-    pub(super) fn place(&self, stamp: f64) -> (usize, f64) {
+    pub(super) fn place(&self, stamp: f64) -> Option<(usize, f64)> {
+        let half_a_tick = self.base.value() / 2.0;
+        if stamp < self.stamp(0) - half_a_tick {
+            return None;
+        }
         let after = self
             .pts
             .partition_point(|p| (*p as f64 * self.base.value()) < stamp);
@@ -94,7 +99,7 @@ impl Times {
         } else {
             after
         };
-        (nearest, stamp - self.stamp(0))
+        Some((nearest, stamp - self.stamp(0)))
     }
 }
 
@@ -109,7 +114,9 @@ mod tests {
         let times = Times::new(base, vec![-2, 4, 1, 1, 7]).unwrap();
         assert_eq!(times.count(), 4);
         assert_eq!(times.stamp(0), -0.2);
-        assert_eq!(times.place(0.44), (2, 0.64));
+        assert_eq!(times.place(0.44), Some((2, 0.64)));
+        assert_eq!(times.place(-0.24).unwrap().0, 0);
+        assert_eq!(times.place(-0.3), None);
         assert_eq!(Times::new(base, Vec::new()), None);
         assert_eq!(Times::new(Ratio { top: 1, bottom: 0 }, vec![0]), None);
     }
