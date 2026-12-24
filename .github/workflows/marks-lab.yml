@@ -1,6 +1,6 @@
 name: Marks lab
 
-# How many marks by hand are enough. Prints numbers and keeps nothing.
+# Speeds at the moment of a hit. Prints numbers and keeps nothing.
 on:
   push:
     branches: [hand-marks-lab]
@@ -17,4 +17,4 @@ jobs:
         with:
           persist-credentials: false
       - run: rustup show active-toolchain || rustup toolchain install
-      - run: cargo run --release --locked -p tracker-core --example marks
+      - run: cargo run --release --locked -p tracker-core --example hits
