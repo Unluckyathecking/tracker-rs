@@ -51,6 +51,16 @@ pub fn parse(line: &str) -> Option<Line> {
     }))
 }
 
+/// Whether a line names one of the two brightness curves of HDR video (ITU-T H.273
+/// numbers 16 and 18), PQ or HLG.
+pub fn says_hdr(line: &str) -> bool {
+    line.starts_with("[Parsed_showinfo")
+        && matches!(
+            field(line, " color_trc:"),
+            Some("smpte2084" | "arib-std-b67")
+        )
+}
+
 /// The word after `name`, which may be padded with spaces.
 fn field<'a>(body: &'a str, name: &str) -> Option<&'a str> {
     body.split_once(name)?.1.split_whitespace().next()
@@ -96,5 +106,9 @@ mod tests {
             None
         );
         assert_eq!(parse("[h264 @ 0x1] n: 1 pts: 2 s:4x4"), None);
+        let curve =
+            |is: &str| format!("{tag} color_range:tv color_primaries:bt2020 color_trc:{is}");
+        assert!(says_hdr(&curve("smpte2084")) && says_hdr(&curve("arib-std-b67")));
+        assert!(!says_hdr(&curve("bt2020-10")) && !says_hdr(&curve("unknown")));
     }
 }

@@ -1,7 +1,7 @@
 //! Opening a file with ffmpeg: its size and the time of every frame.
 
 use super::decode::Ffmpeg;
-use super::log::{FrameInfo, Line, parse, ratio};
+use super::log::{FrameInfo, Line, parse, ratio, says_hdr};
 use super::{Ratio, Times, Video, VideoError, program, shown_size};
 use std::path::Path;
 use std::process::Command;
@@ -14,7 +14,7 @@ impl Video {
         if !path.is_file() {
             return Err(VideoError::NoFile(path.display().to_string()));
         }
-        let first = first_frame(path)?;
+        let (first, hdr) = first_frame(path)?;
         let size = shown_size(first.width, first.height, first.pixel_shape)?;
         // Times the file does not state are worked out by decoding from the start,
         // and decoding from anywhere else could give others.
@@ -28,7 +28,9 @@ impl Video {
             stretched: size.0 != first.width,
             can_seek: stated,
         };
-        Ok(Self::new(path.to_owned(), size, times, Arc::new(source)))
+        let mut video = Self::new(path.to_owned(), size, times, Arc::new(source));
+        video.hdr = hdr;
+        Ok(video)
     }
 }
 
@@ -115,18 +117,21 @@ fn decoded_times(path: &Path) -> Result<Listed, VideoError> {
     }
 }
 
-fn first_frame(path: &Path) -> Result<FrameInfo, VideoError> {
+/// The first frame, and whether it is said to be HDR.
+fn first_frame(path: &Path) -> Result<(FrameInfo, bool), VideoError> {
     let output = reading(path, "info")?
         .args(["-vf", "showinfo=checksum=0", "-frames:v", "1"])
         .args(["-f", "null", "-"])
         .output()?;
     let text = String::from_utf8_lossy(&output.stderr);
-    text.lines()
+    let first = text
+        .lines()
         .find_map(|l| match parse(l)? {
             Line::Frame(info) => Some(info),
             Line::TimeBase(_) => None,
         })
-        .ok_or_else(|| VideoError::Unreadable(last_line(&text)))
+        .ok_or_else(|| VideoError::Unreadable(last_line(&text)))?;
+    Ok((first, text.lines().any(says_hdr)))
 }
 
 #[cfg(test)]

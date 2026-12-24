@@ -1,8 +1,10 @@
 //! From stored video values to red, green, blue and overall brightness.
 
 use crate::image::Yuv;
+use crate::video::Video;
 use serde::{Deserialize, Serialize};
 use std::fmt;
+use thiserror::Error;
 
 /// Brightness from 0 to 255. Noise and compression can carry a colour a little
 /// outside that, and it is left there so that averages stay true.
@@ -42,6 +44,15 @@ pub struct Encoding {
     pub range: Range,
 }
 
+/// Why light cannot be measured in a clip.
+#[derive(Clone, Copy, Debug, Error, PartialEq, Eq)]
+#[error(
+    "Light cannot be measured in this video. It is an HDR video, which stores brightness in a \
+     different way. Turn off HDR in the camera's settings and film it again. Following an object \
+     still works."
+)]
+pub struct HdrError;
+
 impl fmt::Display for Encoding {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let matrix = match self.matrix {
@@ -68,17 +79,22 @@ impl Matrix {
 
 impl Encoding {
     /// What video of this size normally uses. Only a guess, for files that do
-    /// not say.
-    pub fn usual(width: usize, height: usize) -> Self {
+    /// not say. HDR video is refused, as its brightness would come out wrong. It
+    /// is not recognised if the file does not say it is HDR.
+    pub fn usual(video: &Video) -> Result<Self, HdrError> {
+        if video.hdr {
+            return Err(HdrError);
+        }
+        let (width, height) = (video.width, video.height);
         let high_definition = width.min(height) >= 720 || width.max(height) >= 1280;
-        Self {
+        Ok(Self {
             matrix: if high_definition {
                 Matrix::Bt709
             } else {
                 Matrix::Bt601
             },
             range: Range::Limited,
-        }
+        })
     }
 
     /// Convert a stored brightness and two colour values.

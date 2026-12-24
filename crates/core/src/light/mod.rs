@@ -14,7 +14,7 @@ mod region;
 mod tops;
 mod wavelength;
 
-pub use colour::{Encoding, Light, Matrix, Range};
+pub use colour::{Encoding, HdrError, Light, Matrix, Range};
 pub use lamps::{LAMP_LINES, LAMP_SOURCE, LampLine};
 pub use peaks::{Channel, Peak, Peaks, peaks};
 pub use profile::{Line, LineError, Profile, ProfilePoint, profile};

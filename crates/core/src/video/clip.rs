@@ -26,6 +26,9 @@ pub struct Video {
     /// Size as shown, after any rotation, with square pixels.
     pub width: usize,
     pub height: usize,
+    /// Whether the file says it is HDR, which stores brightness in a different way.
+    /// One that is HDR and does not say so cannot be recognised.
+    pub hdr: bool,
     times: Times,
     source: Arc<dyn Source>,
 }
@@ -41,6 +44,7 @@ impl Video {
             path,
             width,
             height,
+            hdr: false,
             times,
             source,
         }

@@ -44,8 +44,6 @@ fn full_strength_colours_match_the_standards() {
     }
     // Reading one kind as the other is a large mistake, not a small one.
     assert!(sd.light([173.0, 42.0, 26.0]).green > 290.0);
-    assert_eq!(Encoding::usual(1920, 1080), hd);
-    assert_eq!(Encoding::usual(640, 480), sd);
 }
 
 #[test]
