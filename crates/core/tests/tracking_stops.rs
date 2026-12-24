@@ -353,7 +353,7 @@ fn falls(part: u64, big: bool) {
         slow_rate: true,
         ..c
     };
-    let kinds = [
+    let mut kinds = vec![
         ("all, small", small),
         ("all, small, 30", slow(small)),
         ("all, 30", slow(all)),
@@ -375,6 +375,41 @@ fn falls(part: u64, big: bool) {
             }),
         ),
     ];
+    // Places put by hand are counted on the first eight only.
+    if std::env::var("HAND").is_ok_and(|h| h.is_empty()) {
+        kinds.extend([
+            ("lamp", Causes { glow: true, ..blur }),
+            (
+                "lens",
+                Causes {
+                    stretch: true,
+                    ..blur
+                },
+            ),
+            (
+                "packed",
+                Causes {
+                    packed: true,
+                    ..blur
+                },
+            ),
+            ("lamp, 30", slow(Causes { glow: true, ..blur })),
+            (
+                "lens, 30",
+                slow(Causes {
+                    stretch: true,
+                    ..blur
+                }),
+            ),
+            (
+                "packed, 30",
+                slow(Causes {
+                    packed: true,
+                    ..blur
+                }),
+            ),
+        ]);
+    }
 
     for (name, causes) in &kinds {
         for seed in seeds()
@@ -737,7 +772,8 @@ fn curve(head: &str, which: &str, project: &Project, between: Option<(f64, f64)>
     }
 }
 
-/// If there is a curve without the followed places that stand alone between those times.
+/// If there is a curve without the places that stand alone between those times but not in the
+/// clip. Before lone places counted, those said nothing.
 fn without_lone(project: &Project, choice: FitChoice) -> bool {
     let mut left = project.clone();
     // Taking the first place away must not move the times.
@@ -748,15 +784,11 @@ fn without_lone(project: &Project, choice: FitChoice) -> bool {
             .between
             .is_none_or(|(a, b)| (a..=b).contains(&m.time))
     };
-    let runs: Vec<u32> = object
-        .marks
-        .values()
-        .filter(|m| inside(m))
-        .filter_map(|m| m.run)
-        .collect();
+    let all: Vec<Mark> = object.marks.values().copied().collect();
     object.marks.retain(|_, m| {
-        let alone = |run| runs.iter().filter(|r| **r == run).count() == 1;
-        !(inside(m) && m.run.is_some_and(alone))
+        let same = |other: &&Mark| m.run.is_some() && other.run == m.run;
+        let here = all.iter().filter(same).filter(|m| inside(m)).count();
+        !(inside(m) && here == 1 && all.iter().filter(same).count() > 1)
     });
     let analysis = left.analyse(&left.objects[0]);
     analysis.is_ok_and(|a| a.fit(choice).is_ok())

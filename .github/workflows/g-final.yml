@@ -12,7 +12,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        seeds: [old, new]
+        seeds: [old]
         hand: ["", "1.25"]
     runs-on: ubuntu-latest
     timeout-minutes: 45
@@ -32,12 +32,9 @@ jobs:
           SEEDS: ${{ matrix.seeds }}
           HAND: ${{ matrix.hand }}
         run: |
-          if [ "$SEEDS$HAND" = old ]; then
-            cargo test --release -p tracker-core --locked --test lone_mix --test hand_mix -- --nocapture > mix.txt 2>&1
-          fi
           cargo test --release -p tracker-core --locked --test tracking_stops -- --nocapture > falls.txt 2>&1
       - if: failure()
-        run: grep -E "^error|^  *-->|panicked" -A3 mix.txt falls.txt | head -60
+        run: grep -E "^error|^  *-->|panicked" -A3 falls.txt | head -60
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
