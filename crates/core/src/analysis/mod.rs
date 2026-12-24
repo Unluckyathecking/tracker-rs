@@ -26,6 +26,11 @@ pub struct Row {
     /// fitting needs. To show a value, take it from [`Analysis::value`].
     pub state: State,
     pub by_hand: bool,
+    /// The error in pixels that its place, speed and acceleration take on trust, where
+    /// too few places were clicked to judge it from their scatter. This is only the error of
+    /// its own click. [`Analysis::value`] also holds the errors of the clicks that a place
+    /// and its zero were followed from, which are always taken on trust.
+    pub assumed: Option<f64>,
     /// Points with the same number share the error of one click.
     pub run: Option<u32>,
     /// That error. None for places that share it with no other.
