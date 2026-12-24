@@ -5,7 +5,9 @@ use super::toolbox::Toolbox;
 use super::widgets::main_button;
 use crate::NAME;
 use crate::model::{Desk, Leaving, LeftBehind, Request};
-use eframe::egui::{Context, Frame, Grid, Id, Modal, ModalResponse, RichText, ScrollArea, Ui};
+use eframe::egui::{
+    Button, Context, Frame, Grid, Id, Modal, ModalResponse, RichText, ScrollArea, Ui, vec2,
+};
 use std::time::SystemTime;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -191,7 +193,9 @@ fn left_behind(ctx: &Context, desk: &mut Desk) {
             }
         });
         ui.add_space(8.0);
-        ui.label("What you leave now is offered again the next time the program starts.");
+        ui.label(
+            "What you leave now is offered again the next time the program starts, to anyone who uses this login on this computer.",
+        );
         ui.button("Not now").clicked()
     });
     if response.inner || response.should_close() {
@@ -204,13 +208,27 @@ fn offer(ui: &mut Ui, desk: &mut Desk, one: &LeftBehind, now: SystemTime) {
     if let Err(unreadable) = &one.work {
         ui.label(&unreadable.why);
     }
+    // Asked twice, as it cannot be undone.
+    let sure = ui.id().with("sure");
+    let is_asked = ui.data(|data| data.get_temp(sure)).unwrap_or(false);
     ui.horizontal(|ui| {
+        if is_asked {
+            // Covers the buttons that were here, so that a second click does no harm.
+            let keep = Button::new("Keep it").min_size(vec2(180.0, 0.0));
+            if ui.add(keep).clicked() {
+                ui.data_mut(|data| data.insert_temp(sure, false));
+            }
+            if ui.button("Discard for good").clicked() {
+                desk.discard(one.id);
+            }
+            return;
+        }
         if one.work.is_ok() && main_button(ui, "Recover").clicked() {
             desk.recover(one.id);
         }
         let may_discard = one.work.as_ref().err().is_none_or(|why| why.for_good);
         if may_discard && ui.button("Discard").clicked() {
-            desk.discard(one.id);
+            ui.data_mut(|data| data.insert_temp(sure, true));
         }
     });
 }
