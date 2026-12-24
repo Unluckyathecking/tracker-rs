@@ -12,6 +12,7 @@ use tracker_core::geom::Point;
 use tracker_core::image::Yuv;
 use tracker_core::project::{Axis, Clip, FitChoice, Mark, Project, TrackedObject};
 use tracker_core::synth::{Noise, Pose};
+use tracker_core::track::Object;
 use tracker_core::video::{Picture, Video};
 
 #[derive(Clone, Copy, Default)]
@@ -710,7 +711,7 @@ fn student(
     };
     let (mut from, mut clicks, mut refused) = (0, 0, 0);
     let arm = std::env::var("ARM").unwrap_or_default();
-    let mut first_off = None;
+    let mut first_off: Option<Point> = None;
     let mut eye = Noise::new(head.len() as u64 * 6101 + (truths[0].x * 1e6) as u64 + 1);
     while from < pictures.len() {
         clicks += 1;
