@@ -1,0 +1,67 @@
+<!--
+title: Film a mass on a spring: period and stiffness
+description: How to film a mass bouncing on a spring, measure its period, test for simple harmonic motion, and find the stiffness of the spring.
+short: Mass on a spring
+what: Find the period, the stiffness, and whether the motion is simple harmonic.
+order: 14
+-->
+<article class="wrap guide">
+<div class="guide-head">
+<h1>Film a mass on a spring to find its period and stiffness</h1>
+<p class="lead">Film a mass bouncing gently on a spring. The video gives you the period, and shows how the acceleration changes along the way.</p>
+{{if ready}}{{else}}<p class="note">Open Physics Tracker is still being built. To analyse a video today, use <a href="https://opensourcephysics.github.io/tracker-website/">Tracker</a> by Open Source Physics, which is free. This guide works with either.</p>
+{{end}}</div>
+{{contents}}
+<div class="guide-text">
+<h2 id="film">What to film</h2>
+{{setup}}
+<ul>
+<li>Put a small bright sticker on the middle of the mass, and follow the sticker. Slotted masses are shiny and look alike all over.</li>
+<li>Put the phone level with the place where the mass hangs at rest, facing it squarely.</li>
+<li>Pull the mass straight down a few centimetres and let go. If it starts to swing sideways, stop it and begin again.</li>
+<li>Keep the bounce small enough that the spring always stays stretched. If its coils close up, or it goes slack, the motion changes.</li>
+<li>Record at least ten bounces at 60 frames per second if you can. A stiff spring with a small mass moves quickly, and you want 20 or more frames in each cycle.</li>
+<li>Repeat with at least five or six different masses.</li>
+</ul>
+<p><strong>Safety.</strong> Wear eye protection, clamp the stand to the bench, and keep your feet away from under the masses. Do not load the spring so much that it stays stretched afterwards.</p>
+
+<h2 id="scale">Setting the length scale</h2>
+<p>Stand a ruler upright beside the mass, the same distance from the phone.</p>
+<p>The scale does not affect the period. It does matter for the size of the bounce, the velocity and the acceleration.</p>
+<p>Put the zero of the vertical axis where the mass hangs at rest. Displacement is then simply the height on the graph.</p>
+
+<h2 id="graph">What to look for in the graph</h2>
+{{sketch}}
+<ul>
+<li>Height against time should be a smooth wave, the same shape above and below the rest position. Measure the period across many cycles, or fit a sine curve.</li>
+<li>The bounces slowly get smaller. Check whether the period changes as they do.</li>
+<li>Plot acceleration against displacement. In simple harmonic motion, acceleration is proportional to displacement and points the other way, so the graph is a straight line through the origin with a negative gradient. The size of the gradient is <i>ω</i>², where <i>ω</i> = 2π/<i>T</i>.</li>
+<li>Acceleration points scatter more than position points, because they are found from small differences. Look at the overall trend.</li>
+</ul>
+
+<h3>From periods to stiffness</h3>
+<p>For a light spring, <i>T</i> = 2π√(<i>m</i>/<i>k</i>). If you plot <i>T</i>² against <i>m</i>, theory predicts a straight line with gradient 4π²/<i>k</i>.</p>
+<p>The line may not pass through the origin. Part of the spring moves as well, and it acts as though about a third of its mass were added to yours. Weigh the spring and see whether that makes sense of your graph.</p>
+
+<h2 id="mistakes">Common mistakes</h2>
+<ul>
+<li><strong>Forgetting the hanger.</strong> The mass includes the hanger as well as the slotted masses on it.</li>
+<li><strong>Too few frames in each cycle.</strong> The tops and bottoms of the wave get cut off, and the bounce looks smaller than it was.</li>
+<li><strong>Letting it swing.</strong> A mass that swings and bounces together gives a wave that grows and shrinks.</li>
+<li><strong>Letting the clamp bounce.</strong> If the clamp moves, it is part of the spring. Watch it in the video.</li>
+</ul>
+
+<h2 id="uncertainty">Where the uncertainty comes from</h2>
+<ul>
+<li><strong>The period.</strong> You can be wrong by about a frame at each end, shared over all the cycles you measured.</li>
+<li><strong>The masses.</strong> Slotted masses are not always exactly what is stamped on them. Weigh them.</li>
+<li><strong>The gradient.</strong> The percentage uncertainty in the gradient passes straight into <i>k</i>. A wide range of masses makes it smaller.</li>
+<li><strong>The scale.</strong> It affects any amplitude, velocity or acceleration you quote, but not the period.</li>
+</ul>
+<p>You can also find <i>k</i> by hanging masses and measuring how far the spring stretches. Two methods that agree within their uncertainties are better evidence than one.</p>
+
+<h2 id="course">In your course</h2>
+{{courses}}
+{{next}}
+</div>
+</article>

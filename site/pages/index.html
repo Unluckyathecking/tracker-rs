@@ -7,7 +7,7 @@ description: A free program{{if ready}}{{else}}, now being built,{{end}} that fo
 <div class="intro">
 <p class="lead">Open Physics Tracker is a free program for physics practicals. It follows an object through your video and plots its position, speed and acceleration, with the uncertainty in each.</p>
 {{if ready}}<p class="actions">{{if browser}}<a class="button" href="{{browserApp}}">Open it in your browser</a>{{end}}{{if downloads}}<a class="quiet" href="#get">Download it</a>{{end}}</p>
-{{else}}<p class="status"><strong>It is still being built.</strong> There is nothing to open or download yet.</p>{{end}}
+{{else}}<p class="status"><strong>It is still being built.</strong> There is nothing to open or download yet. The <a href="/guides/">practical guides</a> work with any program that measures motion in a video, so you can use them now.</p>{{end}}
 </div>
 <figure class="hero">
 {{hero}}
@@ -31,6 +31,12 @@ description: A free program{{if ready}}{{else}}, now being built,{{end}} that fo
 <p>Every measurement has some doubt in it. The program works out how much comes from following the object, and shows it as ± beside the value.</p>
 <p>It cannot know about mistakes made while filming. If the metre rule was closer to the camera than the ball, every distance will be wrong and the ± will not show it. You still have to think about where your numbers came from.</p>
 </div>
+</section>
+
+<section class="wrap" aria-labelledby="practicals">
+<h2 id="practicals">Filming a school practical?</h2>
+<p>Each guide covers what to film, how to set the scale, and what to look for in the graph.</p>
+{{guides}}
 </section>
 
 <section class="wrap" aria-labelledby="get">

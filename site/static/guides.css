@@ -1,0 +1,178 @@
+/* The guides, their lists and tables */
+
+.page {
+  padding-top: clamp(2rem, 5vw, 3.5rem);
+}
+
+.page > :not(section, .guides),
+.page > section > :not(.scroll) {
+  max-width: 42rem;
+}
+
+.page > p,
+.page > section > p {
+  margin-top: 1rem;
+}
+
+.guides {
+  display: grid;
+  gap: 1.5rem 3rem;
+  margin-top: 2.25rem;
+  padding: 0;
+  list-style: none;
+}
+
+.guides li {
+  display: grid;
+  grid-template-columns: 6rem 1fr;
+  gap: 1.1rem;
+  align-items: center;
+}
+
+.guides h2,
+.guides h3 {
+  font-size: 1.3rem;
+  line-height: 1.3;
+}
+
+@media (min-width: 52rem) {
+  .guides {
+    grid-template-columns: 1fr 1fr;
+  }
+}
+
+.guide {
+  display: grid;
+  gap: 2rem 4rem;
+  padding-top: clamp(2rem, 5vw, 3.5rem);
+}
+
+.guide-head,
+.guide-text {
+  min-width: 0;
+  max-width: 42rem;
+}
+
+.guide-head > * + * {
+  margin-top: 1rem;
+}
+
+.guide-text > * + *,
+.page li + li,
+.guide-text li + li {
+  margin-top: 0.8rem;
+}
+
+.guide-text > * + h2 {
+  margin-top: 3rem;
+}
+
+.guide-text > * + h3 {
+  margin-top: 1.75rem;
+}
+
+.guide-text ul,
+.page .plain {
+  padding-left: 1.2rem;
+}
+
+.guide-text li::marker,
+.page .plain li::marker {
+  color: var(--data);
+}
+
+.guide-text figure {
+  margin-block: 1.5rem;
+}
+
+.contents {
+  padding: 1rem 1.2rem;
+  max-width: 42rem;
+  background: var(--panel);
+  font-size: 1rem;
+}
+
+.contents h2 {
+  font-size: 1.1rem;
+}
+
+.contents ol {
+  padding: 0;
+  list-style: none;
+}
+
+.contents a {
+  display: inline-block;
+  padding-block: 0.25rem;
+}
+
+@media (min-width: 34rem) and (max-width: 59.99rem) {
+  .contents ol {
+    columns: 2;
+  }
+}
+
+@media (min-width: 60rem) {
+  .guide {
+    grid-template-columns: minmax(0, 42rem) 15rem;
+    justify-content: space-between;
+  }
+
+  .guide-head {
+    grid-column: 1 / -1;
+  }
+
+  .contents {
+    grid-area: 2 / 2;
+    align-self: start;
+    position: sticky;
+    top: 1.5rem;
+  }
+
+  .guide-text {
+    grid-area: 2 / 1;
+  }
+}
+
+.formula {
+  padding: 0.8rem 1.1rem;
+  background: var(--panel);
+  font-size: 1.25rem;
+}
+
+.courses {
+  margin-bottom: 0;
+}
+
+.courses dt {
+  font-weight: 600;
+}
+
+.courses dd {
+  margin: 0 0 0.9rem;
+}
+
+.scroll {
+  overflow-x: auto;
+}
+
+table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 1rem;
+}
+
+th,
+td {
+  padding: 0.7rem 1.5rem 0.7rem 0;
+  white-space: nowrap;
+  border-bottom: 1px solid var(--rule);
+  text-align: left;
+  vertical-align: top;
+}
+
+/* So that a phone shows more than one course before scrolling. */
+th[scope="row"] {
+  min-width: 6.5rem;
+  white-space: normal;
+}

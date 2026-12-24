@@ -1,0 +1,67 @@
+<!--
+title: Film a ball falling through a liquid
+description: How to film a ball sinking in a thick liquid, tell when it has reached terminal velocity, and use that speed to find the viscosity.
+short: Ball falling through a liquid
+what: Find the terminal velocity, and from it the viscosity.
+order: 15
+-->
+<article class="wrap guide">
+<div class="guide-head">
+<h1>Film a ball falling through a liquid</h1>
+<p class="lead">Film a small ball sinking through a thick, clear liquid. Its steady speed, the terminal velocity, tells you how viscous the liquid is.</p>
+{{if ready}}{{else}}<p class="note">Open Physics Tracker is still being built. To analyse a video today, use <a href="https://opensourcephysics.github.io/tracker-website/">Tracker</a> by Open Source Physics, which is free. This guide works with either.</p>
+{{end}}</div>
+{{contents}}
+<div class="guide-text">
+<h2 id="film">What to film</h2>
+{{setup}}
+<ul>
+<li>Use a tall, wide, clear container. Washing-up liquid, glycerol and thick clear oils all work. Leave it to stand until the bubbles have gone.</li>
+<li>Use small balls, such as steel ball bearings of a few sizes. Wipe them clean and wet them with the liquid first, so that they do not carry air bubbles down.</li>
+<li>Put a bright, plain sheet behind the container and the phone level with its middle. Stand well back and zoom in.</li>
+<li>Let the ball go gently just under the surface, in the middle of the container.</li>
+<li>The usual frame rate is fine for a slow ball.</li>
+<li>Write down the temperature. Warm liquids are much runnier than cold ones.</li>
+</ul>
+<p><strong>Safety.</strong> Spilt washing-up liquid and oil are very slippery, so wipe them up at once. Check the safety information for the liquid you use. A magnet gets steel balls out without tipping the container.</p>
+
+<h2 id="scale">Setting the length scale</h2>
+<p>Light bends as it leaves the liquid, so things inside look closer and larger than they are. A ruler held outside the container can give the wrong scale.</p>
+<p>The best way is to lower a ruler into the liquid where the ball will fall, film it for a moment, and take it out without moving the phone. Mark your length on that.</p>
+<p>A round tube also acts as a lens and stretches things sideways. Use a length that runs up and down, like the motion you are measuring. A tank with flat sides avoids the problem.</p>
+
+<h2 id="graph">What to look for in the graph</h2>
+{{sketch}}
+<ul>
+<li>At first the height–time graph curves, because the ball is speeding up. In a thick liquid this may be over in a few frames.</li>
+<li>After that it should be straight. The gradient of the straight part is the terminal velocity.</li>
+<li>Do not trust your eye for “straight”. Fit one line to the top half of that part and another to the bottom half. If the gradients differ by more than their uncertainties, the ball was still changing speed.</li>
+<li>If the ball slows down near the bottom, leave those points out. The base of the container is affecting the flow.</li>
+</ul>
+
+<h3>From speed to viscosity</h3>
+<p>At terminal velocity, the weight of the ball is balanced by the upthrust and the drag. If the drag follows Stokes’ law, this gives</p>
+<p class="formula"><i>η</i> = 2<i>r</i>²<i>g</i>(<i>ρ</i><sub>ball</sub> − <i>ρ</i><sub>liquid</sub>) / 9<i>v</i></p>
+<p>Here <i>r</i> is the radius of the ball, <i>v</i> its terminal velocity and <i>ρ</i> a density. Stokes’ law is for a small ball moving slowly in smooth flow. One test is to use balls of several sizes. If the law holds, <i>v</i> is proportional to <i>r</i>².</p>
+
+<h2 id="mistakes">Common mistakes</h2>
+<ul>
+<li><strong>Measuring too soon.</strong> Check that the ball has reached a steady speed. Do not assume it.</li>
+<li><strong>Dropping it near the side.</strong> The liquid has to squeeze past, so the ball falls more slowly.</li>
+<li><strong>Using the diameter as the radius.</strong> The radius is squared, so this makes the viscosity 4 times too large.</li>
+<li><strong>Measuring the ball from the video.</strong> The liquid magnifies it. Use a micrometer.</li>
+</ul>
+
+<h2 id="uncertainty">Where the uncertainty comes from</h2>
+<ul>
+<li><strong>The radius.</strong> It is squared, so its percentage uncertainty counts twice. Measure the diameter in several directions.</li>
+<li><strong>The terminal velocity.</strong> This comes from the scale and from how straight the line is.</li>
+<li><strong>The walls.</strong> Even in a tube ten times as wide as the ball, the walls slow it by something like a fifth when the flow is slow and smooth. This always makes the viscosity seem too large. Try balls of different sizes to look for the effect.</li>
+<li><strong>Temperature.</strong> If the liquid warms up between runs, its viscosity really does change.</li>
+</ul>
+
+<h2 id="course">In your course</h2>
+{{courses}}
+{{next}}
+</div>
+</article>

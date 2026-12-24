@@ -44,6 +44,9 @@ ${pages.map((page) => `<url><loc>${siteUrl}${page.path}</loc></url>`).join('\n')
 </urlset>
 `;
 
+/** Keeps a number and its unit on one line. */
+const joinUnits = (html) => html.replace(/(\d) (m|cm|%)(?=[\s.,<])/g, '$1\u00a0$2');
+
 /** Builds the site into `out` and returns its pages. */
 export async function build({ settings, out, siteUrl = settings.siteUrl }) {
   checkSettings(settings);
@@ -60,12 +63,12 @@ export async function build({ settings, out, siteUrl = settings.siteUrl }) {
   await rm(out, { recursive: true, force: true });
   await cp(join(here, 'static'), out, { recursive: true });
   for (const page of pages) {
-    const values = parts(site);
+    const values = parts(site, page);
     const filled = {
       ...page,
       title: fill(page.title, flags, values),
       description: fill(page.description, flags, values),
-      body: fill(page.body, flags, values),
+      body: joinUnits(fill(page.body, flags, values)),
     };
     const file = join(out, page.path.endsWith('/') ? `${page.path}index.html` : page.path);
     await mkdir(dirname(file), { recursive: true });

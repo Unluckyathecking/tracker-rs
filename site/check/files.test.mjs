@@ -53,7 +53,7 @@ for (const [state, folder] of Object.entries(folders)) {
   test(`every page is within the size budget (${state})`, async () => {
     for (const { path, html } of pages) {
       const linked = all(html, /<link rel="(?:stylesheet|icon)" href="([^"]+)"/g);
-      assert.equal(linked.length, 3, path);
+      assert.equal(linked.length, 4, path);
       const files = await Promise.all(linked.map((name) => readFile(join(folder, name))));
       const size = [Buffer.from(html), ...files].reduce((sum, file) => sum + gzipSync(file).length, 0);
       console.log(`${path} ${(size / 1024).toFixed(1)} KB`);
