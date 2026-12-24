@@ -1,0 +1,196 @@
+//! Fit a curve that a person has typed, such as `A*exp(-k*t) + c`.
+//!
+//! What is assumed: all the uncertainty is in the values and none in `t`; the
+//! points' errors are independent; and their stated uncertainties are right
+//! relative to one another. The overall noise level comes from the scatter about
+//! the curve, as in [`crate::fit`]. `t` is used exactly as given, not counted
+//! from the first point.
+
+mod search;
+
+use crate::expr::{Expr, ExprError, unknown_names};
+use crate::fit::Datum;
+use crate::geom::{Measured, small_sample_widening};
+use nalgebra::{DMatrix, DVector};
+use search::{Place, settle};
+use thiserror::Error;
+
+/// More than anyone needs, and few enough that a file cannot hang the program.
+pub const MAX_PARAMETERS: usize = 12;
+
+/// A curve with parameters still to be found.
+#[derive(Clone, Debug)]
+pub struct Curve {
+    /// In the order they appear in the formula.
+    pub parameters: Vec<String>,
+    formula: Expr,
+}
+
+#[derive(Clone, Debug)]
+pub struct CustomFit {
+    /// In the order of [`Curve::parameters`]. Uncertainties include the scatter
+    /// of the points about the curve.
+    pub parameters: Vec<Measured>,
+    /// How the parameters' errors go together. Its diagonal is their `sigma`
+    /// squared.
+    pub covariance: DMatrix<f64>,
+    /// Typical distance of a point from the curve.
+    pub rms: f64,
+    pub warning: Option<Warning>,
+    curve: Curve,
+}
+
+/// Something to know before trusting a fit.
+#[derive(Clone, Copy, Debug, Error, PartialEq, Eq)]
+pub enum Warning {
+    #[error(
+        "The points stay on one side of the curve for long stretches. It may be the wrong shape, or other starting values may fit better. The uncertainties are too small if so."
+    )]
+    Strays,
+}
+
+#[derive(Clone, Debug, Error, PartialEq)]
+pub enum CustomError {
+    #[error(transparent)]
+    Formula(#[from] ExprError),
+    #[error("This curve does not use {0}. To multiply by it, write *{0}.")]
+    NoVariable(String),
+    #[error("There is nothing to find. Use a letter for each number you want, as in A*t + B.")]
+    NoParameters,
+    #[error("A curve can have at most {max} numbers to find.", max = MAX_PARAMETERS)]
+    TooManyParameters,
+    #[error("This curve needs at least {0} points.")]
+    TooFewPoints(usize),
+    #[error("Point {0} needs a value and an uncertainty above zero.")]
+    BadPoint(usize),
+    #[error("Give a starting value for each of the {0} numbers to find.")]
+    BadStart(usize),
+    #[error(
+        "With these starting values the curve has no value or no slope at {0}. Try others, or leave that point out."
+    )]
+    NoValue(f64),
+    #[error("The fit did not settle on an answer. Try starting values nearer the truth.")]
+    NotSettled,
+    #[error(
+        "Changing {} makes no difference to how well the curve fits. Check the formula, or try other starting values.", .0.join(" or ")
+    )]
+    NoEffect(Vec<String>),
+    #[error(
+        "{} cannot be told apart: changing one can be made up for by the others. Fix one of them or simplify the curve.", .0.join(" and ")
+    )]
+    Inseparable(Vec<String>),
+}
+
+impl Curve {
+    /// Every name in the formula other than `variable` becomes a parameter.
+    pub fn parse(text: &str, variable: &str) -> Result<Self, CustomError> {
+        let parameters = unknown_names(text, &[variable])?;
+        let mut names = vec![variable.to_owned()];
+        names.extend(parameters.iter().cloned());
+        let formula = Expr::parse(text, &names)?;
+        if parameters.is_empty() {
+            return Err(CustomError::NoParameters);
+        }
+        if parameters.len() > MAX_PARAMETERS {
+            return Err(CustomError::TooManyParameters);
+        }
+        if !formula.uses(0) {
+            return Err(CustomError::NoVariable(variable.to_owned()));
+        }
+        Ok(Self {
+            parameters,
+            formula,
+        })
+    }
+
+    /// Slope of the value at `t` along each parameter.
+    fn slopes(&self, parameters: &[f64], t: f64) -> Vec<f64> {
+        let mut slopes = self.formula.slopes(&[&[t], parameters].concat());
+        slopes.remove(0);
+        slopes
+    }
+
+    /// The value at `t` for these parameters, to draw a curve before fitting.
+    pub fn at(&self, parameters: &[f64], t: f64) -> f64 {
+        self.formula.eval(&[&[t], parameters].concat())
+    }
+}
+
+impl CustomFit {
+    /// The fitted curve, with the uncertainty that the parameters give it.
+    pub fn at(&self, t: f64) -> Measured {
+        let parameters: Vec<f64> = self.parameters.iter().map(|m| m.value).collect();
+        let value = self.curve.at(&parameters, t);
+        let slopes = DVector::from_vec(self.curve.slopes(&parameters, t));
+        let variance = slopes.dot(&(&self.covariance * &slopes));
+        // Rounding can take a variance of nothing just below zero.
+        let floored = if variance < 0.0 { 0.0 } else { variance };
+        Measured::new(value, floored.sqrt())
+    }
+}
+
+/// Weighted least squares from the given starting values.
+///
+/// Like any such search this finds the best answer near where it starts, which
+/// need not be the best of all. [`Warning::Strays`] catches most wrong ones.
+pub fn fit(curve: &Curve, data: &[Datum], start: &[f64]) -> Result<CustomFit, CustomError> {
+    let count = curve.parameters.len();
+    check(data, start, count)?;
+    let start = DVector::from_row_slice(start);
+    if Place::new(curve, data, start.clone(), None).is_none() {
+        return Err(no_value(curve, data, &start));
+    }
+    // Bold steps are quick from a good start. From a poor one they can throw a
+    // parameter so far off that nothing brings it back, so then take more care.
+    let from = |damping| settle(curve, data, start.clone(), damping);
+    let best = from(1e-3).or_else(|first| {
+        let careful = from(1.0).or_else(|_| from(1e3));
+        careful.map_err(|_| first)
+    })?;
+    let freedom = data.len() - count;
+    let noise = (best.chi2 / freedom as f64).sqrt() * small_sample_widening(freedom);
+    let covariance = best.unscaled_covariance() * (noise * noise);
+    let parameters = (0..count)
+        .map(|k| Measured::new(best.parameters[k], covariance[(k, k)].max(0.0).sqrt()))
+        .collect();
+    let square: f64 = data
+        .iter()
+        .zip(best.misses.iter())
+        .map(|(d, miss)| (miss * d.sigma).powi(2))
+        .sum();
+    Ok(CustomFit {
+        parameters,
+        covariance,
+        rms: (square / data.len() as f64).sqrt(),
+        warning: best.strays(data).then_some(Warning::Strays),
+        curve: curve.clone(),
+    })
+}
+
+fn check(data: &[Datum], start: &[f64], count: usize) -> Result<(), CustomError> {
+    if data.len() <= count {
+        return Err(CustomError::TooFewPoints(count + 1));
+    }
+    let good = |d: &Datum| {
+        d.time.is_finite() && d.value.is_finite() && d.sigma.is_finite() && d.sigma > 0.0
+    };
+    if let Some(bad) = data.iter().position(|d| !good(d)) {
+        return Err(CustomError::BadPoint(bad + 1));
+    }
+    if start.len() != count || start.iter().any(|v| !v.is_finite()) {
+        return Err(CustomError::BadStart(count));
+    }
+    Ok(())
+}
+
+fn no_value(curve: &Curve, data: &[Datum], start: &DVector<f64>) -> CustomError {
+    let breaks = |d: &&Datum| {
+        let slopes = curve.slopes(start.as_slice(), d.time);
+        !curve.at(start.as_slice(), d.time).is_finite() || slopes.iter().any(|s| !s.is_finite())
+    };
+    match data.iter().find(breaks) {
+        Some(d) => CustomError::NoValue(d.time),
+        // Every point is fine alone, but the sum overflows.
+        None => CustomError::NotSettled,
+    }
+}
