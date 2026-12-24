@@ -5,6 +5,7 @@
 
 mod canvas;
 mod chart;
+mod closer;
 mod cross;
 mod dialogs;
 mod header;

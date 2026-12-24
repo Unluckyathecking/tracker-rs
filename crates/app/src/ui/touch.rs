@@ -34,7 +34,7 @@ pub fn act(
     let pointer = response.interact_pointer_pos().or(response.hover_pos());
     let pointer = pointer.map(|p| view.to_video(p));
     hold(ui, response, session, screen, view, tools);
-    let keyed = cross::listen(ui, response, session, screen);
+    let keyed = cross::listen(ui, response, session, screen, view);
     if keyed.is_empty()
         && ended.is_empty()
         && response.clicked()

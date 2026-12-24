@@ -3,6 +3,7 @@
 use super::keys;
 use super::screen::Screen;
 use super::sight::Act;
+use super::view::View;
 use super::widgets::{keep_arrows, step};
 use crate::model::Session;
 use eframe::egui::{Event, Key, Response, Ui, Vec2};
@@ -15,6 +16,7 @@ pub fn listen(
     response: &Response,
     session: &Session,
     screen: &mut Screen,
+    view: View,
 ) -> Vec<(Act, Point)> {
     let has_focus = response.has_focus();
     if !has_focus && screen.cross.is_none() {
@@ -24,7 +26,11 @@ pub fn listen(
         keep_arrows(ui, response.id);
     }
     let (w, h) = (session.clip.width as f64, session.clip.height as f64);
-    let middle = Point::new(w / 2.0, h / 2.0);
+    let middle = if view.is_enlarged() {
+        view.to_video(view.shown.center())
+    } else {
+        Point::new(w / 2.0, h / 2.0)
+    };
     let (is_moving, is_held) = ui.input(|i| {
         let mouse = &i.pointer;
         let is_moving = mouse.is_moving() || mouse.delta() != Vec2::ZERO;
@@ -39,7 +45,7 @@ pub fn listen(
         let at = screen.cross.unwrap_or(middle);
         if let Some(by) = step(&event) {
             let (x, y) = (at.x + f64::from(by.x), at.y + f64::from(by.y));
-            let to = Point::new(x.clamp(0.0, w), y.clamp(0.0, h));
+            let to = view.nearest(Point::new(x.clamp(0.0, w), y.clamp(0.0, h)));
             if is_held_down(&event) {
                 // Nobody counts the steps then, so it has to be seen where it stops.
                 screen.put_cross(ui.ctx(), None);

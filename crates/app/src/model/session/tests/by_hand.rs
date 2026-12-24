@@ -26,6 +26,22 @@ fn each_click_marks_and_moves_on() {
 }
 
 #[test]
+fn the_nearest_mark_tells_how_far_the_object_may_be() {
+    let mut s = by_hand();
+    let at = |x| Point::new(x, 50.0);
+    assert_eq!(s.near(0), None);
+    s.click(10, at(100.0));
+    // One mark tells where the object is in its own frame only.
+    assert_eq!(s.near(10), Some((at(100.0), 0.0)));
+    assert_eq!((s.near(9), s.near(12)), (None, None));
+    s.click(12, at(130.0));
+    assert_eq!(s.near(12), Some((at(130.0), 0.0)));
+    assert_eq!(s.near(14), Some((at(130.0), 30.0)));
+    assert_eq!(s.near(11), Some((at(100.0), 15.0)));
+    assert_eq!(s.near(6), Some((at(100.0), 60.0)));
+}
+
+#[test]
 fn a_fall_marked_by_hand_gives_g_and_the_fit_follows_each_click() {
     let mut s = by_hand();
     s.set_curve(Some(Model::Parabola));

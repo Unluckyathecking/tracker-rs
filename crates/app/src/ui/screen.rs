@@ -1,5 +1,6 @@
 //! The picture on show.
 
+use super::closer::Closer;
 use super::remarks::Headline;
 use super::sight::{Sight, WhenDrawn};
 use crate::model::{Pictures, Session, for_screen};
@@ -28,6 +29,10 @@ pub struct Screen {
     pub replaces_length: bool,
     /// Whether to show everything about the results, if the user has said so.
     pub detail: Option<bool>,
+    /// Whether to show the whole picture while marking by hand too.
+    pub is_whole: bool,
+    /// Where the picture is enlarged.
+    pub closer: Closer,
     /// What the strip above the video says of the results, if it does.
     pub headline: Option<Headline>,
 }

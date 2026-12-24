@@ -88,6 +88,21 @@ impl Session {
         }
     }
 
+    /// The mark nearest to a frame, and how far from it the object may be by then, in
+    /// pixels. Nothing if there are too few marks to tell.
+    pub fn near(&self, frame: usize) -> Option<(Point, f64)> {
+        let marks = &self.object().marks;
+        let mut before = marks.range(..=frame).rev();
+        let mut after = marks.range(frame.saturating_add(1)..);
+        let (at, mark) = before.next().or_else(|| after.next())?;
+        if *at == frame {
+            return Some((mark.pixel, 0.0));
+        }
+        let (other, another) = before.next().or_else(|| after.next())?;
+        let speed = mark.pixel.distance(another.pixel) / at.abs_diff(*other) as f64;
+        Some((mark.pixel, speed * at.abs_diff(frame) as f64))
+    }
+
     /// Used frames from one mark to the next.
     pub fn every(&self) -> usize {
         self.every.unwrap_or_else(|| self.suggested_every())

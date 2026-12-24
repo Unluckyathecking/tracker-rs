@@ -14,7 +14,8 @@ use tracker_core::geom::Point;
 pub fn show(ui: &Ui, session: &mut Session, screen: &mut Screen, view: View) {
     line(ui, session, screen, view);
     points(ui, session, screen, view);
-    if session.step() == Step::Graph {
+    // Enlarged, they would lie beside the object and hide where it goes.
+    if session.step() == Step::Graph && !view.is_enlarged() {
         axes(ui, session, screen, view);
     }
     if let Some(cross) = screen.cross {
@@ -57,7 +58,7 @@ fn line(ui: &Ui, session: &mut Session, screen: &mut Screen, view: View) {
     let active = session.aim() == Aim::Length;
     let (a, b) = (view.to_screen(a), view.to_screen(b));
     let colour = palette(ui).now;
-    let painter = ui.painter().with_clip_rect(view.rect.expand(2.0));
+    let painter = ui.painter().with_clip_rect(view.shown.expand(2.0));
     outlined(&painter, [a, b], if active { 3.0 } else { 1.5 }, colour);
     let across = (b - a).normalized().rot90() * if active { 0.0 } else { 6.0 };
     for end in [a, b] {
@@ -67,7 +68,7 @@ fn line(ui: &Ui, session: &mut Session, screen: &mut Screen, view: View) {
         session.project().calibration.scale,
         Some(Scale::Line { .. })
     );
-    if known && !session.is_drafting() {
+    if known && !session.is_drafting() && !view.is_enlarged() {
         // Past the upper end, away from the axes and what moves beside the line.
         let (low, high) = if a.y > b.y { (a, b) } else { (b, a) };
         let at = high + (high - low).normalized() * 20.0;
@@ -118,7 +119,7 @@ fn ends(ui: &Ui, session: &mut Session, screen: &mut Screen, view: View) {
 
 fn points(ui: &Ui, session: &Session, screen: &Screen, view: View) {
     let p = palette(ui);
-    let painter = ui.painter().with_clip_rect(view.rect);
+    let painter = ui.painter().with_clip_rect(view.shown);
     let marking = session.aim() == Aim::Object(Tool::Mark);
     // Fainter while marking, or they would hide what to click.
     let (edge, fill) = if marking {

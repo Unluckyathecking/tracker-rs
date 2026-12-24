@@ -57,7 +57,7 @@ impl Canvas<'_> {
     /// For anything that the rest does not do. It works in points on the screen and
     /// draws nothing outside the picture.
     pub fn painter(&self) -> Painter {
-        self.ui.painter().with_clip_rect(self.view.rect)
+        self.ui.painter().with_clip_rect(self.view.shown)
     }
 
     /// The colour for what a tool draws.
@@ -75,7 +75,7 @@ impl Canvas<'_> {
     /// Text on a dark plate, a little above this place and kept inside the picture.
     pub fn label(&self, at: Point, text: &str) {
         let above = self.to_screen(at) - eframe::egui::vec2(0.0, 18.0);
-        plate(&self.painter(), self.view.rect, above, text);
+        plate(&self.painter(), self.view.shown, above, text);
     }
 
     /// Something to drag, or to move with the arrow keys. It takes the click from the
@@ -103,5 +103,38 @@ impl Canvas<'_> {
             to: moved.map(|by| self.view.to_video(place + by)),
             is_let_go: handle.is_let_go(),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::model::Clip;
+    use eframe::egui::{Rect, pos2, vec2};
+
+    /// The rest of an enlarged picture reaches under the graph.
+    #[test]
+    fn a_tool_draws_only_where_the_picture_shows() {
+        let clip = Clip {
+            width: 640,
+            height: 480,
+            ..Clip::default()
+        };
+        let space = Rect::from_min_size(pos2(10.0, 20.0), vec2(320.0, 240.0));
+        let whole = View::fit(space, &clip);
+        let near = whole.enlarged(space, 3.0, Point::new(320.0, 240.0));
+        eframe::egui::__run_test_ui(|ui| {
+            for view in [whole, near] {
+                let canvas = Canvas {
+                    ui,
+                    view,
+                    frame: None,
+                    aim: None,
+                    is_active: false,
+                    handles: Handles::default(),
+                };
+                assert_eq!(canvas.painter().clip_rect(), space);
+            }
+        });
     }
 }
