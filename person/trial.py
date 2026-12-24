@@ -99,11 +99,12 @@ def choose_file(path):
     time.sleep(0.5)
     count["typed"] += 1
     press("Enter in the dialog", "enter")
-    # The dialog for opening finds the file first, and wants its button after that.
+    # The dialog for opening only goes to the folder, and wants the file and its button.
     time.sleep(1.5)
     if len(windows().splitlines()) > 1:
         look("file-found")
-        click("OK", (790, 408))
+        button(path.name, 5)
+        button("OK", 5)
         time.sleep(1.5)
     if len(windows().splitlines()) > 1:
         look("dialog-still-open")
