@@ -11,6 +11,10 @@ use tracker_app::ui::theme;
 const TYPED: &str = "αβγδεζηθικλμνξοπρστυφχψωΓΔΘΛΞΠΣΦΨΩµ°′″·×÷±−–—≈≠≤≥√∞\
                      ⁰¹²³⁴⁵⁶⁷⁸⁹⁻½¼éèêëáàâäãåæçíîïñóôöõøœßúùûüÿ£€“”‘’…";
 
+/// Wide signs that the export looks for at the start of a cell, where a spreadsheet would
+/// take them for a formula. The program never shows them.
+const ONLY_LOOKED_FOR: &str = "＋－＝＠";
+
 /// Every character in the code of a folder, except for its tests and comments.
 fn characters(folder: &Path, found: &mut BTreeSet<char>) {
     for entry in fs::read_dir(folder).unwrap() {
@@ -36,6 +40,7 @@ fn the_fonts_have_every_character_the_program_shows() {
     let mut all: BTreeSet<char> = TYPED.chars().collect();
     characters(&here.join("src"), &mut all);
     characters(&here.join("../core/src"), &mut all);
+    all.retain(|c| !ONLY_LOOKED_FOR.contains(*c));
     assert!(all.contains(&'⁻') && all.contains(&'π'));
     let window = Harness::builder()
         .with_context_setup(theme::apply)
