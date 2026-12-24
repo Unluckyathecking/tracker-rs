@@ -251,12 +251,10 @@ impl Analysis {
         choice: FitChoice,
         curve: &Curve,
     ) -> Result<Vec<[Vec<f64>; 2]>, FitError> {
-        let moved = |moved: &Analysis| {
-            // A place that is lost when the marks move could be anywhere.
-            let is_whole = moved.rows.len() == self.rows.len();
-            let data = data(choice, &moved.runs(choice));
-            is_whole.then(|| curve.moved_to(&data)).flatten()
-        };
+        // A place that is lost when the marks move could be anywhere.
+        let is_whole = |moved: &Analysis| (moved.rows.len() == self.rows.len()).then_some(());
+        self.marked.each(is_whole).ok_or(FitError::Unplaced)?;
+        let moved = |moved: &Analysis| curve.moved_to(&data(choice, &moved.runs(choice)));
         self.marked.each(moved).ok_or(FitError::Undetermined)
     }
 

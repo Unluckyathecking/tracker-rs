@@ -2,7 +2,7 @@
 
 use tracker_core::analysis::{Analysis, Quantity};
 use tracker_core::calibration::{Calibration, Scale};
-use tracker_core::fit::Model;
+use tracker_core::fit::{FitError, Model};
 use tracker_core::geom::{Measured, Point};
 use tracker_core::measure::Ruler;
 use tracker_core::project::{Axis, Clip, FitChoice, Mark, Project, TrackedObject};
@@ -167,31 +167,46 @@ fn the_error_of_a_length_is_right_in_the_rectangle_and_far_from_it() {
     }
 }
 
-/// Behind the camera, sums still give a place, but a wrong one.
-#[test]
-fn what_is_past_the_horizon_has_no_place() {
-    // The floor, with its horizon a fifth of the way down the picture.
+/// A square on the floor, with the horizon a fifth of the way down the picture, and an
+/// object at these heights in the picture.
+fn on_floor(heights: &[f64]) -> Project {
     let floor = |x: f64, far: f64| Point::new(640.0 + 900.0 * x / far, 144.0 + 600.0 / far);
+    let corners = [(-1.0, 2.0), (1.0, 2.0), (1.0, 4.0), (-1.0, 4.0)];
     let scale = Scale::Rectangle {
-        corners: [
-            floor(-1.0, 2.0),
-            floor(1.0, 2.0),
-            floor(1.0, 4.0),
-            floor(-1.0, 4.0),
-        ],
+        corners: corners.map(|(x, far)| floor(x, far)),
         width: 2.0,
         height: 2.0,
     };
     let mut project = project(Point::default(), scale);
     project.objects[0].marks.clear();
-    for (frame, y) in [(0, 500.0), (1, 400.0), (2, 300.0), (3, 100.0), (4, 60.0)] {
-        let mark = Mark::by_hand(f64::from(frame) / 30.0, Point::new(640.0, y), 9.0);
-        project.put(0, frame as usize, mark);
+    for (frame, y) in heights.iter().enumerate() {
+        let mark = Mark::by_hand(frame as f64 / 30.0, Point::new(640.0, *y), 9.0);
+        project.put(0, frame, mark);
     }
+    project
+}
+
+/// Behind the camera, sums still give a place, but a wrong one.
+#[test]
+fn what_is_past_the_horizon_has_no_place() {
+    let project = on_floor(&[500.0, 400.0, 300.0, 100.0, 60.0]);
     let analysis = analyse(&project);
     assert_eq!(analysis.rows.len(), 3);
     let said = "2 points could not be placed on the axes";
     assert!(analysis.notes.iter().any(|note| note.contains(said)));
     let ruler = Ruler::new(&project).unwrap();
     assert_eq!(ruler.scale_error_at(Point::new(640.0, 100.0)), None);
+}
+
+/// If the corners were a hair out, the last place would be past the horizon.
+#[test]
+fn a_curve_through_a_place_that_could_be_anywhere_is_refused_with_the_reason() {
+    let analysis = analyse(&on_floor(&[500.0, 450.0, 400.0, 350.0, 300.0, 144.013]));
+    assert_eq!(analysis.rows.len(), 6);
+    let why = analysis.fit(FALL).unwrap_err();
+    assert_eq!(why, FitError::Unplaced);
+    assert!(
+        why.to_string()
+            .contains("too far from the marks or corners")
+    );
 }
