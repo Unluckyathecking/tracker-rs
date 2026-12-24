@@ -25,6 +25,7 @@ replay() {
   if [ -z "$id" ]; then
     echo "$1: no window" >> shots/app.log
     picture no-window
+    failed=1
     kill "$app"
     return
   fi

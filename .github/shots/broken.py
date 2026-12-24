@@ -39,6 +39,7 @@ RULES = [
     ("wrong clip said to be a run", M + "session/another.rs", "if self.is_instead {", "if self.is_instead && false {"),
     ("long question pushes the button out", "crates/app/src/ui/prompt.rs", "LENGTH_ROOM: f32 = 310.0", "LENGTH_ROOM: f32 = 0.0"),
     ("dialog does not say it", "crates/app/src/ui/dialogs.rs", "desk.leaves_behind().map_or_else", "desk.leaves_behind().filter(|_| false).map_or_else"),
+    ("axes forgotten with a new line", M + "session/length.rs", "self.drew_own_line();", "self.carried = None;"),
 ]
 missed = 0
 for name, path, old, new in RULES:
