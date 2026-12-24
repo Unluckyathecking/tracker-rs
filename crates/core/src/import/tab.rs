@@ -82,6 +82,7 @@ const VIDEO_TIMES: [&str; 5] = [
 struct Clip {
     video: Option<String>,
     frames: Option<usize>,
+    start: Option<usize>,
     steps: Option<Steps>,
     start_time: Option<f64>,
     is_filtered: bool,
@@ -106,7 +107,7 @@ pub fn read(document: &Document) -> Result<Opened, ImportError> {
     let (interval, unknown_time) = interval(panel)?;
     let mut left_out = other_parts(panel)?;
     left_out.extend(clip.left_out);
-    if clip.steps.is_none() {
+    if clip.start.is_none() || clip.steps.is_none() {
         left_out.push("Which frames are used, because the file does not say.".into());
     }
     let axes = axes::read(panel, &tracks.sticks, &mut left_out)?;
@@ -122,6 +123,7 @@ pub fn read(document: &Document) -> Result<Opened, ImportError> {
         video: clip.video,
         size: panel.number("width")?.zip(panel.number("height")?),
         frames: clip.frames,
+        start: clip.start,
         steps: clip.steps,
         start_time: clip.start_time,
         interval,
@@ -139,17 +141,12 @@ pub fn read(document: &Document) -> Result<Opened, ImportError> {
 }
 
 fn read_clip(clip: Object) -> Result<Clip, ImportError> {
-    let steps = (
-        clip.whole("startframe")?,
-        clip.whole("stepsize")?.and_then(NonZeroUsize::new),
-        clip.whole("stepcount")?.and_then(NonZeroUsize::new),
-    );
-    let steps = match steps {
-        (Some(start), Some(size), Some(count)) => Some(Steps { start, size, count }),
-        _ => None,
-    };
+    let size = clip.whole("stepsize")?.and_then(NonZeroUsize::new);
+    let count = clip.whole("stepcount")?.and_then(NonZeroUsize::new);
+    let steps = size.zip(count).map(|(size, count)| Steps { size, count });
     let clip = Clip {
         frames: clip.whole("video_framecount")?,
+        start: clip.whole("startframe")?,
         steps,
         // In milliseconds, as every time in the file is.
         start_time: clip.number("starttime")?.map(|ms| ms / 1000.0),
