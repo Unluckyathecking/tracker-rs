@@ -68,18 +68,19 @@ pub fn equation(model: Model, axis: Axis) -> String {
 /// Words, symbol, and value with its 95 % interval and unit, for each number in a
 /// fitted curve.
 pub fn parameters(fit: &Fit, axis: Axis, length: &str) -> Vec<(&'static str, String, String)> {
+    // Zero need not be where the fitted part starts.
     let words: &[&str] = match fit.model {
-        Model::Line => &["Start position", "Velocity"],
-        Model::Parabola => &["Start position", "Start velocity", "Acceleration"],
+        Model::Line => &["Position at t = 0:", "Velocity"],
+        Model::Parabola => &["Position at t = 0:", "Velocity at t = 0:", "Acceleration"],
         Model::Sine => &["Middle", "Amplitude", "Phase", "Period"],
         Model::DampedSine => &[
             "Middle",
-            "Start amplitude",
+            "Amplitude at t = 0:",
             "Phase",
             "Period",
             "Fading time",
         ],
-        Model::Exponential => &["Final position", "Distance to go", "Rate"],
+        Model::Exponential => &["Final position", "Distance to go at t = 0:", "Rate"],
     };
     let names = fit.model.parameters();
     words
