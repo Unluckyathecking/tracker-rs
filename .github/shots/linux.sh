@@ -16,7 +16,7 @@ move() { xdotool mousemove "$(place "$1" "$left")" "$(place "$2" "$top")"; sleep
 start() {
   read -r _ width height scale clip < "$1"
   XDG_STATE_HOME=$(mktemp -d -p "$homes" "$(basename "$1" .plan).XXXX")
-  [ -n "${3:-}" ] && XDG_STATE_HOME=$3
+  [ -n "${2:-}" ] && XDG_STATE_HOME=$2 && clip=
   export XDG_STATE_HOME
   WINIT_X11_SCALE_FACTOR=$scale "$APP" ${clip:+"$CLIPS/$clip"} >> shots/app.log 2>&1 &
   app=$!
@@ -35,8 +35,15 @@ start() {
   sleep 3
 }
 
+# After it was killed, in the same home.
+again() {
+  start "$1" "$XDG_STATE_HOME" || return
+  picture "$(basename "$1" .plan)-offered"
+  kill "$app"; wait "$app" 2>/dev/null
+}
+
 replay() {
-  start "$1" "${2:-}" || return
+  start "$1" || return
   # It fills a small screen by itself.
   picture "${1##*/}-opened"
   xdotool windowfocus "$id"
@@ -78,10 +85,11 @@ replay() {
         -frames:v 12 "shots/$a-%02d.png" </dev/null ;;
     esac
   done
-  kill "$app"; wait "$app" 2>/dev/null
+  kill "$end" "$app"; wait "$app" 2>/dev/null
 }
 
 failed=0
+end=-TERM
 homes=$(mktemp -d)
 if [ "${1:-}" = probe ]; then
   echo "window 0 0 1" > shots/probe.plan
@@ -89,7 +97,10 @@ if [ "${1:-}" = probe ]; then
   cat shots/size
   exit
 fi
-for plan in shots/one-*.plan shots/several-*.plan; do
-  replay "$plan"
-done
+replay shots/light.plan
+replay shots/hand.plan
+end=-KILL
+replay shots/killed.plan
+end=-TERM
+again shots/killed.plan
 exit $failed

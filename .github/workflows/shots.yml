@@ -33,16 +33,15 @@ jobs:
         with:
           pattern: "{programs-linux,ffmpeg-linux,notices,icons}"
           path: parts
-          run-id: 51658527886
+          run-id: 51660767216
           github-token: ${{ github.token }}
       - run: |
           packaging/pack.sh linux parts download
           mkdir unpacked && tar -C unpacked -xzf download/*.tar.gz && ls unpacked/*
           echo "APP=$(echo "$PWD"/unpacked/*)/Open Physics Tracker" >> "$GITHUB_ENV"
-          echo "CLIPS=$RUNNER_TEMP/clips" >> "$GITHUB_ENV"
-      - run: bash .github/shots/fetch.sh "$CLIPS"
+          echo "CLIPS=$PWD/shots" >> "$GITHUB_ENV"
       - run: mkdir -p shots && timeout 120 bash .github/shots/linux.sh probe
-      - run: cargo test --locked -p tracker-app --test shots -- --nocapture
+      - run: cargo test --locked -p tracker-app --test docs -- --nocapture
       - run: timeout 1200 bash .github/shots/linux.sh
       - name: Lock the pictures
         if: always()
