@@ -12,8 +12,8 @@ use super::units;
 use super::widgets::{fits, main_button, main_button_if};
 use crate::model::{Aim, Desk, Session, Step, Tool, Trouble, advice};
 use eframe::egui::{
-    Align, Button, Color32, DragValue, FontId, Frame, Id, Key, Layout, Margin, Panel, RichText,
-    Stroke, StrokeKind, TextEdit, Ui, text::CCursorRange, vec2,
+    Align, Button, Color32, DragValue, FontId, Frame, Id, Key, Layout, Margin, Panel, Response,
+    RichText, Stroke, StrokeKind, TextEdit, Ui, accesskit::Live, text::CCursorRange, vec2,
 };
 
 /// Sizes of the words.
@@ -89,6 +89,7 @@ pub fn show(ui: &mut Ui, desk: &mut Desk, screen: &mut Screen, tools: &Toolbox) 
         }
         let mut below = String::new();
         ui.allocate_ui_with_layout(room, Layout::right_to_left(Align::Center), |ui| {
+            let mut aloud = None;
             let mut words = if let Some(problem) = &desk.problem {
                 let problem = problem.clone();
                 let stuck = desk.session_mut().filter(|session| session.is_stuck());
@@ -103,7 +104,10 @@ pub fn show(ui: &mut Ui, desk: &mut Desk, screen: &mut Screen, tools: &Toolbox) 
                 (problem, String::new())
             } else if let Some(session) = desk.session_mut() {
                 controls(ui, session);
-                of_tool.unwrap_or_else(|| words(session, screen))
+                let words = of_tool.unwrap_or_else(|| words(session, screen));
+                let is_question = matches!(session.aim(), Aim::Outline | Aim::Circle);
+                aloud = is_question.then(|| question::aloud(session, &words));
+                words
             } else {
                 return;
             };
@@ -121,7 +125,10 @@ pub fn show(ui: &mut Ui, desk: &mut Desk, screen: &mut Screen, tools: &Toolbox) 
                 ui.with_layout(side, |ui| say_in_a_line(ui, words, ink, weak));
             } else {
                 let side = Layout::top_down(Align::Min);
-                ui.with_layout(side, |ui| say(ui, words, ink, weak));
+                let said = ui.with_layout(side, |ui| say(ui, words, ink, weak));
+                if let Some(aloud) = aloud {
+                    read_out(&said.inner, aloud);
+                }
             }
         });
         if !below.is_empty() {
@@ -133,12 +140,22 @@ pub fn show(ui: &mut Ui, desk: &mut Desk, screen: &mut Screen, tools: &Toolbox) 
     });
 }
 
-fn say(ui: &mut Ui, (title, hint): (String, String), ink: Color32, weak: Color32) {
+/// Returns the title.
+fn say(ui: &mut Ui, (title, hint): (String, String), ink: Color32, weak: Color32) -> Response {
     ui.spacing_mut().item_spacing.y = 1.0;
-    ui.label(RichText::new(title).size(TITLE).color(ink));
+    let title = ui.label(RichText::new(title).size(TITLE).color(ink));
     if !hint.is_empty() {
         ui.label(RichText::new(hint).size(HINT).color(weak));
     }
+    title
+}
+
+/// Have a screen reader read this for a title, now and whenever it changes.
+fn read_out(title: &Response, aloud: String) {
+    title.ctx.accesskit_node_builder(title.id, |node| {
+        node.set_value(aloud);
+        node.set_live(Live::Polite);
+    });
 }
 
 fn say_in_a_line(ui: &mut Ui, (title, hint): (String, String), ink: Color32, weak: Color32) {
