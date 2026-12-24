@@ -70,7 +70,10 @@ impl Plan<'_> {
     }
 
     fn follow(&mut self) {
-        self.person.click_the_circle_at(demo::pixel(0.0));
+        // A click before the circle has been on show for a while only asks.
+        let at = self.person.on_screen(demo::pixel(0.0));
+        self.line(format!("rest {} {} 3", at.x, at.y));
+        assert!(!self.person.click_the_circle_at(demo::pixel(0.0)));
         self.person.wait("following", |p| p.is_tracked());
         self.wait(6.0);
     }

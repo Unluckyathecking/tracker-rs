@@ -76,6 +76,7 @@ replay() {
         [ -n "$mid" ] && picture "$mid"
         mid=
         xdotool mouseup 1 ;;
+      rest) move "$a" "$b"; sleep "$c" ;;
       middrag) mid=$a ;;
       type) xdotool type "$a" ;;
       key) [ "$a" = Enter ] && a=Return; xdotool key "${a#Arrow}" ;;
