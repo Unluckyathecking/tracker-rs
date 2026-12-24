@@ -150,7 +150,7 @@ fn a_clip_with_a_second_object_says_that_it_is_no_run_yet() {
         person.click_the_circle_at(demo::pixel(0.0));
         person.wait("tracking to end", |p| p.is_tracked());
         take_tool(&mut person);
-        assert!(person.sees("This clip has several objects"), "at {size}");
+        assert!(person.sees("Only a clip with one object"), "at {size}");
         assert!(!person.sees("An average needs"), "at {size}");
 
         person.press(Key::Escape);

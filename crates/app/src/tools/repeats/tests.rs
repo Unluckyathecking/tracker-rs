@@ -149,7 +149,7 @@ fn a_clip_with_several_objects_is_no_run_and_says_what_to_do() {
     for place in [0, 1] {
         both.choose_object(place);
         let why = Run::now(&both).unwrap_err();
-        assert!(why.starts_with("This clip has several objects"), "{why}");
+        assert!(why.starts_with("Only a clip with one object"), "{why}");
         assert_eq!(why, without);
     }
     both.remove_object(0);

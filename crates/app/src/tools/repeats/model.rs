@@ -78,7 +78,7 @@ pub struct Listed {
 fn curve(session: &Session) -> Result<(FitChoice, &Fit), String> {
     // Another one is chosen with a click, and the average would change to that without a word.
     if session.has_several() {
-        return Err("This clip has several objects, and only a clip with one object can be a run yet. Press Done, then remove the others with the … button beside each name. Undo brings them back.".into());
+        return Err("Only a clip with one object can be a run so far. Press Done, then remove the others with the … button beside each name. Undo brings them back.".into());
     }
     if !session.is_done(Step::Object) {
         return Err("This clip has no points yet. Press Done, then follow the object.".into());
