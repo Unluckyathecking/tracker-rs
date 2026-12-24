@@ -93,6 +93,7 @@ impl Bench {
             project: Box::new(project.clone()),
             to: to.clone(),
             version: VERSION,
+            replace: false,
         });
         self.until(|news| matches!(news, News::Saved { .. }));
         to
@@ -355,6 +356,52 @@ fn a_project_made_with_the_sample_opens_without_the_clip() {
     assert!(!bench.opened(Job::Open(file)).clip.sample);
 }
 
+/// As when a project is open in two windows.
+#[test]
+fn what_another_window_saved_is_not_replaced_unasked() {
+    let (mut one, mut other) = (Bench::new(), Bench::new());
+    let mut project = one.open_clip().project;
+    let file = one.save(&project, "a.motion");
+    let save = |bench: &mut Bench, project: &Project, replace| {
+        bench.native.start(Job::Save {
+            project: Box::new(project.clone()),
+            to: file.clone(),
+            version: VERSION,
+            replace,
+        });
+        let is_answer =
+            |news: &News| matches!(news, News::Saved { .. } | News::ChangedElsewhere { .. });
+        matches!(bench.until(is_answer).last(), Some(News::Saved { .. }))
+    };
+    let mut theirs = other.opened(Job::Open(file.clone())).project;
+    theirs.filmed_at = Some(240.0);
+    assert!(save(&mut other, &theirs, false));
+
+    project.filmed_at = Some(120.0);
+    assert!(!save(&mut one, &project, false));
+    assert_eq!(Project::open(&file).unwrap(), theirs);
+    assert!(save(&mut one, &project, true));
+    assert_eq!(Project::open(&file).unwrap(), project);
+    // Now it is this one's again, and not the other's.
+    assert!(save(&mut one, &project, false));
+    assert!(!save(&mut other, &theirs, false));
+
+    // Written anew by a backup, say, but with the same in it.
+    let bytes = fs::read(&file).unwrap();
+    fs::write(&file, bytes).unwrap();
+    assert!(save(&mut one, &project, false));
+    fs::remove_file(&file).unwrap();
+    assert!(save(&mut one, &project, false));
+    // Opening it again takes over what is there, but giving up on that does not.
+    assert!(save(&mut other, &theirs, true));
+    one.native.start(Job::Open(file.clone()));
+    one.native.start(Job::StopOpening);
+    assert!(one.is_quiet());
+    assert!(!save(&mut one, &project, false));
+    one.opened(Job::Open(file.clone()));
+    assert!(save(&mut one, &project, false));
+}
+
 #[test]
 fn files_are_written_in_order_and_before_the_program_ends() {
     let mut bench = Bench::new();
@@ -366,6 +413,7 @@ fn files_are_written_in_order_and_before_the_program_ends() {
             project: Box::new(project.clone()),
             to: to.clone(),
             version: Version { clip: 1, revision },
+            replace: false,
         });
     }
     let is_last =

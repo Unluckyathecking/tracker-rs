@@ -13,7 +13,11 @@ pub enum Dialog {
 }
 
 pub fn show(ctx: &Context, desk: &mut Desk, dialog: &mut Option<Dialog>) {
-    if desk.leaving().is_some() {
+    if desk.changed().is_some() {
+        changed(ctx, desk);
+    } else if desk.is_waiting_to_leave() {
+        still_saving(ctx, desk);
+    } else if desk.leaving().is_some() {
         leaving(ctx, desk);
     } else if desk.missing().is_some() {
         missing(ctx, desk);
@@ -59,6 +63,59 @@ fn leaving(ctx: &Context, desk: &mut Desk) {
             }
             if ui.button(without).clicked() {
                 desk.leave_without_saving();
+            }
+            ui.button("Cancel").clicked()
+        })
+        .inner
+    });
+    if response.inner || response.should_close() {
+        desk.stay();
+    }
+}
+
+fn still_saving(ctx: &Context, desk: &mut Desk) {
+    let (then, without) = match desk.leaving() {
+        Some(Leaving::Quit) => ("The window closes", "Close without waiting"),
+        _ => ("The other one opens", "Open without waiting"),
+    };
+    let response = modal(ctx, |ui| {
+        ui.heading("Still saving");
+        ui.label(format!(
+            "{then} as soon as your file is written. If you do not wait, what is new in it may be lost."
+        ));
+        ui.add_space(8.0);
+        ui.horizontal_wrapped(|ui| {
+            if ui.button(without).clicked() {
+                desk.leave_without_saving();
+            }
+            ui.button("Cancel").clicked()
+        })
+        .inner
+    });
+    if response.inner || response.should_close() {
+        desk.stay();
+    }
+}
+
+fn changed(ctx: &Context, desk: &mut Desk) {
+    let file = desk.changed().and_then(|file| file.file_name());
+    let name = file.unwrap_or_default().to_string_lossy().into_owned();
+    let response = modal(ctx, |ui| {
+        ui.heading("Keep both versions?");
+        ui.label(format!(
+            "“{name}” has been changed since you opened or saved it here, perhaps in another window. Save yours as a copy to keep both."
+        ));
+        ui.add_space(8.0);
+        ui.horizontal_wrapped(|ui| {
+            if main_button(ui, "Save a copy").clicked() {
+                desk.save_copy();
+            }
+            let replace = ui.button("Replace the other one");
+            if replace
+                .on_hover_text("What was saved there is lost.")
+                .clicked()
+            {
+                desk.replace_changed();
             }
             ui.button("Cancel").clicked()
         })
@@ -146,6 +203,7 @@ fn keys(ui: &mut Ui) {
         (format!("{command} Z"), "Undo"),
         (format!("{command} Shift Z"), "Redo"),
         (format!("{command} + −"), "Larger or smaller"),
+        (format!("{command} Q"), "Close the program"),
     ];
     ui.heading("Keyboard shortcuts");
     let room = (ui.ctx().content_rect().height() - 190.0).max(80.0);

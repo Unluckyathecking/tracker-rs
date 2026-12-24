@@ -26,6 +26,8 @@ pub enum Request {
     /// Let the user find the video of a project.
     AskForVideo,
     AskWhereToSave,
+    /// The same, for a copy beside the project's own file.
+    AskWhereToSaveCopy,
     AskWhereToPutTable,
     Quit,
 }
@@ -44,6 +46,12 @@ pub struct Desk {
     leaving: Option<Leaving>,
     /// Do what was asked once the project has been saved.
     leave_after_saving: bool,
+    /// Files handed over to be written that nothing has been heard of yet.
+    writing: usize,
+    /// What the last save asked for holds.
+    last_save: Option<Version>,
+    /// Where the project was not saved, as something else has saved there since.
+    changed: Option<PathBuf>,
     requests: Vec<Request>,
     jobs: Vec<Job>,
     /// Counts clips opened, to tell what belongs to the last one.
@@ -84,6 +92,17 @@ impl Desk {
         self.leaving.as_ref()
     }
 
+    /// Whether that is only waiting for files to be written.
+    pub fn is_waiting_to_leave(&self) -> bool {
+        self.leaving.is_some() && self.leave_after_saving && self.writing > 0
+    }
+
+    /// The project's file, if something else has changed it and the user has to say
+    /// what to do.
+    pub fn changed(&self) -> Option<&Path> {
+        self.changed.as_deref()
+    }
+
     pub fn request(&mut self, request: Request) {
         self.requests.push(request);
     }
@@ -115,15 +134,27 @@ impl Desk {
 
     /// Whether the window may close now.
     pub fn may_quit(&self) -> bool {
-        !self.has_unsaved_work()
+        !self.has_unsaved_work() && self.writing == 0
     }
 
     fn has_unsaved_work(&self) -> bool {
         self.open.as_ref().is_some_and(Session::is_unsaved)
     }
 
+    /// Whether the work is on its way to its file just as it is now.
+    fn is_being_saved(&self) -> bool {
+        let now = self.open.as_ref().map(|s| s.version(self.opened));
+        self.writing > 0 && now.is_some() && now == self.last_save
+    }
+
     fn leave(&mut self, to: Leaving) {
-        if self.has_unsaved_work() {
+        let unsaved = self.has_unsaved_work();
+        // Closing the window would cut off a table as well.
+        let must_wait = to == Leaving::Quit && self.writing > 0 && !unsaved;
+        if must_wait || (unsaved && self.is_being_saved()) {
+            self.leaving = Some(to);
+            self.leave_after_saving = true;
+        } else if unsaved {
             self.leaving = Some(to);
         } else {
             self.go(to);
@@ -161,10 +192,13 @@ impl Desk {
         self.save();
     }
 
+    /// Do not wait for files either.
     pub fn leave_without_saving(&mut self) {
+        self.leave_after_saving = false;
         if let Some(to) = self.leaving.take() {
             if to == Leaving::Quit {
                 self.open = None;
+                self.writing = 0;
             }
             self.go(to);
         }
@@ -173,24 +207,47 @@ impl Desk {
     pub fn stay(&mut self) {
         self.leaving = None;
         self.leave_after_saving = false;
+        self.changed = None;
     }
 
     /// Save where it was saved before, or ask where.
     pub fn save(&mut self) {
         match self.open.as_ref().map(|s| s.file.clone()) {
-            Some(Some(file)) => self.save_to(file),
+            Some(Some(file)) => self.start_saving(file, false),
             Some(None) => self.request(Request::AskWhereToSave),
             None => {}
         }
     }
 
+    /// Save where the user chose, and has agreed to replace what is there.
     pub fn save_to(&mut self, to: PathBuf) {
+        self.start_saving(to, true);
+    }
+
+    /// Keep what something else saved, and save this beside it.
+    pub fn save_copy(&mut self) {
+        if self.changed.take().is_some() {
+            self.request(Request::AskWhereToSaveCopy);
+        }
+    }
+
+    pub fn replace_changed(&mut self) {
+        if let Some(to) = self.changed.take() {
+            self.start_saving(to, true);
+        }
+    }
+
+    fn start_saving(&mut self, to: PathBuf, replace: bool) {
         if let Some(session) = &self.open {
+            let version = session.version(self.opened);
             self.jobs.push(Job::Save {
                 project: Box::new(session.project().clone()),
                 to,
-                version: session.version(self.opened),
+                version,
+                replace,
             });
+            self.last_save = Some(version);
+            self.writing += 1;
         }
     }
 
@@ -198,6 +255,7 @@ impl Desk {
         if let Some(session) = &self.open {
             let text = session.analysis().csv();
             self.jobs.push(Job::SaveTable { text, to });
+            self.writing += 1;
         }
     }
 
@@ -241,6 +299,14 @@ impl Desk {
     }
 
     fn hear(&mut self, news: News) {
+        if let News::Saved { .. }
+        | News::ChangedElsewhere { .. }
+        | News::TableSaved(_)
+        | News::Failed(_) = news
+        {
+            // The user may have given up on it.
+            self.writing = self.writing.saturating_sub(1);
+        }
         match news {
             News::Opened(opened) => {
                 self.busy = None;
@@ -261,7 +327,22 @@ impl Desk {
                 self.problem = Some(why);
             }
             News::Saved { to, version } => self.saved(to, version),
-            News::TableSaved(file) => self.notice = Some(format!("Saved {}", name(&file))),
+            News::ChangedElsewhere { to, version } if version.clip == self.opened => {
+                self.changed = Some(to);
+            }
+            News::ChangedElsewhere { to, .. } => {
+                let name = name(&to);
+                self.problem = Some(format!(
+                    "{name} was not saved, because something else has changed it since."
+                ));
+            }
+            News::TableSaved(file) => {
+                self.notice = Some(format!("Saved {}", name(&file)));
+                // Not while the user still has to say where to save the rest.
+                if !self.has_unsaved_work() {
+                    self.go_on_leaving();
+                }
+            }
             News::FollowingFailed(why) => {
                 self.problem = Some(why);
                 self.with_session(Session::follow_ended);
@@ -285,11 +366,14 @@ impl Desk {
 
     fn saved(&mut self, file: PathBuf, version: Version) {
         self.notice = Some(format!("Saved {}", name(&file)));
-        if version.clip != self.opened {
-            // Another clip has been opened since.
-            return;
+        // Another clip may have been opened since.
+        if version.clip == self.opened {
+            self.with_session(|s| s.was_saved(file, version));
         }
-        self.with_session(|s| s.was_saved(file, version));
+        self.go_on_leaving();
+    }
+
+    fn go_on_leaving(&mut self) {
         if std::mem::take(&mut self.leave_after_saving)
             && let Some(to) = self.leaving.take()
         {
@@ -421,6 +505,136 @@ mod tests {
         desk.exchange(&mut engine, &mut Pictures::default());
         // Saving the second would otherwise write over the first.
         assert_eq!(desk.session().unwrap().file, None);
+    }
+
+    #[test]
+    fn closing_waits_for_a_table_still_being_written() {
+        let (mut desk, mut engine) = desk_with_clip();
+        desk.save_table_to("a.csv".into());
+        desk.exchange(&mut engine, &mut Pictures::default());
+        assert!(!desk.may_quit());
+        desk.quit();
+        assert!(desk.is_waiting_to_leave() && desk.take_requests().is_empty());
+        engine.news.push_back(News::TableSaved("a.csv".into()));
+        desk.exchange(&mut engine, &mut Pictures::default());
+        assert!(desk.may_quit() && desk.leaving().is_none());
+        assert_eq!(desk.take_requests(), [Request::Quit]);
+    }
+
+    #[test]
+    fn leaving_right_after_saving_waits_and_does_not_ask() {
+        for to in [Leaving::Quit, Leaving::Sample] {
+            let (mut desk, mut engine) = desk_with_clip();
+            change(&mut desk);
+            desk.save_to("mine.motion".into());
+            desk.leave(to.clone());
+            assert!(desk.is_waiting_to_leave());
+            desk.exchange(&mut engine, &mut Pictures::default());
+            save_done(&mut engine);
+            desk.exchange(&mut engine, &mut Pictures::default());
+            assert!(desk.leaving().is_none(), "{to:?}");
+            let left = match to {
+                Leaving::Quit => desk.take_requests() == [Request::Quit],
+                _ => engine.jobs.last() == Some(&Job::Sample),
+            };
+            assert!(left, "{to:?}");
+        }
+    }
+
+    #[test]
+    fn a_file_that_fails_keeps_the_window_open() {
+        let (mut desk, mut engine) = desk_with_clip();
+        change(&mut desk);
+        desk.save_to("mine.motion".into());
+        desk.quit();
+        engine
+            .news
+            .push_back(News::Failed("The disk is full.".into()));
+        desk.exchange(&mut engine, &mut Pictures::default());
+        assert!(desk.leaving().is_none() && desk.take_requests().is_empty());
+        assert!(!desk.may_quit() && desk.problem.is_some());
+    }
+
+    #[test]
+    fn the_user_may_close_without_waiting() {
+        let (mut desk, mut engine) = desk_with_clip();
+        change(&mut desk);
+        desk.save_to("on a dead drive.motion".into());
+        desk.exchange(&mut engine, &mut Pictures::default());
+        desk.quit();
+        desk.leave_without_saving();
+        assert!(desk.may_quit());
+        assert_eq!(desk.take_requests(), [Request::Quit]);
+    }
+
+    /// Something else has saved to the project's file, and then it is saved here.
+    fn desk_with_changed_file() -> (Desk, Fake) {
+        let (mut desk, mut engine) = desk_with_clip();
+        desk.save_to("mine.motion".into());
+        desk.exchange(&mut engine, &mut Pictures::default());
+        save_done(&mut engine);
+        desk.exchange(&mut engine, &mut Pictures::default());
+        change(&mut desk);
+        desk.quit();
+        desk.save_and_leave();
+        desk.exchange(&mut engine, &mut Pictures::default());
+        let Some(Job::Save { to, version, .. }) = engine.jobs.last().cloned() else {
+            panic!("{:?}", engine.jobs);
+        };
+        engine
+            .news
+            .push_back(News::ChangedElsewhere { to, version });
+        desk.exchange(&mut engine, &mut Pictures::default());
+        (desk, engine)
+    }
+
+    /// Where the last save asked for goes, and whether it may replace what is there.
+    fn last_save(engine: &Fake) -> (&Path, bool) {
+        match engine.jobs.last() {
+            Some(Job::Save { to, replace, .. }) => (to, *replace),
+            other => panic!("{other:?}"),
+        }
+    }
+
+    #[test]
+    fn a_file_changed_elsewhere_is_only_replaced_if_the_user_says_so() {
+        let mine = Path::new("mine.motion");
+        let (mut desk, mut engine) = desk_with_changed_file();
+        assert_eq!(last_save(&engine), (mine, false));
+        assert_eq!(desk.changed(), Some(mine));
+        assert!(!desk.may_quit() && desk.take_requests().is_empty());
+        desk.replace_changed();
+        desk.exchange(&mut engine, &mut Pictures::default());
+        assert_eq!(last_save(&engine), (mine, true));
+        save_done(&mut engine);
+        desk.exchange(&mut engine, &mut Pictures::default());
+        // The window was to close after that.
+        assert!(desk.may_quit() && desk.changed().is_none());
+        assert_eq!(desk.take_requests(), [Request::Quit]);
+    }
+
+    #[test]
+    fn a_copy_leaves_a_file_changed_elsewhere_alone() {
+        let (mut desk, mut engine) = desk_with_changed_file();
+        desk.save_copy();
+        assert_eq!(desk.take_requests(), [Request::AskWhereToSaveCopy]);
+        desk.save_to("copy.motion".into());
+        desk.exchange(&mut engine, &mut Pictures::default());
+        assert_eq!(last_save(&engine).0, Path::new("copy.motion"));
+        save_done(&mut engine);
+        desk.exchange(&mut engine, &mut Pictures::default());
+        assert_eq!(
+            desk.session().unwrap().file,
+            Some("copy.motion".into()),
+            "it goes on in the copy"
+        );
+        assert_eq!(desk.take_requests(), [Request::Quit]);
+
+        // Without an answer nothing is saved and nothing is closed.
+        let (mut desk, _) = desk_with_changed_file();
+        desk.stay();
+        assert!(desk.changed().is_none() && desk.leaving().is_none());
+        assert!(!desk.may_quit() && desk.take_requests().is_empty());
     }
 
     fn waiting(why: Option<&str>) -> Box<NoVideo> {

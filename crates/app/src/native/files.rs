@@ -52,7 +52,7 @@ impl Dialogs {
                 let dialog = dialog.add_filter("Videos", &VIDEOS);
                 self.wait(request, dialog.pick_file(), ctx);
             }
-            Request::AskWhereToSave => {
+            Request::AskWhereToSave | Request::AskWhereToSaveCopy => {
                 let dialog = dialog
                     .add_filter(format!("{NAME} project"), &[PROJECT_ENDING])
                     .set_file_name(format!("{name}.{PROJECT_ENDING}"));
@@ -93,7 +93,9 @@ impl Dialogs {
             };
             match request {
                 Request::AskWhatToOpen | Request::AskForVideo => desk.open_file(path),
-                Request::AskWhereToSave => save(desk, path, PROJECT_ENDING, Desk::save_to),
+                Request::AskWhereToSave | Request::AskWhereToSaveCopy => {
+                    save(desk, path, PROJECT_ENDING, Desk::save_to)
+                }
                 Request::AskWhereToPutTable => save(desk, path, "csv", Desk::save_table_to),
                 Request::Quit => {}
             }
