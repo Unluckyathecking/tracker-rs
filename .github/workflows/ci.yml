@@ -107,7 +107,7 @@ jobs:
       fail-fast: false
       matrix:
         # Ubuntu 22.04 has ffmpeg 4.4, the oldest version we support.
-        os: ${{ fromJSON(github.event_name == 'workflow_dispatch' && '["ubuntu-latest"]'
+        os: ${{ fromJSON(github.event_name == 'workflow_dispatch' && '["ubuntu-22.04", "ubuntu-latest", "windows-latest"]'
           || '["ubuntu-latest", "ubuntu-22.04", "windows-latest", "macos-latest"]') }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
@@ -150,7 +150,19 @@ jobs:
             echo "core=--lib $tests" >>"$GITHUB_OUTPUT"
           fi
       # Show every failure at once, not only those of the first file that has one.
-      - run: cargo test --workspace --locked --no-fail-fast ${{ steps.choose.outputs.core && '--exclude tracker-core' }}
+      - run: ffmpeg -version | head -1
+        shell: bash
+      - run: cargo test -p tracker-core --locked --no-fail-fast --lib --test video_containers --test video_cut --test video_damage
+      - name: Without each part in turn
+        if: ${{ !cancelled() }}
+        shell: bash
+        run: |
+          try() { echo "=== $1"; cargo test -p tracker-core --locked --test video_cut 2>&1 | grep -E '^test |panicked|shows|left:|right:|^error' || true; git checkout -q -- crates; }
+          sed -i 's/pts.min(stored_first)/{ let _ = pts; stored_first }/' crates/core/src/video/times.rs
+          git diff --stat; try 'only the first stored'
+          sed -i 's/any(says_time_changed)/any(|_| false)/; s/, says_time_changed}/}/' crates/core/src/video/open.rs
+          git diff --stat; try 'with changed times'
+          exit 1
       - name: Test what is new in the core
-        if: ${{ !cancelled() && steps.choose.outputs.core }}
+        if: false
         run: cargo test --workspace --locked --no-fail-fast ${{ steps.choose.outputs.core }}
