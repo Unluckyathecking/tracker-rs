@@ -69,6 +69,32 @@ fn without_the_room_there_is_the_list() {
     }
 }
 
+/// It would change every speed on the graph, and nobody meant it to.
+#[test]
+fn a_click_that_closes_a_menu_chooses_no_speed() {
+    let is_open = |person: &Person<'_>| person.window.query_by_label("mm").is_some();
+    for size in [LAPTOP_AT_200, LAPTOP] {
+        let mut person = begin(size);
+        person.drag_on_video(RULE.0, RULE.1);
+        for name in ["Filmed at 240/s", "Not slow motion"] {
+            let before = filmed_at(&person);
+            person.click("Unit of length");
+            assert!(is_open(&person), "at {size}");
+            person.click(name);
+            assert!(!is_open(&person), "at {size}");
+            assert_eq!(filmed_at(&person), before, "{name} at {size}");
+            person.click(name);
+            assert_ne!(filmed_at(&person), before, "{name} at {size}");
+        }
+        // A key that presses a button is meant for it, whatever the last click was for.
+        person.click("Unit of length");
+        person.click("cm");
+        person.tab_to("Filmed at 480/s");
+        person.press(Key::Enter);
+        assert_eq!(filmed_at(&person), Some(480.0), "at {size}");
+    }
+}
+
 #[test]
 fn drawing_the_line_takes_the_speed_that_was_typed() {
     for size in [LAPTOP_AT_200, LAPTOP] {
