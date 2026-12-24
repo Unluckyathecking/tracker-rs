@@ -18,6 +18,9 @@
 //!    with clicks and with keys, save it, undo it, leave it with Escape. The tests at
 //!    the end of `tape/model.rs` show how to test numbers without a window.
 //!
+//! A tool that measures between places keeps them as [`ends::End`], which can stick to
+//! a tracked object, in a [`kept::All`]. [`hold::Hold`] is for moving them.
+//!
 //! Keep in mind:
 //! - Any label must be the only one with that text in the window. "Length" is taken.
 //! - Change the project only with [`Session::set_part`], or [`Session::adjust_part`]
@@ -42,7 +45,13 @@
 //! [`Session::revision`]: crate::model::Session::revision
 //! [`Work`]: crate::model::Work
 
+mod angle;
+mod ends;
+mod graph;
+mod hold;
+mod kept;
 mod plugin;
+mod protractor;
 mod tape;
 
 pub use crate::ui::{Canvas, Grip};
@@ -52,6 +61,7 @@ pub use plugin::{Plugin, Touch};
 pub fn all() -> Vec<Box<dyn Plugin>> {
     vec![
         // One to a line. This comment keeps them so.
+        Box::<protractor::Protractor>::default(),
         Box::<tape::TapeMeasure>::default(),
     ]
 }
