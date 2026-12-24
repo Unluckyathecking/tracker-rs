@@ -4,6 +4,7 @@ The words on the menus and buttons are those in the program's public help. Each 
 says only whether it could be done.
 """
 import os
+import re
 import signal
 import subprocess
 import time
@@ -11,20 +12,11 @@ import time
 import numpy as np
 
 import screen
+import start
+from report import Stop, step
 
 # Without a new frame for this long, a search has stopped.
 QUIET = 5
-
-
-class Stop(Exception):
-    pass
-
-
-def step(name, got):
-    print(f"  {name}: {'yes' if got else 'no'}", flush=True)
-    if not got:
-        raise Stop(name)
-    return got
 
 
 def menu(*names):
@@ -44,13 +36,16 @@ class Program:
     def __enter__(self):
         self.process = subprocess.Popen(self.command, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
         try:
-            step("window open", screen.wait(lambda: screen.find("File"), 90))
+            start.ready()
         except Stop:
-            self.__exit__()
+            self.__exit__(Stop)
             raise
         return self
 
-    def __exit__(self, *_):
+    def __exit__(self, why=None, *_):
+        if why is Stop:
+            ended = self.process.poll()
+            print(f"  what was started is {'still running' if ended is None else f'over, with {ended}'}")
         try:
             os.killpg(self.process.pid, signal.SIGKILL)
         except ProcessLookupError:
@@ -58,8 +53,12 @@ class Program:
         self.process.wait()
 
     def version(self, wanted):
-        menu("Help", "About Tracker")
-        step(f"says it is {wanted}", screen.wait(lambda: screen.find(wanted) or screen.find(f"Tracker {wanted}"), 20))
+        exact = re.compile(rf"(?<![\d.]){re.escape(wanted)}(?!\.?\d)")
+        shown = lambda: any(exact.search(text) for text in [w.title for w in screen.windows()] + [p[0] for line in screen.words() for p in line]) or None
+        if not shown():
+            menu("Help", "About Tracker")
+        # Such a box can name people, so a failure here shows few of its words.
+        step(f"says it is {wanted}", screen.wait(shown, 20), names=True)
 
     def open(self, clip):
         """Seconds from confirming the file to its first frame on the screen."""

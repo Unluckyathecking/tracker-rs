@@ -35,7 +35,7 @@ jobs:
       - name: Install what reads and drives the screen
         run: |
           sudo apt-get update -q > /dev/null
-          sudo apt-get install -qy --no-install-recommends ffmpeg xvfb openbox xdotool x11-utils tesseract-ocr tesseract-ocr-eng \
+          sudo apt-get install -qy --no-install-recommends ffmpeg xvfb openbox xdotool wmctrl x11-utils tesseract-ocr tesseract-ocr-eng \
             python3-numpy python3-scipy python3-pil python3-pil.imagetk python3-tk fontconfig fonts-dejavu-core libxtst6 libxi6 libxrender1 > /dev/null
           lscpu | grep -E '^(Model name|CPU\(s\))'
       - name: Make the clips
@@ -59,6 +59,8 @@ jobs:
           /usr/bin/python3 window/check.py "$RUNNER_TEMP/clips" 0.0.0 /usr/bin/python3 "$PWD/window/standin.py" late > late.txt || status=$?
           grep '^check' late.txt
           [ "$status" = 1 ] && grep -q '^check 1 .*FAILED' late.txt
+      - name: Try a small window, a dialog in front and a missing menu
+        run: bash window/try-drive.sh "$RUNNER_TEMP/clips"
 
       # Fixed addresses, https only and no redirects. The project publishes no checksums,
       # so the sizes are checked here, and `install.sh` runs only what the first download

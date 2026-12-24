@@ -1,9 +1,11 @@
 """A plain window with the menus that `drive.py` expects, to try the driving on.
 
-    standin.py [late]
+    standin.py [late] [titled] [small] [welcome] [asks] [helpless]
 
 It follows nothing: it answers with the known path, moved by as much as the click was
 off. With `late` each answer is a frame behind, which the checks must notice.
+The others put the version in the title, start in a small window, start with a dialog in
+front that must be closed or that asks to go online, and leave out the last menu.
 """
 import subprocess
 import sys
@@ -16,30 +18,47 @@ from PIL import Image, ImageTk
 import clips
 
 FONT = ("DejaVu Sans", 10)
-LATE = sys.argv[1:] == ["late"]
+MODES = set(sys.argv[1:])
+LATE = "late" in MODES
 
 
 class Window:
     def __init__(self):
         self.root = tk.Tk()
-        self.root.title("Stand-in")
-        self.root.geometry("1100x760+60+40")
+        self.root.title("Stand-in 0.0.0" if "titled" in MODES else "Stand-in")
+        self.root.geometry("150x120+60+40" if "small" in MODES else "1100x760+60+40")
         self.root.option_add("*Font", FONT)
         self.rows, self.frames = [], []
         bar = tk.Menu(self.root)
-        file, export, track, new, about = (tk.Menu(bar, tearoff=0) for _ in range(5))
+        file, export, track, new, about, other = (tk.Menu(bar, tearoff=0) for _ in range(6))
         file.add_command(label="Open File...", command=lambda: self.ask(self.load))
         file.add_cascade(label="Export", menu=export)
         export.add_command(label="Data File...", command=self.save)
         track.add_cascade(label="New", menu=new)
         new.add_command(label="Point Mass")
         about.add_command(label="About Tracker...", command=lambda: self.dialog("Tracker 0.0.0"))
-        for name, part in (("File", file), ("Track", track), ("Help", about)):
+        for name, part in (("File", file), ("Edit", other), ("Video", other), ("Track", track), ("Help", about)):
+            if name == "Help" and "helpless" in MODES:
+                continue
             bar.add_cascade(label=name, menu=part)
         self.root.config(menu=bar)
         self.canvas = tk.Canvas(self.root, width=900, height=660)
         self.canvas.pack()
         self.canvas.bind("<Control-Shift-Button-1>", self.key)
+        if "welcome" in MODES:
+            self.greet("Welcome to the stand-in", "Close")
+        if "asks" in MODES:
+            self.greet("Look online for a newer version? ::error::shown safely", "Yes", "No")
+
+    def greet(self, text, *buttons):
+        """In front of the menus, which do nothing until it is closed."""
+        window = self.dialog(text)
+        window.title("Hello")
+        window.geometry("+70+30")
+        for name in buttons:
+            tk.Button(window, text=name, command=window.destroy).pack()
+        window.wait_visibility()
+        window.grab_set()
 
     def dialog(self, text):
         window = tk.Toplevel(self.root)
