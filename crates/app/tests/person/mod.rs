@@ -8,6 +8,7 @@ use eframe::egui::{
 };
 use egui_kittest::Harness;
 use egui_kittest::kittest::{AccessKitNode, NodeT, Queryable};
+use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::thread::sleep;
@@ -74,6 +75,15 @@ impl Person<'_> {
         let mut person = Self { window, did };
         person.look();
         person
+    }
+
+    /// Say how many actions it took so far, also when the test passes: a limit that holds
+    /// only because the program did not ask must not go unseen.
+    pub fn tell_actions(&self, what: &str, has_asked: bool) {
+        let asked = if has_asked { "asked" } else { "did not ask" };
+        // Unlike what is printed, this is not held back.
+        let line = format!("ACTIONS {what}: {}, {asked}\n", self.did.len());
+        std::io::stderr().write_all(line.as_bytes()).unwrap();
     }
 
     /// Let a few frames pass. The window may keep repainting while it works.
