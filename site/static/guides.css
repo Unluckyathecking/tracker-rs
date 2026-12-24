@@ -176,3 +176,12 @@ th[scope="row"] {
   min-width: 6.5rem;
   white-space: normal;
 }
+
+.compare {
+  table-layout: fixed;
+}
+
+.compare :is(th, td) {
+  padding-right: 0.75rem;
+  white-space: normal;
+}
