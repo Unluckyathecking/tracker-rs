@@ -65,7 +65,7 @@ fn a_curve_through_places_to_check_says_so_before_anything_else() {
 /// It is wrong whichever object is chosen, and nobody would see it otherwise.
 #[test]
 fn the_curve_of_another_object_through_places_to_check_is_told_with_its_name() {
-    const WHY: &str = "Object A: The curve uses 5 places that have not been checked. ";
+    const WHY: &str = "Object A: The curve uses 5 unchecked places. ";
     let mut s = lost();
     s.finish();
     s.set_curve(Some(Model::Parabola));
