@@ -12,7 +12,7 @@ use tracker_core::calibration::Scale;
 use tracker_core::geom::Point;
 
 pub fn show(ui: &Ui, session: &mut Session, screen: &Screen, view: View) {
-    line(ui, session, view);
+    line(ui, session, screen, view);
     points(ui, session, screen, view);
     if session.step() == Step::Graph {
         axes(ui, session, view);
@@ -50,7 +50,7 @@ fn plate(painter: &Painter, inside: Rect, at: Pos2, text: &str) {
     painter.galley(min + vec2(6.0, 3.0), text, Color32::WHITE);
 }
 
-fn line(ui: &Ui, session: &mut Session, view: View) {
+fn line(ui: &Ui, session: &mut Session, screen: &Screen, view: View) {
     let Some((a, b)) = session.line() else {
         return;
     };
@@ -73,7 +73,8 @@ fn line(ui: &Ui, session: &mut Session, view: View) {
         let at = high + (high - low).normalized() * 20.0;
         plate(&painter, view.rect, at, &known_length(session));
     }
-    if active {
+    // The end being chosen is under the pointer, and a handle would take the click.
+    if active && screen.first_end.is_none() {
         ends(ui, session, view);
     }
 }

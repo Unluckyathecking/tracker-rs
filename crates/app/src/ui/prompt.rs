@@ -32,6 +32,7 @@ pub fn show(ui: &mut Ui, desk: &mut Desk, screen: &mut Screen) {
             && let Some(session) = desk.session_mut()
             && session.aim() == Aim::Length
             && session.line().is_some()
+            && screen.first_end.is_none()
         {
             ui.horizontal(|ui| {
                 ui.vertical(|ui| say(ui, words(session, screen), p.ink, p.weak));
@@ -96,6 +97,9 @@ fn words(session: &Session, screen: &Screen) -> (String, String) {
         );
     }
     match (session.aim(), session.trouble()) {
+        (Aim::Length, _) if screen.first_end.is_some() => {
+            own("Click the other end.", "Or drag from one end to the other.")
+        }
         (Aim::Length, _) if session.is_drafting() => {
             own("How long is it really?", "Type the length and press Enter.")
         }
