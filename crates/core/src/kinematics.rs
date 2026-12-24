@@ -64,10 +64,17 @@ pub struct State {
 ///
 /// The uncertainties of speed and acceleration also allow for errors that go together
 /// in neighbouring frames, and for motion that bends more than the window can follow.
-/// They are still too small in two cases. Within half a window of a bounce or a knock no
-/// smooth curve is right, and in trials 95 % intervals held the speed only 33 to 45 % of
-/// the time. And fewer than ten points, or fewer than twelve to a swing in a short run,
-/// don't show enough of a bend.
+/// They are still too small where the points don't show what happened, as these trials of
+/// 95 % intervals found:
+/// - Within half a window of a bounce or a knock, no smooth curve is right. They held the
+///   speed 33 to 45 % of the time and the acceleration 14 to 25 %.
+/// - Quick changes that aren't as sharp: a cart let go at 30 frames a second (78 and
+///   55 %), a ball caught over 0.1 s (54 and 17 %), a spring that takes 0.2 s for each
+///   swing, or a picture that the video shows twice.
+/// - Fewer than 30 points whose errors go together: 79 and 84 % for 20 points with a link
+///   of 0.45 between neighbours.
+/// - Fewer than ten points, or fewer than twelve to a swing in a short run, don't show
+///   enough of a bend.
 pub fn differentiate(samples: &[Sample], window: usize) -> Vec<State> {
     differentiate_runs(&[samples], window).concat()
 }

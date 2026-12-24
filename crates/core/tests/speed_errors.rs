@@ -184,15 +184,16 @@ fn intervals_cover_the_flattening_of_a_swing() {
             let motion = |rng: &mut Noise| swing(72.0, period, start(rng));
             for found in tally(&what, &video(rate), 200, motion, |_| true) {
                 assert!(found.share() >= 92.0, "{what}");
-                assert!((0.9..=2.2).contains(&found.size()), "{what}");
+                assert!((0.9..=2.0).contains(&found.size()), "{what}");
             }
         }
     }
 }
 
+/// Ten marks don't show enough of a swing's bend for the accelerations.
 #[test]
 fn marks_by_hand_on_a_swing_are_covered() {
-    for (count, least) in [(10, 85.0), (12, 85.0), (16, 90.0), (24, 90.0), (40, 92.0)] {
+    for (count, least) in [(10, 85.0), (12, 92.0), (16, 92.0), (24, 92.0), (40, 92.0)] {
         let trial = Trial {
             count,
             rate: 12.0,
@@ -201,8 +202,49 @@ fn marks_by_hand_on_a_swing_are_covered() {
         };
         let what = format!("{count} marks on a swing");
         let motion = |rng: &mut Noise| swing(72.0, 1.5, start(rng));
-        for found in tally(&what, &trial, 400, motion, |_| true) {
-            assert!(found.share() >= least, "{what}");
+        let [speed, acceleration] = tally(&what, &trial, 400, motion, |_| true);
+        assert!(speed.share() >= 92.0, "{what}");
+        assert!(acceleration.share() >= least, "{what}");
+    }
+}
+
+/// Typical uncertainty of speed and acceleration at some of 48 frames, with a gap in the
+/// middle.
+fn sizes_with_a_gap(gap: f64, rows: &[usize]) -> [f64; 2] {
+    const TRIALS: u64 = 200;
+    let mut squares = [0.0; 2];
+    for seed in 0..TRIALS {
+        let mut rng = Noise::new(80_000 + seed);
+        let samples: Vec<Sample> = (0..48)
+            .map(|i| {
+                let time = f64::from(i) / 30.0 + if i < 24 { 0.0 } else { gap };
+                Sample {
+                    time,
+                    position: Point::new(0.0, 14.0 * time + SCATTER * rng.gaussian()),
+                    cov: Cov2::round(STATED),
+                }
+            })
+            .collect();
+        let states = differentiate(&samples, DEFAULT_WINDOW);
+        for row in rows {
+            squares[0] += states[*row].velocity.unwrap().y.sigma.powi(2);
+            squares[1] += states[*row].acceleration.unwrap().y.sigma.powi(2);
+        }
+    }
+    squares.map(|sum| (sum / (TRIALS as usize * rows.len()) as f64).sqrt())
+}
+
+/// Beside a gap, points lie to one side only, as at the ends of a track. The ± there must
+/// be no worse for the gap.
+#[test]
+fn a_long_gap_does_not_widen_its_neighbours() {
+    let ends = sizes_with_a_gap(0.0, &[0, 1, 2, 45, 46, 47]);
+    for gap in [1.3, 10.0, 33.0] {
+        let beside = sizes_with_a_gap(gap, &[21, 22, 23, 24, 25, 26]);
+        for (what, k) in [("speed", 0), ("acceleration", 1)] {
+            let times = beside[k] / ends[k];
+            println!("PASSMARK {what} beside a gap of {gap} s: {times:.2} times as wide");
+            assert!((0.7..=1.5).contains(&times), "{what} {gap}");
         }
     }
 }
@@ -222,7 +264,10 @@ fn a_bounce_spoils_only_its_neighbours() {
                 assert!(found.size() < 1.6, "{what}");
             }
             let what = format!("{name} at {rate}, within three frames");
-            tally(&what, &video(rate), 300, |_| motion(), |t| away(t) < 3.5);
+            // No smooth curve is right there. This only keeps it from getting worse: without
+            // counting the misfit as scatter, half as many speeds hold.
+            let [speed, _] = tally(&what, &video(rate), 300, |_| motion(), |t| away(t) < 3.5);
+            assert!(speed.share() >= 30.0, "{what}");
         }
     }
 }
