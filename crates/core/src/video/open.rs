@@ -3,6 +3,7 @@
 use super::decode::Ffmpeg;
 use super::log::{FrameInfo, Line, parse, ratio};
 use super::{Ratio, Times, Video, VideoError, program, shown_size};
+use std::collections::HashSet;
 use std::path::Path;
 use std::process::Command;
 use std::sync::Arc;
@@ -52,7 +53,7 @@ fn reading(path: &Path, level: &str) -> Result<Command, VideoError> {
 }
 
 /// Copy the packets to a text listing of their times. `None` if any is missing,
-/// as in AVI files that store frames out of order.
+/// as in AVI files that store frames out of order, or if two are the same.
 fn stated_times(path: &Path) -> Result<Option<Listed>, VideoError> {
     let output = reading(path, "error")?
         .args(["-c", "copy", "-f", "framecrc", "-"])
@@ -71,7 +72,8 @@ fn stated_times(path: &Path) -> Result<Option<Listed>, VideoError> {
         .filter_map(packet)
         .map(|p| (p != i64::MIN).then_some(p))
         .collect();
-    Ok(pts.map(|pts| Listed { base, pts }))
+    let distinct = |pts: &Vec<i64>| pts.iter().collect::<HashSet<_>>().len() == pts.len();
+    Ok(pts.filter(distinct).map(|pts| Listed { base, pts }))
 }
 
 /// Time of one listed packet, unless it is only there to help decode others, as
@@ -85,6 +87,32 @@ fn packet(line: &str) -> Option<i64> {
         .and_then(|f| u32::from_str_radix(f, 16).ok())
         .unwrap_or(0);
     (flags & HIDDEN == 0).then_some(pts)
+}
+
+/// Times of decoded frames, no two the same. `None` if that cannot be done.
+///
+/// An MPEG file may give a time to only a few of its frames. If a frame begins right
+/// at the end of a packet, ffmpeg gives it the time meant for the next one. It counts
+/// on from there, one frame late, until the next time given, which two frames then
+/// share. Such frames are really evenly spaced.
+fn one_time_each(pts: Vec<i64>) -> Option<Vec<i64>> {
+    let steps: Vec<f64> = pts.windows(2).map(|p| p[1] as f64 - p[0] as f64).collect();
+    if steps.iter().all(|step| *step > 0.0) {
+        return Some(pts);
+    }
+    let mut sorted = steps.clone();
+    sorted.sort_unstable_by(f64::total_cmp);
+    let usual = sorted[sorted.len() / 2];
+    // A gap counts as two steps and a repeat as none.
+    let count: f64 = steps.iter().map(|step| (step / usual).round()).sum();
+    let step = steps.iter().sum::<f64>() / count;
+    let first = *pts.first()? as f64;
+    let even: Vec<f64> = (0..pts.len()).map(|n| first + n as f64 * step).collect();
+    let near = |(even, pts): (&f64, &i64)| (even - *pts as f64).abs() < 1.5 * step;
+    even.iter()
+        .zip(&pts)
+        .all(near)
+        .then(|| even.iter().map(|time| time.round() as i64).collect())
 }
 
 /// Decode everything and note when each frame is shown.
@@ -106,13 +134,13 @@ fn decoded_times(path: &Path) -> Result<Listed, VideoError> {
             Line::TimeBase(_) => None,
         })
         .collect();
-    match (base, pts) {
-        (Some(base), Some(pts)) => Ok(Listed { base, pts }),
-        _ => {
-            let message = "It does not say when its frames are shown.";
-            Err(VideoError::Unreadable(message.into()))
-        }
-    }
+    let refused = |message: &str| VideoError::Unreadable(message.into());
+    let (Some(base), Some(pts)) = (base, pts) else {
+        return Err(refused("It does not say when its frames are shown."));
+    };
+    let pts = one_time_each(pts)
+        .ok_or_else(|| refused("The times it gives its pictures repeat or go backwards."))?;
+    Ok(Listed { base, pts })
 }
 
 fn first_frame(path: &Path) -> Result<FrameInfo, VideoError> {
@@ -140,5 +168,23 @@ mod tests {
         assert_eq!(packet("0, 0, 7, 1, 1542, 0x50cbab85"), Some(7));
         let hidden = "0,      -4608,      -4608,      512,     1822, 0xc3972c67, F=0x5";
         assert_eq!(packet(hidden), None);
+    }
+
+    #[test]
+    fn frames_that_share_a_time_are_spaced_evenly_or_refused() {
+        // Uneven, but nothing is wrong with them.
+        let uneven = vec![0, 3, 13, 17];
+        assert_eq!(one_time_each(uneven.clone()), Some(uneven));
+        assert_eq!(one_time_each(vec![7]), Some(vec![7]));
+        // The third and fourth are one late, up to a time shared by two. At 23.976 a
+        // second frames are 3753.75 ticks apart.
+        let late = vec![100, 3854, 11361, 15115, 15115, 18869, 22623];
+        for (n, time) in one_time_each(late).unwrap().into_iter().enumerate() {
+            let really = 100.0 + 3753.75 * n as f64;
+            assert!((time as f64 - really).abs() <= 1.0, "{n} at {time}");
+        }
+        // Two recordings joined, each with its own clock, and no clock at all.
+        assert_eq!(one_time_each(vec![0, 10, 20, 30, 0, 10, 20, 30]), None);
+        assert_eq!(one_time_each(vec![5, 5, 5]), None);
     }
 }

@@ -3,7 +3,7 @@
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use tracker_core::image::Yuv;
-use tracker_core::video::{Codec, Picture, Video, encode, find_ffmpeg};
+use tracker_core::video::{Codec, Picture, Video, VideoError, encode, find_ffmpeg};
 
 const WIDTH: usize = 64;
 const HEIGHT: usize = 48;
@@ -192,4 +192,113 @@ fn an_hevc_stream_joined_between_whole_pictures() {
         &convert(&[], &from.0, &[&encoder[..], &quality].concat(), "hevc.ts"),
         0,
     );
+}
+
+/// In `.mpg` files small pictures share a packet, and only one of them gets a time.
+/// ffmpeg guesses the rest, and gives two pictures the same time in some files.
+#[test]
+fn mpeg_files_that_time_only_a_few_pictures() {
+    let from = source("mpg-source.mkv");
+    let sound = ["-f", "lavfi", "-i", "sine=duration=2"];
+    let first = ["-c:v", "mpeg1video"];
+    let second = ["-c:v", "mpeg2video"];
+    let reordered = [&second[..], &["-bf", "2"], &FINE].concat();
+    check(&convert(&[], &from.0, &first, "one.mpg"), 0);
+    check(&convert(&[], &from.0, &reordered, "two.mpg"), 0);
+    let both = [&sound[..], &second].concat();
+    check(&convert(&[], &from.0, &both, "sound.mpg"), 0);
+}
+
+#[test]
+fn webm_from_browsers_and_screen_recorders() {
+    let from = source("webm-source.mkv");
+    for codec in ["libvpx", "libvpx-vp9"] {
+        let codec = ["-c:v", codec, "-b:v", "1M", "-g", "30"];
+        check(&convert(&[], &from.0, &codec, "web.webm"), 0);
+    }
+}
+
+#[test]
+fn formats_of_old_cameras_and_phones() {
+    let from = source("old-source.mkv");
+    for (codec, name) in [
+        ("wmv2", "old.wmv"),
+        ("flv", "old.flv"),
+        ("mpeg4", "old.3gp"),
+    ] {
+        let codec = ["-c:v", codec, "-r", "30"];
+        check(
+            &convert(&[], &from.0, &[&codec[..], &FINE].concat(), name),
+            0,
+        );
+    }
+}
+
+/// As [`check`], for files whose brightness is stored on another scale. Each picture
+/// is still brighter than the one before, so they can be told apart.
+fn check_order(file: &Clip, times: &[f64]) {
+    let video = Video::open(&file.0).unwrap();
+    let from = |start| {
+        let frames = video.frames(start, Picture::Yuv).unwrap();
+        frames.map(|frame| {
+            let frame = frame.unwrap();
+            let shade = frame.data[WIDTH * HEIGHT / 2 + WIDTH / 2];
+            (frame.index, frame.time, shade)
+        })
+    };
+    assert_eq!(video.frame_count(), times.len());
+    let all: Vec<_> = from(0).collect();
+    assert_eq!(all.len(), times.len());
+    assert!(all.windows(2).all(|pair| pair[0].2 < pair[1].2), "{all:?}");
+    for (n, (index, time, _)) in all.iter().enumerate() {
+        assert_eq!(*index, n);
+        assert!((time - times[n]).abs() < 0.0011, "{n} at {time}");
+        assert!((video.time(n) - times[n]).abs() < 0.0011);
+        assert_eq!(from(n).next(), Some(all[n]));
+    }
+}
+
+#[test]
+fn motion_jpeg_from_old_cameras() {
+    let from = source("jpeg-source.mkv");
+    let codec = ["-c:v", "mjpeg", "-q:v", "2", "-r", "30"];
+    let times: Vec<f64> = (0..COUNT).map(|n| n as f64 / 30.0).collect();
+    check_order(&convert(&[], &from.0, &codec, "camera.avi"), &times);
+}
+
+/// The delays are written over afterwards, so they do not depend on what ffmpeg
+/// makes of uneven times.
+#[test]
+fn an_animated_gif_with_uneven_delays() {
+    const DELAYS: [u8; 4] = [3, 10, 4, 7];
+    let from = source("gif-source.mkv");
+    let file = convert(&[], &from.0, &["-pix_fmt", "gray"], "uneven.gif");
+    let mut data = std::fs::read(&file.0).unwrap();
+    // A block before each picture holds its delay in hundredths of a second.
+    let starts: Vec<usize> = (0..data.len())
+        .filter(|&i| data[i..].starts_with(&[0x21, 0xF9, 4]))
+        .collect();
+    assert_eq!(starts.len(), COUNT);
+    let mut times = Vec::new();
+    let mut hundredths = 0;
+    for (n, start) in starts.into_iter().enumerate() {
+        let delay = DELAYS[n % DELAYS.len()];
+        data[start + 4..start + 6].copy_from_slice(&[delay, 0]);
+        times.push(f64::from(hundredths) / 100.0);
+        hundredths += i32::from(delay);
+    }
+    std::fs::write(&file.0, data).unwrap();
+    check_order(&file, &times);
+}
+
+/// WebM counts in thousandths of a second, too coarse for a high-speed camera.
+#[test]
+fn more_pictures_than_the_clock_can_tell_apart_are_refused() {
+    let from = source("fast-source.mkv");
+    let codec = ["-c:v", "libvpx", "-b:v", "1M"];
+    let file = convert(&["-r", "2000"], &from.0, &codec, "fast.webm");
+    let Err(VideoError::Unreadable(why)) = Video::open(&file.0) else {
+        panic!("it was opened");
+    };
+    assert!(why.contains("repeat"), "{why}");
 }
