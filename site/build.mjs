@@ -58,7 +58,7 @@ export async function build({ settings, out, siteUrl = settings.siteUrl }) {
     downloads: Object.values(settings.downloads).some((address) => address !== null),
   };
   flags.ready = flags.browser || flags.downloads;
-  flags.complete = flags.browser && Object.values(settings.downloads).every((address) => address !== null);
+  flags.complete = Object.values(settings.downloads).every((address) => address !== null);
 
   await rm(out, { recursive: true, force: true });
   await cp(join(here, 'static'), out, { recursive: true });

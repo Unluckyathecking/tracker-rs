@@ -16,11 +16,11 @@ A page whose comment has a `short` name is a practical guide. It appears in the 
 
 | Setting | Meaning |
 | --- | --- |
-| `browserApp` | `https` address of the browser version, or `null` while it is being built |
+| `browserApp` | `https` address of the browser version, or `null` while there is none |
 | `downloads` | `https` address of each download, or `null` |
 | `siteUrl` | public address of this site, such as `https://example.org` |
 
-While an address is `null`, the pages say that part is still being built. Search engines need `siteUrl` for the site map. If it is `null`, the build uses the address Vercel gives the project, and leaves out the site map if there is none.
+While a download is `null`, the pages say it is still being built. While `browserApp` is `null`, they do not mention a browser version at all, and a test checks that. Search engines need `siteUrl` for the site map. If it is `null`, the build uses the address Vercel gives the project, and leaves out the site map if there is none.
 
 ## Deploying
 

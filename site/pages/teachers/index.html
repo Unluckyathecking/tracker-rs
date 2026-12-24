@@ -34,11 +34,13 @@ order: 2
 <p>The <a href="/privacy/">privacy page</a> has the details, including what this website’s host can see.</p>
 
 <h2>Running it on school computers</h2>
-<h3>In a browser</h3>
-<p>{{if browser}}There is{{else}}There will be{{end}} a version that runs in a web page, with nothing to install. It is the one for Chromebooks and for computers pupils cannot change. Your network must allow its address. The video is opened from the computer and is not uploaded, so a slow connection only affects how long the page takes to open.</p>
-<h3>Installed on Windows or macOS</h3>
-<p>{{toInstall}} Once installed it works without the internet, and there is no licence key. An installer for Linux is planned after the first version. {{if browser}}Until then, use the browser version there.{{else}}The browser version will work there too.{{end}}</p>
-<h3>Before a lesson</h3>
+{{if browser}}<h3>In a browser</h3>
+<p>There is a version that runs in a web page, with nothing to install. It is the one for Chromebooks and for computers pupils cannot change. Your network must allow its address. The video is opened from the computer and is not uploaded, so a slow connection only affects how long the page takes to open.</p>
+{{end}}<h3>Installed on Windows or macOS</h3>
+<p>{{toInstall}} Once installed it works without the internet, and there is no licence key. An installer for Linux is planned after the first version.{{if browser}} Until then, use the browser version there.{{end}}</p>
+{{if browser}}{{else}}<h3>Chromebooks, tablets and phones</h3>
+<p>These are not supported. Pupils can film on a phone or tablet, but they need a Windows or macOS computer to measure the video.</p>
+{{end}}<h3>Before a lesson</h3>
 <ul>
 <li>Try one of your own videos on the computers pupils will use, signed in the way they sign in.</li>
 <li>Decide how videos get from phones to computers. Allow time for it. A cable, a shared drive or the school’s own file sharing all work.</li>
