@@ -155,7 +155,7 @@ fn restarted(rows: &[Row]) -> Option<String> {
     };
     Some(format!(
         "The object was clicked again {often}. Positions can jump by about a pixel there. \
-         Speeds, accelerations and curves allow for it."
+         Speeds, accelerations and curves leave that jump out."
     ))
 }
 

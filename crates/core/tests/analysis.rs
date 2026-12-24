@@ -112,9 +112,9 @@ fn what_an_uncertainty_covers_is_said_beside_the_table_and_the_curve() {
                  or T, so its error is not in them.";
     let end = "Times are taken as exact. Any error in the length given for the scale, where you \
                put the zero point or how the axes were turned is not included. The uncertainty \
-               of a position includes the error of your clicks, taken as 0.5 px for a followed \
-               object. Points followed from one click share it, so distances between them are \
-               known better.";
+               of a position includes the error of your clicks where it matters, taken as 0.5 px \
+               for a followed object. Points followed from one click share it, so distances \
+               between them are known better.";
     let analysis = analyse(&scaled(project(marks()), 40.0));
     let about = |what: &str| format!("± gives a 95 % interval. {what} {end}");
     assert_eq!(analysis.about_uncertainties(), about(table));
@@ -153,6 +153,24 @@ fn what_no_uncertainty_covers_is_one_sentence_wherever_there_is_a_scale() {
         }
     }
     assert_eq!(analyse(&project(marks())).not_covered, "");
+}
+
+#[test]
+fn tracking_that_is_off_for_several_frames_is_warned_of_wherever_a_value_is_explained() {
+    let warning = "If tracking is off the same way for several frames, values are less certain \
+                   than stated.";
+    let by_hand = analyse(&project((0..20).map(|k| (k, mark(k)))));
+    let mixed = analyse(&project((0..20).map(|k| {
+        let mark = if k < 10 { mark(k) } else { tracked(k, 0) };
+        (k, mark)
+    })));
+    for (analysis, warns) in [(by_hand, false), (mixed, true)] {
+        assert_eq!(analysis.if_tracking_is_off(), warns.then_some(warning));
+        let curve = analysis.about_fit(ALONG);
+        for text in [analysis.about_uncertainties(), curve, analysis.csv()] {
+            assert_eq!(text.matches(warning).count(), usize::from(warns), "{text}");
+        }
+    }
 }
 
 /// A place for each model, in pixels, with every parameter well settled by it.
