@@ -83,6 +83,7 @@ KINDS = {"edge": (0.8, WAYS), "off": (1.3, WAYS | SLANTS)}
 ANSWERS = ("right", "rough", "WRONG", "picks", "far", "none")
 ASKS = ("picks", "far", "none")
 COSTS = ("first", "later", "drawn")
+TITLES = {"first": "first half", "second": "held-back films", "after": "films chosen after the freeze, not part of the held-back films, no swings"}
 CLOSE, SMALL = 0.25, 0.75
 
 
@@ -295,7 +296,7 @@ def table(half, notes, answers, commit):
     own = {t["film"] for t in truth}
     setups = {s: sorted({t["film"] for t in truth if t["setup"] == s}) for s in dict.fromkeys(t["setup"] for t in truth)}
     falling = {t["setup"] for t in truth if t["falling"]}
-    print(f"{'held-back films' if half == 'second' else 'first half'}, program {commit}")
+    print(f"{TITLES[half]}, program {commit}")
     print(f"{len(own)} films in {len(setups)} set-ups; {len(falling)} set-up(s) with something falling or thrown")
     if half == "second":
         leak(truth)
@@ -308,7 +309,7 @@ def table(half, notes, answers, commit):
     for setup, those in setups.items():
         line(f"{setup} ({len(those)})", [t for t in truth if t["setup"] == setup])
         line("  of these on the object", [t for t in truth if t["setup"] == setup and t["kind"] != "off"])
-    if half == "second":
+    if any(t["ball"] for t in truth):
         balls(truth)
     print(f"{'questions with outlines':42} {'clicks':>6} {'asked':>6} {'first':>6} {'later':>6} {'none':>6} {'empty':>6}")
     for long in sorted({t["long"] for t in truth}):

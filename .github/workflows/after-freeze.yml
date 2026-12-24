@@ -34,3 +34,49 @@ jobs:
           name: seen
           path: locked
           retention-days: 1
+  # One count of the films chosen after the freeze, with the program as it was and the frozen rule.
+  both:
+    if: contains(github.event.head_commit.message, 'two programs after')
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: score
+          persist-credentials: false
+      - run: sudo apt-get update -q && sudo apt-get install -qy --no-install-recommends ffmpeg python3-numpy
+        timeout-minutes: 8
+      # Built before anything is fetched.
+      - id: programs
+        run: |
+          programs=()
+          for name in before after; do
+            commit=0383b0498ecbfef4f4d5ccd6258fd01a7e2ebf6a
+            [ $name = before ] || commit=$(cat score/first_click/commit.txt)
+            [[ "$commit" =~ ^[0-9a-f]{40}$ ]]
+            git init -q $name
+            git -C $name fetch -q --depth 1 "https://github.com/$GITHUB_REPOSITORY" "$commit"
+            git -C $name checkout -q FETCH_HEAD
+            mkdir -p $name/crates/cli/examples
+            cp score/crates/cli/examples/first_click.rs $name/crates/cli/examples/
+            (cd $name && { rustup show active-toolchain || rustup toolchain install; } &&
+              cargo build --release --locked -p tracker-cli --example first_click)
+            programs+=("$name" "$PWD/$name/target/release/examples/first_click" "$commit")
+          done
+          [ "${programs[2]}" != "${programs[5]}" ]
+          echo "programs=${programs[*]}" >> "$GITHUB_OUTPUT"
+      - run: bash score/first_click/after-count.sh /tmp/notes $PROGRAMS
+        env:
+          PROGRAMS: ${{ steps.programs.outputs.programs }}
+      - name: Lock the notes
+        if: always()
+        run: |
+          mkdir locked
+          tar -C /tmp -cf - notes |
+            openssl cms -encrypt -binary -stream -aes256 -outform DER -out locked/seen.cms score/first_click/cert.pem
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: judged
+          path: locked
+          retention-days: 1

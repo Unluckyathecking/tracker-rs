@@ -4,7 +4,8 @@
 
 Films from one room or set-up are always in the same half. `first` holds every film that
 was used while the rule for the size was being chosen, and all others from the same set-ups.
-`second` holds the held-back films, counted once, when the rule is finished.
+`second` holds the held-back films, counted once, when the rule is finished. `after` holds
+the films that were chosen after that.
 """
 import csv
 import json
@@ -56,7 +57,15 @@ def listed():
             | {"long": r["line"] == "longer", "ball": r["object"].endswith(" ball"), "known": known[r["name"]], "outlines": {int(f): points for f, points in r["frames"].items()}} for r in rows]
 
 
-FILMS = A + B + E + listed()
+def after():
+    """The films chosen after the rule was frozen, counted once and on lines of their own."""
+    path = HERE / "after.json"
+    rows = json.loads(path.read_text()) if path.exists() else []
+    return [film(r["name"], f"{r['name']}.mp4", f"{r['line']}: {r['place']}", r["falling"], half="after")
+            | {"long": r["line"] == "longer", "ball": r["object"].endswith(" ball"), "outlines": {int(f): points for f, points in r["frames"].items()}} for r in rows]
+
+
+FILMS = A + B + E + listed() + after()
 
 # Its ring is marked by hand in these frames. The ball below it is cut off by the picture.
 E_FRAMES = {1704: 647, 1706: 728, 1709: 849, 1711: 992, 1740: 625}
