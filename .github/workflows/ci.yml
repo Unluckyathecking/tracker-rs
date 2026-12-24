@@ -52,6 +52,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          # A branch run compares itself with main, which needs the history.
+          fetch-depth: ${{ github.event_name == 'workflow_dispatch' && '0' || '1' }}
       - run: rustup show active-toolchain || rustup toolchain install
         shell: bash
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
@@ -69,4 +71,25 @@ jobs:
             macOS) brew install --quiet ffmpeg ;;
             Windows) choco install ffmpeg --no-progress --yes ;;
           esac
-      - run: cargo test --workspace --locked
+      # Most branches only add files to the core, and code that is already there
+      # cannot use a file it does not mention. Nor can the core use the window or
+      # the command. Such a branch need not repeat the core's older test files,
+      # though lint still compiles them. Any doubt runs everything.
+      - name: Choose what to test
+        id: choose
+        if: github.event_name == 'workflow_dispatch'
+        shell: bash
+        run: |
+          changed=$(git diff --name-status --no-renames origin/main...HEAD -- . ':!docs' ':!site') || changed=
+          echo "$changed"
+          modules=$(git diff -U0 origin/main...HEAD -- crates/core/src/lib.rs | sed '1,/^+++/d; /^@@/d')
+          apart=$'^(A\tcrates/core/(src|tests)(/[a-z0-9_]+)+\\.[a-z0-9]+|M\tcrates/core/src/lib\\.rs|M\tcrates/core/tests/[a-z0-9_]+\\.rs|.\tcrates/(app|cli)/(src|tests)/.*)$'
+          if [ -n "$changed" ] && ! grep -qvE "$apart" <<<"$changed" &&
+            ! grep -qvE '^(\+((pub )?mod [a-z0-9_]+;|//.*)?)?$' <<<"$modules"; then
+            tests=$(sed -nE 's#^.\tcrates/core/tests/([a-z0-9_]+)(/main)?\.rs$#--test \1#p' <<<"$changed" | tr '\n' ' ')
+            echo "core=--lib $tests" >>"$GITHUB_OUTPUT"
+          fi
+      - run: cargo test --workspace --locked ${{ steps.choose.outputs.core && '--exclude tracker-core' }}
+      - name: Test what is new in the core
+        if: steps.choose.outputs.core
+        run: cargo test --workspace --locked ${{ steps.choose.outputs.core }}
