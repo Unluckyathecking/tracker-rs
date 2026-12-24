@@ -1,0 +1,9 @@
+{
+  "siteUrl": "https://example.org",
+  "repository": "https://github.com/Unluckyathecking/tracker-rs",
+  "browserApp": "https://example.org/app/",
+  "downloads": {
+    "Windows": "https://example.org/windows.msi",
+    "macOS": "https://example.org/macos.dmg"
+  }
+}
