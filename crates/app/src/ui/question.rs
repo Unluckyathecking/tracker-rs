@@ -117,6 +117,15 @@ pub fn words(session: &Session, screen: &Screen) -> (String, String) {
     }
 }
 
+/// The question for a screen reader, as one text. It is read again when it changes, so it
+/// says which circle is on show: the words that are seen are the same for each.
+pub fn aloud(session: &Session, (title, hint): &(String, String)) -> String {
+    match session.which_chosen() {
+        Some((n, all)) => format!("{title} Circle {n} of {all}. {hint}"),
+        None => format!("{title} {hint}"),
+    }
+}
+
 /// Other answers than a click on the video. Laid out from the right.
 pub fn controls(ui: &mut Ui, session: &mut Session) {
     if session.is_done(Step::Object) && ui.button("Done").clicked() {
