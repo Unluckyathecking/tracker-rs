@@ -8,14 +8,16 @@ mod person;
 use eframe::egui::{Event, Key, Modifiers, MouseWheelSource, MouseWheelUnit, TouchPhase, vec2};
 use egui_kittest::kittest::Queryable;
 use person::{LAPTOP, LAPTOP_AT_200, Person};
+use std::cell::Cell;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command};
+use std::rc::Rc;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread::sleep;
 use std::time::{Duration, Instant, SystemTime};
 use tempfile::TempDir;
-use tracker_app::model::{LeftBehind, Tool, Unreadable};
-use tracker_app::native::Keeper;
+use tracker_app::model::{Engine, Job, LeftBehind, News, Tool, Unreadable};
+use tracker_app::native::{Keeper, Native};
 use tracker_core::demo;
 use tracker_core::project::{Project, TrackedObject, WorkingCopy, recoverable};
 use tracker_core::synth::{Pose, Scene};
@@ -49,14 +51,28 @@ impl Place {
         copies_in(self.0.path())
     }
 
+    fn copy_files(&self) -> Vec<PathBuf> {
+        let folders = std::fs::read_dir(self.copies()).into_iter().flatten();
+        let files = folders.filter_map(|one| Some(one.ok()?.path().join("project.json")));
+        files.filter(|file| file.is_file()).collect()
+    }
+
     /// The only copy there is.
     fn copy_file(&self) -> Option<PathBuf> {
-        let folders = std::fs::read_dir(self.copies()).ok()?;
-        let files = folders.filter_map(|one| Some(one.ok()?.path().join("project.json")));
-        let mut files = files.filter(|file| file.is_file());
-        let copy = files.next()?;
-        assert_eq!(files.next(), None);
-        Some(copy)
+        let mut files = self.copy_files();
+        assert!(files.len() < 2, "{files:?}");
+        files.pop()
+    }
+
+    /// The frames marked in each copy, in order.
+    fn frames_kept(&self) -> Vec<Vec<usize>> {
+        let frames = |file: &PathBuf| {
+            let project = Project::open(file).ok()?;
+            Some(project.objects[0].marks.keys().copied().collect())
+        };
+        let mut kept: Vec<_> = self.copy_files().iter().filter_map(frames).collect();
+        kept.sort();
+        kept
     }
 
     /// The work in it.
@@ -85,6 +101,39 @@ fn points(project: &Project) -> usize {
     project.objects.iter().map(|o| o.marks.len()).sum()
 }
 
+/// A disk so slow that nothing is heard of a file until it is let through.
+struct Slow {
+    engine: Native,
+    late: Vec<News>,
+    is_through: Rc<Cell<bool>>,
+}
+
+impl Engine for Slow {
+    fn start(&mut self, job: Job) {
+        self.engine.start(job);
+    }
+
+    fn news(&mut self) -> Option<News> {
+        if self.is_through.get()
+            && let Some(news) = self.late.pop()
+        {
+            return Some(news);
+        }
+        while let Some(news) = self.engine.news() {
+            let is_of_file = matches!(news, News::Saved { .. } | News::Failed(_));
+            if self.is_through.get() || !is_of_file {
+                return Some(news);
+            }
+            self.late.push(news);
+        }
+        None
+    }
+
+    fn finish(&mut self) {
+        self.engine.finish();
+    }
+}
+
 /// The window with all that keeps its work.
 struct Program {
     person: Person<'static>,
@@ -93,10 +142,40 @@ struct Program {
 
 impl Program {
     fn start(copies: PathBuf) -> Self {
+        Self::with(copies, Person::at(LAPTOP))
+    }
+
+    fn with(copies: PathBuf, person: Person<'static>) -> Self {
         Self {
-            person: Person::at(LAPTOP),
+            person,
             keeper: Keeper::new(Some(copies), Arc::new(|| {})),
         }
+    }
+
+    /// With two points on their way to `file`. Nothing is heard of it until the cell
+    /// says so.
+    fn start_saving(place: &Place, file: PathBuf) -> (Self, Rc<Cell<bool>>) {
+        let is_through = Rc::new(Cell::new(false));
+        let engine = Slow {
+            engine: Native::new(Arc::new(|| {})),
+            late: Vec::new(),
+            is_through: is_through.clone(),
+        };
+        let person = Person::with(LAPTOP, Box::new(engine));
+        let mut program = Self::with(place.copies(), person);
+        program.open(&place.video());
+        program.mark(0);
+        program.mark(2);
+        program.person.window.state_mut().desk.save_to(file);
+        program.step();
+        (program, is_through)
+    }
+
+    /// End as the real program does.
+    fn close(mut self) {
+        let window = self.person.window.state_mut();
+        window.finish();
+        self.keeper.follow(&mut window.desk);
     }
 
     fn step(&mut self) {
@@ -327,9 +406,69 @@ fn work_done_during_a_save_is_still_kept_after_it() {
     assert_eq!(points(&place.copy().unwrap()), 2);
 }
 
+/// Where a save works, or else cannot, as there is no such folder.
+fn file(place: &Place, works: bool) -> PathBuf {
+    let folder = if works { "." } else { "missing" };
+    place.0.path().join(folder).join("mine.motion")
+}
+
+#[test]
+fn opening_without_waiting_keeps_the_work_until_it_is_saved() {
+    let _alone = alone();
+    for works in [true, false] {
+        let place = Place::new();
+        let file = file(&place, works);
+        let (mut program, is_through) = Program::start_saving(&place, file.clone());
+        program.person.drop_file(&place.video());
+        program.person.click("Open without waiting");
+        program.wait("the next clip", |p| p.window.state().desk.opened() == 2);
+        program.mark(4);
+        let both = [vec![0, 2], vec![4]];
+        program.wait("both copies", |_| place.frames_kept() == both);
+
+        is_through.set(true);
+        if works {
+            program.wait("the copy to go", |_| place.frames_kept() == [[4]]);
+            assert_eq!(points(&Project::open(&file).unwrap()), 2);
+            continue;
+        }
+        program.wait("the failure", |p| {
+            let told = p.window.state().desk.problem.as_ref();
+            told.is_some_and(|why| why.contains("offered the next time"))
+        });
+        program.close();
+        assert_eq!(place.frames_kept(), both);
+        let mut program = Program::start(place.copies());
+        program.wait("the offer", |p| p.sees("“throw.mp4”, 2 points"));
+        assert_eq!(program.person.window.state().desk.offered().len(), 2);
+    }
+}
+
+#[test]
+fn closing_without_waiting_keeps_the_work_unless_it_is_known_to_be_saved() {
+    let _alone = alone();
+    // The last one is saved, but too late for the program to know.
+    for (works, is_heard) in [(true, true), (false, true), (true, false)] {
+        let place = Place::new();
+        let (mut program, is_through) = Program::start_saving(&place, file(&place, works));
+        program.person.window.state_mut().desk.quit();
+        program.person.look();
+        program.person.click("Close without waiting");
+        program.step();
+        assert!(program.person.window.state().desk.may_quit());
+        is_through.set(is_heard);
+        program.close();
+        if works && is_heard {
+            assert!(place.is_clear());
+        } else {
+            assert_eq!(place.frames_kept(), [[0, 2]]);
+        }
+    }
+}
+
 /// The next clip opens while the user is still to say which version to keep, or before.
 #[test]
-fn the_user_is_told_of_work_that_was_not_saved_before_the_next_clip_opened() {
+fn work_that_was_not_saved_before_the_next_clip_opened_is_offered() {
     let _alone = alone();
     let place = Place::new();
     let file = place.0.path().join("mine.motion");
@@ -355,12 +494,12 @@ fn the_user_is_told_of_work_that_was_not_saved_before_the_next_clip_opened() {
     assert!(desk.changed().is_none());
     let told = desk.problem.clone().expect("it is told");
     assert!(told.starts_with("mine.motion was not saved"), "{told}");
+    assert!(told.contains("offered the next time"), "{told}");
     assert_eq!(Project::open(&file).unwrap(), other);
-    // The copy is always of the clip that is open.
+    // Beside it there is the copy of the clip that is open.
     program.mark(4);
-    drop(program);
-    let kept = place.copy().unwrap();
-    assert!(kept.objects[0].marks.keys().eq(&[4]));
+    program.close();
+    assert_eq!(place.frames_kept(), [vec![0, 2], vec![4]]);
 }
 
 fn whole() -> Project {

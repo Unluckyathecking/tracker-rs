@@ -97,6 +97,14 @@ impl Window {
         }
     }
 
+    /// Finish what is being written, and hear what came of it. For just before the
+    /// program ends.
+    pub fn finish(&mut self) {
+        self.desk.exchange(&mut *self.engine, &mut self.pictures);
+        self.engine.finish();
+        self.desk.exchange(&mut *self.engine, &mut self.pictures);
+    }
+
     pub fn ui(&mut self, ui: &mut Ui) {
         self.take_files(ui);
         if theme::is_short(ui) {
