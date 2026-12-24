@@ -179,9 +179,17 @@ fn a_click_that_adds_no_more_points_is_known() {
     assert_eq!((s.frame(), frames(&s).len()), (22, 22));
 
     // The same places again are nothing new.
-    let mut s = lost();
-    follow_and_lose(&mut s, 10, 20);
-    assert!(s.is_stuck());
+    let stuck = || {
+        let mut s = lost();
+        follow_and_lose(&mut s, 10, 20);
+        assert!(s.is_stuck());
+        s
+    };
+    let mut s = stuck();
+    s.undo();
+    assert!(!s.is_stuck());
+
+    let mut s = stuck();
     s.use_tool(Some(Tool::Mark));
     assert!(!s.is_stuck());
     s.click(20, place(20));
