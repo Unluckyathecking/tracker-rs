@@ -2,12 +2,19 @@
 
 mod throw;
 
-use throw::{CLICK, Coverage, G, HEIGHT, analyse, error, follow, mark, place, project, time};
+use throw::{
+    CLICK, Coverage, G, HEIGHT, analyse, error, follow_linked, mark, place, project, time,
+};
 use tracker_core::analysis::{Quantity, Row};
 use tracker_core::calibration::Scale;
 use tracker_core::geom::Point;
 use tracker_core::project::{Axis, ClipRange, FitChoice, Mark, Project};
 use tracker_core::synth::Noise;
+
+/// Tracking whose errors have nothing to do with each other.
+fn follow(frames: std::ops::Range<usize>, run: u32, rng: &mut Noise) -> Vec<(usize, Mark)> {
+    follow_linked(frames, run, 0.0, rng)
+}
 
 #[test]
 fn g_is_right_after_carrying_on_from_a_second_click() {

@@ -46,12 +46,24 @@ pub fn mark(frame: usize, off: Point, sigma: f64, run: Option<u32>) -> (usize, M
 
 /// Tracking from one click. The clicked place is no better than those that follow, though
 /// tracking gives it no error.
-pub fn follow(frames: std::ops::Range<usize>, run: u32, rng: &mut Noise) -> Vec<(usize, Mark)> {
+/// Neighbouring frames have this correlation, `link`, between their errors.
+pub fn follow_linked(
+    frames: std::ops::Range<usize>,
+    run: u32,
+    link: f64,
+    rng: &mut Noise,
+) -> Vec<(usize, Mark)> {
     let click = error(rng, CLICK);
     let first = frames.start;
+    let mut off = Point::new(0.0, 0.0);
     let marks = frames.map(|frame| {
-        let stated = if frame == first { 0.0 } else { STATED };
-        mark(frame, click + error(rng, SCATTER), stated, Some(run))
+        let (stated, new) = if frame == first {
+            (0.0, 1.0)
+        } else {
+            (STATED, (1.0 - link * link).sqrt())
+        };
+        off = off * link + error(rng, SCATTER * new);
+        mark(frame, click + off, stated, Some(run))
     });
     marks.collect()
 }
@@ -79,7 +91,7 @@ pub fn analyse(project: &Project) -> Analysis {
 }
 
 /// Counts how often 95 % intervals hold the truth.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub struct Coverage {
     inside: u32,
     total: u32,

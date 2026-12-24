@@ -3,7 +3,9 @@
 mod throw;
 
 use std::collections::BTreeMap;
-use throw::{CLICK, Coverage, G, HEIGHT, analyse, error, follow, mark, place, project, time};
+use throw::{
+    CLICK, Coverage, G, HEIGHT, analyse, error, follow_linked, mark, place, project, time,
+};
 use tracker_core::analysis::{Analysis, Quantity, Row};
 use tracker_core::fit::{Datum, fit_runs};
 use tracker_core::geom::{Measured, Point};
@@ -15,8 +17,9 @@ use tracker_core::synth::Noise;
 const CLIPS: usize = 6000;
 
 /// Clips of one object with every way for a place to share an error with its zero. Zero is
-/// the first mark, unless it is placed in the corner that `place` counts from.
-fn clips(rng: &mut Noise) -> Vec<(&'static str, Project)> {
+/// the first mark, unless it is placed in the corner that `place` counts from. `link` is
+/// between the errors of neighbouring frames in tracking.
+fn clips(link: f64, rng: &mut Noise) -> Vec<(&'static str, Project)> {
     let mut by_hand = |frames: &[usize]| -> Vec<(usize, Mark)> {
         let marks = frames.iter();
         let marks = marks.map(|k| mark(*k, error(rng, CLICK), CLICK, None));
@@ -25,9 +28,13 @@ fn clips(rng: &mut Noise) -> Vec<(&'static str, Project)> {
     // Enough of them for their scatter to be well known.
     let dozen: Vec<usize> = (0..48).step_by(4).collect();
     let (dozen, one) = (by_hand(&dozen), by_hand(&[0]));
-    let whole = follow(0..40, 0, rng);
-    let halves = [follow(0..15, 0, rng), follow(15..40, 1, rng)].concat();
-    let mixed = [one, follow(5..40, 0, rng)].concat();
+    let whole = follow_linked(0..40, 0, link, rng);
+    let halves = [
+        follow_linked(0..15, 0, link, rng),
+        follow_linked(15..40, 1, link, rng),
+    ]
+    .concat();
+    let mixed = [one, follow_linked(5..40, 0, link, rng)].concat();
     let from_a_mark = |marks: &[(usize, Mark)]| {
         let mut project = project(marks.iter().copied());
         project.calibration.origin = None;
@@ -42,9 +49,9 @@ fn clips(rng: &mut Noise) -> Vec<(&'static str, Project)> {
         step: 1.try_into().unwrap(),
     });
     // The same number of its run must not make it the same click.
-    let mut beside = from_a_mark(&follow(5..40, 0, rng));
+    let mut beside = from_a_mark(&follow_linked(5..40, 0, link, rng));
     let mut other = TrackedObject::new("B");
-    other.marks = follow(0..40, 0, rng).into_iter().collect();
+    other.marks = follow_linked(0..40, 0, link, rng).into_iter().collect();
     beside.objects.push(other);
     vec![
         ("tracked from zero", from_a_mark(&whole)),
@@ -68,14 +75,14 @@ fn true_zero(project: &Project) -> (f64, f64) {
     }
 }
 
-#[test]
-fn places_are_as_certain_as_they_say_whatever_they_are_measured_from() {
+/// How often the interval of the last place holds, for each clip.
+fn last_places(link: f64) -> Vec<(String, Coverage)> {
     let mut rng = Noise::new(31);
-    let mut held: Vec<(&str, Coverage)> = Vec::new();
+    let mut held: Vec<(String, Coverage)> = Vec::new();
     for _ in 0..CLIPS {
-        for (k, (name, project)) in clips(&mut rng).into_iter().enumerate() {
+        for (k, (name, project)) in clips(link, &mut rng).into_iter().enumerate() {
             if held.len() == k {
-                held.push((name, Coverage::default()));
+                held.push((format!("the last place, {name}"), Coverage::default()));
             }
             let analysis = analyse(&project);
             let row = analysis.rows.last().unwrap();
@@ -85,49 +92,117 @@ fn places_are_as_certain_as_they_say_whatever_they_are_measured_from() {
                 .add(analysis.value(row, Quantity::Y).unwrap(), truth);
         }
     }
+    held
+}
+
+/// The same for each parameter of the curve.
+fn curves(link: f64) -> Vec<(String, Coverage)> {
+    const NAMES: [&str; 3] = ["height", "speed", "g"];
+    let mut rng = Noise::new(32);
+    let mut held: Vec<(String, Coverage)> = Vec::new();
+    for _ in 0..CLIPS {
+        for (k, (name, project)) in clips(link, &mut rng).into_iter().enumerate() {
+            if held.len() == 3 * k {
+                let names = NAMES.map(|what| format!("{what} of the curve, {name}"));
+                held.extend(names.map(|name| (name, Coverage::default())));
+            }
+            let (start, height) = true_zero(&project);
+            let truth = [place(start).y - height, 1275.0 - G * start, -G];
+            let found = analyse(&project).fit(HEIGHT).unwrap().parameters;
+            for (((_, coverage), p), truth) in held[3 * k..].iter_mut().zip(found).zip(truth) {
+                coverage.add(p, truth);
+            }
+        }
+    }
+    held
+}
+
+#[test]
+fn places_are_as_certain_as_they_say_whatever_they_are_measured_from() {
+    let held = last_places(0.0);
     for (name, coverage) in &held {
-        coverage.share(&format!("the last place, {name}"));
+        coverage.share(name);
     }
     for (name, coverage) in &held {
-        coverage.check(&format!("the last place, {name}"));
+        coverage.check(name);
     }
 }
 
 #[test]
 fn the_start_of_a_curve_is_as_certain_as_it_says_whatever_it_is_measured_from() {
-    let mut rng = Noise::new(32);
-    let mut held: Vec<(&str, [Coverage; 3])> = Vec::new();
-    for _ in 0..CLIPS {
-        for (k, (name, project)) in clips(&mut rng).into_iter().enumerate() {
-            if held.len() == k {
-                held.push((name, Default::default()));
-            }
-            let (start, height) = true_zero(&project);
-            let truth = [place(start).y - height, 1275.0 - G * start, -G];
-            let found = analyse(&project).fit(HEIGHT).unwrap().parameters;
-            for ((coverage, p), truth) in held[k].1.iter_mut().zip(found).zip(truth) {
-                coverage.add(p, truth);
-            }
-        }
+    let held = curves(0.0);
+    for (name, coverage) in &held {
+        coverage.share(name);
     }
-    let each = || {
-        held.iter().flat_map(|(name, all)| {
-            let names = ["height", "speed", "g"];
-            let names = names.map(|what| format!("{what} of the curve, {name}"));
-            names.into_iter().zip(all)
-        })
-    };
-    for (name, coverage) in each() {
-        coverage.share(&name);
-    }
-    for (name, coverage) in each() {
+    for (name, coverage) in &held {
         if name == "height of the curve, by hand" {
             // How far the curve lies from its zero is then a good part of the scatter
             // that it is judged by, so the allowance for few points is too large. It holds
             // 98.8 % of the time, whatever the draw.
-            assert!((0.92..=0.995).contains(&coverage.share(&name)));
+            assert!((0.92..=0.995).contains(&coverage.share(name)));
         } else {
-            coverage.check(&name);
+            coverage.check(name);
+        }
+    }
+}
+
+/// Known shortfalls, and not a pass. An interval should hold the truth 92 to 98 % of the
+/// time, but where tracking puts neighbouring frames off together, these do so less often.
+/// Until that is mended they must at least get no worse than these floors, about 1 % below
+/// what each holds. Raise a floor when its case gets better. At 92 % the test asks for its
+/// line to be taken out.
+const KNOWN_SHORTFALLS: [(&str, f64); 17] = [
+    ("the last place, tracked from zero", 0.83),
+    ("the last place, tracked from zero, left out", 0.83),
+    ("the last place, tracked from before zero", 0.83),
+    ("speed of the curve, tracked from zero", 0.895),
+    ("g of the curve, tracked from zero", 0.895),
+    ("speed of the curve, tracked from zero, left out", 0.89),
+    ("g of the curve, tracked from zero, left out", 0.89),
+    ("speed of the curve, tracked from before zero", 0.865),
+    ("g of the curve, tracked from before zero", 0.865),
+    ("speed of the curve, tracked, clicked again", 0.89),
+    ("g of the curve, tracked, clicked again", 0.89),
+    ("speed of the curve, tracked, zero by hand", 0.88),
+    ("g of the curve, tracked, zero by hand", 0.88),
+    ("speed of the curve, tracked, zero of another object", 0.88),
+    ("g of the curve, tracked, zero of another object", 0.88),
+    ("speed of the curve, tracked, zero placed", 0.895),
+    ("g of the curve, tracked, zero placed", 0.895),
+];
+
+/// Heights measured from a place that the curve itself goes through. These are stated a
+/// little too wide, which is the safe side.
+const TOO_WIDE: [&str; 3] = [
+    "height of the curve, tracked from zero",
+    "height of the curve, tracked from before zero",
+    "height of the curve, by hand",
+];
+
+#[test]
+fn linked_errors_make_some_uncertainties_too_small_by_no_more_than_is_known() {
+    // A made-up strength, not one measured in videos.
+    const LINK: f64 = 0.45;
+    let held = [last_places(LINK), curves(LINK)].concat();
+    let shares: Vec<(&str, f64)> = held
+        .iter()
+        .map(|(name, coverage)| (name.as_str(), coverage.share(name)))
+        .collect();
+    let floors = BTreeMap::from(KNOWN_SHORTFALLS);
+    for name in floors.keys().chain(&TOO_WIDE) {
+        assert!(shares.iter().any(|(known, _)| known == name), "{name}");
+    }
+    for (name, share) in shares {
+        if let Some(floor) = floors.get(name) {
+            println!("KNOWN SHORTFALL: {name} holds {share:.3}, and should hold 0.92 to 0.98");
+            assert!((*floor..0.92).contains(&share), "{name}: {share}");
+        } else {
+            let most = if TOO_WIDE.contains(&name) {
+                0.995
+            } else {
+                0.98
+            };
+            assert!((0.92..=most).contains(&share), "{name}: {share}");
         }
     }
 }
@@ -158,7 +233,7 @@ fn a_zero_put_by_hand_and_left_out_is_judged_by_the_other_marks() {
 #[test]
 fn a_zero_changes_no_uncertainty_but_that_of_places() {
     let mut rng = Noise::new(33);
-    for (name, mut project) in clips(&mut rng) {
+    for (name, mut project) in clips(0.0, &mut rng) {
         let first = analyse(&project);
         project.calibration.origin = Some(Point::new(3.0, 4.0));
         let second = analyse(&project);
@@ -184,7 +259,7 @@ fn a_zero_changes_no_uncertainty_but_that_of_places() {
 #[test]
 fn speeds_and_g_hold_nothing_but_the_scatter_about_the_curve() {
     let mut rng = Noise::new(35);
-    for (name, project) in clips(&mut rng) {
+    for (name, project) in clips(0.0, &mut rng) {
         let analysis = analyse(&project);
         let mut runs: BTreeMap<Option<u32>, Vec<Datum>> = BTreeMap::new();
         for row in &analysis.rows {
@@ -212,7 +287,7 @@ fn speeds_and_g_hold_nothing_but_the_scatter_about_the_curve() {
 #[test]
 fn the_mark_that_is_zero_is_exactly_zero() {
     let mut rng = Noise::new(34);
-    for (name, project) in clips(&mut rng) {
+    for (name, project) in clips(0.0, &mut rng) {
         let analysis = analyse(&project);
         let is_zero = |row: &Row| {
             let place = [Quantity::X, Quantity::Y].map(|q| analysis.value(row, q).unwrap());
