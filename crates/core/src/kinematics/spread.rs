@@ -5,6 +5,7 @@
 //! bends more than a quadratic can. Both are judged here from quartics through longer
 //! stretches of the same track.
 
+use super::noise::hidden_by;
 use super::{Datum, Errors, median, nearest_range};
 use crate::geom::small_sample_widening_between;
 use nalgebra::SMatrix;
@@ -34,8 +35,10 @@ const LEAST: f64 = 0.1;
 
 /// The errors of single places.
 pub(super) struct Noise {
-    /// Real scatter over the stated.
-    level: f64,
+    /// Real scatter over the stated, or each point's own if there are too few to see links.
+    level: Option<f64>,
+    /// How much larger the errors are than each point's own scatter shows.
+    hidden: f64,
     /// Correlation between the errors of neighbouring frames.
     link: f64,
     /// Usual time between frames.
@@ -47,11 +50,12 @@ pub(super) struct Noise {
 }
 
 impl Noise {
-    /// Separate errors of a known size.
-    pub(super) fn separate(runs: &[Vec<Datum>], level: f64) -> Self {
+    /// Separate errors, of the size that each point has.
+    pub(super) fn separate(runs: &[Vec<Datum>]) -> Self {
         let steps = runs.iter().flat_map(|run| run.windows(2));
         Self {
-            level,
+            level: None,
+            hidden: 1.0,
             link: 0.0,
             step: median(steps.map(|p| p[1].time - p[0].time).collect()),
             fair: 1.0,
@@ -59,9 +63,9 @@ impl Noise {
         }
     }
 
-    /// `few` is the scatter to use when there are too few points to see links.
-    pub(super) fn judge(runs: &[Vec<Datum>], few: f64) -> Self {
-        let separate = Self::separate(runs, few);
+    /// Errors that may be linked, or separate ones if there are too few points to see.
+    pub(super) fn judge(runs: &[Vec<Datum>]) -> Self {
+        let separate = Self::separate(runs);
         let step = separate.step;
         let stretches: Vec<Vec<Stretch>> = runs.iter().map(|run| cut(run, STRETCH)).collect();
         let usual = usual_half(stretches.iter().flatten(), STRETCH, step);
@@ -92,13 +96,26 @@ impl Noise {
             .filter(|link| *link > CLEAR_LINK / (points as f64).sqrt())
             .unwrap_or(0.0);
         let left = EXPECTED.own(link);
+        let level = (own / (count * left)).sqrt().max(LEAST);
         Self {
-            level: (own / (count * left)).sqrt().max(LEAST)
-                * small_sample_widening_between(spare_points(&good)),
+            level: Some(level * small_sample_widening_between(spare_points(&good))),
+            hidden: 1.0,
             link,
             step,
             fair: left / (STRETCH - POWERS) as f64,
             worst,
+        }
+    }
+
+    /// The same scatter, if neighbours are linked at least this much.
+    pub(super) fn at_least(&self, link: f64) -> Self {
+        let link = link.max(self.link);
+        let shown = |link| EXPECTED.own(link).sqrt();
+        Self {
+            level: self.level.map(|l| l * shown(self.link) / shown(link)),
+            hidden: hidden_by(link),
+            link,
+            ..*self
         }
     }
 
@@ -114,12 +131,16 @@ impl Noise {
     fn variance(&self, points: &[Datum], fades: &[f64], weights: impl Iterator<Item = f64>) -> f64 {
         let (mut sum, mut last, mut carried) = (0.0, 0.0, 0.0);
         for ((weight, point), fade) in weights.zip(points).zip(fades) {
-            let part = weight * point.sigma;
+            let part = weight * point.sigma * self.level_at(point);
             carried = (carried + last) * fade;
             sum += part * (part + 2.0 * carried);
             last = part;
         }
-        sum.max(0.0) * self.level * self.level
+        sum.max(0.0)
+    }
+
+    fn level_at(&self, point: &Datum) -> f64 {
+        self.level.unwrap_or(point.noise * self.hidden)
     }
 }
 
@@ -151,6 +172,7 @@ impl Expected {
                 time: i as f64,
                 value: 0.0,
                 sigma: 1.0,
+                noise: 1.0,
             })
             .collect();
         let half = (STRETCH - 1) as f64 / 2.0;
@@ -210,6 +232,8 @@ pub(super) struct Bends<'a> {
     noise: &'a Noise,
     length: usize,
     fades: Vec<f64>,
+    /// A link that need not show, and what it makes each point keep.
+    assumed: Option<(&'a Noise, Vec<f64>)>,
     /// None if only the scatter is wanted.
     stretches: Vec<Stretch>,
     /// Half of the time that stretches without a gap last.
@@ -223,6 +247,7 @@ impl<'a> Bends<'a> {
         points: &'a [Datum],
         window: usize,
         noise: &'a Noise,
+        assumed: Option<&'a Noise>,
         errors: Errors,
     ) -> Self {
         let length = if points.len() >= LONG {
@@ -231,7 +256,7 @@ impl<'a> Bends<'a> {
             SHORT_STRETCH.max(window + window / 2)
         }
         .min(points.len());
-        let stretches = if length > POWERS && errors == Errors::All {
+        let stretches = if length > POWERS && errors != Errors::Scatter {
             cut(points, length)
         } else {
             Vec::new()
@@ -249,6 +274,7 @@ impl<'a> Bends<'a> {
             length,
             usual: usual_half(stretches.iter(), length, noise.step),
             fades,
+            assumed: assumed.map(|noise| (noise, noise.fades(points))),
             stretches,
             variances,
         }
@@ -281,7 +307,7 @@ impl<'a> Bends<'a> {
         let misfit = holding.map_or(0.0, |first| self.stretches[first].misfit());
         // Nothing smooth fits near a bounce, so its misfit counts as scatter there.
         let rougher = if misfit > self.noise.worst {
-            (misfit / self.noise.fair / self.noise.level.powi(2)).max(1.0)
+            (misfit / self.noise.fair / self.noise.level_at(&self.points[i]).powi(2)).max(1.0)
         } else {
             1.0
         };
@@ -299,9 +325,12 @@ impl<'a> Bends<'a> {
             let (third, fourth) = (from(3).powi(2), from(4).powi(2));
             // Away from its middle, a stretch's fourth power bends as a third does.
             let missed = third * (bend[0] + (4.0 * off).powi(2) * bend[1]) + fourth * bend[1];
-            let scatter = self
-                .noise
-                .variance(points, &self.fades[range.start..], weights());
+            let of = |noise: &Noise, fades: &[f64]| {
+                noise.variance(points, &fades[range.start..], weights())
+            };
+            let seen = of(self.noise, &self.fades);
+            let assumed = self.assumed.as_ref().map_or(0.0, |(n, f)| of(n, f));
+            let scatter = seen.max(assumed);
             (scatter * rougher + missed).sqrt()
         }))
     }
