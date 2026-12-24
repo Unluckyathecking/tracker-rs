@@ -1,7 +1,7 @@
 """Films of dropped objects, taken one by one from a large published archive.
 
     drops.py overview OUT      sheets with the first picture of every film, to choose set-ups by eye
-    drops.py strips OUT ID...  sixteen moments of each of these films, to see what falls and when
+    drops.py strips OUT ID...  twelve moments of each of these films, or of frames A to B in ID:A-B
     drops.py fetch OUT ID...   the chosen films
 
 The films are PisaBench by C. Li and others, "PISA Experiments: Exploring Physics Post-Training for
@@ -101,7 +101,8 @@ def overview(archive, out):
 
 def strips(archive, out, wanted):
     films = members(archive, "movie.mp4")
-    for name in wanted:
+    for part in wanted:
+        name, _, between = part.partition(":")
         folder = films[name].filename.rsplit("/", 1)[0] + "/"
         others = [i.filename[len(folder) :] for i in archive.infolist() if i.filename.startswith(folder)]
         film = out / f"{name}.mp4"
@@ -109,11 +110,11 @@ def strips(archive, out, wanted):
         asked = "stream=width,height,avg_frame_rate,nb_read_packets"
         facts = run("ffprobe", "-v", "error", "-select_streams", "v:0", "-count_packets", "-show_entries", asked,
                     "-of", "csv=p=0", film).decode().strip()
-        frames = int(facts.split(",")[-1])
-        chosen = sorted({round(k * (frames - 1) / 15) for k in range(16)})
+        first, last = map(int, between.split("-")) if between else (0, int(facts.split(",")[-1]) - 1)
+        chosen = sorted({round(first + k * (last - first) / 11) for k in range(12)})
         pick = "+".join(f"eq(n\\,{f})" for f in chosen)
         run("ffmpeg", "-v", "error", "-nostdin", "-i", film, "-vf",
-            f"select={pick},scale={SIDE}:-2,tile=8x2", "-frames:v", "1", out / f"{name}.png")
+            f"select={pick},scale=480:-2,tile=6x2", "-frames:v", "1", out / f"{name}.png")
         film.unlink()
         with (out / "facts.txt").open("a") as notes:
             print(name, facts, chosen, [o for o in others if not o.endswith(".jpg")], file=notes)
