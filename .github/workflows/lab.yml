@@ -1,0 +1,21 @@
+name: Lab
+on:
+  push:
+    branches: [places-look-2]
+permissions:
+  contents: read
+jobs:
+  without:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [0]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup show active-toolchain || rustup toolchain install
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg libwayland-dev
+      - run: python3 lab/without.py ${{ matrix.part }}
