@@ -151,6 +151,12 @@ impl Window {
                 .default_size(0.5 * width)
                 .size_range(300.0_f32.min(0.5 * width)..=(width - 240.0).max(0.5 * width))
                 .show(ui, |ui| chart::show(ui, session, &mut self.screen));
+            if theme::is_short(ui) && session.left_out().is_some() {
+                let card = Frame::new().fill(theme::palette(ui).panel).inner_margin(4);
+                Panel::bottom("left out")
+                    .frame(card)
+                    .show(ui, |ui| results::left_out(ui, session));
+            }
         }
         let surround = Color32::from_rgb(0x0B, 0x10, 0x12);
         CentralPanel::default()
