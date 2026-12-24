@@ -10,13 +10,13 @@ fn stopped(
     size: Vec2,
     folder: &Path,
     video: &Path,
-    unit: Option<&str>,
+    given: Option<(f64, &str)>,
     objects: usize,
 ) -> Person<'static> {
     let mut project = Project::new(Clip::of(&Video::open(video).unwrap()));
-    if let Some(unit) = unit {
+    if let Some((length, unit)) = given {
         let (a, b) = demo::ROD;
-        project.calibration.scale = Some(Scale::Line { a, b, length: 1.0 });
+        project.calibration.scale = Some(Scale::Line { a, b, length });
         project.calibration.unit = unit.into();
     }
     for name in ["Ball", "Another ball"].into_iter().take(objects) {
@@ -34,6 +34,18 @@ fn stopped(
     person.wait("tracking to stop", |p| p.is_tracked());
     person
 }
+
+/// The same metre rule in each unit, and two more that a unit alone makes long.
+const GIVEN: [Option<(f64, &str)>; 8] = [
+    None,
+    Some((1.0, "m")),
+    Some((100.0, "cm")),
+    Some((1000.0, "mm")),
+    Some((0.001, "km")),
+    Some((100.0, "centimetres")),
+    Some((1.0, "cm")),
+    Some((1.0, "centimetres")),
+];
 
 /// The words in and under the graph's panel, and where they are.
 fn words(person: &Person<'_>) -> String {
@@ -67,15 +79,15 @@ fn the_graph_stays_large_enough_with_a_long_unit() {
     ];
     let (mut heights, mut small) = (Vec::new(), Vec::new());
     for (name, video) in &clips {
-        for unit in [None, Some("m"), Some("centimetres")] {
+        for given in GIVEN {
             for objects in [1, 2] {
-                let mut person = stopped(LAPTOP_AT_200, &folder, video, unit, objects);
+                let mut person = stopped(LAPTOP_AT_200, &folder, video, given, objects);
                 for button in [None, Some("Straight line"), Some("Parabola")] {
                     if let Some(button) = button {
                         person.click(button);
                     }
                     let height = LAPTOP.x / LAPTOP_AT_200.x * person.graph_height();
-                    let state = format!("{name}, {unit:?}, {objects}, {button:?}: {height}");
+                    let state = format!("{name}, {given:?}, {objects}, {button:?}: {height}");
                     if height < 150.0 {
                         small.push(format!("{state}\n{}", words(&person)));
                     }
