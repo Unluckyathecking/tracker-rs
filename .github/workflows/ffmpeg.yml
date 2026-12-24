@@ -7,6 +7,7 @@ on:
     paths: &paths
       - packaging/ffmpeg/**
       - .github/workflows/ffmpeg.yml
+      - .github/passed.sh
       # Code that starts to need a part of ffmpeg we left out should fail here.
       - crates/core/src/video/**
       - crates/core/src/demo.rs
@@ -20,24 +21,81 @@ on:
     branches: [main]
     paths: *paths
   workflow_dispatch:
+  # package.yml ships what this builds.
+  workflow_call:
+    inputs:
+      fresh:
+        description: Build from source even if a kept build matches
+        type: boolean
+        default: false
+      only_build:
+        description: Leave the tests to a run of this workflow by itself
+        type: boolean
+        default: false
 
 permissions:
   contents: read
 
 concurrency:
-  group: ffmpeg-${{ github.event_name }}-${{ github.ref }}
-  cancel-in-progress: true
+  # In a call these are the caller's, so that a call and a push do not cancel each other.
+  group: ffmpeg-${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ !inputs.fresh }}
 
 jobs:
+  # What needs no machine again. Macs are few, so none is taken only to fetch a file.
+  # This never skips itself, because GitHub would then skip what comes after it.
+  earlier:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      passed: ${{ steps.earlier.outputs.passed }}
+      macos: ${{ steps.macos.outputs.cache-hit }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # ci.yml says why. A caller needs the program itself, so this is not for calls.
+      - id: earlier
+        if: github.event_name == 'push' && github.workflow == 'ffmpeg'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BEFORE: ${{ github.event.before }}
+          JOBS: |-
+            test linux on ubuntu-latest
+            test windows on windows-latest
+            test macos on macos-latest
+            test macos on macos-15-intel
+          CACHES: |-
+            ffmpeg-linux-
+            ffmpeg-windows-
+            ffmpeg-macos-
+        run: .github/passed.sh ffmpeg.yml "$JOBS" "$CACHES"
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: macos
+        if: ${{ !inputs.fresh && steps.earlier.outputs.passed != 'true' }}
+        with:
+          path: out
+          key: ffmpeg-macos-macos-latest-${{ hashFiles('packaging/ffmpeg/build.sh') }}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: steps.macos.outputs.cache-hit == 'true'
+        with:
+          name: ffmpeg-macos
+          path: out
+          if-no-files-found: error
+
   build:
+    needs: earlier
+    if: needs.earlier.outputs.passed != 'true'
     strategy:
       fail-fast: false
       matrix:
-        include:
-          # The oldest hosted Linux, so that the program runs on older systems too.
-          - { target: linux, os: ubuntu-22.04 }
-          - { target: windows, os: ubuntu-24.04 }
-          - { target: macos, os: macos-latest }
+        # The oldest hosted Linux, so that the program runs on older systems too.
+        include: ${{ fromJSON(needs.earlier.outputs.macos == 'true'
+          && '[{"target":"linux","os":"ubuntu-22.04"},{"target":"windows","os":"ubuntu-24.04"}]'
+          || '[{"target":"linux","os":"ubuntu-22.04"},{"target":"windows","os":"ubuntu-24.04"},{"target":"macos","os":"macos-latest"}]') }}
     name: build ${{ matrix.target }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
@@ -47,6 +105,7 @@ jobs:
           persist-credentials: false
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         id: built
+        if: ${{ !inputs.fresh }}
         with:
           path: out
           key: ffmpeg-${{ matrix.target }}-${{ matrix.os }}-${{ hashFiles('packaging/ffmpeg/build.sh') }}
@@ -69,6 +128,8 @@ jobs:
 
   # Clips from a full ffmpeg, as ours writes few codecs.
   clips:
+    needs: earlier
+    if: ${{ !inputs.only_build && needs.earlier.outputs.passed != 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -91,6 +152,7 @@ jobs:
 
   # On fresh machines, which have none of the tools that built it.
   test:
+    if: ${{ !inputs.only_build }}
     needs: [build, clips]
     strategy:
       fail-fast: false
@@ -128,7 +190,8 @@ jobs:
           "$TRACKER_FFMPEG" -hide_banner -L
       - name: No other ffmpeg is here for the tests to find
         run: |
-          if command -v ffmpeg || ls /{opt/homebrew,usr/local,usr}/bin/ffmpeg 2>/dev/null; then
+          if command -v ffmpeg || [ -e /opt/homebrew/bin/ffmpeg ] ||
+            [ -e /usr/local/bin/ffmpeg ] || [ -e /usr/bin/ffmpeg ]; then
             exit 1
           fi
       - run: cargo test -p tracker-core --locked
