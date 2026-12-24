@@ -1,0 +1,39 @@
+name: Pictures of the window
+
+on:
+  push:
+    branches: [table-shots]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: table-shots
+  cancel-in-progress: true
+
+jobs:
+  linux:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup show active-toolchain || rustup toolchain install
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - name: Install ffmpeg, a virtual screen and tools to drive it
+        timeout-minutes: 5
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends ffmpeg libwayland-dev \
+            zenity xvfb openbox xdotool x11-utils libgl1-mesa-dri libglx-mesa0 libegl1 libxkbcommon-x11-0
+      - run: cargo build --locked -p tracker-app
+      - run: mkdir -p shots && timeout 120 bash .github/shots/linux.sh probe
+      - run: cargo test --locked -p tracker-app --test shots
+      - run: timeout 1200 bash .github/shots/linux.sh
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: linux
+          path: shots
+
