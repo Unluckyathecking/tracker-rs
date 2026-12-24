@@ -6,7 +6,7 @@ use super::{Graph, GraphError, Point, points};
 use crate::table::{Column, Decimal, Table, superscript, with_unit};
 use std::fmt::Write;
 
-const WIDTH: f64 = 800.0;
+pub(super) const WIDTH: f64 = 800.0;
 const PLOT_HEIGHT: f64 = 440.0;
 const MARGIN: f64 = 18.0;
 const TITLE: f64 = 20.0;
@@ -23,8 +23,22 @@ const BAR: &str = "#5b7a8c";
 const LINE: &str = "#d55e00";
 const LEFT_OUT: &str = "#8a8a8a";
 
+pub(super) struct Drawing {
+    pub svg: String,
+    /// It is always [`WIDTH`] wide.
+    pub height: f64,
+}
+
 /// The graph as a drawing that stays sharp at any size.
 pub fn svg(table: &Table, graph: &Graph, decimal: Decimal) -> Result<String, GraphError> {
+    drawing(table, graph, decimal).map(|drawing| drawing.svg)
+}
+
+pub(super) fn drawing(
+    table: &Table,
+    graph: &Graph,
+    decimal: Decimal,
+) -> Result<Drawing, GraphError> {
     let points = points(table, graph)?;
     let curve = graph.best_fit.as_ref().map_or(&[][..], |fit| &fit.curve);
     if curve.iter().any(|(x, y)| !(x.is_finite() && y.is_finite())) {
@@ -59,14 +73,15 @@ pub fn svg(table: &Table, graph: &Graph, decimal: Decimal) -> Result<String, Gra
         "" => format!("{} against {}", y_column.heading(), x_column.heading()),
         title => title.to_owned(),
     };
-    Ok(format!(
+    let svg = format!(
         "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"{WIDTH}\" height=\"{height}\" \
          viewBox=\"0 0 {WIDTH} {height}\" role=\"img\" fill=\"none\" \
          font-family=\"DejaVu Sans, Verdana, Arial, sans-serif\">\n\
          <title>{}</title>\n\
          <rect width=\"{WIDTH}\" height=\"{height}\" fill=\"#ffffff\"/>\n{body}</svg>\n",
         escaped(&about)
-    ))
+    );
+    Ok(Drawing { svg, height })
 }
 
 /// Smallest and largest of the points with their error bars, and of the line.
