@@ -1,6 +1,7 @@
 //! A person at the window, with real video, real tracking and real input events.
 
 mod clips;
+mod closer;
 mod early;
 mod gap;
 mod graph;
@@ -234,7 +235,7 @@ fn a_frame_without_a_picture_is_named_and_passed_over() {
     for frame in 0..gap::MISSING {
         assert_eq!(person.session().frame(), frame);
         person.wait("its picture", |p| p.window.state().is_up_to_date());
-        person.click_on_video(Point::new(20.0, 20.0));
+        person.click_on_video(Point::new(20.0 + 10.0 * frame as f64, 20.0));
     }
     person.wait("the gap", |p| p.window.state().is_up_to_date());
     person.window.get_by(|node| {

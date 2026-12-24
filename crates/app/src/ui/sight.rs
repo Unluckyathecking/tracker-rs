@@ -257,6 +257,11 @@ impl Sight {
         );
     }
 
+    /// Where the picture sent last is.
+    pub fn view(&self) -> Option<View> {
+        Some(self.sent?.view)
+    }
+
     /// The picture that a key or click of this pass is about. Nothing if that is not
     /// certain, or if another has been asked for. Tracking runs ahead of the
     /// pictures, so meanwhile it is whichever is on show.
