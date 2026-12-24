@@ -1,10 +1,9 @@
-//! Finding the object under a click: the strongest circular edge around it
-//! (Daugman 1993).
+//! Finding the object under a click, or saying that it is unclear.
 
 use super::crop::{Crop, Region};
+use super::outline::{MEASURED, closed};
 use crate::geom::Point;
 use crate::image::Yuv;
-use std::f64::consts::TAU;
 
 /// What to follow.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -13,6 +12,19 @@ pub struct Object {
     pub radius: f64,
     /// Plane it stands out in: 0 for brightness, 1 and 2 for colour.
     pub plane: usize,
+}
+
+/// What a click seems to be on.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Guess {
+    /// Only one thing there has a clear outline.
+    Clear(Object),
+    /// Any of these, clearest first, such as a ball and the board behind it. One
+    /// picture cannot say which was meant, so ask. A single one does not look like the
+    /// place clicked, so that could be something else in front of it.
+    Unclear(Vec<Object>),
+    /// Nothing there has an outline that goes all the way round.
+    Nothing,
 }
 
 pub const MIN_RADIUS: f64 = 4.0;
@@ -27,29 +39,45 @@ const FAINT: f64 = 12.0;
 /// Colour planes have half the detail, so they must stand out this much more.
 const COLOUR_MARGIN: f64 = 2.0;
 
+/// An outline that owes its edge to a clearer one competes only if it is no more than
+/// this many times weaker.
+const CLEARLY: f64 = 2.0;
+
+/// Most choices to offer.
+const CHOICES: usize = 3;
+
 impl Object {
-    /// Centre and size judged from the picture.
+    /// Centre and size judged from the picture, when it is clear what was clicked.
+    pub fn guess(image: &Yuv, click: Point) -> Guess {
+        let rivals = rivals(outlines(image, click));
+        match rivals[..] {
+            [] => Guess::Nothing,
+            [only] if only.alike => Guess::Clear(only.object),
+            _ => Guess::Unclear(rivals.iter().map(|r| r.object).collect()),
+        }
+    }
+
+    /// As [`guess`](Self::guess), for when nobody can be asked. Of those about as
+    /// clear as the clearest, a marking takes up a good part of the object it is on,
+    /// while a board is many times larger than the ball before it. With nothing
+    /// there, the click and a usual size.
     pub fn under(image: &Yuv, click: Point) -> Self {
-        let biggest = (image.width.min(image.height) as f64 / 3.0).clamp(MIN_RADIUS, MAX_RADIUS);
-        let found = (0..3)
-            .map(|plane| {
-                let region = Region {
-                    centre: click,
-                    half: 2.2 * biggest + 8.0,
-                };
-                let outline = search(&Crop::cut(image, plane, region), click, biggest);
-                (plane, outline)
-            })
-            .collect::<Vec<_>>();
-        let (plane, best) = stands_out(&found, |o| o.edge);
-        if best.edge < FAINT {
-            return Self::sized(image, click, USUAL_RADIUS);
-        }
-        Self {
-            centre: best.centre,
-            radius: best.radius,
-            plane,
-        }
+        const ABOUT: f64 = 1.4;
+        const MANY: f64 = 4.0;
+        let rivals = rivals(outlines(image, click));
+        let clearest = rivals.first().map_or(0.0, |r| r.clarity);
+        let mut objects: Vec<Self> = rivals
+            .iter()
+            .filter(|r| ABOUT * r.clarity >= clearest)
+            .map(|r| r.object)
+            .collect();
+        objects.sort_by(|a, b| a.radius.total_cmp(&b.radius));
+        let largest = objects
+            .iter()
+            .rfind(|o| o.radius <= MANY * objects[0].radius);
+        largest
+            .copied()
+            .unwrap_or_else(|| Self::sized(image, click, USUAL_RADIUS))
     }
 
     /// Centre and size chosen by the user.
@@ -75,6 +103,98 @@ impl Object {
     }
 }
 
+/// Something with an outline that holds the click.
+#[derive(Clone, Copy, Debug)]
+struct Rival {
+    object: Object,
+    /// Strength of its edge, made comparable across planes.
+    clarity: f64,
+    /// Value along the inside of it, on the same scale.
+    inside: f64,
+    /// Share of the way round that its edge can be seen.
+    whole: f64,
+    /// Whether the place clicked looks like the rest of it.
+    alike: bool,
+}
+
+/// Every closed outline that holds the click, clearest first.
+fn outlines(image: &Yuv, click: Point) -> Vec<Rival> {
+    let biggest = (image.width.min(image.height) as f64 / 3.0).clamp(MIN_RADIUS, MAX_RADIUS);
+    let region = Region {
+        centre: click,
+        half: 2.2 * biggest + 8.0,
+    };
+    let mut found = Vec::new();
+    for (plane, margin) in [(0, 1.0), (1, COLOUR_MARGIN), (2, COLOUR_MARGIN)] {
+        let crop = Crop::cut(image, plane, region);
+        let (specks, whole): (Vec<_>, Vec<_>) = closed(&crop, click, biggest, FAINT)
+            .into_iter()
+            .partition(|o| o.radius < MEASURED);
+        found.extend(whole.iter().map(|o| Rival {
+            object: Object {
+                centre: o.centre,
+                radius: o.radius,
+                plane,
+            },
+            clarity: o.edge / margin,
+            inside: o.inside / margin,
+            whole: o.whole,
+            alike: specks.is_empty() && o.is_like(&crop, click),
+        }));
+    }
+    found.sort_by(|a, b| b.clarity.total_cmp(&a.clarity));
+    found
+}
+
+/// The clearest outline and those that could as well be what was clicked. However
+/// faint, a thing in front of another or behind it could be what was meant.
+fn rivals(found: Vec<Rival>) -> Vec<Rival> {
+    let mut kept: Vec<Rival> = Vec::new();
+    for one in found {
+        let competes = kept
+            .first()
+            .is_none_or(|best| CLEARLY * one.clarity >= best.clarity || !shares_edge(&one, best));
+        match kept.iter().position(|k| same(&k.object, &one.object)) {
+            // Lines and shapes behind can stretch it on one side.
+            Some(k) if is_truer(&one, &kept[k]) => {
+                let clarity = kept[k].clarity;
+                kept[k] = Rival { clarity, ..one };
+            }
+            None if competes && kept.len() < CHOICES => kept.push(one),
+            _ => {}
+        }
+    }
+    kept
+}
+
+/// Whether the smaller of two only touches the outline of the larger from within, and
+/// looks the same inside. Then it is no thing of its own, but owes its edge to the
+/// larger.
+fn shares_edge(a: &Rival, b: &Rival) -> bool {
+    let (small, big) = if a.object.radius < b.object.radius {
+        (a, b)
+    } else {
+        (b, a)
+    };
+    let Object { centre, radius, .. } = big.object;
+    let beyond = small.object.radius + small.object.centre.distance(centre) - radius;
+    let touches = beyond > -0.05 * radius && beyond < 0.4 * small.object.radius;
+    let alike = (small.inside - big.inside).abs() < 0.5 * small.clarity;
+    touches && alike && small.object.plane == big.object.plane
+}
+
+/// Whether it lies on an edge in clearly more directions than another outline of the
+/// same thing does.
+fn is_truer(one: &Rival, other: &Rival) -> bool {
+    one.object.plane == other.object.plane && one.whole > other.whole + 0.1
+}
+
+/// Whether both are the same thing.
+fn same(a: &Object, b: &Object) -> bool {
+    let (small, big) = (a.radius.min(b.radius), a.radius.max(b.radius));
+    big < 1.3 * small && a.centre.distance(b.centre) < 0.3 * big
+}
+
 /// The brightness plane, unless a colour plane is much clearer.
 fn stands_out<T: Copy>(planes: &[(usize, T)], strength: impl Fn(&T) -> f64) -> (usize, T) {
     let colour = if strength(&planes[1].1) > strength(&planes[2].1) {
@@ -87,89 +207,6 @@ fn stands_out<T: Copy>(planes: &[(usize, T)], strength: impl Fn(&T) -> f64) -> (
     } else {
         planes[0]
     }
-}
-
-#[derive(Clone, Copy, Debug)]
-struct Outline {
-    centre: Point,
-    radius: f64,
-    /// Mean step in grey levels across the circle.
-    edge: f64,
-}
-
-impl Outline {
-    fn at(crop: &Crop, centre: Point, radius: f64) -> Self {
-        let gap = (0.12 * radius).max(1.0);
-        let step = ring(crop, centre, radius + gap) - ring(crop, centre, radius - gap);
-        Self {
-            centre,
-            radius,
-            edge: step.abs(),
-        }
-    }
-
-    /// A marking can have a stronger edge than the object it is on, so let size
-    /// count too.
-    fn merit(&self) -> f64 {
-        self.edge * self.radius.sqrt()
-    }
-}
-
-/// Mean value around a circle.
-fn ring(crop: &Crop, centre: Point, radius: f64) -> f64 {
-    const AROUND: usize = 32;
-    let sum: f32 = (0..AROUND)
-        .map(|k| {
-            let out = Point::new(radius, 0.0).rotated(TAU * k as f64 / AROUND as f64);
-            let (x, y) = crop.inside(centre + out);
-            crop.linear(x, y)
-        })
-        .sum();
-    f64::from(sum) / AROUND as f64
-}
-
-/// Try circles of every size that hold the click, then sharpen the best.
-fn search(crop: &Crop, click: Point, biggest: f64) -> Outline {
-    const GROWTH: f64 = 1.12;
-    let mut best = Outline::at(crop, click, MIN_RADIUS);
-    let mut radius = MIN_RADIUS;
-    while radius <= biggest {
-        let step = (radius / 5.0).max(1.0);
-        let reach = (0.9 * radius / step).floor() as i32;
-        for j in -reach..=reach {
-            for i in -reach..=reach {
-                let away = Point::new(f64::from(i), f64::from(j)) * step;
-                if away.length() <= 0.9 * radius {
-                    let outline = Outline::at(crop, click + away, radius);
-                    if outline.merit() > best.merit() {
-                        best = outline;
-                    }
-                }
-            }
-        }
-        radius *= GROWTH;
-    }
-    let mut step = (best.radius / 5.0).max(1.0);
-    while step > 0.1 {
-        let moves = [
-            (step, 0.0, 0.0),
-            (-step, 0.0, 0.0),
-            (0.0, step, 0.0),
-            (0.0, -step, 0.0),
-            (0.0, 0.0, step),
-            (0.0, 0.0, -step),
-        ];
-        let better = moves
-            .iter()
-            .filter(|m| best.radius + m.2 >= MIN_RADIUS)
-            .map(|m| Outline::at(crop, best.centre + Point::new(m.0, m.1), best.radius + m.2))
-            .max_by(|a, b| a.merit().total_cmp(&b.merit()));
-        match better {
-            Some(outline) if outline.merit() > best.merit() => best = outline,
-            _ => step /= 2.0,
-        }
-    }
-    best
 }
 
 /// Standard deviation of the values in and just around a disc.
