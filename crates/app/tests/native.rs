@@ -389,6 +389,29 @@ fn files_are_written_in_order_and_before_the_program_ends() {
     drop(folder);
 }
 
+/// Windows refuses to delete a file that any program still has open, so there this
+/// also shows that no ffmpeg is left.
+#[test]
+fn a_clip_can_be_deleted_once_the_window_closed_while_opening_it() {
+    let mut bench = Bench::new();
+    let long = bench.path("long.mkv");
+    grey(&long, Codec::Lossless, 20_000);
+    let began = Instant::now();
+    bench.opened(Job::Open(long.clone()));
+    let takes = began.elapsed();
+    drop(bench.native);
+    for part in [0.2, 0.4, 0.6] {
+        let mut native = Native::new(Arc::new(|| {}));
+        let copy = bench.folder.path().join(format!("{part}.mkv"));
+        fs::copy(&long, &copy).unwrap();
+        native.start(Job::Open(copy.clone()));
+        thread::sleep(takes.mul_f64(part));
+        assert!(native.news().is_none(), "{part} of {takes:?} was enough");
+        drop(native);
+        fs::remove_file(&copy).unwrap_or_else(|why| panic!("{part} of {takes:?}: {why}"));
+    }
+}
+
 /// With an ffmpeg that goes wrong when told to.
 #[cfg(unix)]
 mod faulty {
