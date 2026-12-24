@@ -1,9 +1,13 @@
 //! Fit standard curves to a position against time.
 
+mod equations;
 mod guess;
+mod offset;
+mod origin;
 
 use crate::geom::{Measured, small_sample_widening};
-use nalgebra::{DMatrix, DVector};
+use equations::{inverse, normal_equations, rms};
+use nalgebra::DVector;
 use serde::{Deserialize, Serialize};
 use std::f64::consts::TAU;
 use thiserror::Error;
@@ -27,19 +31,26 @@ pub struct Datum {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Fit {
     pub model: Model,
-    /// Time of the first point. The curve's `t` counts from here.
+    /// Where the curve's `t` counts from: the first point, unless asked otherwise.
     pub start: f64,
     /// In the order of [`Model::parameters`]. Uncertainties include the scatter
     /// of the points about the curve.
     pub parameters: Vec<Measured>,
-    /// Typical distance of a point from the curve.
+    /// Typical distance of a point from the curve, less its run's offset.
     pub rms: f64,
+    /// How far each run lies above the curve, in the order given. None for the run
+    /// that the curve goes through, the first with any points. An offset much larger
+    /// than the error of a click means that something really moved, or that the
+    /// curve is the wrong one.
+    pub offsets: Vec<Option<Measured>>,
 }
 
 #[derive(Clone, Copy, Debug, Error, PartialEq, Eq)]
 pub enum FitError {
     #[error("This curve needs at least {0} points.")]
     TooFewPoints(usize),
+    #[error("Every point needs a time, a value and an uncertainty above zero.")]
+    BadPoint,
     #[error("The points do not pin this curve down. Try a simpler one or more points.")]
     Undetermined,
 }
@@ -116,49 +127,107 @@ impl Fit {
     }
 }
 
-/// Weighted least squares.
+/// Weighted least squares. The points may be in any order.
 pub fn fit(model: Model, data: &[Datum]) -> Result<Fit, FitError> {
-    let count = model.parameters().len();
-    if data.len() <= count {
-        return Err(FitError::TooFewPoints(count + 1));
+    fit_runs(model, &[data], earliest(&[data]))
+}
+
+/// As [`fit`], for points that come in runs, each followed from a click of its own.
+/// The points of a run share the error of its click, so every run but the first may
+/// lie a little off the curve, by an amount found along with it and given in
+/// [`Fit::offsets`]. The curve's `t` counts from `start`.
+pub fn fit_runs<R: AsRef<[Datum]>>(model: Model, runs: &[R], start: f64) -> Result<Fit, FitError> {
+    let usable = |d: &Datum| (d.time + d.value + d.sigma).is_finite() && d.sigma > 0.0;
+    if !runs.iter().flat_map(|run| run.as_ref()).all(usable) {
+        return Err(FitError::BadPoint);
     }
+    let count = model.parameters().len();
     // Counting from the first point keeps growing and turning terms well scaled.
-    let start = data.iter().map(|d| d.time).fold(f64::INFINITY, f64::min);
-    let data: Vec<Datum> = data
+    let first = earliest(runs);
+    let all = from_first(runs, first);
+    let reference = all.iter().position(|run| !run.is_empty()).unwrap_or(0);
+    // A later run of one point says nothing about the curve: its own offset takes it
+    // to any.
+    let runs: Vec<&[Datum]> = all
         .iter()
-        .map(|d| Datum {
-            time: d.time - start,
-            ..*d
-        })
+        .enumerate()
+        .filter(|(k, run)| *k == reference || run.len() > 1)
+        .map(|(_, run)| run.as_slice())
         .collect();
-    let guess = guess::start(model, &data).ok_or(FitError::Undetermined)?;
-    let best = refine(model, &data, guess);
-    let (normal, _, chi2) = normal_equations(model, &data, &best);
-    let cov = normal.try_inverse().ok_or(FitError::Undetermined)?;
+    let points: usize = runs.iter().map(|run| run.len()).sum();
+    let unknown = count + runs.len().saturating_sub(1);
+    if points <= unknown {
+        return Err(FitError::TooFewPoints(unknown + 1));
+    }
+    let best = solve(model, &runs)?;
+    let (normal, _, chi2) = normal_equations(model, &runs, &best);
+    let cov = inverse(&normal).ok_or(FitError::Undetermined)?;
     // The scatter about the curve sets the noise level, as for derivatives.
-    let freedom = data.len() - count;
+    let freedom = points - unknown;
     let noise = (chi2 / freedom as f64).sqrt() * small_sample_widening(freedom);
-    let sigma = |k: usize| cov[(k, k)].max(0.0).sqrt() * noise;
+    let rms = rms(model, &runs, &best);
+    let offsets = offset::offsets(model, &all, reference, &best, &cov, noise);
+    let (best, cov) = origin::moved(model, &best, &cov, first - start);
     let mut parameters: Vec<Measured> = (0..count)
-        .map(|k| Measured::new(best[k], sigma(k)))
+        .map(|k| Measured::new(best[k], cov[(k, k)].sqrt() * noise))
         .collect();
-    if parameters
-        .iter()
-        .any(|p| !p.value.is_finite() || !p.sigma.is_finite())
-    {
+    tidy(model, &mut parameters);
+    let pinned = (0..count).all(|k| cov[(k, k)] > 0.0);
+    let known = |m: &Measured| m.value.is_finite() && m.sigma.is_finite();
+    if !pinned || !parameters.iter().chain(offsets.iter().flatten()).all(known) {
         return Err(FitError::Undetermined);
     }
-    tidy(model, &mut parameters);
-    let square: f64 = data
-        .iter()
-        .map(|d| (d.value - model.inner(best.as_slice(), d.time)).powi(2))
-        .sum();
     Ok(Fit {
         model,
         start,
         parameters,
-        rms: (square / data.len() as f64).sqrt(),
+        rms,
+        offsets,
     })
+}
+
+fn earliest<R: AsRef<[Datum]>>(runs: &[R]) -> f64 {
+    let times = runs.iter().flat_map(|run| run.as_ref()).map(|d| d.time);
+    times.fold(f64::INFINITY, f64::min)
+}
+
+/// Each run in order of time, counted from the first point of all.
+fn from_first<R: AsRef<[Datum]>>(runs: &[R], first: f64) -> Vec<Vec<Datum>> {
+    let shifted = |d: &Datum| Datum {
+        time: d.time - first,
+        ..*d
+    };
+    runs.iter()
+        .map(|run| {
+            let mut run: Vec<Datum> = run.as_ref().iter().map(shifted).collect();
+            run.sort_by(|a, b| a.time.total_cmp(&b.time));
+            run
+        })
+        .collect()
+}
+
+/// The best curve. Steps between runs can hide the shape from the first guess, so
+/// with several runs try a guess from the first alone as well.
+fn solve(model: Model, runs: &[&[Datum]]) -> Result<DVector<f64>, FitError> {
+    // Guessing a period needs the points in order of time.
+    let mut all = runs.concat();
+    all.sort_by(|a, b| a.time.total_cmp(&b.time));
+    let enough = runs[0].len() > model.parameters().len();
+    let alone = (runs.len() > 1 && enough).then_some(runs[0]);
+    [Some(all.as_slice()), alone]
+        .into_iter()
+        .flatten()
+        .filter_map(|data| guess::start(model, data))
+        .map(|guess| {
+            let best = refine(model, runs, guess);
+            let chi2 = normal_equations(model, runs, &best).2;
+            (best, chi2)
+        })
+        // A curve too large to work with is no answer.
+        .filter(|(_, chi2)| chi2.is_finite())
+        .min_by(|a, b| a.1.total_cmp(&b.1))
+        .map(|(best, _)| best)
+        .ok_or(FitError::Undetermined)
 }
 
 /// Turn rates into periods, and keep amplitude positive and phase in one turn.
@@ -179,34 +248,10 @@ fn tidy(model: Model, p: &mut [Measured]) {
     }
 }
 
-fn normal_equations(
-    model: Model,
-    data: &[Datum],
-    p: &DVector<f64>,
-) -> (DMatrix<f64>, DVector<f64>, f64) {
-    let n = p.len();
-    let (mut normal, mut right, mut chi2) = (DMatrix::zeros(n, n), DVector::zeros(n), 0.0);
-    for d in data {
-        let slope = DVector::from_fn(n, |k, _| {
-            let h = 1e-6 * p[k].abs().max(1e-3);
-            let (mut up, mut down) = (p.clone(), p.clone());
-            up[k] += h;
-            down[k] -= h;
-            (model.inner(up.as_slice(), d.time) - model.inner(down.as_slice(), d.time))
-                / (2.0 * h * d.sigma)
-        });
-        let miss = (d.value - model.inner(p.as_slice(), d.time)) / d.sigma;
-        normal += &slope * slope.transpose();
-        right += slope * miss;
-        chi2 += miss * miss;
-    }
-    (normal, right, chi2)
-}
-
 /// Levenberg-Marquardt from a good start.
-fn refine(model: Model, data: &[Datum], mut p: DVector<f64>) -> DVector<f64> {
+fn refine(model: Model, runs: &[&[Datum]], mut p: DVector<f64>) -> DVector<f64> {
     let mut damping = 1e-3;
-    let (mut normal, mut right, mut chi2) = normal_equations(model, data, &p);
+    let (mut normal, mut right, mut chi2) = normal_equations(model, runs, &p);
     for _ in 0..100 {
         let mut damped = normal.clone();
         for k in 0..p.len() {
@@ -216,7 +261,7 @@ fn refine(model: Model, data: &[Datum], mut p: DVector<f64>) -> DVector<f64> {
             return p;
         };
         let next = &p + &step;
-        let (n, r, c) = normal_equations(model, data, &next);
+        let (n, r, c) = normal_equations(model, runs, &next);
         if c.is_finite() && c <= chi2 {
             let done = chi2 - c <= 1e-12 * chi2;
             (p, normal, right, chi2) = (next, n, r, c);
