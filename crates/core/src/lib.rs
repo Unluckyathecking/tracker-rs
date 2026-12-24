@@ -21,3 +21,6 @@ pub mod synth;
 pub mod table;
 pub mod track;
 pub mod video;
+
+/// The program's full name, wherever it is shown.
+pub const NAME: &str = "Open Physics Tracker";

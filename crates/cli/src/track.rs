@@ -1,0 +1,256 @@
+//! `opt-track track`: from a click to motion.
+
+use crate::output::{check_new, name, note, pasted, print, shown, write_new};
+use crate::{open, parse, report};
+use anyhow::{Result, anyhow, ensure};
+use clap::Args;
+use std::num::NonZeroUsize;
+use std::path::{Path, PathBuf, absolute};
+use std::time::Instant;
+use tracker_core::calibration::Scale;
+use tracker_core::follow::{FollowError, Run, Target};
+use tracker_core::geom::{Measured, Point};
+use tracker_core::kinematics::DEFAULT_WINDOW;
+use tracker_core::project::{Clip, ClipRange, FitChoice, Project, ProjectError, TrackedObject};
+use tracker_core::video::Video;
+
+#[derive(Args)]
+pub struct Options {
+    video: PathBuf,
+    /// Where the object is in the first frame used, in pixels from the top left
+    #[arg(long, value_name = "X,Y", value_parser = parse::point, allow_hyphen_values = true)]
+    at: Point,
+    /// Radius of the object in pixels, if finding it automatically goes wrong
+    #[arg(long, value_name = "PIXELS", value_parser = parse::positive, allow_hyphen_values = true)]
+    radius: Option<f64>,
+    /// First frame to use, counting from 0
+    #[arg(long, value_name = "FRAME", default_value_t = 0)]
+    start: usize,
+    /// Last frame to use
+    #[arg(long, value_name = "FRAME")]
+    end: Option<usize>,
+    /// Two points a known distance apart, such as 33,410,33,150=1.0m
+    #[arg(long, value_name = "X1,Y1,X2,Y2=LENGTH", value_parser = parse::scale, allow_hyphen_values = true)]
+    scale: Option<(Scale, String)>,
+    /// Where the axes cross, in pixels. Usually the bottom left corner
+    #[arg(long, value_name = "X,Y", value_parser = parse::point, allow_hyphen_values = true)]
+    origin: Option<Point>,
+    /// Anticlockwise tilt of the x axis in degrees
+    #[arg(
+        long,
+        value_name = "DEGREES",
+        value_parser = parse::number,
+        default_value_t = 0.0,
+        allow_hyphen_values = true
+    )]
+    angle: f64,
+    /// Frames a second when filmed, for a clip that plays in slow motion
+    #[arg(long, value_name = "RATE", value_parser = parse::positive, allow_hyphen_values = true)]
+    filmed_at: Option<f64>,
+    /// Mass of the object in kilograms, to keep in the project, such as 0.200+-0.001.
+    /// It should be within the second number 95 % of the time
+    #[arg(long, value_name = "KG", value_parser = parse::mass, allow_hyphen_values = true, requires = "project")]
+    mass: Option<Measured>,
+    /// How many points each speed and acceleration is worked out from
+    #[arg(long, value_name = "POINTS", value_parser = parse::window, default_value_t = DEFAULT_WINDOW)]
+    smooth: usize,
+    /// Fit a curve to x or y: line, parabola, sine, damped-sine or exponential
+    #[arg(long, value_name = "AXIS=CURVE", value_parser = parse::fit)]
+    fit: Option<FitChoice>,
+    /// Where to write the table
+    #[arg(long, value_name = "FILE")]
+    csv: Option<PathBuf>,
+    /// Where to save the project, such as throw.motion
+    #[arg(long, value_name = "FILE")]
+    project: Option<PathBuf>,
+    /// Say how long each stage took
+    #[arg(long)]
+    timings: bool,
+}
+
+pub fn run(options: &Options) -> Result<()> {
+    check_outputs(options)?;
+    let began = Instant::now();
+    let video = open(&options.video)?;
+    let mut project = set_up(&video, options)?;
+    let opened = Instant::now();
+    // From here on a problem must not lose what has been measured.
+    let mut problems = Vec::new();
+    problems.extend(follow(&video, &mut project, options)?);
+    let tracked = Instant::now();
+    let mut saved = None;
+    if let Some(path) = &options.project {
+        // Before the table, which can be made again from this.
+        match save(&project, path) {
+            Ok(()) => {
+                note(&format!("Saved {}", name(path)));
+                saved = Some(pasted(path, "PROJECT"));
+                if project.video_beside(path).is_none() {
+                    note(
+                        "Note: Put a copy of the video in the same folder as the project, \
+                         so that they can be opened together.",
+                    );
+                }
+            }
+            Err(why) => problems.push(format!("{why:#}")),
+        }
+    }
+    if let Some(mass) = options.mass.filter(|mass| mass.sigma == 0.0) {
+        note(&format!(
+            "Note: The mass is treated as exact. To say how far out it could be, add that \
+             after +-, such as --mass {}+-0.001",
+            mass.value
+        ));
+    }
+    let analysing = Instant::now();
+    let analysis = project.analyse(&project.objects[0])?;
+    let analysed = Instant::now();
+    for text in &analysis.notes {
+        note(&format!("Note: {text}"));
+    }
+    if let Some(path) = &options.csv {
+        match write_new(path, analysis.csv().as_bytes()) {
+            Ok(()) => note(&format!("Wrote {}", name(path))),
+            Err(why) => {
+                problems.push(format!("{why:#}"));
+                problems.extend(saved.map(|project| {
+                    format!(
+                        "Nothing is lost. To make the table from the project:\n  \
+                         opt-track export {project} --csv table.csv"
+                    )
+                }));
+            }
+        }
+    }
+    let mut results = format!("{} positions.\n", analysis.rows.len());
+    match options.fit.map(|choice| report::curve(&analysis, choice)) {
+        Some(Ok(curve)) => results += &curve,
+        Some(Err(why)) => problems.push(format!("The curve does not fit. {why}")),
+        None => {}
+    }
+    if options.timings {
+        note(&format!(
+            "Opening {:.1} ms, decoding and tracking {:.1} ms, speeds and accelerations {:.3} ms",
+            1e3 * (opened - began).as_secs_f64(),
+            1e3 * (tracked - opened).as_secs_f64(),
+            1e3 * (analysed - analysing).as_secs_f64()
+        ));
+    }
+    print(&results)?;
+    ensure!(problems.is_empty(), problems.join("\n"));
+    Ok(())
+}
+
+fn check_outputs(options: &Options) -> Result<()> {
+    let files = [&options.csv, &options.project];
+    for path in files.into_iter().flatten() {
+        check_new(path)?;
+    }
+    if let [Some(csv), Some(project)] = files {
+        ensure!(
+            absolute(csv)? != absolute(project)?,
+            "The table and the project need different names."
+        );
+    }
+    Ok(())
+}
+
+fn save(project: &Project, path: &Path) -> Result<()> {
+    write_new(path, &project.to_bytes()?)
+}
+
+/// A project with nothing tracked yet. Finds mistakes before time is spent on that.
+fn set_up(video: &Video, options: &Options) -> Result<Project> {
+    let last = video.frame_count() - 1;
+    let (start, end) = (options.start, options.end.unwrap_or(last));
+    ensure!(
+        start.max(end) <= last,
+        "Frames are counted from 0, and the last frame is {last}. Choose a smaller number."
+    );
+    ensure!(
+        start <= end,
+        "The last frame to use, {end}, comes before the first, {start}."
+    );
+    let part = (start, end) != (0, last);
+    let mut project = Project::new(Clip::of(video));
+    project.range = part.then_some(ClipRange {
+        start,
+        end,
+        step: NonZeroUsize::MIN,
+    });
+    project.filmed_at = options.filmed_at;
+    project.window = options.smooth;
+    project.objects = vec![TrackedObject {
+        mass: options.mass,
+        fit: options.fit,
+        ..TrackedObject::new("Object")
+    }];
+    let calibration = &mut project.calibration;
+    calibration.angle = options.angle.to_radians();
+    if let Some(origin) = options.origin {
+        calibration.origin = origin;
+    }
+    if let Some((scale, unit)) = &options.scale {
+        calibration.scale = Some(*scale);
+        calibration.unit.clone_from(unit);
+    }
+    calibration.mapping()?;
+    project.to_bytes().map_err(|why| match why {
+        ProjectError::Unsound(why) => anyhow!(
+            "These settings do not make a sound project. {why}\n\
+             Check the numbers in --scale, --origin, --angle, --filmed-at and --mass."
+        ),
+        why => why.into(),
+    })?;
+    Ok(project)
+}
+
+/// Fill in the marks. Gives what went wrong if the video could not be read to the end.
+fn follow(video: &Video, project: &mut Project, options: &Options) -> Result<Option<String>> {
+    let last = video.frame_count() - 1;
+    let (start, end) = (options.start, options.end.unwrap_or(last));
+    let target = Target {
+        at: options.at,
+        radius: options.radius,
+    };
+    let mut run = Run::start(video, start, end, target, 0).map_err(|why| match why {
+        FollowError::Outside => anyhow!(
+            "{why} The picture is {} by {} pixels, counted from its top left corner.",
+            video.width,
+            video.height
+        ),
+        why => anyhow!(shown(&why.to_string())),
+    })?;
+    let mut reached = start;
+    let mut lost = None;
+    for step in run.by_ref() {
+        let step = match step {
+            Ok(step) => step,
+            Err(why) => {
+                let why = shown(&why.to_string());
+                return Ok(Some(format!(
+                    "The video could only be read as far as frame {reached}. {why}\n\
+                     The results stop there. For the rest, copy the video again."
+                )));
+            }
+        };
+        reached = step.frame;
+        match step.found {
+            Ok(mark) if mark.is_click() => note(&format!(
+                "Following an object of radius {:.1} px at {:.1}, {:.1}",
+                mark.radius, mark.pixel.x, mark.pixel.y
+            )),
+            Ok(_) => {}
+            Err(why) => lost = Some(why),
+        }
+        project.record(0, &step);
+    }
+    match lost {
+        Some(why) if run.gave_up() => note(&format!("Stopped at frame {reached}. {why}")),
+        _ if reached < end => note(&format!(
+            "Note: The video has no pictures after frame {reached}, though it lists more."
+        )),
+        _ => {}
+    }
+    Ok(None)
+}

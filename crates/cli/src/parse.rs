@@ -1,0 +1,154 @@
+//! Reading numbers, points, scales and fits from the command line.
+
+use crate::output::quoted;
+use tracker_core::calibration::Scale;
+use tracker_core::fit::Model;
+use tracker_core::geom::{Measured, Point};
+use tracker_core::kinematics::{MAX_WINDOW, MIN_WINDOW};
+use tracker_core::project::{Axis, FitChoice};
+
+pub fn number(text: &str) -> Result<f64, String> {
+    match text.trim().parse::<f64>() {
+        Ok(n) if n.is_finite() => Ok(n),
+        _ => Err(format!("`{text}` is not a number")),
+    }
+}
+
+pub fn positive(text: &str) -> Result<f64, String> {
+    match number(text)? {
+        n if n > 0.0 => Ok(n),
+        _ => Err("must be more than zero".into()),
+    }
+}
+
+/// `0.200`, taken as exact, or `0.200+-0.001`. What follows `+-` is the half width of
+/// a 95 % interval, as everywhere the program shows one.
+pub fn mass(text: &str) -> Result<Measured, String> {
+    let Some((value, half)) = text.split_once("+-").or_else(|| text.split_once('±')) else {
+        return Ok(Measured::new(positive(text)?, 0.0));
+    };
+    let half = positive(half).map_err(|why| format!("after the +-, {why}"))?;
+    Ok(Measured::new(positive(value)?, half / 1.96))
+}
+
+pub fn window(text: &str) -> Result<usize, String> {
+    let allowed = MIN_WINDOW..=MAX_WINDOW;
+    let points = text.parse().ok().filter(|n| allowed.contains(n));
+    points.ok_or_else(|| format!("must be a whole number from {MIN_WINDOW} to {MAX_WINDOW}"))
+}
+
+fn numbers<const N: usize>(text: &str) -> Result<[f64; N], String> {
+    let parts: Vec<f64> = text.split(',').map(number).collect::<Result<_, _>>()?;
+    let count = parts.len();
+    parts
+        .try_into()
+        .map_err(|_| format!("needs {N} numbers with commas between them, not {count}"))
+}
+
+pub fn point(text: &str) -> Result<Point, String> {
+    let [x, y] = numbers(text)?;
+    Ok(Point::new(x, y))
+}
+
+/// A unit goes into the headings of tables, where other signs could start a formula.
+pub fn unit(text: &str) -> Result<&str, String> {
+    if !text.is_empty() && text.chars().all(char::is_alphabetic) {
+        Ok(text)
+    } else {
+        Err(format!(
+            "{} is not a unit. Use letters only, such as cm",
+            quoted(text)
+        ))
+    }
+}
+
+/// `x1,y1,x2,y2=length`, with a unit after the length or metres without one.
+pub fn scale(text: &str) -> Result<(Scale, String), String> {
+    let (ends, length) = text
+        .split_once('=')
+        .ok_or("needs a length after `=`, such as 10,20,10,220=1.5m")?;
+    let [x1, y1, x2, y2] = numbers(ends)?;
+    let digits = length
+        .find(|c: char| !(c.is_ascii_digit() || c == '.'))
+        .unwrap_or(length.len());
+    let (value, unit_text) = length.split_at(digits);
+    if value.is_empty() {
+        return Err(format!("`{length}` does not start with a number"));
+    }
+    let length = positive(value).map_err(|why| format!("the length `{value}`: {why}"))?;
+    let unit = match unit_text.trim() {
+        "" => "m",
+        named => unit(named)?,
+    };
+    if (x1, y1) == (x2, y2) {
+        return Err("both points are in the same place".into());
+    }
+    let scale = Scale::Line {
+        a: Point::new(x1, y1),
+        b: Point::new(x2, y2),
+        length,
+    };
+    Ok((scale, unit.to_owned()))
+}
+
+pub fn fit(text: &str) -> Result<FitChoice, String> {
+    let (axis, curve) = text
+        .split_once('=')
+        .ok_or("needs to look like y=parabola")?;
+    let axis = match axis.trim() {
+        "x" => Axis::X,
+        "y" => Axis::Y,
+        other => return Err(format!("`{other}` is not x or y")),
+    };
+    let wanted = curve.trim().replace('-', " ");
+    let model = Model::ALL
+        .into_iter()
+        .find(|m| m.name().eq_ignore_ascii_case(&wanted))
+        .ok_or_else(|| {
+            format!("`{curve}` is not line, parabola, sine, damped-sine or exponential")
+        })?;
+    Ok(FitChoice {
+        axis,
+        model,
+        between: None,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn scales_take_a_unit_or_mean_metres() {
+        let (found, unit) = scale("1,2,3,4=25.5 cm").unwrap();
+        let expected = Scale::Line {
+            a: Point::new(1.0, 2.0),
+            b: Point::new(3.0, 4.0),
+            length: 25.5,
+        };
+        assert_eq!((found, unit.as_str()), (expected, "cm"));
+        assert_eq!(scale("1,2,3,4=2").unwrap().1, "m");
+        assert_eq!(scale("1,2,3,4=2µm").unwrap().1, "µm");
+    }
+
+    #[test]
+    fn mistakes_are_explained() {
+        assert!(point("1").unwrap_err().contains("not 1"));
+        assert!(point("1,b").unwrap_err().contains("`b`"));
+        assert!(point("nan,1").is_err());
+        assert!(scale("1,2,3,4").unwrap_err().contains("length"));
+        assert!(scale("1,2,3,4=m").is_err());
+        assert!(scale("1,2,3,4=0.0m").unwrap_err().contains("zero"));
+        for unit in ["m+1", "m,x", "m;=1", "m\t", "m s", "m2", "1e3m"] {
+            let unit = format!("1,2,3,4=1{unit}x");
+            assert!(scale(&unit).unwrap_err().contains("letters"), "{unit}");
+        }
+        assert!(fit("z=line").is_err());
+        assert!(fit("y=cubic").unwrap_err().contains("parabola"));
+    }
+
+    #[test]
+    fn curves_go_by_name() {
+        assert_eq!(fit("x=damped-sine").unwrap().model, Model::DampedSine);
+    }
+}
