@@ -8,7 +8,7 @@ Open a clip, drag along something of known length, click the object, press Track
 
 ## Version 1
 
-- Open any video ffmpeg can read, by drop or by file dialog. Real frame timestamps, never `frame / fps`. A "filmed at" setting for slow-motion clips.
+- Open MP4, MOV, MKV, WebM, AVI, MPEG, WMV, FLV, Ogg and GIF files, by drop or by file dialog. Playlists are refused, because they can point ffmpeg at other files. Real frame timestamps, never `frame / fps`. A "filmed at" setting for slow-motion clips.
 - Scale from one drag. Movable, rotatable axes.
 - Optional camera correction: a known rectangle for a tilted camera, and points along a straight edge for a bulging lens.
 - Click to track, with the object size found automatically and adjustable. Follows in-plane turning and gradual change of size.

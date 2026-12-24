@@ -91,11 +91,11 @@ fn best(waves: impl Iterator<Item = Wave>) -> Option<Wave> {
     waves.max_by(|a, b| a.explained.total_cmp(&b.explained))
 }
 
-/// Step between frequencies tried, in turns over the clip. Half a turn suits
+/// Step between frequencies tried, in turns over the clip. A quarter turn suits
 /// points without gaps. Gaps make the misfit swing faster with frequency, so
 /// step in proportion to the time actually covered.
 fn turn_step(data: &[Datum], span: f64) -> f64 {
-    0.5 * (data.len() - 1) as f64 * usual_interval(data) / span
+    0.25 * (data.len() - 1) as f64 * usual_interval(data) / span
 }
 
 fn usual_interval(data: &[Datum]) -> f64 {
@@ -117,7 +117,7 @@ fn wave(data: &[Datum], span: f64) -> Option<Wave> {
 fn damped_wave(data: &[Datum], span: f64) -> Option<Wave> {
     let plain = wave(data, span)?;
     let step = turn_step(data, span);
-    let near = (-6..=6)
+    let near = (-12..=12)
         .map(|i| plain.frequency + TAU * f64::from(i) * step / span)
         .filter(|w| *w > 0.0);
     let rates = [0.1, 0.5, 1.0, 2.0, 4.0, 8.0].map(|k| k / span);
