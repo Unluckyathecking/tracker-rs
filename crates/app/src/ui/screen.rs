@@ -6,7 +6,7 @@ use super::shown::Shown;
 use super::touch::Drag;
 use crate::model::{Pictures, Session, for_screen};
 use eframe::egui::{
-    ColorImage, Context, Event, Key, TextureHandle, TextureId, TextureOptions, Vec2, vec2,
+    ColorImage, Context, Event, Key, Rect, TextureHandle, TextureId, TextureOptions, Vec2, vec2,
 };
 use tracker_core::geom::Point;
 
@@ -22,6 +22,8 @@ pub struct Screen {
     pub cross: Option<Point>,
     /// The first end of a line, while the second is being chosen.
     pub first_end: Option<Point>,
+    /// The room that the picture had when it was last drawn.
+    pub room: Option<Rect>,
     /// The button is down on the video or on a handle there. The picture stays until it
     /// is let go, or the pointer would mean something in another one.
     pub is_held: bool,
