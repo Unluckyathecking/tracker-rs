@@ -60,6 +60,7 @@ impl Session {
         self.asked = Distance::default();
         self.draft_waits &= self.is_drafting();
         self.draft = Some((self.inside(a), self.inside(b)));
+        self.drew_own_line();
     }
 
     /// The new line is finished. Too short a one was a slip.
@@ -236,6 +237,7 @@ impl Session {
     }
 
     fn leave_length(&mut self) {
+        self.carried = None;
         self.step = if self.is_done(Step::Object) {
             Step::Graph
         } else {
