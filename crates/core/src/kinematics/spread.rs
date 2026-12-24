@@ -5,11 +5,11 @@
 //! bends more than a quadratic can. Both are judged here from quartics through longer
 //! stretches of the same track.
 
-use super::{Datum, median, nearest_range};
+use super::{Datum, Errors, median, nearest_range};
 use crate::geom::small_sample_widening_between;
 use nalgebra::SMatrix;
 use std::ops::Range;
-use stretch::{POWERS, Stretch, cut, powers, shares};
+use stretch::{POWERS, Stretch, cut, powers, shares, usual_half};
 
 mod stretch;
 
@@ -46,14 +46,26 @@ pub(super) struct Noise {
 }
 
 impl Noise {
+    /// Separate errors of a known size.
+    pub(super) fn separate(runs: &[Vec<Datum>], level: f64) -> Self {
+        let steps = runs.iter().flat_map(|run| run.windows(2));
+        Self {
+            level,
+            link: 0.0,
+            step: median(steps.map(|p| p[1].time - p[0].time).collect()),
+            fair: 1.0,
+            worst: f64::INFINITY,
+        }
+    }
+
     /// `few` is the scatter to use when there are too few points to see links.
     pub(super) fn judge(runs: &[Vec<Datum>], few: f64) -> Self {
-        let steps = runs.iter().flat_map(|run| run.windows(2));
-        let step = median(steps.map(|p| p[1].time - p[0].time).collect());
+        let separate = Self::separate(runs, few);
+        let step = separate.step;
         let stretches: Vec<Vec<Stretch>> = runs.iter().map(|run| cut(run, STRETCH)).collect();
-        let usual = median(stretches.iter().flatten().map(|s| s.half).collect());
+        let usual = usual_half(stretches.iter().flatten(), STRETCH, step);
         // Misfit across a gap is not noise.
-        let whole = |s: &&Stretch| s.half <= 1.5 * usual;
+        let whole = |s: &&Stretch| s.is_whole(usual);
         let mut misfits: Vec<f64> = stretches
             .iter()
             .flatten()
@@ -61,13 +73,7 @@ impl Noise {
             .map(Stretch::misfit)
             .collect();
         if misfits.len() <= LONG - STRETCH {
-            return Self {
-                level: few,
-                link: 0.0,
-                step,
-                fair: 1.0,
-                worst: f64::INFINITY,
-            };
+            return separate;
         }
         misfits.sort_by(f64::total_cmp);
         // Not the median: quick bounces can spoil more than half.
@@ -201,22 +207,28 @@ pub(super) struct Bends<'a> {
     noise: &'a Noise,
     length: usize,
     fades: Vec<f64>,
+    /// None if only the scatter is wanted.
     stretches: Vec<Stretch>,
-    /// Half of the time that most stretches last.
+    /// Half of the time that stretches without a gap last.
     usual: f64,
     /// Variance of each stretch's bend.
     variances: Vec<[f64; 2]>,
 }
 
 impl<'a> Bends<'a> {
-    pub(super) fn new(points: &'a [Datum], window: usize, noise: &'a Noise) -> Self {
+    pub(super) fn new(
+        points: &'a [Datum],
+        window: usize,
+        noise: &'a Noise,
+        errors: Errors,
+    ) -> Self {
         let length = if points.len() >= LONG {
             STRETCH.max(2 * window + 1)
         } else {
             SHORT_STRETCH.max(window + window / 2)
         }
         .min(points.len());
-        let stretches = if length > POWERS {
+        let stretches = if length > POWERS && errors == Errors::All {
             cut(points, length)
         } else {
             Vec::new()
@@ -232,17 +244,15 @@ impl<'a> Bends<'a> {
             window,
             noise,
             length,
-            usual: median(stretches.iter().map(|s| s.half).collect()),
+            usual: usual_half(stretches.iter(), length, noise.step),
             fades,
             stretches,
             variances,
         }
     }
 
-    /// Whether a stretch reaches across no gap, where it would say little about the bend
-    /// on either side.
     fn is_whole(&self, first: usize) -> bool {
-        self.stretches[first].half <= 1.5 * self.usual
+        self.stretches[first].is_whole(self.usual)
     }
 
     /// The stretch about a window that fits best.

@@ -65,7 +65,7 @@ A find away from where the object was expected is refused if a look-alike was al
 
 ### How it differentiates
 
-A weighted least-squares quadratic through the nearest points, using their real times. It gives position, speed, acceleration and their covariance in one step, and does not assume even spacing. The noise level is checked against the scatter about the fits. The error bars of speeds and accelerations allow for smoothing, where the window is too wide for the motion, and for errors that neighbouring frames share. They are still too small beside a bounce or a knock and where there are few points. Scale uncertainty is reported on its own because it moves every point together.
+A weighted least-squares quadratic through the nearest points, using their real times. It gives position, speed, acceleration and their covariance in one step, and does not assume even spacing. The noise level is checked against the scatter about the fits. The error bars of speeds and accelerations allow for smoothing, where the window is too wide for the motion, and for errors that neighbouring frames share. They are still too small beside a bounce or a knock, during other quick changes such as a catch, and where there are few points. Scale uncertainty is reported on its own because it moves every point together.
 
 ## Pass marks
 

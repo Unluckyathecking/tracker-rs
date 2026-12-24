@@ -11,7 +11,9 @@ mod wander;
 use super::steady::check_all;
 use super::{Body, BodyError};
 use crate::geom::{Measured, Point};
-use crate::kinematics::{MAX_WINDOW, MIN_WINDOW, Sample, State, Vector, differentiate};
+use crate::kinematics::{
+    MAX_WINDOW, MIN_WINDOW, Sample, State, Vector, differentiate_with_scatter,
+};
 use serde::{Deserialize, Serialize};
 use std::cell::OnceCell;
 use wander::Wander;
@@ -32,7 +34,7 @@ pub struct PathLength {
 }
 
 /// Distance travelled since the first point. `window` is as for
-/// [`differentiate`], and `scale_uncertainty` as for [`super::steady`].
+/// [`crate::kinematics::differentiate`], and `scale_uncertainty` as for [`super::steady`].
 ///
 /// Where the object rests, only its overall change of place counts. Where it seems
 /// to rest but strays further than noise would take it, more smoothing than
@@ -126,7 +128,7 @@ impl<'a> Walk<'a> {
 
     fn states(&self, level: usize) -> &[State] {
         let (window, states) = &self.levels[level];
-        states.get_or_init(|| differentiate(self.track, *window))
+        states.get_or_init(|| differentiate_with_scatter(self.track, *window))
     }
 
     /// Add the legs between two points.

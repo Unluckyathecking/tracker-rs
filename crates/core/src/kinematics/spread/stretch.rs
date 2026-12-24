@@ -1,6 +1,6 @@
 //! Quartics through short stretches of a track.
 
-use super::Datum;
+use super::{Datum, median};
 use nalgebra::{SMatrix, SVector};
 
 /// Constant to fourth power.
@@ -24,6 +24,17 @@ pub(super) struct Stretch {
 pub(super) fn cut(run: &[Datum], length: usize) -> Vec<Stretch> {
     let stretches: Option<Vec<Stretch>> = run.windows(length).map(Stretch::new).collect();
     stretches.unwrap_or_default()
+}
+
+/// Half of the time that stretches of some length last if they hold no gap. In a short run
+/// most of them can hold one, so this is at most twice what the usual step gives. Frames
+/// that are only uneven, or often lost, stay below that.
+pub(super) fn usual_half<'a>(
+    stretches: impl Iterator<Item = &'a Stretch>,
+    length: usize,
+    step: f64,
+) -> f64 {
+    median(stretches.map(|s| s.half).collect()).min(step * length.saturating_sub(1) as f64)
 }
 
 impl Stretch {
@@ -54,6 +65,11 @@ impl Stretch {
             own: left.iter().map(|r| r * r).sum(),
             together: left.windows(2).map(|r| r[0] * r[1]).sum(),
         })
+    }
+
+    /// Whether it reaches across no gap, where it would say little about either side.
+    pub(super) fn is_whole(&self, usual: f64) -> bool {
+        self.half <= 1.5 * usual
     }
 
     /// Sum of squares for each point to spare.

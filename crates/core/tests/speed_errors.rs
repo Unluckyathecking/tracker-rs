@@ -62,6 +62,8 @@ struct Trial {
     scatter: f64,
     /// Correlation between the errors of neighbouring frames.
     link: f64,
+    /// Frames before the object is lost for ten seconds, if it is.
+    seen: Option<usize>,
 }
 
 /// A second and a half of video.
@@ -71,6 +73,7 @@ fn video(rate: f64) -> Trial {
         rate,
         scatter: SCATTER,
         link: 0.0,
+        seen: None,
     }
 }
 
@@ -118,7 +121,9 @@ fn tally(
         let samples: Vec<Sample> = (0..trial.count)
             .map(|i| {
                 // Frame times wander.
-                let time = (i as f64 + 0.3 * rng.uniform()) / trial.rate;
+                let lost = trial.seen.is_some_and(|seen| i >= seen);
+                let time =
+                    (i as f64 + 0.3 * rng.uniform()) / trial.rate + if lost { 10.0 } else { 0.0 };
                 error = trial.link * error + (1.0 - trial.link.powi(2)).sqrt() * rng.gaussian();
                 Sample {
                     time,
@@ -196,9 +201,8 @@ fn marks_by_hand_on_a_swing_are_covered() {
     for (count, least) in [(10, 85.0), (12, 92.0), (16, 92.0), (24, 92.0), (40, 92.0)] {
         let trial = Trial {
             count,
-            rate: 12.0,
             scatter: 0.8,
-            link: 0.0,
+            ..video(12.0)
         };
         let what = format!("{count} marks on a swing");
         let motion = |rng: &mut Noise| swing(72.0, 1.5, start(rng));
@@ -208,23 +212,25 @@ fn marks_by_hand_on_a_swing_are_covered() {
     }
 }
 
-/// Typical uncertainty of speed and acceleration at some of 48 frames, with a gap in the
-/// middle.
-fn sizes_with_a_gap(gap: f64, rows: &[usize]) -> [f64; 2] {
+/// Typical uncertainty of speed and acceleration at some rows of a track that comes in
+/// parts of so many frames, with a gap between them.
+fn sizes_with_gaps(parts: &[usize], gap: f64, rows: &[usize]) -> [f64; 2] {
     const TRIALS: u64 = 200;
+    let gaps = parts.iter().enumerate();
+    let gaps = gaps.flat_map(|(gaps, count)| std::iter::repeat_n(gaps, *count));
+    let times: Vec<f64> = gaps
+        .enumerate()
+        .map(|(i, gaps)| i as f64 / 30.0 + gaps as f64 * gap)
+        .collect();
     let mut squares = [0.0; 2];
     for seed in 0..TRIALS {
         let mut rng = Noise::new(80_000 + seed);
-        let samples: Vec<Sample> = (0..48)
-            .map(|i| {
-                let time = f64::from(i) / 30.0 + if i < 24 { 0.0 } else { gap };
-                Sample {
-                    time,
-                    position: Point::new(0.0, 14.0 * time + SCATTER * rng.gaussian()),
-                    cov: Cov2::round(STATED),
-                }
-            })
-            .collect();
+        let sample = |time: &f64| Sample {
+            time: *time,
+            position: Point::new(0.0, 14.0 * time + SCATTER * rng.gaussian()),
+            cov: Cov2::round(STATED),
+        };
+        let samples: Vec<Sample> = times.iter().map(sample).collect();
         let states = differentiate(&samples, DEFAULT_WINDOW);
         for row in rows {
             squares[0] += states[*row].velocity.unwrap().y.sigma.powi(2);
@@ -235,17 +241,49 @@ fn sizes_with_a_gap(gap: f64, rows: &[usize]) -> [f64; 2] {
 }
 
 /// Beside a gap, points lie to one side only, as at the ends of a track. The ± there must
-/// be no worse for the gap.
+/// be no worse for the gap, even if most stretches of the track hold one.
 #[test]
 fn a_long_gap_does_not_widen_its_neighbours() {
-    let ends = sizes_with_a_gap(0.0, &[0, 1, 2, 45, 46, 47]);
-    for gap in [1.3, 10.0, 33.0] {
-        let beside = sizes_with_a_gap(gap, &[21, 22, 23, 24, 25, 26]);
+    let cases: [(&[usize], f64); 6] = [
+        (&[24, 24], 1.3),
+        (&[24, 24], 10.0),
+        (&[24, 24], 33.0),
+        (&[21, 21], 10.0),
+        (&[20, 20, 20], 10.0),
+        (&[24, 7, 24], 10.0),
+    ];
+    for (parts, gap) in cases {
+        let count: usize = parts.iter().sum();
+        let ends = [0, 1, 2, count - 3, count - 2, count - 1];
+        let ends = sizes_with_gaps(&[count], 0.0, &ends);
+        let (before, after) = (parts[0], count - parts[parts.len() - 1]);
+        let beside = [
+            before - 3,
+            before - 2,
+            before - 1,
+            after,
+            after + 1,
+            after + 2,
+        ];
+        let beside = sizes_with_gaps(parts, gap, &beside);
         for (what, k) in [("speed", 0), ("acceleration", 1)] {
             let times = beside[k] / ends[k];
-            println!("PASSMARK {what} beside a gap of {gap} s: {times:.2} times as wide");
-            assert!((0.7..=1.5).contains(&times), "{what} {gap}");
+            println!("PASSMARK {what} of {parts:?} with gaps of {gap} s: {times:.2} times as wide");
+            assert!((0.7..=1.5).contains(&times), "{what} {parts:?} {gap}");
         }
+    }
+}
+
+#[test]
+fn a_gap_in_a_short_swing_hides_no_bend() {
+    let trial = Trial {
+        count: 24,
+        seen: Some(12),
+        ..video(30.0)
+    };
+    let motion = |rng: &mut Noise| swing(72.0, 1.5, start(rng));
+    for found in tally("12 and 12 frames of a swing", &trial, 400, motion, |_| true) {
+        assert!(found.share() >= 92.0);
     }
 }
 
@@ -264,10 +302,13 @@ fn a_bounce_spoils_only_its_neighbours() {
                 assert!(found.size() < 1.6, "{what}");
             }
             let what = format!("{name} at {rate}, within three frames");
-            // No smooth curve is right there. This only keeps it from getting worse: without
-            // counting the misfit as scatter, half as many speeds hold.
-            let [speed, _] = tally(&what, &video(rate), 300, |_| motion(), |t| away(t) < 3.5);
+            // No smooth curve is right there. This only keeps it from getting worse. Without
+            // counting the misfit as scatter, about as many speeds hold, but the ± of the
+            // accelerations drops from 0.11 of the real error or more to 0.09 or less.
+            let near = |t| away(t) < 3.5;
+            let [speed, acceleration] = tally(&what, &video(rate), 300, |_| motion(), near);
             assert!(speed.share() >= 30.0, "{what}");
+            assert!(acceleration.size() >= 0.1, "{what}");
         }
     }
 }

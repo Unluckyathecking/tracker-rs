@@ -67,14 +67,14 @@ pub struct State {
 /// They are still too small where the points don't show what happened, as these trials of
 /// 95 % intervals found:
 /// - Within half a window of a bounce or a knock, no smooth curve is right. They held the
-///   speed 33 to 45 % of the time and the acceleration 14 to 25 %.
+///   speed 33 to 43 % of the time and the acceleration 14 to 25 %.
 /// - Quick changes that aren't as sharp: a cart let go at 30 frames a second (78 and
 ///   55 %), a ball caught over 0.1 s (54 and 17 %), a spring that takes 0.2 s for each
 ///   swing, or a picture that the video shows twice.
 /// - Fewer than 30 points whose errors go together: 79 and 84 % for 20 points with a link
 ///   of 0.45 between neighbours.
-/// - Fewer than ten points, or fewer than twelve to a swing in a short run, don't show
-///   enough of a bend.
+/// - Fewer than ten points, also between two gaps, or fewer than twelve to a swing in a
+///   short run, don't show enough of a bend.
 pub fn differentiate(samples: &[Sample], window: usize) -> Vec<State> {
     differentiate_runs(&[samples], window).concat()
 }
@@ -86,13 +86,31 @@ pub fn differentiate(samples: &[Sample], window: usize) -> Vec<State> {
 ///
 /// Gives the states of each run in turn.
 pub fn differentiate_runs<R: AsRef<[Sample]>>(runs: &[R], window: usize) -> Vec<Vec<State>> {
+    states(runs, window, Errors::All)
+}
+
+/// As [`differentiate`], but the uncertainties of speed and acceleration are only for the
+/// scatter of the points. What smoothing hides is not random, so it must not be taken for
+/// noise.
+pub(crate) fn differentiate_with_scatter(samples: &[Sample], window: usize) -> Vec<State> {
+    states(&[samples], window, Errors::Scatter).concat()
+}
+
+/// Which errors the uncertainties of speeds and accelerations are for.
+#[derive(Clone, Copy, PartialEq)]
+enum Errors {
+    All,
+    Scatter,
+}
+
+fn states<R: AsRef<[Sample]>>(runs: &[R], window: usize, errors: Errors) -> Vec<Vec<State>> {
     let window = window.clamp(MIN_WINDOW, MAX_WINDOW);
     let runs: Vec<Vec<Sample>> = runs
         .iter()
         .map(|run| run.as_ref().iter().copied().filter(is_usable).collect())
         .collect();
-    let xs = along_axis(&runs, window, |s| (s.position.x, s.cov.sigma_x()));
-    let ys = along_axis(&runs, window, |s| (s.position.y, s.cov.sigma_y()));
+    let xs = along_axis(&runs, window, errors, |s| (s.position.x, s.cov.sigma_x()));
+    let ys = along_axis(&runs, window, errors, |s| (s.position.y, s.cov.sigma_y()));
     let pair = |x: Option<Measured>, y: Option<Measured>| Some(Vector { x: x?, y: y? });
     let state = |(s, (x, y)): (&Sample, (&Derivatives, &Derivatives))| State {
         time: s.time,
@@ -136,6 +154,7 @@ type Derivatives = [Option<Measured>; 3];
 fn along_axis(
     runs: &[Vec<Sample>],
     window: usize,
+    errors: Errors,
     value: impl Fn(&Sample) -> (f64, f64),
 ) -> Vec<Vec<Derivatives>> {
     let least = least_sigma(runs.iter().flatten().map(&value));
@@ -154,9 +173,16 @@ fn along_axis(
         })
         .collect();
     let noise = noise_factor(&runs);
-    let spread = Noise::judge(&runs, noise);
+    let spread = match errors {
+        Errors::All => Noise::judge(&runs, noise),
+        // Stretches would take a tight turn for noise.
+        Errors::Scatter => Noise::separate(&runs, noise),
+    };
     runs.iter()
-        .map(|points| derivatives(points, window, noise, &spread))
+        .map(|points| {
+            let bends = Bends::new(points, window, &spread, errors);
+            derivatives(points, window, noise, &bends)
+        })
         .collect()
 }
 
@@ -176,8 +202,7 @@ fn least_sigma(points: impl Iterator<Item = (f64, f64)>) -> f64 {
     }
 }
 
-fn derivatives(points: &[Datum], window: usize, noise: f64, spread: &Noise) -> Vec<Derivatives> {
-    let bends = Bends::new(points, window, spread);
+fn derivatives(points: &[Datum], window: usize, noise: f64, bends: &Bends) -> Vec<Derivatives> {
     (0..points.len())
         .map(|i| {
             let here = Measured::new(points[i].value, points[i].sigma * noise);
