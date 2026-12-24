@@ -4,7 +4,7 @@ use super::asking::Pointing;
 use super::remarks::Headline;
 use super::shown::Shown;
 use super::touch::Drag;
-use crate::model::{Pictures, Session, for_screen};
+use crate::model::{Aim, Pictures, Session, for_screen};
 use eframe::egui::{
     ColorImage, Context, Event, Key, Rect, TextureHandle, TextureId, TextureOptions, Vec2, vec2,
 };
@@ -20,6 +20,8 @@ pub struct Screen {
     blank: bool,
     /// Where the keyboard points on the video, in its pixels.
     pub cross: Option<Point>,
+    /// What a click on the video meant when it was last drawn.
+    pub aim: Option<Aim>,
     /// The first end of a line, while the second is being chosen.
     pub first_end: Option<Point>,
     /// The room that the picture had when it was last drawn.

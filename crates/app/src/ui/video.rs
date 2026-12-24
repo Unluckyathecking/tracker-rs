@@ -21,8 +21,13 @@ pub fn show(ui: &mut Ui, session: &mut Session, screen: &mut Screen, tools: &mut
         let place = view.place(covers);
         ui.painter().image(texture, place, whole, Color32::WHITE);
     }
-    let in_hand = session.aim() == Aim::InHand;
-    let takes_clicks = match session.aim() {
+    let aim = session.aim();
+    if screen.aim.replace(aim) != Some(aim) {
+        // The middle of a circle is not the end of a line.
+        screen.first_end = None;
+    }
+    let in_hand = aim == Aim::InHand;
+    let takes_clicks = match aim {
         Aim::Nothing => false,
         Aim::InHand => tools.takes_touches(session),
         _ => true,
