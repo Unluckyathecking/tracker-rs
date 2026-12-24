@@ -341,11 +341,6 @@ impl View {
         }
     }
 
-    /// How many frames have no point where the object should have been found.
-    pub fn missing(&self) -> usize {
-        self.gaps.iter().map(|gap| gap.missing).sum()
-    }
-
     /// Where the next gap after a frame begins, or the first one if that was the last.
     pub fn next_gap(&self, after: usize) -> Option<usize> {
         let next = self.gaps.iter().find(|gap| gap.first > after);
@@ -353,7 +348,7 @@ impl View {
     }
 }
 
-pub fn without_point(frames: usize) -> String {
+fn without_point(frames: usize) -> String {
     match frames {
         1 => "1 frame has no point".into(),
         n => format!("{n} frames have no point"),

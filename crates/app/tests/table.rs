@@ -84,9 +84,13 @@ fn a_line_leads_to_its_frame_and_the_frame_to_its_line() {
         let before = person.session().project().clone();
         person.click("Table");
         assert!(person.sees("Click a line to see that moment."));
-        for name in ["Show graph", "Columns", "Copy table", "More", "More detail"] {
-            person.find(name);
-        }
+        let bar = ["Show graph", "Columns", "Copy table", "More"];
+        let heights = bar.map(|name| person.find(name).y);
+        assert!(heights.iter().all(|y| *y == heights[0]), "{heights:?}");
+        // The pixels of a real screen are not exactly as wide as these.
+        let spare = size.x - 5.0 - person.window.get_by_label("More").rect().right();
+        assert!(spare >= 3.0, "{spare} left at {size}");
+        person.find("More detail");
         let shown = rows(&person);
         assert!(shown.len() >= 5, "{} lines at {size}", shown.len());
         let (line, at, _) = &shown[2];
@@ -210,11 +214,17 @@ fn a_gap_has_a_line_and_can_be_gone_to() {
     person.click("Table");
     let lines = rows(&person);
     assert_eq!(lines[5].0, "1 frame has no point");
-    assert!(person.sees("1 frame has no point."));
-    person.click("Show me");
+    person.click("Go to the next gap");
     assert_eq!(person.session().frame(), 5);
     person.wait("its picture", |p| p.window.state().is_up_to_date());
     assert!(rows(&person)[5].2, "it is marked");
+    // Told once, also with everything else.
+    for _ in 0..2 {
+        let told = "has no position";
+        let count = person.window.query_all_by_label_contains(told).count();
+        assert_eq!(count, 1);
+        person.click("More detail");
+    }
 
     person.press_with(Modifiers::COMMAND, Key::Z);
     assert!(rows(&person).iter().all(|row| row.0.contains("y / m")));

@@ -7,10 +7,10 @@ mod keys;
 use super::remarks::{Headline, say};
 use super::screen::Screen;
 use super::theme::is_short;
-use crate::model::{Choice, Session, Sheet, Style, View, without_point};
+use crate::model::{Choice, Remark, Session, Sheet, Style, View};
 use eframe::egui::containers::menu::{MenuButton, MenuConfig};
 use eframe::egui::{
-    Button, CentralPanel, Frame, Label, Margin, Panel, PopupCloseBehavior, RichText, ScrollArea, Ui,
+    Button, CentralPanel, Frame, Margin, Panel, PopupCloseBehavior, RichText, ScrollArea, Ui,
 };
 use std::rc::Rc;
 
@@ -61,7 +61,6 @@ pub fn show(ui: &mut Ui, session: &mut Session, screen: &mut Screen) {
         }))
         .show_separator_line(false)
         .show(ui, |ui| {
-            gaps(ui, session, &view);
             notes(ui, session, screen, &view, room);
         });
     CentralPanel::no_frame().show(ui, |ui| {
@@ -80,7 +79,7 @@ const NO_POINTS: &str = "There are no points here to copy.";
 /// On one line even at 200 %.
 fn bar(ui: &mut Ui, pane: &mut Pane, view: &View) {
     ui.horizontal_wrapped(|ui| {
-        ui.spacing_mut().item_spacing.x = 5.0;
+        ui.spacing_mut().item_spacing.x = if is_short(ui) { 2.0 } else { 5.0 };
         if ui.button("Show graph").clicked() {
             pane.is_open = false;
         }
@@ -132,29 +131,8 @@ fn columns(ui: &mut Ui, sheet: &mut Sheet, choices: &[Choice]) {
         });
 }
 
-/// How many frames have no point, and a way to go from one gap to the next.
-fn gaps(ui: &mut Ui, session: &mut Session, view: &View) {
-    let missing = view.missing();
-    if missing == 0 {
-        return;
-    }
-    ui.horizontal_wrapped(|ui| {
-        let words = format!("{}.", without_point(missing));
-        ui.add(Label::new(RichText::new(words).small()).extend());
-        let button = Button::new(RichText::new("Show me").small());
-        let button = ui.add_enabled(session.is_settled(), button);
-        let hint = "Go to the next frame without a point.";
-        if button.on_hover_text(hint).clicked()
-            && let Some(frame) = view.next_gap(session.frame())
-        {
-            session.pause();
-            session.show(frame);
-        }
-    });
-}
-
 /// What the uncertainties leave out always shows. The rest is one click away.
-fn notes(ui: &mut Ui, session: &Session, screen: &mut Screen, view: &View, room: f32) {
+fn notes(ui: &mut Ui, session: &mut Session, screen: &mut Screen, view: &View, room: f32) {
     // A short window may have it under the video.
     let is_there = is_short(ui) && session.left_out().is_some();
     if !is_there && !view.lines.is_empty() && !view.not_covered.is_empty() {
@@ -163,18 +141,42 @@ fn notes(ui: &mut Ui, session: &Session, screen: &mut Screen, view: &View, room:
     let remarks = session.remarks();
     let open = screen.detail == Some(true);
     // Unless the strip above the video has room for it.
-    if screen.headline.is_none()
-        && let Some(headline) = Headline::new(ui, &remarks, open)
-    {
+    let here = match &screen.headline {
+        Some(_) => None,
+        None => Headline::new(ui, &remarks, open),
+    };
+    let headline = screen.headline.as_ref().or(here.as_ref());
+    let is_cut = headline.is_some_and(|headline| headline.is_cut);
+    if let Some(headline) = here {
         headline.show(ui);
     }
-    let button = Button::selectable(open, RichText::new("More detail").small());
-    if ui.add(button.frame_when_inactive(true)).clicked() {
-        screen.detail = Some(!open);
+    ui.horizontal_wrapped(|ui| {
+        let button = Button::selectable(open, RichText::new("More detail").small());
+        if ui.add(button.frame_when_inactive(true)).clicked() {
+            screen.detail = Some(!open);
+        }
+        next_gap(ui, session, view);
+    });
+    if open {
+        let rest = remarks.get(usize::from(!is_cut)..).unwrap_or_default();
+        detail(ui, rest, &view.notes, room);
     }
-    if !open {
+}
+
+fn next_gap(ui: &mut Ui, session: &mut Session, view: &View) {
+    let Some(frame) = view.next_gap(session.frame()) else {
         return;
+    };
+    let button = Button::new(RichText::new("Go to the next gap").small());
+    let button = ui.add_enabled(session.is_settled(), button);
+    let hint = "A gap is where the object has no point.";
+    if button.on_hover_text(hint).clicked() {
+        session.pause();
+        session.show(frame);
     }
+}
+
+fn detail(ui: &mut Ui, remarks: &[Remark], notes: &[String], room: f32) {
     let height = (0.35 * room).max(40.0);
     ScrollArea::vertical()
         .id_salt("more on the table")
@@ -182,10 +184,10 @@ fn notes(ui: &mut Ui, session: &Session, screen: &mut Screen, view: &View, room:
         .min_scrolled_height(height)
         .auto_shrink([false, true])
         .show(ui, |ui| {
-            for remark in &remarks {
+            for remark in remarks {
                 say(ui, &remark.text, remark.is_warning);
             }
-            for note in &view.notes {
+            for note in notes {
                 say(ui, note, false);
             }
         });

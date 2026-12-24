@@ -176,7 +176,6 @@ fn gaps_and_points_left_out_have_lines_of_their_own() {
     sheet.turn("Twice");
     let sorted = sheet.view(&session);
     assert_eq!(sorted.lines.len(), 7);
-    assert_eq!(sorted.missing(), 3);
     assert_eq!((sorted.next_gap(0), sorted.next_gap(4)), (Some(4), Some(4)));
 }
 
