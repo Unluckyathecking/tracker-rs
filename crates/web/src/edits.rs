@@ -23,10 +23,13 @@ pub enum EditError {
     Damaged,
 }
 
-/// What is shown of a track, from the contents of the file's `moov` box.
-pub fn shown(moov: &[u8], track: u32) -> Result<Shown, EditError> {
+/// What is shown of the first video track, from the contents of the file's `moov` box.
+pub fn shown(moov: &[u8]) -> Result<Shown, EditError> {
     let trak = boxes(moov, b"trak")
-        .find(|trak| find(trak, &[b"tkhd"]).and_then(after_dates) == Some(track))
+        .find(|trak| {
+            let kind = find(trak, &[b"mdia", b"hdlr"]).and_then(|body| body.get(8..12));
+            kind == Some(b"vide")
+        })
         .ok_or(EditError::Damaged)?;
     let Some(list) = find(trak, &[b"edts", b"elst"]) else {
         return Ok(ALL);
@@ -84,8 +87,7 @@ fn edits(list: &[u8]) -> Option<Vec<Edit>> {
     edits.collect()
 }
 
-/// The number that follows the two dates in `mvhd`, `tkhd` and `mdhd`: ticks a second,
-/// or in `tkhd` which track it is.
+/// The number that follows the two dates in `mvhd` and `mdhd`: ticks a second.
 fn after_dates(body: &[u8]) -> Option<u32> {
     u32_at(body, if *body.first()? == 1 { 20 } else { 12 })
 }
@@ -140,19 +142,21 @@ mod tests {
         values.iter().flat_map(|v| v.to_be_bytes()).collect()
     }
 
-    /// Track 7 at 15360 ticks a second, in a film of 1000, after some other track.
+    /// Video at 15360 ticks a second between two other tracks, in a film of 1000.
     fn moov(edits: Option<&[u8]>, frames: u32) -> Vec<u8> {
-        let track = |id: u32, edits: Option<&[u8]>| {
+        let track = |kind: &[u8; 4], edits: Option<&[u8]>| {
             let table = make(b"stts", &[&numbers(&[0, frames])]);
             let table = make(b"minf", &[&make(b"stbl", &[&table])]);
             let clock = make(b"mdhd", &[&numbers(&[0, 0, 0, 15_360, 0])]);
             let edits = edits.map(|list| make(b"edts", &[&make(b"elst", &[list])]));
-            let head = make(b"tkhd", &[&numbers(&[0, 0, 0, id, 0])]);
-            let media = make(b"mdia", &[&clock, &table]);
-            make(b"trak", &[&head, &edits.unwrap_or_default(), &media])
+            let handler = make(b"hdlr", &[&numbers(&[0, 0]), kind, &numbers(&[0, 0, 0])]);
+            let media = make(b"mdia", &[&clock, &handler, &table]);
+            make(b"trak", &[&edits.unwrap_or_default(), &media])
         };
         let clock = make(b"mvhd", &[&numbers(&[0, 0, 0, 1000, 0])]);
-        [clock, track(1, Some(&numbers(&[0, 9]))), track(7, edits)].concat()
+        let other = Some(numbers(&[0, 9]));
+        let (sound, text) = (track(b"soun", other.as_deref()), track(b"text", None));
+        [clock, sound, track(b"vide", edits), text].concat()
     }
 
     fn list(edits: &[[i32; 2]], speed: u32) -> Vec<u8> {
@@ -171,7 +175,7 @@ mod tests {
 
     #[test]
     fn only_the_part_inside_the_edit_is_shown() {
-        let shown = |edits: Option<&[u8]>| shown(&moov(edits, 90), 7);
+        let shown = |edits: Option<&[u8]>| shown(&moov(edits, 90));
         assert_eq!(shown(None), Ok(ALL));
         // Two seconds from tick 1024, which is where counting starts.
         assert_eq!(shown(Some(&list(&[[2000, 1024]], NORMAL))), Ok(0..30_720));
@@ -188,12 +192,12 @@ mod tests {
         long.extend(2000_i64.to_be_bytes());
         long.extend(1024_i64.to_be_bytes());
         long.extend(NORMAL.to_be_bytes());
-        assert_eq!(shown(&moov(Some(&long), 90), 7), Ok(0..30_720));
+        assert_eq!(shown(&moov(Some(&long), 90)), Ok(0..30_720));
     }
 
     #[test]
     fn edits_that_would_be_timed_wrongly_are_refused() {
-        let shown = |list: &[u8]| shown(&moov(Some(list), 90), 7);
+        let shown = |list: &[u8]| shown(&moov(Some(list), 90));
         let joined = list(&[[500, 0], [500, 30_720]], NORMAL);
         assert_eq!(shown(&joined), Err(EditError::Several));
         let slowed = list(&[[2000, 0]], NORMAL / 2);
@@ -203,21 +207,22 @@ mod tests {
     #[test]
     fn edits_hide_nothing_in_a_file_of_fragments() {
         let edited = list(&[[0, 1024]], NORMAL);
-        assert_eq!(shown(&moov(Some(&edited), 0), 7), Ok(ALL));
+        assert_eq!(shown(&moov(Some(&edited), 0)), Ok(ALL));
     }
 
     #[test]
     fn damaged_files_are_refused_without_a_crash() {
         let whole = moov(Some(&list(&[[2000, 1024]], NORMAL)), 90);
-        assert_eq!(shown(&whole, 8), Err(EditError::Damaged));
+        let silent = make(b"trak", &[]);
+        assert_eq!(shown(&silent), Err(EditError::Damaged));
         for end in 0..whole.len() {
-            let _ = shown(&whole[..end], 7);
+            let _ = shown(&whole[..end]);
         }
         // Every byte in turn made as large as it goes.
         for at in 0..whole.len() {
             let mut file = whole.clone();
             file[at] = 0xff;
-            let _ = shown(&file, 7);
+            let _ = shown(&file);
         }
     }
 }
