@@ -1,15 +1,16 @@
 //! A table as text that spreadsheets read: tab-separated to paste, CSV to open.
 
-use super::{Field, Strip, strips};
+use super::{Field, Strip, explanations, strips, warnings};
 use crate::table::{Decimal, Table};
 use unicode_properties::{GeneralCategoryGroup, UnicodeGeneralCategory};
 
 /// Text to copy and paste into a spreadsheet.
 ///
 /// `decimal` has to match the spreadsheet's own language settings, or `9.81` may
-/// be read as text or as a date.
+/// be read as text or as a date. Its last column is that of [`csv`].
 pub fn clipboard(table: &Table, decimal: Decimal) -> String {
-    rows(table, &strips(table), decimal, "\t").join("\n") + "\n"
+    let notes = notes(table);
+    rows(table, &with_notes(table, &notes), decimal, "\t").join("\n") + "\n"
 }
 
 /// The contents of a `.csv` file, as UTF-8.
@@ -18,31 +19,49 @@ pub fn clipboard(table: &Table, decimal: Decimal) -> String {
 /// set to those languages expect. The mark at the start tells Excel that the
 /// file is UTF-8; without it `±` and `²` come out as other characters.
 ///
-/// What the uncertainties mean is in the first row of a last column, so that every
-/// line has as many cells. A table without coverage says nothing about them.
+/// What makes a curve doubtful and what the uncertainties mean is in the first rows of a
+/// last column, so that every line has as many cells. A table without either has no such
+/// column.
 pub fn csv(table: &Table, decimal: Decimal) -> String {
     let separator = match decimal {
         Decimal::Point => ",",
         Decimal::Comma => ";",
     };
-    let about = table.about_uncertainties();
-    let about = about.filter(|_| !table.coverage().full.is_empty() && table.rows() > 0);
-    let mut strips = strips(table);
-    strips.extend(about.as_deref().map(|about| {
-        let mut fields = vec![Field::Empty; table.rows()];
-        fields[0] = Field::Text(about);
-        Strip {
-            heading: "Notes".into(),
-            fields,
-        }
-    }));
+    let notes = notes(table);
     let mut text = String::from("\u{feff}");
-    for row in rows(table, &strips, decimal, separator) {
+    for row in rows(table, &with_notes(table, &notes), decimal, separator) {
         // Readers skip empty lines, which would move the rows below up.
         text += if row.is_empty() { "\"\"" } else { &row };
         text += "\r\n";
     }
     text
+}
+
+/// Warnings, then what helps to read the uncertainties. Never more than there are rows.
+fn notes(table: &Table) -> Vec<String> {
+    let about = table.about_uncertainties();
+    let about = about.filter(|_| !table.coverage().full.is_empty());
+    let mut notes = warnings(table.doubts());
+    notes.extend(about);
+    notes.extend(explanations(table.doubts()));
+    if notes.len() > table.rows() {
+        notes = vec![notes.join(" ")];
+    }
+    notes.truncate(table.rows());
+    notes
+}
+
+fn with_notes<'a>(table: &'a Table, notes: &'a [String]) -> Vec<Strip<'a>> {
+    let mut strips = strips(table);
+    if !notes.is_empty() {
+        let mut fields: Vec<Field> = notes.iter().map(|note| Field::Text(note)).collect();
+        fields.resize(table.rows(), Field::Empty);
+        strips.push(Strip {
+            heading: "Notes".into(),
+            fields,
+        });
+    }
+    strips
 }
 
 fn rows(table: &Table, strips: &[Strip], decimal: Decimal, separator: &str) -> Vec<String> {

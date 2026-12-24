@@ -2,14 +2,31 @@
 
 use crate::output::note;
 use tracker_core::analysis::{Analysis, unit};
+use tracker_core::export::csv;
 use tracker_core::fit::FitError;
 use tracker_core::project::{Axis, FitChoice};
-use tracker_core::table::{Decimal, Value};
+use tracker_core::table::{Decimal, Table, Value};
 
-/// A curve, and a line for each number in it with its 95 % interval. Then notes on both.
-pub fn curve(analysis: &Analysis, choice: FitChoice) -> Result<(String, Vec<String>), FitError> {
+/// A curve that was fitted.
+pub struct Curve {
+    /// The curve, and a line for each number in it with its 95 % interval.
+    pub text: String,
+    /// Results, and how far each point lies from the curve.
+    pub table: Table,
+    /// Why its numbers may mean little.
+    warnings: Vec<String>,
+    notes: Vec<String>,
+}
+
+pub fn curve(analysis: &Analysis, choice: FitChoice) -> Result<Curve, FitError> {
     let (fit, mut notes) = analysis.fit_with_notes(choice)?;
     notes.push(analysis.about_fit(choice));
+    let doubts = |serious: bool| {
+        let doubts = fit.doubts.iter();
+        let of_kind = doubts.filter(move |doubt| doubt.is_warning() == serious);
+        of_kind.map(|doubt| doubt.to_string())
+    };
+    notes.extend(doubts(false));
     let axis = match choice.axis {
         Axis::X => "x",
         Axis::Y => "y",
@@ -20,14 +37,28 @@ pub fn curve(analysis: &Analysis, choice: FitChoice) -> Result<(String, Vec<Stri
         let value = Value::measured(*value).ok_or(FitError::Undetermined)?;
         text += &format!("  {name} = {} {unit}\n", value.rounded(Decimal::Point));
     }
-    Ok((text, notes))
+    Ok(Curve {
+        text,
+        table: analysis.table_with_fit(choice, &fit),
+        warnings: doubts(true).collect(),
+        notes,
+    })
 }
 
 /// The table for another program. What helps spreadsheets, a mark in front and two
 /// characters to end a line, would become part of the first and last cells.
-pub fn piped(analysis: &Analysis) -> String {
-    let text = analysis.csv().replace("\r\n", "\n");
+pub fn piped(table: &Table) -> String {
+    let text = csv(table, Decimal::Point).replace("\r\n", "\n");
     text.trim_start_matches('\u{feff}').to_owned()
+}
+
+impl Curve {
+    pub fn print_notes(&self) {
+        for text in &self.warnings {
+            note(&format!("Warning: {text}"));
+        }
+        notes(&self.notes);
+    }
 }
 
 pub fn notes(notes: &[String]) {

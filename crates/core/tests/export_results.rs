@@ -4,8 +4,8 @@ use calamine::{Reader, Xlsx};
 use std::io::Cursor;
 use tracker_core::analysis::{Analysis, Quantity};
 use tracker_core::calibration::Scale;
-use tracker_core::export::{Graph, GraphError, Origin, csv, svg, xlsx};
-use tracker_core::fit::{FitError, Model};
+use tracker_core::export::{Graph, GraphError, Origin, clipboard, csv, svg, xlsx};
+use tracker_core::fit::{Doubt, FitError, Model};
 use tracker_core::geom::Point;
 use tracker_core::project::{Axis, Clip, FitChoice, Mark, Project, TrackedObject};
 use tracker_core::table::{Decimal, Direction, Table};
@@ -182,15 +182,20 @@ fn a_name_never_stands_for_two_things() {
     );
 }
 
-/// The words on a workbook's page about uncertainties.
-fn about(table: &Table) -> String {
-    let file = xlsx(table, &Origin::default(), None).unwrap();
+/// Lines of a workbook's page about how it was made: a name, and words.
+fn page(table: &Table, graph: Option<&Graph>) -> Vec<(String, String)> {
+    let file = xlsx(table, &Origin::default(), graph).unwrap();
     let mut book: Xlsx<_> = calamine::open_workbook_from_rs(Cursor::new(file)).unwrap();
     let page = book.worksheet_range("About").unwrap();
-    let row = page
-        .rows()
-        .find(|row| row[0].to_string().starts_with("Uncertainty"));
-    row.unwrap()[1].to_string()
+    let line = |row: &[calamine::Data]| (row[0].to_string(), row[1].to_string());
+    page.rows().map(line).collect()
+}
+
+/// The words there about uncertainties.
+fn about(table: &Table) -> String {
+    let page = page(table, None).into_iter();
+    let mut found = page.filter(|(name, _)| name == "Uncertainty");
+    found.next().unwrap().1
 }
 
 /// The words of a drawing in the order they are drawn, one space between them.
@@ -198,6 +203,76 @@ fn printed(drawing: &str) -> String {
     let texts = drawing.split("<text").skip(1);
     let words = texts.filter_map(|text| text.split_once('>')?.1.split_once('<'));
     words.map(|(words, _)| words).collect::<Vec<_>>().join(" ")
+}
+
+#[test]
+fn doubts_are_said_once_wherever_the_curve_is() {
+    let project = bounce();
+    let analysis = analyse(&project);
+    let mut fit = analysis.fit(RISE).unwrap();
+    fit.doubts = vec![Doubt::TooShort, Doubt::Misses];
+    let table = analysis.table_with_fit(RISE, &fit);
+    let mut graph = drawn(&project, RISE);
+    graph.best_fit.as_mut().unwrap().doubts = fit.doubts.clone();
+    let left_over = Graph::of_left_over(&table).unwrap();
+    let draw = |graph| printed(&svg(&table, graph, Decimal::Point).unwrap());
+    let page = page(&table, Some(&graph));
+    let page: Vec<String> = page.into_iter().map(|(_, words)| words).collect();
+    let warning = format!("Warning: {}", Doubt::Misses);
+    for (text, uncertainty) in [
+        (csv(&table, Decimal::Point), "± is half the width"),
+        (clipboard(&table, Decimal::Point), "± is half the width"),
+        (page.join("\n"), "± is half the width"),
+        (draw(&graph), "Error bars and ± show"),
+        (draw(&left_over), "Error bars show"),
+    ] {
+        // The warning, what ± means, and then what helps to read it.
+        let order = [warning.as_str(), uncertainty, &Doubt::TooShort.to_string()];
+        let places = order.map(|words| text.find(words));
+        assert!(places.iter().all(Option::is_some), "{order:?} in {text}");
+        assert!(places.is_sorted(), "{places:?} in {text}");
+        assert_eq!(text.matches(&Doubt::Misses.to_string()).count(), 1);
+        assert_eq!(text.matches(order[2]).count(), 1);
+    }
+    // A sound fit raises none, and results without a curve have none to raise.
+    for table in [
+        analysis.table(),
+        analysis.table_with_fit(RISE, &{
+            let mut sound = fit.clone();
+            sound.doubts.clear();
+            sound
+        }),
+    ] {
+        assert!(!csv(&table, Decimal::Point).contains("Warning"));
+    }
+}
+
+#[test]
+fn what_is_left_over_is_drawn_about_a_level_line() {
+    let analysis = analyse(&bounce());
+    let line = FitChoice {
+        model: Model::Line,
+        ..RISE
+    };
+    let table = analysis.table_with_fit(line, &analysis.fit(line).unwrap());
+    let graph = Graph::of_left_over(&table).unwrap();
+    let curve = &graph.best_fit.as_ref().unwrap().curve;
+    let [(first, 0.0), (last, 0.0)] = curve[..] else {
+        panic!("{curve:?}");
+    };
+    assert!((first - real(21)).abs() < 1e-9 && (last - real(40)).abs() < 1e-9);
+    let words = printed(&svg(&table, &graph, Decimal::Point).unwrap());
+    let title = "Is there a pattern in these, or are they scattered?";
+    assert!(words.starts_with(title), "{words}");
+    assert!(
+        words.contains("The curve") && !words.contains("Best fit"),
+        "{words}"
+    );
+    assert!(words.contains("Distance from the curve / m"), "{words}");
+    assert!(xlsx(&table, &Origin::default(), Some(&graph)).is_ok());
+    // Without a curve there is nothing left over.
+    let error = Graph::of_left_over(&analysis.table()).unwrap_err();
+    assert_eq!(error, GraphError::NoPoints);
 }
 
 #[test]

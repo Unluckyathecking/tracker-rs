@@ -3,6 +3,7 @@
 use super::axis::{Axis, Tick};
 use super::words::{equation, escaped, fitted, paragraph, width, wrapped};
 use super::{Graph, GraphError, Point, curve, points};
+use crate::export::{explanations, warnings};
 use crate::table::{Column, Decimal, Table, superscript, with_unit};
 use std::fmt::Write;
 
@@ -170,10 +171,7 @@ fn key(
     }
     let mut values = Vec::new();
     if let Some(fit) = &graph.best_fit {
-        marks.push((
-            Sample::Line,
-            format!("Best fit: {}", equation(&fit.equation)),
-        ));
+        marks.push((Sample::Line, fit.label()));
         for v in &fit.values {
             let mut number = v.value.rounded(decimal).replace('-', "−");
             if number.contains('±') && !number.starts_with('(') {
@@ -192,10 +190,13 @@ fn key(
         (false, true) => "± shows a 95 % interval.",
         (false, false) => "",
     };
+    let doubts = graph.best_fit.as_ref().map_or(&[][..], |fit| &fit.doubts);
     let mut groups = vec![marks, values];
+    groups.extend(sentences(warnings(doubts)));
     if !note.is_empty() {
         groups.extend(sentences(vec![note.to_owned(), brief.to_owned()]));
     }
+    groups.extend(sentences(explanations(doubts)));
     groups
 }
 

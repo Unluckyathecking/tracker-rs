@@ -26,6 +26,30 @@ impl Graph {
         };
         Ok((graph, notes))
     }
+
+    /// How far each point lies from the curve, for [`Analysis::table_with_fit`]. The curve
+    /// itself is a level line at zero. The title only asks what can be seen.
+    pub fn of_left_over(table: &Table) -> Result<Self, GraphError> {
+        let named = |name: &str| table.columns().iter().position(|c| c.name == name);
+        let (x, y) = named(Analysis::TIME)
+            .zip(named(Analysis::LEFT_OVER))
+            .ok_or(GraphError::NoPoints)?;
+        let mut graph = Self {
+            title: Analysis::PATTERN.into(),
+            x,
+            y,
+            best_fit: None,
+        };
+        let times = || points(table, &graph).map(|p| p.into_iter().map(|p| p.x.value()));
+        let first = times()?.fold(f64::INFINITY, f64::min);
+        let last = times()?.fold(f64::NEG_INFINITY, f64::max);
+        graph.best_fit = Some(BestFit {
+            curve: vec![(first, 0.0), (last, 0.0)],
+            doubts: table.doubts().to_vec(),
+            ..BestFit::default()
+        });
+        Ok(graph)
+    }
 }
 
 impl BestFit {
@@ -79,6 +103,7 @@ impl BestFit {
                 .collect::<Option<_>>()
                 .ok_or(GraphError::BrokenLine)?,
             curve: curve(fit, low, high),
+            doubts: fit.doubts.clone(),
         })
     }
 }

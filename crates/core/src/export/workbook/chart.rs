@@ -166,11 +166,10 @@ fn write_fit(sheet: &mut Worksheet, fit: &BestFit) -> Result<(), WorkbookError> 
         sheet.write_number(row, LINE_X, *x)?;
         sheet.write_number(row, LINE_Y, *y)?;
     }
-    sheet.write_string(
-        VALUES - 1,
-        0,
-        format!("Best fit: {}", equation(&fit.equation)),
-    )?;
+    sheet.write_string(VALUES - 1, 0, fit.label())?;
+    if fit.values.is_empty() {
+        return Ok(());
+    }
     for (column, heading) in ["", "value", "± (95 %)", "unit"].into_iter().enumerate() {
         sheet.write_string_with_format(VALUES, column_number(column)?, heading, &bold)?;
     }
@@ -203,7 +202,7 @@ fn add_line(chart: &mut Chart, fit: &BestFit) -> Result<(), WorkbookError> {
     let last = row_number(fit.curve.len())?;
     chart
         .add_series()
-        .set_name(&words(&format!("Best fit: {}", equation(&fit.equation))))
+        .set_name(&words(&fit.label()))
         .set_categories((GRAPH, 1, LINE_X, last, LINE_X))
         .set_values((GRAPH, 1, LINE_Y, last, LINE_Y))
         .set_marker(ChartMarker::new().set_none())
