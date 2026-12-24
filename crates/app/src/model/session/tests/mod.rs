@@ -156,6 +156,27 @@ fn a_curve_that_cannot_be_fitted_is_the_first_warning() {
 }
 
 #[test]
+fn what_the_core_notes_about_a_curve_is_told_before_the_rest() {
+    let mut s = session();
+    s.use_tool(Some(Tool::Follow));
+    follow(&mut s, 0, FRAMES);
+    s.follow_ended();
+    s.caught_up();
+    s.set_curve(Some(Model::Parabola));
+    let told = |s: &Session| s.warnings().iter().any(|w| w.contains("off the curve"));
+    assert!(!told(&s));
+    s.show(30);
+    s.nudge(Point::new(0.0, -15.0));
+    let warnings = s.warnings();
+    assert!(
+        warnings[0].starts_with("The point in frame 30 lies "),
+        "{warnings:?}"
+    );
+    s.set_curve(None);
+    assert_eq!(s.warnings(), warnings[1..]);
+}
+
+#[test]
 fn a_click_on_the_graph_shows_that_frame() {
     let mut s = finished();
     s.show_time(0.252);

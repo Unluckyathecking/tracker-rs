@@ -149,6 +149,41 @@ fn numbers_of_a_curve_that_is_not_drawn_are_not_shown() {
     }
 }
 
+/// A curve can miss some of its points by more than poor clicks explain.
+#[test]
+fn what_is_wrong_with_a_curve_stays_in_sight_beside_its_numbers() {
+    for size in [LAPTOP_AT_200, LAPTOP] {
+        let mut person = Person::at(size);
+        graph_the_sample(&mut person);
+        person.click("Parabola");
+        let middle = graph_rect(&person).center();
+        person.click_at(middle);
+        person.wait("its picture", |p| p.window.state().is_up_to_date());
+        assert!(!person.sees("off the curve"), "at {size}");
+
+        let frame = person.session().frame();
+        person.click("Move point");
+        let right = person.session().object().marks[&frame].pixel;
+        person.click_on_video(right + Point::new(0.0, -15.0));
+        person.click("Done");
+        let note = format!("The point in frame {frame} lies ");
+        assert!(text(&person, &note).contains(" m off the curve"));
+        assert!(person.sees("a = −"), "at {size}");
+        // As a pixel on the screen of the laptop.
+        let scale = LAPTOP.x / size.x;
+        let height = scale * person.graph_height();
+        assert!(height >= 250.0, "{height} at {size}");
+
+        // It says nothing of a graph without that curve.
+        draw(&mut person, Kind::Velocity, Way::Overall);
+        assert!(!person.sees("off the curve"), "at {size}");
+        draw(&mut person, Kind::Position, Way::Up);
+        assert!(person.sees("off the curve"), "at {size}");
+        person.click("Parabola");
+        assert!(!person.sees("off the curve"), "at {size}");
+    }
+}
+
 /// Curves are fitted to the positions, whichever graph is on show.
 #[test]
 fn a_curve_has_the_same_numbers_on_every_graph() {
