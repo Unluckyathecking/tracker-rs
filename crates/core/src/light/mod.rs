@@ -6,9 +6,13 @@
 //! do not treat them as amounts of light.
 
 mod colour;
+mod likeness;
+mod peaks;
 mod profile;
 mod region;
+mod tops;
 
 pub use colour::{Encoding, Light, Matrix, Range};
+pub use peaks::{Channel, Peak, Peaks, peaks};
 pub use profile::{Line, LineError, Profile, ProfilePoint, profile};
 pub use region::{Reading, Region, RegionError, brightness};
