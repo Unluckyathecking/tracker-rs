@@ -140,10 +140,16 @@ fn points(ui: &Ui, session: &Session, screen: &Screen, view: View) {
     let edge = Color32::from_white_alpha(edge);
     for (object, marks) in session.marks() {
         let fill = looks::colour(ui, object.look).gamma_multiply(strength);
-        for mark in marks.values() {
+        for (frame, mark) in marks {
             let at = view.to_screen(mark.pixel);
-            looks::paint(&painter, object.look, at, 3.4, edge);
-            looks::paint(&painter, object.look, at, 2.4, fill);
+            let (outer, inner, middle) = if session.is_in_part(*frame) {
+                (edge, fill, 2.4)
+            } else {
+                // Empty, as it is not on the graph.
+                (fill, Color32::WHITE.gamma_multiply(strength), 1.9)
+            };
+            looks::paint(&painter, object.look, at, 3.4, outer);
+            looks::paint(&painter, object.look, at, middle, inner);
         }
     }
     let marks = &session.object().marks;

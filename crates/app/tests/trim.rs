@@ -3,7 +3,7 @@
 #[allow(dead_code, reason = "not every test needs all that a person can do")]
 mod person;
 
-use eframe::egui::{Event, Key, Modifiers, PointerButton, Pos2, pos2, vec2};
+use eframe::egui::{Color32, Event, Key, Modifiers, PointerButton, Pos2, Shape, pos2, vec2};
 use egui_kittest::kittest::Queryable;
 use person::sample::{graph_the_sample, open_sample};
 use person::{LAPTOP, LAPTOP_AT_200, Person};
@@ -122,6 +122,39 @@ fn the_ends_are_dragged_and_undone_and_nothing_is_lost() {
         person.click(MENU);
         person.click("Use the whole clip");
         assert_eq!(person.session().project(), &whole);
+    }
+}
+
+/// The points on the video that are filled in, or that are empty in the middle.
+fn dots(person: &Person<'_>, is_filled: bool) -> Vec<usize> {
+    let shapes = &person.window.output().shapes;
+    let is_there = |at: Pos2| {
+        let middles = shapes.iter().filter_map(|shape| match &shape.shape {
+            Shape::Circle(dot) if dot.radius < 3.0 => Some(dot),
+            _ => None,
+        });
+        let middle = middles.filter(|dot| dot.center.distance(at) < 0.5).last();
+        middle.is_some_and(|dot| (dot.fill != Color32::WHITE) == is_filled)
+    };
+    let marks = &person.session().object().marks;
+    let shown = marks
+        .iter()
+        .filter(|(_, mark)| is_there(person.on_screen(mark.pixel)));
+    shown.map(|(frame, _)| *frame).collect()
+}
+
+#[test]
+fn points_that_are_not_used_are_empty_on_the_video() {
+    for size in [LAPTOP_AT_200, LAPTOP] {
+        let mut person = Person::at(size);
+        graph_the_sample(&mut person);
+        assert_eq!(dots(&person, true), Vec::from_iter(0..=LAST), "at {size}");
+        assert!(dots(&person, false).is_empty(), "at {size}");
+        drag_end(&mut person, START, 0, 12);
+        drag_end(&mut person, END, LAST, 45);
+        assert_eq!(dots(&person, true), Vec::from_iter(12..=45), "at {size}");
+        let empty = Vec::from_iter((0..12).chain(46..=LAST));
+        assert_eq!(dots(&person, false), empty, "at {size}");
     }
 }
 
