@@ -2,6 +2,7 @@
 
 use std::time::Instant;
 use tracker_core::fit::{Datum, FitError, Model, fit, fit_runs};
+use tracker_core::geom::small_sample_widening;
 use tracker_core::synth::Noise;
 
 const SIGMA: f64 = 0.002;
@@ -61,7 +62,7 @@ fn offsets_taken_out_give_what_solving_for_them_would() {
         run(20..26, 0.3, &mut rng, throw),
         run(28..45, -0.1, &mut rng, throw),
     ];
-    let (a, sigma) = with_offsets(&runs);
+    let (a, _) = with_offsets(&runs);
     let found = fit_runs(Model::Parabola, &runs, 0.0).unwrap();
     assert!((found.parameters[2].value - a).abs() < 1e-7);
     // Whichever run is the reference, the acceleration is the same.
@@ -74,8 +75,26 @@ fn offsets_taken_out_give_what_solving_for_them_would() {
     }
     assert!((found.rms - turned.rms).abs() < 1e-9);
     assert!(found.rms < 1.5 * SIGMA);
-    // The noise judged from the scatter is close to the real one here.
-    assert!((found.parameters[2].sigma / sigma - 1.0).abs() < 0.35);
+}
+
+#[test]
+fn separate_errors_give_the_uncertainty_of_solving_for_offsets() {
+    let mut rng = Noise::new(1);
+    let mut side = 1.0;
+    let runs = [(0..20, 0.0), (20..26, 0.3), (28..45, -0.1)].map(|(frames, step)| {
+        let mut points = run(frames, step, &mut rng, throw);
+        for d in &mut points {
+            // Neighbours on opposite sides cannot look linked.
+            d.value = throw(d.time) + step + side * SIGMA * rng.gaussian().abs();
+            side = -side;
+        }
+        points
+    });
+    let (_, sigma) = with_offsets(&runs);
+    let found = fit_runs(Model::Parabola, &runs, 0.0).unwrap();
+    // 43 points, less three parameters and two offsets.
+    let noise = found.rms / SIGMA * (43.0f64 / 38.0).sqrt() * small_sample_widening(38);
+    assert!((found.parameters[2].sigma / (sigma * noise) - 1.0).abs() < 1e-5);
 }
 
 #[test]
@@ -101,8 +120,13 @@ fn time_can_count_from_anywhere() {
             assert!((far.at(t) - curve(t)).abs() < 0.01, "{model:?}");
         }
     }
-    // What a straight line's start and slope must come to, worked out by hand.
-    let points = run(60..150, 0.0, &mut rng, |t| 0.2 + 1.5 * t);
+    // What a straight line's start and slope must come to, worked out by hand, when
+    // neighbours lie on opposite sides and so cannot look linked.
+    let mut points = run(60..150, 0.0, &mut rng, |_| 0.0);
+    for (i, d) in points.iter_mut().enumerate() {
+        let side = [1.0, -1.0][i % 2];
+        d.value = 0.2 + 1.5 * d.time + side * d.value.abs();
+    }
     let line = fit_runs(Model::Line, &[&points], 0.0).unwrap();
     let mean = points.iter().map(|d| d.time).sum::<f64>() / 90.0;
     let spread: f64 = points.iter().map(|d| (d.time - mean).powi(2)).sum();
