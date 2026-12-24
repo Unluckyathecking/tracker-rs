@@ -3,6 +3,7 @@
 use super::results;
 use super::screen::Screen;
 use super::theme::{is_short, palette};
+use super::to_check;
 use super::units;
 use super::widgets::{Handle, arrows, fits, handle, keep_arrows};
 use crate::model::{Dot, End, Graph, Kind, Session, told};
@@ -44,6 +45,7 @@ pub fn show(ui: &mut Ui, session: &mut Session, screen: &mut Screen) {
             return;
         }
         let plot = plot(ui, &graph, now);
+        to_check::key(ui, &graph, &plot.transform, session.to_check().len());
         point(ui, session, &graph, &plot);
         stretch(ui, session, &plot.transform);
         units::beside_axes(ui, session, *plot.transform.frame());
@@ -221,12 +223,14 @@ fn draw(
         let line = Line::new("best fit", graph.curve.clone());
         plot.line(line.color(fit).width(2.0).allow_hover(false));
     }
-    for (by_hand, shape) in [(false, MarkerShape::Circle), (true, MarkerShape::Square)] {
-        let dots = graph.dots.iter().filter(|d| d.by_hand == by_hand);
+    for shape in [MarkerShape::Circle, MarkerShape::Square, MarkerShape::Up] {
+        let dots = graph.dots.iter().filter(|d| sign(d) == shape);
         let dots: PlotPoints<'_> = dots.map(|d| [d.time, d.value]).collect();
+        let to_check = shape == MarkerShape::Up;
         let points = Points::new("points", dots)
             .shape(shape)
-            .radius(3.0)
+            .radius(if to_check { 5.5 } else { 3.0 })
+            .filled(!to_check)
             .color(data);
         plot.points(points.allow_hover(false));
     }
@@ -236,11 +240,24 @@ fn draw(
     }
 }
 
+/// A point to check has the same sign as on the video.
+fn sign(dot: &Dot) -> MarkerShape {
+    match dot {
+        Dot { to_check: true, .. } => MarkerShape::Up,
+        Dot { by_hand: true, .. } => MarkerShape::Square,
+        _ => MarkerShape::Circle,
+    }
+}
+
 /// Go to the point that was clicked, or along with a drag.
 fn point(ui: &Ui, session: &mut Session, graph: &Graph, plot: &PlotResponse<()>) {
     let response = &plot.response;
+    let to_check = match session.to_check().len() {
+        0 => String::new(),
+        n => format!(", {n} to check"),
+    };
     let name = format!(
-        "Graph of {} against time, {} points",
+        "Graph of {} against time, {} points{to_check}",
         graph.label,
         graph.dots.len()
     );
