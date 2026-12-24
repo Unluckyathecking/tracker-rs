@@ -353,7 +353,7 @@ impl Sight {
                 };
                 let mut places = places.iter().flatten();
                 let above = ui.ctx().layer_id_at(pos).filter(|l| *l != ui.layer_id());
-                let is_inside = places.any(|p| p.view.rect.contains(pos)) && above.is_none();
+                let is_inside = places.any(|p| p.view.shown.contains(pos)) && above.is_none();
                 self.press = Some(Press {
                     act,
                     from: pos,

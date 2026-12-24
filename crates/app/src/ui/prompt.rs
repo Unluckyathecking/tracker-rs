@@ -2,12 +2,13 @@
 
 use super::remarks::Headline;
 use super::screen::Screen;
+use super::signs::Sign;
 use super::theme::{is_short, palette};
-use super::widgets::{fits, main_button, main_button_if};
+use super::widgets::{fits, main_button, main_button_if, paint_sign};
 use crate::model::{Aim, Desk, Session, Step, Tool, Trouble, Unit, advice};
 use eframe::egui::{
     Align, Button, Color32, ComboBox, DragValue, FontId, Frame, Id, Key, Layout, Margin, Panel,
-    RichText, Stroke, StrokeKind, TextEdit, Ui, text::CCursorRange, vec2,
+    RichText, Role, Stroke, StrokeKind, TextEdit, Ui, WidgetInfo, text::CCursorRange, vec2,
 };
 
 pub fn show(ui: &mut Ui, desk: &mut Desk, screen: &mut Screen) {
@@ -69,7 +70,7 @@ pub fn show(ui: &mut Ui, desk: &mut Desk, screen: &mut Screen) {
                 let hint = refusal.map(|(title, hint)| format!("{title} {hint}"));
                 (problem, hint.unwrap_or_default())
             } else if let Some(session) = desk.session_mut() {
-                controls(ui, session);
+                controls(ui, session, screen);
                 words(session, screen)
             } else {
                 return;
@@ -184,7 +185,7 @@ fn marking(session: &Session) -> (String, String) {
         let points = so_far(marks.len());
         (
             "Click where the object is now.",
-            format!("{points} Arrow keys move the last one."),
+            format!("{points} Arrows move the last one."),
         )
     };
     (title.into(), hint)
@@ -204,7 +205,7 @@ fn stopped(session: &Session, trouble: Trouble) -> (String, String) {
 }
 
 /// Laid out from the right.
-fn controls(ui: &mut Ui, session: &mut Session) {
+fn controls(ui: &mut Ui, session: &mut Session, screen: &mut Screen) {
     if session.is_following() {
         if ui.button("Stop").clicked() {
             session.stop();
@@ -245,7 +246,10 @@ fn controls(ui: &mut Ui, session: &mut Session) {
             }
             match way {
                 _ if stuck => ways(ui, session),
-                Tool::Mark if session.is_done(Step::Object) => pace(ui, session),
+                Tool::Mark if session.is_done(Step::Object) => {
+                    pace(ui, session);
+                    enlarge(ui, screen);
+                }
                 _ if session.is_done(Step::Object) => {}
                 _ => ways(ui, session),
             }
@@ -309,6 +313,20 @@ fn pace(ui: &mut Ui, session: &mut Session) {
         session.set_every(every);
     }
     ui.label("Every");
+}
+
+/// Whether the picture is enlarged around the last point.
+fn enlarge(ui: &mut Ui, screen: &mut Screen) {
+    let is_on = !screen.is_whole;
+    let button = Button::selectable(is_on, "").frame_when_inactive(true);
+    let button = ui.add(button.min_size(ui.spacing().interact_size));
+    paint_sign(ui, &button, Sign::Enlarge);
+    button.widget_info(|| WidgetInfo::selected(Role::Button, true, is_on, "Enlarge"));
+    let hint =
+        "Enlarge the picture around the last point. Turn this off if the object is not in it.";
+    if button.on_hover_text(hint).clicked() {
+        screen.is_whole = is_on;
+    }
 }
 
 /// Things to mend in the frame on show. Laid out from the right.

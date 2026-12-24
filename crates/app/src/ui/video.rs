@@ -3,7 +3,7 @@
 use super::screen::Screen;
 use super::sight::{Act, Press, Why};
 use super::view::View;
-use super::{cross, overlay};
+use super::{closer, cross, overlay};
 use crate::model::{Aim, Session, Tool};
 use eframe::egui::{
     Align2, Color32, CursorIcon, FontId, Id, Pos2, Rect, Response, Role, Sense, Ui, WidgetInfo,
@@ -14,12 +14,16 @@ use tracker_core::geom::Point;
 pub fn show(ui: &mut Ui, session: &mut Session, screen: &mut Screen) {
     let space = ui.available_rect_before_wrap();
     ui.advance_cursor_after_rect(space);
-    let view = View::fit(space, &session.clip);
+    let view = closer::view(space, session, screen);
+    if let Some(cross) = screen.cross {
+        screen.put_cross(ui.ctx(), Some(view.nearest(cross)));
+    }
     let whole = Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
-    ui.painter().rect_filled(view.rect, 0.0, Color32::BLACK);
+    ui.painter().rect_filled(view.shown, 0.0, Color32::BLACK);
     if let Some((texture, covers)) = screen.picture() {
         let place = view.place(covers);
-        ui.painter().image(texture, place, whole, Color32::WHITE);
+        let painter = ui.painter().with_clip_rect(view.shown);
+        painter.image(texture, place, whole, Color32::WHITE);
     }
     if let Some(frame) = screen.shown() {
         screen.sight.send(ui, frame, view, screen.is_blank());
@@ -32,6 +36,7 @@ pub fn show(ui: &mut Ui, session: &mut Session, screen: &mut Screen) {
     }
     // Tracking finds the middle by itself, and the loupe would hide what to click.
     let exact = session.aim() != Aim::Object(Tool::Follow) || screen.cross.is_some();
+    let exact = exact && !view.is_enlarged();
     if let Some(target) = target.filter(|_| exact) {
         overlay::loupe(ui, screen, view, target);
     }
@@ -40,13 +45,13 @@ pub fn show(ui: &mut Ui, session: &mut Session, screen: &mut Screen) {
 fn say_blank(ui: &Ui, view: View) {
     let text = "This picture could not be read from the video.";
     let (middle, font) = (Align2::CENTER_CENTER, FontId::proportional(15.0));
-    let at = view.rect.center();
+    let at = view.shown.center();
     ui.painter().text(at, middle, text, font, Color32::WHITE);
 }
 
 fn canvas(ui: &Ui, session: &Session, view: View) -> Response {
     let id = Id::unique("video canvas");
-    let response = ui.interact(view.rect, id, Sense::click_and_drag());
+    let response = ui.interact(view.shown, id, Sense::click_and_drag());
     let name = match session.aim() {
         Aim::Nothing => "Video",
         Aim::Length => "Video. Arrow keys move the cross, Enter sets each end of the line",
@@ -75,7 +80,7 @@ fn point(
     let aim = session.aim();
     if aim == Aim::Nothing {
         let keyed = if screen.cross.is_some() {
-            cross::listen(ui, response, session, screen)
+            cross::listen(ui, response, session, screen, view)
         } else {
             Vec::new()
         };
@@ -98,7 +103,7 @@ fn point(
         .interact_pointer_pos()
         .or(response.hover_pos())
         .map(|p| view.to_video(p));
-    let keyed = cross::listen(ui, response, session, screen);
+    let keyed = cross::listen(ui, response, session, screen, view);
     let target = screen.cross.or(pointer);
     if !keyed.is_empty() || !ended.is_empty() {
         for (act, at) in keyed {

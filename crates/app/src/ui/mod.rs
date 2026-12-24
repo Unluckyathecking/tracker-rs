@@ -4,6 +4,7 @@
 //! on it. Nothing here waits for anything.
 
 mod chart;
+mod closer;
 mod cross;
 mod dialogs;
 mod header;
