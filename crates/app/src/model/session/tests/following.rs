@@ -6,6 +6,17 @@ fn losing_the_object_shows_where_and_one_click_carries_on() {
     let trouble = s.trouble().unwrap();
     assert_eq!((trouble.frame, trouble.why), (20, Miss::Unlike));
     assert_eq!((s.frame(), s.aim()), (20, Aim::Object(Tool::Follow)));
+    // The strip above says so until the user has gone on.
+    let says_lost = |s: &Session| {
+        s.warnings()
+            .iter()
+            .any(|w| w.contains("not found in the last"))
+    };
+    assert!(!says_lost(&s));
+    let mut finished = lost();
+    finished.finish();
+    finished.caught_up();
+    assert!(says_lost(&finished));
     let run = follow(&mut s, 25, FRAMES);
     s.follow_ended();
     assert!(s.trouble().is_none());

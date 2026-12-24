@@ -17,7 +17,10 @@ use std::path::PathBuf;
 use tracker_core::analysis::Analysis;
 use tracker_core::fit::Fit;
 use tracker_core::geom::Point;
-use tracker_core::project::{Axis, Project, TrackedObject};
+use tracker_core::project::{Axis, FitChoice, Project, TrackedObject};
+
+/// How the core begins its note about an object that was lost.
+const LOST: &str = "The object was not found in the last";
 
 pub use following::Trouble;
 pub use length::End;
@@ -55,6 +58,8 @@ struct Worked {
     analysis: Analysis,
     problem: Option<String>,
     fit: Option<Result<Fit, String>>,
+    /// What to be wary of in that curve.
+    fit_notes: Vec<String>,
 }
 
 #[derive(Clone, Debug)]
@@ -270,8 +275,12 @@ impl Session {
         &self.worked.analysis
     }
 
-    /// What to know before trusting the numbers.
-    pub fn notes(&self) -> Vec<String> {
+    /// What could make the numbers wrong or not what they seem, most serious first.
+    pub fn warnings(&self) -> Vec<String> {
+        let no_curve = match self.fit() {
+            Some((_, Err(why))) => Some(why.clone()),
+            _ => None,
+        };
         let others = self.project().objects.len() - 1;
         let others = (others > 0).then(|| {
             format!(
@@ -279,9 +288,19 @@ impl Session {
                 self.object().name
             )
         });
-        others
+        // The strip above the video says this until the user goes on.
+        let told = self.has_stopped();
+        let notes = self.analysis().notes.iter();
+        let notes = notes.filter(|note| !(told && note.starts_with(LOST)));
+        let of_curve = match self.fit() {
+            Some(_) => self.worked.fit_notes.as_slice(),
+            None => &[],
+        };
+        no_curve
             .into_iter()
-            .chain(self.analysis().notes.iter().cloned())
+            .chain(of_curve.iter().cloned())
+            .chain(notes.cloned())
+            .chain(others)
             .collect()
     }
 
@@ -290,8 +309,16 @@ impl Session {
         self.worked.problem.as_deref()
     }
 
+    /// The curve asked for, if it belongs to the graph on show. The size of a velocity
+    /// has none, as curves are fitted along one axis.
+    pub fn curve_chosen(&self) -> Option<FitChoice> {
+        let fit = self.object().fit?;
+        (self.way().axis() == Some(fit.axis)).then_some(fit)
+    }
+
+    /// The curve on show, or why there is none.
     pub fn fit(&self) -> Option<(Axis, &Result<Fit, String>)> {
-        Some((self.object().fit?.axis, self.worked.fit.as_ref()?))
+        Some((self.curve_chosen()?.axis, self.worked.fit.as_ref()?))
     }
 
     /// Work out the graph again if anything changed.
@@ -308,12 +335,18 @@ impl Session {
         let fit = object
             .fit
             .filter(|_| problem.is_none())
-            .map(|choice| analysis.fit(choice).map_err(|why| why.to_string()));
+            .map(|choice| analysis.fit_with_notes(choice));
+        let (fit, fit_notes) = match fit {
+            Some(Ok((fit, notes))) => (Some(Ok(fit)), notes),
+            Some(Err(why)) => (Some(Err(why.to_string())), Vec::new()),
+            None => (None, Vec::new()),
+        };
         self.worked = Worked {
             revision: Some(revision),
             analysis,
             problem,
             fit,
+            fit_notes,
         };
     }
 

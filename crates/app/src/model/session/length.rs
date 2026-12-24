@@ -6,7 +6,7 @@ use crate::model::Unit;
 use tracker_core::calibration::Scale;
 use tracker_core::geom::Point;
 
-/// One end of the line along something of known length.
+/// One end of the line along something of known length, or of the fitted part.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum End {
     First,
