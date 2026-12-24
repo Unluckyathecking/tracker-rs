@@ -2,7 +2,9 @@
 
 use super::Row;
 use super::runs::{Used, is_wanted};
+use crate::geom::Measured;
 use crate::project::{Project, TrackedObject};
+use crate::table::{Decimal, Value};
 use std::collections::{BTreeMap, BTreeSet};
 
 /// Growth of the object that is worth a warning.
@@ -181,4 +183,28 @@ fn loose_scale(project: &Project) -> Option<String> {
             196.0 * error
         )
     })
+}
+
+/// `run` has at least one row, all placed by one click or each by its own.
+pub(super) fn off_the_curve(run: &[&Row], offset: Measured, unit: &str) -> String {
+    let (first, last) = (run[0], run[run.len() - 1]);
+    let which = if run.len() == 1 {
+        format!("The point in frame {} lies", first.frame)
+    } else {
+        let kind = if run.iter().all(|row| row.by_hand) {
+            "points placed by hand"
+        } else if first.run.is_none() {
+            "separate points"
+        } else {
+            "points"
+        };
+        let (from, to) = (first.frame, last.frame);
+        format!("The {kind} from frame {from} to {to} lie")
+    };
+    let size = Measured::new(offset.value.abs(), offset.sigma);
+    let size = Value::measured(size).map_or(String::new(), |v| v.rounded(Decimal::Point));
+    format!(
+        "{which} {size} {unit} off the curve, more than small errors in clicking would cause. \
+         Try another curve, or check that every click was on the same part of the object."
+    )
 }
