@@ -2,6 +2,7 @@
 
 use super::{Field, strips};
 use crate::table::{Decimal, Table};
+use unicode_properties::{GeneralCategoryGroup, UnicodeGeneralCategory};
 
 /// Text to copy and paste into a spreadsheet.
 ///
@@ -38,7 +39,11 @@ fn rows(table: &Table, decimal: Decimal, separator: &str) -> Vec<String> {
     let quoted = |column: usize| column > 0 && separator != "\t";
     let headings = strips.iter().enumerate();
     let headings: Vec<String> = headings
-        .map(|(column, strip)| cell(&strip.heading, quoted(column)))
+        .map(|(column, strip)| {
+            let first = column == 0 && names_separator(&strip.heading);
+            let mark = if first { "'" } else { "" };
+            cell(&format!("{mark}{}", strip.heading), quoted(column))
+        })
         .collect();
     let row = |row: usize| {
         let fields: Vec<String> = strips
@@ -80,8 +85,7 @@ fn defused(text: &str) -> String {
     // What the part before `rest` ended with.
     let mut split_at = None;
     loop {
-        // Quotes in front may be dropped, so they cannot hide a formula.
-        let start = rest.trim_start_matches(|c: char| c == '"' || c.is_whitespace());
+        let start = rest.trim_start_matches(may_be_dropped);
         // A program that splits here goes on to the next separator of the same
         // kind: with decimal commas, `+1,5` is one piece.
         let piece = split_at
@@ -102,11 +106,26 @@ fn defused(text: &str) -> String {
     }
 }
 
+/// Quotes and characters that leave no mark. A program may drop them from the
+/// start of a cell, so they cannot hide what comes next.
+fn may_be_dropped(c: char) -> bool {
+    use GeneralCategoryGroup::{Mark, Other, Separator};
+    let blank = matches!(c.general_category_group(), Mark | Other | Separator);
+    // Four Korean letters are blank too.
+    blank || matches!(c, '"' | '\u{115f}' | '\u{1160}' | '\u{3164}' | '\u{ffa0}')
+}
+
+/// Excel takes `sep=|` at the start of a file as an order to split at `|`.
+fn names_separator(heading: &str) -> bool {
+    let start = heading.trim_start_matches(may_be_dropped).get(..4);
+    start.is_some_and(|start| start.eq_ignore_ascii_case("sep="))
+}
+
 /// Whether a spreadsheet might work something out from text instead of showing it.
 fn runs(text: &str) -> bool {
     match text.chars().next() {
         Some('=' | '@' | '＝' | '＠') => true,
-        Some('+' | '-' | '＋' | '－') => !is_number(text.trim_end()),
+        Some('+' | '-' | '＋' | '－') => !is_number(text.trim_end_matches(may_be_dropped)),
         _ => false,
     }
 }
