@@ -120,7 +120,8 @@ fn places_to_check_have_a_sign_of_their_own_on_the_video_and_the_graph() {
     }
 }
 
-/// The height that the graph keeps without the bar is tested with the sample.
+/// Once the user goes on, it keeps what it has without the bar. Before that the video
+/// matters more, and the reason for stopping needs room.
 #[test]
 fn the_graph_stays_large_enough_above_the_bar() {
     let mut person = person_who_lost_it(LAPTOP_AT_200);
@@ -130,5 +131,8 @@ fn the_graph_stays_large_enough_above_the_bar() {
     person.click("Straight line");
     let curve = 2.0 * person.graph_height();
     let heights = [stopped, finished, curve];
-    assert!(heights.iter().all(|height| *height >= 180.0), "{heights:?}");
+    assert!(
+        stopped >= 150.0 && finished >= 250.0 && curve >= 250.0,
+        "{heights:?}"
+    );
 }

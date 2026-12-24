@@ -78,6 +78,9 @@ fn the_graph_and_the_curve_say_how_many_there_are() {
     let warns = |s: &Session| s.warnings().iter().any(|w| w.starts_with(warning));
     let marked = |s: &Session| s.graph().dots.iter().filter(|dot| dot.to_check).count();
     assert!(warns(&s) && marked(&s) == 5);
+    // It ends on the last point, which is one of them.
+    assert!(s.about_to_check().starts_with("Is the ring"));
+    s.show(0);
     assert!(s.about_to_check().contains("where the object was lost"));
     s.confirm(&s.to_check());
     assert!(!warns(&s) && marked(&s) == 0);
