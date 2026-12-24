@@ -45,13 +45,12 @@ E = [film("e-ball", "e.webm", "slow heavy ball", False)]
 def listed():
     """The second half: films named, framed and outlined by hand before any program ran on them.
 
-    second.json is added only for the one count of that half. Its films are fetched by second.sh.
+    The lists are added only for the one count of that half. Their films are fetched by second.sh.
     """
-    if not (HERE / "second.json").exists():
-        return []
-    rows = json.loads((HERE / "second.json").read_text())
+    lists = [HERE / name for name in ("second.json", "second-addition.json")]
+    rows = [row for each in lists if each.exists() for row in json.loads(each.read_text())]
     return [film(r["name"], f"{r['name']}.mp4", f"{r['line']}: {r['place']}", True, half="second")
-            | {"long": r["line"] == "longer", "outlines": {int(f): points for f, points in r["frames"].items()}} for r in rows]
+            | {"long": r["line"] == "longer", "ball": r["object"].endswith(" ball"), "outlines": {int(f): points for f, points in r["frames"].items()}} for r in rows]
 
 
 FILMS = A + B + E + listed()

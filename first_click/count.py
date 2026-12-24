@@ -39,6 +39,13 @@ question that shows outlines (picks or far), and of those, how often the first o
 one or none was right, by the same limits as a right mark. "none" answers show no outline, so
 they are listed beside the questions and not among them.
 
+Several outlines, also asked for before that count. Of the questions, how many offer more than
+one outline. These are split by whether the click lies inside two or more of the offered
+circles, and in each part it says how often the first one was wrong, by the same limits.
+
+Second half: the films were fixed in two steps, second.json and later second-addition.json, both
+before any program ran on them. Balls also have a line of their own.
+
 The number of WRONG and how often it asks or finds nothing are always given together, as a program that
 always asks is never wrong. No average is given.
 """
@@ -137,7 +144,7 @@ def clicks(half, clips, notes):
                 if 0 <= cx < shown.shape[1] and 0 <= cy < shown.shape[0]:
                     rows.append(f"{len(rows)},{film['file']},{f},{cx:.2f},{cy:.2f}")
                     truth.append({"film": film["name"], "setup": film["setup"], "falling": film["falling"], "frame": f, "kind": kind,
-                                  "way": name, "long": film.get("long", False), "x": x, "y": y, "radius": radius, "wide": shown.shape[1], "click": [cx, cy]})
+                                  "way": name, "long": film.get("long", False), "ball": film.get("ball", False), "x": x, "y": y, "radius": radius, "wide": shown.shape[1], "click": [cx, cy]})
     (notes / "clicks.csv").write_text("\n".join(rows) + "\n")
     (notes / "truth.json").write_text(json.dumps(truth))
     print(len(rows), "clicks")
@@ -149,6 +156,13 @@ def is_right(t, shown, x, y, radius):
     return np.hypot(x - t["x"], y - t["y"]) <= CLOSE * t["radius"] and SMALL <= radius / t["radius"] <= 1 / SMALL
 
 
+def outlines(answer):
+    """The circles that a question offers, in the order shown."""
+    number = r"([-\d.e]+)"
+    found = re.findall(rf"x: {number}, y: {number} }}, radius: {number}", answer)
+    return [tuple(map(float, circle)) for circle in found]
+
+
 def judge(t, answer, notes):
     """What happened, what a question costs, and the mark placed."""
     shown = np.unpackbits(np.load(notes / f"{t['film']}-{t['frame']}.npy"), axis=1)[:, :t["wide"]]
@@ -157,10 +171,9 @@ def judge(t, answer, notes):
         if is_right(t, shown, x, y, radius):
             return "right", None, (x, y, radius)
         return "rough" if inside(shown, x, y) else "WRONG", None, (x, y, radius)
-    number = r"([-\d.e]+)"
-    offered = re.findall(rf"x: {number}, y: {number} }}, radius: {number}", answer)
+    offered = outlines(answer)
     if offered:
-        good = [is_right(t, shown, *map(float, o)) for o in offered]
+        good = [is_right(t, shown, *circle) for circle in offered]
         cost = "first" if good[0] else "later" if any(good) else "drawn"
         return "far" if answer.startswith("Far") else "picks", cost, None
     if answer == "Nothing":
@@ -184,6 +197,17 @@ def questions(name, those):
         print(f"{name + ', ' + title:42} {counts}")
 
 
+def several(name, those):
+    """Questions with more than one outline: is the click in two of them, and is the first wrong?"""
+    for title, part in (("on", [t for t in those if t["kind"] != "off"]), ("beside", [t for t in those if t["kind"] == "off"])):
+        many = [t for t in part if len(t["offered"]) > 1]
+        shared = [t for t in many if sum(np.hypot(t["click"][0] - x, t["click"][1] - y) <= r for x, y, r in t["offered"]) > 1]
+        apart = [t for t in many if t not in shared]
+        wrong = [sum(t["cost"] != "first" for t in group) for group in (shared, apart)]
+        counts = " ".join(f"{n:>6}" for n in (sum(bool(t["offered"]) for t in part), len(many), len(shared), wrong[0], len(apart), wrong[1]))
+        print(f"{name + ', ' + title:42} {counts}")
+
+
 def table(half, notes, answers, commit):
     truth = json.loads((notes / "truth.json").read_text())
     told = dict(row.split("\t", 1) for row in answers.read_text().splitlines())
@@ -193,6 +217,7 @@ def table(half, notes, answers, commit):
     for k, t in enumerate(truth):
         t["answer"] = told[str(k)]
         t["got"], t["cost"], t["mark"] = judge(t, t["answer"], notes)
+        t["offered"] = [] if t["mark"] else outlines(t["answer"])
         names[t["answer"].split("(")[0].split(" ")[0]] += 1
     (notes / "judged.json").write_text(json.dumps(truth, default=float))
     own = {t["film"] for t in truth}
@@ -214,6 +239,15 @@ def table(half, notes, answers, commit):
         questions("longer objects" if long else "compact objects", [t for t in truth if t["long"] == long])
     for setup in setups:
         questions(setup, [t for t in truth if t["setup"] == setup])
+    print(f"{'questions with several outlines':42} {'asked':>6} {'many':>6} {'in two':>6} {'wrong':>6} {'not':>6} {'wrong':>6}")
+    for long in sorted({t["long"] for t in truth}):
+        several("longer objects" if long else "compact objects", [t for t in truth if t["long"] == long])
+    for setup in setups:
+        several(setup, [t for t in truth if t["setup"] == setup])
+    balls = [t for t in truth if t["ball"]]
+    if balls:
+        line(f"balls ({len({t['film'] for t in balls})} in {len({t['setup'] for t in balls})} set-ups)", balls)
+        line("  of these on the ball", [t for t in balls if t["kind"] != "off"])
     for way in WAYS | SLANTS:
         line(f"off, {way}", [t for t in truth if t["kind"] == "off" and t["way"] == way])
     for title, picked in (("is wrong", ("WRONG",)), ("asks or finds nothing", ASKS)):
