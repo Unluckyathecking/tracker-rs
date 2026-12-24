@@ -21,7 +21,7 @@ pub(super) struct Asking {
     /// computer never has a row of them to do.
     under_way: Option<u64>,
     question: Option<Question>,
-    /// Questions asked so far.
+    /// Grows with each question, and when nothing is asked any more.
     questions: u64,
     /// The circle being drawn.
     circle: Option<(Point, f64)>,
@@ -203,7 +203,6 @@ impl Session {
 
     fn open(&mut self, frame: usize, at: Option<Point>, kind: Kind) {
         self.stop_asking();
-        self.asking.questions += 1;
         self.asking.question = Some(Question { frame, at, kind });
     }
 
@@ -238,7 +237,8 @@ impl Session {
         self.asking.question.as_ref()?.at
     }
 
-    /// Grows with each question, so that a new one can be told from the one before.
+    /// Grows with each question and when one is dropped, so that an answer to one before can
+    /// be told.
     pub fn questions(&self) -> u64 {
         self.asking.questions
     }
@@ -414,8 +414,10 @@ impl Session {
         self.asking.circle = None;
     }
 
-    /// Something else is being done now. An answer still on its way is for nothing.
+    /// Something else is being done now. An answer still on its way is for nothing, and so
+    /// is a button that is still down.
     pub(super) fn stop_asking(&mut self) {
+        self.asking.questions += 1;
         self.asking.place = None;
         self.asking.question = None;
         self.asking.circle = None;
