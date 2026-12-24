@@ -184,8 +184,11 @@ fn the_table_or_a_part_of_it_is_copied() {
     // Up to here, with Shift.
     person.click_at(shown[0].1);
     let hold = |person: &Person<'_>, keys| person.window.event(Event::ModifiersChanged(keys));
+    // The first line may have been half hidden, and has moved into sight.
+    let shown = rows(&person);
+    let from = shown.iter().position(|row| row.2).unwrap();
     hold(&person, Modifiers::SHIFT);
-    person.click_at(shown[4].1);
+    person.click_at(shown[from + 4].1);
     hold(&person, Modifiers::NONE);
     person.look();
     person.window.event(Event::Copy);
