@@ -18,7 +18,7 @@ use std::f64::consts::FRAC_PI_2;
 const VAGUEST: f64 = 0.2;
 
 /// Places count as separate when this many times further apart than their own
-/// uncertainty, which is 10 pixels for two clicks. Any closer, and a slip can
+/// uncertainty, which is at least 10 pixels for two clicks. Any closer, and a slip can
 /// turn the line between them by too much for the stated uncertainty to follow.
 const APART: f64 = 14.0;
 
@@ -316,7 +316,7 @@ fn invert(m: &Matrix3<f64>) -> Option<Matrix3<f64>> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::calibration::Calibration;
+    use crate::calibration::{CLICK_SIGMA, Calibration};
     use crate::synth::Noise;
 
     /// `count` points evenly along an arc of 300 pixels' radius, shaken.
@@ -326,7 +326,7 @@ mod tests {
                 let turn = degrees.to_radians() * (f64::from(i) / f64::from(count - 1) - 0.5);
                 let at = Point::new(300.0 * turn.sin(), 300.0 * turn.cos());
                 let error = Point::new(rng.gaussian(), rng.gaussian()) * sigma;
-                Place::click(Point::new(500.0, 500.0) - at + error)
+                Place::click(Point::new(500.0, 500.0) - at + error, CLICK_SIGMA)
             })
             .collect()
     }

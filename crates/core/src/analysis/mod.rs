@@ -13,7 +13,7 @@ mod zero;
 pub use left_over::LeftOver;
 pub use show::{Quantity, unit};
 
-use crate::calibration::{CLICK_SIGMA, CalibrationError, Mapping};
+use crate::calibration::{CalibrationError, Mapping};
 use crate::fit::{Curve, Datum, Doubt, Fit, FitError, fit_runs_from};
 use crate::geom::{Cov2, Measured, Point};
 use crate::kinematics::{State, Vector};
@@ -75,6 +75,8 @@ pub struct Analysis {
     /// Used in its place then.
     marked: Marked,
     zero: ZeroError,
+    /// The error of a click, in pixels of the video.
+    click_error: f64,
     /// One sentence on what no uncertainty here covers. Show it in sight beside any value
     /// that a scale changes, and not beside others, such as a period. Empty without a scale.
     pub not_covered: String,
@@ -97,13 +99,14 @@ impl Project {
                 .scale_uncertainty()
                 .unwrap_or(f64::INFINITY),
             marked: Marked::new(self, object)?,
+            click_error: self.calibration.click_error(),
             not_covered: self.calibration.not_covered(),
         })
     }
 }
 
-/// Standard errors that chance hardly ever reaches. For two clicks these are about
-/// two pixels.
+/// Standard errors that chance hardly ever reaches. For two clicks these are at least two
+/// pixels, and ten at 1920 pixels across.
 const UNLIKELY: f64 = 3.0;
 
 /// An error in the picture, in real units.
@@ -118,7 +121,7 @@ fn place_error(mapping: &Mapping, at: Point, error: Cov2) -> Vector {
 /// The error of the click that a mark was followed from.
 fn click_error(mapping: &Mapping, mark: &Mark) -> Vector {
     match mark.run {
-        Some(_) => place_error(mapping, mark.pixel, Cov2::round(CLICK_SIGMA)),
+        Some(_) => place_error(mapping, mark.pixel, Cov2::round(mapping.click_error())),
         None => Vector::default(),
     }
 }

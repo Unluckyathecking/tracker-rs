@@ -8,11 +8,13 @@ use tracker_core::synth::Noise;
 const RATE: f64 = 60.0;
 /// Pixels a second each second, downwards.
 const G: f64 = 2550.0;
+/// The error of a click in a picture 640 pixels wide.
+const CLICK: f64 = 640.0 / 800.0;
 /// Clicks three times as rough as assumed.
-const ROUGH: f64 = 1.5;
+const ROUGH: f64 = 3.0 * CLICK;
 
 const NOTE: &str = "Too few marks to judge your clicking, so positions, speeds and \
-                    accelerations assume 0.5 px. Mark at least 5 frames by hand.";
+                    accelerations assume 0.8 px. Mark at least 5 frames by hand.";
 
 fn time(frame: usize) -> f64 {
     frame as f64 / RATE
@@ -36,7 +38,7 @@ fn clicked(frames: &[usize], off: f64, rng: &mut Noise) -> Vec<(usize, Mark)> {
 
 /// Tracking from one click, with an error of its own that is known.
 fn followed(frames: std::ops::Range<usize>, run: u32, rng: &mut Noise) -> Vec<(usize, Mark)> {
-    let (click, first) = (error(rng, 0.5), frames.start);
+    let (click, first) = (error(rng, CLICK), frames.start);
     let put = |frame| {
         let sigma = if frame == first { 0.0 } else { 0.05 };
         let mark = Mark {
@@ -119,7 +121,7 @@ fn the_note_is_there_just_when_rough_clicks_would_mislead() {
                 "PASSMARK {n} marks, {name}: {:.1} %, note {noted}",
                 100.0 * share
             );
-            // Half a pixel stated for a pixel and a half holds 48.6 %.
+            // A third of the real error stated holds 48.6 %.
             let expected = if noted { 0.42..0.55 } else { 0.93..0.99 };
             if noted != (n < 5) || !expected.contains(&share) {
                 wrong.push((name, n, share, noted));
@@ -179,7 +181,10 @@ fn tracking_that_knows_its_own_error_is_not_doubted() {
     assert!(is_noted(&alone));
     // Its own small error adds nothing to see to that of the click.
     let rows = analyse(&alone).rows;
-    assert!(rows.iter().all(|row| row.assumed == Some(0.5)), "{rows:?}");
+    assert!(
+        rows.iter().all(|row| row.assumed == Some(CLICK)),
+        "{rows:?}"
+    );
 }
 
 #[test]
@@ -194,7 +199,7 @@ fn only_marks_within_the_chosen_part_count() {
         });
         assert_eq!(is_noted(&project), !enough, "to frame {end}");
         let rows = analyse(&project).rows;
-        let assumed = (!enough).then_some(0.5);
+        let assumed = (!enough).then_some(CLICK);
         assert!(rows.iter().all(|row| row.assumed == assumed), "{rows:?}");
     }
 }
@@ -210,7 +215,7 @@ fn each_object_is_judged_by_its_own_marks() {
     }
     let noted = |object: &TrackedObject| {
         let analysis = project.analyse(object).unwrap();
-        let assumes = analysis.rows.iter().all(|row| row.assumed == Some(0.5));
+        let assumes = analysis.rows.iter().all(|row| row.assumed == Some(CLICK));
         let noted = analysis.notes.iter().any(|note| note == NOTE);
         assert_eq!(assumes, noted);
         noted
@@ -227,9 +232,9 @@ fn clicking_again_says_what_places_assume() {
     let mut rng = Noise::new(38);
     let runs = [followed(0..10, 0, &mut rng), followed(20..30, 1, &mut rng)];
     let analysis = analyse(&project(runs.concat()));
-    let note = "The object was clicked again once. Positions can jump by about a pixel there, and \
-                assume an error of 0.5 px for each click. Speeds, accelerations and curves leave \
-                that jump out.";
+    let note = "The object was clicked again once. Positions can jump there, and assume an error \
+                of 0.8 px for each click. Speeds, accelerations and the shape of a curve leave that \
+                jump out. The place that a curve starts from can still have the error of a click.";
     assert!(
         analysis.notes.iter().any(|n| n == note),
         "{:?}",
@@ -242,7 +247,11 @@ fn clicking_again_says_what_places_assume() {
         let whole = analysis.value(row, Quantity::X).unwrap().sigma;
         let clicks = whole.powi(2) - row.state.position.x.sigma.powi(2) - zero.powi(2);
         // That of the first click, which places are measured from, and that of the second.
-        let expected = if row.frame < 20 { 0.0 } else { 2.0 * 0.5 * 0.5 };
+        let expected = if row.frame < 20 {
+            0.0
+        } else {
+            2.0 * CLICK * CLICK
+        };
         assert!((clicks - expected).abs() < 1e-9, "{row:?}");
         // The column is about places put one by one.
         assert_eq!(row.assumed, None);
@@ -260,10 +269,10 @@ fn a_row_says_what_it_takes_on_trust() {
     let tracked = followed(0..6, 0, &mut rng);
     assert_eq!(assumed(tracked.clone()), [None; 6]);
     let corrected = [tracked, clicked(&[8], ROUGH, &mut rng)].concat();
-    assert_eq!(assumed(corrected)[5..], [None, Some(0.5)]);
+    assert_eq!(assumed(corrected)[5..], [None, Some(CLICK)]);
     assert_eq!(
         assumed(clicked(&[0, 8, 16, 24], ROUGH, &mut rng)),
-        [Some(0.5); 4]
+        [Some(CLICK); 4]
     );
     assert_eq!(
         assumed(clicked(&[0, 8, 16, 24, 32], ROUGH, &mut rng)),
@@ -274,20 +283,26 @@ fn a_row_says_what_it_takes_on_trust() {
 #[test]
 fn the_note_gives_the_error_that_is_used() {
     let noted = |errors: [f64; 3]| {
+        // Better than a click can be is what older files say of every place put by hand.
+        let least = errors.map(|error| error.max(CLICK));
         let marks = [0, 10, 20].into_iter().zip(errors).map(|(frame, error)| {
             let cov = Cov2::round(error);
             let mark = mark(frame, Point::default());
             (frame, Mark { cov, ..mark })
         });
         let analysis = analyse(&project(marks));
-        for (row, error) in analysis.rows.iter().zip(errors) {
+        for (row, error) in analysis.rows.iter().zip(least) {
             assert!((row.state.position.x.sigma - error).abs() < 1e-9);
         }
         analysis.notes
     };
-    for (errors, text) in [([1.25; 3], "1.25"), ([0.5, 1.25, 0.5], "up to 1.25")] {
+    for (errors, text) in [
+        ([1.25; 3], "1.25"),
+        ([0.5, 1.25, 0.5], "up to 1.25"),
+        ([0.5; 3], "0.8"),
+    ] {
         let notes = noted(errors);
-        assert!(notes.contains(&NOTE.replace("0.5", text)), "{notes:?}");
+        assert!(notes.contains(&NOTE.replace("0.8", text)), "{notes:?}");
     }
 }
 

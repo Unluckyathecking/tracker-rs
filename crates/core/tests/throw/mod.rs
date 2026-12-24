@@ -7,7 +7,8 @@ use tracker_core::project::{Axis, Clip, FitChoice, Mark, Project, TrackedObject}
 use tracker_core::synth::Noise;
 
 const RATE: f64 = 60.0;
-pub const CLICK: f64 = 0.5;
+/// The error of a click in a picture 640 pixels wide.
+pub const CLICK: f64 = 640.0 / 800.0;
 /// Scatter of each tracked point, and what the tracker says it is.
 const SCATTER: f64 = 0.05;
 const STATED: f64 = 0.02;
