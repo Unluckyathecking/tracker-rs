@@ -9,6 +9,8 @@ use tracker_core::analysis::{Estimate, Estimates, Gap, Quantity};
 
 const NOT_USED: &str = "Estimates are not in the table, and no speed, curve or average uses them.";
 
+const PASSED_OVER: &str = "Frames that you passed over while placing points by hand do not count.";
+
 const RANGE: &str = "The ± is a 95 % range if the motion was smooth. It does not allow for a bounce \
      or a push in the gap.";
 
@@ -140,6 +142,9 @@ impl Plugin for Gaps {
         let gaps = session.analysis().gaps.clone();
         if gaps.is_empty() {
             ui.label("No points are missing between the first one and the last.");
+            if session.analysis().rows.iter().any(|row| row.by_hand) {
+                ui.label(PASSED_OVER);
+            }
             return;
         }
         for gap in gaps.iter().take(MOST_GAPS) {

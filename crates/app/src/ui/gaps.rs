@@ -2,7 +2,7 @@
 //! the user has asked for estimates.
 
 use super::theme::palette;
-use crate::model::{Dot, Graph, Session};
+use crate::model::{Dot, Graph, Kind, Session};
 use eframe::egui::{Button, Color32, Painter, Rect, RichText, Stroke, Ui, pos2};
 use egui_plot::{Line, PlotPoint, PlotTransform, PlotUi};
 
@@ -72,8 +72,11 @@ pub fn bars(plot: &mut PlotUi<'_>, estimates: &[Dot], colour: Color32) {
     }
 }
 
-/// The way to the list of gaps. There only if there is a gap.
-pub fn button(ui: &mut Ui, session: &mut Session) {
+const HOLLOW: &str = "Hollow points are estimates, not measurements.";
+
+/// The way to the list of gaps, and what its estimates are while any are drawn. There only
+/// if there is a gap.
+pub fn below(ui: &mut Ui, session: &mut Session) {
     let text = match session.analysis().gaps.len() {
         0 => return,
         1 => "See 1 gap".into(),
@@ -85,5 +88,9 @@ pub fn button(ui: &mut Ui, session: &mut Session) {
         .on_hover_text("Some frames have no point. See which, and estimate short gaps.");
     if button.clicked() {
         session.pick_up(KEY);
+    }
+    // Estimates have no speed to draw.
+    if session.kind() == Kind::Position && session.estimates().next().is_some() {
+        ui.label(RichText::new(HOLLOW).small());
     }
 }

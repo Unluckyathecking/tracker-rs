@@ -122,6 +122,7 @@ mod tests {
     use super::*;
     use crate::model::testing::{opened, tracked};
     use tracker_core::analysis::Quantity;
+    use tracker_core::synth::Noise;
 
     /// Followed through the whole clip, but not found in these frames.
     fn without(missing: &[usize]) -> Session {
@@ -175,6 +176,29 @@ mod tests {
             session.undo();
             assert_eq!(session.estimates().count(), 2);
         }
+    }
+
+    /// In a small window only the first one is in sight.
+    #[test]
+    fn the_first_warning_is_about_estimates_that_may_be_far_out() {
+        let doubtful = |seed| {
+            let mut session = without(&[20, 21]);
+            let mut rng = Noise::new(seed);
+            session.edit("noise", |p| {
+                for mark in p.objects[0].marks.values_mut() {
+                    mark.pixel.x += 2.0 * rng.gaussian();
+                    mark.pixel.y += 2.0 * rng.gaussian();
+                }
+            });
+            let gap = session.analysis().gaps[0];
+            session.fill(&gap).ok()?;
+            let found = session.estimates_in(&gap)?.as_ref().ok()?;
+            found.is_doubtful.then_some(session)
+        };
+        let session = (0..50).find_map(doubtful).expect("one that is too rough");
+        let remarks = session.remarks();
+        assert!(remarks[0].is_warning && remarks[0].text.contains("only a guess"));
+        assert!(remarks[1].is_warning, "{remarks:?}");
     }
 
     /// Its frames are those that were agreed to, but the estimates have to follow the

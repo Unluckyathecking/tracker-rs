@@ -43,7 +43,7 @@ pub fn show(ui: &mut Ui, session: &mut Session, screen: &mut Screen, room: f32) 
                 screen.detail = Some(!open);
             }
         }
-        super::gaps::button(ui, session);
+        super::gaps::below(ui, session);
     });
     if let Some(headline) = here {
         headline.show(ui);
@@ -74,7 +74,7 @@ fn has_detail(session: &Session, remarks: &[Remark], cut: bool) -> bool {
 /// What explains the numbers. It scrolls if there is little room, so that the graph
 /// keeps the rest.
 fn detail(ui: &mut Ui, session: &mut Session, remarks: &[Remark], room: f32) {
-    let height = (0.45 * room - 34.0).max(30.0);
+    let height = (0.45 * room - 42.0).max(30.0);
     // A deeper one would dim the only line that shows in a short window.
     ui.spacing_mut().scroll.fade.size = 6.0;
     ScrollArea::vertical()

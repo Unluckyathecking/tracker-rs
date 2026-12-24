@@ -28,6 +28,14 @@ fn estimated(person: &Person<'_>) -> Vec<usize> {
     person.session().estimates().map(|e| e.frame).collect()
 }
 
+/// What hollow points are is in sight.
+fn assert_told(person: &Person<'_>) {
+    let told = "Hollow points are estimates, not measurements.";
+    let told = person.window.get_by_label(told).rect();
+    let all = person.window.ctx.content_rect();
+    assert!(all.contains_rect(told), "{told:?}");
+}
+
 #[test]
 fn a_gap_is_found_filled_undone_and_left_empty_again() {
     for size in [LAPTOP_AT_200, LAPTOP] {
@@ -52,7 +60,7 @@ fn a_gap_is_found_filled_undone_and_left_empty_again() {
         assert!(estimated(&person).is_empty());
         person.click("Estimate frames 28 to 30");
         assert_eq!(estimated(&person), LOST);
-        assert!(person.sees("estimates, not measurements"));
+        assert!(person.sees("They take the motion to be smooth."));
         for estimate in person.session().estimates() {
             let off = estimate.pixel - demo::pixel(demo::time(estimate.frame));
             assert!(off.length() < 1.0, "{off:?}");
@@ -72,6 +80,13 @@ fn a_gap_is_found_filled_undone_and_left_empty_again() {
         let graph = person.session().graph();
         assert_eq!((graph.estimates.len(), graph.gaps.len()), (3, 1));
         assert_eq!(graph.dots.len(), analysis.rows.len());
+        assert_told(&person);
+        // As a pixel on the screen of the laptop.
+        let height = LAPTOP.x / size.x * person.graph_height();
+        assert!(height >= 250.0, "{height} at {size}");
+        // With the explanations open and closed.
+        person.click("More detail");
+        assert_told(&person);
         person.click("See 1 gap");
         person.click("Remove estimates for frames 28 to 30");
         assert_eq!(person.session().project(), &project);
