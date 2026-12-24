@@ -638,6 +638,25 @@ mod tests {
         assert_eq!(desk.take_requests(), [Request::Quit]);
     }
 
+    /// The dialog opens a moment after it is asked for, and then saves what is open.
+    #[test]
+    fn a_name_asked_for_one_clip_is_not_for_the_next() {
+        let (mut desk, mut engine) = desk_with_clip();
+        for request in [
+            Request::AskWhereToSave,
+            Request::AskWhereToSaveCopy,
+            Request::AskWhereToPutTable,
+        ] {
+            desk.request(Request::AskWhatToOpen);
+            desk.request(request);
+            engine.news.push_back(News::Opened(Box::new(opened())));
+            desk.exchange(&mut engine, &mut Pictures::default());
+            assert_eq!(desk.take_requests(), [Request::AskWhatToOpen]);
+            let why = desk.problem.take().expect("it is said");
+            assert!(why.starts_with("Not saved"), "{why}");
+        }
+    }
+
     #[test]
     fn a_copy_leaves_a_file_changed_elsewhere_alone() {
         let (mut desk, mut engine) = desk_with_changed_file();
