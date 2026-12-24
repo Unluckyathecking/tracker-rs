@@ -210,7 +210,9 @@ fn noise_factor(runs: &[Vec<Datum>]) -> f64 {
     }
     // No track is free of error, even one that never moves.
     const LEAST: f64 = 0.1;
-    let spare = long().map(|run| run.len() - 3).sum();
+    // Windows that overlap share their noise. By the rule of Satterthwaite (1946) they
+    // are worth 2 spare points for the first five, and 0.57 for each one after.
+    let spare = long().map(|run| run.len() / 2).sum();
     (chi2 / freedom).sqrt().max(LEAST) * small_sample_widening(spare)
 }
 
