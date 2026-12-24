@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf, absolute};
 use std::time::Instant;
 use tracker_core::calibration::Scale;
 use tracker_core::export::csv as csv_file;
-use tracker_core::follow::{FollowError, Run, Target};
+use tracker_core::follow::{FollowError, Run, TAKEN_BACK, Target};
 use tracker_core::geom::{Measured, Point};
 use tracker_core::kinematics::DEFAULT_WINDOW;
 use tracker_core::project::{Clip, ClipRange, FitChoice, Project, ProjectError, TrackedObject};
@@ -226,13 +226,17 @@ fn unclear(choices: &[Object]) -> String {
              the one you want."
         }
     };
+    ask.to_owned() + &to_type(choices)
+}
+
+fn to_type(choices: &[Object]) -> String {
     let options = choices.iter().map(|o| {
         format!(
             "\n  --at {:.1},{:.1} --radius {:.1}",
             o.centre.x, o.centre.y, o.radius
         )
     });
-    std::iter::once(ask.to_owned()).chain(options).collect()
+    options.collect()
 }
 
 /// Fill in the marks. Gives what went wrong if the video could not be read to the end.
@@ -250,6 +254,11 @@ fn follow(video: &Video, project: &mut Project, options: &Options) -> Result<Opt
             video.height
         ),
         FollowError::Unclear(choices) => anyhow!("{}", unclear(&choices)),
+        FollowError::Far(object) => anyhow!(
+            "The outline found there has its middle far from the place given. If it is the \
+             object, give its middle and radius. If not, give those of the one you want.{}",
+            to_type(&[object])
+        ),
         why => anyhow!(shown(&why.to_string())),
     })?;
     let mut reached = start;
@@ -279,7 +288,9 @@ fn follow(video: &Video, project: &mut Project, options: &Options) -> Result<Opt
     match lost {
         Some(why) if run.gave_up() => {
             note(&format!("Stopped at frame {reached}. {why}"));
-            if let Some(ask) = project.check_before(0, reached) {
+            if project.take_back_click(0, start).is_some() {
+                note(TAKEN_BACK);
+            } else if let Some(ask) = project.check_before(0, reached) {
                 note(&ask.words);
             }
         }
