@@ -15,6 +15,7 @@ const MOST: usize = 50;
 const SHORTEST: f64 = 1.0;
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Tape {
     /// Kept when another is deleted, as it may be written down somewhere.
     pub number: u32,
@@ -23,6 +24,7 @@ pub struct Tape {
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Tapes {
     pub all: Vec<Tape>,
 }
@@ -242,5 +244,35 @@ mod tests {
             assert!(Tapes::add(&mut session, on, Point::new(50.0, 50.0)).is_err());
             assert_eq!(session.project(), &before);
         }
+    }
+
+    #[test]
+    fn a_tape_from_a_later_version_is_left_as_it_is() {
+        #[derive(Default, PartialEq, Serialize, Deserialize)]
+        struct Later {
+            all: Vec<LaterTape>,
+        }
+        #[derive(PartialEq, Serialize, Deserialize)]
+        struct LaterTape {
+            number: u32,
+            from: Point,
+            to: Point,
+            colour: String,
+        }
+        let (from, to) = (Point::new(10.0, 10.0), Point::new(50.0, 10.0));
+        let tape = LaterTape {
+            number: 1,
+            from,
+            to,
+            colour: "red".into(),
+        };
+        let mut session = session();
+        let later = Later { all: vec![tape] };
+        session.set_part(KEY, "", &later).unwrap();
+        let before = session.project().clone();
+        assert!(Tapes::of(&session).is_err());
+        assert!(Tapes::add(&mut session, from, to).is_err());
+        assert!(Tapes::delete(&mut session, 1).is_err());
+        assert_eq!(session.project(), &before);
     }
 }
