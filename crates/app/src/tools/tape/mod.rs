@@ -53,8 +53,8 @@ impl TapeMeasure {
         let mut whole = all.to.unwrap_or_default().into_iter();
         let moved = Tape {
             number: tape.number,
-            from: first.to.or(whole.next()).unwrap_or_else(|| from.clone()),
-            to: second.to.or(whole.next()).unwrap_or_else(|| to.clone()),
+            from: first.to.or(whole.next()).unwrap_or(from),
+            to: second.to.or(whole.next()).unwrap_or(to),
         };
         if moved != *tape {
             self.problem = Tapes::change(session, moved).err();
@@ -79,7 +79,7 @@ impl TapeMeasure {
                 ui.label(why);
             }
         }
-        if let Some(along) = ends::about(tape.ends()) {
+        if let Some(along) = ends::about(session, tape.ends()) {
             ui.label(along);
             graph::draw_button(ui, session, &name);
             if ui.button(format!("Let go of {name}")).clicked() {

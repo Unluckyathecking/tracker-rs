@@ -42,10 +42,8 @@ impl Protractor {
         let places = std::mem::take(&mut self.places);
         let ends = self.hold.put(session, &places);
         let added = match ends.as_slice() {
-            [corner, to] => model::add(session, corner.clone(), None, to.clone()),
-            [from, corner, to] => {
-                model::add(session, corner.clone(), Some(from.clone()), to.clone())
-            }
+            [corner, to] => model::add(session, *corner, None, *to),
+            [from, corner, to] => model::add(session, *corner, Some(*from), *to),
             _ => Ok(()),
         };
         self.problem = added.err();
@@ -67,7 +65,7 @@ impl Protractor {
             let name = format!("{name}, {part}");
             let hold = self.hold.end(canvas, session, &name, end, &others);
             is_let_go |= hold.is_let_go;
-            moved.push(hold.to.unwrap_or_else(|| (*end).clone()));
+            moved.push(hold.to.unwrap_or(*end));
         }
         let line = [angle.corner.at, angle.to.at];
         let name = format!("All of {name}");
@@ -128,7 +126,7 @@ impl Protractor {
                 ui.label(why);
             }
         }
-        if let Some(along) = ends::about(angle.ends()) {
+        if let Some(along) = ends::about(session, angle.ends()) {
             ui.label(along);
             graph::draw_button(ui, session, &name);
             if ui.button(format!("Let go of {name}")).clicked() {

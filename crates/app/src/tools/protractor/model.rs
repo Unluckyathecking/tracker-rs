@@ -60,7 +60,7 @@ impl Angle {
     /// The same angle with these for its [`Kept::ends`].
     pub fn with_ends(&self, ends: impl IntoIterator<Item = End>) -> Self {
         let mut ends = ends.into_iter();
-        let mut next = |old: &End| ends.next().unwrap_or_else(|| old.clone());
+        let mut next = |old: &End| ends.next().unwrap_or(*old);
         Self {
             number: self.number,
             corner: next(&self.corner),
@@ -167,7 +167,6 @@ pub fn columns(session: &Session) -> Vec<Column> {
 mod tests {
     use super::*;
     use crate::model::testing::{opened, session};
-    use crate::tools::ends::Held;
     use tracker_core::calibration::CLICK_SIGMA;
     use tracker_core::geom::Cov2;
     use tracker_core::project::{Mark, TrackedObject};
@@ -212,13 +211,10 @@ mod tests {
         let mut session = pendulum();
         let bob = End {
             at: hanging(swing(0)),
-            on: Some(Held {
-                name: "Bob".into(),
-                frame: 0,
-            }),
+            on: Some(0),
         };
         let pivot = fixed(&session, PIVOT);
-        add(&mut session, pivot.clone(), None, bob.clone()).unwrap();
+        add(&mut session, pivot, None, bob).unwrap();
         let below = fixed(&session, hanging(0.0));
         add(&mut session, pivot, Some(below), bob).unwrap();
         let columns = columns(&session);
@@ -261,20 +257,14 @@ mod tests {
         let mut session = session();
         let [corner, right, up] = [(100.0, 300.0), (200.0, 300.0), (100.0, 200.0)]
             .map(|(x, y)| fixed(&session, Point::new(x, y)));
-        add(
-            &mut session,
-            corner.clone(),
-            Some(right.clone()),
-            up.clone(),
-        )
-        .unwrap();
-        add(&mut session, corner.clone(), Some(up.clone()), right).unwrap();
+        add(&mut session, corner, Some(right), up).unwrap();
+        add(&mut session, corner, Some(up), right).unwrap();
         let found = |k: usize| measured(&session, &all(&session)[k], 0).unwrap();
         assert!((found(0).value - FRAC_PI_2).abs() < 1e-12);
         assert!((found(1).value + FRAC_PI_2).abs() < 1e-12);
         assert_eq!(size(found(0)), size(found(1)));
         // A slip.
-        add(&mut session, corner.clone(), Some(corner), up).unwrap();
+        add(&mut session, corner, Some(corner), up).unwrap();
         assert_eq!(all(&session).len(), 2);
     }
 
@@ -284,9 +274,9 @@ mod tests {
         let [a, b, c] = [1.0, 2.0, 3.0].map(|x| fixed(&session, Point::new(x, 0.0)));
         let angle = Angle {
             number: 4,
-            corner: a.clone(),
-            from: Some(c.clone()),
-            to: b.clone(),
+            corner: a,
+            from: Some(c),
+            to: b,
         };
         assert_eq!(angle.with_ends(angle.ends().into_iter().cloned()), angle);
         let short = Angle {
@@ -294,6 +284,6 @@ mod tests {
             ..angle
         };
         assert_eq!(short.ends(), [&a, &b]);
-        assert_eq!(short.with_ends([c.clone()]).corner, c);
+        assert_eq!(short.with_ends([c]).corner, c);
     }
 }

@@ -1,30 +1,20 @@
 //! The ends of a measuring tool. Each stays where it was put, or sticks to a tracked
 //! object and goes along with it.
 
-use crate::model::Session;
+use crate::model::{Listed, Session};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use tracker_core::geom::Point;
 use tracker_core::measure::{self, MeasureError, Place, Ruler};
 use tracker_core::project::{Mark, TrackedObject};
 
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(from = "Saved", into = "Saved")]
 pub struct End {
     /// Where it was put, in pixels. It goes back there if it has to let go.
     pub at: Point,
-    /// The object that it sticks to.
-    pub on: Option<Held>,
-}
-
-/// An object, as far as it can be known again. It has only a name, which can be given
-/// to another one later. That one was not in the same place in the same frame.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct Held {
-    pub name: String,
-    /// The frame in which the end was put on it, at [`End::at`].
-    pub frame: usize,
+    /// The [`Listed::number`] of the object that it sticks to.
+    pub on: Option<u32>,
 }
 
 /// An end in a project. It is a point with something added.
@@ -34,7 +24,7 @@ struct Saved {
     x: f64,
     y: f64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    on: Option<Held>,
+    on: Option<u32>,
 }
 
 impl From<Saved> for End {
@@ -70,38 +60,25 @@ impl End {
 
     /// Where it is in a frame, or a sentence on why nobody can say.
     pub fn place(&self, session: &Session, frame: usize) -> Result<Place, String> {
-        let Some(held) = &self.on else {
+        let Some(number) = self.on else {
             return Ok(Place::click(self.at));
         };
-        let mark = used_mark(self.object(session, held)?, frame);
+        let object = numbered(session, number)?;
+        let mark = used_mark(tracked(session, object), frame);
         mark.map(place_of).ok_or_else(|| {
-            let name = &held.name;
+            let name = &object.name;
             format!("\"{name}\" has no point in use in this frame, so there is no reading.")
         })
     }
 
     /// Where it is in every frame, if it sticks to something.
     fn track(&self, session: &Session) -> Result<Option<BTreeMap<usize, Place>>, String> {
-        let Some(held) = &self.on else {
+        let Some(number) = self.on else {
             return Ok(None);
         };
-        let object = self.object(session, held)?;
+        let object = tracked(session, numbered(session, number)?);
         let used = |frame: &usize| Some((*frame, place_of(used_mark(object, *frame)?)));
         Ok(Some(object.marks.keys().filter_map(used).collect()))
-    }
-
-    /// The object that it sticks to, never another that has come to have its name.
-    fn object<'a>(&self, session: &'a Session, held: &Held) -> Result<&'a TrackedObject, String> {
-        let object = called(session, &held.name)?;
-        let mark = object.marks.get(&held.frame);
-        let is_same = mark.is_some_and(|mark| mark.pixel.distance(self.at) <= mark.radius);
-        is_same.then_some(object).ok_or_else(|| {
-            format!(
-                "\"{}\" is no longer where this was put on it, so it may be another object. Let \
-                 go of it, then drag the end onto the right one again.",
-                held.name
-            )
-        })
     }
 
     /// It stays where it is in this frame from now on.
@@ -111,19 +88,18 @@ impl End {
     }
 }
 
-/// The only object of this name. Its place in the list may come to be another's.
-fn called<'a>(session: &'a Session, name: &str) -> Result<&'a TrackedObject, String> {
-    let mut objects = session.project().objects.iter().filter(|o| o.name == name);
-    match (objects.next(), objects.next()) {
-        (Some(object), None) => Ok(object),
-        (None, _) => Err(format!(
-            "No object is called \"{name}\" any more. It was renamed or removed, so there is no \
-             reading. Let go of it, then drag the end onto an object again."
-        )),
-        _ => Err(format!(
-            "More than one object is called \"{name}\", so there is no reading."
-        )),
-    }
+/// The object with this number, whatever it is called now. No other ever gets it.
+fn numbered(session: &Session, number: u32) -> Result<&Listed, String> {
+    let object = session.objects().iter().find(|o| o.number == number);
+    object.ok_or_else(|| {
+        "The object that this goes along with was removed, so there is no reading. Let go of it, \
+         then drag the end onto another object."
+            .into()
+    })
+}
+
+fn tracked<'a>(session: &'a Session, object: &Listed) -> &'a TrackedObject {
+    &session.project().objects[object.place]
 }
 
 fn used_mark(object: &TrackedObject, frame: usize) -> Option<&Mark> {
@@ -144,53 +120,45 @@ fn place_of(mark: &Mark) -> Place {
 
 /// The object whose middle is here in this frame, and where that is. `reach` is how
 /// far a hand can miss it by, in pixels.
-pub fn under(session: &Session, frame: usize, at: Point, reach: f64) -> Option<(Held, Point)> {
-    let near = |object: &TrackedObject| {
-        let mark = used_mark(object, frame)?;
+pub fn under(session: &Session, frame: usize, at: Point, reach: f64) -> Option<(&Listed, Point)> {
+    let near = |object| {
+        let mark = used_mark(tracked(session, object), frame)?;
         let away = mark.pixel.distance(at);
         // Its edge must stay free, for measuring how large it is.
-        let is_near = away <= reach.max(0.5 * mark.radius);
-        let is_known = called(session, &object.name).is_ok();
-        (is_near && is_known).then(|| (away, object.name.clone(), mark.pixel))
+        (away <= reach.max(0.5 * mark.radius)).then_some((away, object, mark.pixel))
     };
-    let objects = session.project().objects.iter().filter_map(near);
-    let nearest = objects.min_by(|a, b| a.0.total_cmp(&b.0));
-    nearest.map(|(_, name, at)| (Held { name, frame }, at))
-}
-
-pub fn sticks(end: &End, name: &str) -> bool {
-    end.on.as_ref().is_some_and(|held| held.name == name)
+    // Nobody means an object that cannot be seen.
+    let shown = session.objects().iter().filter(|object| !object.is_hidden);
+    let nearest = shown.filter_map(near).min_by(|a, b| a.0.total_cmp(&b.0));
+    nearest.map(|(_, object, at)| (object, at))
 }
 
 /// Ends for a new tool, each put down in a frame. Those on an object stick to it. If
 /// there would be two on the same one, somebody is measuring the object itself or how
 /// far it went, so neither does.
 pub fn put(session: &Session, places: &[(usize, Point)], reach: f64) -> Vec<End> {
-    let found: Vec<_> = places
-        .iter()
-        .map(|&(frame, at)| under(session, frame, at, reach))
-        .collect();
-    let is_alone = |held: &Held| {
-        let same = found.iter().flatten().filter(|(h, _)| h.name == held.name);
-        same.count() == 1
-    };
-    let end = |(&(_, at), found): (&(usize, Point), &Option<(Held, Point)>)| match found {
-        Some((held, middle)) if is_alone(held) => End {
-            at: *middle,
-            on: Some(held.clone()),
-        },
-        _ => End::fixed(session, at),
-    };
-    places.iter().zip(&found).map(end).collect()
+    let on = |&(frame, at): &(usize, Point)| Some(under(session, frame, at, reach)?.0.number);
+    let numbers: Vec<Option<u32>> = places.iter().map(on).collect();
+    let is_alone = |number: &u32| numbers.iter().flatten().filter(|n| *n == number).count() == 1;
+    let ends = places.iter().zip(&numbers);
+    ends.map(|(&(_, at), number)| End {
+        on: number.filter(&is_alone),
+        ..End::fixed(session, at)
+    })
+    .collect()
 }
 
-/// What an end goes along with, as a sentence.
-pub fn about<'a>(ends: impl IntoIterator<Item = &'a End>) -> Option<String> {
-    let names: Vec<String> = ends
-        .into_iter()
-        .filter_map(|end| Some(format!("\"{}\"", end.on.as_ref()?.name)))
+/// What some ends go along with, as a sentence.
+pub fn about<'a>(session: &Session, ends: impl IntoIterator<Item = &'a End>) -> Option<String> {
+    let on: Vec<u32> = ends.into_iter().filter_map(|end| end.on).collect();
+    let names: Vec<String> = on
+        .iter()
+        .filter_map(|number| Some(format!("\"{}\"", numbered(session, *number).ok()?.name)))
         .collect();
-    (!names.is_empty()).then(|| format!("It goes along with {}.", names.join(" and ")))
+    (!on.is_empty()).then(|| match &names[..] {
+        [] => "It went along with an object that was removed.".into(),
+        names => format!("It goes along with {}.", names.join(" and ")),
+    })
 }
 
 /// Take a reading for each row of [`Session::analysis`]. There is none where an end is
@@ -255,16 +223,10 @@ mod tests {
         Session::new(opened)
     }
 
-    /// Put on it in the frame that both objects have.
-    fn on(name: &str) -> End {
-        let at = match name {
-            "Cap" => Point::new(400.0, 50.0),
-            _ => place(2),
-        };
-        let name = name.into();
+    fn on(number: u32) -> End {
         End {
-            at,
-            on: Some(Held { name, frame: 2 }),
+            at: Point::new(10.0, 10.0),
+            on: Some(number),
         }
     }
 
@@ -272,23 +234,23 @@ mod tests {
     fn an_end_goes_along_with_its_object() {
         let session = session();
         for frame in 0..5 {
-            let found = on("Ball").place(&session, frame).unwrap();
+            let found = on(0).place(&session, frame).unwrap();
             assert_eq!(found.pixel, place(frame));
         }
-        let why = on("Ball").place(&session, 5).unwrap_err();
+        let why = on(0).place(&session, 5).unwrap_err();
         assert!(why.contains("no point in use"), "{why}");
-        let why = on("Bat").place(&session, 0).unwrap_err();
-        assert!(why.contains("any more"), "{why}");
+        let why = on(7).place(&session, 0).unwrap_err();
+        assert!(why.contains("was removed"), "{why}");
     }
 
     /// The click counts once, whether it began a track or is the point itself.
     #[test]
     fn the_click_is_in_the_uncertainty_once() {
         let session = session();
-        let sigma = |name: &str, frame| on(name).place(&session, frame).unwrap().cov.sigma_x();
-        assert!((sigma("Ball", 0) - CLICK_SIGMA).abs() < 1e-12);
-        assert!((sigma("Ball", 3) - CLICK_SIGMA.hypot(0.02)).abs() < 1e-12);
-        assert!((sigma("Cap", 2) - CLICK_SIGMA).abs() < 1e-12);
+        let sigma = |number, frame| on(number).place(&session, frame).unwrap().cov.sigma_x();
+        assert!((sigma(0, 0) - CLICK_SIGMA).abs() < 1e-12);
+        assert!((sigma(0, 3) - CLICK_SIGMA.hypot(0.02)).abs() < 1e-12);
+        assert!((sigma(1, 2) - CLICK_SIGMA).abs() < 1e-12);
     }
 
     #[test]
@@ -306,12 +268,14 @@ mod tests {
         opened.project.objects = vec![other, ball];
         let session = Session::new(opened);
         let fixed = End::fixed(&session, Point::new(0.0, 0.0));
-        let read = by_row(&session, &[&fixed, &on("Ball")], |ruler, p| {
+        let read = by_row(&session, &[&fixed, &on(1)], |ruler, p| {
             ruler.tape(p[0], p[1])
         });
         let has: Vec<bool> = read.iter().map(Option::is_some).collect();
         assert_eq!(has, [true, true, false, true, true]);
-        assert!(under(&session, 2, place(2), 1.0).is_some_and(|(held, _)| held.name == "Other"));
+        assert!(
+            under(&session, 2, place(2), 1.0).is_some_and(|(object, _)| object.name == "Other")
+        );
     }
 
     #[test]
@@ -319,9 +283,9 @@ mod tests {
         let session = session();
         let near = |x: f64, reach| {
             let found = under(&session, 1, place(1) + Point::new(x, 0.0), reach);
-            found.map(|(held, at)| (held.name, at))
+            found.map(|(object, at)| (object.number, at))
         };
-        assert_eq!(near(0.0, 1.0), Some(("Ball".into(), place(1))));
+        assert_eq!(near(0.0, 1.0), Some((0, place(1))));
         assert!(near(5.9, 1.0).is_some() && near(6.1, 1.0).is_none());
         // On a small screen a hand is less exact.
         assert!(near(9.0, 10.0).is_some());
@@ -332,73 +296,57 @@ mod tests {
     fn across_an_object_and_between_two_of_its_places_nothing_sticks() {
         let session = session();
         let away = Point::new(20.0, 20.0);
-        let names = |places: &[(usize, Point)]| -> Vec<Option<String>> {
+        let on = |places: &[(usize, Point)]| -> Vec<Option<u32>> {
             let ends = put(&session, places, 3.0);
-            let name = |end: End| Some(end.on?.name);
-            ends.into_iter().map(name).collect()
+            ends.into_iter().map(|end| end.on).collect()
         };
-        assert_eq!(
-            names(&[(0, place(0)), (0, away)]),
-            [Some("Ball".into()), None]
-        );
-        assert_eq!(names(&[(0, place(0)), (4, place(4))]), [None, None]);
+        assert_eq!(on(&[(0, place(0)), (0, away)]), [Some(0), None]);
+        assert_eq!(on(&[(0, place(0)), (4, place(4))]), [None, None]);
         let three = [(2, place(2)), (2, Point::new(400.0, 50.0)), (2, away)];
+        assert_eq!(on(&three), [Some(0), Some(1), None]);
+    }
+
+    #[test]
+    fn an_end_stays_on_its_object_and_never_goes_over_to_another() {
+        let mut session = session();
+        let (ball, cap) = (on(0), on(1));
+        session.name_object(0, "Bat");
+        assert_eq!(ball.place(&session, 1).unwrap().pixel, place(1));
         assert_eq!(
-            names(&three),
-            [Some("Ball".into()), Some("Cap".into()), None]
+            about(&session, [&ball]).unwrap(),
+            "It goes along with \"Bat\"."
         );
-    }
+        let left_out = ball.place(&session, 5).unwrap_err();
+        assert!(left_out.starts_with("\"Bat\" has no point"), "{left_out}");
 
-    #[test]
-    fn two_objects_of_one_name_are_not_mixed_up() {
-        let mut opened = opened();
-        let mut ball = TrackedObject::new("Ball");
-        ball.marks.insert(0, tracked(0, 0, 1));
-        opened.project.objects = vec![ball.clone(), ball];
-        let session = Session::new(opened);
-        assert!(under(&session, 0, place(0), 5.0).is_none());
-        let why = on("Ball").place(&session, 0).unwrap_err();
-        assert!(why.starts_with("More than one"), "{why}");
-        // It can still be let go of, and stays where it was put.
-        assert_eq!(on("Ball").let_go(&session, 0).at, place(2));
-    }
-
-    /// Two names are swapped, or one is used again once its object has gone.
-    #[test]
-    fn an_end_never_goes_over_to_another_object() {
-        let mut opened = opened();
-        let mut ball = TrackedObject::new("Ball");
-        let mut cap = TrackedObject::new("Cap");
-        for frame in 0..5 {
-            ball.marks.insert(frame, tracked(frame, 0, 1));
-            let away = Mark {
-                pixel: place(frame) + Point::new(200.0, 0.0),
-                ..tracked(frame, 0, 2)
-            };
-            cap.marks.insert(frame, away);
-        }
-        let swapped = |a: &TrackedObject, name: &str| TrackedObject {
-            name: name.into(),
-            ..a.clone()
+        session.remove_object(0);
+        assert_eq!(cap.place(&session, 2).unwrap().pixel.x, 400.0);
+        let is_gone = |session: &Session| {
+            let why = ball.place(session, 1).unwrap_err();
+            assert!(why.contains("was removed"), "{why}");
+            assert!(ball.track(session).is_err());
+            assert!(about(session, [&ball]).unwrap().contains("removed"));
         };
-        let end = on("Ball");
-        for objects in [
-            vec![swapped(&ball, "Cap"), swapped(&cap, "Ball")],
-            vec![swapped(&cap, "Ball")],
-            vec![TrackedObject::new("Ball")],
-        ] {
-            opened.project.objects = objects;
-            let session = Session::new(opened.clone());
-            let why = end.place(&session, 0).unwrap_err();
-            assert!(why.contains("may be another object"), "{why}");
-            assert!(end.track(&session).is_err());
+        is_gone(&session);
+        // Another with the old name in the old place in the list.
+        session.name_object(0, "Bat");
+        session.add_object();
+        is_gone(&session);
+        // It can still be let go of, and stays where it was put.
+        assert_eq!(ball.let_go(&session, 1), End::fixed(&session, ball.at));
+        for _ in 0..3 {
+            session.undo();
         }
-        // Followed again, it is hardly anywhere else.
-        for mark in ball.marks.values_mut() {
-            mark.pixel = mark.pixel + Point::new(1.5, -1.0);
-        }
-        opened.project.objects = vec![ball];
-        assert!(end.place(&Session::new(opened), 0).is_ok());
+        assert_eq!(ball.place(&session, 1).unwrap().pixel, place(1));
+    }
+
+    #[test]
+    fn nothing_sticks_to_an_object_that_is_hidden() {
+        let mut session = session();
+        session.hide_object(0, true);
+        assert!(under(&session, 2, place(2), 5.0).is_none());
+        // What was on it already goes along, as it does in the table.
+        assert!(on(0).place(&session, 2).is_ok());
     }
 
     #[test]
@@ -408,7 +356,7 @@ mod tests {
         session.set_part("old", "", &old).unwrap();
         let read: Vec<End> = session.part("old").unwrap();
         assert_eq!(read, [End::fixed(&session, old[0])]);
-        let new = vec![on("Ball"), read[0].clone()];
+        let new = vec![on(0), read[0]];
         session.set_part("new", "", &new).unwrap();
         assert_eq!(session.part::<Vec<End>>("new").unwrap(), new);
     }

@@ -135,7 +135,6 @@ pub fn has_turned(session: &Session) -> bool {
 mod tests {
     use super::*;
     use crate::model::testing::{opened, place, session, tracked};
-    use crate::tools::ends::Held;
     use crate::tools::kept::MOST;
     use tracker_core::geom::{Measured, Point};
     use tracker_core::project::TrackedObject;
@@ -309,12 +308,9 @@ mod tests {
         let from = End::fixed(&session, Point::new(100.0, 200.0));
         let to = End {
             at: place(0),
-            on: Some(Held {
-                name: "Ball".into(),
-                frame: 0,
-            }),
+            on: Some(1),
         };
-        super::add(&mut session, from.clone(), to).unwrap();
+        super::add(&mut session, from, to).unwrap();
         let columns = columns(&session);
         let names: Vec<_> = columns.iter().map(|c| c.heading()).collect();
         assert_eq!(names, ["Tape 1 / px", "Tape 1, direction / °"]);

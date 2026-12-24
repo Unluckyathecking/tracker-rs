@@ -48,9 +48,9 @@ impl Hold {
     /// Show that a click here would stick.
     pub fn aim(&self, canvas: &Canvas<'_>, session: &Session) {
         if let (Some(frame), Some(at)) = (canvas.frame, canvas.aim)
-            && let Some((held, middle)) = ends::under(session, frame, at, self.reach)
+            && let Some((object, middle)) = ends::under(session, frame, at, self.reach)
         {
-            would_stick(canvas, &held.name, middle);
+            would_stick(canvas, &object.name, middle);
         }
     }
 
@@ -77,21 +77,16 @@ impl Hold {
         }
         let now = End::fixed(session, to.unwrap_or(place.pixel));
         let under = ends::under(session, frame, now.at, self.reach)
-            .filter(|(held, _)| !others.iter().any(|end| ends::sticks(end, &held.name)));
+            .filter(|(object, _)| others.iter().all(|end| end.on != Some(object.number)));
         // It sticks once it is let go of. Before that it could not be pulled off.
         if is_let_go {
             self.moving = None;
-            let to = Some(match under {
-                Some((held, middle)) => End {
-                    at: middle,
-                    on: Some(held),
-                },
-                None => now,
-            });
+            let on = under.map(|(object, _)| object.number);
+            let to = Some(End { on, ..now });
             return Moved { to, is_let_go };
         }
-        if let Some((held, middle)) = under {
-            would_stick(canvas, &held.name, middle);
+        if let Some((object, middle)) = under {
+            would_stick(canvas, &object.name, middle);
         }
         let to = to.map(|_| now);
         Moved { to, is_let_go }
