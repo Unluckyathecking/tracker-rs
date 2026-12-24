@@ -4,6 +4,7 @@ use tracker_core::fit::Model;
 use tracker_core::follow::Circle;
 use tracker_core::track::Miss;
 
+mod another;
 mod asking;
 mod by_hand;
 mod distance;

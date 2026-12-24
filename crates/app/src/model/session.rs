@@ -1,5 +1,6 @@
 //! One open clip: which step the user is at, and what each step changes.
 
+mod another;
 mod asking;
 mod by_hand;
 mod change;
@@ -32,6 +33,7 @@ use tracker_core::project::{Axis, FitChoice, Project, TrackedObject};
 /// How the core begins its note about an object that was lost.
 const LOST: &str = "The object was not found in the last";
 
+pub(super) use another::Next;
 pub use following::Trouble;
 pub use kept::LOOKS;
 pub use length::End;
@@ -131,6 +133,12 @@ pub struct Session {
     /// Why the last change to the objects was not made.
     refused: Option<String>,
     tools: tools::Tools,
+    /// What the next clip should start with, once it has been asked for.
+    another: Option<Box<Next>>,
+    /// What this clip started with, if it came after another.
+    began: Option<Box<another::Setup>>,
+    /// What to ask about the settings that came from the clip before.
+    carried: Option<another::Carried>,
     jobs: Vec<Job>,
 }
 
@@ -189,6 +197,9 @@ impl Session {
             worked: worked::Worked::default(),
             refused: None,
             tools: tools::Tools::default(),
+            another: None,
+            began: None,
+            carried: None,
             jobs: Vec::new(),
         };
         session.prefill_length();
