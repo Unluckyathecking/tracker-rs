@@ -1,10 +1,10 @@
-//! Graphs, read back with a separate XML reader.
+//! Graphs, read back with a separate XML reader and PNG reader.
 
 mod common;
 
 use roxmltree::{Document, Node};
 use std::collections::HashSet;
-use tracker_core::export::{BestFit, Graph, GraphError, svg};
+use tracker_core::export::{BestFit, Graph, GraphError, png, svg};
 use tracker_core::fit::{Datum, Model, fit};
 use tracker_core::table::{Column, Decimal, Table, Value};
 
@@ -172,6 +172,50 @@ fn everything_stays_inside_the_drawing_and_no_label_repeats() {
 }
 
 #[test]
+fn a_picture_is_the_chosen_size_on_a_white_background() {
+    let table = common::throw();
+    let graph = throw_graph(&table);
+    for width in [400, 1600] {
+        let file = png(&table, &graph, Decimal::Point, width).unwrap();
+        let mut reader = png::Decoder::new(std::io::Cursor::new(file))
+            .read_info()
+            .unwrap();
+        let mut pixels = vec![0; reader.output_buffer_size().unwrap()];
+        let info = reader.next_frame(&mut pixels).unwrap();
+        assert_eq!((info.width, info.color_type), (width, png::ColorType::Rgba));
+        let pixels: Vec<&[u8]> = pixels[..info.buffer_size()].chunks(4).collect();
+        assert!(pixels.iter().all(|p| p[3] == 255), "see-through");
+        let white = pixels.iter().filter(|p| p[..3] == [255; 3]).count();
+        assert!(white * 10 > pixels.len() * 7, "mostly white paper");
+        let dark = pixels
+            .iter()
+            .filter(|p| p[..3].iter().all(|&c| c < 100))
+            .count();
+        assert!(
+            dark * 1000 > pixels.len() * 5,
+            "text and points are missing"
+        );
+    }
+}
+
+#[test]
+fn a_character_the_font_lacks_is_reported() {
+    let table = common::throw();
+    let titled = |title: &str| Graph {
+        title: title.into(),
+        ..throw_graph(&table)
+    };
+    let draw = |title: &str| png(&table, &titled(title), Decimal::Point, 400);
+    assert_eq!(draw("落体 test"), Err(GraphError::NoSuchLetter('落')));
+    assert!(draw("Größe Ω Δy ⁻¹ ₀ скорость < & \"").is_ok());
+    assert!(
+        svg(&table, &titled("落体"), Decimal::Point)
+            .unwrap()
+            .contains("落体")
+    );
+}
+
+#[test]
 fn what_cannot_be_drawn_is_explained() {
     let table = common::throw();
     let draw = |graph: &Graph| svg(&table, graph, Decimal::Point).map(|_| ());
@@ -190,6 +234,11 @@ fn what_cannot_be_drawn_is_explained() {
         ..of(0, 1)
     };
     assert_eq!(draw(&broken), Err(GraphError::BrokenLine));
+    let size = png(&table, &of(0, 1), Decimal::Point, 10).unwrap_err();
+    assert_eq!(
+        size.to_string(),
+        "A picture can be from 200 to 6000 pixels wide."
+    );
 
     let lonely = |x, y| {
         let column = |v| Column::numbers("x", "x", "m", [Value::new(v, None)]);
