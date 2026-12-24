@@ -56,6 +56,14 @@ pub fn says_full_range(line: &str) -> bool {
     line.starts_with("[Parsed_showinfo") && field(line, "] color_range:") == Some("pc")
 }
 
+/// Whether a line says that copying a packet changed its time. ffmpeg has to guess when
+/// some formats decode each picture. If a guess turns out later than the picture is
+/// shown, or than the guess after it, it moves the time shown as well.
+pub fn says_time_changed(line: &str) -> bool {
+    // One version says `monotonous` and another `monotonic`.
+    line.contains("Non-monoton") || line.contains("replacing by guess")
+}
+
 /// The word after `name`, which may be padded with spaces.
 fn field<'a>(body: &'a str, name: &str) -> Option<&'a str> {
     body.split_once(name)?.1.split_whitespace().next()
@@ -64,6 +72,20 @@ fn field<'a>(body: &'a str, name: &str) -> Option<&'a str> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_changed_time_is_noticed_in_old_and_new_versions() {
+        let old = "[framecrc @ 0x1] Non-monotonous DTS in output stream 0:0; previous: 1033, \
+                   current: 1000; changing to 1033.";
+        let new = "[vost#0:0/copy @ 0x1] Non-monotonic DTS; previous: 1033, current: 1000; \
+                   changing to 1033.";
+        let guess =
+            "[framecrc @ 0x1] Invalid DTS: 9 PTS: 7 in output stream 0:0, replacing by guess";
+        assert!([old, new, guess].into_iter().all(says_time_changed));
+        assert!(!says_time_changed(
+            "[matroska @ 0x1] Could not find codec parameters"
+        ));
+    }
 
     #[test]
     fn reads_real_showinfo_lines() {

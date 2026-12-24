@@ -1,7 +1,7 @@
 //! Opening a file with ffmpeg: its size and the time of every frame.
 
 use super::decode::Ffmpeg;
-use super::log::{FrameInfo, Line, parse, ratio, says_full_range};
+use super::log::{FrameInfo, Line, parse, ratio, says_full_range, says_time_changed};
 use super::run::{Output, Pipe, Running, Stop, everything};
 use super::times::Listed;
 use super::{Ratio, Times, Video, VideoError, program, shown_size};
@@ -75,14 +75,14 @@ fn reading(path: &Path, level: &str) -> Result<Command, VideoError> {
 }
 
 /// Copy the packets to a text listing of their times. `None` if any is missing,
-/// as in AVI files that store frames out of order, or if two are the same. `decoded` is
-/// when the first picture that can be decoded is shown.
+/// as in AVI files that store frames out of order, if two are the same, or if ffmpeg
+/// changed any. `decoded` is when the first picture that can be decoded is shown.
 fn stated_times(
     path: &Path,
     decoded: Option<(i64, Ratio)>,
     stop: &Stop,
 ) -> Result<Option<Listed>, VideoError> {
-    let mut command = reading(path, "error")?;
+    let mut command = reading(path, "warning")?;
     let output = run(command.args(["-c", "copy", "-f", "framecrc", "-"]), stop)?;
     let text = String::from_utf8_lossy(&output.stdout);
     let base = text
@@ -91,6 +91,9 @@ fn stated_times(
     let Some(base) = base else {
         return Err(VideoError::Unreadable(last_line(&output.stderr)));
     };
+    if output.stderr.lines().any(says_time_changed) {
+        return Ok(None);
+    }
     let packets: Vec<Packet> = text
         .lines()
         .filter(|l| !l.starts_with('#'))
