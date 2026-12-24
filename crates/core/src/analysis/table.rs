@@ -66,6 +66,16 @@ impl Analysis {
         }));
         let by_hand = lines.iter().map(|line| line.by_hand());
         columns.push(Column::text("Placed by hand", by_hand));
+        let assumed = lines.iter().map(|line| match line {
+            Line::Used(row) => Value::new(row.assumed?, None),
+            Line::LeftOut(_) => None,
+        });
+        columns.push(Column::numbers(
+            "Own click error assumed",
+            "",
+            "px",
+            assumed,
+        ));
         let table = Table::new(columns).expect("every column has an entry for each line");
         let left_out = (0..lines.len()).filter(|&k| matches!(lines[k], Line::LeftOut(_)));
         left_out.fold(table, |table, k| {
