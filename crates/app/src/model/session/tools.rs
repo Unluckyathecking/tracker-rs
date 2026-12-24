@@ -19,6 +19,8 @@ pub(super) struct Tools {
     columns: Vec<Column>,
     /// The frame that each entry of the columns is for, in order.
     frames: Vec<usize>,
+    /// Changes whenever the columns are set.
+    edition: u64,
     /// Whose work is being done in the background.
     working: Option<&'static str>,
     answers: Vec<(&'static str, Result<Answer, String>)>,
@@ -99,6 +101,7 @@ impl Session {
         debug_assert!(columns.iter().all(fits), "{rows} rows: {columns:?}");
         self.tools.columns = columns.into_iter().filter(fits).collect();
         self.tools.frames = frames;
+        self.tools.edition += 1;
     }
 
     /// Every point with the columns of the tools after the others. It also has the points
@@ -117,6 +120,11 @@ impl Session {
             let wider = table.with_column(column);
             wider.expect("the column has an entry for each line")
         })
+    }
+
+    /// Changes whenever [`Self::table`] may have.
+    pub fn edition(&self) -> (Option<u64>, u64) {
+        (self.worked.revision, self.tools.edition)
     }
 
     /// The same for a spreadsheet, with notes on what the uncertainties cover.

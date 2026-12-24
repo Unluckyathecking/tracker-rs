@@ -1,6 +1,7 @@
 //! The picture on show.
 
 use super::remarks::Headline;
+use super::table::Pane;
 use super::touch::Drag;
 use crate::model::{Pictures, Session, for_screen};
 use eframe::egui::{ColorImage, Context, TextureHandle, TextureId, TextureOptions, Vec2, vec2};
@@ -28,6 +29,8 @@ pub struct Screen {
     pub detail: Option<bool>,
     /// What the strip above the video says of the results, if it does.
     pub headline: Option<Headline>,
+    /// The table, which can stand in the place of the graph.
+    pub table: Pane,
 }
 
 impl Screen {

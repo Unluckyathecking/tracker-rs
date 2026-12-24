@@ -2,9 +2,11 @@
 
 use super::results;
 use super::screen::Screen;
+use super::signs::Sign;
+use super::table;
 use super::theme::{is_short, palette};
 use super::units;
-use super::widgets::{Handle, arrows, fits, handle, keep_arrows};
+use super::widgets::{Handle, arrows, fits, handle, keep_arrows, sign_button};
 use crate::model::{Dot, End, Graph, Kind, Session, told};
 use eframe::egui::{
     CentralPanel, Color32, ComboBox, FontId, Frame, Margin, Panel, Rangef, RichText, Role, Shape,
@@ -18,11 +20,17 @@ use std::ops::{Range, RangeInclusive};
 use tracker_core::geom::Measured;
 
 pub fn show(ui: &mut Ui, session: &mut Session, screen: &mut Screen) {
+    if screen.table.is_open {
+        table::show(ui, session, screen);
+        return;
+    }
     let graph = session.graph();
     let shown = screen.shown();
     let now = graph.dots.iter().find(|d| Some(d.frame) == shown).copied();
-    ui.horizontal(|ui| {
+    let wide = ui.available_width() > NAMED;
+    ui.horizontal_wrapped(|ui| {
         choose(ui, session);
+        screen.table.is_open = to_table(ui, wide);
         readout(ui, session, &graph, now);
     });
     let short = is_short(ui);
@@ -48,6 +56,19 @@ pub fn show(ui: &mut Ui, session: &mut Session, screen: &mut Screen) {
         stretch(ui, session, &plot.transform);
         units::beside_axes(ui, session, *plot.transform.frame());
     });
+}
+
+/// With this much width the button for the table has its name on it.
+const NAMED: f32 = 440.0;
+
+fn to_table(ui: &mut Ui, wide: bool) -> bool {
+    let hint = "See the numbers of the graph, copy them or sort them.";
+    let button = if wide {
+        ui.button("Table").on_hover_text(hint)
+    } else {
+        sign_button(ui, true, Sign::Table, "Table", hint)
+    };
+    button.clicked()
 }
 
 fn choose(ui: &mut Ui, session: &mut Session) {
@@ -89,7 +110,7 @@ fn readout(ui: &mut Ui, session: &Session, graph: &Graph, now: Option<Dot>) {
         None => ["No point in this frame", "No point here", "No point"].map(String::from),
     };
     let font = FontId::proportional(13.0);
-    let room = ui.available_width();
+    let room = ui.available_size_before_wrap().x;
     let fitting = all.iter().find(|text| fits(ui, text, font.clone(), room));
     let text = fitting.unwrap_or(&all[2]);
     ui.label(RichText::new(text).font(font).color(palette(ui).ink));
