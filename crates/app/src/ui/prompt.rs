@@ -4,11 +4,12 @@ use super::remarks::Headline;
 use super::screen::Screen;
 use super::theme::{is_short, palette};
 use super::toolbox::Toolbox;
+use super::units;
 use super::widgets::{fits, main_button, main_button_if};
-use crate::model::{Aim, Desk, Session, Step, Tool, Trouble, Unit, advice};
+use crate::model::{Aim, Desk, Session, Step, Tool, Trouble, advice};
 use eframe::egui::{
-    Align, Button, Color32, ComboBox, DragValue, FontId, Frame, Id, Key, Layout, Margin, Panel,
-    RichText, Stroke, StrokeKind, TextEdit, Ui, text::CCursorRange, vec2,
+    Align, Button, Color32, DragValue, FontId, Frame, Id, Key, Layout, Margin, Panel, RichText,
+    Stroke, StrokeKind, TextEdit, Ui, text::CCursorRange, vec2,
 };
 
 pub fn show(ui: &mut Ui, desk: &mut Desk, screen: &mut Screen, tools: &Toolbox) {
@@ -389,7 +390,7 @@ fn length(ui: &mut Ui, session: &mut Session, screen: &mut Screen) {
         ui.painter()
             .rect_stroke(around, 5.0, ring, StrokeKind::Outside);
     }
-    unit(ui, session);
+    units::menu(ui, "Unit of length", 58.0, &mut session.length_unit);
     let typed = session.typed_length();
     let ready = typed.is_ok();
     let set = main_button_if(ui, ready, "Set length");
@@ -411,17 +412,4 @@ fn select_all(ui: &Ui, field: Id, text: &str) {
     let all = CCursorRange::select_all_str(text);
     state.cursor.set_char_range(Some(all));
     TextEdit::store_state(ui.ctx(), field, state);
-}
-
-fn unit(ui: &mut Ui, session: &mut Session) {
-    let combo = ComboBox::from_id_salt("unit")
-        .width(58.0)
-        .selected_text(session.length_unit.symbol());
-    let combo = combo.show_ui(ui, |ui| {
-        ui.set_min_size(vec2(58.0, 0.0));
-        for unit in Unit::ALL {
-            ui.selectable_value(&mut session.length_unit, unit, unit.symbol());
-        }
-    });
-    combo.response.accessible_name("Unit of length");
 }

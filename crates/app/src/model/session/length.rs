@@ -16,6 +16,27 @@ pub enum End {
 /// Shorter lines are slips of the hand, in pixels of the video.
 const SHORTEST: f64 = 3.0;
 
+/// The same scale in another unit, unless its numbers could not be saved.
+fn told_in(scale: Scale, from: Unit, into: Unit) -> Option<Scale> {
+    let turn = |length| from.turn(length, into);
+    Some(match scale {
+        Scale::Line { a, b, length } => Scale::Line {
+            a,
+            b,
+            length: turn(length)?,
+        },
+        Scale::Rectangle {
+            corners,
+            width,
+            height,
+        } => Scale::Rectangle {
+            corners,
+            width: turn(width)?,
+            height: turn(height)?,
+        },
+    })
+}
+
 impl Session {
     /// The line as it should be drawn: the one just drawn, or the one in use.
     pub fn line(&self) -> Option<(Point, Point)> {
@@ -64,22 +85,49 @@ impl Session {
         }
     }
 
-    /// The typed length in metres, or what to type instead.
-    pub fn typed_length(&self) -> Result<f64, String> {
-        self.length_unit.metres(&self.length_text)
+    /// The typed length and its unit, or what to type instead.
+    pub fn typed_length(&self) -> Result<(f64, Unit), String> {
+        self.length_unit.read(&self.length_text)
     }
 
-    /// Use the typed length for the line, and go on to the next step.
+    /// Use the typed length for the line, and go on to the next step. Everything is
+    /// measured in the unit it was typed in.
     pub fn set_length(&mut self) {
-        let (Some((a, b)), Ok(length)) = (self.line(), self.typed_length()) else {
+        let (Some((a, b)), Ok((length, unit))) = (self.line(), self.typed_length()) else {
             return;
         };
         self.edit(SET_LENGTH, |p| {
             p.calibration.scale = Some(Scale::Line { a, b, length });
-            p.calibration.unit = Unit::Metres.symbol().into();
+            p.calibration.unit = unit.symbol().into();
         });
         self.draft = None;
+        self.prefill_length();
         self.leave_length();
+    }
+
+    /// The unit that everything is measured in, if it is one of those on offer.
+    pub fn unit(&self) -> Option<Unit> {
+        let calibration = &self.project().calibration;
+        calibration.scale?;
+        Unit::from_symbol(&calibration.unit)
+    }
+
+    /// Measure everything in another unit. Nothing gets longer or shorter by it.
+    pub fn change_unit(&mut self, into: Unit) {
+        let Some(from) = self.unit().filter(|_| self.is_settled()) else {
+            return;
+        };
+        let scale = self.project().calibration.scale;
+        let Some(scale) = scale.and_then(|scale| told_in(scale, from, into)) else {
+            return;
+        };
+        if from != into {
+            self.edit("unit of length", |p| {
+                p.calibration.scale = Some(scale);
+                p.calibration.unit = into.symbol().into();
+            });
+            self.prefill_length();
+        }
     }
 
     /// Go on without one, in pixels.
@@ -101,9 +149,13 @@ impl Session {
         let Some(Scale::Line { length, .. }) = calibration.scale else {
             return;
         };
-        if let Some(unit) = Unit::from_symbol(&calibration.unit) {
-            self.length_unit = unit;
-            self.length_text = length.to_string();
+        match Unit::from_symbol(&calibration.unit) {
+            Some(unit) => {
+                self.length_unit = unit;
+                self.length_text = length.to_string();
+            }
+            // Without its unit, it would be taken for a length in the one on the menu.
+            None => self.length_text = format!("{length} {}", calibration.unit),
         }
     }
 }
