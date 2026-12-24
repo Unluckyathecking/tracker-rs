@@ -16,6 +16,14 @@ pub fn words(session: &Session, screen: &Screen) -> (String, String) {
     let own = |title: &str, hint: &str| (title.to_owned(), hint.to_owned());
     let how = "Press on its middle and drag to its edge.";
     match session.offered() {
+        Some(_) if session.has_other_outlines() => {
+            let hint = if session.is_chosen() {
+                "Click in it, or press Enter."
+            } else {
+                "Click in it, or use the arrows."
+            };
+            own("Which circle is the object?", hint)
+        }
         Some(_) => own("Is this the object?", "Click in the circle if so."),
         None if screen.first_end.is_some() => own(
             "Click the edge of the object.",

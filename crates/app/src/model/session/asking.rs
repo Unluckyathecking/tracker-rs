@@ -55,12 +55,30 @@ struct Question {
 
 #[derive(Clone, Debug)]
 enum Kind {
-    /// Whether the one on show is the object. It is the first of these, the likeliest,
-    /// until the user turns to another.
-    Is(Vec<Object>, usize),
+    Is(Choice),
     Draw,
     /// Tracking lost the object at once with this circle.
     DrawAgain(Point, f64),
+}
+
+/// Whether the outline on show is the object.
+#[derive(Clone, Debug)]
+struct Choice {
+    all: Vec<Object>,
+    /// The first of them, the likeliest, until the user turns to another.
+    shown: usize,
+    /// Whether the user has turned to the one on show.
+    is_chosen: bool,
+}
+
+impl Choice {
+    fn of(all: Vec<Object>) -> Kind {
+        Kind::Is(Self {
+            is_chosen: all.len() == 1,
+            all,
+            shown: 0,
+        })
+    }
 }
 
 impl Session {
@@ -176,8 +194,8 @@ impl Session {
 
     fn ask(&mut self, frame: usize, at: Point, guess: Guess) {
         let kind = match guess {
-            Guess::Clear(only) | Guess::Far(only) => Kind::Is(vec![only], 0),
-            Guess::Unclear(all) => Kind::Is(all, 0),
+            Guess::Clear(only) | Guess::Far(only) => Choice::of(vec![only]),
+            Guess::Unclear(all) => Choice::of(all),
             Guess::Nothing => Kind::Draw,
         };
         self.open(frame, Some(at), kind);
@@ -228,7 +246,7 @@ impl Session {
     /// What a click means while an answer is needed.
     pub(super) fn asked_aim(&self) -> Option<Aim> {
         self.question().map(|kind| match kind {
-            Kind::Is(..) => Aim::Outline,
+            Kind::Is(_) => Aim::Outline,
             Kind::Draw | Kind::DrawAgain(..) => Aim::Circle,
         })
     }
@@ -241,7 +259,7 @@ impl Session {
     /// The outlines that the object may have, and which of them is on show.
     fn choices(&self) -> (&[Object], usize) {
         match self.question() {
-            Some(Kind::Is(all, shown)) => (all, *shown),
+            Some(Kind::Is(choice)) => (&choice.all, choice.shown),
             _ => (&[], 0),
         }
     }
@@ -252,8 +270,21 @@ impl Session {
         all.get(shown).copied()
     }
 
+    /// Whether the outline on show is the only one, or the user has turned to it. Enter needs
+    /// that, as it is pressed out of habit where a click is made on what it means.
+    pub fn is_chosen(&self) -> bool {
+        matches!(self.question(), Some(Kind::Is(choice)) if choice.is_chosen)
+    }
+
     pub fn has_other_outlines(&self) -> bool {
         self.choices().0.len() > 1
+    }
+
+    /// The others that it may be. No click means one of them before it is the one on show.
+    pub fn other_outlines(&self) -> impl Iterator<Item = Object> + '_ {
+        let (all, shown) = self.choices();
+        let others = all.iter().enumerate().filter(move |(n, _)| *n != shown);
+        others.map(|(_, outline)| *outline)
     }
 
     /// Show the next outline that it may be, or the one before.
@@ -269,11 +300,12 @@ impl Session {
     /// This is a new question, so that the answer to the one before is none to it.
     fn show_outline(&mut self, number: usize) {
         if let Some(Question {
-            kind: Kind::Is(_, shown),
+            kind: Kind::Is(choice),
             ..
         }) = &mut self.asking.question
         {
-            *shown = number;
+            choice.shown = number;
+            choice.is_chosen = true;
             self.asking.questions += 1;
         }
     }

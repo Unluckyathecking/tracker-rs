@@ -1,8 +1,10 @@
 //! Pointing at the object to track it. The circle is on show before anything begins: under
 //! a pointer that rests, or in answer to a click that came before it was there.
 
-use super::overlay::{crosshair, ring};
+use super::lens::Lens;
+use super::overlay::{self, Closer, crosshair, dashed, ring};
 use super::screen::Screen;
+use super::shown::Shown;
 use super::theme::palette;
 use super::video::move_cross;
 use super::view::View;
@@ -41,8 +43,10 @@ const SMALL: f64 = 20.0;
 pub struct Pointing {
     rest: Option<Rest>,
     press: Option<Press>,
-    /// The question on show, by its number, and since when.
-    question: Option<(u64, f64)>,
+    /// The question on show, by its number.
+    question: Option<(u64, Shown)>,
+    /// The enlarged picture of the circle on show.
+    lens: Option<Lens>,
 }
 
 /// A place where the pointer rests.
@@ -51,8 +55,8 @@ struct Rest {
     frame: usize,
     at: Point,
     since: f64,
-    /// Since when its circle has been on show.
-    seen: Option<f64>,
+    /// How long its circle has been on show.
+    circle: Shown,
 }
 
 /// The button is down. What it means is settled when it goes down, as something else may
@@ -65,6 +69,8 @@ struct Press {
     /// The question it answers.
     question: u64,
     means: Means,
+    /// Whether it is in the enlarged picture, where a click means what is seen there.
+    in_lens: bool,
     /// Whether it is drawing a circle.
     draws: bool,
 }
@@ -122,7 +128,8 @@ pub fn point(
     if response.clicked()
         && !by_pointer
         && let Some(at) = screen.cross
-        && screen.pointing.may_answer(session, now(ui.ctx()))
+        && screen.pointing.may_answer(session)
+        && (session.aim() != Aim::Outline || session.is_chosen())
     {
         match meant(session, at) {
             Some(object) => session.track(frame, Circle::Found(object)),
@@ -152,10 +159,17 @@ fn frame(session: &Session, screen: &Screen) -> Option<usize> {
 
 impl Pointing {
     /// Whether nothing is asked, or it has been asked for long enough.
-    fn may_answer(&self, session: &Session, now: f64) -> bool {
+    fn may_answer(&self, session: &Session) -> bool {
         let number = session.questions();
-        let settled = |(shown, since)| shown == number && now - since >= SETTLED;
+        let settled = |(asked, shown): (u64, Shown)| asked == number && shown.is_seen();
         session.aim() == Aim::Object(Tool::Follow) || self.question.is_some_and(settled)
+    }
+
+    fn show_question(&mut self, ctx: &Context, number: u64) {
+        let same = self.question.filter(|(asked, _)| *asked == number);
+        let mut shown = same.map_or(Shown::default(), |(_, shown)| shown);
+        shown.draw(ctx, SETTLED);
+        self.question = Some((number, shown));
     }
 
     /// The button goes down here.
@@ -167,17 +181,19 @@ impl Pointing {
         from: Pos2,
         now: f64,
     ) -> Option<Press> {
-        if !self.may_answer(session, now) {
+        if !self.may_answer(session) {
             return None;
         }
         let rest = self
             .rest
             .filter(|rest| view.to_screen(rest.at).distance(from) <= STILL);
-        let seen = rest.and_then(|rest| rest.seen);
-        let is_seen = seen.is_some_and(|since| now - since >= SEEN);
-        let means = match session.found_here().filter(|_| is_seen) {
-            Some(found) => Means::Yes(found),
-            None => Means::Place(rest.map_or(view.to_video(from), |rest| rest.at)),
+        let is_seen = rest.is_some_and(|rest| rest.circle.is_seen());
+        let lens = self.lens.filter(|_| session.aim() == Aim::Outline);
+        let in_lens = lens.and_then(|lens| lens.to_video(from));
+        let means = match (session.found_here().filter(|_| is_seen), in_lens) {
+            (Some(found), _) => Means::Yes(found),
+            (None, Some(at)) => Means::Place(at),
+            (None, None) => Means::Place(rest.map_or(view.to_video(from), |rest| rest.at)),
         };
         Some(Press {
             frame,
@@ -185,6 +201,7 @@ impl Pointing {
             since: now,
             question: session.questions(),
             means,
+            in_lens: in_lens.is_some(),
             draws: false,
         })
     }
@@ -218,6 +235,10 @@ fn press(
         return;
     }
     let far = press.from.distance(at);
+    if press.in_lens && far >= SLIP {
+        // A circle drawn there would be a much smaller one somewhere else.
+        return;
+    }
     let is_first = session.aim() == Aim::Circle && screen.first_end.is_none();
     let least = if is_first { LEAST } else { SLIP };
     if far >= least {
@@ -232,7 +253,7 @@ fn press(
     } else if !pointer.primary_released() {
         session.drop_circle();
     } else if !press.draws {
-        release(session, screen, view, press, far >= LEAST);
+        release(session, screen, view, press, far >= LEAST && !press.in_lens);
     } else if far >= LEAST && now - press.since >= SEEN {
         session.finish_circle(frame);
     } else {
@@ -316,7 +337,7 @@ fn rest(
         frame,
         at: view.to_video(at),
         since: now,
-        seen: None,
+        circle: Shown::default(),
     });
     screen.pointing.rest = known.or(new);
     let Some(rest) = screen.pointing.rest.filter(|_| !is_down) else {
@@ -332,13 +353,25 @@ fn rest(
 }
 
 /// Whether keys mean the video: nothing else has the keyboard, and no menu is in front.
-pub fn is_keyboard_free(ctx: &Context) -> bool {
+fn is_keyboard_free(ctx: &Context) -> bool {
     !ctx.egui_wants_keyboard_input() && !Popup::is_any_open(ctx)
 }
 
-/// Wherever the pointer is, as after a tap, Enter says yes to the circle on show. The
-/// arrows show the others that it may be, if there are any, before they mean anything else.
-pub fn answer(ctx: &Context, session: &mut Session, screen: &Screen, was_free: bool) {
+/// See whether the keyboard is free once everything has been drawn. An Enter that ends the
+/// typing in a box has set it free by then, and must not be a yes as well. Nor must the
+/// second of two quick ones.
+pub fn watch_keyboard(ctx: &Context, screen: &mut Screen, has_no_dialog: bool) {
+    if has_no_dialog && is_keyboard_free(ctx) {
+        screen.free.draw(ctx, SETTLED);
+    } else {
+        screen.free = Shown::default();
+    }
+}
+
+/// Wherever the pointer is, as after a tap, Enter says yes to the circle on show. If there
+/// are others that it may be, one has to be chosen first. The arrows do that before they
+/// mean anything else.
+pub fn answer(ctx: &Context, session: &mut Session, screen: &Screen) {
     if session.has_other_outlines() && !ctx.text_edit_focused() {
         let count = |key| ctx.input_mut(|i| i.count_and_consume_key(Modifiers::NONE, key));
         let next = count(Key::ArrowRight) + count(Key::ArrowDown);
@@ -347,48 +380,54 @@ pub fn answer(ctx: &Context, session: &mut Session, screen: &Screen, was_free: b
             session.show_other_outline(next > before);
         }
     }
-    let is_free = was_free && is_keyboard_free(ctx);
+    let is_free = screen.free.is_seen() && is_keyboard_free(ctx);
     let is_pressed = is_free && ctx.input(|i| i.key_pressed(Key::Enter));
     if is_pressed
         && let (Some(shown), Some(frame)) = (session.offered(), frame(session, screen))
-        && screen.pointing.may_answer(session, now(ctx))
+        && session.is_chosen()
+        && screen.pointing.may_answer(session)
     {
         session.track(frame, Circle::Found(shown));
     }
 }
 
-/// Paint the circles. Returns one that is so small that it should be shown enlarged.
+/// Paint the circles. Returns whether one is so small that it is shown enlarged too.
 pub fn paint(
     ui: &Ui,
     session: &Session,
     screen: &mut Screen,
     view: View,
     target: Option<Point>,
-) -> Option<(Point, f64)> {
-    frame(session, screen)?;
-    let (now, number) = (now(ui.ctx()), session.questions());
-    if session.aim() != Aim::Object(Tool::Follow)
-        && screen
-            .pointing
-            .question
-            .is_none_or(|(shown, _)| shown != number)
-    {
-        screen.pointing.question = Some((number, now));
+) -> bool {
+    screen.pointing.lens = None;
+    if frame(session, screen).is_none() {
+        return false;
+    }
+    if session.aim() != Aim::Object(Tool::Follow) {
+        screen.pointing.show_question(ui.ctx(), session.questions());
     }
     let lit = match session.aim() {
         Aim::Outline => session.offered().map(round),
         Aim::Circle => session.circle(),
         Aim::Object(Tool::Follow) => session.circle().or_else(|| {
             let (rest, found) = (screen.pointing.rest.as_mut()?, session.found_here());
-            rest.seen = found.and(rest.seen.or(Some(now)));
+            match found {
+                Some(_) => rest.circle.draw(ui.ctx(), SEEN),
+                None => rest.circle = Shown::default(),
+            }
             found.map(round)
         }),
         _ => None,
     };
     let painter = ui.painter().with_clip_rect(view.rect);
+    let colour = palette(ui).now;
+    for (middle, radius) in session.other_outlines().map(round) {
+        let circle = (view.to_screen(middle), radius as f32 * view.scale);
+        dashed(&painter, circle, colour);
+    }
     if let Some((middle, radius)) = lit {
         let circle = (view.to_screen(middle), radius as f32 * view.scale);
-        ring(&painter, circle, 3.0, palette(ui).now);
+        ring(&painter, circle, 3.0, colour);
     }
     if let Some(at) = session.looks_at() {
         crosshair(&painter, view.to_screen(at), 14.0);
@@ -398,7 +437,33 @@ pub fn paint(
         && !session.is_drawing()
         && !session.was_lost_at_once()
         && target.is_some();
-    lit.filter(|(_, radius)| !is_old && radius * f64::from(view.scale) < SMALL)
+    let small = lit.filter(|(_, radius)| !is_old && radius * f64::from(view.scale) < SMALL);
+    if let Some(circle) = small {
+        screen.pointing.lens = enlarge(ui, session, screen, view, circle);
+    }
+    small.is_some()
+}
+
+/// Show this circle enlarged, and what is seen there of the others.
+fn enlarge(
+    ui: &Ui,
+    session: &Session,
+    screen: &Screen,
+    view: View,
+    (middle, radius): (Point, f64),
+) -> Option<Lens> {
+    let what = if session.is_drawing() {
+        Closer::Drawn(radius)
+    } else {
+        Closer::Offered(radius)
+    };
+    let lens = overlay::loupe(ui, screen, view, middle, what)?;
+    let painter = ui.painter().with_clip_rect(lens.rect);
+    for (middle, radius) in session.other_outlines().map(round) {
+        let circle = (lens.to_screen(middle), radius as f32 * lens.scale);
+        dashed(&painter, circle, palette(ui).now);
+    }
+    Some(lens)
 }
 
 fn round(object: Object) -> (Point, f64) {

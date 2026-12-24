@@ -10,12 +10,14 @@ mod dialogs;
 mod given;
 mod header;
 mod keys;
+mod lens;
 mod overlay;
 mod prompt;
 mod question;
 mod remarks;
 mod results;
 mod screen;
+mod shown;
 mod signs;
 mod speed;
 pub mod theme;
@@ -117,8 +119,6 @@ impl Window {
     pub fn ui(&mut self, ui: &mut Ui) {
         self.take_files(ui);
         keys::drop_held(ui.ctx());
-        // A text box has let go of the keyboard by the time that its Enter is looked at here.
-        let is_free = asking::is_keyboard_free(ui.ctx());
         if theme::is_short(ui) {
             theme::tighten(ui);
         }
@@ -138,10 +138,11 @@ impl Window {
         dialogs::show(ui.ctx(), &mut self.desk, &mut self.dialog, &mut self.tools);
         if !asking {
             if let Some(session) = self.desk.session_mut() {
-                asking::answer(ui.ctx(), session, &self.screen, is_free);
+                asking::answer(ui.ctx(), session, &self.screen);
             }
             keys::act(ui.ctx(), &mut self.desk, &mut self.dialog, &mut self.tools);
         }
+        asking::watch_keyboard(ui.ctx(), &mut self.screen, !asking);
         self.tell_tools();
     }
 
