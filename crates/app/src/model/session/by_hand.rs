@@ -26,6 +26,7 @@ impl Session {
         let at = self.inside(at);
         self.edit_mark(frame, at);
         self.trouble = None;
+        self.found_nothing = false;
         self.tool = Some(Tool::Mark);
         self.marking = true;
         self.step = Step::Graph;

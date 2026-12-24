@@ -3,6 +3,7 @@
 use super::Native;
 use super::files::{Dialogs, Question};
 use super::quit::{WouldLose, ask_first};
+use super::room;
 use crate::model::Request;
 use crate::ui::{Window, theme};
 use eframe::egui::{Context, Ui, ViewportCommand};
@@ -13,6 +14,8 @@ pub struct Shell {
     window: Window,
     dialogs: Dialogs,
     would_lose: WouldLose,
+    /// Whether the window has been made to fit the screen.
+    fits: bool,
 }
 
 impl Shell {
@@ -31,6 +34,7 @@ impl Shell {
             window,
             dialogs: Dialogs::new(),
             would_lose,
+            fits: false,
         }
     }
 
@@ -49,6 +53,7 @@ impl Shell {
 
 impl eframe::App for Shell {
     fn logic(&mut self, ctx: &Context, frame: &mut eframe::Frame) {
+        self.fits = self.fits || room::fit(ctx);
         self.dialogs.answer(&mut self.window.desk);
         self.window.exchange(ctx);
         for request in self.window.desk.take_requests() {

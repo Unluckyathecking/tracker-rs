@@ -46,7 +46,13 @@ pub fn show(ui: &mut Ui, desk: &mut Desk, screen: &mut Screen) {
         ui.allocate_ui_with_layout(room, Layout::right_to_left(Align::Center), |ui| {
             let words = if let Some(problem) = &desk.problem {
                 let problem = problem.clone();
-                if main_button(ui, "OK").clicked() {
+                let stuck = desk.session_mut().filter(|session| session.is_stuck());
+                let is_seen = if let Some(session) = stuck {
+                    by_hand(ui, session) | ui.button("OK").clicked()
+                } else {
+                    main_button(ui, "OK").clicked()
+                };
+                if is_seen {
                     desk.problem = None;
                 }
                 (problem, String::new())
@@ -123,6 +129,9 @@ fn words(session: &Session, screen: &Screen) -> (String, String) {
         ),
         (Aim::Object(_), Some(trouble)) if session.tool().is_none() => stopped(session, trouble),
         (Aim::Object(Tool::Mark), _) => marking(session),
+        (Aim::Object(Tool::Follow), _) if session.is_stuck() => {
+            own("Click the object to track it.", STUCK)
+        }
         (Aim::Object(Tool::Follow), _) if session.is_done(Step::Object) => own(
             "Click the object to track it from this frame on.",
             "Points before this frame are kept.",
@@ -134,6 +143,9 @@ fn words(session: &Session, screen: &Screen) -> (String, String) {
         (Aim::Nothing, _) => own("Here is your graph.", "Click a point to see that moment."),
     }
 }
+
+/// Why marking by hand is now the button to press.
+const STUCK: &str = "That click found no more points. Mark the rest by hand.";
 
 fn marking(session: &Session) -> (String, String) {
     let marks = &session.object().marks;
@@ -159,9 +171,14 @@ fn marking(session: &Session) -> (String, String) {
 
 fn stopped(session: &Session, trouble: Trouble) -> (String, String) {
     let time = session.clock(trouble.frame);
+    let hint = if session.is_stuck() {
+        STUCK
+    } else {
+        advice(trouble.why)
+    };
     (
         format!("Tracking stopped at {time}. {}", trouble.why),
-        advice(trouble.why).into(),
+        hint.into(),
     )
 }
 
@@ -193,11 +210,20 @@ fn controls(ui: &mut Ui, session: &mut Session) {
             }
         }
         Aim::Object(way) => {
-            if session.is_done(Step::Object) && main_button(ui, "Done").clicked() {
-                session.use_tool(None);
-                return;
+            let stuck = session.is_stuck();
+            if session.is_done(Step::Object) {
+                let done = if stuck {
+                    ui.button("Done")
+                } else {
+                    main_button(ui, "Done")
+                };
+                if done.clicked() {
+                    session.use_tool(None);
+                    return;
+                }
             }
             match way {
+                _ if stuck => ways(ui, session),
                 Tool::Mark if session.is_done(Step::Object) => pace(ui, session),
                 _ if session.is_done(Step::Object) => {}
                 _ => ways(ui, session),
@@ -210,24 +236,30 @@ fn controls(ui: &mut Ui, session: &mut Session) {
 /// The two ways to say where the object is. The one chosen lasts until the other is.
 /// Laid out from the right.
 fn ways(ui: &mut Ui, session: &mut Session) {
-    let now = session.aim();
-    for (way, name, hint) in [
-        (
-            Tool::Mark,
-            "Mark by hand",
-            "Click the object in one frame after another. This works on any clip.",
-        ),
-        (
-            Tool::Follow,
-            "Track it",
-            "Click the object once, and it is followed through the clip.",
-        ),
-    ] {
-        let button = Button::selectable(now == Aim::Object(way), name).frame_when_inactive(true);
-        if ui.add(button).on_hover_text(hint).clicked() {
-            session.use_tool(Some(way));
-        }
+    by_hand(ui, session);
+    let chosen = session.aim() == Aim::Object(Tool::Follow);
+    let button = Button::selectable(chosen, "Track it").frame_when_inactive(true);
+    let hint = "Click the object once, and it is followed through the clip.";
+    if ui.add(button).on_hover_text(hint).clicked() {
+        session.use_tool(Some(Tool::Follow));
     }
+}
+
+/// The obvious next thing once tracking gets no further. Returns whether it was chosen.
+fn by_hand(ui: &mut Ui, session: &mut Session) -> bool {
+    let name = "Mark by hand";
+    let button = if session.is_stuck() {
+        main_button(ui, name)
+    } else {
+        let chosen = session.aim() == Aim::Object(Tool::Mark);
+        ui.add(Button::selectable(chosen, name).frame_when_inactive(true))
+    };
+    let hint = "Click the object in one frame after another. This works on any clip.";
+    let clicked = button.on_hover_text(hint).clicked();
+    if clicked {
+        session.use_tool(Some(Tool::Mark));
+    }
+    clicked
 }
 
 /// How marking by hand goes on. Laid out from the right.
