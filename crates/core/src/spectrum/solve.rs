@@ -18,7 +18,9 @@ pub(crate) struct Solved {
     /// What the curve leaves, in units of each point's uncertainty.
     pub left: DVector<f64>,
     pub chi2: f64,
-    /// Covariance of `amounts` then `shape`, if the stated uncertainties hold.
+    /// Slope of each point against `amounts` then `shape`.
+    pub slopes: DMatrix<f64>,
+    /// Covariance of the same, if the stated uncertainties hold.
     pub cov: DMatrix<f64>,
 }
 
@@ -66,12 +68,14 @@ pub(crate) fn solve(
         let Some(better) = better else { break };
         (shape, now) = better;
     }
-    let cov = Normal::new(&all_slopes(&shapes, &shape, &now.amounts))?.inverse();
+    let slopes = all_slopes(&shapes, &shape, &now.amounts);
+    let cov = Normal::new(&slopes)?.inverse();
     Some(Solved {
         amounts: now.amounts.as_slice().to_vec(),
         shape,
         left: now.left,
         chi2: now.chi2,
+        slopes,
         cov,
     })
 }
