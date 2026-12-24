@@ -35,6 +35,10 @@ impl Session {
         frames.filter(|frame| self.uses(**frame)).count()
     }
 
+    pub(super) fn is_mostly_left_out(&self) -> bool {
+        self.is_trimmed() && 2 * self.points_used() < self.object().marks.len()
+    }
+
     /// Whether some of the clip is left out at an end.
     pub fn is_trimmed(&self) -> bool {
         let (start, end) = self.used_part();

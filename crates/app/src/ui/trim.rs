@@ -164,9 +164,12 @@ pub fn menu(ui: &mut Ui, session: &mut Session) {
     if session.is_trimmed() && chose("Use the whole clip", "Bring back what was left out.") {
         session.use_whole_clip();
     }
-    if session.has_own_time_zero()
-        && chose("Time zero at the first point", "As it was to begin with.")
-    {
+    let first = if session.has_several() {
+        "The first point of the first object that has any in the part you use."
+    } else {
+        "As it was to begin with."
+    };
+    if session.has_own_time_zero() && chose("Time zero at the first point", first) {
         session.time_zero_at_first_point();
     }
 }
