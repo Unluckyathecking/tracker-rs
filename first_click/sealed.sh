@@ -42,6 +42,7 @@ pictures)
   [ ${#drops[@]} = 0 ] || /usr/bin/python3 "$here/drops.py" fetch "$clips" "${drops[@]}"
   mapfile -t strips < <(sed "s|^\([^:]*\)|$clips/\1.mp4|" "$2/strips.txt")
   [ ${#strips[@]} = 0 ] || /usr/bin/python3 "$here/drops.py" strip "$3" "${strips[@]}"
-  [ ! -s "$2/closeups.txt" ] || /usr/bin/python3 "$here/closeups.py" "$2/closeups.txt" "$clips" "$3"
+  mkdir "$3/close"
+  [ ! -s "$2/closeups.txt" ] || /usr/bin/python3 "$here/closeups.py" "$2/closeups.txt" "$clips" "$3/close"
   ;;
 esac
