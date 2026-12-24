@@ -14,6 +14,11 @@ concurrency:
   group: ci-${{ github.event_name }}-${{ github.ref == 'refs/heads/main' && github.sha || github.ref }}
   cancel-in-progress: true
 
+# The cache does not notice a change to the profiles or features in the root
+# Cargo.toml, and would keep serving the old builds. Raise this number with each.
+env:
+  CACHE: v1-rust
+
 # Actions are pinned to commits, because a tag can be moved to other code.
 jobs:
   lint:
@@ -27,6 +32,7 @@ jobs:
       - run: rustup show active-toolchain || rustup toolchain install
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
+          prefix-key: ${{ env.CACHE }}
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libwayland-dev
         timeout-minutes: 4
@@ -52,6 +58,7 @@ jobs:
         with:
           # Programs built on a newer Ubuntu do not run on an older one.
           key: ${{ matrix.os }}
+          prefix-key: ${{ env.CACHE }}
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: Install ffmpeg
         timeout-minutes: 8
