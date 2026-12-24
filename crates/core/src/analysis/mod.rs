@@ -150,12 +150,16 @@ impl Analysis {
             Quantity::Y => self.placed(row, |v| v.y),
             _ => own,
         };
-        let read = |moved: &Analysis| {
+        Some(self.with_scale(placed, 1, &self.moved_values(row, quantity)?))
+    }
+
+    /// What a value would be for each pair in [`Marked`].
+    fn moved_values(&self, row: &Row, quantity: Quantity) -> Option<Vec<[f64; 2]>> {
+        self.marked.each(|moved| {
             // In order of time, so in order of frame.
             let at = moved.rows.binary_search_by_key(&row.frame, |r| r.frame);
             Some(quantity.of(&moved.rows[at.ok()?].state)?.value)
-        };
-        Some(self.with_scale(placed, 1, &self.marked.each(read)?))
+        })
     }
 
     /// Add the error of the scale to a finished value, by the power of length in it.
