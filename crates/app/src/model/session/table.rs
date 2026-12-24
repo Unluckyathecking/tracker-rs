@@ -68,7 +68,8 @@ fn join(parts: &[Part<'_>]) -> Table {
     let table = marked.fold(table, |table, (row, _)| {
         table.with_to_check(row, true).expect("the row is there")
     });
-    table.with_coverage(coverage(parts))
+    let each = parts.iter().map(|part| (part.name, &part.table));
+    table.with_warnings_of(each).with_coverage(coverage(parts))
 }
 
 fn moment(table: &Table, row: usize) -> Moment {
