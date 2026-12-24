@@ -49,43 +49,58 @@ jobs:
           mkdir -p crates/cli/examples && cp -R "$HERE/real_clips" crates/cli/examples/
           cargo build --release --locked -p tracker-cli --example real_clips
           cp target/release/examples/real_clips /tmp/plain
-          python3 -I "$HERE/tell.py" crates/core/src/track/mod.rs
+          python3 -I "$HERE/rules_off.py" crates/core/src/track/mod.rs
           cargo build --release --locked -p tracker-cli --example real_clips
-          cp target/release/examples/real_clips /tmp/telling
+          cp target/release/examples/real_clips /tmp/switch
         working-directory: tracker
       - run: bash "$HERE/real_clips/fetch.sh" "$CLIPS"
       - run: |
           mkdir "$NOTES" "$OUT" /tmp/names
           python3 -I "$HERE/real_clips/outlines.py" "$CLIPS" "$NOTES" > /dev/null
-      # Free clips only, so what is said about each may be shown.
+      # Free clips only from here on, so what is said about each may be shown.
       - run: |
-          python3 -I "$HERE/real_clips/score.py" names free /tmp/names
-          for part in 0 1 2 3; do
-            /tmp/plain "$CLIPS" "/tmp/part$part" "/tmp/names/free-$part" > "$OUT/said-$part.txt" 2>&1 &
-            waiting[part]=$!
+          for what in rule clock width likeness; do
+            PYTHONPATH="$HERE" python3 "$HERE/$what.py" "$CLIPS" "$NOTES" > "$OUT/$what.txt" 2>&1 &
           done
-          for part in 0 1 2 3; do wait "${waiting[part]}" || { tail -5 "$OUT/said-$part.txt"; exit 1; }; done
-          mkdir /tmp/results && cp /tmp/part?/*.csv /tmp/results/ && cp -R /tmp/results "$OUT/results"
-          python3 -I "$HERE/real_clips/score.py" table free /tmp/results "$NOTES" "$TRACKER" | sed 's/^/LAB /'
-          printf 'a-slr-02\na-phone-02\n' > /tmp/names/hand
-          /tmp/plain "$CLIPS" /tmp/hand /tmp/names/hand hand | tee "$OUT/hand.txt" | sed 's/^/LAB /'
+          wait
+          cat "$OUT"/{rule,clock,width,likeness}.txt
+        env:
+          PYTHONDONTWRITEBYTECODE: 1
+      # Each rule off alone, then some together. With none off it must be the plain program.
       - run: |
-          mkdir /tmp/told
-          tell() { # clip, trial
-            python3 -I "$HERE/truth.py" "/tmp/results/$2.csv" "$1" "$NOTES" > "/tmp/told/$2.truth"
-            TRUTH="/tmp/told/$2.truth" /tmp/telling "$CLIPS" "/tmp/told/$2" <(echo "$3") > "$OUT/told-$2.txt" 2>&1
-            cmp "/tmp/told/$2/$2.csv" "/tmp/results/$2.csv"
+          drops="slr-04 slr-07 slr-10 phone-03 phone-05 phone-07 phone-09 phone-10"
+          for n in $drops; do printf 'a-%s\na-%s-sized\n' "$n" "$n"; done > /tmp/names/drops
+          echo b-pend-90-01 > /tmp/names/swing
+          /tmp/plain "$CLIPS" /tmp/none /tmp/names/drops > /dev/null
+          # The same pictures from the blue part alone, which the red glow hardly touches, and
+          # as ordinary grey, to show what copying them does by itself.
+          grey() { # folder, mix
+            mkdir "/tmp/$1" && cp "$CLIPS"/*-click.txt "/tmp/$1/"
+            for n in $drops; do
+              from=$(ls "$CLIPS/a-$n".m*)
+              ffmpeg -v error -nostdin -i "$from" -an -vf "format=gbrp,colorchannelmixer=$2,format=yuv420p" -fps_mode passthrough \
+                -c:v libx264 -preset veryfast -crf 4 "/tmp/$1/$(basename "$from")"
+            done
           }
-          for n in low-01 low-04 low-05 mid-01 mid-04 mid-05 high-01 high-04 high-05; do tell "b-slid-$n" "b-slid-$n-sized" "b-slid-$n-sized"; done
-          for n in slr-04 slr-07 slr-10 phone-03 phone-05 phone-07 phone-09 phone-10; do tell "a-$n" "a-$n-chosen" "a-$n"; done
-      - run: |
-          for n in low-01 low-04 low-05 mid-01 mid-04 mid-05 high-01 high-04 high-05; do
-            python3 -I "$HERE/parts.py" "$CLIPS" "$NOTES" /tmp/results "b-slid-$n-sized" 40
-          done > "$OUT/parts.txt"
-          for n in 45-01 90-03 150-03; do python3 -I "$HERE/parts.py" "$CLIPS" "$NOTES" /tmp/results "b-pend-$n" 40; done >> "$OUT/parts.txt"
-          python3 -I "$HERE/sheets.py" "$CLIPS" "$NOTES" /tmp/results
-          cp /tmp/results/*.png "$OUT/"
-          du -sh "$OUT"
+          grey blue "rr=0:rb=1:gg=0:gb=1:bb=1" &
+          grey plain-grey "rr=.3:rg=.59:rb=.11:gr=.3:gg=.59:gb=.11:br=.3:bg=.59:bb=.11" &
+          wait
+          /tmp/plain /tmp/blue /tmp/in-blue /tmp/names/drops > /tmp/blue.txt 2>&1 || tail -3 /tmp/blue.txt
+          /tmp/plain /tmp/plain-grey /tmp/in-grey /tmp/names/drops > /tmp/grey.txt 2>&1 || tail -3 /tmp/grey.txt
+          sets="nothing size alike first after twin vague size+alike alike+after size+alike+after size+alike+after+first all"
+          for off in $sets; do OFF=$off /tmp/switch "$CLIPS" "/tmp/off-$off" /tmp/names/drops > "$OUT/off-$off.txt" 2>&1; done
+          for n in $drops; do for kind in chosen sized; do
+            echo "LAB a-$n $kind"
+            [ "$kind" = sized ] || [ -e "/tmp/none/a-$n-chosen.csv" ] || continue
+            cmp "/tmp/none/a-$n-$kind.csv" "/tmp/off-nothing/a-$n-$kind.csv"
+            args=(); for off in $sets; do args+=("without-$off=/tmp/off-$off/a-$n-$kind.csv"); done
+            python3 -I "$HERE/rules_told.py" "$NOTES" "${args[@]}" "blue-only=/tmp/in-blue/a-$n-$kind.csv" "grey-copy=/tmp/in-grey/a-$n-$kind.csv"
+          done; done | tee "$OUT/rules.txt"
+          for off in nothing size alike first after twin vague; do
+            OFF=$off timeout 300 /tmp/switch "$CLIPS" "/tmp/swing-$off" /tmp/names/swing > "$OUT/swing-$off.txt" 2>&1 || true
+            python3 -I "$HERE/rules_told.py" "$NOTES" "swing-without-$off=/tmp/swing-$off/b-pend-90-01.csv"
+            grep -m4 'frame' "$OUT/swing-$off.txt" | sed 's/^/LAB /'
+          done | tee -a "$OUT/rules.txt"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:

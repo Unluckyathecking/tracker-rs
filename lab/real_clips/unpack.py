@@ -17,6 +17,9 @@ for kind, sizes in (("pendulum", (45, 90, 150)), ("sliding_block", ("low", "mid"
             for what in ("video", "masks"):
                 B[f"b-{kind[:4]}-{size}-{n:02}-{what}.mp4"] = f"output_selected/{kind}/{folder}/{n:02}/{what}.mp4"
 
+B |= {f"led-{n}s-{i:02}.mp4": f"output_selected/led/led_{n}s/{i:02}/video.mp4" for n in (2, 5, 10) for i in range(1, 6)}
+B["b-parameters.json"] = "output_selected/parameters.json"
+
 for archive, members in (("a.zip", A), ("b.zip", B)):
     with zipfile.ZipFile(to / archive) as z:
         for name, member in members.items():
