@@ -3,7 +3,7 @@
 
 use super::{DATA, WorkbookError, column_number, heading_format, row_number, words_format};
 use crate::export::graph::{BestFit, Graph, check, equation};
-use crate::table::{Column, Table, unit_text};
+use crate::table::{Table, Value, unit_text};
 use rust_xlsxwriter::{
     Chart, ChartAxisLabelPosition, ChartErrorBars, ChartErrorBarsType, ChartFont, ChartFormat,
     ChartLegendPosition, ChartLine, ChartMarker, ChartMarkerType, ChartRange, ChartSolidFill,
@@ -221,16 +221,35 @@ fn words(name: &str) -> String {
     }
 }
 
-/// Powers of ten in place of a row of zeros. Three optional places keep
-/// neighbouring labels different.
-fn axis_format(column: &Column) -> &'static str {
-    let sizes = (0..column.len()).filter_map(|row| column.value(row));
-    let largest = sizes.map(|v| v.value().abs()).fold(0.0, f64::max);
-    if largest == 0.0 || (1e-3..1e6).contains(&largest) {
-        "General"
-    } else {
-        "0.0##E+00"
+/// How the numbers along an axis are written, with powers of ten in place of a
+/// row of zeros. The spreadsheet chooses the steps between them, so there is room
+/// for steps down to a hundredth of the spread. Places after the first only show
+/// if they are needed.
+fn axis_format(values: &[f64]) -> String {
+    let largest = values.iter().fold(0.0, |most, v| v.abs().max(most));
+    let high = values.iter().copied().fold(f64::NEG_INFINITY, f64::max);
+    let low = values.iter().copied().fold(f64::INFINITY, f64::min);
+    if largest == 0.0 {
+        return "General".into();
     }
+    // Values that are all the same get an axis about as long as they are large.
+    let spread = match high - low {
+        spread if spread > 1e-13 * largest => spread,
+        _ => largest,
+    };
+    let (places, power) = if (1e-3..1e6).contains(&largest) {
+        let places = -(spread / 100.0).log10().floor();
+        let whole = (largest + spread).log10().floor().max(0.0) + 1.0;
+        // `General` stops at about ten digits.
+        if places + whole <= 9.0 {
+            return "General".into();
+        }
+        (places, "")
+    } else {
+        ((100.0 * (1.0 + largest / spread)).log10().ceil(), "E+00")
+    };
+    let more = "#".repeat(places.clamp(1.0, 14.0) as usize - 1);
+    format!("0.0{more}{power}")
 }
 
 fn dress(chart: &mut Chart, table: &Table, graph: &Graph) {
@@ -241,8 +260,13 @@ fn dress(chart: &mut Chart, table: &Table, graph: &Graph) {
     chart.legend().set_position(ChartLegendPosition::Bottom);
     let font = |size: u32| ChartFont::new().set_size(size).unset_bold().clone();
     let pale = ChartLine::new().set_color("#DEDEDE").clone();
-    for (index, column) in [graph.x, graph.y].into_iter().enumerate() {
-        let column = &table.columns()[column];
+    let columns = [graph.x, graph.y].map(|column| &table.columns()[column]);
+    // A row that lacks one of the two numbers is not on the graph.
+    let drawn = |row: &usize| columns.iter().all(|c| c.value(*row).is_some());
+    let drawn: Vec<usize> = (0..table.rows()).filter(drawn).collect();
+    for (index, column) in columns.into_iter().enumerate() {
+        let values = drawn.iter().filter_map(|&row| column.value(row));
+        let values: Vec<f64> = values.map(Value::value).collect();
         let axis = if index == 0 {
             chart.x_axis()
         } else {
@@ -251,7 +275,7 @@ fn dress(chart: &mut Chart, table: &Table, graph: &Graph) {
         axis.set_name(&words(&column.heading()))
             .set_name_font(&font(12))
             .set_font(&font(11))
-            .set_num_format(axis_format(column))
+            .set_num_format(axis_format(&values))
             .set_major_gridlines(true)
             .set_major_gridlines_line(&pale)
             // Beside the graph even when the axes cross in the middle of it.
