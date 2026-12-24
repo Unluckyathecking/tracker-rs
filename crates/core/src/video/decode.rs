@@ -150,7 +150,8 @@ fn filters(picture: Picture, video: &Video, ffmpeg: Ffmpeg) -> String {
     let resize = ffmpeg.stretched || (width, height) != (video.width, video.height);
     let scale = if ffmpeg.full_range && picture == Picture::Yuv {
         // Whoever measures brightness then has one range to deal with.
-        format!("scale={width}:{height}:out_range=tv,format=yuv420p,setsar=1,")
+        // Older versions of ffmpeg do not pass on which one the file has.
+        format!("scale={width}:{height}:in_range=pc:out_range=tv,format=yuv420p,setsar=1,")
     } else if resize {
         format!("scale={width}:{height},setsar=1,")
     } else {

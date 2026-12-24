@@ -2,7 +2,9 @@
 //!
 //! Browsers differ: planes together or apart, eight bits or more, brightness from 0 to
 //! 255 or from 16 to 235, or already turned into red, green and blue. The tracker is
-//! given one kind: planar 4:2:0, eight bits, 16 to 235, as on the desktop.
+//! given one kind: planar 4:2:0, eight bits, 16 to 235, as on the desktop. For a clip
+//! recorded from 0 to 255 that holds only if the browser says it was. If not, it has a
+//! little more contrast here.
 
 use tracker_core::image::Yuv;
 
