@@ -13,17 +13,59 @@ concurrency:
   group: first-click
 
 jobs:
-  pictures:
+  count:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: score
+          persist-credentials: false
+      - id: chosen
+        run: |
+          commit=$(cat score/first_click/commit.txt)
+          [[ "$commit" =~ ^[0-9a-f]{40}$ ]]
+          echo "commit=$commit" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: tracker
+          ref: ${{ steps.chosen.outputs.commit }}
+          persist-credentials: false
+      - run: mkdir -p tracker/crates/cli/examples && cp score/crates/cli/examples/first_click.rs tracker/crates/cli/examples/
+      - run: rustup show active-toolchain || rustup toolchain install
+        working-directory: tracker
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          prefix-key: v1-first-click
+          workspaces: tracker
+      - run: sudo apt-get update -q && sudo apt-get install -qy --no-install-recommends ffmpeg python3-numpy
+        timeout-minutes: 8
+      # Built before anything is fetched.
+      - run: cargo build --release --locked -p tracker-cli --example first_click
+        working-directory: tracker
+      - run: bash score/first_click/count.sh first /tmp/clips /tmp/first tracker/target/release/examples/first_click "$COMMIT"
+        env:
+          COMMIT: ${{ steps.chosen.outputs.commit }}
+      - name: Lock each click's answer
+        run: |
+          mkdir locked
+          tar -C /tmp/first -cf - judged.json |
+            openssl cms -encrypt -binary -stream -aes256 -outform DER -out locked/seen.cms score/first_click/cert.pem
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: judged
+          path: locked
+          retention-days: 1
+  overviews:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - run: sudo apt-get update -q && sudo apt-get install -qy --no-install-recommends ffmpeg python3-opencv
+      - run: sudo apt-get update -q && sudo apt-get install -qy --no-install-recommends ffmpeg fonts-dejavu-core
         timeout-minutes: 8
-      - run: bash first_click/fetch.sh /tmp/clips
-      - run: mkdir /tmp/seen && /usr/bin/python3 first_click/pictures.py /tmp/clips /tmp/seen
+      - run: mkdir /tmp/seen && bash first_click/sheets.sh /tmp/seen
       - name: Lock the pictures
         run: |
           mkdir locked

@@ -1,0 +1,172 @@
+"""Count what one click does.
+
+    count.py clicks HALF CLIPS NOTES           writes the clicks
+    count.py table HALF NOTES ANSWERS COMMIT   prints the numbers
+
+Fixed before any answer was seen:
+
+Clicks. In each film, three frames: the first, middle and last that show the whole object
+and where its place is known without the tracker. In each frame, nine clicks: the middle,
+four at 0.8 of the way from the middle to the edge (right, down, left, up), and four just
+off the object at 1.3 of the way. Clicks outside the picture are left out. The way to the
+edge is measured in that direction, so a long or square object is treated by its own shape.
+
+Answers, each click by itself, before anything is followed:
+  right   placed without a question, the middle within a quarter of the object's radius and
+          the radius between 3/4 and 4/3 of it. The radius of an object that is not round is
+          that of a circle of the same area.
+  rough   placed without a question, on the object, but not that close.
+  WRONG   placed without a question, and off the object. This is a failure, whether the
+          click was on the object or beside it. No warning exists before following starts.
+  picks   it asks which of a few outlines was meant.
+  far     it asks whether the one outline it found, far from the click, is the object.
+          For both, `offered` says how often the right outline, as above, is among those shown.
+  none    it says that nothing is there, or asks for a circle to be drawn.
+
+The number of WRONG and how often it asks or finds nothing are always given together, as a program that
+always asks is never wrong. No average is given.
+"""
+import csv
+import json
+import re
+import sys
+from collections import Counter
+from pathlib import Path
+
+import numpy as np
+
+import films
+
+WAYS = {"right": (1, 0), "down": (0, 1), "left": (-1, 0), "up": (0, -1)}
+SHARES = {"edge": 0.8, "off": 1.3}
+ANSWERS = ("right", "rough", "WRONG", "picks", "far", "none")
+ASKS = ("picks", "far", "none")
+CLOSE, SMALL = 0.25, 0.75
+
+
+def capsule(shape, x1, y1, x2, y2, radius):
+    """A ball, or the streak it leaves when it moves while the picture is taken."""
+    ys, xs = np.mgrid[:shape[0], :shape[1]].astype(float)
+    dx, dy = x2 - x1, y2 - y1
+    along = np.clip(((xs - x1) * dx + (ys - y1) * dy) / max(dx * dx + dy * dy, 1e-9), 0, 1)
+    return np.hypot(xs - x1 - along * dx, ys - y1 - along * dy) <= radius
+
+
+def shapes(film, clips):
+    """The object in each frame that is clicked: its pixels, middle and radius."""
+    frames = films.chosen(film, clips)
+    if film["mask"]:
+        for f, mask in films.pictures(clips / f"{film['name']}-mask.mp4", frames, "gray").items():
+            shown = mask > 127
+            ys, xs = np.nonzero(shown)
+            yield f, shown, xs.mean(), ys.mean(), float(np.sqrt(shown.sum() / np.pi))
+        return
+    w, h = films.size(clips / film["file"])
+    with open(films.HERE / "marks.csv") as text:
+        marks = {int(r["frame"]): r for r in csv.DictReader(text) if r["name"] == film["name"]}
+    for f in frames:
+        x1, y1, x2, y2, radius = (float(marks[f][k]) for k in ("x1", "y1", "x2", "y2", "radius"))
+        whole = float(np.sqrt(radius**2 + 2 * radius * np.hypot(x2 - x1, y2 - y1) / np.pi))
+        yield f, capsule((h, w), x1, y1, x2, y2, radius), (x1 + x2) / 2, (y1 + y2) / 2, whole
+
+
+def inside(shown, x, y):
+    i, j = round(x), round(y)
+    return 0 <= j < shown.shape[0] and 0 <= i < shown.shape[1] and bool(shown[j, i])
+
+
+def to_edge(shown, x, y, way):
+    far = 0.0
+    while inside(shown, x + (far + 0.5) * way[0], y + (far + 0.5) * way[1]):
+        far += 0.5
+    return far
+
+
+def clicks(half, clips, notes):
+    rows, truth = [], []
+    for film in films.FILMS:
+        if film["half"] != half:
+            continue
+        for f, shown, x, y, radius in shapes(film, clips):
+            np.save(notes / f"{film['name']}-{f}.npy", np.packbits(shown, axis=1))
+            places = [("middle", "", x, y)]
+            for kind, share in SHARES.items():
+                for name, way in WAYS.items():
+                    far = share * to_edge(shown, x, y, way)
+                    at = (x + far * way[0], y + far * way[1])
+                    # A shape that is hollow or cut off can give a click that is not where it is meant.
+                    if inside(shown, *at) == (kind == "edge"):
+                        places.append((kind, name, *at))
+            for kind, name, cx, cy in places:
+                if 0 <= cx < shown.shape[1] and 0 <= cy < shown.shape[0]:
+                    rows.append(f"{len(rows)},{film['file']},{f},{cx:.2f},{cy:.2f}")
+                    truth.append({"film": film["name"], "setup": film["setup"], "falling": film["falling"], "frame": f, "kind": kind,
+                                  "way": name, "x": x, "y": y, "radius": radius, "wide": shown.shape[1], "click": [cx, cy]})
+    (notes / "clicks.csv").write_text("\n".join(rows) + "\n")
+    (notes / "truth.json").write_text(json.dumps(truth))
+    print(len(rows), "clicks")
+
+
+def is_right(t, x, y, radius):
+    return np.hypot(x - t["x"], y - t["y"]) <= CLOSE * t["radius"] and SMALL <= radius / t["radius"] <= 1 / SMALL
+
+
+def judge(t, answer, notes):
+    """What happened, whether the right outline was offered, and the mark placed."""
+    if answer.startswith("Placed "):
+        x, y, radius = map(float, answer[7:].split(","))
+        if is_right(t, x, y, radius):
+            return "right", None, (x, y, radius)
+        shown = np.unpackbits(np.load(notes / f"{t['film']}-{t['frame']}.npy"), axis=1)[:, :t["wide"]]
+        return "rough" if inside(shown, x, y) else "WRONG", None, (x, y, radius)
+    number = r"([-\d.e]+)"
+    offered = re.findall(rf"x: {number}, y: {number} }}, radius: {number}", answer)
+    if offered:
+        return "far" if answer.startswith("Far") else "picks", any(is_right(t, *map(float, o)) for o in offered), None
+    if answer == "Nothing":
+        return "none", None, None
+    sys.exit(f"An answer this script does not know: {answer[:80]}")
+
+
+def line(name, those):
+    n = Counter(t["got"] for t in those)
+    offered = sum(t["offered"] is True for t in those)
+    counts = " ".join(f"{n[a]:>6}" for a in ANSWERS)
+    print(f"{name:34} {len(those):>6} {counts} {offered:>8}")
+
+
+def table(half, notes, answers, commit):
+    truth = json.loads((notes / "truth.json").read_text())
+    told = dict(row.split("\t", 1) for row in answers.read_text().splitlines())
+    if len(told) != len(truth):
+        sys.exit("Some clicks have no answer")
+    names = Counter()
+    for k, t in enumerate(truth):
+        t["answer"] = told[str(k)]
+        t["got"], t["offered"], t["mark"] = judge(t, t["answer"], notes)
+        names[t["answer"].split("(")[0].split(" ")[0]] += 1
+    (notes / "judged.json").write_text(json.dumps(truth, default=float))
+    own = {t["film"] for t in truth}
+    setups = {s: sorted({t["film"] for t in truth if t["setup"] == s}) for s in dict.fromkeys(t["setup"] for t in truth)}
+    falling = {t["setup"] for t in truth if t["falling"]}
+    print(f"{half} half, program {commit}")
+    print(f"{len(own)} films in {len(setups)} set-ups; {len(falling)} set-up(s) with something falling or thrown")
+    print(f"{'':34} {'clicks':>6} " + " ".join(f"{a:>6}" for a in ANSWERS) + f" {'offered':>8}")
+    for kind, title in (("middle", "on the middle"), ("edge", "near the edge"), ("off", "just off the object")):
+        line(title, [t for t in truth if t["kind"] == kind])
+    line("all clicks", truth)
+    for setup, those in setups.items():
+        line(f"{setup} ({len(those)})", [t for t in truth if t["setup"] == setup])
+        line("  of these on the object", [t for t in truth if t["setup"] == setup and t["kind"] != "off"])
+    for title, picked in (("is wrong", ("WRONG",)), ("asks or finds nothing", ASKS)):
+        those = [t for t in truth if t["got"] in picked]
+        print(f"{title}: {len(those)} of {len(truth)} clicks, in {len({t['film'] for t in those})} of {len(own)} films")
+    print("answers by name:", dict(names))
+
+
+if __name__ == "__main__":
+    what, half, *rest = sys.argv[1:]
+    if what == "clicks":
+        clicks(half, *map(Path, rest))
+    else:
+        table(half, Path(rest[0]), Path(rest[1]), rest[2])
