@@ -219,22 +219,24 @@ mod tests {
                 word(&plain),
                 word(&coded)
             );
-            for (kind, guess) in [("drawn", &plain), ("coded", &coded)] {
+            for (kind, guess, image) in [("drawn", &plain, &drawn), ("coded", &coded, &image)] {
                 if !matches!(guess, Guess::Clear(_)) {
                     println!("  WHY {n} {kind} click {at:?}: {guess:?}");
+                    Object::why(image, at);
                 }
+            }
+            if std::env::var_os("NEAR").is_none() {
+                continue;
             }
             for (i, j) in (-2i32..=2).flat_map(|j| (-2i32..=2).map(move |i| (i, j))) {
                 let near = at + Point::new(f64::from(i), f64::from(j)) * 2.0;
-                for (k, image) in [&drawn, &image].into_iter().enumerate() {
-                    let which = match Object::guess(image, near) {
-                        Guess::Clear(_) => 0,
-                        Guess::Unclear(_) => 1,
-                        Guess::Far(_) => 2,
-                        Guess::Nothing => 3,
-                    };
-                    off_centre[k][which] += 1;
-                }
+                let which = match Object::guess(&image, near) {
+                    Guess::Clear(_) => 0,
+                    Guess::Unclear(_) => 1,
+                    Guess::Far(_) => 2,
+                    Guess::Nothing => 3,
+                };
+                off_centre[1][which] += 1;
             }
         }
         println!("SUM drawn {:016x}", sum(&drawn_sums));

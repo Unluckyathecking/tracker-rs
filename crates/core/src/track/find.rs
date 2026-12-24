@@ -56,6 +56,34 @@ const AIM: f64 = 0.01;
 const WITHIN: f64 = 0.75;
 
 impl Object {
+    /// Lab only.
+    pub fn why(image: &Yuv, click: Point) {
+        let biggest = (image.width.min(image.height) as f64 / 3.0).clamp(MIN_RADIUS, MAX_RADIUS);
+        let region = Region {
+            centre: click,
+            half: 2.2 * biggest + 8.0,
+        };
+        let crops = [0, 1, 2].map(|plane| Crop::cut(image, plane, region));
+        let calm = crops.each_ref().map(Crop::halved);
+        for (plane, crop) in crops.iter().enumerate() {
+            let (x, y) = crop.inside(click);
+            for o in closed(crop, click, biggest, FAINT) {
+                println!(
+                    "  FOUND plane {plane} centre {:.2} {:.2} radius {:.2} edge {:.1} whole {:.2} inside {:.1} clicked {:.1} like {} in front {:?}",
+                    o.centre.x,
+                    o.centre.y,
+                    o.radius,
+                    o.edge,
+                    o.whole,
+                    o.inside,
+                    crop.linear(x, y),
+                    o.is_like(crop, click),
+                    calm.each_ref().map(|c| o.has_in_front(c, click))
+                );
+            }
+        }
+    }
+
     /// What a click means. Only a clear answer may be followed without asking. To follow it
     /// or one that was chosen, give its centre and radius as the
     /// [`Target`](crate::follow::Target).
