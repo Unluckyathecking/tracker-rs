@@ -1,0 +1,105 @@
+diff --git a/crates/core/src/track/find.rs b/crates/core/src/track/find.rs
+index ad4afbb2..30074f05 100644
+--- a/crates/core/src/track/find.rs
++++ b/crates/core/src/track/find.rs
+@@ -77,7 +77,7 @@ impl Object {
+         let rivals = rivals(outlines(image, click));
+         match rivals[..] {
+             [] => Guess::Nothing,
+-            [only] if only.alike => Guess::Clear(only.object),
++            [only] if only.doubts == [false; 3] => Guess::Clear(only.object),
+             _ => Guess::Unclear(rivals.iter().map(|r| r.object).collect()),
+         }
+     }
+@@ -115,8 +115,8 @@ struct Rival {
+     inside: f64,
+     /// Share of the way round that its edge can be seen.
+     whole: f64,
+-    /// Whether the place clicked looks like the rest of it.
+-    alike: bool,
++    /// For each plane, whether the place clicked does not look like the rest of it there.
++    doubts: [bool; 3],
+ }
+ 
+ /// Every closed outline that holds the click, clearest first. What is in front of one may
+@@ -158,20 +158,24 @@ fn outlines(image: &Yuv, click: Point) -> Vec<Rival> {
+                 );
+             }
+         }
+-        found.extend(whole.iter().map(|o| Rival {
+-            object: Object {
+-                centre: o.centre,
+-                radius: o.radius,
+-                plane,
+-            },
+-            clarity: o.edge / margin,
+-            inside: o.inside / margin,
+-            whole: o.whole,
+-            alike: o.is_like(crop, click) && !calm.iter().any(|c| o.has_in_front(c, click)),
++        found.extend(whole.iter().map(|o| {
++            let mut doubts = calm.each_ref().map(|c| o.has_in_front(c, click));
++            doubts[plane] |= !o.is_like(crop, click);
++            Rival {
++                object: Object {
++                    centre: o.centre,
++                    radius: o.radius,
++                    plane,
++                },
++                clarity: o.edge / margin,
++                inside: o.inside / margin,
++                whole: o.whole,
++                doubts,
++            }
+         }));
+     }
+-    for one in &mut found {
+-        one.alike &= !has_specks;
++    if has_specks {
++        found.iter_mut().for_each(|one| one.doubts = [true; 3]);
+     }
+     found.sort_by(|a, b| b.clarity.total_cmp(&a.clarity));
+     found
+@@ -186,14 +190,7 @@ fn rivals(found: Vec<Rival>) -> Vec<Rival> {
+             .first()
+             .is_none_or(|best| CLEARLY * one.clarity >= best.clarity || !shares_edge(&one, best));
+         match kept.iter().position(|k| same(&k.object, &one.object)) {
+-            // Lines and shapes behind can stretch it on one side.
+-            Some(k) => {
+-                let (clarity, alike) = (kept[k].clarity, kept[k].alike && one.alike);
+-                if is_truer(&one, &kept[k]) {
+-                    kept[k] = Rival { clarity, ..one };
+-                }
+-                kept[k].alike = alike;
+-            }
++            Some(k) => merge(&mut kept[k], one),
+             None if competes && kept.len() < CHOICES => kept.push(one),
+             _ => {}
+         }
+@@ -201,6 +198,27 @@ fn rivals(found: Vec<Rival>) -> Vec<Rival> {
+     kept
+ }
+ 
++/// Take in another outline of the same thing. What was seen in another plane stays in
++/// doubt. In its own plane the truer outline decides, as one that sits badly never looks
++/// alike.
++fn merge(kept: &mut Rival, one: Rival) {
++    let plane = one.object.plane;
++    let is_truer = is_truer(&one, kept);
++    if plane == kept.object.plane && !is_truer {
++        return;
++    }
++    let mut doubts = [0, 1, 2].map(|c| kept.doubts[c] || one.doubts[c]);
++    if is_truer {
++        doubts[plane] = one.doubts[plane];
++        // Lines and shapes behind can stretch it on one side.
++        *kept = Rival {
++            clarity: kept.clarity,
++            ..one
++        };
++    }
++    kept.doubts = doubts;
++}
++
+ /// Whether the smaller of two only touches the outline of the larger from within, and
+ /// looks the same inside. Then it is no thing of its own, but owes its edge to the
+ /// larger.

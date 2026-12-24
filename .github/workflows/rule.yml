@@ -12,7 +12,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [cost, colour, ends, found]
+        part: [before, after]
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -25,14 +25,8 @@ jobs:
           save-if: false
       - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
         timeout-minutes: 8
-      - name: Time one guess
-        if: matrix.part == 'cost'
-        run: lscpu | grep Model && cargo test --release -p tracker-core --locked --test cost_lab -- --nocapture
-      - name: Tests without one point of the rule
-        if: matrix.part != 'cost'
-        run: |
-          git apply lab/${{ matrix.part }}.patch
-          cargo test -p tracker-core --locked --no-fail-fast --test tracking_click --test follow 2>&1 | tee out.txt || true
-          cargo test -p tracker-cli --locked --no-fail-fast 2>&1 | tee -a out.txt || true
-          ! grep 'could not compile' out.txt
-          grep -q "FAILED" out.txt
+      - if: matrix.part == 'after'
+        run: git apply lab/after.patch
+      - run: |
+          SAY=1 cargo test --release -p tracker-core --locked --test lab -- --nocapture --test-threads 1 told sample counted 2>&1
+          cargo test --release -p tracker-core --locked --no-fail-fast --test tracking_click --test follow 2>&1 || true

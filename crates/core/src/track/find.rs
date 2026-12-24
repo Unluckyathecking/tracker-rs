@@ -137,6 +137,27 @@ fn outlines(image: &Yuv, click: Point) -> Vec<Rival> {
             .into_iter()
             .partition(|o| o.radius < MEASURED);
         has_specks |= !specks.is_empty();
+        if std::env::var("SAY").is_ok() {
+            for o in &specks {
+                println!(
+                    "  speck plane {plane} at {:.1},{:.1} r {:.1} edge {:.1}",
+                    o.centre.x, o.centre.y, o.radius, o.edge
+                );
+            }
+            for o in &whole {
+                println!(
+                    "  outline plane {plane} at {:.1},{:.1} r {:.1} clarity {:.1} inside {:.1} whole {:.2} like {} front {:?}",
+                    o.centre.x,
+                    o.centre.y,
+                    o.radius,
+                    o.edge / margin,
+                    o.inside / margin,
+                    o.whole,
+                    o.is_like(crop, click),
+                    calm.each_ref().map(|c| o.has_in_front(c, click))
+                );
+            }
+        }
         found.extend(whole.iter().map(|o| Rival {
             object: Object {
                 centre: o.centre,
