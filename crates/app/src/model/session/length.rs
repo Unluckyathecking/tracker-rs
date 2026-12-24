@@ -3,6 +3,7 @@
 use super::change::SET_LENGTH;
 use super::{Session, Step};
 use crate::model::Unit;
+use crate::model::length::without_unit;
 use tracker_core::calibration::Scale;
 use tracker_core::geom::Point;
 
@@ -128,6 +129,41 @@ impl Session {
     /// The typed length and its unit, or what to type instead.
     pub fn typed_length(&self) -> Result<(f64, Unit), String> {
         self.length_unit.read(&self.length_text)
+    }
+
+    /// The user has changed the text of the length, which was `before`. A unit that was
+    /// typed is then the one for the next number too.
+    pub fn retyped(&mut self, before: &str) {
+        let now = self.length_text.as_str();
+        // Deleting " mm" letter by letter passes through "m", which nobody typed.
+        if before.starts_with(now) && without_unit(before) == without_unit(now) {
+            return;
+        }
+        for text in [before, now] {
+            if let Some(unit) = Unit::typed(text) {
+                self.length_unit = unit;
+            }
+        }
+    }
+
+    /// The line's length and the typed one, if they differ in the unit alone. That makes
+    /// everything longer or shorter, and may be meant as another unit for the results.
+    pub fn same_number(&self) -> Option<(String, String)> {
+        let Some(Scale::Line { length, .. }) = self.project().calibration.scale else {
+            return None;
+        };
+        let (typed, unit) = self.typed_length().ok()?;
+        let before = self.unit().filter(|before| *before != unit)?;
+        let told = |unit: Unit| format!("{length} {}", unit.symbol());
+        (typed == length && !self.is_drafting()).then(|| (told(before), told(unit)))
+    }
+
+    /// Choose the unit of the typed length, instead of one typed after the number.
+    pub fn choose_unit(&mut self, unit: Unit) {
+        if Unit::typed(&self.length_text).is_some() {
+            self.length_text = without_unit(&self.length_text).into();
+        }
+        self.length_unit = unit;
     }
 
     /// Use the typed length for the line, and go on to the next step. Everything is
