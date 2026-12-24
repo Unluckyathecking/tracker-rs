@@ -1,6 +1,7 @@
 //! From marks in a video to motion in real units.
 
 mod doubt;
+mod estimates;
 mod gaps;
 mod left_over;
 mod marked;
@@ -11,6 +12,7 @@ mod show;
 mod table;
 mod zero;
 
+pub use estimates::{Estimate, Estimates};
 pub use gaps::Gap;
 pub use left_over::LeftOver;
 pub use show::{Quantity, unit};

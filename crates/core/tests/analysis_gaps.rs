@@ -1,6 +1,7 @@
-//! Where points are missing.
+//! Where points are missing, and estimates of where the object was.
 
-use tracker_core::analysis::Gap;
+use tracker_core::analysis::{Analysis, Estimates, Gap, Quantity};
+use tracker_core::calibration::{CLICK_SIGMA, Scale};
 use tracker_core::geom::{Cov2, Point};
 use tracker_core::project::{Clip, ClipRange, Mark, Project, TrackedObject};
 
@@ -115,4 +116,135 @@ fn only_frames_that_were_searched_are_missing_beside_a_point_put_by_hand() {
         ..gap(10, 20)
     };
     assert_eq!(gaps(&project), [found]);
+}
+
+fn time(frame: usize) -> f64 {
+    frame as f64 / RATE
+}
+
+/// What the first gap comes to.
+fn estimate(project: &Project) -> (Analysis, Result<Estimates, String>) {
+    let object = &project.objects[0];
+    let analysis = project.analyse(object).unwrap();
+    let estimates = analysis.estimate(project, object, &analysis.gaps[0], time);
+    (analysis, estimates)
+}
+
+/// In metres, with a scale that is not certain.
+fn scaled(mut project: Project) -> Project {
+    project.calibration.scale = Some(Scale::Line {
+        a: Point::new(0.0, 0.0),
+        b: Point::new(100.0, 0.0),
+        length: 1.0,
+    });
+    project
+}
+
+#[test]
+fn a_short_gap_is_estimated_close_to_where_the_object_was() {
+    let project = scaled(without(&[20, 21, 22]));
+    let (analysis, estimates) = estimate(&project);
+    let estimates = estimates.unwrap();
+    let frames: Vec<usize> = estimates.points.iter().map(|p| p.frame).collect();
+    assert_eq!(frames, [20, 21, 22]);
+    let first = place(0);
+    for point in &estimates.points {
+        assert!((point.pixel - place(point.frame)).length() < 0.05);
+        assert_eq!(point.time(), time(point.frame));
+        let truth = (place(point.frame) - first) * 0.01;
+        for (quantity, truth) in [(Quantity::X, truth.x), (Quantity::Y, -truth.y)] {
+            let value = analysis.estimated(point, quantity).unwrap();
+            assert!(
+                (value.value - truth).abs() < 1.96 * value.sigma,
+                "{value:?}"
+            );
+        }
+        for quantity in [Quantity::Vx, Quantity::Speed, Quantity::Ay] {
+            assert_eq!(analysis.estimated(point, quantity), None);
+        }
+    }
+    assert!(
+        estimates
+            .warning
+            .starts_with("These are estimates, not measurements.")
+    );
+}
+
+/// All of the error that the points beside it have, and more.
+#[test]
+fn an_estimate_is_no_more_certain_than_the_points_beside_it() {
+    let mut project = scaled(without(&[20, 21, 22]));
+    // So that no point is the zero, and each has the error of its click.
+    project.calibration.origin = Some(Point::new(0.0, 0.0));
+    let (analysis, estimates) = estimate(&project);
+    let middle = estimates.unwrap().points[1];
+    for quantity in [Quantity::X, Quantity::Y] {
+        let sigma = |row: usize| analysis.value(&analysis.rows[row], quantity).unwrap().sigma;
+        let estimated = analysis.estimated(&middle, quantity).unwrap().sigma;
+        assert!(
+            estimated > 0.95 * sigma(19),
+            "{estimated} and {}",
+            sigma(19)
+        );
+        let click = CLICK_SIGMA * 0.01;
+        assert!(estimated > click, "{estimated}");
+    }
+}
+
+/// A frame that was left out was left out for a reason.
+#[test]
+fn only_the_missing_frames_are_estimated() {
+    let mut project = without(&[20, 22]);
+    project.objects[0].left_out = [21].into();
+    let points = estimate(&project).1.unwrap().points;
+    let frames: Vec<usize> = points.iter().map(|p| p.frame).collect();
+    assert_eq!(frames, [20, 22]);
+}
+
+#[test]
+fn a_gap_that_cannot_be_estimated_says_what_to_do() {
+    let bounced = |frame: usize| {
+        let mut mark = followed(frame, 0);
+        // Turned back somewhere in the gap.
+        let turn = place(22).x;
+        mark.pixel.x = if frame > 21 {
+            2.0 * turn - mark.pixel.x
+        } else {
+            mark.pixel.x
+        };
+        (frame, mark)
+    };
+    let kept = |frame: &usize| !(20..23).contains(frame);
+    let from_two = |frame: usize| (frame, followed(frame, u32::from(frame > 21)));
+    for (project, why) in [
+        (without(&[2, 3]), "Filling a gap needs at least 6"),
+        (
+            project((0..FRAMES).filter(kept).map(bounced)),
+            "There may have been a bounce",
+        ),
+        (
+            project((0..FRAMES).filter(kept).map(from_two)),
+            "come from different clicks",
+        ),
+        (
+            project([(0, followed(0, 0)), (55, followed(55, 0))]),
+            "This gap is too long",
+        ),
+    ] {
+        let refused = estimate(&project).1.unwrap_err();
+        assert!(refused.contains(why), "{refused}");
+        assert!(refused.contains("by hand"), "{refused}");
+    }
+}
+
+/// The numbers come from a file.
+#[test]
+fn times_that_make_no_sense_are_refused() {
+    let project = without(&[20, 21, 22]);
+    let object = &project.objects[0];
+    let analysis = project.analyse(object).unwrap();
+    for wrong in [0.0, f64::NAN, 1e300] {
+        let estimates = analysis.estimate(&project, object, &analysis.gaps[0], |_| wrong);
+        assert!(estimates.is_err(), "{wrong}");
+    }
 }
