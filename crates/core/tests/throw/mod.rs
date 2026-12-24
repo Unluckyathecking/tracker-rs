@@ -1,0 +1,116 @@
+//! Made-up clips of a thrown object, and how often what is said about them holds.
+
+use tracker_core::analysis::Analysis;
+use tracker_core::fit::Model;
+use tracker_core::geom::{Cov2, Measured, Point};
+use tracker_core::project::{Axis, Clip, FitChoice, Mark, Project, TrackedObject};
+use tracker_core::synth::Noise;
+
+const RATE: f64 = 60.0;
+pub const CLICK: f64 = 0.5;
+/// Scatter of each tracked point, and what the tracker says it is.
+const SCATTER: f64 = 0.05;
+const STATED: f64 = 0.02;
+/// Pixels a second each second, downwards.
+pub const G: f64 = 2550.0;
+
+pub const HEIGHT: FitChoice = FitChoice {
+    axis: Axis::Y,
+    model: Model::Parabola,
+    between: None,
+};
+
+pub fn time(frame: usize) -> f64 {
+    frame as f64 / RATE
+}
+
+/// Right of and above the bottom left corner, in pixels.
+pub fn place(t: f64) -> Point {
+    Point::new(80.0 + 416.0 * t, 80.0 + 1275.0 * t - G * t * t / 2.0)
+}
+
+pub fn error(rng: &mut Noise, sigma: f64) -> Point {
+    Point::new(rng.gaussian(), rng.gaussian()) * sigma
+}
+
+pub fn mark(frame: usize, off: Point, sigma: f64, run: Option<u32>) -> (usize, Mark) {
+    let p = place(time(frame));
+    let pixel = Point::new(p.x, 480.0 - p.y) + off;
+    let mark = Mark {
+        cov: Cov2::round(sigma),
+        run,
+        ..Mark::by_hand(time(frame), pixel, 14.0)
+    };
+    (frame, mark)
+}
+
+/// Tracking from one click. The clicked place is no better than those that follow, though
+/// tracking gives it no error.
+/// Neighbouring frames have this correlation, `link`, between their errors.
+pub fn follow_linked(
+    frames: std::ops::Range<usize>,
+    run: u32,
+    link: f64,
+    rng: &mut Noise,
+) -> Vec<(usize, Mark)> {
+    let click = error(rng, CLICK);
+    let first = frames.start;
+    let mut off = Point::new(0.0, 0.0);
+    let marks = frames.map(|frame| {
+        let (stated, new) = if frame == first {
+            (0.0, 1.0)
+        } else {
+            (STATED, (1.0 - link * link).sqrt())
+        };
+        off = off * link + error(rng, SCATTER * new);
+        mark(frame, click + off, stated, Some(run))
+    });
+    marks.collect()
+}
+
+pub fn project(marks: impl IntoIterator<Item = (usize, Mark)>) -> Project {
+    let clip = Clip {
+        name: "a.mp4".into(),
+        width: 640,
+        height: 480,
+        frames: 100,
+        rate: RATE,
+    };
+    let mut project = Project::new(clip);
+    // The bottom left corner, which `place` counts from.
+    project.calibration.origin = Some(Point::new(0.0, 480.0));
+    project.objects.push(TrackedObject::new("Ball"));
+    for (frame, mark) in marks {
+        project.put(0, frame, mark);
+    }
+    project
+}
+
+pub fn analyse(project: &Project) -> Analysis {
+    project.analyse(&project.objects[0]).unwrap()
+}
+
+/// Counts how often 95 % intervals hold the truth.
+#[derive(Clone, Default)]
+pub struct Coverage {
+    inside: u32,
+    total: u32,
+}
+
+impl Coverage {
+    pub fn add(&mut self, found: Measured, truth: f64) {
+        self.inside += u32::from((found.value - truth).abs() < 1.96 * found.sigma);
+        self.total += 1;
+    }
+
+    pub fn share(&self, name: &str) -> f64 {
+        let share = f64::from(self.inside) / f64::from(self.total);
+        println!("PASSMARK coverage of {name}: {:.1} %", 100.0 * share);
+        share
+    }
+
+    pub fn check(&self, name: &str) {
+        let share = self.share(name);
+        assert!((0.92..=0.98).contains(&share), "{name}: {share}");
+    }
+}

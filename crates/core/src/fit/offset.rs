@@ -26,7 +26,7 @@ pub fn offsets(
     let one = |k: usize| DVector::from_fn(count, |i, _| f64::from(u8::from(i == k)));
     // How much larger each parameter's uncertainty is than the sums alone give.
     let excess: Vec<f64> = (0..count)
-        .map(|k| scatter.of(&one(k)).sigma / scatter.cov[(k, k)].sqrt())
+        .map(|k| scatter.of(&scatter.shares(&one(k))).sigma / scatter.cov[(k, k)].sqrt())
         .collect();
     let cov = DMatrix::from_fn(count, count, |i, j| {
         scatter.cov[(i, j)] * excess[i] * excess[j]

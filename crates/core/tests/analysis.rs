@@ -106,19 +106,15 @@ fn what_an_uncertainty_covers_is_said_beside_the_table_and_the_curve() {
                  scale, which shifts them all together.";
     let curve = "For c and A it includes the error of placing the scale, which shifts them all \
                  together. The scale cannot change p or T, so its error is not in them.";
-    let end = "Times are taken as exact. Any error in the length given for the scale, where the \
-               zero point was put or how the axes were turned is not included.";
-    let less = " Positions are less certain than stated, as the error of a mark, which shifts them \
-                all together, is left out.";
-    let mut clip = scaled(project(marks()), 40.0);
-    // Zero is the first mark, unless the user put it somewhere.
-    for (origin, more) in [(None, less), (Some(Point::new(3.0, 4.0)), "")] {
-        clip.calibration.origin = origin;
-        let analysis = analyse(&clip);
-        let about = |what: &str| format!("± gives a 95 % interval. {what} {end}{more}");
-        assert_eq!(analysis.about_uncertainties(), about(table));
-        assert_eq!(analysis.about_fit(swing), about(curve));
-    }
+    let end = "Times are taken as exact. Any error in the length given for the scale, where you \
+               put the zero point or how the axes were turned is not included. The uncertainty \
+               of a position includes the error of your clicks, taken as 0.5 px for a followed \
+               object. Points followed from one click share it, so distances between them are \
+               known better.";
+    let analysis = analyse(&scaled(project(marks()), 40.0));
+    let about = |what: &str| format!("± gives a 95 % interval. {what} {end}");
+    assert_eq!(analysis.about_uncertainties(), about(table));
+    assert_eq!(analysis.about_fit(swing), about(curve));
     // Without a scale it has no error to speak of.
     let unscaled = analyse(&project(marks()));
     assert!(!unscaled.about_uncertainties().contains("scale"));
@@ -212,10 +208,8 @@ fn a_table_says_what_its_uncertainties_cover() {
 fn the_error_of_the_scale_is_added_once_at_the_end() {
     let marks = || (0..20).map(|k| (k, tracked(k, 0)));
     let loose = analyse(&scaled(project(marks()), 40.0));
-    let exact = Analysis {
-        scale_error: 0.0,
-        ..loose.clone()
-    };
+    let mut exact = loose.clone();
+    exact.scale_error = 0.0;
     // Two clicks half a pixel out, over 40 pixels.
     let share = 0.5 * 2f64.sqrt() / 40.0;
     assert!((loose.scale_error - share).abs() < 1e-12);
@@ -259,10 +253,8 @@ fn a_period_does_not_depend_on_the_scale() {
         )
     };
     let loose = analyse(&scaled(project((0..60).map(swing)), 10.0));
-    let exact = Analysis {
-        scale_error: 0.0,
-        ..loose.clone()
-    };
+    let mut exact = loose.clone();
+    exact.scale_error = 0.0;
     let choice = FitChoice {
         model: Model::Sine,
         ..ALONG

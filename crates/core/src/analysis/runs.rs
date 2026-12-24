@@ -3,7 +3,7 @@
 use super::{Row, click_error};
 use crate::calibration::{CLICK_SIGMA, Mapping};
 use crate::geom::Cov2;
-use crate::kinematics::{Sample, differentiate_runs, is_usable};
+use crate::kinematics::{Sample, Vector, differentiate_runs, is_usable};
 use crate::project::{Mark, Project, TrackedObject};
 use std::collections::BTreeMap;
 
@@ -133,7 +133,6 @@ pub(super) fn rows(project: &Project, points: &[Point], mapping: &Mapping) -> Ve
     }
     let by_hand: Vec<Vec<&Point>> = runs.remove(&None).into_iter().collect();
     let followed: Vec<Vec<&Point>> = runs.into_values().collect();
-    let first = points.iter().find_map(|p| p.run);
     let mut rows = Vec::with_capacity(points.len());
     for kind in [by_hand, followed] {
         let samples: Vec<Vec<Sample>> = kind
@@ -142,40 +141,18 @@ pub(super) fn rows(project: &Project, points: &[Point], mapping: &Mapping) -> Ve
             .collect();
         let states = differentiate_runs(&samples, project.window);
         for (point, state) in kind.concat().into_iter().zip(states.concat()) {
-            // Places are measured from the first click followed, so the error of
-            // that one counts too.
-            let clicks = match (point.run, first) {
-                (run, first) if run == first => 0.0,
-                (Some(_), _) => 2.0,
-                (None, _) => 1.0,
-            };
             rows.push(Row {
                 frame: point.frame,
                 video_time: point.mark.time,
                 state,
                 by_hand: point.mark.run.is_none(),
                 run: point.run,
-                click: click_error(mapping, point.mark.pixel, clicks),
+                click: point
+                    .run
+                    .map_or_else(Vector::default, |_| click_error(mapping, &point.mark)),
             });
         }
     }
     rows.sort_by_key(|row| row.frame);
     rows
-}
-
-/// Whether the uncertainties of places leave out the error of a mark. They are measured
-/// from the click of the first run, which is right if zero is that click. Any other zero
-/// is as far from them as that click was out, or, if it is a tracked mark of that run,
-/// has scatter of its own. Places put by hand hold their own errors, so of those only a
-/// zero that is one of them is left out.
-pub(super) fn leaves_out_a_mark(project: &Project, object: &TrackedObject, rows: &[Row]) -> bool {
-    let is_placed = project.calibration.origin.is_some();
-    let zero = project.zero().place;
-    match rows.iter().find_map(|row| row.run) {
-        Some(run) => {
-            let mut marks = object.marks.values();
-            is_placed || !marks.any(|m| m.is_click() && m.run == Some(run) && m.pixel == zero)
-        }
-        None => !is_placed && !rows.is_empty(),
-    }
 }
