@@ -212,6 +212,19 @@ fn points_on_a_changed_picture_are_left_out() {
     assert!(imported.left_out[0].starts_with("Every point, the axes and the scale."));
 }
 
+/// Tracker keeps the size of the picture as its filters leave it.
+#[test]
+fn a_video_that_a_filter_turned_is_still_the_right_one() {
+    let filters = r#"throw.mp4</property><property name="filters" type="collection"/>"#;
+    let text = changed("throw.mp4</property>", filters);
+    let opened = read(text.as_bytes()).unwrap();
+    let imported = opened.project(&video((480, 640), FRAMES, 30)).unwrap();
+    assert!(imported.left_out[0].starts_with("Every point, the axes and the scale."));
+    let why = opened.project(&video((480, 640), FRAMES - 1, 30));
+    let why = why.unwrap_err().to_string();
+    assert!(why.contains("The project's has 60 frames."), "{why}");
+}
+
 #[test]
 fn masses_that_say_nothing_are_left_out() {
     // Tracker gives 1 to every new point mass.
@@ -261,6 +274,61 @@ fn whatever_is_not_known_is_named() {
     let imported = import(&changed("tracker.TapeMeasure\"", "tracker.Protractor\""));
     let kinds = "1 track of a kind that this program does not have: \"Protractor\"";
     assert!(says(&imported.left_out, kinds), "{:?}", imported.left_out);
+}
+
+/// Put a part that Tracker's files do not have before another.
+fn with(before: &str) -> String {
+    let part = r#"<property name="warp" type="double">2.0</property>"#;
+    changed(before, &format!("{part}{before}"))
+}
+
+#[test]
+fn unknown_parts_that_could_change_times_or_the_scale_are_warned_of() {
+    let time = "The time between frames is kept with parts that this program does not know: ";
+    let usual = r#"<property name="rate" type="double">1.0"#;
+    let imported = import(&with(usual));
+    assert!(says(&imported.warnings, &format!("{time}\"warp\"")));
+    // No file seen has another number there, and no public page says what it does.
+    let imported = import(&changed(usual, &usual.replace("1.0", "0.5")));
+    assert!(says(&imported.warnings, &format!("{time}\"rate\"")));
+
+    let stick = "The calibration stick has parts that this program does not know: \"warp\"";
+    for part in [r#"<property name="stickmode""#, r#"<property name="x1""#] {
+        assert!(says(&import(&with(part)).warnings, stick), "{part}");
+    }
+    let warnings = import(TRK).warnings;
+    assert!(
+        !warnings.iter().any(|w| w.contains("does not know")),
+        "{warnings:?}"
+    );
+}
+
+#[test]
+fn parts_that_are_known_but_not_used_are_named() {
+    let usual = import(TRK).left_out;
+    for lost in [
+        "How the video player was set",
+        "How the window was laid out",
+        "How the calibration stick was drawn",
+    ] {
+        assert!(says(&usual, lost), "{lost}: {usual:?}");
+    }
+    let rate = r#"throw.mp4</property><property name="frame_rate" type="double">25.0</property>"#;
+    let imported = import(&changed("throw.mp4</property>", rate));
+    assert!(says(
+        &imported.left_out,
+        "The length, frame rate and frame times"
+    ));
+
+    let axes = r#"<property name="item" type="object">
+        <object class="org.opensourcephysics.cabrillo.tracker.CoordAxes">
+            <property name="warp" type="double">2.0</property>
+        </object>
+        </property>"#;
+    let list = r#"class="java.util.ArrayList">"#;
+    let imported = import(&changed(list, &format!("{list}{axes}")));
+    let kept = "How the axes were drawn, with parts that this program does not know: \"warp\"";
+    assert!(says(&imported.left_out, kept), "{:?}", imported.left_out);
 }
 
 #[test]
