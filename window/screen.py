@@ -1,7 +1,9 @@
 """Reads a virtual screen, and clicks and types on it. No picture of it is ever saved."""
 import io
+import re
 import subprocess
 import time
+from typing import NamedTuple
 
 import numpy as np
 from PIL import Image, ImageGrab
@@ -41,11 +43,11 @@ def code(screen):
     return sum(bit << k for k, bit in enumerate(bits[:-1])), (first[0] - scale * LEFT, first[1] - scale * TOP, scale)
 
 
-def words():
+def words(zoom=2):
     """The words on the screen in lines: each word with its middle."""
     picture = Image.fromarray(grab().astype(np.uint8)).convert("L")
     file = io.BytesIO()
-    picture.resize((2 * picture.width, 2 * picture.height), Image.Resampling.LANCZOS).save(file, "PNG")
+    picture.resize((zoom * picture.width, zoom * picture.height), Image.Resampling.LANCZOS).save(file, "PNG")
     table = subprocess.run(["tesseract", "-", "-", "--psm", "11", "tsv"], input=file.getvalue(), capture_output=True, check=True).stdout
     lines = {}
     for row in table.decode(errors="replace").splitlines()[1:]:
@@ -53,14 +55,22 @@ def words():
         text = part[11].strip(" .:|_").lower() if len(part) > 11 else ""
         if text:
             x, y, w, h = map(int, part[6:10])
-            lines.setdefault(tuple(part[2:5]), []).append((text, (x + w / 2) / 2, (y + h / 2) / 2))
+            lines.setdefault(tuple(part[2:5]), []).append((text, (x + w / 2) / zoom, (y + h / 2) / zoom))
     return list(lines.values())
 
 
 def find(phrase, near=None):
     """Where a phrase is on the screen: the one nearest a place, or else the highest."""
+    # Small letters are sometimes read only when enlarged more.
+    for zoom in (2, 3):
+        if (at := among(words(zoom), phrase, near)) is not None:
+            return at
+    return None
+
+
+def among(lines, phrase, near=None):
     wanted, found = phrase.lower().split(), []
-    for line in words():
+    for line in lines:
         for i in range(len(line) - len(wanted) + 1):
             part = line[i:i + len(wanted)]
             if [p[0] for p in part] == wanted:
@@ -68,6 +78,40 @@ def find(phrase, near=None):
     if not found:
         return None
     return min(found, key=lambda p: p[1] if near is None else np.hypot(p[0] - near[0], p[1] - near[1]))
+
+
+class Window(NamedTuple):
+    id: str
+    title: str
+    x: int
+    y: int
+    wide: int
+    high: int
+
+    def holds(self, word):
+        return self.x <= word[1] < self.x + self.wide and self.y <= word[2] < self.y + self.high
+
+
+def windows():
+    """The open windows, without menus."""
+    listed = subprocess.run(["wmctrl", "-l"], capture_output=True, text=True, errors="replace").stdout
+    out = []
+    for line in listed.splitlines():
+        name, _, _, *title = line.split(None, 3)
+        shape = subprocess.run(["xwininfo", "-id", name], capture_output=True, text=True, errors="replace").stdout
+        parts = [re.search(rf"{key}: +(-?\d+)", shape) for key in ("Absolute upper-left X", "Absolute upper-left Y", "Width", "Height")]
+        if all(parts):  # Otherwise it has closed since.
+            out.append(Window(name, title[0] if title else "", *(int(part[1]) for part in parts)))
+    return out
+
+
+def fill(window):
+    subprocess.run(["wmctrl", "-i", "-r", window.id, "-b", "add,maximized_vert,maximized_horz"], check=False)
+
+
+def plain(text):
+    """Another program's text, made safe for this log, as in `install.sh`."""
+    return re.sub(r"[^ -~]", "", text).replace("::", ": :")[:300]
 
 
 def wait(what, seconds):

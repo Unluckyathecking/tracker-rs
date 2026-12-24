@@ -27,5 +27,32 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      # Our own pretend installers. Nothing is fetched.
-      - run: bash window/try-install.sh
+      - name: Install what reads and drives the screen
+        run: |
+          sudo apt-get update -q > /dev/null
+          sudo apt-get install -qy --no-install-recommends ffmpeg xvfb openbox xdotool wmctrl x11-utils tesseract-ocr tesseract-ocr-eng \
+            python3-numpy python3-scipy python3-pil python3-pil.imagetk python3-tk fontconfig fonts-dejavu-core libxtst6 libxi6 libxrender1 > /dev/null
+          lscpu | grep -E '^(Model name|CPU\(s\))'
+      - name: Make the clips
+        run: |
+          mkdir "$RUNNER_TEMP/clips"
+          /usr/bin/python3 window/clips.py "$RUNNER_TEMP/clips"
+      - name: Start a virtual screen
+        run: |
+          Xvfb :99 -screen 0 1600x1000x24 > /dev/null 2>&1 &
+          for i in $(seq 50); do xdpyinfo > /dev/null 2>&1 && break; sleep 0.2; done
+          xdpyinfo | grep dimensions
+          openbox > /dev/null 2>&1 &
+      - name: Read a plain player
+        run: /usr/bin/python3 window/rehearse.py "$RUNNER_TEMP/clips"
+      # A window of our own with the same words on its menus. It follows nothing.
+      - name: Drive a stand-in through the four checks
+        run: /usr/bin/python3 window/check.py "$RUNNER_TEMP/clips" 0.0.0 /usr/bin/python3 "$PWD/window/standin.py"
+      - name: See that the checks notice a stand-in that is a frame late
+        run: |
+          status=0
+          /usr/bin/python3 window/check.py "$RUNNER_TEMP/clips" 0.0.0 /usr/bin/python3 "$PWD/window/standin.py" late > late.txt || status=$?
+          grep '^check' late.txt
+          [ "$status" = 1 ] && grep -q '^check 1 .*FAILED' late.txt
+      - name: Try a small window, a dialog in front and a missing menu
+        run: bash window/try-drive.sh "$RUNNER_TEMP/clips"
