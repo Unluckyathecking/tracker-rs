@@ -285,11 +285,6 @@ impl Project {
     pub fn put(&mut self, object: usize, frame: usize, mark: Mark) {
         let object = &mut self.objects[object];
         object.missed.remove(&frame);
-        // A place put by hand needs no checking, but the rest of a run still has to know
-        // that the object was missed there.
-        if mark.run.is_some() {
-            object.to_check.remove(&frame);
-        }
         object.marks.insert(frame, mark);
     }
 }
