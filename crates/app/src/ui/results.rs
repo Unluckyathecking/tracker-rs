@@ -21,6 +21,10 @@ const COMMON: [Model; 2] = [Model::Line, Model::Parabola];
 /// With this much height the explanations show without being asked for.
 const ROOMY: f32 = 480.0;
 
+/// What the graph and its axis need of a window that is not short, for its points to be
+/// told apart. Explanations that nobody asked for may not take it.
+const GRAPH: f32 = 310.0;
+
 /// With this much width the main number has its name beside it.
 const NAMED: f32 = 440.0;
 
@@ -54,12 +58,24 @@ pub fn show(ui: &mut Ui, session: &mut Session, screen: &mut Screen, room: f32) 
     if open {
         let from = if cut { 0 } else { 1 };
         let rest = remarks.get(from..).unwrap_or_default();
-        // Two rows are always there: the curves, and the main number.
-        let spacing = ui.spacing();
-        let rows = 2.0 * (spacing.interact_size.y + spacing.item_spacing.y);
-        let told = (ui.cursor().top() - top - rows).max(0.0);
-        detail(ui, session, rest, room, told);
+        let height = room_for_detail(ui, room, ui.cursor().top() - top);
+        detail(ui, session, rest, height);
     }
+}
+
+/// How high the explanations may be, below other things that are this high. What had to
+/// be told there takes its height from them, as the graph cannot scroll.
+fn room_for_detail(ui: &Ui, room: f32, above: f32) -> f32 {
+    // Two rows are always there: the curves, and the main number.
+    let spacing = ui.spacing();
+    let rows = 2.0 * (spacing.interact_size.y + spacing.item_spacing.y);
+    let share = 0.45 * room - 34.0 - (above - rows).max(0.0);
+    let most = if is_short(ui) {
+        share
+    } else {
+        share.min(room - above - GRAPH)
+    };
+    most.max(30.0)
 }
 
 /// What no uncertainty here covers. In a short window there is only room for it under
@@ -76,10 +92,8 @@ fn has_detail(session: &Session, remarks: &[Remark], cut: bool) -> bool {
 }
 
 /// What explains the numbers. It scrolls if there is little room, so that the graph
-/// keeps the rest. What had to be `told` above it takes its height from here, as the
-/// graph cannot scroll.
-fn detail(ui: &mut Ui, session: &mut Session, remarks: &[Remark], room: f32, told: f32) {
-    let height = (0.45 * room - 34.0 - told).max(30.0);
+/// keeps the rest.
+fn detail(ui: &mut Ui, session: &mut Session, remarks: &[Remark], height: f32) {
     // A deeper one would dim the only line that shows in a short window.
     ui.spacing_mut().scroll.fade.size = 6.0;
     ScrollArea::vertical()

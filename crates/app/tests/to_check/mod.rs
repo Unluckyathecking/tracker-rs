@@ -141,15 +141,19 @@ fn places_to_check_have_a_sign_of_their_own_on_the_video_and_the_graph() {
 /// matters more, and the reason for stopping needs room.
 #[test]
 fn the_graph_stays_large_enough_above_the_bar() {
-    let mut person = person_who_lost_it(LAPTOP_AT_200);
-    let stopped = 2.0 * person.graph_height();
-    person.click("Finish here");
-    let finished = 2.0 * person.graph_height();
-    person.click("Straight line");
-    let curve = 2.0 * person.graph_height();
-    let heights = [stopped, finished, curve];
-    assert!(
-        stopped >= 150.0 && finished >= 250.0 && curve >= 250.0,
-        "{heights:?}"
-    );
+    for size in [LAPTOP_AT_200, LAPTOP] {
+        let mut person = person_who_lost_it(size);
+        // As a pixel on the screen of the laptop.
+        let height = |person: &Person<'_>| LAPTOP.x / size.x * person.graph_height();
+        let stopped = height(&person);
+        person.click("Finish here");
+        let finished = height(&person);
+        person.click("Straight line");
+        let curve = height(&person);
+        let heights = [stopped, finished, curve];
+        assert!(
+            stopped >= 150.0 && finished >= 250.0 && curve >= 250.0,
+            "{heights:?} at {size}"
+        );
+    }
 }
