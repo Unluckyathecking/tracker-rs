@@ -285,7 +285,7 @@ fn a_drag_for_the_object_leaves_the_line_alone() {
 /// Only other programs set them, and nothing on the screen shows them.
 #[test]
 fn losing_the_marks_along_a_ruler_is_said_before_it_happens() {
-    let told = "The marks on the old line go, and no longer correct the picture.";
+    let told = "The marks on the old line go with it. They no longer correct the picture.";
     let file = std::env::temp_dir().join(format!("tracker-marks-{}.motion", std::process::id()));
     let mut person = Person::at(LAPTOP);
     graph_the_sample(&mut person);

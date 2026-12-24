@@ -297,7 +297,7 @@ fn no_graph_is_spoken_of_before_there_is_one() {
     person.drag_on_video(RULE.0, RULE.1);
     person.type_text("1");
     person.press(Key::Enter);
-    person.click("Change the length, 1 m");
+    person.click("Step: Length, done");
     person.click("Unit of length");
     person.click("cm");
     assert!(person.sees("1 m becomes 1 cm. Is that right?"));

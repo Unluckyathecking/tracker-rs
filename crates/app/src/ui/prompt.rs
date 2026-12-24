@@ -164,7 +164,7 @@ fn words(session: &Session, screen: &Screen) -> (String, String) {
         }
         (Aim::Length, _) if session.drops_marks() => own(
             "How long is it really?",
-            "The marks on the old line go, and no longer correct the picture.",
+            "The marks on the old line go with it. They no longer correct the picture.",
         ),
         (Aim::Length, _) if session.is_drafting() => {
             own("How long is it really?", "Type the length and press Enter.")
