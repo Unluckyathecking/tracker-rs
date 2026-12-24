@@ -10,6 +10,7 @@ mod objects;
 mod settings;
 mod to_check;
 mod units;
+mod zero;
 
 fn set_length(s: &mut Session, text: &str) {
     s.draw_line(Point::new(50.0, 100.0), Point::new(50.0, 200.0));
