@@ -10,7 +10,7 @@ mod write;
 
 pub use check::{LONGEST, quoted};
 pub use file::ProjectError;
-pub use recovery::{KEEP_WITHIN, LeftBehind, Recoverable, WorkingCopy, recoverable};
+pub use recovery::{LeftBehind, Recoverable, WorkingCopy, recoverable};
 pub use room::Parts;
 pub(crate) use to_check::may_be_wrong;
 pub use to_check::{BEFORE_A_MISS, ToCheck};
