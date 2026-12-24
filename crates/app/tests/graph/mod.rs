@@ -198,9 +198,11 @@ fn a_curve_that_misses_its_points_says_so_and_has_no_plus_or_minus() {
 
         person.click("Straight line");
         assert!(person.sees(WHY), "at {size}");
-        let number = text(&person, name("Velocity v = ", "v = "));
+        // Lines cannot end at some of the spaces, but they read the same.
+        let spaced = |text: String| text.replace('\u{a0}', " ");
+        let number = spaced(text(&person, name("Velocity v = ", "v = ")));
         assert!(!number.contains('±'), "{number}");
-        assert!(number.contains(", uncertainty"), "{number}");
+        assert!(number.contains(", uncertainty at least "), "{number}");
         let scale = LAPTOP.x / size.x;
         let height = scale * person.graph_height();
         assert!(height >= 250.0, "{height} at {size}");
@@ -215,8 +217,8 @@ fn a_curve_that_misses_its_points_says_so_and_has_no_plus_or_minus() {
         }
         assert!(person.sees("Each uncertainty is only a lower limit."));
         assert!(!person.sees("± gives a 95 % interval"));
-        let other = text(&person, "Position at t = 0: y0 = ");
-        assert!(other.contains(", uncertainty"), "{other}");
+        let other = spaced(text(&person, "Position at t = 0: y0 = "));
+        assert!(other.contains(", uncertainty at least "), "{other}");
     }
 }
 
