@@ -41,6 +41,9 @@ pub struct Analysis {
     /// How far out every length may be together, as a fraction, from placing the
     /// scale.
     pub scale_error: f64,
+    /// One sentence on what no uncertainty here covers. Show it in sight beside any value
+    /// that a scale changes, and not beside others, such as a period. Empty without a scale.
+    pub not_covered: String,
     /// The uncertainties of positions leave out the error of a mark.
     pub leaves_out_a_mark: bool,
 }
@@ -57,6 +60,7 @@ impl Project {
             rows,
             unit: self.calibration.unit().to_owned(),
             scale_error: self.calibration.scale_uncertainty(),
+            not_covered: self.calibration.not_covered(),
         })
     }
 }

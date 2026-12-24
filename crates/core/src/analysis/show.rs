@@ -155,7 +155,8 @@ impl Analysis {
         let (scale, length) = if self.scale_error > 0.0 {
             let scale = format!(
                 " For {with} it includes the error of placing the scale, which shifts them all \
-                 together.{without}"
+                 together. {}{without}",
+                self.not_covered
             );
             (scale, "the length given for the scale, ")
         } else {

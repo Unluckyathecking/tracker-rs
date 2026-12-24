@@ -103,9 +103,13 @@ fn what_an_uncertainty_covers_is_said_beside_the_table_and_the_curve() {
         between: None,
     };
     let table = "For lengths, speeds and accelerations it includes the error of placing the \
-                 scale, which shifts them all together.";
+                 scale, which shifts them all together. The uncertainty does not cover a scale \
+                 nearer to the camera or further away than the object, or a lens that bends the \
+                 picture.";
     let curve = "For c and A it includes the error of placing the scale, which shifts them all \
-                 together. The scale cannot change p or T, so its error is not in them.";
+                 together. The uncertainty does not cover a scale nearer to the camera or further \
+                 away than the object, or a lens that bends the picture. The scale cannot change p \
+                 or T, so its error is not in them.";
     let end = "Times are taken as exact. Any error in the length given for the scale, where the \
                zero point was put or how the axes were turned is not included.";
     let less = " Positions are less certain than stated, as the error of a mark, which shifts them \
@@ -123,6 +127,36 @@ fn what_an_uncertainty_covers_is_said_beside_the_table_and_the_curve() {
     let unscaled = analyse(&project(marks()));
     assert!(!unscaled.about_uncertainties().contains("scale"));
     assert!(!unscaled.about_fit(swing).contains("scale"));
+}
+
+/// The two that a scale of two ends or four corners says nothing about.
+#[test]
+fn what_no_uncertainty_covers_is_one_sentence_wherever_there_is_a_scale() {
+    let marks = || (0..5).map(|k| (k, mark(k)));
+    let line = scaled(project(marks()), 40.0);
+    let mut corners = line.clone();
+    corners.calibration.scale = Some(Scale::Rectangle {
+        corners: [(0.0, 90.0), (90.0, 90.0), (90.0, 0.0), (0.0, 0.0)]
+            .map(|(x, y)| Point::new(x, y)),
+        width: 1.0,
+        height: 1.0,
+    });
+    for clip in [&line, &corners] {
+        let analysis = analyse(clip);
+        let said = &analysis.not_covered;
+        assert!(said.contains("nearer to the camera") && said.contains("lens"));
+        assert_eq!(said.matches('.').count(), 1, "{said}");
+        // A usual size for it would be taken for theirs.
+        assert!(!said.contains(|c: char| c.is_ascii_digit()), "{said}");
+        for text in [
+            analysis.about_uncertainties(),
+            analysis.about_fit(ALONG),
+            analysis.csv(),
+        ] {
+            assert_eq!(text.matches(said).count(), 1, "{text}");
+        }
+    }
+    assert_eq!(analyse(&project(marks())).not_covered, "");
 }
 
 /// A place for each model, in pixels, with every parameter well settled by it.
@@ -155,7 +189,7 @@ fn the_scale_is_said_to_matter_for_just_what_it_changes() {
         };
         *length *= 1.1;
         let (short, long) = (analyse(&short), analyse(&long));
-        let about = short.about_fit(choice);
+        let about = short.about_fit(choice).replace(&short.not_covered, "");
         let (with, without) = about.split_once("The scale cannot").unwrap_or((&about, ""));
         let values = |a: &Analysis| a.fit(choice).unwrap().parameters;
         let names = choice.parameters().into_iter().map(|(name, ..)| name);
