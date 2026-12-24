@@ -57,6 +57,8 @@ pub struct Screen {
     pub speed: Option<Other>,
     /// Whether to show everything about the results, if the user has said so.
     pub detail: Option<bool>,
+    /// Whether the user wants the bar for places to check where it is optional.
+    pub checks: bool,
     /// What the strip above the video says of the results, if it does.
     pub headline: Option<Headline>,
 }

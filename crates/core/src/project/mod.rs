@@ -12,8 +12,8 @@ pub use check::{LONGEST, quoted};
 pub use file::ProjectError;
 pub use recovery::{LeftBehind, Recoverable, WorkingCopy, recoverable};
 pub use room::Parts;
-pub(crate) use to_check::may_be_wrong;
-pub use to_check::{BEFORE_A_MISS, ToCheck};
+pub(crate) use to_check::not_checked;
+pub use to_check::{BEFORE_A_MISS, FAST, Reason, ToCheck};
 pub use write::{flush, write_whole};
 
 use crate::calibration::{CLICK_SIGMA, Calibration, CalibrationError, Mapping};
@@ -100,6 +100,14 @@ pub struct TrackedObject {
     /// place, or one put by hand, so ask [`Project::to_check`].
     #[serde(default)]
     pub to_check: BTreeSet<usize>,
+    /// It moves fast for its size between frames, so whole runs are to check and not only
+    /// the places near where it was lost. See [`TrackedObject::reason`].
+    #[serde(default)]
+    pub hard_to_follow: bool,
+    /// Following lost it near places that are to check. `missed` does not tell, as those
+    /// frames may have been clicked or marked since.
+    #[serde(default)]
+    pub was_lost: bool,
     pub fit: Option<FitChoice>,
 }
 
