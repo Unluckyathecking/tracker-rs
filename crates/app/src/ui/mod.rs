@@ -107,7 +107,7 @@ impl Window {
         timeline::show(ui, session, &self.screen);
         if session.step() == Step::Graph {
             let width = ui.available_width();
-            let margin = if theme::is_short(ui) { 6 } else { 12 };
+            let margin = if theme::is_short(ui) { 5 } else { 12 };
             let card = Frame::new()
                 .fill(theme::palette(ui).panel)
                 .inner_margin(margin);
