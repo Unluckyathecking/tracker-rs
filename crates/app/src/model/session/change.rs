@@ -38,6 +38,9 @@ impl Session {
         if self.draft.is_some() {
             return Some("line");
         }
+        if self.outlines().is_some() {
+            return Some("click");
+        }
         if self.is_starting() {
             return Some("tracking");
         }
@@ -50,6 +53,10 @@ impl Session {
 
     pub fn undo(&mut self) {
         if self.draft.take().is_some() {
+            return;
+        }
+        if self.outlines().is_some() {
+            self.stop_asking();
             return;
         }
         if self.is_starting() {
@@ -68,6 +75,7 @@ impl Session {
     fn travel(&mut self, travel: Travel) {
         self.halt();
         self.resizing = None;
+        self.stop_asking();
         let before = self.object().marks.clone();
         let parts = self.project().tools.clone();
         let change = match travel {

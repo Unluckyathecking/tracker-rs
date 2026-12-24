@@ -145,6 +145,14 @@ fn words(session: &Session, screen: &Screen) -> (String, String) {
             "This frame has no picture.",
             "Go on to the next one. The graph does not need every frame.",
         ),
+        (Aim::Outline, _) => own(
+            "Which outline is the object?",
+            "Click the one that holds all of it and nothing more.",
+        ),
+        (Aim::Circle, _) => own(
+            "Drag from the middle of the object to its edge.",
+            "The circle has to hold all of it. Two clicks work too.",
+        ),
         (Aim::Object(_), Some(trouble)) if session.tool().is_none() => stopped(session, trouble),
         (Aim::Object(Tool::Mark), _) => marking(session),
         (Aim::Object(Tool::Follow), _) if session.is_stuck() => {
@@ -249,6 +257,13 @@ fn controls(ui: &mut Ui, session: &mut Session) {
                 _ => ways(ui, session),
             }
         }
+        Aim::Outline => {
+            by_hand(ui, session);
+            if ui.button("None of these").clicked() {
+                session.draw_outline();
+            }
+        }
+        Aim::Circle => ways(ui, session),
         Aim::InHand => {
             if main_button(ui, "Done").clicked() {
                 session.put_away();
@@ -263,7 +278,14 @@ fn controls(ui: &mut Ui, session: &mut Session) {
 fn ways(ui: &mut Ui, session: &mut Session) {
     by_hand(ui, session);
     let chosen = session.aim() == Aim::Object(Tool::Follow);
-    let button = Button::selectable(chosen, "Track it").frame_when_inactive(true);
+    let stopped = session.has_stopped() && !session.is_stuck();
+    let is_again = stopped || session.aim() == Aim::Circle;
+    let name = if is_again {
+        "Click it again"
+    } else {
+        "Track it"
+    };
+    let button = Button::selectable(chosen, name).frame_when_inactive(true);
     let hint = "Click the object once, and it is followed through the clip.";
     if ui.add(button).on_hover_text(hint).clicked() {
         session.use_tool(Some(Tool::Follow));

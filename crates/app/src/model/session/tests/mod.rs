@@ -3,6 +3,7 @@ use crate::model::testing::{FRAMES, place, session, step, tracked};
 use tracker_core::fit::Model;
 use tracker_core::track::Miss;
 
+mod asking;
 mod by_hand;
 mod exports;
 mod following;

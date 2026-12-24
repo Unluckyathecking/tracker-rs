@@ -127,6 +127,7 @@ impl Reader {
     fn follow(&self, order: &Follow) {
         let news = match guarded(|| self.steps(order)) {
             Some(Ok(())) => News::FollowingEnded,
+            Some(Err(FollowError::Unclear(outlines))) => News::Unclear(outlines),
             Some(Err(why)) => News::FollowingFailed(why.to_string()),
             None => News::FollowingFailed(BROKEN.into()),
         };

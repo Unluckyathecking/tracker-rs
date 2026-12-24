@@ -1,5 +1,6 @@
 //! One open clip: which step the user is at, and what each step changes.
 
+mod asking;
 mod by_hand;
 mod change;
 mod following;
@@ -51,6 +52,10 @@ pub enum Aim {
     Nothing,
     Length,
     Object(Tool),
+    /// Which of the outlines on show is the object.
+    Outline,
+    /// The middle of the object, and then its edge.
+    Circle,
     /// Whatever it means to the tool from the list that is in hand.
     InHand,
 }
@@ -109,6 +114,7 @@ pub struct Session {
     playing: Option<f64>,
     following: Option<following::Following>,
     trouble: Option<Trouble>,
+    asking: asking::Asking,
     /// Whether the last click to track the object found nothing new.
     found_nothing: bool,
     /// The outline while it is being resized.
@@ -162,6 +168,7 @@ impl Session {
             playing: None,
             following: None,
             trouble: None,
+            asking: asking::Asking::default(),
             found_nothing: false,
             resizing: None,
             draft: None,
@@ -220,6 +227,7 @@ impl Session {
         }
         self.step = step;
         self.put_away();
+        self.stop_asking();
         self.put_down();
         self.draft = None;
         self.pause();
@@ -239,6 +247,7 @@ impl Session {
     pub fn use_tool(&mut self, tool: Option<Tool>) {
         self.pause();
         self.put_away();
+        self.stop_asking();
         self.tool = tool;
         self.marking = tool == Some(Tool::Mark);
         if let Some(tool) = tool {
@@ -265,6 +274,9 @@ impl Session {
         if self.in_hand().is_some() {
             return Aim::InHand;
         }
+        if let Some(aim) = self.asked_aim() {
+            return aim;
+        }
         match (self.tool, self.step) {
             (Some(tool), _) => Aim::Object(tool),
             (None, Step::Length) => Aim::Length,
@@ -279,7 +291,8 @@ impl Session {
         match self.aim() {
             Aim::Object(Tool::Follow) => self.follow_click(frame, at),
             Aim::Object(Tool::Mark) => self.mark(frame, at),
-            Aim::Length | Aim::Nothing | Aim::InHand => {}
+            Aim::Outline => self.choose_click(frame, at),
+            Aim::Length | Aim::Circle | Aim::Nothing | Aim::InHand => {}
         }
     }
 

@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
 use tracker_core::follow::{Step, Target};
 use tracker_core::image::Yuv;
 use tracker_core::project::Project;
+use tracker_core::track::Object;
 
 /// Something to do away from the thread that draws.
 #[derive(Clone, Debug, PartialEq)]
@@ -67,6 +68,8 @@ pub enum News {
     /// What following found in one frame. The first is the frame that was clicked.
     /// Its picture comes as [`Self::Picture`], and is not looked at here.
     Step(Step),
+    /// The click could mean any of these, so nothing was followed.
+    Unclear(Vec<Object>),
     /// Nothing more will come from this run.
     FollowingEnded,
     /// Tracking could not start, or the video failed part way.

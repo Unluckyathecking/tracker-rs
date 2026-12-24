@@ -373,6 +373,10 @@ impl Desk {
                 self.with_session(|s| s.follow_step(&step));
             }
             News::WorkDone { tool, answer } => self.with_session(|s| s.work_done(tool, answer)),
+            News::Unclear(outlines) => {
+                self.problem = None;
+                self.with_session(|s| s.unclear(outlines));
+            }
             News::FollowingEnded => self.with_session(Session::follow_ended),
             News::Picture(_) | News::Shown { .. } => {}
         }

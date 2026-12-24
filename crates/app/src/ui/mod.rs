@@ -3,6 +3,7 @@
 //! Each part draws one piece of the model and turns what the user does into calls
 //! on it. Nothing here waits for anything.
 
+mod asking;
 mod canvas;
 mod chart;
 mod dialogs;
@@ -158,6 +159,7 @@ impl Window {
                     .show(ui, |ui| results::left_out(ui, session));
             }
         }
+        asking::show(ui, session);
         let surround = Color32::from_rgb(0x0B, 0x10, 0x12);
         CentralPanel::default()
             .frame(Frame::new().fill(surround).inner_margin(6))

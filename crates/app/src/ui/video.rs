@@ -4,7 +4,7 @@ use super::screen::Screen;
 use super::toolbox::Toolbox;
 use super::view::View;
 use super::widgets::{arrows, keep_arrows};
-use super::{overlay, touch};
+use super::{asking, overlay, touch};
 use crate::model::{Aim, Session, Tool};
 use eframe::egui::{
     Align2, Color32, CursorIcon, FontId, Id, Rect, Response, Role, Sense, Ui, WidgetInfo, pos2,
@@ -35,12 +35,14 @@ pub fn show(ui: &mut Ui, session: &mut Session, screen: &mut Screen, tools: &mut
         point(ui, &response, session, screen, view)
     };
     overlay::show(ui, session, screen, view);
+    asking::paint(ui, session, view, target);
     tools.paint(ui, view, session, screen, target.filter(|_| in_hand));
     if screen.is_blank() {
         say_blank(ui, view);
     }
     // Tracking finds the middle by itself, and the loupe would hide what to click.
-    let exact = session.aim() != Aim::Object(Tool::Follow) || screen.cross.is_some();
+    let rough = [Aim::Object(Tool::Follow), Aim::Outline].contains(&session.aim());
+    let exact = !rough || screen.cross.is_some();
     if let Some(target) = target.filter(|_| exact) {
         overlay::loupe(ui, screen, view, target);
     }
@@ -61,6 +63,8 @@ fn canvas(ui: &Ui, session: &Session, view: View, takes_clicks: bool) -> Respons
         Aim::Nothing => "Video",
         Aim::InHand => "Video. Arrow keys move the cross, Enter uses the tool there",
         Aim::Length => "Video. Arrow keys move the cross, Enter sets each end of the line",
+        Aim::Outline => "Video. Arrow keys move the cross, Enter chooses the outline there",
+        Aim::Circle => "Video. Arrow keys move the cross, Enter sets the middle and then the edge",
         Aim::Object(Tool::Follow) => {
             "Video. Arrow keys move the cross, Enter tracks what is under it"
         }
@@ -88,10 +92,10 @@ fn point(
         screen.first_end = None;
         return None;
     }
-    if aim == Aim::Length {
-        drag_line(ui, response, session, screen, view);
-    } else {
-        screen.first_end = None;
+    match aim {
+        Aim::Length => drag_line(ui, response, session, screen, view),
+        Aim::Circle => asking::drag(ui, response, session, screen, view),
+        _ => screen.first_end = None,
     }
     let by_pointer = ui.input(|i| i.pointer.any_released());
     let pointer = response
@@ -108,7 +112,11 @@ fn point(
     {
         click(session, screen, aim, at);
     } else if let (Some(first), Some(at)) = (screen.first_end, target) {
-        session.draw_line(first, at);
+        if aim == Aim::Circle {
+            session.draw_circle(first, at);
+        } else {
+            session.draw_line(first, at);
+        }
     }
     target
 }
@@ -145,6 +153,9 @@ pub fn move_cross(ui: &Ui, response: &Response, session: &Session, screen: &mut 
 }
 
 fn click(session: &mut Session, screen: &mut Screen, aim: Aim, at: Point) {
+    if aim == Aim::Circle {
+        return asking::click(session, screen, at);
+    }
     if aim != Aim::Length {
         // Nobody can see where the object is in a frame without a picture.
         if let Some(frame) = screen.shown().filter(|_| !screen.is_blank()) {

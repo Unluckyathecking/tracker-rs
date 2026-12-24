@@ -11,6 +11,12 @@ use tracker_core::track::Miss;
 pub(super) struct Following {
     /// Whether the object has been found where it was clicked.
     begun: bool,
+    /// The frame that was clicked.
+    pub(super) start: usize,
+    /// The last frame searched so far.
+    reached: usize,
+    /// Whether the program is to judge the size of the object.
+    is_judged: bool,
     /// How many points there are if nothing more is found than the click.
     points: usize,
     /// Where it was first missed, if it has not been found since.
@@ -36,7 +42,8 @@ impl Session {
 
     /// Whether tracking stopped short and the user has not said yet how to go on.
     pub fn has_stopped(&self) -> bool {
-        self.trouble.is_some() && self.tool.is_none() && self.step == Step::Graph
+        let is_asked = self.asked_aim().is_some();
+        self.trouble.is_some() && self.tool.is_none() && self.step == Step::Graph && !is_asked
     }
 
     /// Whether another click is needed and the last one led no further. Marking by hand
@@ -61,6 +68,9 @@ impl Session {
         let points = marks.len() + usize::from(!marks.contains_key(&start));
         self.following = Some(Following {
             begun: false,
+            start,
+            reached: start,
+            is_judged: target.radius.is_none(),
             points,
             lost: None,
         });
@@ -77,6 +87,8 @@ impl Session {
         };
         let begins = !following.begun;
         following.begun = true;
+        following.reached = step.frame;
+        let is_judged = following.is_judged;
         match step.found {
             Ok(_) => following.lost = None,
             Err(why) => {
@@ -89,6 +101,9 @@ impl Session {
         let object = self.object;
         if begins {
             self.trouble = None;
+            if let Ok(mark) = step.found {
+                self.has_begun(mark, is_judged);
+            }
             if self.tool == Some(Tool::Follow) {
                 self.put_down();
             }
@@ -139,6 +154,13 @@ impl Session {
         let following = self.following.take();
         if let Some(following) = following.filter(|following| following.begun) {
             self.trouble = following.lost;
+            let mut ended = self.project().clone();
+            ended.end_run(self.object, following.reached);
+            // Most runs end with nothing to add, and then there is nothing to save either.
+            if ended != *self.project() {
+                self.history.extend(|p| *p = ended);
+                self.work();
+            }
         }
     }
 
