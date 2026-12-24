@@ -46,8 +46,10 @@ pub enum Outcome {
     /// have been noticed. So would losing or gaining half its speed at once, unless
     /// it was swinging or on a spring.
     ///
-    /// Looking only along the direction of travel misses some glancing hits. A puck
-    /// turned by 30° went without a warning in up to 12 % of runs.
+    /// Looking only along the direction of travel misses many glancing hits. In made-up
+    /// straight runs with 1 to 8 frames missing, a turn of 30° went without a warning in
+    /// up to about 1 in 5, and one of 15° in up to about 7 in 10. Turns of 60° were
+    /// nearly always noticed.
     Filled(Filling),
     /// The points are too rough to say even that, or hint at a sudden change, so
     /// the estimates may be far out.
