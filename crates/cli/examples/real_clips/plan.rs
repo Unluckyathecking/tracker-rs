@@ -81,11 +81,43 @@ const MARKS: [f64; 45] = [
 ];
 const MARKS_Y: f64 = 543.0;
 
+/// The circles drawn round a sliding block, as shares of the one from its outline.
+const DRAWN: [(&str, f64); 3] = [
+    ("outline", 1.0),
+    ("outline-small", 0.9),
+    ("outline-large", 1.1),
+];
+
 /// Every clip as clicked, then the clips where the size chosen from the click
-/// was wrong, again with a size given by hand.
+/// was wrong, again with a size given by hand, then the sliding blocks from their outline.
 pub fn trials(clips: &Path) -> Vec<Trial> {
     let sized = clicked(clips).into_iter().filter_map(with_size);
-    clicked(clips).into_iter().chain(sized).collect()
+    let drawn = clicked(clips)
+        .into_iter()
+        .filter_map(|trial| with_outline(clips, &trial));
+    clicked(clips)
+        .into_iter()
+        .chain(sized)
+        .chain(drawn.flatten())
+        .collect()
+}
+
+/// A sliding block with the circle that has the middle and the area of the dataset's own
+/// outline in the picture clicked, and with that circle a tenth too small and too large.
+fn with_outline(clips: &Path, trial: &Trial) -> Option<[Trial; 3]> {
+    if !trial.name.starts_with("b-slid") {
+        return None;
+    }
+    let text = std::fs::read_to_string(clips.join(format!("{}-circle.txt", trial.name))).ok()?;
+    let mut numbers = text.split_whitespace().map(str::parse::<f64>);
+    let mut next = || numbers.next()?.ok();
+    let (x, y, radius) = (next()?, next()?, next()?);
+    Some(DRAWN.map(|(way, share)| Trial {
+        name: format!("{}-{way}", trial.name),
+        click: Point::new(x, y),
+        radius: Some(radius * share),
+        ..trial.clone()
+    }))
 }
 
 /// The size a person would draw round the object, read off the clicked picture or the

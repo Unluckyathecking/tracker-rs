@@ -1,7 +1,8 @@
 name: Real score
 
-# Follows published clips with the tracker at the commit in `commit.txt`. The clips are
-# about 1 GB of other people's footage, so nothing from them is kept.
+# Follows published clips with the tracker at each of the two commits in `commit.txt`: A
+# without a change, then B with it. The clips are about 1 GB of other people's footage, so
+# nothing from them is kept.
 on:
   push:
     branches: [real-score]
@@ -15,7 +16,7 @@ concurrency:
 jobs:
   score:
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    timeout-minutes: 120
     env:
       HERE: ${{ github.workspace }}/score/crates/cli/examples/real_clips
       CLIPS: /tmp/clips
@@ -28,52 +29,64 @@ jobs:
           persist-credentials: false
       - id: chosen
         run: |
-          read -r commit aside < "$HERE/commit.txt" || true
-          [[ "$commit" =~ ^[0-9a-f]{40}$ ]]
-          echo "commit=$commit" >> "$GITHUB_OUTPUT"
-          [ "$aside" = aside ] && echo "sets=free aside" >> "$GITHUB_OUTPUT" || echo "sets=free" >> "$GITHUB_OUTPUT"
+          read -r a b more < "$HERE/commit.txt" || true
+          [[ "$a" =~ ^[0-9a-f]{40}$ && "$b" =~ ^[0-9a-f]{40}$ && -z "$more" ]]
+          echo "a=$a" >> "$GITHUB_OUTPUT"
+          echo "b=$b" >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          path: tracker
-          ref: ${{ steps.chosen.outputs.commit }}
+          path: A
+          ref: ${{ steps.chosen.outputs.a }}
           persist-credentials: false
-      - run: rm -rf crates/cli/examples/real_clips && mkdir -p crates/cli/examples && cp -R "$HERE" crates/cli/examples/
-        working-directory: tracker
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: B
+          ref: ${{ steps.chosen.outputs.b }}
+          persist-credentials: false
       - run: rustup show active-toolchain || rustup toolchain install
-        working-directory: tracker
+        working-directory: A
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          prefix-key: v1-real-score
-          workspaces: tracker
+          prefix-key: v2-real-score
+          workspaces: |
+            A
+            B
       - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg python3-numpy
         timeout-minutes: 8
       # Built before anything is fetched.
       - run: |
-          grep -q 'Unclear(' crates/core/src/follow.rs && export RUSTFLAGS='--cfg can_ask'
-          cargo test --release --locked -p tracker-cli --example real_clips
-          cargo build --release --locked -p tracker-cli --example real_clips
-        working-directory: tracker
+          for version in A B; do
+            bash "$HERE/build.sh" "$version"
+          done
       - run: bash "$HERE/fetch.sh" "$CLIPS"
       - run: |
           mkdir "$NOTES" /tmp/names
           python3 -I "$HERE/outlines.py" "$CLIPS" "$NOTES" > /dev/null
-      # The log is public, so what the program says about single clips is not shown.
-      - env:
-          SETS: ${{ steps.chosen.outputs.sets }}
-          COMMIT: ${{ steps.chosen.outputs.commit }}
-        run: |
-          for set in $SETS; do
-            python3 -I "$HERE/score.py" names "$set" /tmp/names "$NOTES"
-            mkdir "$RESULTS-$set"
+          python3 -I "$HERE/score.py" names free /tmp/names "$NOTES"
+      # The log is public, so what the program says about single clips is shown only in short.
+      - run: |
+          for version in A B; do
+            mkdir "$RESULTS-$version"
             for part in 0 1 2 3; do
               for how in plain student; do
-                tracker/target/release/examples/real_clips "$CLIPS" "$RESULTS-$set/$part-$how" "/tmp/names/$set-$part" "$how" || exit 1
-              done > /dev/null 2> "/tmp/$set-$part.txt" &
+                "$version/target/release/examples/real_clips" "$CLIPS" "$RESULTS-$version/$part-$how" "/tmp/names/free-$part" "$how" || exit 1
+              done > /dev/null 2> "/tmp/$version-$part.txt" &
               waiting[part]=$!
             done
             for part in 0 1 2 3; do
-              wait "${waiting[part]}" || { echo "SCORE part $part of $set failed"; [ "$set" = aside ] || cat "/tmp/$set-$part.txt"; exit 1; }
-              cp "$RESULTS-$set/$part"-*/*.csv "$RESULTS-$set/" 2> /dev/null || true
+              wait "${waiting[part]}" || { echo "part $part of $version failed"; cat "/tmp/$version-$part.txt"; exit 1; }
+              cp "$RESULTS-$version/$part"-*/*-said.txt "$RESULTS-$version/" 2> /dev/null || true
+              cp "$RESULTS-$version/$part"-*/*.csv "$RESULTS-$version/"
             done
-            python3 -I "$HERE/score.py" table "$set" "$RESULTS-$set" "$NOTES" "$COMMIT" | sed 's/^/SCORE /'
           done
+      # Nothing is printed until everything has been worked out.
+      - env:
+          A: ${{ steps.chosen.outputs.a }}
+          B: ${{ steps.chosen.outputs.b }}
+        run: |
+          {
+            python3 -I "$HERE/score.py" table free "$RESULTS-A" "$NOTES" "$A"
+            python3 -I "$HERE/score.py" table free "$RESULTS-B" "$NOTES" "$B"
+            python3 -I "$HERE/warned.py" "$RESULTS-A" "$RESULTS-B" "$NOTES"
+          } > /tmp/table.txt
+          sed 's/^/SCORE /' /tmp/table.txt

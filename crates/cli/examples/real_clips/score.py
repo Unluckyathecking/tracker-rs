@@ -15,6 +15,10 @@ say how often the right outline was offered, and how it went once that was chose
 That is told twice, with the middle of a right outline within half a radius of the
 object's and within a quarter: see `ask.rs`.
 
+The sliding blocks are also followed from the circle that has the middle and the area of
+their outline in the first picture, and from that circle a tenth too small and too large.
+What the program warns of is counted in `warned.py`.
+
 A second table says what a student has to do, by the rules in `student.rs`, against
 marking the whole clip by hand. A clip that takes as many clicks as that is no help.
 It leaves out the ball and hook, whose place is known in only five pictures.
@@ -38,8 +42,11 @@ NUT = {8: (211.5, 346), 120: (208, 330), 250: (209, 330.5), 380: (215.5, 325), 5
        770: (205.5, 312), 960: (218.5, 319)}
 RING = {1704: (647, 589), 1706: (728, 589), 1709: (849, 589), 1711: (992, 589), 1740: (625, 589)}
 BALL = {n: (x, 960) for n, (x, _) in RING.items()}
+# The circles drawn from a block's outline, as `plan.rs` names them.
+DRAWN = ("-outline", "-outline-small", "-outline-large")
 # The two ways of scoring an offered outline, as `ask.rs` names them.
 RULES = {"chosen": "half", "close": "quarter"}
+HOW = ("guessed", "given", "drawn")
 
 
 def clips(which):
@@ -49,9 +56,10 @@ def clips(which):
 
 
 def trials(which):
-    """Each clip with its size guessed, and with it given unless the guess was already right."""
+    """Each clip with its size guessed, with it given unless the guess was already right, and with a circle drawn."""
     names = clips(which)
-    return names + [f"{n}-sized" for n in names if not n.startswith("b-pend") and n != "clip-e-ball"]
+    sized = [f"{n}-sized" for n in names if not n.startswith("b-pend") and n != "clip-e-ball"]
+    return names + sized + [n + way for n in names if n.startswith("b-slid") for way in DRAWN]
 
 
 def of(table, name):
@@ -75,7 +83,9 @@ def places(name, notes):
 
 
 def clip(trial):
-    return trial.removesuffix("-chosen").removesuffix("-close").removesuffix("-sized")
+    for more in ("-chosen", "-close", "-sized", *reversed(DRAWN)):
+        trial = trial.removesuffix(more)
+    return trial
 
 
 def judge(trial, results, notes):
@@ -118,7 +128,7 @@ def tally(outcomes):
 
 
 def line(name, counts):
-    cells = [tally(counts.get("guessed", [])), tally(counts.get("given", []))]
+    cells = [tally(counts.get(how, [])) for how in HOW]
     for rule in RULES:
         asked = counts.get(f"offered {rule}", [])
         cells += [f"{sum(asked)} of {len(asked)}", tally(counts.get(rule, []))]
@@ -130,7 +140,7 @@ def table(which, results, notes, commit):
     for trial in trials(which):
         group = counts.setdefault(of(GROUPS, trial), {})
         choices = offered(trial, results)
-        tries = [("given" if trial.endswith("-sized") else "guessed", trial)]
+        tries = [("given" if trial.endswith("-sized") else "drawn" if trial.endswith(DRAWN) else "guessed", trial)]
         if choices is not None:
             for rule in RULES:
                 right = any(c[rule] == "1" for c in choices)
@@ -142,12 +152,12 @@ def table(which, results, notes, commit):
             for into in (group, every):
                 into.setdefault(how, []).append(outcome)
             if which == "free":
-                radii = ", ".join(shown(c) for c in choices or []) if how in ("guessed", "given") else ""
+                radii = ", ".join(shown(c) for c in choices or []) if how in HOW else ""
                 print(f"{name:22} {outcome:9} {kept:4} of {known:4} places, worst {worst:7.1f} px" + taken_back(name, results, notes) + (f", offered {radii}" if radii else ""))
     print(f"\n{which} clips, tracker at {commit[:10]}: followed/asked/wrong")
     print("The right outline has its middle within half a radius, then within a quarter. The quarter allows the")
     print("edge error that the size rule does. It was fixed before scoring, but after seeing seven offsets.")
-    print(f"{'':18}" + "".join(f"{h:>10}" for h in ("guessed", "given", *("offered", "chosen") * len(RULES))))
+    print(f"{'':18}" + "".join(f"{h:>10}" for h in (*HOW, *("offered", "chosen") * len(RULES))))
     if which == "free":
         for group in dict.fromkeys(GROUPS.values()):
             print(line(group, counts.get(group, {})))
@@ -191,16 +201,21 @@ def student(which, results):
                   f"{sum(t[2] for t in told)} by hand; {sum(t[5] for t in told)} need an outline chosen")
 
 
-what, which, first, *rest = sys.argv[1:]
-if which not in ("free", "aside"):
-    sys.exit("Say free or aside.")
-if what == "names":
-    wanted = trials(which)
-    for part in range(4):
-        (Path(first) / f"{which}-{part}").write_text("\n".join(wanted[part::4]) + "\n")
-    known = [(n, places(n, Path(rest[0]))) for n in clips(which) if n.startswith(("a-", "b-"))]
-    with open(Path(first) / "known.csv", "a") as f:
-        f.writelines(f"{n},{frame},{x},{y}\n" for n, at in known for frame, (x, y) in sorted(at.items()))
-else:
-    table(which, Path(first), Path(rest[0]), rest[1])
-    student(which, Path(first))
+def main():
+    what, which, first, *rest = sys.argv[1:]
+    if which not in ("free", "aside"):
+        sys.exit("Say free or aside.")
+    if what == "names":
+        wanted = trials(which)
+        for part in range(4):
+            (Path(first) / f"{which}-{part}").write_text("\n".join(wanted[part::4]) + "\n")
+        known = [(n, places(n, Path(rest[0]))) for n in clips(which) if n.startswith(("a-", "b-"))]
+        with open(Path(first) / "known.csv", "a") as f:
+            f.writelines(f"{n},{frame},{x},{y}\n" for n, at in known for frame, (x, y) in sorted(at.items()))
+    else:
+        table(which, Path(first), Path(rest[0]), rest[1])
+        student(which, Path(first))
+
+
+if __name__ == "__main__":
+    main()

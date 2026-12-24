@@ -12,18 +12,12 @@ use tracker_core::track::Object;
 /// How far from the true size an outline may be, and still be the right one.
 const CLOSE: f64 = 0.75;
 
-/// Set by the workflow when the tracker being scored can ask.
-#[cfg(can_ask)]
-pub fn offered(why: &FollowError) -> Option<&[Object]> {
+pub fn offered(why: &FollowError) -> Option<Vec<Object>> {
     match why {
-        FollowError::Unclear(choices) => Some(choices),
+        FollowError::Unclear(choices) => Some(choices.clone()),
+        FollowError::Far(object) => Some(vec![*object]),
         _ => None,
     }
-}
-
-#[cfg(not(can_ask))]
-pub fn offered(_: &FollowError) -> Option<&[Object]> {
-    None
 }
 
 /// How far the middle may be from the object's, in radii, for each way of scoring. The

@@ -1,4 +1,5 @@
-"""Centre and area of dataset B's own outlines, frame by frame, and where to click."""
+"""Centre and area of dataset B's own outlines, frame by frame, where to click, and the circle with that centre and area."""
+import math
 import subprocess
 import sys
 from pathlib import Path
@@ -27,7 +28,9 @@ for clip in sorted(clips.glob("b-*-masks.mp4")):
         rows.append(f"{i},{x:.2f},{y:.2f},{area * SHRINK**2:.0f},{int(edge)}")
         if click is None and not edge:
             click = (i, 5 * round(x / 5), 5 * round(y / 5))
+            circle = (round(x, 2), round(y, 2), round(math.sqrt(area / math.pi) * SHRINK, 2))
     (out / f"{name}-outline.csv").write_text("\n".join(rows) + "\n")
     if click:
         (clips / f"{name}-click.txt").write_text(" ".join(map(str, click)))
+        (clips / f"{name}-circle.txt").write_text(" ".join(map(str, circle)))
     print(name, len(frames), "outlines, click at", click)
