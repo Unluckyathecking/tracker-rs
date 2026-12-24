@@ -30,7 +30,7 @@ export interface Packets {
   /** How many frames there are. */
   count: number;
   /** Packets to decode so as to get a frame, from a whole picture on. */
-  from(frame: number): AsyncGenerator<{ packet: EncodedPacket; rank: number }>;
+  from(frame: number): AsyncGenerator<{ packet: Pick<EncodedPacket, "data" | "type">; rank: number }>;
 }
 
 export interface Opened {
@@ -54,15 +54,15 @@ export async function openFile(file: File): Promise<Opened> {
   if (!config) throw cannotPlay(codec);
 
   const resolution = await track.getTimeResolution();
-  const ticks = await listTicks(track, resolution);
+  const { ticks, hidden } = await list(track, resolution, codec);
   const format = await input.getFormat();
   const moov = format === MP4 || format === QTFF ? await readMoov(file) : undefined;
-  const timing = worded(() => new Timing(ticks, resolution, moov));
+  const timing = worded(() => new Timing(ticks, resolution, hidden, moov));
   const pixel = await track.getPixelAspectRatio();
   const turns = (await track.getRotation()) / 90;
   const mirrored = await track.getFlip();
   return {
-    packets: { config, codec, ...order(track, ticks, resolution, timing.numbers()) },
+    packets: { config, codec, ...order(track, ticks, resolution, hidden, timing.numbers()) },
     timing,
     shape: (width, height) =>
       worded(() => new Shape(width, height, pixel.num, pixel.den, turns, mirrored)),
@@ -72,21 +72,44 @@ export async function openFile(file: File): Promise<Opened> {
   };
 }
 
-/** The time of every packet in the file's own whole units, without reading pictures. */
-async function listTicks(track: InputVideoTrack, resolution: number): Promise<Float64Array> {
+/** The time of every packet in the file's own whole units, and the places of those that
+ * are never shown. */
+async function list(
+  track: InputVideoTrack,
+  resolution: number,
+  codec: string | null,
+): Promise<{ ticks: Float64Array; hidden: Uint32Array }> {
   const ticks: number[] = [];
-  const all = new EncodedPacketSink(track).packets(undefined, undefined, { metadataOnly: true });
+  const hidden: number[] = [];
+  // Only VP8 leaves it to the pictures to say whether they are shown.
+  const metadataOnly = codec !== "vp8";
+  const all = new EncodedPacketSink(track).packets(undefined, undefined, { metadataOnly });
   for await (const packet of all) {
     if (ticks.length === MOST_FRAMES) throw tooLong();
+    if (!metadataOnly && isHidden(packet.data)) hidden.push(ticks.length);
     ticks.push(Math.round(packet.timestamp * resolution));
   }
-  return Float64Array.from(ticks);
+  return { ticks: Float64Array.from(ticks), hidden: Uint32Array.from(hidden) };
+}
+
+/** Whether a VP8 picture only helps to decode others. In its first byte, one bit says
+ * that it needs others itself, and one that it is shown. Whole pictures always are, so
+ * a picture wiped to zeros is not taken for a hidden one. */
+const isHidden = ([first = 0]: Uint8Array): boolean => (first & 0x11) === 0x01;
+
+/** The same, but shown. Safari fails on a picture that is not. Those after it decode the
+ * same either way, and as it has no number, it is dropped once decoded. */
+function asShown({ data, type }: EncodedPacket): Pick<EncodedPacket, "data" | "type"> {
+  const copy = data.slice();
+  copy[0]! |= 0x10;
+  return { data: copy, type };
 }
 
 function order(
   track: InputVideoTrack,
   ticks: Float64Array,
   resolution: number,
+  hidden: Uint32Array,
   numbers: Int32Array,
 ): Pick<Packets, "rank" | "number" | "count" | "from"> {
   const shown = Uint32Array.from(ticks.keys());
@@ -94,6 +117,7 @@ function order(
   const rank = new Uint32Array(ticks.length);
   shown.forEach((packet, place) => (rank[packet] = place));
   const number = Int32Array.from(shown, (packet) => numbers[packet]!);
+  const unseen = new Set(hidden);
 
   async function* from(frame: number) {
     const sink = new EncodedPacketSink(track);
@@ -105,7 +129,7 @@ function order(
     if (at < 0) throw damaged();
     for (; packet; packet = await sink.getNextPacket(packet), at++) {
       if (Math.round(packet.timestamp * resolution) !== ticks[at]) throw damaged();
-      yield { packet, rank: rank[at]! };
+      yield { packet: unseen.has(at) ? asShown(packet) : packet, rank: rank[at]! };
     }
   }
   return { rank, number, count: number.reduce((most, n) => Math.max(most, n + 1), 0), from };
