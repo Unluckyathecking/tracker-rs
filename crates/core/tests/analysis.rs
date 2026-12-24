@@ -231,6 +231,21 @@ fn losing_the_object_at_the_end_is_noted_however_soon_the_video_ends() {
 }
 
 #[test]
+fn frames_passed_over_between_places_put_by_hand_are_not_gaps() {
+    let every_other = (20..40).step_by(2).map(|k| (k, mark(k)));
+    let mut project = project((0..15).map(|k| (k, tracked(k, 0))).chain(every_other));
+    // It was lost from 15 on, and only looked for by eye from 20 on.
+    project.objects[0].missed = (15..25).collect();
+    let text = notes(&project);
+    assert!(text.contains("5 frames between"), "{text}");
+    // One more passed over.
+    project.objects[0].marks.retain(|k, _| *k >= 20);
+    project.objects[0].marks.remove(&30);
+    let text = notes(&project);
+    assert!(!text.contains("between"), "{text}");
+}
+
+#[test]
 fn clicking_again_is_noted() {
     let marks = (0..9).map(|k| (k, tracked(k, 0)));
     let more = (9..15).map(|k| (k, tracked(k, 4)));
