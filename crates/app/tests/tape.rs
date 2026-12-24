@@ -7,7 +7,7 @@ use eframe::egui::{Key, Modifiers};
 use egui_kittest::kittest::Queryable;
 use person::sample::{go_to, graph_the_sample, open_sample};
 use person::{LAPTOP, LAPTOP_AT_200, Person};
-use tracker_app::model::{Aim, Session};
+use tracker_app::model::{Aim, Format, Session};
 use tracker_app::native::RULE;
 use tracker_core::geom::Point;
 
@@ -130,7 +130,7 @@ fn a_tape_is_saved_with_the_project_and_put_in_the_table() {
     let project = person.session().project().clone();
     let desk = &mut person.window.state_mut().desk;
     desk.save_to(file.clone());
-    desk.save_table_to(table.clone());
+    desk.export_to(Format::Csv, table.clone());
     person.wait("saving", |p| !p.session().is_unsaved() && table.is_file());
 
     let text = std::fs::read_to_string(&table).unwrap();

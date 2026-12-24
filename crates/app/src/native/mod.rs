@@ -1,5 +1,6 @@
 //! What only a program on a computer can do: run ffmpeg, use threads and files.
 
+mod copying;
 mod engine;
 mod files;
 mod in_use;

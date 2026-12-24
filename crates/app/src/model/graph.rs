@@ -115,7 +115,7 @@ pub struct Graph {
     pub label: String,
 }
 
-fn quantity(kind: Kind, way: Way) -> Quantity {
+pub(super) fn quantity(kind: Kind, way: Way) -> Quantity {
     match (kind, way) {
         (Kind::Position, Way::Across) => Quantity::X,
         (Kind::Position, _) => Quantity::Y,
@@ -180,7 +180,7 @@ impl Session {
 
     /// The best-fit curve, or its slope on a velocity graph, over the stretch that
     /// was fitted.
-    fn curve(&self) -> Vec<[f64; 2]> {
+    pub(super) fn curve(&self) -> Vec<[f64; 2]> {
         const PIECES: usize = 200;
         let (Some((_, Ok(fit))), Some((from, to))) = (self.fit(), self.fitted_stretch()) else {
             return Vec::new();

@@ -509,6 +509,7 @@ fn a_long_clip_from_a_phone_stays_quick() {
         "It went wrong here",
         "Move point",
         "Filmed at normal speed",
+        "Export",
         "Menu",
     ] {
         person.find(name);

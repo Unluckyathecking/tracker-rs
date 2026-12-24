@@ -1,7 +1,10 @@
-//! The unit that the user types is the unit in every file made from the project.
+//! What every file made from the project says: the unit that the user typed, and what makes
+//! the results doubtful.
 
+use super::still::at_rest;
 use super::units::{METRE, moving};
 use super::*;
+use crate::model::{Format, Kind, Way};
 use calamine::{Data, Reader, Xlsx, open_workbook_from_rs};
 use std::io::Cursor;
 use tracker_core::analysis::{Analysis, Quantity};
@@ -111,4 +114,57 @@ fn a_workbook_is_in_the_unit_that_was_typed() {
         let told = number(&row[1]);
         assert!((told / (one * real) - 1.0).abs() < 1e-6, "{told} {unit}");
     }
+}
+
+/// The words of everything that can be saved or copied.
+fn taken_out(s: &Session) -> Vec<String> {
+    let bytes = |format| s.export(format).unwrap().bytes().unwrap();
+    let text = |format| String::from_utf8(bytes(format)).unwrap();
+    let book = bytes(Format::Xlsx);
+    let page = |name| {
+        let cells = sheet(&book, name).concat();
+        let words: Vec<String> = cells.iter().map(ToString::to_string).collect();
+        words.join(" ")
+    };
+    let drawing = printed(&text(Format::Svg));
+    let words: Vec<&str> = drawing.split_whitespace().collect();
+    // A picture is the same drawing.
+    let [png, svg] = [Format::Png, Format::Svg].map(|format| s.export(format).unwrap());
+    assert_eq!((png.table, png.graph), (svg.table, svg.graph));
+    vec![
+        text(Format::Csv),
+        s.text_to_paste(),
+        words.join(" "),
+        page("About"),
+        page("Graph"),
+    ]
+}
+
+/// A file goes where the window is not there to say it.
+#[test]
+fn what_makes_the_results_doubtful_is_in_everything_taken_out() {
+    let doubts = [Doubt::HardlyMoved, Doubt::Misses];
+    for (mut s, model, doubt) in [
+        (at_rest(), Model::Line, Some(Doubt::HardlyMoved)),
+        (swinging(), Model::Line, Some(Doubt::Misses)),
+        (finished(), Model::Parabola, None),
+    ] {
+        s.draw(Kind::Position, Way::Up);
+        s.set_curve(Some(model));
+        for kind in [Kind::Position, Kind::Velocity] {
+            s.draw(kind, Way::Up);
+            for text in taken_out(&s) {
+                let told = |one: &Doubt| text.matches(&format!("Warning: {one}")).count();
+                let expected = doubts.map(|one| usize::from(doubt == Some(one)));
+                assert_eq!(doubts.each_ref().map(told), expected, "{kind:?}: {text}");
+            }
+        }
+    }
+    // Without a curve there is still the object to doubt.
+    let warning = format!("Warning: {}", Doubt::HardlyMoved);
+    let texts = taken_out(&at_rest());
+    assert!(
+        texts.iter().all(|text| text.contains(&warning)),
+        "{texts:?}"
+    );
 }

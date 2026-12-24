@@ -8,7 +8,7 @@ use egui_kittest::kittest::Queryable;
 use person::sample::{graph_the_sample, open_sample};
 use person::{LAPTOP, LAPTOP_AT_200, Person};
 use std::path::PathBuf;
-use tracker_app::model::{Kind, Step, Unit, Way};
+use tracker_app::model::{Format, Kind, Step, Unit, Way};
 use tracker_app::native::RULE;
 use tracker_core::demo;
 use tracker_core::project::Project;
@@ -61,7 +61,7 @@ fn centimetres_stay_centimetres_from_the_box_to_the_files() {
 
         let desk = &mut person.window.state_mut().desk;
         desk.save_to(file.clone());
-        desk.save_table_to(table.clone());
+        desk.export_to(Format::Csv, table.clone());
         person.wait("saving", |p| !p.session().is_unsaved() && table.is_file());
         let text = std::fs::read_to_string(&table).unwrap();
         let heading = text.lines().next().unwrap();
