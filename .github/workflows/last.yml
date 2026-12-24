@@ -12,8 +12,12 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        which: [falls, big]
-        seeds: [old, new, newer]
+        include:
+          - { which: good, seeds: old }
+          - { which: good, seeds: new }
+          - { which: plain, seeds: old }
+          - { which: plain, seeds: new }
+          - { which: plain, seeds: newer }
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:

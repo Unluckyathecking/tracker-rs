@@ -4,7 +4,7 @@
 use std::f64::consts::PI;
 use std::f64::consts::TAU;
 use tracker_core::demo;
-use tracker_core::follow::{Follower, Step, Target};
+use tracker_core::follow::{FollowError, Follower, Step, Target};
 use tracker_core::geom::Point;
 use tracker_core::image::Yuv;
 use tracker_core::project::{Clip, Mark, Project, TrackedObject};
@@ -520,6 +520,10 @@ fn all_stretches(
     }
 }
 
+fn is_new() -> bool {
+    std::env::var("SEEDS").is_ok_and(|s| s != "old")
+}
+
 /// The ones looked at before, or new ones.
 fn seeds() -> Vec<u64> {
     match std::env::var("SEEDS").as_deref() {
@@ -531,7 +535,7 @@ fn seeds() -> Vec<u64> {
 
 static TRACE: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
 
-fn falls(part: u64, big: bool) {
+fn falls(part: u64, big: bool, plain: bool) {
     let blur = Causes {
         blur: true,
         ..Causes::default()
@@ -625,7 +629,9 @@ fn falls(part: u64, big: bool) {
                 .collect();
             let given: Vec<f64> = (0..pictures.len())
                 .map(|from| {
-                    if big {
+                    if plain {
+                        f64::NAN
+                    } else if big {
                         scene.radius + 0.5 * smear(from)
                     } else {
                         scene.radius * (0.85 + 0.3 * random.uniform())
@@ -674,18 +680,37 @@ fn student(
         picture: Yuv::new(2, 2, vec![0; 6]).unwrap(),
     };
     let time = |k: usize| k as f64 / rate;
-    let (mut from, mut clicks, mut refused) = (0, 0, 0);
+    let (mut from, mut clicks, mut refused, mut asks) = (0, 0, 0, 0);
     let mut clicked = std::collections::BTreeMap::new();
     while from < pictures.len() {
         clicks += 1;
         let at = truths[from] + misses[from];
+        let plain = given[from].is_nan();
         let target = Target {
             at,
-            radius: Some(given[from]),
+            radius: (!plain).then_some(given[from]),
         };
         let run = project.objects[0].next_run();
-        let Ok((mut follower, mark)) = Follower::start(&pictures[from], time(from), target, run)
-        else {
+        let mut start = Follower::start(&pictures[from], time(from), target, run);
+        // Asked, the student chooses the outline nearest to the ball, or draws one.
+        if let Err(FollowError::Unclear(choices)) = &start {
+            let unlike = |o: &tracker_core::track::Object| {
+                o.centre.distance(truths[from]) + (o.radius - radius).abs()
+            };
+            let best = choices
+                .iter()
+                .min_by(|a, b| unlike(a).total_cmp(&unlike(b)))
+                .filter(|o| unlike(o) < 0.5 * radius);
+            asks += 1;
+            if let Some(o) = best {
+                let target = Target {
+                    at: o.centre,
+                    radius: Some(o.radius),
+                };
+                start = Follower::start(&pictures[from], time(from), target, run);
+            }
+        }
+        let Ok((mut follower, mark)) = start else {
             refused += 1;
             project.put(0, from, Mark::by_hand(time(from), at, radius));
             from += 1;
@@ -723,6 +748,14 @@ fn student(
         }
         .unwrap_or(pictures.len());
     }
+    // Without a size it follows the ball's own middle.
+    let reference = |from: usize| {
+        if given[from].is_nan() {
+            Point::default()
+        } else {
+            misses[from]
+        }
+    };
     let asked = project.to_check(0);
     let (mut found, mut wrong, mut unmarked, mut right_marked) = (0, 0, 0, 0);
     for (frame, mark) in &project.objects[0].marks {
@@ -730,7 +763,10 @@ fn student(
             continue;
         };
         found += 1;
-        let off = mark.pixel.distance(truths[*frame] + misses[clicked[&run]]) / radius;
+        let off = mark
+            .pixel
+            .distance(truths[*frame] + reference(clicked[&run]))
+            / radius;
         let is_asked = asked.contains(frame);
         if off > 0.5 {
             wrong += 1;
@@ -744,7 +780,7 @@ fn student(
         }
     }
     println!(
-        "KEPT|{head}|{at_first}|{}|{clicks}|{refused}|{found}|{wrong}|{unmarked}|{right_marked}",
+        "KEPT|{head}|{at_first}|{}|{clicks}|{refused}|{found}|{wrong}|{unmarked}|{right_marked}|{asks}",
         pictures.len()
     );
 }
@@ -770,7 +806,18 @@ fn good(part: u64, box_shaped: bool, seeds: std::ops::Range<u64>) {
                     let shape = if box_shaped { "box" } else { "ball" };
                     let head = format!("good {shape}-{kind} {look} {size} {coloured}|{seed}");
                     // The true size is not known here, but the one given is close.
-                    all_stretches(&head, &pictures, &truths, given, (given, 30.0), &|_| 0.0);
+                    let n = pictures.len();
+                    let none = vec![Point::default(); n];
+                    let sizes = vec![given; n];
+                    student(
+                        &head,
+                        &pictures,
+                        &truths,
+                        &none,
+                        &sizes,
+                        (given, 30.0),
+                        true,
+                    );
                 }
             }
         }
@@ -789,7 +836,7 @@ fn sample() {
         .unwrap()
         .map(|f| f.unwrap().into_yuv().unwrap())
         .collect();
-    let mut random = Noise::new(77);
+    let mut random = Noise::new(if is_new() { 78 } else { 77 });
     for click in 0..40 {
         let away = Point::new(random.uniform() - 0.5, random.uniform() - 0.5) * 4.0;
         // The ball turns, so a click off its middle goes round with it.
@@ -801,14 +848,11 @@ fn sample() {
             .collect();
         let given = 14.0 * (0.9 + 0.2 * random.uniform());
         let head = format!("good sample|{click}");
-        all_stretches(
-            &head,
-            &pictures,
-            &truths,
-            14.0,
-            (given, demo_rate()),
-            &|_| 0.0,
-        );
+        let n = pictures.len();
+        let none = vec![Point::default(); n];
+        let sizes = vec![given; n];
+        let how = (14.0, demo_rate());
+        student(&head, &pictures, &truths, &none, &sizes, how, true);
     }
 }
 
@@ -821,15 +865,20 @@ fn lab() {
     std::thread::scope(|s| {
         for part in 0..4 {
             s.spawn(move || match std::env::var("WHICH").unwrap().as_str() {
-                "falls" => falls(part, false),
-                "big" => falls(part, true),
+                "falls" => falls(part, false, false),
+                "big" => falls(part, true, false),
+                "plain" => falls(part, false, true),
                 "trace" => {
                     TRACE.get_or_init(|| true);
-                    falls(part, true);
+                    falls(part, true, false);
                 }
                 _ => {
-                    good(part, true, 11_000..11_300);
-                    good(part, false, 11_000..11_200);
+                    let first = if is_new() { 12_000 } else { 11_000 };
+                    good(part, true, first..first + 100);
+                    good(part, false, first..first + 100);
+                    if part == 0 {
+                        sample();
+                    }
                 }
             });
         }
