@@ -4,7 +4,7 @@ use tracker_core::calibration::Scale;
 use tracker_core::fit::Model;
 use tracker_core::geom::{Measured, Point};
 use tracker_core::kinematics::{MAX_WINDOW, MIN_WINDOW};
-use tracker_core::project::{Axis, FitChoice, quoted};
+use tracker_core::project::{Axis, FitChoice, LONGEST, quoted};
 
 pub fn number(text: &str) -> Result<f64, String> {
     match text.trim().parse::<f64>() {
@@ -51,6 +51,12 @@ pub fn point(text: &str) -> Result<Point, String> {
 
 /// A unit goes into the headings of tables, where other signs could start a formula.
 pub fn unit(text: &str) -> Result<&str, String> {
+    if text.chars().count() > LONGEST {
+        return Err(format!(
+            "{} is too long for a unit. Use up to {LONGEST} letters",
+            quoted(text)
+        ));
+    }
     if !text.is_empty() && text.chars().all(char::is_alphabetic) {
         Ok(text)
     } else {
@@ -142,6 +148,10 @@ mod tests {
             let unit = format!("1,2,3,4=1{unit}x");
             assert!(scale(&unit).unwrap_err().contains("letters"), "{unit}");
         }
+        // As much as a project takes, and no more.
+        assert!(scale(&format!("1,2,3,4=1{}", "m".repeat(LONGEST))).is_ok());
+        let long = scale(&format!("1,2,3,4=1{}", "m".repeat(LONGEST + 1)));
+        assert!(long.unwrap_err().contains("too long"));
         assert!(fit("z=line").is_err());
         assert!(fit("y=cubic").unwrap_err().contains("parabola"));
     }
