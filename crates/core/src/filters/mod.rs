@@ -11,6 +11,8 @@
 //! To add a filter, write its file, then add its `mod` line and its line in
 //! `filters!`. The compiler asks for the rest.
 
+mod average;
+mod background;
 mod chain;
 mod deinterlace;
 mod grey;
@@ -19,6 +21,8 @@ mod lookup;
 mod negative;
 mod player;
 mod shades;
+mod strobe;
+mod trails;
 
 pub use chain::{Chain, Clip};
 pub use player::Player;
@@ -36,6 +40,18 @@ const BLACK: u8 = 16;
 const WHITE: u8 = 235;
 /// The colour value of a grey.
 const NEUTRAL: u8 = 128;
+/// The most frames one filter may combine. Each picture held is about 3 MB at
+/// 1920 x 1080 and 12 MB at 4K, where the limit on memory allows about 40.
+const MOST_FRAMES: usize = 50;
+
+/// How the object differs from what is behind it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Object {
+    /// Lighter than what is behind it.
+    Light,
+    /// Darker than what is behind it.
+    Dark,
+}
 
 /// The darkest and lightest brightness that pictures may hold.
 #[derive(Clone, Copy)]
@@ -47,6 +63,14 @@ struct Greys {
 impl Greys {
     fn all(self) -> RangeInclusive<u8> {
         self.low..=self.high
+    }
+
+    /// The same, with one more value among them.
+    fn with(self, value: u8) -> Self {
+        Self {
+            low: self.low.min(value),
+            high: self.high.max(value),
+        }
     }
 }
 
@@ -77,6 +101,10 @@ filters! {
     grey: Greyscale,
     negative: Negative,
     shades: Shades,
+    background: Background,
+    average: Average,
+    trails: Trails,
+    strobe: Strobe,
     deinterlace: Deinterlace,
 }
 
@@ -147,6 +175,8 @@ pub enum FilterError {
     NoPictures,
     #[error("The video has no such frame.")]
     NoFrame,
+    #[error("The frame chosen as the background is past the end of the video.")]
+    NoBackground,
     #[error("A picture is {width} x {height}, which is not the size the filters were set up for.")]
     WrongSize { width: usize, height: usize },
 }
