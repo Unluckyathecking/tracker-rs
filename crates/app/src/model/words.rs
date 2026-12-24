@@ -40,7 +40,7 @@ pub fn curve_name(model: Model) -> &'static str {
 pub fn curve_hint(model: Model) -> &'static str {
     match model {
         Model::Line => "For a steady velocity",
-        Model::Parabola => "For a steady acceleration",
+        Model::Parabola => "For a steady acceleration, such as falling",
         Model::Sine => "For something that swings or bounces on a spring",
         Model::DampedSine => "For a swing that dies away",
         Model::Exponential => "For something that slows towards a limit",
