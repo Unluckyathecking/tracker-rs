@@ -137,4 +137,5 @@ def main():
     print(f"told in one place and not in another: {len(odd)}; not as worked out here: {len(differs)}")
 
 
-main()
+if __name__ == "__main__":
+    main()

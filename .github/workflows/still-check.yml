@@ -46,27 +46,8 @@ jobs:
       - run: packaging/programs.sh parts/programs-linux x86_64-unknown-linux-gnu
       - run: packaging/pack.sh linux parts download && mkdir unpacked && tar -C unpacked -xzf download/*.tar.gz
       - run: bash first_click/fetch.sh "$RUNNER_TEMP/films"
-      - name: Follow each film on the command line
-        run: /usr/bin/python3 person/still.py unpacked/*/opt-track "$RUNNER_TEMP/films" "$RUNNER_TEMP/seen/command"
-      - run: bash person/fetch.sh "$RUNNER_TEMP/clips"
-        if: always()
-      - name: Use the window on the same clip and on the swing
-        if: always()
-        run: |
-          sudo apt-get remove -qy ffmpeg > /dev/null
-          Xvfb :99 -screen 0 1366x768x24 > /dev/null 2>&1 &
-          for i in $(seq 50); do xdpyinfo > /dev/null 2>&1 && break; sleep 0.2; done
-          openbox > /dev/null 2>&1 &
-          sleep 1
-          folder=$(echo "$PWD"/unpacked/*)
-          for kind in fast swing; do
-            clip=$(echo "$RUNNER_TEMP/clips/$kind".m??)
-            /usr/bin/python3 person/trial.py $kind "$folder/Open Physics Tracker" \
-              "$clip" "$RUNNER_TEMP/seen/$kind" 2> "$RUNNER_TEMP/$kind.err" ||
-              { echo "$kind stopped early"; tail -1 "$RUNNER_TEMP/$kind.err"; }
-            pkill -f 'Open Physics Tracker' || true
-            echo "$kind: read on the screen in $(grep -c 'hardly moved' "$RUNNER_TEMP/seen/$kind/notes.txt") lines, in the table $(grep -c 'hardly moved' "$RUNNER_TEMP/seen/$kind/$kind.csv")"
-          done
+      - name: Follow the slides from a drawn circle
+        run: /usr/bin/python3 person/drawn.py unpacked/*/opt-track "$RUNNER_TEMP/films" "$RUNNER_TEMP/seen/drawn"
       - name: Lock the pictures
         if: always()
         run: |
