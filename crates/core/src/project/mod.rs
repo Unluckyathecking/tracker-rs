@@ -2,6 +2,7 @@
 
 mod check;
 mod file;
+mod parts;
 mod to_check;
 mod write;
 
@@ -23,7 +24,9 @@ use std::num::NonZeroUsize;
 
 /// One video, how it was filmed, and the objects measured in it.
 ///
-/// A new part of the program gets one field of its own here, optional or marked
+/// A tool of the window keeps what it needs in [`Project::tools`], through
+/// [`Project::part`] and [`Project::set_part`], and changes nothing here. Anything
+/// else that is new gets one field of its own, optional or marked
 /// `#[serde(default)]`, so that files without it still open. Put limits on its
 /// numbers and texts in `check.rs`, and raise the version in `file.rs`.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -41,6 +44,9 @@ pub struct Project {
     /// How many points each speed and acceleration is worked out from.
     pub window: usize,
     pub objects: Vec<TrackedObject>,
+    /// What each tool keeps, by its key.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub tools: BTreeMap<String, serde_json::Value>,
 }
 
 /// What identifies the video. Only its name is kept, so a project that is passed
@@ -223,6 +229,7 @@ impl Project {
             time_origin: None,
             window: DEFAULT_WINDOW,
             objects: Vec::new(),
+            tools: BTreeMap::new(),
         }
     }
 
