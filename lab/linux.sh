@@ -10,18 +10,8 @@ clicks() { desktop "$1" python3 lab/lab/clicks.py "$2" "$3" "$4" "built/${3%%-*}
 slow() { LP_NUM_THREADS=1 BEAT=0.4 clicks 3840x2160 work "$@"; }
 normal() { clicks 1366x768 work "$@"; }
 full() { CLIP_SCALE=3 clicks 1920x1080 work3 "$@"; }
-# Every press that was heard of, and what became of it.
-for way in burst refuse quick play jump; do
-  slow tell-slow $way
-  normal tell-normal $way
-  full tell-full $way
-done
-for turn in 1 2; do
-  slow tell-slow-$turn play
-  normal tell-normal-$turn play
-  full tell-full-$turn play
-done
-for way in pace gaps; do
-  normal after-normal $way
-  full after-full $way
-done
+# Every press that was heard of, and what became of it. The other sizes are done.
+for way in burst refuse quick play jump; do normal tell-normal $way; done
+for turn in 1 2; do normal tell-normal-$turn play; done
+for way in pace gaps; do normal after-normal $way; done
+for way in quick play jump; do normal before-normal $way; done

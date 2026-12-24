@@ -127,6 +127,8 @@ try:
     if way != "rate":
         # The first mark opens the graph, which makes the picture smaller.
         shoot(0)
+        # Or the magnifier may cover the number, now that the picture has moved.
+        desk.move(desk.width() / 2, 5)
         settle()
 
         def moved_on():
