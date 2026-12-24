@@ -4,11 +4,13 @@
 //! a frame has the same time in each.
 
 mod carry;
+mod centre;
 mod collision;
 mod contact;
 mod lines;
 mod steady;
 
+pub use centre::{Motion, Reference, centre_of_mass, relative};
 pub use collision::{Collision, Comparison, Restitution, Verdict, collide};
 pub use contact::{Contact, find_contact};
 pub use steady::{Moving, Span, Steady, steady};
@@ -82,6 +84,12 @@ pub enum BodyError {
     SpansOverlap,
     #[error("No clear collision was found. Mark the frames before and after the contact yourself.")]
     NoContact,
+    #[error("These objects are never seen in the same frame.")]
+    NeverTogether,
+    #[error(
+        "These objects are at different distances from the camera, so their positions cannot be combined."
+    )]
+    DifferentDistances,
     #[error("Choose at least one object.")]
     NoObjects,
     #[error(
