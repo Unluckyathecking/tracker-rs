@@ -15,7 +15,9 @@ left of a smooth path but none of the errors. The columns `d3 d4 d5` of clips wh
 known show how far that can be trusted.
 
 A link so slow that it hardly changes over 6 frames is lost to differences as well. Compare
-two files of one clip for that, with --against: the path is then the same in both.
+two files of one clip for that, with --against: the path is then the same in both. That
+gives the link of the difference between two tracks, not of the error in one. What goes
+wrong the same way in both files cancels, and what each does by itself adds up.
 """
 
 import csv
@@ -114,15 +116,16 @@ def spread(clips_of, of, rng, draws=100):
 def line(name, axis, group):
     """One line of the table. Each clip is places, true places and stated uncertainty."""
     rng = np.random.default_rng(1)
-    known = [(p - t) for p, t, _ in group if not np.isnan(t).all()]
-    kept, lost, offsets = [], 0, []
-    for e in known:
+    known = [p - t for p, t, _ in group] if not np.isnan(group[0][1]).all() else []
+    kept, places, lost, offsets = [], [], 0, []
+    for e, (p, _, _) in zip(known, group):
         if np.nanmax(np.abs(e - np.nanmedian(e))) > LOST:
             lost += 1
             continue
         # The first is the click, which tracking did not place.
         offsets.append(np.nanmean(e[1:]) - e[0])
         kept.append(e[1:])
+        places.append(p[1:])
     text = f"{name:<86}{axis} {len(kept) or len(group):3} {lost:3}"
     if kept:
         cov = links(kept)
@@ -136,7 +139,10 @@ def line(name, axis, group):
         text += f" {wide:5.2f} {curved[1] / curved[0]:5.2f}"
     else:
         text += " " * 73
-    places = [p[1:] for p, _, _ in group]
+        if not known:
+            places = [p[1:] for p, _, _ in group]
+        if not places:
+            return text
     for order in (3, 4, 5):
         link, size = from_differences(places, order)
         text += f" {link:5.2f}"
@@ -160,7 +166,7 @@ def main():
     print("".join(f" {'+' + str(k):>5}" for k in SHOWN), "    ±   fit    d3    d4    d5  d-size")
     for case, group in groups.items():
         for i, axis in enumerate("xy"):
-            print(line(case, axis, [(g[:, i], g[:, 2 + i], g[:, 4]) for g in group]))
+            print(line(case, axis, [(g[:, i], g[:, 2 + i], g[:, 4 + i]) for g in group]))
 
 
 main()

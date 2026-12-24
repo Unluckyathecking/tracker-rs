@@ -18,4 +18,4 @@ for link in (0.0, 0.3, 0.45, 0.8, 0.95):
                     # Once to and fro in 40 frames.
                     x = 300 + 100 * np.sin(2 * np.pi * t / 40)
                 px, py = error[t] + (x, y)
-                print(f"known link {link} {path},{clip},{t},{px:.5f},{py:.5f},{x:.5f},{y:.5f},0.05")
+                print(f"known link {link} {path},{clip},{t},{px:.5f},{py:.5f},{x:.5f},{y:.5f},0.05,0.05")

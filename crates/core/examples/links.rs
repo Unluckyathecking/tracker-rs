@@ -4,7 +4,7 @@
 //!     links follow VIDEO FRAME X Y RADIUS END   follow an object in a clip
 //!
 //! Prints rows for `measure/links.py`: case, clip, frame, x, y, true x, true y, and the
-//! stated uncertainty of x. A clip whose truth is not known has nothing under it.
+//! stated uncertainties of x and y. A clip whose truth is not known has nothing under it.
 
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -201,9 +201,9 @@ fn rows(
         };
         let p = mark.pixel;
         let truth = truth(step.frame).map_or(",".into(), |t| format!("{:.5},{:.5}", t.x, t.y));
-        let sigma = mark.cov.xx.sqrt();
+        let (a, b) = (mark.cov.xx.sqrt(), mark.cov.yy.sqrt());
         lines += &format!(
-            "{case},{clip},{},{:.5},{:.5},{truth},{sigma:.5}\n",
+            "{case},{clip},{},{:.5},{:.5},{truth},{a:.5},{b:.5}\n",
             step.frame, p.x, p.y
         );
     }
