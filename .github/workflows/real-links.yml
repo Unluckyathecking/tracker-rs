@@ -1,0 +1,35 @@
+name: Real links
+
+# Follows published clips and keeps the places found, for one day. Nothing of the clips
+# themselves is kept. Not for merging.
+on:
+  push:
+    branches: [real-links]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: real-links
+
+jobs:
+  follow:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup show active-toolchain || rustup toolchain install
+      - run: sudo apt-get update -q && sudo apt-get install -qy --no-install-recommends ffmpeg python3-numpy
+      - run: cargo build --release --locked -p tracker-core --example links
+      - run: bash real/fetch.sh /tmp/clips
+      - run: |
+          mkdir /tmp/notes
+          python3 -I real/outlines.py /tmp/clips /tmp/notes > /dev/null
+          python3 -I real/run.py /tmp/clips /tmp/notes /tmp/rows target/release/examples/links
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: rows
+          path: /tmp/rows
+          retention-days: 1
