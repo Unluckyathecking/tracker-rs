@@ -4,6 +4,7 @@ use super::Analysis;
 use crate::geom::Measured;
 use crate::kinematics::State;
 use crate::project::FitChoice;
+use crate::table::Coverage;
 
 /// Something that can be drawn against time.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -103,6 +104,14 @@ impl Analysis {
 
     fn about_table(&self) -> String {
         self.about("lengths, speeds and accelerations", "")
+    }
+
+    /// The same without what ± means, and in one line. [`Analysis::table`] carries it.
+    pub fn coverage(&self) -> Coverage {
+        Coverage {
+            full: self.about_table().trim_start().to_owned(),
+            brief: self.not_covered.clone(),
+        }
     }
 
     /// What the uncertainties of a curve's parameters stand for.

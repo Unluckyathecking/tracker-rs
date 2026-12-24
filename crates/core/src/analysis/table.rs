@@ -44,7 +44,7 @@ impl Analysis {
 
     /// Every point with its whole uncertainties. Those left out by the user have their
     /// place only, and are marked as left out. Show [`Analysis::about_uncertainties`]
-    /// with it.
+    /// with it. Graphs and workbooks made from it say what they need to by themselves.
     pub fn table(&self) -> Table {
         let used = self.rows.iter().map(Line::Used);
         let mut lines: Vec<Line> = used
@@ -77,6 +77,7 @@ impl Analysis {
             assumed,
         ));
         let table = Table::new(columns).expect("every column has an entry for each line");
+        let table = table.with_coverage(self.coverage());
         let left_out = (0..lines.len()).filter(|&k| matches!(lines[k], Line::LeftOut(_)));
         left_out.fold(table, |table, k| {
             table.with_left_out(k, true).expect("the line is there")
