@@ -58,12 +58,14 @@ fn face(speed: f64, unit: &str) -> String {
 fn speeds(ui: &mut Ui, session: &mut Session, screen: &mut Screen, unit: &str) {
     ui.label(RichText::new(ASKS).small()).on_hover_text(WHY);
     let filmed_at = session.project().filmed_at;
+    // Such a click is not meant for what lies under it. A key is.
+    let closes = screen.closes && ui.input(|i| i.pointer.any_click());
     let mut chosen = None;
     let mut choice = |ui: &mut Ui, rate: Option<f64>, face: String, name: String| {
         let face = RichText::new(face).small();
         let button = Button::selectable(filmed_at == rate, face).frame_when_inactive(true);
         let button = ui.add(button).accessible_name(name).on_hover_text(WHY);
-        if button.clicked() {
+        if button.clicked() && !closes {
             chosen = Some(rate);
         }
     };
