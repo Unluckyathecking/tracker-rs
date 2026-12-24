@@ -1,5 +1,7 @@
 //! Does what a person does, with the same events, and writes it down.
 
+pub mod sample;
+
 use eframe::egui::{
     DroppedFile, Event, Key, Modifiers, PointerButton, Pos2, Role, UiBuilder, Vec2, pos2, vec2,
 };

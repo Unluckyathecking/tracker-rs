@@ -1,5 +1,6 @@
 //! The one interface between the window and whatever decodes, tracks and saves.
 
+use super::{Answer, Work};
 use std::path::{Path, PathBuf};
 use tracker_core::follow::{Step, Target};
 use tracker_core::image::Yuv;
@@ -46,6 +47,9 @@ pub enum Job {
         text: String,
         to: PathBuf,
     },
+    /// Do something slow for a tool. It takes the place of the work before.
+    Work(Work),
+    StopWork,
 }
 
 /// What came of it.
@@ -77,6 +81,11 @@ pub enum News {
         version: Version,
     },
     TableSaved(PathBuf),
+    /// The work of the tool with this key has ended.
+    WorkDone {
+        tool: &'static str,
+        answer: Result<Answer, String>,
+    },
     /// Something could not be saved.
     Failed(String),
 }
