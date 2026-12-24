@@ -238,7 +238,17 @@ impl Table {
         &self.coverage
     }
 
-    /// Say what the uncertainties cover. Graphs and workbooks print it.
+    /// What its columns of uncertainties mean, if it has any.
+    pub(crate) fn about_uncertainties(&self) -> Option<String> {
+        let mut columns = self.columns.iter();
+        columns.any(|c| c.uncertainty_heading().is_some()).then(|| {
+            let full = &self.coverage.full;
+            let start = "Each number in a column headed ± is half the width of a 95 % interval.";
+            format!("{start} {full}").trim_end().to_owned()
+        })
+    }
+
+    /// Say what the uncertainties cover. Whatever is made from the table prints it.
     pub fn with_coverage(self, coverage: Coverage) -> Self {
         Self { coverage, ..self }
     }

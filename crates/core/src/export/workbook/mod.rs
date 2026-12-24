@@ -172,10 +172,7 @@ fn write_origin(
 ) -> Result<(), WorkbookError> {
     sheet.set_name("About")?;
     let made_with = format!("Open Physics Tracker {}", env!("CARGO_PKG_VERSION"));
-    let covers = format!(
-        "Each number in a column headed ± is half the width of a 95 % interval. {}",
-        table.coverage().full
-    );
+    let uncertainty = table.about_uncertainties();
     let mut lines = vec![
         ("Made with", made_with.as_str()),
         ("Video", &origin.video),
@@ -183,12 +180,8 @@ fn write_origin(
         ("Frame rate", &origin.frame_rate),
         ("Smoothing", &origin.smoothing),
     ];
-    if table
-        .columns()
-        .iter()
-        .any(|c| c.uncertainty_heading().is_some())
-    {
-        lines.push(("Uncertainty", covers.trim_end()));
+    if let Some(meaning) = &uncertainty {
+        lines.push(("Uncertainty", meaning));
     }
     if table.any_left_out() {
         let meaning = "Rows marked yes under \"left out\" were not used in any fit.";
