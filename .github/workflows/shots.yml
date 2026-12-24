@@ -6,6 +6,7 @@ on:
 
 permissions:
   contents: read
+  actions: read
 
 concurrency:
   group: shots
@@ -14,7 +15,7 @@ concurrency:
 jobs:
   linux:
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -27,12 +28,31 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends ffmpeg libwayland-dev \
             zenity xvfb openbox xdotool x11-utils libgl1-mesa-dri libglx-mesa0 libegl1 libxkbcommon-x11-0
-      - run: cargo build --locked -p tracker-app
+      # The program that people download, and not one built here.
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: "{programs-linux,ffmpeg-linux,notices,icons}"
+          path: parts
+          run-id: 51658527886
+          github-token: ${{ github.token }}
+      - run: |
+          packaging/pack.sh linux parts download
+          mkdir unpacked && tar -C unpacked -xzf download/*.tar.gz && ls unpacked/*
+          echo "APP=$(echo "$PWD"/unpacked/*)/Open Physics Tracker" >> "$GITHUB_ENV"
+          echo "CLIPS=$RUNNER_TEMP/clips" >> "$GITHUB_ENV"
+      - run: bash .github/shots/fetch.sh "$CLIPS"
       - run: mkdir -p shots && timeout 120 bash .github/shots/linux.sh probe
-      - run: cargo test --locked -p tracker-app --test shots
+      - run: cargo test --locked -p tracker-app --test shots -- --nocapture
       - run: timeout 1200 bash .github/shots/linux.sh
+      - name: Lock the pictures
+        if: always()
+        run: |
+          mkdir locked
+          tar -cf - shots | openssl cms -encrypt -binary -stream -aes256 -outform DER \
+            -out locked/shots.cms .github/shots/cert.pem
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
           name: linux
-          path: shots
+          path: locked
+          retention-days: 1

@@ -14,11 +14,11 @@ move() { xdotool mousemove "$(place "$1" "$left")" "$(place "$2" "$top")"; sleep
 
 # Each plan has a home of its own, or the next one is asked about its unsaved work.
 start() {
-  read -r _ width height scale < "$1"
+  read -r _ width height scale clip < "$1"
   XDG_STATE_HOME=$(mktemp -d -p "$homes" "$(basename "$1" .plan).XXXX")
   [ -n "${3:-}" ] && XDG_STATE_HOME=$3
   export XDG_STATE_HOME
-  WINIT_X11_SCALE_FACTOR=$scale target/debug/tracker-app ${2:+"$2"} >> shots/app.log 2>&1 &
+  WINIT_X11_SCALE_FACTOR=$scale "$APP" ${clip:+"$CLIPS/$clip"} >> shots/app.log 2>&1 &
   app=$!
   id=
   for _ in $(seq 60); do
@@ -89,9 +89,7 @@ if [ "${1:-}" = probe ]; then
   cat shots/size
   exit
 fi
-for clip in disc lit block; do
-  for scale in full double; do
-    replay "shots/$clip-$scale.plan" "shots/$clip.mkv"
-  done
+for plan in shots/one-*.plan shots/several-*.plan; do
+  replay "$plan"
 done
 exit $failed
