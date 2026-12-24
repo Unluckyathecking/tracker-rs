@@ -10,6 +10,7 @@ pub mod geom;
 pub mod image;
 pub mod kinematics;
 pub mod sequence;
+pub mod spectrum;
 pub mod synth;
 pub mod track;
 pub mod video;
