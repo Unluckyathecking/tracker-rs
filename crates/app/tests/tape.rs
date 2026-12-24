@@ -137,6 +137,8 @@ fn a_tape_is_saved_with_the_project_and_put_in_the_table() {
     let lines: Vec<&str> = text.lines().collect();
     assert_eq!(lines.len(), person.session().analysis().rows.len() + 1);
     assert!(lines[0].contains("Tape 1 / m") && lines[0].contains("± Tape 1 / m (95 %)"));
+    // The window is not there to say it.
+    assert!(text.contains("nearer to the camera or further away"));
     let saved = tracker_core::project::Project::open(&file).unwrap();
     assert_eq!(saved, project);
     assert_eq!(saved.tools.len(), 1);
