@@ -16,6 +16,18 @@ const LOOKS: [&str; 5] = ["footprint", "visible", "trail", "locked", "number_for
 /// Always the same frames as the points in the files seen. No public page says more.
 const KEY_FRAMES: &str = "keyFrames";
 const READ: [&str; 4] = ["name", "color", "mass", "framedata"];
+const AXES_LOOKS: [&str; 4] = ["name", "color", "grid_alpha", "grid_RGB"];
+/// The flags say whether each part is the same all through, as the numbers do.
+const STICK_PARTS: [&str; 8] = [
+    "name",
+    "color",
+    "stickmode",
+    "framedata",
+    "worldlengths",
+    "fixedtape",
+    "fixedlength",
+    "readonly",
+];
 
 /// More than anyone would mark.
 const MOST_BODIES: usize = 1000;
@@ -51,6 +63,9 @@ pub struct Tracks {
     pub sticks: Vec<Stick>,
     /// Names of parts of the point masses that this program does not know.
     unknown: BTreeSet<String>,
+    unknown_of_sticks: BTreeSet<String>,
+    unknown_of_axes: BTreeSet<String>,
+    has_axes: bool,
     kinds: BTreeSet<String>,
     others: usize,
     tapes: usize,
@@ -66,12 +81,18 @@ pub fn read(panel: Object) -> Result<Tracks, ImportError> {
                 let body = body(track, &mut tracks.unknown)?;
                 tracks.bodies.push(body);
             }
-            TAPE if track.is_true("stickmode")? => match stick(track)? {
-                Some(stick) => tracks.sticks.push(stick),
-                None => tracks.moving += 1,
-            },
+            TAPE if track.is_true("stickmode")? => {
+                match stick(track, &mut tracks.unknown_of_sticks)? {
+                    Some(stick) => tracks.sticks.push(stick),
+                    None => tracks.moving += 1,
+                }
+            }
             TAPE => tracks.tapes += 1,
-            AXES => {}
+            AXES => {
+                let is_known = |name: &str| LOOKS.contains(&name) || AXES_LOOKS.contains(&name);
+                tracks.unknown_of_axes.extend(track.unknown(is_known));
+                tracks.has_axes = true;
+            }
             _ => {
                 tracks.kinds.insert(quoted(&cleaned(track.kind())));
                 tracks.others += 1;
@@ -95,7 +116,17 @@ impl Tracks {
                 named(&self.kinds)
             )
         });
+        let axes = self.has_axes.then(|| match self.unknown_of_axes.len() {
+            0 => "How the axes were drawn.".into(),
+            _ => format!(
+                "How the axes were drawn, with parts that this program does not know: {}.",
+                named(&self.unknown_of_axes)
+            ),
+        });
+        let stick = (used > 0).then(|| "How the calibration stick was drawn, and its name.".into());
         [
+            axes,
+            stick,
             some(self.sticks.len() - used, "calibration stick"),
             some(self.moving, "calibration stick that changes"),
             some(self.tapes, "measuring tape"),
@@ -106,14 +137,22 @@ impl Tracks {
         .collect()
     }
 
-    pub fn warning(&self) -> Option<String> {
-        (!self.unknown.is_empty()).then(|| {
+    pub fn warnings(&self) -> impl Iterator<Item = String> {
+        let points = (!self.unknown.is_empty()).then(|| {
             format!(
                 "The point masses have parts that this program does not know: {}. Check that the \
                  points lie on the objects.",
                 named(&self.unknown)
             )
-        })
+        });
+        let sticks = (!self.unknown_of_sticks.is_empty()).then(|| {
+            format!(
+                "The calibration stick has parts that this program does not know: {}. Check that \
+                 the scale is right.",
+                named(&self.unknown_of_sticks)
+            )
+        });
+        points.into_iter().chain(sticks)
     }
 }
 
@@ -159,7 +198,9 @@ fn colour(track: Object) -> Result<Option<[u8; 3]>, ImportError> {
 }
 
 /// A calibration stick that stays in one place and keeps its length.
-fn stick(track: Object) -> Result<Option<Stick>, ImportError> {
+fn stick(track: Object, unknown: &mut BTreeSet<String>) -> Result<Option<Stick>, ImportError> {
+    let is_known = |name: &str| LOOKS.contains(&name) || STICK_PARTS.contains(&name);
+    unknown.extend(track.unknown(is_known));
     let ends = numbered(track.property("framedata")?)?;
     let lengths = numbered(track.property("worldlengths")?)?;
     let (Some(ends), Some(length)) = (only(ends), only(lengths)) else {
@@ -168,6 +209,7 @@ fn stick(track: Object) -> Result<Option<Stick>, ImportError> {
     let Some(ends) = Object::inside(ends) else {
         return Ok(None);
     };
+    unknown.extend(ends.unknown(|name| matches!(name, "x1" | "y1" | "x2" | "y2")));
     let length = length
         .text()
         .and_then(|text| text.trim().parse::<f64>().ok());
