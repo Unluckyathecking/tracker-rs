@@ -48,7 +48,7 @@ order: 12
 <ul>
 <li>Mark each object separately, and plot its position against time.</li>
 <li>If friction is balanced, each gives one straight line before the collision and another after it. The gradient is the velocity. An object moving the other way has a negative gradient, and the minus sign matters.</li>
-<li>Fit one line to the points just before and another to the points just after. Leave out the frames where the objects touch.</li>
+<li>Fit one line to the points just before and another to the points just after. Leave out the frames where the objects touch. No warning does not prove that a line is right, so <a href="/guides/#curve">look at how the points lie around it</a>.</li>
 <li>Take each velocity from the gradient of its line, not from the speeds in the table. The program works out each speed from the frames around it, so close to the collision those speeds mix before and after.</li>
 <li>If the lines curve, something else is pushing, such as friction or a slope. An object can also slow down by too little to see on the graph.</li>
 <li>If you could not balance friction, as with balls on a table or a trolley that bounces back, use only the points close to the collision on each side. The object has less time to slow down, but fewer points make each gradient less certain.</li>
