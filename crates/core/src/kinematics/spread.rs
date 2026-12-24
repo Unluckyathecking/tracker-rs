@@ -7,7 +7,11 @@
 
 use super::{Datum, median, nearest_range};
 use crate::geom::small_sample_widening_between;
-use nalgebra::{SMatrix, SVector};
+use nalgebra::SMatrix;
+use std::ops::Range;
+use stretch::{POWERS, Stretch, cut, powers, shares};
+
+mod stretch;
 
 /// Points in a stretch: enough for a quartic to leave a link between neighbours to see.
 const STRETCH: usize = 15;
@@ -15,8 +19,6 @@ const STRETCH: usize = 15;
 const SHORT_STRETCH: usize = 11;
 /// Runs this long, and tracks with as many stretches as one has, are judged by stretches.
 const LONG: usize = 2 * STRETCH;
-/// Constant to fourth power.
-const POWERS: usize = 5;
 /// Stretches to either side whose bends are averaged, since one alone is too noisy.
 const NEIGHBOURS: usize = 7;
 /// A stretch that fits this many times worse than a good one holds a bounce or a slip.
@@ -94,18 +96,22 @@ impl Noise {
         }
     }
 
+    /// How much of each point's error the next one keeps.
+    fn fades(&self, points: &[Datum]) -> Vec<f64> {
+        let kept = |p: &[Datum]| self.link.powf((p[1].time - p[0].time) / self.step);
+        std::iter::once(0.0)
+            .chain(points.windows(2).map(kept))
+            .collect()
+    }
+
     /// Variance of a weighted sum of places.
-    fn variance(&self, points: &[Datum], weights: impl Iterator<Item = f64>) -> f64 {
-        let parts: Vec<f64> = weights.zip(points).map(|(w, p)| w * p.sigma).collect();
-        let mut sum: f64 = parts.iter().map(|part| part * part).sum();
-        if self.link > 0.0 {
-            for (j, later) in parts.iter().enumerate() {
-                for (i, earlier) in parts[..j].iter().enumerate() {
-                    let between = points[j].time - points[i].time;
-                    let frames = (between / self.step).round().max(1.0);
-                    sum += 2.0 * earlier * later * self.link.powi(frames as i32);
-                }
-            }
+    fn variance(&self, points: &[Datum], fades: &[f64], weights: impl Iterator<Item = f64>) -> f64 {
+        let (mut sum, mut last, mut carried) = (0.0, 0.0, 0.0);
+        for ((weight, point), fade) in weights.zip(points).zip(fades) {
+            let part = weight * point.sigma;
+            carried = (carried + last) * fade;
+            sum += part * (part + 2.0 * carried);
+            last = part;
         }
         sum.max(0.0) * self.level * self.level
     }
@@ -188,69 +194,16 @@ fn at(terms: &[f64], x: f64) -> f64 {
     terms.iter().rev().fold(0.0, |sum, term| sum * x + term)
 }
 
-/// A quartic through some neighbouring points.
-struct Stretch {
-    middle: f64,
-    /// Half of the time it lasts.
-    half: f64,
-    /// Coefficients of the third and fourth powers of the time from the middle.
-    bend: [f64; 2],
-    /// Each point's share in them.
-    shares: Vec<[f64; 2]>,
-    /// Sum of the squares of what is left over, in stated uncertainties.
-    own: f64,
-    /// Sum of the products of neighbours.
-    together: f64,
-}
-
-fn cut(run: &[Datum], length: usize) -> Vec<Stretch> {
-    let stretches: Option<Vec<Stretch>> = run.windows(length).map(Stretch::new).collect();
-    stretches.unwrap_or_default()
-}
-
-impl Stretch {
-    fn new(points: &[Datum]) -> Option<Self> {
-        let (first, last) = (points.first()?, points.last()?);
-        let (middle, half) = (
-            (first.time + last.time) / 2.0,
-            (last.time - first.time) / 2.0,
-        );
-        let shares = shares::<POWERS>(points, middle, half)?;
-        let above = |p: &Datum| p.value - first.value;
-        let curve = shares
-            .iter()
-            .zip(points)
-            .fold(SVector::<f64, POWERS>::zeros(), |sum, (share, p)| {
-                sum + share * above(p)
-            });
-        let left: Vec<f64> = points
-            .iter()
-            .map(|p| (above(p) - powers::<POWERS>((p.time - middle) / half).dot(&curve)) / p.sigma)
-            .collect();
-        let real = |c: &SVector<f64, POWERS>| [c[3] / half.powi(3), c[4] / half.powi(4)];
-        Some(Self {
-            middle,
-            half,
-            bend: real(&curve),
-            shares: shares.iter().map(real).collect(),
-            own: left.iter().map(|r| r * r).sum(),
-            together: left.windows(2).map(|r| r[0] * r[1]).sum(),
-        })
-    }
-
-    /// Sum of squares for each point to spare.
-    fn misfit(&self) -> f64 {
-        self.own / (self.shares.len() - POWERS) as f64
-    }
-}
-
 /// How a run bends more than a quadratic can.
 pub(super) struct Bends<'a> {
     points: &'a [Datum],
     window: usize,
     noise: &'a Noise,
     length: usize,
+    fades: Vec<f64>,
     stretches: Vec<Stretch>,
+    /// Half of the time that most stretches last.
+    usual: f64,
     /// Variance of each stretch's bend.
     variances: Vec<[f64; 2]>,
 }
@@ -268,8 +221,10 @@ impl<'a> Bends<'a> {
         } else {
             Vec::new()
         };
+        let fades = noise.fades(points);
         let variance = |(first, stretch): (usize, &Stretch)| {
-            [0, 1].map(|k| noise.variance(&points[first..], stretch.shares.iter().map(|s| s[k])))
+            let shares = |k: usize| stretch.shares.iter().map(move |s| s[k]);
+            [0, 1].map(|k| noise.variance(&points[first..], &fades[first..], shares(k)))
         };
         let variances = stretches.iter().enumerate().map(variance).collect();
         Self {
@@ -277,9 +232,27 @@ impl<'a> Bends<'a> {
             window,
             noise,
             length,
+            usual: median(stretches.iter().map(|s| s.half).collect()),
+            fades,
             stretches,
             variances,
         }
+    }
+
+    /// Whether a stretch reaches across no gap, where it would say little about the bend
+    /// on either side.
+    fn is_whole(&self, first: usize) -> bool {
+        self.stretches[first].half <= 1.5 * self.usual
+    }
+
+    /// The stretch about a window that fits best.
+    fn holding(&self, window: &Range<usize>) -> Option<usize> {
+        let about = (window.end.saturating_sub(self.length)..=window.start)
+            .filter(|first| *first < self.stretches.len());
+        let misfit = |first: &usize| self.stretches[*first].misfit();
+        let best = |a: &usize, b: &usize| misfit(a).total_cmp(&misfit(b));
+        let whole = about.clone().filter(|first| self.is_whole(*first));
+        whole.min_by(best).or_else(|| about.min_by(best))
     }
 
     /// Standard uncertainty of the speed and of the acceleration at a point.
@@ -291,13 +264,7 @@ impl<'a> Bends<'a> {
             .map(|p| (p.time - now).abs())
             .fold(0.0, f64::max);
         let shares = shares::<3>(points, now, unit)?;
-        let holding = (range.end.saturating_sub(self.length)..=range.start)
-            .filter(|first| *first < self.stretches.len())
-            .min_by(|a, b| {
-                self.stretches[*a]
-                    .misfit()
-                    .total_cmp(&self.stretches[*b].misfit())
-            });
+        let holding = self.holding(&range);
         let misfit = holding.map_or(0.0, |first| self.stretches[first].misfit());
         // Nothing smooth fits near a bounce, so its misfit counts as scatter there.
         let rougher = if misfit > self.noise.worst {
@@ -319,7 +286,10 @@ impl<'a> Bends<'a> {
             let (third, fourth) = (from(3).powi(2), from(4).powi(2));
             // Away from its middle, a stretch's fourth power bends as a third does.
             let missed = third * (bend[0] + (4.0 * off).powi(2) * bend[1]) + fourth * bend[1];
-            (self.noise.variance(points, weights()) * rougher + missed).sqrt()
+            let scatter = self
+                .noise
+                .variance(points, &self.fades[range.start..], weights());
+            (scatter * rougher + missed).sqrt()
         }))
     }
 
@@ -331,7 +301,9 @@ impl<'a> Bends<'a> {
         }
         let near =
             first.saturating_sub(NEIGHBOURS)..self.stretches.len().min(first + NEIGHBOURS + 1);
-        let good: Vec<usize> = near.filter(|i| is_good(&self.stretches[*i])).collect();
+        let alike =
+            |i: &usize| is_good(&self.stretches[*i]) && self.is_whole(*i) == self.is_whole(first);
+        let good: Vec<usize> = near.filter(alike).collect();
         let clear = if self.points.len() >= LONG {
             1.0
         } else {
@@ -350,42 +322,4 @@ impl<'a> Bends<'a> {
             }
         })
     }
-}
-
-fn powers<const N: usize>(u: f64) -> SVector<f64, N> {
-    SVector::from_fn(|k, _| u.powi(k as i32))
-}
-
-/// Each point's share in the coefficients of the polynomial that fits them best, in
-/// powers of the time from `middle` over `unit`.
-fn shares<const N: usize>(
-    points: &[Datum],
-    middle: f64,
-    unit: f64,
-) -> Option<Vec<SVector<f64, N>>> {
-    if points.len() < N || unit <= 0.0 {
-        return None;
-    }
-    // Only their ratios matter, and squares of tiny lengths would be lost.
-    let typical = points[0].sigma;
-    let rows: Vec<(SVector<f64, N>, f64)> = points
-        .iter()
-        .map(|p| {
-            (
-                powers((p.time - middle) / unit),
-                (typical / p.sigma).powi(2),
-            )
-        })
-        .collect();
-    let normal = rows
-        .iter()
-        .fold(SMatrix::<f64, N, N>::zeros(), |sum, (row, weight)| {
-            sum + row * row.transpose() * *weight
-        });
-    let inverse = normal.try_inverse()?;
-    Some(
-        rows.iter()
-            .map(|(row, weight)| inverse * row * *weight)
-            .collect(),
-    )
 }
