@@ -55,10 +55,19 @@ pub fn piped(table: &Table) -> String {
 
 impl Curve {
     pub fn print_notes(&self) {
-        for text in &self.warnings {
-            note(&format!("Warning: {text}"));
-        }
+        warnings(&self.warnings);
         notes(&self.notes);
+    }
+}
+
+/// What makes every number doubtful. [`Curve::print_notes`] says it beside a curve.
+pub fn warnings_without_curve(analysis: &Analysis) {
+    warnings(&analysis.doubts);
+}
+
+fn warnings(warnings: &[impl std::fmt::Display]) {
+    for text in warnings {
+        note(&format!("Warning: {text}"));
     }
 }
 
