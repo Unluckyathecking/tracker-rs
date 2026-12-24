@@ -1,5 +1,6 @@
 //! The video, and everything that can be done by pointing at it.
 
+use super::prompt::named;
 use super::screen::Screen;
 use super::toolbox::Toolbox;
 use super::view::View;
@@ -132,7 +133,7 @@ fn canvas(ui: &Ui, session: &Session, view: View, takes_clicks: bool) -> Respons
         }
         Aim::Object(Tool::Mark) => "Video. Arrow keys move the cross, Enter puts a point there",
     };
-    response.widget_info(|| WidgetInfo::labeled(Role::Canvas, true, name));
+    response.widget_info(|| WidgetInfo::labeled(Role::Canvas, true, named(session, name)));
     if takes_clicks {
         response.on_hover_and_drag_cursor(CursorIcon::Crosshair)
     } else {

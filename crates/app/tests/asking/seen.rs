@@ -116,7 +116,7 @@ fn a_very_small_rival_still_looks_like_a_circle() {
 
 /// Where these words are, all of them on show and none on the video. They are whole
 /// sentences. A title is read out together with its hint, so more may follow it there.
-fn words_on_show(person: &Person<'_>, size: Vec2, words: &str) -> Rect {
+pub fn words_on_show(person: &Person<'_>, size: Vec2, words: &str) -> Rect {
     assert!(words.ends_with(['.', '?']), "{words}");
     let is_it = |node: &AccessKitNode<'_>| {
         let value = node.value().unwrap_or_default();
