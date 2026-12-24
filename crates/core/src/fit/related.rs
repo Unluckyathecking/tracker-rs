@@ -110,12 +110,12 @@ impl<'a> Scatter<'a> {
         self.freedom < 3 * WAVES
     }
 
-    /// Whether these are too few points for links that reach so far. Found by trying
+    /// Whether a link was found and these are too few points for its reach. Found by trying
     /// links of many lengths: with fewer, the intervals hold the truth less than nine
     /// times in ten.
     pub fn is_too_short_for(&self, spread: &Spread) -> bool {
         const ENOUGH: f64 = 20.0;
-        spread.linked * ENOUGH > self.order.len() as f64
+        spread.linked > 1.0 && spread.linked * ENOUGH > self.order.len() as f64
     }
 
     /// Correlation between the misses of neighbours in time.
