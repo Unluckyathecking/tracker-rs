@@ -49,9 +49,11 @@ elif how == "tell":
     change(SIGHT, "        acts.insert(act.nth);\n", '        acts.insert(act.nth);\n        eprintln!("refused {} {why:?}", act.nth);\n')
     change(
         SIGHT,
-        "            refused.said = Some((self.pass, session.frame()));\n",
-        '            refused.said = Some((self.pass, session.frame()));\n'
-        '            eprintln!("said {}", refused.acts.iter().map(u64::to_string).collect::<Vec<_>>().join(" "));\n',
+        "        refused.said.get_or_insert(self.pass);\n",
+        "        if refused.said.is_none() {\n"
+        '            eprintln!("said {}", refused.acts.iter().map(u64::to_string).collect::<Vec<_>>().join(" "));\n'
+        "        }\n"
+        "        refused.said.get_or_insert(self.pass);\n",
     )
     change(
         "crates/app/src/ui/video.rs",
