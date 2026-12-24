@@ -1,7 +1,8 @@
 //! The graph's numbers, worked out again only when something they depend on changes.
 
-use super::Session;
 use super::objects::{self, Listed, SHOWN};
+use super::zero::Basis;
+use super::{Aim, Session};
 use tracker_core::analysis::Analysis;
 use tracker_core::fit::Fit;
 
@@ -19,6 +20,21 @@ pub(super) struct Worked {
     pub objects: Vec<Listed>,
     /// The other objects that have marks, by their place in the project.
     pub others: Vec<Other>,
+    /// The step to undo that this came with.
+    step: u64,
+    /// What all of them are measured from.
+    basis: Basis,
+    /// What they were measured from before a change to one of them moved that, for as
+    /// long as it is told.
+    pub before: Option<Basis>,
+}
+
+impl Worked {
+    /// What a change to one object did to the zero of the others. It is put into words
+    /// from how things stand now, so that it is never about what has gone since.
+    pub fn moved(&self) -> Option<String> {
+        self.basis.moved_since(self.before.as_ref()?)
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -51,6 +67,9 @@ impl Session {
             None => (None, Vec::new()),
         };
         let unchecked = object.fit.and_then(|choice| analysis.unchecked(choice));
+        let objects = objects::listed(self.project());
+        let basis = Basis::of(self.project(), &objects);
+        let before = self.before_it_moved(&basis);
         self.worked = Worked {
             of,
             analysis,
@@ -58,9 +77,27 @@ impl Session {
             fit,
             fit_notes,
             unchecked,
-            objects: objects::listed(self.project()),
+            objects,
             others: self.work_out_others(),
+            step: self.history.step(),
+            basis,
+            before,
         };
+    }
+
+    /// What things were measured from before the zero moved, if that is still to be told.
+    /// It is until the next change made with the graph in sight: clicks on the video go
+    /// on before anybody reads it, and all that a run finds is one change.
+    fn before_it_moved(&self, now: &Basis) -> Option<Basis> {
+        let last = &self.worked;
+        if now.moved_since(&last.basis).is_some() {
+            return Some(last.basis.clone());
+        }
+        let is_seen = self.is_settled() && self.aim() == Aim::Nothing;
+        let goes_on = last.step == self.history.step() || !is_seen;
+        let before = last.before.as_ref().filter(|_| goes_on)?;
+        now.moved_since(before)?;
+        Some(before.clone().renamed(now))
     }
 
     /// What is wrong with the scale or the axes is wrong for all, and told once.
