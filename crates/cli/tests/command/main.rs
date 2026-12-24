@@ -1,6 +1,7 @@
 //! The program as a user runs it.
 
 mod from_tracker;
+mod pairs;
 mod strangers;
 
 use std::fs;
