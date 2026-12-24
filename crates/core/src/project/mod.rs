@@ -91,6 +91,15 @@ pub struct TrackedObject {
     /// Frames whose marks are kept but not used.
     #[serde(default)]
     pub left_out: BTreeSet<usize>,
+    /// The first frame after each bounce or hit that the user has confirmed. It tells
+    /// of the video and not of the marks, so it stays when those change.
+    #[serde(default)]
+    pub bounces: BTreeSet<usize>,
+    /// The frame of the last point before each gap that the user wants estimates in.
+    /// It counts only while that point is used and there is a gap after it. It stays
+    /// when the point is taken away or left out, and works again if the point returns.
+    #[serde(default)]
+    pub filled: BTreeSet<usize>,
     pub fit: Option<FitChoice>,
 }
 
