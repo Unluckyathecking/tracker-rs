@@ -249,6 +249,51 @@ fn clicks_that_each_take_hold_of_something_at_rest_are_told() {
     assert!(is_still(&project));
 }
 
+/// Whoever clicks a fast ball twice for one place each, and then gets the wall behind it, has
+/// the wall in the curve.
+#[test]
+fn clicks_before_something_at_rest_do_not_show_that_it_moved() {
+    let fast = |t: f64| Point::new(20.0 * t * RATE - 400.0, 0.0);
+    for alone in [[0, 1], [10, 11], [10, 20]] {
+        let mut rng = Noise::new(7);
+        let mut project = empty(1920, MARKS);
+        let mut wall = 0;
+        for frame in alone {
+            follow(&mut project, wall..frame, at_rest, SHARP, &mut rng);
+            follow(&mut project, frame..frame + 1, fast, SHARP, &mut rng);
+            wall = frame + 1;
+        }
+        follow(&mut project, wall..MARKS, at_rest, SHARP, &mut rng);
+        assert_eq!(project.objects[0].marks.len(), MARKS);
+        assert!(is_still(&project), "{alone:?}");
+    }
+
+    // One of them, and a place put by hand.
+    let mut rng = Noise::new(8);
+    let mut project = empty(1920, MARKS);
+    follow(&mut project, 0..1, fast, SHARP, &mut rng);
+    project.put(
+        0,
+        1,
+        Mark::by_hand(1.0 / RATE, Point::new(960.0, 540.0), 12.0),
+    );
+    follow(&mut project, 2..MARKS, at_rest, SHARP, &mut rng);
+    assert!(is_still(&project));
+}
+
+/// The wall was followed first, and it is still in the curve.
+#[test]
+fn clicks_after_the_wall_was_followed_do_not_show_that_it_moved() {
+    let mut rng = Noise::new(9);
+    let mut project = empty(1920, MARKS);
+    follow(&mut project, 0..MARKS - 2, at_rest, SHARP, &mut rng);
+    let ball = |t: f64| Point::new(20.0 * t * RATE - 400.0, 0.0);
+    for frame in [MARKS - 2, MARKS - 1] {
+        follow(&mut project, frame..frame + 1, ball, SHARP, &mut rng);
+    }
+    assert!(is_still(&project));
+}
+
 #[test]
 fn nothing_is_said_of_few_marks_or_of_places_put_by_hand() {
     let mut rng = Noise::new(5);

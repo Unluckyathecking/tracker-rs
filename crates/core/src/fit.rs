@@ -61,7 +61,9 @@ pub enum Doubt {
     /// object. [`Project::analyse`](crate::project::Project::analyse) finds this, not the fit.
     ///
     /// The words also hold for something that really is at rest, or that only turns.
-    #[error("This object hardly moved in the picture. Is the circle round the right thing?")]
+    #[error(
+        "This object hardly moved in the picture. Is the circle round the right thing? If it lay still at first, this warning can be wrong."
+    )]
     HardlyMoved,
     /// Something is wrong, and the parameters may mean little. Their uncertainties rest on
     /// the points scattering about the right curve, so here they can come out far too small
