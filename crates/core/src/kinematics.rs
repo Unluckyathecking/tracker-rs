@@ -158,6 +158,24 @@ fn states<R: AsRef<[Sample]>>(runs: &[R], window: usize, errors: Errors) -> Vec<
         .collect()
 }
 
+/// How far these lie from the parabolas that fit them best, as a sum of squares in
+/// their own uncertainties. None if there are too few.
+pub(crate) fn misfit(samples: &[Sample]) -> Option<f64> {
+    let along = |value: fn(&Sample) -> (f64, f64)| {
+        let least = least_sigma(samples.iter().map(value));
+        let datum = |s: &Sample| Datum {
+            time: s.time,
+            value: value(s).0,
+            sigma: value(s).1.max(least),
+            noise: 1.0,
+        };
+        let data: Vec<Datum> = samples.iter().map(datum).collect();
+        Some(quadratic(&data, data.first()?.time)?.chi2)
+    };
+    let across = along(|s| (s.position.x, s.cov.sigma_x()))?;
+    Some(across + along(|s| (s.position.y, s.cov.sigma_y()))?)
+}
+
 /// Whether [`differentiate`] keeps a sample.
 pub(crate) fn is_usable(s: &Sample) -> bool {
     let c = s.cov;

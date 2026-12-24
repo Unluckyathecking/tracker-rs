@@ -7,7 +7,7 @@ mod room;
 mod to_check;
 mod write;
 
-pub use check::quoted;
+pub use check::{MOST_BOUNCES, quoted};
 pub use file::ProjectError;
 pub use room::Parts;
 pub(crate) use to_check::may_be_wrong;
@@ -98,8 +98,9 @@ pub struct TrackedObject {
     /// place, or one put by hand, so ask [`Project::to_check`].
     #[serde(default)]
     pub to_check: BTreeSet<usize>,
-    /// The first frame after each bounce or hit that the user has confirmed. It tells
-    /// of the video and not of the marks, so it stays when those change.
+    /// The first frame after each bounce or hit that the user has confirmed, up to
+    /// [`MOST_BOUNCES`]. It tells of the video and not of the marks, so it stays when those
+    /// change.
     #[serde(default)]
     pub bounces: BTreeSet<usize>,
     /// The gaps that the user wants estimates in: the frames of the points before and

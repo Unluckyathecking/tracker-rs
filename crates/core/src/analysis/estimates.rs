@@ -23,6 +23,9 @@ const TWO_CLICKS: &str = "The points before and after this gap come from differe
 const RULER: &str = "The scale comes from marks along a ruler, and the uncertainty of an estimate \
      cannot allow for their errors yet. Place the missing points by hand instead.";
 
+const BOUNCED: &str = "There is a bounce in this gap, so the motion in it is not smooth. Place the \
+     missing points by hand instead.";
+
 const NOT_PLACED: &str =
     "The places in this gap could not be worked out. Check the scale and the axes.";
 
@@ -110,8 +113,8 @@ impl Analysis {
     }
 
     /// The last point before a gap, and the points to judge the motion by. They must
-    /// share the error of one click, and none of them may be waiting to be checked: one
-    /// wrong place would carry the estimates off with it.
+    /// share the error of one click, with no bounce among them, and none of them may be
+    /// waiting to be checked: one wrong place would carry the estimates off with it.
     fn beside(&self, gap: &Gap) -> Result<(&Row, Vec<Sample>), String> {
         let end = self.rows.partition_point(|row| row.frame <= gap.after);
         let (before, after) = self.rows.split_at(end);
@@ -121,14 +124,20 @@ impl Analysis {
         if last.run.is_none() || last.run != next.run {
             return Err(TWO_CLICKS.into());
         }
-        let is_alike = |row: &&Row| row.run == last.run;
+        if self.is_split(last.frame, next.frame) {
+            return Err(BOUNCED.into());
+        }
+        let is_alike = |row: &&Row| {
+            let (low, high) = (row.frame.min(last.frame), row.frame.max(last.frame));
+            row.run == last.run && !self.is_split(low, high)
+        };
         let mut near: Vec<&Row> = before.iter().rev().filter(is_alike).take(SIDE).collect();
         near.reverse();
         near.extend(after.iter().filter(is_alike).take(SIDE));
         if let Some(why) = unchecked(&near) {
             return Err(why);
         }
-        Ok((last, near.into_iter().map(sample).collect()))
+        Ok((last, near.into_iter().map(Row::sample).collect()))
     }
 }
 
@@ -148,16 +157,19 @@ fn unchecked(rows: &[&Row]) -> Option<String> {
     })
 }
 
-fn sample(row: &Row) -> Sample {
-    let Vector { x, y } = row.state.position;
-    Sample {
-        time: row.state.time,
-        position: Point::new(x.value, y.value),
-        cov: Cov2 {
-            xx: x.sigma * x.sigma,
-            xy: 0.0,
-            yy: y.sigma * y.sigma,
-        },
+impl Row {
+    /// As it was measured.
+    pub(super) fn sample(&self) -> Sample {
+        let Vector { x, y } = self.state.position;
+        Sample {
+            time: self.state.time,
+            position: Point::new(x.value, y.value),
+            cov: Cov2 {
+                xx: x.sigma * x.sigma,
+                xy: 0.0,
+                yy: y.sigma * y.sigma,
+            },
+        }
     }
 }
 

@@ -1,7 +1,7 @@
 //! What the user should know before trusting the numbers.
 
 use super::runs::{ENOUGH, Used, is_wanted};
-use super::{Gap, Row, repeats};
+use super::{Gap, Row, repeats, split};
 use crate::calibration::CLICK_SIGMA;
 use crate::project::{Project, TrackedObject, quoted};
 use crate::table::{Decimal, Value};
@@ -18,7 +18,7 @@ pub(super) fn notes(
     object: &TrackedObject,
     used: &Used,
     rows: &[Row],
-    gaps: &[Gap],
+    (gaps, bounces): (&[Gap], &[usize]),
 ) -> Vec<String> {
     if object.marks.is_empty() {
         return Vec::new();
@@ -37,6 +37,7 @@ pub(super) fn notes(
         lost_at_end(project, object, rows),
         missing(gaps),
         restarted(rows),
+        split::note(bounces),
         zero_elsewhere(project, object, rows),
         left_out(object),
         without_speed(rows),

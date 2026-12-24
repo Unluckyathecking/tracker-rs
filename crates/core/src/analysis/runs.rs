@@ -1,6 +1,6 @@
 //! Which marks are used, and how certain each one is.
 
-use super::{LeftOut, Row, click_error};
+use super::{LeftOut, Row, click_error, split};
 use crate::calibration::{CLICK_SIGMA, Mapping};
 use crate::geom::Cov2;
 use crate::kinematics::{
@@ -152,7 +152,8 @@ fn times(cov: Cov2, k: f64) -> Cov2 {
     }
 }
 
-/// Speeds and accelerations, never worked out across a step between two runs.
+/// Speeds and accelerations, never worked out across a step between two runs or across a
+/// bounce.
 pub(super) fn rows(
     project: &Project,
     object: &TrackedObject,
@@ -161,15 +162,18 @@ pub(super) fn rows(
 ) -> Vec<Row> {
     // Places put by hand share nothing, so together they count as one run. They are
     // so much rougher than tracking that each kind is judged by itself.
-    let mut runs: BTreeMap<Option<u32>, Vec<&Point>> = BTreeMap::new();
-    for point in points {
-        runs.entry(point.run).or_default().push(point);
+    let mut runs: BTreeMap<(Option<u32>, usize), Vec<&Point>> = BTreeMap::new();
+    let sides = split::sides(object, points.iter().map(|point| point.frame));
+    for (point, side) in points.iter().zip(sides) {
+        runs.entry((point.run, side)).or_default().push(point);
     }
-    let by_hand: Vec<Vec<&Point>> = runs.remove(&None).into_iter().collect();
-    let judged = by_hand.iter().all(|places| places.len() >= ENOUGH);
-    let followed: Vec<Vec<&Point>> = runs.into_values().collect();
+    let (by_hand, followed): (Vec<_>, Vec<_>) =
+        runs.into_iter().partition(|((run, _), _)| run.is_none());
+    // Clicking is as good on both sides of a bounce, so one of them can show it.
+    let judged = by_hand.iter().any(|(_, places)| places.len() >= ENOUGH);
     let mut rows = Vec::with_capacity(points.len());
     for (kind, is_followed) in [(by_hand, false), (followed, true)] {
+        let kind: Vec<Vec<&Point>> = kind.into_iter().map(|(_, points)| points).collect();
         let samples: Vec<Vec<Sample>> = kind
             .iter()
             .map(|run| run.iter().map(|p| p.sample).collect())
