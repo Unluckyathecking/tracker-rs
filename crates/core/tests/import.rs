@@ -5,6 +5,7 @@ mod trk;
 use tracker_core::calibration::Scale;
 use tracker_core::geom::{Cov2, Point};
 use tracker_core::import::{ImportError, Imported, UNKNOWN_SIGMA, read};
+use tracker_core::project::Project;
 use tracker_core::video::Video;
 use trk::{FRAMES, TRK, changed, video};
 
@@ -15,6 +16,9 @@ fn usual() -> Video {
 fn import(text: &str) -> Imported {
     read(text.as_bytes()).unwrap().project(&usual()).unwrap()
 }
+
+/// A video that is upside down has the right size too.
+const CHECK: &str = "Check that the points lie on the objects.";
 
 /// Whether one of the lines starts like this.
 fn says(lines: &[String], start: &str) -> bool {
@@ -43,6 +47,54 @@ fn positions_and_times_are_those_that_tracker_shows() {
     for (shown, wanted) in shown.iter().flatten().zip(wanted.iter().flatten()) {
         assert!((shown - wanted).abs() < 1e-9, "{shown} is not {wanted}");
     }
+}
+
+/// The time at the first point, which is in the first frame that is used.
+fn first_time(project: &Project) -> f64 {
+    project.analyse(&project.objects[0]).unwrap().rows[0]
+        .state
+        .time
+}
+
+#[test]
+fn the_zero_of_time_does_not_need_the_other_frames() {
+    let count = r#""stepcount" type="int">20"#;
+    for text in [
+        // Past the end of the video.
+        changed(count, r#""stepcount" type="int">60"#),
+        changed(r#""stepcount""#, r#""readout""#),
+        changed(r#""stepsize""#, r#""readout""#),
+    ] {
+        let imported = import(&text);
+        assert_eq!(imported.project.range, None);
+        assert!(says(&imported.left_out, "Which frames are used"));
+        assert!((first_time(&imported.project) - 0.5).abs() < 1e-9);
+        assert!(says(
+            &imported.brought,
+            "The zero of time: frame 10 is at 0.5 s."
+        ));
+    }
+}
+
+#[test]
+fn a_zero_of_time_without_its_frame_is_left_out() {
+    let start = r#""startframe" type="int">10"#;
+    for text in [
+        changed(start, r#""startframe" type="int">60"#),
+        changed(r#""startframe""#, r#""readout""#),
+    ] {
+        let imported = import(&text);
+        assert_eq!(imported.project.time_origin, None);
+        assert_eq!(first_time(&imported.project), 0.0);
+        assert!(says(&imported.left_out, "The zero of time, because"));
+    }
+    // It is said even if nothing else is known of the frames.
+    let text = changed(r#""stepcount""#, r#""readout""#).replace("starttime", "playallsteps");
+    let imported = import(&text);
+    assert!(says(
+        &imported.warnings,
+        "The file does not say when its time starts"
+    ));
 }
 
 #[test]
@@ -80,10 +132,12 @@ fn points_count_as_put_by_hand_with_a_wide_uncertainty() {
         assert_eq!(mark.cov, Cov2::round(UNKNOWN_SIGMA));
         assert!(mark.radius > 0.0);
     }
-    assert!(says(
-        &imported.warnings,
-        "The file does not say how its points were made."
-    ));
+    let how = "The file does not say how its points were made.";
+    let how = imported.warnings.iter().find(|w| w.starts_with(how));
+    for part in ["within about 4 pixels", "found or filled in can all be off"] {
+        assert!(how.unwrap().contains(part), "{how:?}");
+    }
+    assert!(says(&imported.warnings, CHECK));
     assert!(says(&imported.warnings, "Masses count as exact"));
     assert!(says(
         &imported.warnings,
@@ -135,7 +189,8 @@ fn another_video_is_refused() {
         let why = opened.project(&other).unwrap_err();
         assert!(matches!(why, ImportError::OtherVideo(_)), "{why}");
         assert!(
-            why.to_string().contains("640 x 480 pixels and 60 frames"),
+            why.to_string().contains("does not match")
+                && why.to_string().contains("640 x 480 pixels and 60 frames"),
             "{why}"
         );
     }
@@ -210,6 +265,7 @@ fn points_on_a_changed_picture_are_left_out() {
         (None, None)
     );
     assert!(imported.left_out[0].starts_with("Every point, the axes and the scale."));
+    assert!(!says(&imported.warnings, CHECK));
 }
 
 /// Tracker keeps the size of the picture as its filters leave it.
