@@ -1,0 +1,50 @@
+name: Compare speed
+
+on:
+  push:
+    branches: [compare-speed]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: compare-speed
+  cancel-in-progress: true
+
+jobs:
+  time:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: bash
+        working-directory: compare
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install ffmpeg
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -qy --no-install-recommends ffmpeg
+      - name: Say what this runs on
+        run: |
+          {
+            echo '```'
+            lscpu | grep -E '^(Model name|CPU\(s\)|Thread|L3)'
+            free -h | sed -n 2p
+            echo "image $ImageOS $ImageVersion"
+            ffmpeg -version | head -1
+            rustc --version
+            git log -1 --format='commit %H'
+            echo '```'
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+      - run: cargo build --release --locked
+      - name: Try it on short clips
+        run: |
+          target/release/compare make short 70
+          target/release/compare time short 1
+      - name: Make the clips
+        run: target/release/compare make clips 300 | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Time each stage
+        run: target/release/compare time clips 7 | tee -a "$GITHUB_STEP_SUMMARY"

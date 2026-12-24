@@ -1,0 +1,22 @@
+[package]
+name = "compare"
+version = "0.0.0"
+edition = "2024"
+license = "MIT"
+publish = false
+
+# Apart from the main workspace, so that it adds nothing to the usual checks.
+[workspace]
+
+[dependencies]
+anyhow = "1"
+tracker-core = { path = "../crates/core" }
+
+[lints.rust]
+unsafe_code = "forbid"
+
+# As in the main workspace, so that what is timed is what is shipped.
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = true
