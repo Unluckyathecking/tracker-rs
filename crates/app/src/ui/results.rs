@@ -4,8 +4,8 @@ use super::screen::Screen;
 use super::theme::{is_short, palette};
 use crate::model::{Kind, Session, curve_hint, curve_name, equation, main_parameter, parameters};
 use eframe::egui::{
-    Align, Button, Color32, Label, Layout, RichText, ScrollArea, Slider, Ui, Vec2,
-    containers::menu::MenuButton, vec2,
+    Align, Button, Color32, FontId, Label, Layout, RichText, ScrollArea, Slider, TextStyle, Ui,
+    Vec2, containers::menu::MenuButton, vec2,
 };
 use tracker_core::fit::{Fit, Model};
 use tracker_core::kinematics::{MAX_WINDOW, MIN_WINDOW};
@@ -24,10 +24,13 @@ pub fn show(ui: &mut Ui, session: &mut Session, screen: &mut Screen, room: f32) 
     curves(ui, session);
     let warnings = session.warnings();
     let short = is_short(ui);
+    let small = TextStyle::Small.resolve(ui.style());
+    let first = warnings.first().filter(|_| short);
+    let cut = first.is_some_and(|w| !fits(ui, w, small, ui.available_width()));
     let open = screen.detail.unwrap_or(room > ROOMY);
     ui.horizontal_wrapped(|ui| {
         main_number(ui, session);
-        if has_detail(session, &warnings, short) {
+        if has_detail(session, &warnings, cut) {
             let button = Button::selectable(open, RichText::new("More detail").small());
             if ui.add(button.frame_when_inactive(true)).clicked() {
                 screen.detail = Some(!open);
@@ -36,12 +39,8 @@ pub fn show(ui: &mut Ui, session: &mut Session, screen: &mut Screen, room: f32) 
     });
     warn(ui, &warnings, open, short);
     if open {
-        // The first one may have been cut off above.
-        let rest = if short {
-            &warnings[..]
-        } else {
-            warnings.get(1..).unwrap_or_default()
-        };
+        let told = if cut { 0 } else { 1 };
+        let rest = warnings.get(told..).unwrap_or_default();
         detail(ui, session, rest, room);
     }
 }
@@ -74,10 +73,16 @@ fn warn(ui: &mut Ui, warnings: &[String], open: bool, short: bool) {
     });
 }
 
-fn has_detail(session: &Session, warnings: &[String], short: bool) -> bool {
+fn has_detail(session: &Session, warnings: &[String], cut: bool) -> bool {
     let has_curve = matches!(session.fit(), Some((_, Ok(_))));
-    let cut_off = if short { 0 } else { 1 };
-    has_curve || session.kind() != Kind::Position || warnings.len() > cut_off
+    has_curve || session.kind() != Kind::Position || warnings.len() > 1 || cut
+}
+
+fn fits(ui: &Ui, text: &str, font: FontId, width: f32) -> bool {
+    let line = ui
+        .painter()
+        .layout_no_wrap(text.into(), font, Color32::PLACEHOLDER);
+    line.size().x <= width
 }
 
 /// What explains the numbers. It scrolls if there is little room, so that the graph
@@ -164,11 +169,20 @@ fn other_numbers(ui: &mut Ui, session: &Session, fit: &Fit, axis: Axis) {
     let told = parameters(fit, axis, &session.analysis().unit);
     let main = main_parameter(fit.model);
     ui.spacing_mut().item_spacing = vec2(18.0, 3.0);
+    let font = FontId::proportional(13.0);
     ui.horizontal_wrapped(|ui| {
+        let start = ui.cursor().left();
         for (i, (words, symbol, value)) in told.iter().enumerate() {
-            if i != main {
-                ui.label(RichText::new(format!("{words} {symbol} = {value}")).size(13.0));
+            if i == main {
+                continue;
             }
+            let number = format!("{words} {symbol} = {value}");
+            // A number must not be read without the rest of it.
+            let left = ui.available_size_before_wrap().x;
+            if ui.cursor().left() > start && !fits(ui, &number, font.clone(), left) {
+                ui.end_row();
+            }
+            ui.label(RichText::new(number).font(font.clone()));
         }
     });
     let small = |text: String| RichText::new(text).small().weak();
