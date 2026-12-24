@@ -304,7 +304,9 @@ fn follow(video: &Video, project: &mut Project, options: &Options) -> Result<Opt
     }
     if led_nowhere {
         project.take_back_click(0, start);
-        note(TAKEN_BACK);
+        note(&format!(
+            "{TAKEN_BACK} To mark it by hand, open the clip in the window."
+        ));
     }
     Ok(damaged)
 }

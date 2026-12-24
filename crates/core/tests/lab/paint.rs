@@ -67,9 +67,11 @@ impl Canvas {
 
     /// A rectangle `half` as wide and high as this, turned about its middle.
     pub fn bar(&mut self, middle: Point, half: (f64, f64), turn: f64, cover: Cover, c: Colour) {
+        let (sin, cos) = turn.sin_cos();
         let outside = |p: Point| {
-            let q = (p - middle).rotated(-turn);
-            (q.x.abs() - half.0).max(q.y.abs() - half.1)
+            let q = p - middle;
+            let (along, across) = (q.x * cos + q.y * sin, q.y * cos - q.x * sin);
+            (along.abs() - half.0).max(across.abs() - half.1)
         };
         self.shape((middle, half.0.hypot(half.1)), cover, outside, |_| c);
     }

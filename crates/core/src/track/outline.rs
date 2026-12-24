@@ -29,6 +29,39 @@ const USUAL: f64 = 0.12;
 /// on a ball, so a size below this only says that something small is there.
 pub const MEASURED: f64 = 1.25 * MIN_RADIUS;
 
+/// Where a circle has to lie for it to have been clicked.
+#[derive(Clone, Copy, Debug)]
+pub enum Clicked {
+    /// It holds the click.
+    On(Point),
+    /// The click missed it, by no more than this many pixels or this share of its radius.
+    Beside(Point, f64, f64),
+}
+
+impl Clicked {
+    fn at(self) -> Point {
+        let (Self::On(click) | Self::Beside(click, ..)) = self;
+        click
+    }
+
+    /// How far from the click the middle of a circle can be.
+    fn reach(self, radius: f64) -> f64 {
+        match self {
+            Self::On(_) => HOLDS * radius,
+            Self::Beside(_, most, share) => radius + most.min(share * radius),
+        }
+    }
+
+    fn allows(self, centre: Point, radius: f64) -> bool {
+        let away = centre.distance(self.at());
+        let is_on = away <= HOLDS * radius;
+        match self {
+            Self::On(_) => is_on,
+            Self::Beside(..) => !is_on && away <= self.reach(radius),
+        }
+    }
+}
+
 /// A circle that an edge follows.
 #[derive(Clone, Copy, Debug)]
 pub struct Outline {
@@ -105,11 +138,44 @@ impl Outline {
                 .take_while(|p| p.distance(self.centre) < within * self.radius)
                 .any(|p| (value(p) - here).abs() > FAINT)
         };
-        (0..AROUND).filter(differs).count() >= enough
+        (0..AROUND).filter(differs).count() >= enough && !self.is_shaded(crop, click)
+    }
+
+    /// Whether the place clicked differs from the rim only as a round thing does in the
+    /// light. That changes ever faster towards the rim, and a lamp to one side adds an even
+    /// change. So on the way to the rim it never gets ahead of a straight line. Across the
+    /// edge of something in front it does, by half of the step if that is halfway.
+    ///
+    /// As many directions must agree as for an outline. With less room than the smallest
+    /// object and as much again beside it, nothing can be told.
+    pub fn is_shaded(&self, crop: &Crop, click: Point) -> bool {
+        let off = click.distance(self.centre) / self.radius;
+        if self.radius < 4.0 * MIN_RADIUS || off > 0.5 {
+            return false;
+        }
+        let value = |place: Point| {
+            let (x, y) = crop.inside(place);
+            f64::from(crop.linear(x, y))
+        };
+        let here = value(click);
+        let gets_ahead = |k: &usize| {
+            let way: Vec<f64> = (1..)
+                .map(|distance| click + towards(*k) * f64::from(distance))
+                .take_while(|p| p.distance(self.centre) < 0.8 * self.radius)
+                .map(value)
+                .collect();
+            let change = way.last().map_or(0.0, |rim| rim - here) / way.len() as f64;
+            way.iter().enumerate().any(|(n, v)| {
+                let line = here + change * (n + 1) as f64;
+                let (least, most) = (here.min(line), here.max(line));
+                (least - v).max(v - most) > 0.5 * FAINT
+            })
+        };
+        (0..AROUND).filter(gets_ahead).count() <= SPARE
     }
 
     /// Move and resize to the strongest edge nearby.
-    fn settled(self, crop: &Crop, click: Point) -> Option<Self> {
+    fn settled(self, crop: &Crop, click: Clicked) -> Option<Self> {
         let edge = |centre, radius, beat| {
             Self::at(crop, centre, radius, USUAL, beat).map_or(0.0, |o| o.edge)
         };
@@ -121,7 +187,7 @@ impl Outline {
     /// else, and any circle within the gap of an edge sees all of the step, so count
     /// them all and look ever closer. No direction counts for more than the edge as a
     /// whole, or a strong line would pull the circle over.
-    fn fitted(self, crop: &Crop, click: Point) -> Option<Self> {
+    fn fitted(self, crop: &Crop, click: Clicked) -> Option<Self> {
         let (mut centre, mut radius) = (self.centre, self.radius);
         let (mut gap, mut whole) = (USUAL, 0.0);
         loop {
@@ -169,13 +235,13 @@ fn step(crop: &Crop, centre: Point, radius: f64, gap: f64, direction: usize) -> 
     (inside, (value(radius + gap) - inside).abs())
 }
 
-/// Move and resize a circle in ever smaller steps while the score rises. It goes on
-/// holding the click. The score is also told what it has to beat.
+/// Move and resize a circle in ever smaller steps while the score rises. It stays where it
+/// can have been clicked. The score is also told what it has to beat.
 fn climb(
     mut centre: Point,
     mut radius: f64,
     gap: f64,
-    click: Point,
+    click: Clicked,
     score: impl Fn(Point, f64, f64) -> f64,
 ) -> (Point, f64) {
     let mut best = score(centre, radius, 0.0);
@@ -192,7 +258,7 @@ fn climb(
         let better = moves
             .iter()
             .map(|m| (centre + Point::new(m.0, m.1), radius + m.2))
-            .filter(|(c, r)| *r >= MIN_RADIUS && c.distance(click) <= HOLDS * r)
+            .filter(|(c, r)| *r >= MIN_RADIUS && click.allows(*c, *r))
             .map(|(c, r)| (c, r, score(c, r, best)))
             .max_by(|a, b| a.2.total_cmp(&b.2));
         match better {
@@ -203,9 +269,9 @@ fn climb(
     (centre, radius)
 }
 
-/// The best circle of every size that holds the click and has an edge of at least
+/// The best circle of every size that can have been clicked and has an edge of at least
 /// `faint`. Several can be the same thing.
-pub fn closed(crop: &Crop, click: Point, biggest: f64, faint: f64) -> Vec<Outline> {
+pub fn closed(crop: &Crop, click: Clicked, biggest: f64, faint: f64) -> Vec<Outline> {
     const GROWTH: f64 = 1.12;
     let sizes = std::iter::successors(Some(MIN_RADIUS), |r| Some(r * GROWTH));
     sizes
@@ -218,16 +284,16 @@ pub fn closed(crop: &Crop, click: Point, biggest: f64, faint: f64) -> Vec<Outlin
 }
 
 /// The strongest edge at one size, tried on a grid of centres.
-fn best_of_size(crop: &Crop, click: Point, radius: f64) -> Option<Outline> {
+fn best_of_size(crop: &Crop, click: Clicked, radius: f64) -> Option<Outline> {
     let step = (0.1 * radius).max(0.5);
-    let reach = (HOLDS * radius / step).floor() as i32;
+    let reach = (click.reach(radius) / step).floor() as i32;
     let mut best: Option<Outline> = None;
     for j in -reach..=reach {
         for i in -reach..=reach {
-            let away = Point::new(f64::from(i), f64::from(j)) * step;
-            if away.length() <= HOLDS * radius {
+            let centre = click.at() + Point::new(f64::from(i), f64::from(j)) * step;
+            if click.allows(centre, radius) {
                 let beat = best.map_or(0.0, |b| b.edge);
-                best = Outline::at(crop, click + away, radius, WIDE, beat).or(best);
+                best = Outline::at(crop, centre, radius, WIDE, beat).or(best);
             }
         }
     }

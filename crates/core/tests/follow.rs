@@ -77,6 +77,25 @@ fn empty(video: &Video) -> Project {
     }
 }
 
+/// Tracking can start again anywhere, however the ball is turned there.
+#[test]
+fn one_click_finds_the_ball_in_every_frame_of_the_sample() {
+    let folder = Folder::new("every");
+    let video = folder.demo();
+    let mut asked = Vec::new();
+    for (k, frame) in video.frames(0, Picture::Yuv).unwrap().enumerate() {
+        let image = frame.unwrap().into_yuv().unwrap();
+        let ball = demo::pixel(demo::time(k));
+        for (x, y) in [(0.0, 0.0), (1.0, 0.0), (-1.0, 0.5), (0.5, 1.0), (0.0, -1.0)] {
+            let found = Object::guess(&image, ball + Point::new(x, y));
+            if !matches!(&found, Guess::Clear(o) if o.centre.distance(ball) < 0.5) {
+                asked.push(format!("{k}, {x}, {y}: {found:?}"));
+            }
+        }
+    }
+    assert!(asked.is_empty(), "{}", asked.join("\n"));
+}
+
 #[test]
 fn a_thrown_ball_is_followed_from_a_rough_click() {
     let folder = Folder::new("throw");
