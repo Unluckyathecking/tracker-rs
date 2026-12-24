@@ -5,6 +5,7 @@ mod files;
 mod in_use;
 mod keeper;
 mod keeping;
+mod look;
 mod open;
 mod orders;
 mod quit;
