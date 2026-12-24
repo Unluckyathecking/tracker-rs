@@ -128,7 +128,7 @@ fn a_project_with_several_objects_keeps_them_all_and_says_so() {
     let mut s = Session::new(opened);
     assert_eq!((s.object().name.as_str(), s.frame()), ("Red", 5));
     assert_eq!(s.project(), &before);
-    assert!(s.notes()[0].contains("\"Red\""));
+    assert!(s.warnings()[0].contains("\"Red\""));
     s.use_tool(Some(Tool::Follow));
     follow(&mut s, 10, 20);
     assert_eq!(s.project().objects[0], before.objects[0]);
@@ -140,7 +140,18 @@ fn a_new_project_has_an_object_but_nothing_to_save() {
     let s = session();
     assert_eq!(s.project().objects.len(), 1);
     assert!(!s.is_unsaved() && s.can_undo().is_none());
-    assert!(s.notes().is_empty());
+    assert!(s.warnings().is_empty());
+}
+
+#[test]
+fn a_curve_that_cannot_be_fitted_is_the_first_warning() {
+    let mut s = session();
+    follow(&mut s, 0, 2);
+    s.follow_ended();
+    s.set_curve(Some(Model::Parabola));
+    let warnings = s.warnings();
+    assert_eq!(Some(&Err(warnings[0].clone())), s.fit().map(|fit| fit.1));
+    assert!(warnings[1].contains("No scale"), "{warnings:?}");
 }
 
 #[test]

@@ -2,7 +2,7 @@
 
 use super::results;
 use super::screen::Screen;
-use super::theme::palette;
+use super::theme::{is_short, palette};
 use super::widgets::{Handle, arrows, handle, keep_arrows};
 use crate::model::{Dot, Graph, Kind, Session, told};
 use eframe::egui::{
@@ -16,7 +16,7 @@ use egui_plot::{
 use std::ops::{Range, RangeInclusive};
 use tracker_core::geom::Measured;
 
-pub fn show(ui: &mut Ui, session: &mut Session, screen: &Screen) {
+pub fn show(ui: &mut Ui, session: &mut Session, screen: &mut Screen) {
     let graph = session.graph();
     let shown = screen.shown();
     let now = graph.dots.iter().find(|d| Some(d.frame) == shown).copied();
@@ -24,14 +24,18 @@ pub fn show(ui: &mut Ui, session: &mut Session, screen: &Screen) {
         choose(ui, session);
         readout(ui, &graph, now);
     });
+    let short = is_short(ui);
+    if short {
+        ui.spacing_mut().item_spacing.y = 3.0;
+    }
     let room = ui.available_height();
     Panel::bottom("results")
         .frame(Frame::new().inner_margin(Margin {
-            top: 6,
+            top: if short { 2 } else { 6 },
             ..Margin::ZERO
         }))
         .show_separator_line(false)
-        .show(ui, |ui| results::show(ui, session, room));
+        .show(ui, |ui| results::show(ui, session, screen, room));
     CentralPanel::no_frame().show(ui, |ui| {
         // One point has no scale to draw it to.
         if graph.dots.len() < 2 {

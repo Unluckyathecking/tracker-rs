@@ -104,7 +104,7 @@ impl Window {
         timeline::show(ui, session, &self.screen);
         if session.step() == Step::Graph {
             let width = ui.available_width();
-            let margin = if ui.available_height() < 320.0 { 8 } else { 12 };
+            let margin = if theme::is_short(ui) { 6 } else { 12 };
             let card = Frame::new()
                 .fill(theme::palette(ui).panel)
                 .inner_margin(margin);
@@ -112,7 +112,7 @@ impl Window {
                 .frame(card)
                 .default_size(0.5 * width)
                 .size_range(300.0_f32.min(0.5 * width)..=(width - 240.0).max(0.5 * width))
-                .show(ui, |ui| chart::show(ui, session, &self.screen));
+                .show(ui, |ui| chart::show(ui, session, &mut self.screen));
         }
         let surround = Color32::from_rgb(0x0B, 0x10, 0x12);
         CentralPanel::default()

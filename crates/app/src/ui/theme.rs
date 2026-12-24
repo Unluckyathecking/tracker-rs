@@ -182,5 +182,13 @@ pub fn on_header(ui: &mut Ui) {
     v.disabled_alpha = 0.55;
 }
 
+/// Below this height the bars are thinner, so that the graph has room. A laptop with
+/// 768 pixels and larger text is this short.
+const SHORT: f32 = 640.0;
+
+pub fn is_short(ui: &Ui) -> bool {
+    ui.ctx().content_rect().height() < SHORT
+}
+
 /// The size of a button that matters.
 pub const BIG_BUTTON: Vec2 = vec2(0.0, 34.0);
