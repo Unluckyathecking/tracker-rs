@@ -12,6 +12,16 @@ use tracker_core::geom::Point;
 /// second one of a double click comes sooner.
 const A_LOOK: f64 = 0.4;
 
+/// Keys that can say that a place is right, or move it.
+const ANSWERS: [Key; 6] = [
+    Key::Enter,
+    Key::Space,
+    Key::ArrowLeft,
+    Key::ArrowRight,
+    Key::ArrowUp,
+    Key::ArrowDown,
+];
+
 #[derive(Default)]
 pub struct Screen {
     texture: Option<TextureHandle>,
@@ -58,12 +68,12 @@ impl Screen {
 
     /// Whether a press can be about the frame on show, and not about the one before it. A key
     /// that is held down goes on pressing whatever is shown.
-    pub fn takes_answers(&self, ui: &Ui) -> bool {
+    pub fn takes_answers(&self, ctx: &Context) -> bool {
         let is_held = |event: &Event| match event {
-            Event::Key { key, repeat, .. } => *repeat && matches!(key, Key::Enter | Key::Space),
+            Event::Key { key, repeat, .. } => *repeat && ANSWERS.contains(key),
             _ => false,
         };
-        ui.input(|i| i.time - self.since >= A_LOOK && !i.events.iter().any(is_held))
+        ctx.input(|i| i.time - self.since >= A_LOOK && !i.events.iter().any(is_held))
     }
 
     pub fn is_ready(&self, frame: usize) -> bool {

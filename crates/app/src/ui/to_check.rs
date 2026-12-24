@@ -156,7 +156,7 @@ fn controls(ui: &mut Ui, session: &mut Session, screen: &Screen, places: &[usize
     // Nobody can judge a place before its picture is on show. Two of these go on to the next
     // place, which the same press may not settle as well. A button that is greyed out would
     // lose the keyboard, so they only ignore a press that comes too soon.
-    let is_meant = is_here && screen.takes_answers(ui);
+    let is_meant = is_here && screen.takes_answers(ui.ctx());
     let hint = "Go to a place to check first.";
     let mut button = |name: &str, does: &str| {
         let button = ui.add_enabled(can_judge, Button::new(name));

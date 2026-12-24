@@ -89,6 +89,39 @@ fn a_double_click_or_a_held_key_settles_one_place_only() {
     assert_eq!(left(&person), one_less, "moved, twice");
 }
 
+/// Moving a place says that it is right. The first press of an arrow key shows the last one,
+/// and what comes from the same press, or right after it, comes before a look.
+#[test]
+fn an_arrow_key_moves_a_place_only_after_a_look() {
+    let [_, before, last] = LAST;
+    for held in [true, false] {
+        let mut person = person_at_the_first_place();
+        for frame in [last, last + 1] {
+            let session = person.window.state_mut().desk.session_mut().unwrap();
+            session.show(frame);
+            see_picture(&mut person);
+        }
+        let session = person.window.state_mut().desk.session_mut().unwrap();
+        session.use_tool(Some(Tool::Mark));
+        let at = |person: &Person<'_>| person.session().object().marks[&last];
+        let found = at(&person);
+        if held {
+            person.hold(Key::ArrowRight);
+        } else {
+            for _ in 0..2 {
+                person.window.key_press(Key::ArrowRight);
+                person.window.step();
+            }
+            person.look();
+        }
+        assert_eq!(left(&person), (LAST.to_vec(), last), "held: {held}");
+        assert_eq!(at(&person), found, "held: {held}");
+        person.press(Key::ArrowRight);
+        assert_eq!(left(&person).0, [LAST[0], before], "held: {held}");
+        assert_ne!(at(&person), found, "held: {held}");
+    }
+}
+
 #[test]
 fn a_place_can_be_chosen_from_the_list() {
     for size in [LAPTOP_AT_200, LAPTOP] {
