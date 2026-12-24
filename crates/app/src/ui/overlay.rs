@@ -14,6 +14,7 @@ use tracker_core::calibration::Scale;
 use tracker_core::geom::Point;
 
 pub fn show(ui: &Ui, session: &mut Session, screen: &mut Screen, view: View) {
+    let _lab = crate::lab::time("ui overlay");
     line(ui, session, screen, view);
     points(ui, session, screen, view);
     if session.step() == Step::Graph {

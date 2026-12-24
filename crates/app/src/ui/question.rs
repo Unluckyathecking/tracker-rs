@@ -42,6 +42,7 @@ pub fn keeps_still(session: &Session) -> bool {
 /// How high the strip has to be. It has room for any question before one is asked, and
 /// gets no lower until it is answered, or the video would move from under the pointer.
 pub fn height(ui: &Ui, session: &Session, screen: &Screen) -> f32 {
+    let _lab = crate::lab::time("ui question height");
     let before = if keeps_still(session) {
         screen.strip
     } else {

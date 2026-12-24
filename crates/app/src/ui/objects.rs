@@ -65,6 +65,7 @@ fn add(ui: &mut Ui, session: &mut Session, in_words: bool) {
 
 /// The objects, from the second one on.
 pub fn row(ui: &mut Ui, session: &mut Session) {
+    let _lab = crate::lab::time("ui objects");
     if !session.has_several() {
         return;
     }

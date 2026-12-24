@@ -21,6 +21,7 @@ const CLOCK: f32 = 80.0;
 const LEAST_TAPE: f32 = 150.0;
 
 pub fn show(ui: &mut Ui, session: &mut Session, screen: &Screen) {
+    let _lab = crate::lab::time("ui tape of time");
     let frame = Frame::new()
         .fill(palette(ui).panel)
         .inner_margin(Margin::symmetric(12, if is_short(ui) { 2 } else { 6 }));

@@ -15,6 +15,7 @@ use tracker_core::geom::Point;
 const NEAR: f32 = 14.0;
 
 pub fn show(ui: &mut Ui, session: &mut Session, screen: &mut Screen, tools: &mut Toolbox) {
+    let _lab = crate::lab::time("ui video");
     let space = ui.available_rect_before_wrap();
     ui.advance_cursor_after_rect(space);
     let view = View::fit(keep_still(ui, screen, space), &session.clip);

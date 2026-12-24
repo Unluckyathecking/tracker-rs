@@ -455,6 +455,7 @@ pub fn paint(
     view: View,
     target: Option<Point>,
 ) -> bool {
+    let _lab = crate::lab::time("ui circle");
     screen.pointing.lens = None;
     if frame(session, screen).is_none() {
         return false;

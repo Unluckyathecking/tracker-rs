@@ -179,7 +179,7 @@ impl Person<'_> {
         true
     }
 
-    fn graph_rect(&self) -> Option<Rect> {
+    pub fn graph_rect(&self) -> Option<Rect> {
         let is_graph = |node: &AccessKitNode<'_>| starts(node, "Graph of");
         self.window.query_by(is_graph).map(|graph| graph.rect())
     }

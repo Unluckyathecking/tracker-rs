@@ -37,6 +37,7 @@ impl Tape {
 
 impl Tapes {
     pub fn of(session: &Session) -> Result<Self, String> {
+        let _lab = crate::lab::time("TAPE of");
         let tapes: Self = session.part(KEY)?;
         let (w, h) = (session.clip.width as f64, session.clip.height as f64);
         let inside = |p: Point| (0.0..=w).contains(&p.x) && (0.0..=h).contains(&p.y);
@@ -109,6 +110,7 @@ pub fn unit(session: &Session) -> &str {
 
 /// The length as text, or why there is none.
 pub fn reading(session: &Session, tape: &Tape) -> String {
+    let _lab = crate::lab::time("TAPE reading");
     length(session, tape).map_or_else(|why| why, |length| told(length, unit(session)))
 }
 
@@ -124,6 +126,7 @@ pub fn about_uncertainty(session: &Session) -> &'static str {
 
 /// The same length in every row, as a tape does not move.
 pub fn columns(session: &Session) -> Vec<Column> {
+    let _lab = crate::lab::time("TAPE columns");
     let rows = session.analysis().rows.len();
     let tapes = Tapes::of(session).unwrap_or_default();
     let note = format!("Tape measure: {}", about_uncertainty(session));

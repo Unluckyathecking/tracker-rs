@@ -71,6 +71,7 @@ impl Screen {
 
     /// Show the picture asked for if it is here.
     pub fn update(&mut self, ctx: &Context, session: &Session, pictures: &Pictures) {
+        let _lab = crate::lab::time("screen update");
         let frame = session.frame();
         // One that was thought missing may have come late.
         if self.is_held || (self.shown == Some(frame) && !self.blank) {

@@ -84,6 +84,7 @@ impl Window {
 
     /// Take in news from the background and send it new work.
     pub fn exchange(&mut self, ctx: &Context) {
+        let _lab = crate::lab::time("exchange");
         self.desk.exchange(&mut *self.engine, &mut self.pictures);
         if self.clip != self.desk.opened() {
             self.clip = self.desk.opened();
@@ -120,6 +121,7 @@ impl Window {
     }
 
     pub fn ui(&mut self, ui: &mut Ui) {
+        let _lab = crate::lab::time("window");
         self.take_files(ui);
         keys::drop_held(ui.ctx());
         if theme::is_short(ui) {

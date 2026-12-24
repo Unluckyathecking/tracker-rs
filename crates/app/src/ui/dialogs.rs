@@ -18,6 +18,7 @@ pub enum Dialog {
 }
 
 pub fn show(ctx: &Context, desk: &mut Desk, dialog: &mut Option<Dialog>, tools: &mut Toolbox) {
+    let _lab = crate::lab::time("ui dialogs");
     if desk.changed().is_some() {
         changed(ctx, desk);
     } else if desk.is_waiting_to_leave() {

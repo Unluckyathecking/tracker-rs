@@ -80,6 +80,7 @@ impl Session {
     /// What to be wary of in the objects that are not chosen. Only what is about the scale or
     /// the video is the same for all, and told once.
     pub(super) fn notes_on_others(&self) -> Vec<String> {
+        let _lab = crate::lab::time("MODEL notes on others");
         let mut told = self.project().notes_for_all();
         let mut each: Vec<String> = Vec::new();
         for other in &self.worked.others {

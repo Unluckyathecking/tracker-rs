@@ -34,6 +34,7 @@ const MORE_DETAIL: &str = "More detail";
 /// There is `room` for the graph and this. The `names` of several objects have taken some
 /// already, which comes from the details too, so that they cost the graph nothing.
 pub fn show(ui: &mut Ui, session: &mut Session, screen: &mut Screen, room: f32, names: f32) {
+    let _lab = crate::lab::time("ui results");
     let room = room + names;
     let top = ui.cursor().top();
     curves(ui, session);
@@ -124,6 +125,7 @@ fn has_detail(session: &Session, remarks: &[Remark], cut: bool) -> bool {
 /// What explains the numbers. It scrolls if there is little room, so that the graph
 /// keeps the rest.
 fn detail(ui: &mut Ui, session: &mut Session, remarks: &[Remark], height: f32) {
+    let _lab = crate::lab::time("ui more detail");
     // A deeper one would dim the only line that shows in a short window.
     ui.spacing_mut().scroll.fade.size = 6.0;
     ScrollArea::vertical()
@@ -151,6 +153,7 @@ fn detail(ui: &mut Ui, session: &mut Session, remarks: &[Remark], height: f32) {
 }
 
 fn curves(ui: &mut Ui, session: &mut Session) {
+    let _lab = crate::lab::time("ui curves");
     let chosen = session.curve_chosen().map(|f| f.model);
     let can = session.way().axis().is_some() && session.is_settled();
     let is_narrow = objects::is_narrow(ui);
@@ -199,6 +202,7 @@ fn curve(ui: &mut Ui, can: bool, model: Model, chosen: bool) -> bool {
 
 /// The number that the curve is mostly fitted for.
 fn main_number(ui: &mut Ui, session: &Session) {
+    let _lab = crate::lab::time("ui main number");
     let Some((axis, Ok(fit))) = session.fit() else {
         return;
     };

@@ -20,6 +20,7 @@ pub const TITLE: f32 = 16.5;
 pub const HINT: f32 = 13.0;
 
 pub fn show(ui: &mut Ui, desk: &mut Desk, screen: &mut Screen, tools: &Toolbox) {
+    let _lab = crate::lab::time("ui strip above the video");
     let p = palette(ui);
     let of_tool = desk.session().and_then(|session| tools.words(session));
     let short = is_short(ui);

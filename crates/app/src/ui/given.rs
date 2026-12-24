@@ -54,6 +54,7 @@ pub fn length(session: &Session) -> Option<Told> {
 }
 
 pub fn show_length(ui: &mut Ui, session: &mut Session, told: &Told, is_short: bool) {
+    let _lab = crate::lab::time("ui given length");
     let button = ui.add_enabled(session.is_settled(), told.button(is_short));
     if told.explain(button, is_short).clicked() {
         session.go_to(Step::Length);

@@ -15,6 +15,7 @@ impl Session {
     /// stay in sight, unless the number that stands out is one that the scale cannot
     /// change, such as a period.
     pub fn left_out(&self) -> Option<&str> {
+        let _lab = crate::lab::time("MODEL left out");
         let analysis = self.analysis();
         let is_length = self.curve_numbers().is_none_or(|(choice, fit)| {
             let (_, lengths, _) = choice.model.parameters()[main_parameter(fit.model)];
@@ -27,6 +28,7 @@ impl Session {
     /// What the uncertainties of the curve on show stand for, or else those of the
     /// points. Without [`Session::left_out`], which is in sight already.
     pub fn about_uncertainties(&self) -> String {
+        let _lab = crate::lab::time("MODEL about uncertainties");
         let analysis = self.analysis();
         let all = match self.curve_numbers() {
             Some((choice, fit)) => analysis.about_fit(choice, fit),

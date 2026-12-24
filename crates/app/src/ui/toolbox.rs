@@ -44,6 +44,7 @@ impl Toolbox {
 
     /// Tell the tools what has changed, and give their columns to the session.
     pub fn catch_up(&mut self, session: &mut Session) {
+        let _lab = crate::lab::time("tools catch up");
         for (key, answer) in session.take_answers() {
             if let Some(tool) = self.tools.iter_mut().find(|tool| tool.key() == key) {
                 tool.hear(session, answer);
@@ -78,6 +79,7 @@ impl Toolbox {
 
     /// The name of the tool in use, and what to do with it or why it cannot be used.
     pub fn words(&self, session: &Session) -> Option<(String, String)> {
+        let _lab = crate::lab::time("tools words");
         let tool = self.in_hand(session)?;
         let hint = tool.why_not(session).unwrap_or_else(|| tool.hint(session));
         Some((tool.name().into(), hint))
@@ -103,6 +105,7 @@ impl Toolbox {
         screen: &mut Screen,
         aim: Option<Point>,
     ) {
+        let _lab = crate::lab::time("tools paint");
         let can_use = |tool: &dyn Plugin, session: &Session| {
             session.in_hand() == Some(tool.key()) && tool.why_not(session).is_none()
         };

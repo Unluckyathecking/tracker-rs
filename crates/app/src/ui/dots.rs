@@ -25,6 +25,7 @@ impl From<(&Listed, Vec<Dot>)> for Others {
 
 /// How sure each value is.
 pub fn band(plot: &mut PlotUi<'_>, dots: &[Dot], colour: Color32) {
+    let _lab = crate::lab::time("ui bands");
     let times: Vec<f64> = dots.iter().map(|d| d.time).collect();
     let (low, high): (Vec<f64>, Vec<f64>) = dots.iter().map(Dot::interval).unzip();
     // Thinner than a pixel it only leaves specks.
@@ -43,6 +44,7 @@ pub fn band(plot: &mut PlotUi<'_>, dots: &[Dot], colour: Color32) {
 }
 
 pub fn points(plot: &mut PlotUi<'_>, dots: &[Dot], look: usize, colour: Color32) {
+    let _lab = crate::lab::time("ui points");
     for by_hand in [false, true] {
         let dots = dots.iter().filter(|d| d.by_hand == by_hand);
         let dots: PlotPoints<'_> = dots.map(|d| [d.time, d.value]).collect();

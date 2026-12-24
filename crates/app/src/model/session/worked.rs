@@ -52,6 +52,7 @@ impl Session {
         if self.worked.of == of {
             return;
         }
+        let _lab = crate::lab::time("MODEL analysis and fit");
         let object = self.object();
         let (analysis, problem) = match self.project().analyse(object) {
             Ok(analysis) => (analysis, None),

@@ -20,6 +20,7 @@ use std::ops::{Range, RangeInclusive};
 use tracker_core::geom::Measured;
 
 pub fn show(ui: &mut Ui, session: &mut Session, screen: &mut Screen) {
+    let _lab = crate::lab::time("ui graph panel");
     let graph = session.graph();
     let shown = screen.shown();
     let now = graph.dots.iter().find(|d| Some(d.frame) == shown).copied();
@@ -114,6 +115,7 @@ fn plot(
     look: usize,
     now: Option<Dot>,
 ) -> PlotResponse<()> {
+    let _lab = crate::lab::time("ui plot");
     let p = palette(ui);
     let colours = looks::colours(ui);
     let words = |text: String| RichText::new(text).size(13.0).color(p.ink);
@@ -246,6 +248,7 @@ fn point(
     others: &[Others],
     plot: &PlotResponse<()>,
 ) {
+    let _lab = crate::lab::time("ui graph point");
     let response = &plot.response;
     let of = match session.has_several() {
         true => format!(" of {}", session.chosen_object().name),
@@ -279,6 +282,7 @@ fn point(
 
 /// Handles for the part of the motion that the curve is fitted to.
 fn stretch(ui: &Ui, session: &mut Session, transform: &PlotTransform) {
+    let _lab = crate::lab::time("ui graph stretch");
     if !session.is_settled() {
         return;
     }
