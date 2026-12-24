@@ -18,6 +18,10 @@ use eframe::egui::{
 /// With less than this, the tape is hard to drag along.
 const LEAST_TAPE: f32 = 150.0;
 
+/// Room for the clock while a speed can be chosen. It gets longer with some of them, and
+/// that must not take the buttons away.
+const CLOCK: f32 = 80.0;
+
 /// Where the frames are along the tape.
 #[derive(Clone, Copy)]
 pub struct Strip {
@@ -38,7 +42,7 @@ impl Strip {
     }
 }
 
-pub fn show(ui: &mut Ui, session: &mut Session, screen: &Screen) {
+pub fn show(ui: &mut Ui, session: &mut Session, screen: &mut Screen) {
     let frame = Frame::new()
         .fill(palette(ui).panel)
         .inner_margin(Margin::symmetric(12, if is_short(ui) { 2 } else { 6 }));
@@ -51,9 +55,11 @@ pub fn show(ui: &mut Ui, session: &mut Session, screen: &Screen) {
                 buttons(ui, session);
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     ui.spacing_mut().item_spacing.x = 8.0;
-                    given(ui, session);
+                    let has_room = given(ui, session, screen);
                     clock(ui, session, screen);
-                    trim::button(ui, session);
+                    if has_room {
+                        trim::button(ui, session);
+                    }
                     tape(ui, session, screen);
                 });
             });
@@ -211,8 +217,33 @@ fn playhead(ui: &Ui, rect: Rect, x: f32) {
     );
 }
 
+/// The speeds to choose from. Returns whether they are there, and then whether they leave
+/// room for the button of the ends. Its menu is also there with the right button on the tape.
+fn speeds(ui: &mut Ui, session: &mut Session, screen: &mut Screen) -> Option<bool> {
+    let clock = clock_width(ui, session).max(CLOCK);
+    let tape = LEAST_TAPE + 2.0 * trim::ROOM;
+    let (menu, gap) = (ui.spacing().interact_size.x, ui.spacing().item_spacing.x);
+    if speed::beside_tape(ui, session, screen, clock + menu + 3.0 * gap + tape) {
+        return Some(true);
+    }
+    let tight = 4.0;
+    ui.spacing_mut().item_spacing.x = tight;
+    if speed::beside_tape(ui, session, screen, clock + 2.0 * tight + tape) {
+        return Some(false);
+    }
+    ui.spacing_mut().item_spacing.x = gap;
+    None
+}
+
 /// The speed of filming and the length, in fewer words where the tape needs the room.
-fn given(ui: &mut Ui, session: &mut Session) {
+/// Returns whether there is room for the button of the ends.
+fn given(ui: &mut Ui, session: &mut Session, screen: &mut Screen) -> bool {
+    // The speed is asked for once, before anything rests on it.
+    if session.step() == Step::Length
+        && let Some(has_room) = speeds(ui, session, screen)
+    {
+        return has_room;
+    }
     let (told, length) = (given::speed(session), given::length(session));
     let all: Vec<&Told> = length.iter().chain([&told]).collect();
     let menu = ui.spacing().interact_size.x;
@@ -227,8 +258,11 @@ fn given(ui: &mut Ui, session: &mut Session) {
         spacing.interact_size.x = 24.0;
     }
     let settled = session.is_settled();
-    ui.add_enabled_ui(settled, |ui| speed::button(ui, session, &told, is_short));
+    ui.add_enabled_ui(settled, |ui| {
+        speed::button(ui, session, screen, &told, is_short);
+    });
     if let Some(length) = &length {
         given::show_length(ui, session, length, is_short);
     }
+    true
 }
