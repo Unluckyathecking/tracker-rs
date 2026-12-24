@@ -2,6 +2,7 @@
 
 use super::asking::is_about;
 use super::question;
+use super::distance;
 use super::remarks::Headline;
 use super::screen::Screen;
 use super::theme::{is_short, palette};
@@ -63,11 +64,14 @@ pub fn show(ui: &mut Ui, desk: &mut Desk, screen: &mut Screen, tools: &Toolbox) 
             && session.line().is_some()
             && screen.first_end.is_none()
         {
-            ui.horizontal(|ui| {
+            let done = ui.horizontal(|ui| {
                 ui.vertical(|ui| say(ui, words(session, screen), p.ink, p.weak));
                 ui.add_space(16.0);
-                length(ui, session, screen);
+                length(ui, session, screen)
             });
+            if let Err(why) = done.inner {
+                desk.problem = Some(why);
+            }
             return;
         }
         // Not all the height there is, or the strip would stay as high as it ever was.
@@ -155,10 +159,9 @@ fn words(session: &Session, screen: &Screen) -> (String, String) {
         (Aim::Length, _) if session.is_drafting() => {
             own("How long is it really?", "Type the length and press Enter.")
         }
-        (Aim::Length, _) if session.line().is_some() => own(
-            "How long is it really?",
-            "Drag the ends of the line to move them.",
-        ),
+        (Aim::Length, _) if session.line().is_some() => {
+            own("How long is it really?", "Drag its ends or its middle.")
+        }
         (Aim::Length, _) if session.clip.sample => own(
             "Drag along the 1 m rule, from one end to the other.",
             "In your own clip, use anything whose length you know.",
@@ -398,7 +401,7 @@ fn so_far(points: usize) -> String {
 }
 
 /// The box for the known length.
-fn length(ui: &mut Ui, session: &mut Session, screen: &mut Screen) {
+fn length(ui: &mut Ui, session: &mut Session, screen: &mut Screen) -> Result<(), String> {
     let field = TextEdit::singleline(&mut session.length_text)
         .id_salt("length")
         .hint_text("e.g. 0.3")
@@ -440,7 +443,11 @@ fn length(ui: &mut Ui, session: &mut Session, screen: &mut Screen) {
     }
     if ready && (set || entered) {
         session.set_length();
+        return Ok(());
     }
+    // Back to the box, which may still need its number.
+    screen.wants_length |= distance::ask(ui, session)?;
+    Ok(())
 }
 
 pub fn select_all(ui: &Ui, field: Id, text: &str) {

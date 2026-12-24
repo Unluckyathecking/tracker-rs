@@ -16,7 +16,7 @@ mod uncertainty;
 
 use super::graph::{Kind, Way};
 use super::history::History;
-use super::{Clip, Job, Opened, Unit, Version};
+use super::{Clip, Distance, Job, Opened, Unit, Version};
 use std::path::PathBuf;
 use tracker_core::analysis::Analysis;
 use tracker_core::fit::{Doubt, Fit};
@@ -124,6 +124,8 @@ pub struct Session {
     resizing: Option<f64>,
     /// A line drawn along something whose length is not yet given.
     draft: Option<(Point, Point)>,
+    /// How far away that was, if the user has said so.
+    asked: Distance,
     pub length_text: String,
     pub length_unit: Unit,
     /// The quantity chosen to draw. Until then the clearest one is drawn.
@@ -176,6 +178,7 @@ impl Session {
             found_nothing: false,
             resizing: None,
             draft: None,
+            asked: Distance::default(),
             length_text: String::new(),
             length_unit: Unit::default(),
             chosen,
@@ -381,6 +384,7 @@ impl Session {
         self.doubts(Doubt::is_about_object)
             .chain(no_curve)
             .chain(unchecked)
+            .chain(self.distance_doubt())
             .chain(self.doubts(|doubt| doubt.is_warning() && !doubt.is_about_object()))
             .chain(of_curve.iter().cloned())
             .chain(notes.cloned())

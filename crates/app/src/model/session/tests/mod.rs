@@ -6,6 +6,7 @@ use tracker_core::track::Miss;
 
 mod asking;
 mod by_hand;
+mod distance;
 mod exports;
 mod following;
 mod line;

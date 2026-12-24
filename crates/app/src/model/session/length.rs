@@ -1,8 +1,8 @@
 //! The known length.
 
 use super::change::SET_LENGTH;
-use super::{Session, Step};
-use crate::model::Unit;
+use super::{Session, Step, line};
+use crate::model::{Distance, Unit};
 use tracker_core::calibration::Scale;
 use tracker_core::geom::Point;
 
@@ -53,6 +53,9 @@ impl Session {
 
     /// Draw a new line. The scale in use stays until a length is given.
     pub fn draw_line(&mut self, a: Point, b: Point) {
+        if self.draft.is_none() {
+            self.asked = Distance::default();
+        }
         self.draft = Some((self.inside(a), self.inside(b)));
     }
 
@@ -117,9 +120,13 @@ impl Session {
         let (Some((a, b)), Ok((length, unit))) = (self.line(), self.typed_length()) else {
             return;
         };
+        let asked = self.draft.map(|_| self.asked);
         self.edit(SET_LENGTH, |p| {
             p.calibration.scale = Some(Scale::Line { a, b, length });
             p.calibration.unit = unit.symbol().into();
+            if let Some(asked) = asked {
+                line::keep(p, asked);
+            }
         });
         self.draft = None;
         self.prefill_length();
