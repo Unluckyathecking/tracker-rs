@@ -259,3 +259,72 @@ fn the_graph_stays_large_enough_above_the_bar() {
         );
     }
 }
+
+#[test]
+fn draw_for_a_look() {
+    let folder = std::env::var("PICTURES").unwrap();
+    let hidden = new_folder("look");
+    for (name, size) in [
+        ("tiny", SMALLEST),
+        ("small", LAPTOP_AT_200),
+        ("large", LAPTOP),
+    ] {
+        for dark in [false, true] {
+            let mut person = Person::at(size);
+            let theme = if dark {
+                eframe::egui::Theme::Dark
+            } else {
+                eframe::egui::Theme::Light
+            };
+            person.window.ctx.set_theme(theme);
+            person.drop_file(&clips::hidden(&hidden));
+            person.wait("the clip to open", |p| p.shows_video());
+            person.click("Skip");
+            person.click_on_video(demo::pixel(0.0));
+            person.wait("tracking to stop", |p| p.is_tracked());
+            see_picture(&mut person);
+            let keep = |person: &mut Person<'_>, what: &str| {
+                let image = person.window.render().unwrap();
+                image
+                    .save(format!("{folder}/{name}-{dark}-{what}.png"))
+                    .unwrap();
+            };
+            keep(&mut person, "1-stopped");
+            person.click("Next place to check");
+            see_picture(&mut person);
+            keep(&mut person, "2-place");
+            person.click("Finish here");
+            person.click("Parabola");
+            see_picture(&mut person);
+            keep(&mut person, "3-curve");
+            // The same clip, as if the object had never been lost.
+            let mut project = person.session().project().clone();
+            let object = &mut project.objects[0];
+            object.hard_to_follow = true;
+            object.missed.clear();
+            object.to_check = object.marks.keys().copied().collect();
+            object.fit = None;
+            let path = hidden.join(format!("hard-{name}-{dark}.json"));
+            project.save(&path).unwrap();
+            let mut person = Person::at(size);
+            person.window.ctx.set_theme(theme);
+            person.drop_file(&path);
+            person.wait("the project to open", |p| p.shows_video());
+            person.click("Parabola");
+            see_picture(&mut person);
+            keep(&mut person, "5-hard");
+            println!("HEIGHT {name} {dark} {}", person.graph_height());
+            if name != "large" {
+                person.click("Look at the places to check");
+                keep(&mut person, "5-hard-asked");
+            }
+            person.click("Next place to check");
+            see_picture(&mut person);
+            keep(&mut person, "6-hard-place");
+            println!("HEIGHT {name} {dark} {}", person.graph_height());
+            let count = person.session().to_check().len();
+            person.click(&format!("To check ({count})"));
+            keep(&mut person, "7-hard-list");
+        }
+    }
+}
