@@ -22,19 +22,20 @@ pub(super) fn notes(
     if object.marks.is_empty() {
         return Vec::new();
     }
+    // The most serious first, as there may be room to show only one.
     [
         unscaled(project),
         unknown_rate(project),
-        misplaced(used),
-        left_out(object),
-        zero_elsewhere(project, object, rows),
-        gaps(project, object, rows),
-        lost_at_end(project, object, rows),
-        restarted(rows),
-        few_clicks(rows),
-        without_speed(rows),
         resized(used),
         loose_scale(project),
+        misplaced(used),
+        few_clicks(rows),
+        lost_at_end(project, object, rows),
+        gaps(project, object, rows),
+        restarted(rows),
+        zero_elsewhere(project, object, rows),
+        left_out(object),
+        without_speed(rows),
     ]
     .into_iter()
     .flatten()
