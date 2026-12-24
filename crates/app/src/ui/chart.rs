@@ -1,5 +1,6 @@
 //! The graph, and what to draw on it.
 
+use super::dots::{Others, band, nearest_other, points};
 use super::results;
 use super::screen::Screen;
 use super::theme::{is_short, palette};
@@ -7,14 +8,14 @@ use super::to_check;
 use super::units;
 use super::widgets::{Handle, arrows, fits, handle, keep_arrows};
 use super::{looks, objects};
-use crate::model::{Dot, End, Graph, Kind, Listed, Session, told};
+use crate::model::{Aim, Dot, End, Graph, Kind, Session, told};
 use eframe::egui::{
-    CentralPanel, Color32, ComboBox, FontId, Frame, Margin, Panel, Pos2, Rangef, RichText, Role,
-    Shape, Stroke, Ui, WidgetInfo, pos2, vec2,
+    CentralPanel, Color32, ComboBox, FontId, Frame, Margin, Panel, Rangef, RichText, Role, Shape,
+    Stroke, Ui, WidgetInfo, pos2, vec2,
 };
 use egui_plot::{
-    AxisHints, FilledArea, Line, MarkerShape, Plot, PlotPoint, PlotPoints, PlotResponse,
-    PlotTransform, PlotUi, Points, VLine, uniform_grid_spacer,
+    AxisHints, Line, Plot, PlotPoint, PlotResponse, PlotTransform, PlotUi, Points, VLine,
+    uniform_grid_spacer,
 };
 use std::ops::{Range, RangeInclusive};
 use tracker_core::geom::Measured;
@@ -205,7 +206,7 @@ fn is_clear_of_ends(value: f64, range: &RangeInclusive<f64>, part: f32) -> bool 
 
 /// Where points follow each other closely enough to draw something between them.
 /// Nobody knows how the object moved in a gap.
-fn unbroken(times: &[f64]) -> Vec<Range<usize>> {
+pub fn unbroken(times: &[f64]) -> Vec<Range<usize>> {
     let steps: Vec<f64> = times.windows(2).map(|pair| pair[1] - pair[0]).collect();
     let mut sorted = steps.clone();
     sorted.sort_by(f64::total_cmp);
@@ -214,61 +215,6 @@ fn unbroken(times: &[f64]) -> Vec<Range<usize>> {
     let ends: Vec<usize> = gaps.map(|i| i + 1).chain([times.len()]).collect();
     let starts = [0].into_iter().chain(ends.iter().copied());
     starts.zip(&ends).map(|(from, to)| from..*to).collect()
-}
-
-/// What is drawn of an object that is not chosen.
-struct Others {
-    place: usize,
-    look: usize,
-    dots: Vec<Dot>,
-}
-
-impl From<(&Listed, Vec<Dot>)> for Others {
-    fn from((object, dots): (&Listed, Vec<Dot>)) -> Self {
-        Self {
-            place: object.place,
-            look: object.look,
-            dots,
-        }
-    }
-}
-
-/// How sure each value is.
-fn band(plot: &mut PlotUi<'_>, dots: &[Dot], colour: Color32) {
-    let times: Vec<f64> = dots.iter().map(|d| d.time).collect();
-    let (low, high): (Vec<f64>, Vec<f64>) = dots.iter().map(Dot::interval).unzip();
-    // Thinner than a pixel it only leaves specks.
-    let per_unit = plot.transform().dpos_dvalue_y().abs();
-    let widest = low.iter().zip(&high).map(|(a, b)| b - a);
-    if widest.fold(0.0, f64::max) * per_unit > 1.0 {
-        for part in unbroken(&times) {
-            let (low, high) = (&low[part.clone()], &high[part.clone()]);
-            plot.add(
-                FilledArea::new("95 % interval", &times[part], low, high)
-                    .fill_color(colour.gamma_multiply(0.22))
-                    .allow_hover(false),
-            );
-        }
-    }
-}
-
-fn points(plot: &mut PlotUi<'_>, dots: &[Dot], look: usize, colour: Color32) {
-    let (doubted, sure): (Vec<&Dot>, Vec<&Dot>) = dots.iter().partition(|d| d.to_check);
-    let (by_hand, followed): (Vec<&Dot>, Vec<&Dot>) = sure.into_iter().partition(|d| d.by_hand);
-    // A point to check has the same sign as on the video, whatever the object.
-    for (dots, shape, radius, is_sure) in [
-        (followed, looks::marker(look, false), 3.0, true),
-        (by_hand, looks::marker(look, true), 3.0, true),
-        (doubted, MarkerShape::Up, 5.5, false),
-    ] {
-        let dots: PlotPoints<'_> = dots.iter().map(|d| [d.time, d.value]).collect();
-        let points = Points::new("points", dots)
-            .shape(shape)
-            .radius(radius)
-            .filled(is_sure)
-            .color(colour);
-        plot.points(points.allow_hover(false));
-    }
 }
 
 fn draw(
@@ -322,6 +268,7 @@ fn point(
     }
     if let Some(at) = response.interact_pointer_pos() {
         if response.clicked()
+            && session.aim() == Aim::Nothing
             && let Some(place) = nearest_other(graph, others, &plot.transform, at)
         {
             session.choose_object(place);
@@ -334,24 +281,6 @@ fn point(
             session.step_by((by.x - by.y) as isize);
         }
     }
-}
-
-/// The object whose point was clicked, if that is not the chosen one.
-fn nearest_other(
-    graph: &Graph,
-    others: &[Others],
-    transform: &PlotTransform,
-    at: Pos2,
-) -> Option<usize> {
-    const NEAR: f32 = 10.0;
-    let away = |dots: &[Dot]| {
-        let places = dots.iter().map(|d| PlotPoint::new(d.time, d.value));
-        let away = places.map(|p| transform.position_from_point(&p).distance(at));
-        away.fold(f32::INFINITY, f32::min)
-    };
-    let others = others.iter().map(|other| (other.place, away(&other.dots)));
-    let (place, nearest) = others.min_by(|a, b| a.1.total_cmp(&b.1))?;
-    (nearest < NEAR && nearest < away(&graph.dots)).then_some(place)
 }
 
 /// Handles for the part of the motion that the curve is fitted to.

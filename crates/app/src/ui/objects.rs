@@ -148,7 +148,13 @@ fn name(ui: &mut Ui, object: &Listed, chosen: bool, settled: bool) -> Response {
 /// The menu of an object.
 fn change(ui: &mut Ui, session: &mut Session, object: &Listed) -> Option<Act> {
     ui.set_max_width(230.0);
-    rename(ui, session, object);
+    ui.scope(|ui| {
+        // Menus take the frame away, but then nobody can tell that this is a box.
+        let frame = Stroke::new(1.0, palette(ui).weak);
+        ui.visuals_mut().widgets.inactive.bg_stroke = frame;
+        ui.visuals_mut().widgets.hovered.bg_stroke = frame;
+        rename(ui, session, object);
+    });
     let mut act = colours(ui, object).map(Act::Look);
     let (words, hint) = if object.is_hidden {
         ("Show it again", "On the graph and on the video.")

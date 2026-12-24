@@ -15,8 +15,7 @@ pub(super) const SHOWN: usize = 50;
 
 const NAME: &str = "name of an object";
 
-/// How the core says that an object is measured from where another one started. It says
-/// so of the object chosen, which is enough.
+/// How the core says that an object is measured from where another one started.
 const ELSEWHERE: &str = "from the first mark of another object";
 
 /// One of the project's objects, for a list of them.
@@ -68,6 +67,14 @@ impl Session {
         let others = objects.filter(|o| o.place != self.object && !o.is_hidden);
         let all = others.chain([self.chosen_object()]);
         all.map(|object| (object, &self.project().objects[object.place].marks))
+    }
+
+    /// Says so if the object chosen is measured from where another one started. That is
+    /// how it should be, so it is no warning.
+    pub fn measured_from(&self) -> Option<&str> {
+        let mut notes = self.analysis().notes.iter();
+        let note = notes.find(|note| note.contains(ELSEWHERE));
+        note.map(String::as_str)
     }
 
     /// What to be wary of in the objects that are not chosen, unless it is the same.

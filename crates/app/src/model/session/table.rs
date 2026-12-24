@@ -107,16 +107,26 @@ fn of_one(part: &Part<'_>, from: &[Option<usize>]) -> Vec<Column> {
     let table = &part.table;
     let own = table.columns()[SHARED..].iter();
     let mut columns: Vec<Column> = own.map(|c| named(placed(c, from), part.name)).collect();
-    let marks: [(&str, bool, fn(&Table, usize) -> bool); 2] = [
-        ("Left out", table.any_left_out(), Table::is_left_out),
-        (CHECK, table.any_to_check(), Table::is_to_check),
+    let marked = [
+        marked("Left out", table, from, Table::is_left_out),
+        marked(CHECK, table, from, Table::is_to_check),
     ];
-    for (name, _, is) in marks.into_iter().filter(|(_, any, _)| *any) {
-        let marked = from.iter().map(|row| row.is_some_and(|row| is(table, row)));
-        let words = marked.map(|marked| if marked { "yes" } else { "" });
-        columns.push(named(Column::text(name, words), part.name));
-    }
+    let marked = marked.into_iter().flatten();
+    columns.extend(marked.map(|column| named(column, part.name)));
     columns
+}
+
+/// A column that says yes at the points for which this is so, if there are any.
+fn marked(
+    name: &str,
+    table: &Table,
+    from: &[Option<usize>],
+    is: fn(&Table, usize) -> bool,
+) -> Option<Column> {
+    let so = from.iter().map(|row| row.is_some_and(|row| is(table, row)));
+    let so: Vec<bool> = so.collect();
+    let words = so.iter().map(|so| if *so { "yes" } else { "" });
+    so.contains(&true).then(|| Column::text(name, words))
 }
 
 fn named(column: Column, object: &str) -> Column {

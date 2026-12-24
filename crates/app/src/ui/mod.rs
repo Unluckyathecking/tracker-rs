@@ -6,6 +6,7 @@
 mod canvas;
 mod chart;
 mod dialogs;
+mod dots;
 mod given;
 mod header;
 mod keys;

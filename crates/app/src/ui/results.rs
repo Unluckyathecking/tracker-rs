@@ -98,6 +98,9 @@ fn detail(ui: &mut Ui, session: &mut Session, remarks: &[Remark], room: f32, tol
             if !about.is_empty() {
                 say(ui, &about, false);
             }
+            if let Some(from) = session.measured_from() {
+                say(ui, from, false);
+            }
             if session.kind() != Kind::Position {
                 smoothing(ui, session);
             }

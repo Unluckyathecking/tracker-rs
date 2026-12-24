@@ -343,6 +343,7 @@ impl Session {
         let told = self.has_stopped() && self.in_hand().is_none();
         let notes = self.analysis().notes.iter();
         let notes = notes.filter(|note| !(told && note.starts_with(LOST)));
+        let notes = notes.filter(|note| self.measured_from() != Some(note.as_str()));
         let of_curve = match self.fit() {
             Some(_) => self.worked.fit_notes.as_slice(),
             None => &[],

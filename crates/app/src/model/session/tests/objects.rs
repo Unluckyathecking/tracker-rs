@@ -258,6 +258,18 @@ fn objects_with_one_name_are_told_apart() {
     assert_eq!(names(&s), ["Object", "Ball", "Ball (2)", "Object (2)"]);
 }
 
+/// It is how two objects are compared, so it must not look like a fault.
+#[test]
+fn where_the_second_object_is_measured_from_is_told_but_no_warning() {
+    let mut s = two();
+    let told = s.measured_from().unwrap().to_owned();
+    assert!(told.contains("first mark of another object, \"Object A\""));
+    assert!(s.warnings().is_empty(), "{:?}", s.warnings());
+    s.choose_object(0);
+    assert_eq!(s.measured_from(), None);
+    assert!(s.warnings().is_empty(), "{:?}", s.warnings());
+}
+
 /// The graph has one direction, so the curves turn with it.
 #[test]
 fn one_choice_of_direction_is_for_all_objects() {
