@@ -26,9 +26,14 @@ const MASSES: RangeInclusive<f64> = 1e-31..=1e45;
 /// How far outside the picture a point can be, in pictures.
 const OUTSIDE: f64 = 10.0;
 
+/// Characters in a name or a unit, as many as the name of a file can have.
+const LONGEST: usize = 255;
+
 /// What is wrong with a project, in words.
 pub(super) fn check(project: &Project) -> Result<(), String> {
     let clip = &project.clip;
+    check_text(&clip.name, "The name of its video")?;
+    check_text(&project.calibration.unit, "Its unit of length")?;
     let side = 1..=MAX_SIDE;
     need(
         side.contains(&clip.width) && side.contains(&clip.height) && clip.frames > 0,
@@ -66,6 +71,44 @@ fn need(good: bool, problem: &str) -> Result<(), String> {
     good.then_some(()).ok_or_else(|| problem.to_owned())
 }
 
+/// Every text that a project holds has to pass this, because it may end up on a
+/// screen or in a table. The message must not repeat it.
+fn check_text(text: &str, what: &str) -> Result<(), String> {
+    if text.chars().count() > LONGEST {
+        return Err(format!("{what} is too long."));
+    }
+    if text.contains(is_unseen) {
+        return Err(format!("{what} has a character in it that cannot be seen."));
+    }
+    Ok(())
+}
+
+/// Text from elsewhere with whatever [`check_text`] refuses replaced or cut off.
+pub(super) fn cleaned(text: &str) -> String {
+    let clean = |c| if is_unseen(c) { '\u{fffd}' } else { c };
+    text.chars().map(clean).take(LONGEST).collect()
+}
+
+/// Whether a character gives orders to a screen, or changes how the text around it
+/// looks without being seen.
+///
+/// Some that cannot be seen are part of how people write, and stay. Persian, Hindi
+/// and emoji need joiners, brackets in Arabic and Hebrew need a mark beside them,
+/// and the flag of Scotland is spelled in invisible letters.
+fn is_unseen(c: char) -> bool {
+    c.is_control()
+        || matches!(
+            c,
+            '\u{ad}' | '\u{180e}' | '\u{200b}' | '\u{feff}' | '\u{e0001}'
+            // Ends of lines, and changes of direction that last.
+            | '\u{2028}'..='\u{202e}'
+            // Joins and signs without a shape, and more changes of direction.
+            | '\u{2060}'..='\u{206f}'
+            // Notes between the lines.
+            | '\u{fff9}'..='\u{fffb}'
+        )
+}
+
 /// A scale can still be of no use, as when both its ends are in one place. That is
 /// for `Calibration::mapping` to say.
 fn is_sound_calibration(calibration: &Calibration, clip: &Clip) -> bool {
@@ -88,6 +131,7 @@ fn is_sound_calibration(calibration: &Calibration, clip: &Clip) -> bool {
 }
 
 fn check_object(object: &TrackedObject, clip: &Clip) -> Result<(), String> {
+    check_text(&object.name, "The name of an object")?;
     let last = [
         object.marks.last_key_value().map(|(frame, _)| frame),
         object.missed.last(),
@@ -143,4 +187,21 @@ fn is_sound(mark: &Mark, clip: &Clip) -> bool {
         // Allowing for rounding, two errors cannot share more than they have.
         && xy * xy <= xx * yy + 1e-9 * xx.max(yy).powi(2)
         && (0.0..=across).contains(&mark.radius)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn no_letter_is_refused_and_cleaned_text_always_passes() {
+        for c in (0..=u32::from(char::MAX)).filter_map(char::from_u32) {
+            assert!(!(c.is_alphanumeric() && is_unseen(c)), "{c:?}");
+        }
+        let messy = "a\u{1b}\n\u{202e}b".repeat(100);
+        assert!(check_text(&messy, "It").is_err());
+        assert_eq!(check_text(&cleaned(&messy), "It"), Ok(()));
+        assert_eq!(cleaned("a\nb"), "a\u{fffd}b");
+        assert_eq!(cleaned("كرة 👩\u{200d}🔬"), "كرة 👩\u{200d}🔬");
+    }
 }

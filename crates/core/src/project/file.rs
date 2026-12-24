@@ -65,7 +65,9 @@ impl Project {
         if bytes.len() > MAX_BYTES {
             return Err(ProjectError::TooLarge);
         }
-        let damaged = |why: serde_json::Error| ProjectError::Damaged(why.to_string());
+        // The reason can quote the file.
+        let damaged =
+            |why: serde_json::Error| ProjectError::Damaged(check::cleaned(&why.to_string()));
         // Later versions may differ anywhere else, so look at this alone first.
         let Header { version } = serde_json::from_slice(bytes).map_err(damaged)?;
         if version > VERSION {

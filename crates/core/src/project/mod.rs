@@ -19,7 +19,7 @@ use std::num::NonZeroUsize;
 ///
 /// A new part of the program gets one field of its own here, optional or marked
 /// `#[serde(default)]`, so that files without it still open. Put limits on its
-/// numbers in `check.rs`, and raise the version in `file.rs`.
+/// numbers and texts in `check.rs`, and raise the version in `file.rs`.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Project {
     pub clip: Clip,
@@ -150,7 +150,9 @@ impl Clip {
     pub fn of(video: &Video) -> Self {
         let name = video.path.file_name().unwrap_or_default();
         Self {
-            name: name.to_string_lossy().into_owned(),
+            // A file can have a name that a project refuses. Then the program asks
+            // where the video is, which is better than work that cannot be saved.
+            name: check::cleaned(&name.to_string_lossy()),
             width: video.width,
             height: video.height,
             frames: video.frame_count(),
