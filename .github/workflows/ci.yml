@@ -49,7 +49,7 @@ jobs:
       - name: The test fails without the rule
         if: matrix.os == 'ubuntu-latest'
         run: |
-          sed -i 's/video.hdr = hdr;/video.hdr = hdr && false;/' crates/core/src/video/open.rs
+          sed -i 's/video.hdr = hdr;/video.hdr = false \& hdr;/' crates/core/src/video/open.rs
           git diff --stat -- crates/core/src/video/open.rs | grep open.rs
           touch crates/core/src/video/open.rs
           code=0; cargo test -p tracker-core --locked --test hdr > without.txt 2>&1 || code=$?
