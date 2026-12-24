@@ -1,5 +1,8 @@
 //! What is done before a picture has reached the screen must not count for it.
 
+mod by_key;
+mod late;
+
 use crate::gap::Gap;
 use crate::person::{LAPTOP, LAPTOP_AT_200, Person};
 use eframe::egui::{Event, Key, Modifiers, Painter, PointerButton, Pos2, Role, pos2};
@@ -178,14 +181,7 @@ fn a_click_while_playing_stops_and_asks_for_another() {
     click(&mut person, HERE);
     draw(&mut person);
     let there = person.on_screen(THERE);
-    let space = Event::Key {
-        key: Key::Space,
-        physical_key: None,
-        pressed: true,
-        repeat: false,
-        modifiers: Modifiers::NONE,
-    };
-    at_once(&mut person, vec![space]);
+    at_once(&mut person, vec![key(Key::Space)]);
     assert!(person.session().is_playing());
     at_once(&mut person, clicking(there));
     assert!(!person.session().is_playing());
@@ -396,29 +392,41 @@ fn every_click_is_used_or_said_to_be_lost() {
     for is_slow in [false, true] {
         for bursts in [[1, 1], [1, 3], [3, 1], [2, 5]] {
             for is_together in [false, true] {
-                let mut person = marking_with(is_slow);
-                // This makes room for the graph, and from then on the picture stays
-                // where it is.
-                click(&mut person, THERE);
-                draw(&mut person);
-                let mut all = 1;
-                for clicks in bursts {
-                    let at = person.on_screen(THERE);
-                    let events: Vec<_> = (0..clicks).flat_map(|_| clicking(at)).collect();
-                    let at_a_time = if is_together { events.len() } else { 1 };
-                    for some in events.chunks(at_a_time) {
-                        at_once(&mut person, some.to_vec());
-                    }
-                    person.look();
-                    all += clicks;
-                    let used = marked(&person).len();
-                    let case = format!("slow {is_slow}, together {is_together}, {bursts:?}");
-                    assert!(used > 1, "{case}");
-                    assert_eq!(used + lost(&person), all, "{case}");
-                    draw(&mut person);
+                for by_key in [false, true] {
+                    count_clicks(is_slow, bursts, is_together, by_key);
                 }
             }
         }
+    }
+}
+
+fn count_clicks(is_slow: bool, bursts: [usize; 2], is_together: bool, by_key: bool) {
+    let case = format!("slow {is_slow}, {bursts:?}, together {is_together}, keys {by_key}");
+    let mut person = marking_with(is_slow);
+    // This makes room for the graph, and from then on the picture stays where it is.
+    click(&mut person, THERE);
+    if by_key {
+        person.tab_to("Video. ");
+    }
+    draw(&mut person);
+    let mut all = 1;
+    for clicks in bursts {
+        let one = if by_key {
+            vec![key(Key::Enter)]
+        } else {
+            clicking(person.on_screen(THERE))
+        };
+        let events = vec![one; clicks].concat();
+        let at_a_time = if is_together { events.len() } else { 1 };
+        for some in events.chunks(at_a_time) {
+            at_once(&mut person, some.to_vec());
+        }
+        person.look();
+        all += clicks;
+        let used = marked(&person).len();
+        assert!(used > 1, "{case}");
+        assert_eq!(used + lost(&person), all, "{case}");
+        draw(&mut person);
     }
 }
 
@@ -483,6 +491,16 @@ fn at_once(person: &mut Person<'_>, events: Vec<Event>) {
 
 fn clicking(at: Pos2) -> Vec<Event> {
     vec![Event::PointerMoved(at), button(at, true), button(at, false)]
+}
+
+fn key(key: Key) -> Event {
+    Event::Key {
+        key,
+        physical_key: None,
+        pressed: true,
+        repeat: false,
+        modifiers: Modifiers::NONE,
+    }
 }
 
 fn button(pos: Pos2, pressed: bool) -> Event {

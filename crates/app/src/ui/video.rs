@@ -5,7 +5,7 @@ use super::sight::{Act, Press, Why};
 use super::toolbox::Toolbox;
 use super::view::View;
 use super::widgets::{arrows, keep_arrows};
-use super::{overlay, touch};
+use super::{cross, overlay, touch};
 use crate::model::{Aim, Session, Tool};
 use eframe::egui::{
     Align2, Color32, CursorIcon, FontId, Id, Pos2, Rect, Response, Role, Sense, Ui, WidgetInfo,
@@ -24,7 +24,7 @@ pub fn show(ui: &mut Ui, session: &mut Session, screen: &mut Screen, tools: &mut
         ui.painter().image(texture, place, whole, Color32::WHITE);
     }
     if let Some(frame) = screen.shown() {
-        screen.sight.send(ui, frame, view);
+        screen.sight.send(ui, frame, view, screen.is_blank());
     }
     let in_hand = session.aim() == Aim::InHand;
     let takes_clicks = match session.aim() {
@@ -90,7 +90,7 @@ fn point(
     let ended = screen.sight.listen(ui, session);
     let aim = session.aim();
     if aim == Aim::Nothing {
-        screen.cross = None;
+        screen.put_cross(ui.ctx(), None);
         screen.first_end = None;
         return None;
     }
@@ -103,12 +103,12 @@ fn point(
         .interact_pointer_pos()
         .or(response.hover_pos())
         .map(|p| view.to_video(p));
-    move_cross(ui, response, session, screen);
-    if ui.input(|i| i.pointer.is_moving()) {
-        screen.cross = None;
-    }
+    let keyed = cross::listen(ui, response, session, screen);
     let target = screen.cross.or(pointer);
-    if !ended.is_empty() {
+    if !keyed.is_empty() || !ended.is_empty() {
+        for (act, at) in keyed {
+            click(ui, session, screen, act, at);
+        }
         for (press, to) in ended {
             let_go(ui, response, session, screen, press, to);
         }
@@ -116,7 +116,8 @@ fn point(
         && !by_pointer
         && let Some(at) = screen.cross
     {
-        let act = screen.sight.act(session);
+        // A screen reader asked for it.
+        let act = screen.sight.act_at_cross(session);
         click(ui, session, screen, act, at);
     } else if let (Some(first), Some(at)) = (screen.first_end, target) {
         session.draw_line(first, at);
@@ -210,9 +211,14 @@ fn click(ui: &Ui, session: &mut Session, screen: &mut Screen, mut act: Act, at: 
         return;
     };
     if session.aim() != Aim::Length {
-        if screen.is_blank() {
-            // Nobody can see where the object is.
-            screen.sight.refuse(ui.ctx(), session, act, Why::Blank);
+        if on.is_blank {
+            // Nobody could see where the object is. The picture may have come since.
+            let why = if screen.is_blank() {
+                Why::Blank
+            } else {
+                Why::Early
+            };
+            screen.sight.refuse(ui.ctx(), session, act, why);
             return;
         }
         let is_mark = session.aim() == Aim::Object(Tool::Mark);

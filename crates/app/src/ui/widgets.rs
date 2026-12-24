@@ -3,8 +3,8 @@
 use super::signs::{self, Sign};
 use super::theme::{BIG_BUTTON, palette};
 use eframe::egui::{
-    Button, Color32, CursorIcon, EventFilter, FontId, Id, Key, Modifiers, Pos2, Rect, Response,
-    RichText, Role, Sense, Stroke, Ui, Vec2, WidgetInfo, vec2,
+    Button, Color32, CursorIcon, Event, EventFilter, FontId, Id, Key, Modifiers, Pos2, Rect,
+    Response, RichText, Role, Sense, Stroke, Ui, Vec2, WidgetInfo, vec2,
 };
 
 /// Whether a text fits on one line of this width.
@@ -105,21 +105,40 @@ pub fn keep_arrows(ui: &Ui, id: Id) {
     ui.memory_mut(|m| m.set_focus_lock_filter(id, filter));
 }
 
-/// Take the arrow keys pressed in this frame, as steps. Shift makes them ten
-/// times as long.
+/// Take the arrow keys pressed in this frame, as steps.
 pub fn arrows(ui: &Ui) -> Option<Vec2> {
-    let keys = [
-        (Key::ArrowLeft, vec2(-1.0, 0.0)),
-        (Key::ArrowRight, vec2(1.0, 0.0)),
-        (Key::ArrowUp, vec2(0.0, -1.0)),
-        (Key::ArrowDown, vec2(0.0, 1.0)),
-    ];
     let mut by = Vec2::ZERO;
     ui.input_mut(|i| {
-        for (key, step) in keys {
-            by += 10.0 * step * i.count_and_consume_key(Modifiers::SHIFT, key) as f32;
-            by += step * i.count_and_consume_key(Modifiers::NONE, key) as f32;
-        }
+        i.events.retain(|event| {
+            let one = step(event);
+            by += one.unwrap_or_default();
+            one.is_none()
+        });
     });
     (by != Vec2::ZERO).then_some(by)
+}
+
+/// The step that an arrow key stands for. Shift makes it ten times as long.
+pub fn step(event: &Event) -> Option<Vec2> {
+    let Event::Key {
+        key,
+        pressed: true,
+        modifiers,
+        ..
+    } = event
+    else {
+        return None;
+    };
+    let one = match key {
+        Key::ArrowLeft => vec2(-1.0, 0.0),
+        Key::ArrowRight => vec2(1.0, 0.0),
+        Key::ArrowUp => vec2(0.0, -1.0),
+        Key::ArrowDown => vec2(0.0, 1.0),
+        _ => return None,
+    };
+    if modifiers.matches_logically(Modifiers::SHIFT) {
+        Some(10.0 * one)
+    } else {
+        modifiers.matches_logically(Modifiers::NONE).then_some(one)
+    }
 }
