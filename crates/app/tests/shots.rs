@@ -6,6 +6,7 @@ mod balls;
 mod person;
 
 use eframe::egui::{Key, vec2};
+use egui_kittest::kittest::Queryable;
 use person::Person;
 use std::path::{Path, PathBuf};
 use tracker_core::geom::Point;
@@ -153,6 +154,57 @@ fn plans_to_check() {
         plan.person.click("Object A");
         plan.wait(0.5);
         plan.shot("3-other");
+        plan.write();
+    }
+}
+
+/// The first ball stays where it is.
+fn at_rest(t: f64) -> [Point; 2] {
+    [places(0.0)[0], places(t)[1]]
+}
+
+#[test]
+fn plans_with_one_at_rest() {
+    let clip = folder().join("still.mp4");
+    let made = folder().join("made-still");
+    std::fs::create_dir_all(&made).unwrap();
+    std::fs::rename(balls::two_balls(&made, 50, at_rest), &clip).unwrap();
+    for (name, look, scale) in [
+        ("still", "Light", 1.0),
+        ("still-dark", "Dark", 1.0),
+        ("still-double", "Light", 2.0),
+        ("still-double-dark", "Dark", 2.0),
+    ] {
+        let mut plan = Plan::new(name, scale);
+        plan.quietly(|person| {
+            person.drop_file(&clip);
+            person.wait("clip", |p| p.shows_video());
+        });
+        plan.wait(4.0);
+        plan.look(look);
+        plan.person
+            .drag_on_video(Point::new(100.0, 420.0), Point::new(400.0, 420.0));
+        plan.person.type_text("1");
+        plan.person.press(Key::Enter);
+        plan.rest_and_click(places(0.0)[0]);
+        plan.person.wait("following", |p| p.is_tracked());
+        plan.wait(5.0);
+        plan.shot("1-one");
+        plan.person.click("Add another object");
+        plan.wait(1.0);
+        plan.click_and_say_yes(places(0.0)[1]);
+        plan.person.wait("following", |p| p.is_tracked());
+        plan.wait(5.0);
+        plan.shot("3-both");
+        let warnings = plan.person.session().warnings();
+        println!("WARNINGS {name}: {warnings:#?}");
+        // They are open already in a window with room.
+        let button = plan.person.window.query_by_label("More detail").is_some();
+        if scale > 1.0 && button {
+            plan.person.click("More detail");
+            plan.wait(0.5);
+            plan.shot("4-detail");
+        }
         plan.write();
     }
 }

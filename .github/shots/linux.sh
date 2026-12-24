@@ -81,4 +81,5 @@ if [ "${1:-}" = probe ]; then
 fi
 for plan in light dark double double-dark; do replay "shots/$plan.plan" shots/balls.mp4; done
 for plan in lost lost-double lost-dark; do replay "shots/$plan.plan" shots/lost.mp4; done
+for plan in still still-dark still-double still-double-dark; do replay "shots/$plan.plan" shots/still.mp4; done
 exit 0
