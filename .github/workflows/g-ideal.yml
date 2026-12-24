@@ -1,0 +1,32 @@
+name: Ideal places
+on:
+  push:
+    branches: [g-ideal-lab]
+permissions:
+  contents: read
+concurrency:
+  group: g-ideal-lab
+  cancel-in-progress: true
+jobs:
+  falls:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup show active-toolchain || rustup toolchain install
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          save-if: false
+      - timeout-minutes: 38
+        run: |
+          cargo test --release -p tracker-core --locked --test ideal_places -- --nocapture > ideal.txt 2>&1
+      - if: failure()
+        run: grep -E "^error|^  *-->|panicked" -A3 ideal.txt | head -60
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: ideal
+          path: "*.txt"
+          retention-days: 1
