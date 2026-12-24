@@ -4,7 +4,7 @@ on:
   pull_request:
     paths: ['site/**', '.github/workflows/site.yml']
   push:
-    branches: [main, 'site*']
+    branches: [main]
     paths: ['site/**', '.github/workflows/site.yml']
   workflow_dispatch:
 
