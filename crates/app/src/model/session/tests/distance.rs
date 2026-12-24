@@ -23,6 +23,10 @@ fn the_answer_is_kept_with_its_line_and_undone_with_it() {
     assert_eq!((s.step(), s.distance()), (Step::Length, Distance::Unknown));
     s.redo();
     assert_eq!((s.step(), s.distance()), (Step::Object, NEARER));
+    s.go_to(Step::Length);
+    s.length_text = "2".into();
+    s.set_length();
+    assert_eq!(s.distance(), NEARER);
 
     // The same line in other places is still that line, and a new one is not.
     s.move_end(End::Second, Point::new(50.0, 250.0));
@@ -32,6 +36,9 @@ fn the_answer_is_kept_with_its_line_and_undone_with_it() {
     assert_eq!(s.distance(), NEARER);
     s.go_to(Step::Length);
     s.draw_line(Point::new(0.0, 0.0), Point::new(90.0, 0.0));
+    assert_eq!(s.distance(), Distance::Unknown);
+    s.set_distance(NEARER).unwrap();
+    s.draw_line(Point::new(0.0, 9.0), Point::new(90.0, 9.0));
     assert_eq!(s.distance(), Distance::Unknown);
     s.length_text = "1".into();
     s.set_length();
@@ -74,6 +81,11 @@ fn without_a_line_there_is_nothing_to_say_about_it() {
     s.skip_length();
     follow(&mut s, 0, FRAMES);
     assert_eq!(s.distance_doubt(), None);
+    // As in a file whose scale is something else now.
+    s.follow_ended();
+    s.caught_up();
+    s.set_distance(NEARER).unwrap();
+    assert_eq!((s.distance(), s.distance_doubt()), (NEARER, None));
 }
 
 /// A later version may have said that every length is wrong.
@@ -84,19 +96,26 @@ fn what_cannot_be_read_is_a_warning_and_is_left_alone() {
         #[default]
         Unknown,
         Behind,
+        Other {
+            line: f64,
+            motion: f64,
+            lens: f64,
+        },
     }
     #[derive(Default, PartialEq, serde::Serialize, serde::Deserialize)]
     struct Kept {
         distance: Later,
     }
-    let mut s = finished();
-    let distance = Later::Behind;
-    s.set_part("length line", "", &Kept { distance }).unwrap();
-    let before = s.project().clone();
-    assert!(s.warnings()[0].contains("cannot be read"));
-    assert!(s.table_text().contains("cannot be read"));
-    assert!(s.set_distance(Distance::Same).is_err());
-    assert_eq!(s.project(), &before);
+    let (line, motion, lens) = (1.0, 2.0, 3.0);
+    for distance in [Later::Behind, Later::Other { line, motion, lens }] {
+        let mut s = finished();
+        s.set_part("length line", "", &Kept { distance }).unwrap();
+        let before = s.project().clone();
+        assert!(s.warnings()[0].contains("cannot be read"));
+        assert!(s.table_text().contains("cannot be read"));
+        assert!(s.set_distance(Distance::Same).is_err());
+        assert_eq!(s.project(), &before);
+    }
 }
 
 #[test]

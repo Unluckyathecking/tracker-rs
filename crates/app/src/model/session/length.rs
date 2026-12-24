@@ -54,9 +54,7 @@ impl Session {
 
     /// Draw a new line. The scale in use stays until a length is given.
     pub fn draw_line(&mut self, a: Point, b: Point) {
-        if self.draft.is_none() {
-            self.asked = Distance::default();
-        }
+        self.asked = Distance::default();
         self.draft = Some((self.inside(a), self.inside(b)));
     }
 
