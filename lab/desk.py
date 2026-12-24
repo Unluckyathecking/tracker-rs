@@ -60,6 +60,18 @@ else:
 camera = mss.mss()
 
 
+def width():
+    return camera.monitors[1]["width"]
+
+
+def fill():
+    """Make the program's window as large as the screen."""
+    if WINDOWS:
+        user.ShowWindow(user.GetForegroundWindow(), 3)
+    else:
+        subprocess.run(["wmctrl", "-r", ":ACTIVE:", "-b", "add,maximized_vert,maximized_horz"], check=True)
+
+
 def grab(area=None):
     """The screen, or a part of it given as left, top, width and height."""
     if area is None:

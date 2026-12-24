@@ -77,9 +77,51 @@ jobs:
           python3 lab/lab/patch.py delay after
           build after delay
           python3 lab/lab/clip.py work
-          cp lab/lab/button.txt work/
       - name: Test
         run: bash lab/lab/linux.sh
       - if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with: { name: linux, path: work, retention-days: 5 }
+
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 75
+    env:
+      PYTHONPATH: ${{ github.workspace }}/lab/modules
+      CLIP_SCALE: 3
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false, path: lab }
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false, path: after, ref: old-graphics }
+      - run: rustup show active-toolchain || rustup toolchain install
+        working-directory: after
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with: { workspaces: after, prefix-key: sight-lab, cache-on-failure: true }
+      - run: choco install ffmpeg --no-progress --yes
+        timeout-minutes: 10
+      - run: 'python3 -m pip install --quiet --only-binary :all: --target lab/modules pillow==13.0.0 mss'
+      - name: Build
+        run: |
+          mkdir built
+          export RUSTFLAGS="-C target-feature=+crt-static"
+          cd after
+          build() {
+            for how in "${@:2}"; do python3 ../lab/lab/patch.py $how .; done
+            cargo build --quiet --release --locked -p tracker-app
+            cp target/release/tracker-app.exe ../built/$1.exe
+            git checkout --quiet .
+          }
+          build 960
+          build 1280 1280
+          build 640 640
+          build full 2048
+          build blind 2048 blind
+          build delay delay
+          cd ..
+          python3 lab/lab/clip.py work
+      - name: Test
+        run: bash lab/lab/windows.sh
+      - if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with: { name: windows, path: work, retention-days: 5 }

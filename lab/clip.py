@@ -2,12 +2,15 @@
 
 import json
 import math
+import os
 import subprocess
 import sys
 from pathlib import Path
 
-WIDTH, HEIGHT, FRAMES, RATE = 640, 360, 500, 25
-EDGE, STRIP, BITS = 8, 48, 9
+# CLIP_SCALE=3 makes it 1920 x 1080.
+TIMES = int(os.environ.get("CLIP_SCALE", 1))
+WIDTH, HEIGHT, FRAMES, RATE = 640 * TIMES, 360 * TIMES, 500, 25
+EDGE, STRIP, BITS = 8 * TIMES, 48 * TIMES, 9
 
 
 def picture(frame):
@@ -55,7 +58,7 @@ if __name__ == "__main__":
                 "bulge": 0.0,
             },
             "scale": {
-                "Line": {"a": {"x": 100.0, "y": 340.0}, "b": {"x": 500.0, "y": 340.0}, "length": 1.0}
+                "Line": {"a": {"x": 100.0, "y": HEIGHT - 20.0}, "b": {"x": 500.0, "y": HEIGHT - 20.0}, "length": 1.0}
             },
             "origin": None,
             "angle": 0.0,
@@ -64,4 +67,4 @@ if __name__ == "__main__":
         "window": 7,
         "objects": [],
     }
-    (folder / "clean.optrack").write_text(json.dumps(project))
+    (folder / "clean.motion").write_text(json.dumps(project))

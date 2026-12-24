@@ -7,10 +7,12 @@ came from. The screen is read just before the button goes down and just after it
 comes up. A mark is wrong if its frame was on neither look.
 
 WAY is `quick` (many clicks), `play` (while playing), `jump` (just after a jump),
-or `pace` (as a careful person would, to see how long it takes).
+`pace` (as a careful person would, to see how long it takes), or `rate` (no clicks:
+how many pictures a second reach the screen, and how long after a key).
 """
 
 import json
+import os
 import random
 import shutil
 import statistics
@@ -66,14 +68,15 @@ def number(place):
 def spot(count):
     """A place in the video that belongs to this click alone."""
     column, row = count % 38, count // 38
-    return 24 + 16 * column, 72 + 14 * row
+    return clip.TIMES * (24 + 16 * column), clip.TIMES * (72 + 14 * row)
 
 
 def owner(pixel):
-    column, row = round((pixel["x"] - 24) / 16), round((pixel["y"] - 72) / 14)
-    x, y = 24 + 16 * column, 72 + 14 * row
-    assert abs(pixel["x"] - x) < 3 and abs(pixel["y"] - y) < 3, pixel
-    return row * 38 + column
+    x, y = pixel["x"] / clip.TIMES, pixel["y"] / clip.TIMES
+    count = 38 * round((y - 72) / 14) + round((x - 24) / 16)
+    near = [part / clip.TIMES for part in spot(count)]
+    assert abs(x - near[0]) < 4 and abs(y - near[1]) < 4, (pixel, near)
+    return count
 
 
 def on_screen(place, at):
@@ -81,19 +84,21 @@ def on_screen(place, at):
     return left + scale * at[0], top + scale * at[1]
 
 
-project = folder / f"{name}-{way}.optrack"
-shutil.copy(folder / "clean.optrack", project)
+project = folder / f"{name}-{way}.motion"
+shutil.copy(folder / "clean.motion", project)
 log = open(folder / f"{name}-{way}.log", "w+b")
 program = desk.start([*command, str(project)], log)
 looks = []
 try:
     place = desk.wait("the picture", find_picture)
+    desk.fill()
     time.sleep(3)
     place = find_picture()
     print(f"picture at {place[0]}, {place[1]}, scale {place[2]:.2f}, frame {number(place)}")
     desk.save(folder / f"{name}-{way}-start.png")
-    button = tuple(map(float, (folder / "button.txt").read_text().split()))
-    desk.click(place[0] + clip.WIDTH * place[2] + button[0], button[1])
+    # "Mark by hand", from the right and the top of the screen.
+    button = tuple(map(int, os.environ["BUTTON"].split()))
+    desk.click(desk.width() - button[0], button[1])
     time.sleep(2)
     # The words above the picture may have changed its size.
     place = find_picture()
@@ -113,20 +118,25 @@ try:
     def settle():
         time.sleep(2)
 
+    if way != "rate":
+        # The first mark opens the graph, which makes the picture smaller.
+        shoot(0)
+        settle()
+        place = find_picture()
+        desk.save(folder / f"{name}-{way}-marked.png")
+
     if way == "quick":
-        for count in range(300):
+        for count in range(1, 300):
             shoot(count, random.choice((0, 0, 0.02)))
             time.sleep(random.choice((0, 0.01, 0.03, 0.06, 0.1, 0.2, 0.4)))
     elif way == "play":
-        shoot(0)
-        settle()
         for count in range(1, 60):
             desk.key("space")
             time.sleep(random.uniform(0.05, 0.6))
             shoot(count)
             time.sleep(random.choice((0.02, 0.1, 0.5)))
     elif way == "jump":
-        for count in range(80):
+        for count in range(1, 80):
             shoot(count)
             time.sleep(0.5)
             for _ in range(random.randint(1, 3)):
@@ -134,7 +144,7 @@ try:
             time.sleep(random.choice((0, 0.01, 0.03, 0.06, 0.1, 0.2)))
     elif way == "pace":
         waits = []
-        for count in range(100):
+        for count in range(1, 101):
             now = number(place)
             shoot(count)
             begin = time.monotonic()
@@ -146,6 +156,28 @@ try:
         print(
             f"next picture after {statistics.median(waits) * 1000:.0f} ms, "
             f"nine in ten within {waits[89] * 1000:.0f} ms, at most {waits[-1] * 1000:.0f} ms"
+        )
+    elif way == "rate":
+        waits = []
+        for _ in range(30):
+            now = number(place)
+            begin = time.monotonic()
+            desk.key("Right")
+            while number(place) == now and time.monotonic() - begin < 5:
+                pass
+            waits.append(time.monotonic() - begin)
+            time.sleep(0.4)
+        desk.key("space")
+        time.sleep(1)
+        begin, first, changes = time.monotonic(), number(place), 0
+        now = first
+        while time.monotonic() - begin < 8:
+            last, now = now, number(place)
+            changes += now != last
+        print(
+            f"RESULT {name} rate: {changes / 8:.1f} new pictures a second while playing at "
+            f"{(now - first) / 8:.1f} frames a second; after a key the next picture took "
+            f"{statistics.median(waits) * 1000:.0f} ms, at most {max(waits) * 1000:.0f} ms"
         )
     settle()
     desk.save(folder / f"{name}-{way}-end.png")
@@ -159,6 +191,8 @@ finally:
     (folder / f"{name}-{way}.looks").write_text(json.dumps(looks))
 
 print("program", "still running" if ended is None else f"ended with {ended}")
+if way == "rate":
+    sys.exit(0)
 marks = json.loads(project.read_text())["objects"][0]["marks"]
 wrong = between = 0
 for frame, mark in marks.items():

@@ -21,8 +21,8 @@ import desk  # noqa: E402
 source = (Path(__file__).parent / "clicks.py").read_text().split("project = folder")[0]
 exec(source)  # The same way to find the picture and to read its number.
 
-project = folder / f"{name}-delay.optrack"
-shutil.copy(folder / "clean.optrack", project)
+project = folder / f"{name}-delay.motion"
+shutil.copy(folder / "clean.motion", project)
 log_path = folder / f"{name}-delay.log"
 log = open(log_path, "wb")
 program = desk.start([*command, str(project)], log)
@@ -30,6 +30,7 @@ shown = {}
 gaps = []
 try:
     desk.wait("the picture", find_picture)
+    desk.fill()
     time.sleep(3)
     place = find_picture()
     desk.move(*on_screen(place, (300, 200)))
