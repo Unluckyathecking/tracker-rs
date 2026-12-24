@@ -1,0 +1,30 @@
+name: My clip doesn't track
+description: The program loses the object, follows the wrong thing, or keeps asking.
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **Everything here is public.** Please do not upload a video or picture that shows people. A phone video can also hold the place where it was filmed. A description is usually enough for us to make a similar clip ourselves.
+  - type: textarea
+    id: scene
+    attributes:
+      label: What is in the clip?
+      description: The object, its colour and rough size, what is behind it, and how it moves.
+      placeholder: An orange table tennis ball, about 30 pixels across, dropped in front of a brick wall
+    validations:
+      required: true
+  - type: textarea
+    id: trouble
+    attributes:
+      label: Where does it go wrong?
+      description: For example, as it bounces, when it is blurred, or when a hand covers it. Copy any message exactly.
+    validations:
+      required: true
+  - type: input
+    id: format
+    attributes:
+      label: What kind of video is it?
+      description: The end of the file's name, what filmed it, and how many frames a second if you know.
+      placeholder: .mp4 from a Samsung phone, 60 frames a second
+    validations:
+      required: true
