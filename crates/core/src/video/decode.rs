@@ -196,9 +196,10 @@ impl Reader {
             command.args(["-ss", &format!("{seconds:.6}")]);
         }
         program::read_from(&mut command, &video.path)?;
+        program::every_frame_once(&mut command);
         let mut child = command
             .args(["-map", "0:v:0", "-vf", &picture.filters(video)])
-            .args(["-fps_mode", "passthrough", "-f", "rawvideo", "-"])
+            .args(["-f", "rawvideo", "-"])
             .spawn()?;
         let (stdout, stderr) = (child.stdout.take(), child.stderr.take());
         let process = Process(Arc::new(Mutex::new(child)));

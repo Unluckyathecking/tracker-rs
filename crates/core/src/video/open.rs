@@ -189,9 +189,10 @@ fn packet(line: &str) -> Option<i64> {
 
 /// Decode everything and note when each frame is shown.
 fn decoded_times(path: &Path) -> Result<Times, VideoError> {
-    let output = reading(path, "info")?
-        .args(["-vf", "showinfo=checksum=0"])
-        .args(["-fps_mode", "passthrough", "-f", "null", "-"])
+    let mut command = reading(path, "info")?;
+    program::every_frame_once(&mut command);
+    let output = command
+        .args(["-vf", "showinfo=checksum=0", "-f", "null", "-"])
         .output()?;
     let text = String::from_utf8_lossy(&output.stderr);
     let lines = || text.lines().filter_map(parse);

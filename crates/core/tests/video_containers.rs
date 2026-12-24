@@ -134,17 +134,27 @@ fn a_trimmed_clip_that_still_holds_the_frames_cut_off() {
     check(&trimmed, 21);
 }
 
+/// Change an MP4's track header to show the picture on its side, as phones do.
+/// Versions of ffmpeg differ in how they are asked to do this.
+fn quarter_turn(mut file: Vec<u8>) -> Vec<u8> {
+    const UPRIGHT: [i32; 5] = [0x1_0000, 0, 0, 0, 0x1_0000];
+    const ON_ITS_SIDE: [i32; 5] = [0, 0x1_0000, 0, -0x1_0000, 0];
+    let bytes = |matrix: [i32; 5]| matrix.map(i32::to_be_bytes).concat();
+    let find = |file: &[u8], what: &[u8]| file.windows(what.len()).position(|w| w == what);
+    let header = find(&file, b"tkhd").unwrap();
+    let matrix = header + find(&file[header..], &bytes(UPRIGHT)).unwrap();
+    file[matrix..matrix + 20].copy_from_slice(&bytes(ON_ITS_SIDE));
+    file
+}
+
 #[test]
 fn a_clip_filmed_with_the_phone_on_its_side() {
     let from = source("side-source.mkv");
-    let codec = ["-c:v", "mpeg4", "-r", "30"];
+    let corner = "drawbox=w=16:h=16:color=white:t=fill";
+    let codec = ["-c:v", "mpeg4", "-r", "30", "-vf", corner];
     let flat = convert(&[], &from.0, &[&codec[..], &FINE].concat(), "flat.mp4");
-    let turned = convert(
-        &["-display_rotation", "90"],
-        &flat.0,
-        &["-c", "copy"],
-        "turned.mp4",
-    );
+    let turned = clip("turned.mp4");
+    std::fs::write(&turned.0, quarter_turn(std::fs::read(&flat.0).unwrap())).unwrap();
     let video = Video::open(&turned.0).unwrap();
     assert_eq!((video.width, video.height), (HEIGHT, WIDTH));
     let frame = video
@@ -154,7 +164,10 @@ fn a_clip_filmed_with_the_phone_on_its_side() {
         .unwrap()
         .unwrap();
     assert_eq!((frame.width, frame.height), (HEIGHT, WIDTH));
-    assert!(frame.data[0].abs_diff(grey(5)) <= 1);
+    // A quarter turn clockwise takes the marked top left corner to the top right.
+    assert!(frame.data[HEIGHT - 5] > 200);
+    assert!(frame.data[0].abs_diff(grey(5)) <= 2);
+    assert!(frame.data[(WIDTH - 1) * HEIGHT].abs_diff(grey(5)) <= 2);
 }
 
 /// MPEG-TS seeks can land between whole pictures, and ffmpeg 6 then fills in the
