@@ -244,6 +244,33 @@ fn a_table_has_a_line_for_each_mark() {
     assert!(lines[2].ends_with(",,,,,,,\"yes\",0.5,"), "{}", lines[2]);
 }
 
+/// A project from someone else can have any unit, and a spreadsheet set to another language
+/// may split the lines at semicolons.
+#[test]
+fn a_unit_never_becomes_a_formula_in_the_table() {
+    let mut project = scaled(project((0..3).map(|k| (k, mark(k)))), 100.0);
+    let signs = ["=", "+", "-", "@"].map(|sign| format!("{sign}A1"));
+    for formula in signs {
+        for unit in [
+            formula.clone(),
+            format!("m;{formula};"),
+            format!("m,{formula},"),
+            format!("m\";{formula}"),
+            format!("m\",\"{formula}"),
+        ] {
+            project.calibration.unit = unit.clone();
+            let csv = analyse(&project).csv();
+            assert!(csv.contains("A1"), "{csv}");
+            let separators: [&[char]; 3] = [&[','], &[';'], &[',', ';']];
+            for separators in separators {
+                let pieces = csv.lines().flat_map(|line| line.split(separators));
+                let mut pieces = pieces.map(|piece| piece.trim_start_matches([' ', '"']));
+                assert!(!pieces.any(|p| p.starts_with(&formula)), "{unit}: {csv}");
+            }
+        }
+    }
+}
+
 #[test]
 fn a_table_says_what_its_uncertainties_cover() {
     let analysis = analyse(&scaled(project((0..3).map(|k| (k, mark(k)))), 40.0));
