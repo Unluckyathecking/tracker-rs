@@ -15,8 +15,8 @@ pub struct Toolbox {
     tools: Vec<Box<dyn Plugin>>,
     /// The key of the one that was last told that it is in use.
     told: Option<&'static str>,
-    /// The state of the project that the columns are from.
-    columns_of: Option<u64>,
+    /// The state of the project that the columns are from, and the object they are of.
+    columns_of: Option<(u64, u32)>,
     search: String,
     /// The box to search in has just been shown.
     is_new: bool,
@@ -60,11 +60,12 @@ impl Toolbox {
                 tool.enter(session);
             }
         }
-        if self.columns_of != Some(session.revision()) {
+        let now = Some((session.revision(), session.chosen_object().number));
+        if self.columns_of != now {
             let columns = self.tools.iter().flat_map(|tool| tool.columns(session));
             let columns = columns.collect();
             session.set_tool_columns(columns);
-            self.columns_of = Some(session.revision());
+            self.columns_of = now;
         }
     }
 

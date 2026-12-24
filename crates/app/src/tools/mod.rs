@@ -34,8 +34,10 @@
 //! - Never wait. Decoding goes into [`Work`] for [`Session::start_work`]. It takes the
 //!   place of any work that is going, another tool's too.
 //! - The project may have changed since the work began. Note [`Session::revision`] or
-//!   the scale at the start, and compare it in [`Plugin::hear`].
-//! - [`Plugin::columns`] is asked again only after a change to the project or an answer.
+//!   the scale at the start, and compare it in [`Plugin::hear`]. Another object may have
+//!   been chosen too, which changes neither, so note [`Session::chosen_object`] as well.
+//! - [`Plugin::columns`] is asked again only after a change to the project, an answer or
+//!   the choice of another object.
 //! - Say what every number is in, how sure it is, and what that leaves out. For a
 //!   column, [`Column::with_note`] puts that into the saved table. Begin it with the
 //!   name of the tool, as it stands among notes on other columns.

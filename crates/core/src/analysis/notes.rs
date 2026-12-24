@@ -44,6 +44,22 @@ pub(super) fn notes(
     .collect()
 }
 
+impl Project {
+    /// Those of [`Analysis::notes`](super::Analysis::notes) that are about the scale or the
+    /// video, and so the same for every object.
+    pub fn notes_for_all(&self) -> Vec<String> {
+        [
+            unscaled(self),
+            unknown_rate(self),
+            loose_scale(self),
+            self.calibration.about_marks(),
+        ]
+        .into_iter()
+        .flatten()
+        .collect()
+    }
+}
+
 /// `1 frame` or `2 frames`.
 fn counted(n: usize, thing: &str) -> String {
     let s = if n == 1 { "" } else { "s" };

@@ -68,8 +68,7 @@ impl Session {
     fn travel(&mut self, travel: Travel) {
         self.halt();
         self.resizing = None;
-        let before = self.object().marks.clone();
-        let parts = self.project().tools.clone();
+        let before = self.project().clone();
         let change = match travel {
             Travel::Back => self.history.undo(),
             Travel::Forward => self.history.redo(),
@@ -78,9 +77,13 @@ impl Session {
             return;
         };
         self.found_nothing = false;
+        self.refused = None;
+        let marks = &before.objects[self.object].marks;
+        let turned = self.turn_to_changed(&before);
         self.work();
-        // A tool changes nothing that the steps depend on.
-        if parts != self.project().tools {
+        // A tool changes nothing that the steps depend on, and no look does.
+        let now = self.project();
+        if !turned && before.tools != now.tools && before.objects == now.objects {
             return;
         }
         if let (Some(fit), Some(axis)) = (self.object().fit, self.way().axis())
@@ -89,9 +92,9 @@ impl Session {
             self.chosen = Some((self.kind(), fit.axis.into()));
         }
         // A change to no mark leaves the user with the tool that was in use.
-        if [MARK, MOVE, REMOVE].contains(&change) && self.marking {
-            self.stay_marking(&before, change, travel);
-        } else if change == SET_LENGTH || before != self.object().marks {
+        if [MARK, MOVE, REMOVE].contains(&change) && self.marking && !turned {
+            self.stay_marking(marks, change, travel);
+        } else if turned || change == SET_LENGTH || *marks != self.object().marks {
             self.trouble = None;
             self.put_down();
         }

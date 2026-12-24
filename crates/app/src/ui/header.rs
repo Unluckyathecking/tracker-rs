@@ -167,7 +167,7 @@ fn files(ui: &mut Ui, desk: &mut Desk) {
     {
         desk.request(Request::AskWhereToSave);
     }
-    let graphed = desk.session_mut().is_some_and(|s| s.is_done(Step::Object));
+    let graphed = desk.session_mut().is_some_and(|s| s.has_points());
     let table = Button::new("Save table for a spreadsheet…");
     if ui.add_enabled(graphed, table).clicked() {
         desk.request(Request::AskWhereToPutTable);
