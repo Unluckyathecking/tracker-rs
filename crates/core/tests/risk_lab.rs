@@ -101,21 +101,40 @@ fn near() {
     let path = std::env::temp_dir().join("near.mp4");
     demo::write(&path).unwrap();
     let video = Video::open(&path).unwrap();
-    let (mut off, mut middle, mut frames) = (0, 0, 0);
+    let eighth = |n: u32| Point::new(1.0, 0.0).rotated(0.785_398 * f64::from(n));
+    let four = [(1.0, 0.0), (-1.0, 0.5), (0.5, 1.0), (0.0, -1.0)];
+    let places: [(&str, Vec<Point>); 3] = [
+        ("the middle", vec![Point::default()]),
+        (
+            "the four places",
+            four.map(|(x, y)| Point::new(x, y)).to_vec(),
+        ),
+        ("eight ways 1 px off", (0..8).map(eighth).collect()),
+    ];
+    // Asked, right, wrong, nothing, and frames in which any asked.
+    let mut counts = [[0; 5]; 3];
     for (k, frame) in video.frames(0, Picture::Yuv).unwrap().enumerate() {
         let image = frame.unwrap().into_yuv().unwrap();
         let ball = demo::pixel(demo::time(k));
-        let asks = |p: Point| !matches!(Object::guess(&image, p), Guess::Clear(o) if o.centre.distance(ball) < 0.5);
-        middle += usize::from(asks(ball));
-        let here = (0..8)
-            .filter(|n| asks(ball + Point::new(1.0, 0.0).rotated(0.7854 * f64::from(*n))))
-            .count();
-        off += here;
-        frames += usize::from(here > 0);
+        for ((_, places), count) in places.iter().zip(&mut counts) {
+            let before = count[0];
+            for away in places {
+                let n = match Object::guess(&image, ball + *away) {
+                    Guess::Clear(o) if o.centre.distance(ball) < 0.5 => 1,
+                    Guess::Clear(_) => 2,
+                    Guess::Nothing => 3,
+                    _ => 0,
+                };
+                count[n] += 1;
+            }
+            count[4] += usize::from(count[0] > before);
+        }
     }
-    println!(
-        "NEAR asked: {middle} of 60 in the middle, {off} of 480 at 1 px off, in {frames} frames"
-    );
+    for ((name, _), [asked, right, wrong, nothing, frames]) in places.iter().zip(counts) {
+        println!(
+            "NEAR {name}: asked {asked}, right {right}, wrong {wrong}, nothing {nothing}, frames that asked {frames}"
+        );
+    }
 }
 
 #[test]

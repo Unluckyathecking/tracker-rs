@@ -12,7 +12,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [now, soft, click]
+        part: [old, now, soft, click]
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -26,9 +26,11 @@ jobs:
       - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg libwayland-dev
         timeout-minutes: 8
       - run: lscpu | grep -E "Model name|^CPU\(s\)"; ffmpeg -version | head -1
+      - if: matrix.part == 'old'
+        run: for f in find outline; do cp lab/old/$f.rs.txt crates/core/src/track/$f.rs; done; cargo test --release -p tracker-core --locked --test risk_lab near -- --nocapture 2>&1
       - if: matrix.part == 'soft'
         run: python3 -I lab/soft.py; git diff
-      - if: matrix.part != 'click'
+      - if: matrix.part == 'now' || matrix.part == 'soft'
         run: cargo test --release -p tracker-core --locked --no-fail-fast --test risk_lab --test lab --test cost_lab -- --nocapture 2>&1
       - if: matrix.part == 'click'
         run: python3 -I lab/soft.py; cargo test --release -p tracker-core --locked --no-fail-fast --test tracking_click -- --nocapture 2>&1
