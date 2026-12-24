@@ -6,11 +6,12 @@ mod keys;
 
 use super::remarks::{Headline, say};
 use super::screen::Screen;
-use super::theme::is_short;
+use super::theme::{is_short, palette};
 use crate::model::{Choice, Remark, Session, Sheet, Style, View};
 use eframe::egui::containers::menu::{MenuButton, MenuConfig};
 use eframe::egui::{
-    Button, CentralPanel, Frame, Margin, Panel, PopupCloseBehavior, RichText, ScrollArea, Ui,
+    Button, CentralPanel, Frame, Margin, Panel, PopupCloseBehavior, RichText, ScrollArea, Stroke,
+    Ui,
 };
 use std::rc::Rc;
 
@@ -108,6 +109,7 @@ fn bar(ui: &mut Ui, pane: &mut Pane, view: &View) {
                 pane.copy(view, Style::AsShown);
                 ui.close();
             }
+            show_boxes(ui);
             let hint = "Tick this if your spreadsheet writes 9,81 and not 9.81.";
             ui.checkbox(&mut pane.sheet.comma, "Copy with decimal commas")
                 .on_hover_text(hint);
@@ -115,7 +117,21 @@ fn bar(ui: &mut Ui, pane: &mut Pane, view: &View) {
     });
 }
 
+/// Menus hide the edges of what is in them, and so the boxes to tick and which of them
+/// has the keyboard.
+fn show_boxes(ui: &mut Ui) {
+    let p = palette(ui);
+    let widgets = &mut ui.visuals_mut().widgets;
+    widgets.inactive.bg_stroke = Stroke::new(1.0, p.weak);
+    widgets.hovered.bg_stroke = Stroke::new(1.0, p.accent);
+    widgets.active.bg_stroke = Stroke::new(2.0, p.accent);
+}
+
 fn columns(ui: &mut Ui, sheet: &mut Sheet, choices: &[Choice]) {
+    show_boxes(ui);
+    // The bar always shows, or a list that is cut between two lines looks complete.
+    let scroll = &mut ui.spacing_mut().scroll;
+    scroll.dormant_handle_opacity = scroll.active_handle_opacity;
     let height = 0.6 * ui.ctx().content_rect().height();
     ScrollArea::vertical()
         .max_height(height)
