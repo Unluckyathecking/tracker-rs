@@ -389,27 +389,68 @@ fn files_are_written_in_order_and_before_the_program_ends() {
     drop(folder);
 }
 
-/// Windows refuses to delete a file that any program still has open, so there this
-/// also shows that no ffmpeg is left.
+/// Whether any program has the file open in a way that keeps it from being deleted.
+#[cfg(windows)]
+fn is_held(path: &Path) -> bool {
+    use std::os::windows::fs::OpenOptionsExt;
+    const DELETE: u32 = 0x0001_0000;
+    const BY_ANOTHER_PROGRAM: i32 = 32;
+    // This only asks for the right to delete it. To share is the default.
+    let asked = fs::OpenOptions::new().access_mode(DELETE).open(path);
+    asked.is_err_and(|why| why.raw_os_error() == Some(BY_ANOTHER_PROGRAM))
+}
+
+/// Whether any program has the file open.
+#[cfg(target_os = "linux")]
+fn is_held(path: &Path) -> bool {
+    let processes = fs::read_dir("/proc").unwrap().flatten();
+    let files = processes.filter_map(|process| fs::read_dir(process.path().join("fd")).ok());
+    let mut open = files.flatten().flatten();
+    open.any(|file| fs::read_link(file.path()).is_ok_and(|to| to == path))
+}
+
+/// Whether any program has the file open.
+#[cfg(target_os = "macos")]
+fn is_held(path: &Path) -> bool {
+    let asked = std::process::Command::new("lsof").arg(path).output();
+    !asked.unwrap().stdout.is_empty()
+}
+
+/// Closed at different moments while ffmpeg reads the clip. How long opening takes
+/// differs from one time to the next, so this counts only the times it was caught.
 #[test]
 fn a_clip_can_be_deleted_once_the_window_closed_while_opening_it() {
-    let mut bench = Bench::new();
+    const TIMES: u64 = 8;
+    let bench = Bench::new();
     let long = bench.path("long.mkv");
     grey(&long, Codec::Lossless, 20_000);
-    let began = Instant::now();
-    bench.opened(Job::Open(long.clone()));
-    let takes = began.elapsed();
-    drop(bench.native);
-    for part in [0.2, 0.4, 0.6] {
-        let mut native = Native::new(Arc::new(|| {}));
-        let copy = bench.folder.path().join(format!("{part}.mkv"));
+    let mut caught = 0;
+    for attempt in 0..100 {
+        let copy = bench.path(&format!("{attempt}.mkv"));
         fs::copy(&long, &copy).unwrap();
+        let mut native = Native::new(Arc::new(|| {}));
         native.start(Job::Open(copy.clone()));
-        thread::sleep(takes.mul_f64(part));
-        assert!(native.news().is_none(), "{part} of {takes:?} was enough");
+        let mut news = None;
+        while news.is_none() && !is_held(&copy) {
+            thread::sleep(Duration::from_millis(1));
+            news = native.news();
+        }
+        let later = Duration::from_millis(5 * (attempt % TIMES));
+        thread::sleep(later);
+        let was_opening = news.or_else(|| native.news()).is_none();
         drop(native);
-        fs::remove_file(&copy).unwrap_or_else(|why| panic!("{part} of {takes:?}: {why}"));
+        // Windows does not delete a file that is open. The others have to be asked.
+        let still_open = cfg!(unix) && is_held(&copy);
+        fs::remove_file(&copy).unwrap_or_else(|why| panic!("{later:?}: {why}"));
+        if was_opening {
+            assert!(!still_open, "still open, {later:?} after it was read");
+            caught += 1;
+        }
+        if caught == TIMES {
+            return;
+        }
     }
+    panic!("caught while opening only {caught} times");
 }
 
 /// With an ffmpeg that goes wrong when told to.
