@@ -116,14 +116,14 @@ fn a_thrown_ball_is_followed_from_a_rough_click() {
     let folder = Folder::new("throw");
     let video = folder.demo();
     let mut project = empty(&video);
-    // This lands on a marking, so it asks.
+    // This lands on a marking, so it asks, and offers the ball first.
     let rough = click(demo::pixel(0.0) + Point::new(4.0, -3.0));
     let Some(FollowError::Unclear(choices)) = Run::start(&video, 0, usize::MAX, rough, 7).err()
     else {
         panic!("it did not ask");
     };
-    let is_ball = |o: &&Object| (o.radius - 14.0).abs() < 1.0;
-    let target = chosen(choices.iter().find(is_ball).unwrap());
+    assert!((choices[0].radius - 14.0).abs() < 1.0, "{choices:?}");
+    let target = chosen(&choices[0]);
     for step in Run::start(&video, 0, usize::MAX, target, 7).unwrap() {
         project.record(0, &step.unwrap());
     }

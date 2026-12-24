@@ -208,16 +208,22 @@ fn shaded(centre: Point, radius: f64, middle: f64, rim: f64) -> Layer {
     })
 }
 
-/// The middle differs from the rim all round, but nothing is in front.
+/// The middle differs from the rim all round, as if something blurred were in front. One
+/// picture cannot tell, so it can be a question, with the ball as the first choice.
 #[test]
-fn a_shaded_ball_is_no_question() {
+fn a_shaded_ball_is_found_or_offered_first() {
     for radius in [17.0, 20.0, 40.0, 60.0] {
         for (middle, rim) in [(95.0, 50.0), (225.0, 185.0)] {
             for away in [Point::default(), Point::new(3.0, -2.0)] {
                 let wall = slab(BALL, (999.0, 999.0), 0.0, 135.0);
                 let found = guess(vec![wall, shaded(BALL, radius, middle, rim)], away);
+                let first = match &found {
+                    Guess::Clear(one) => Some(one),
+                    Guess::Unclear(choices) => choices.first(),
+                    Guess::Far(_) | Guess::Nothing => None,
+                };
                 assert!(
-                    matches!(&found, Guess::Clear(o) if is(o, BALL, radius)),
+                    first.is_some_and(|o| is(o, BALL, radius)),
                     "{radius}, {middle}, {away:?}: {found:?}"
                 );
             }
@@ -308,10 +314,10 @@ fn a_click_that_just_missed_a_small_ball_takes_the_board_behind_it() {
     );
 }
 
-/// Known and wrong: a faint ball whose smear reaches all the way to the rim of a disc not
-/// much larger looks the same as shading. A little stronger, and it is a question.
+/// Known and wrong: a ball that differs from the disc behind it by little more than an edge
+/// needs is not noticed when it is smeared. A little stronger, and it is a question.
 #[test]
-fn a_faint_smear_all_over_a_small_disc_passes_for_shading() {
+fn a_faint_smeared_ball_before_a_small_disc_is_not_noticed() {
     let smeared = |grey: f64| {
         let moments: Vec<[Layer; 3]> = (0..15)
             .map(|k| {
@@ -326,12 +332,12 @@ fn a_faint_smear_all_over_a_small_disc_passes_for_shading() {
         let moments: Vec<&[Layer]> = moments.iter().map(|m| &m[..]).collect();
         Object::outlined(&paint_moving(&moments, 2.0, 5), BALL)
     };
-    let faint = smeared(170.0);
+    let faint = smeared(185.0);
     assert!(
         matches!(&faint, Guess::Clear(o) if is(o, BALL, 17.0)),
         "{faint:?}"
     );
-    let stronger = smeared(130.0);
+    let stronger = smeared(170.0);
     assert!(matches!(stronger, Guess::Unclear(_)), "{stronger:?}");
 }
 

@@ -118,8 +118,9 @@ impl Outline {
     }
 
     /// Whether the place clicked differs from what is around it in most directions, as
-    /// something in front would even when it is too smeared to have an outline. Shading
-    /// changes a ball towards one side only. Give it a crop with the noise averaged out.
+    /// something in front would even when it is too smeared to have an outline. Light from
+    /// one side does not do that. Light from the front does, and one picture cannot tell the
+    /// two apart. Give it a crop with the noise averaged out.
     ///
     /// Something large is as likely to be a board. What passes in front can then be close
     /// to the rim, or its smear run out past it, so look nearer the rim and ask sooner.
@@ -142,40 +143,7 @@ impl Outline {
                 .take_while(|p| p.distance(self.centre) < within * self.radius)
                 .any(|p| (value(p) - here).abs() > FAINT)
         };
-        (0..AROUND).filter(differs).count() >= enough && !self.is_shaded(crop, click)
-    }
-
-    /// Whether the place clicked differs from the rim only as a round thing does in the
-    /// light. That changes ever faster towards the rim, and a lamp to one side adds an even
-    /// change. So on the way to the rim it never gets ahead of a straight line. Across the
-    /// edge of something in front it does, by half of the step if that is halfway.
-    ///
-    /// As many directions must agree as for an outline. With less room than the smallest
-    /// object and as much again beside it, nothing can be told.
-    pub fn is_shaded(&self, crop: &Crop, click: Point) -> bool {
-        let off = click.distance(self.centre) / self.radius;
-        if self.radius < 4.0 * MIN_RADIUS || off > 0.5 {
-            return false;
-        }
-        let value = |place: Point| {
-            let (x, y) = crop.inside(place);
-            f64::from(crop.linear(x, y))
-        };
-        let here = value(click);
-        let gets_ahead = |k: &usize| {
-            let way: Vec<f64> = (1..)
-                .map(|distance| click + towards(*k) * f64::from(distance))
-                .take_while(|p| p.distance(self.centre) < 0.8 * self.radius)
-                .map(value)
-                .collect();
-            let change = way.last().map_or(0.0, |rim| rim - here) / way.len() as f64;
-            way.iter().enumerate().any(|(n, v)| {
-                let line = here + change * (n + 1) as f64;
-                let (least, most) = (here.min(line), here.max(line));
-                (least - v).max(v - most) > 0.5 * FAINT
-            })
-        };
-        (0..AROUND).filter(gets_ahead).count() <= SPARE
+        (0..AROUND).filter(differs).count() >= enough
     }
 
     /// Move and resize to the strongest edge nearby.

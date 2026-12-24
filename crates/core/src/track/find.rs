@@ -196,8 +196,7 @@ impl View {
             .calm
             .each_ref()
             .map(|c| found.has_in_front(c, self.click));
-        doubts[plane] |= !found.is_like(&self.crops[plane], self.click)
-            && !found.is_shaded(&self.calm[plane], self.click);
+        doubts[plane] |= !found.is_like(&self.crops[plane], self.click);
         doubts
     }
 
