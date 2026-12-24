@@ -244,12 +244,20 @@ impl Project {
                 object.marks.retain(|f, m| !ahead(*f) || by_hand(m));
                 object.missed.retain(|f| !ahead(*f));
             }
-            _ if old.is_some_and(by_hand) => {}
+            Ok(_) if old.is_some_and(by_hand) => {}
             Ok(mark) => self.put(object, step.frame, mark),
-            Err(_) => {
+            Err(why) => {
+                let doubted = match why {
+                    Miss::Apart { back } => back,
+                    _ => 0,
+                };
                 let object = &mut self.objects[object];
-                object.marks.remove(&step.frame);
-                object.missed.insert(step.frame);
+                for frame in step.frame.saturating_sub(doubted)..=step.frame {
+                    if !object.marks.get(&frame).is_some_and(by_hand) {
+                        object.marks.remove(&frame);
+                        object.missed.insert(frame);
+                    }
+                }
             }
         }
     }
