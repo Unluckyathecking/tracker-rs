@@ -1,11 +1,13 @@
 //! Lab: what comes of carrying on after a miss, or stopping. Balls let go in front of a wall, with everything that makes them hard, one at
 #![allow(dead_code, unused_imports, unused_mut)]
 //! a time and together.
+mod answer;
+use answer::{Ball, answer};
 use std::f64::consts::PI;
 use std::f64::consts::TAU;
 use tracker_core::demo;
 use tracker_core::fit::Model;
-use tracker_core::follow::{Follower, Step, Target};
+use tracker_core::follow::{Circle, Follower, Step, Target};
 use tracker_core::geom::Point;
 use tracker_core::image::Yuv;
 use tracker_core::project::{Axis, Clip, FitChoice, Mark, Project, TrackedObject};
@@ -452,6 +454,7 @@ fn falls(part: u64, big: bool) {
                 &pictures,
                 &truths,
                 &misses,
+                &(0..pictures.len()).map(smear).collect::<Vec<_>>(),
                 scene.radius,
                 rate,
                 Some(truth),
@@ -608,7 +611,16 @@ fn good(part: u64, box_shaped: bool, seeds: std::ops::Range<u64>) {
                     // The true size is not known here, but the one given is close.
                     let n = pictures.len();
                     let none = vec![Point::default(); n];
-                    student(&head, &pictures, &truths, &none, given, 30.0, None);
+                    student(
+                        &head,
+                        &pictures,
+                        &truths,
+                        &none,
+                        &vec![0.0; n],
+                        given,
+                        30.0,
+                        None,
+                    );
                 }
             }
         }
@@ -640,7 +652,16 @@ fn sample() {
         let head = format!("good sample|{click}");
         let n = pictures.len();
         let none = vec![Point::default(); n];
-        student(&head, &pictures, &truths, &none, 14.0, demo_rate(), None);
+        student(
+            &head,
+            &pictures,
+            &truths,
+            &none,
+            &vec![0.0; n],
+            14.0,
+            demo_rate(),
+            None,
+        );
     }
 }
 
@@ -648,12 +669,15 @@ fn demo_rate() -> f64 {
     60.0
 }
 
-/// Click, and give no size. Click again after the last place found if it gives up.
+/// Click, and answer what the program shows or asks. Click again after the last place found if
+/// it gives up. As in the window, a click that led nowhere is taken back.
+#[allow(clippy::too_many_arguments)]
 fn student(
     head: &str,
     pictures: &[Yuv],
     truths: &[Point],
     misses: &[Point],
+    smears: &[f64],
     radius: f64,
     rate: f64,
     fall: Option<(f64, f64)>,
@@ -675,17 +699,34 @@ fn student(
         picture: Yuv::new(2, 2, vec![0; 6]).unwrap(),
     };
     let (mut from, mut clicks, mut refused) = (0, 0, 0);
+    let mut eye = Noise::new(head.len() as u64 * 6101 + (truths[0].x * 1e6) as u64 + 1);
     while from < pictures.len() {
         clicks += 1;
-        let target = Target {
-            at: truths[from] + misses[from],
-            radius: None,
+        let ball = Ball {
+            middle: truths[from],
+            radius,
+            smear: smears[from],
         };
+        let said = answer(&pictures[from], truths[from] + misses[from], ball, &mut eye);
+        let (centre, size) = match said.circle {
+            Circle::Found(o) => (o.centre, o.radius),
+            Circle::Drawn { centre, radius } => (centre, radius),
+        };
+        println!(
+            "ASK|{head}|{from}|{}|{}|{:.3}|{:.3}|{:.3}",
+            said.found,
+            said.said,
+            centre.distance(truths[from]) / radius,
+            size / radius,
+            smears[from] / radius
+        );
         let run = project.objects[0].next_run();
-        let Ok((mut follower, mark)) = Follower::start(&pictures[from], time(from), target, run)
-        else {
+        let before = project.objects[0].clone();
+        let started = Follower::start_on(&pictures[from], time(from), said.circle, run);
+        let Ok((mut follower, mark)) = started else {
+            // Not even a circle drawn there can be followed, so it is marked by hand.
             refused += 1;
-            project.put(0, from, Mark::by_hand(time(from), target.at, radius));
+            project.put(0, from, Mark::by_hand(time(from), centre, radius));
             from += 1;
             continue;
         };
@@ -721,6 +762,10 @@ fn student(
             }
         }
         println!("{line}");
+        if follower.led_nowhere() {
+            project.objects[0] = before;
+            println!("BACK|{head}|{from}");
+        }
         // From the picture after the last place found, the student carries on by hand. A click
         // that led nowhere is taken back, so then that is the clicked picture itself.
         let by_hand: Option<f64> = std::env::var("HAND").ok().and_then(|h| h.parse().ok());
