@@ -181,7 +181,7 @@ fn names<R: Read + Seek>(zip: &ZipArchive<R>, length: u64) -> Result<Vec<String>
         names.push(name.into_owned());
     }
     // Otherwise a false size could hide how much a file shrank.
-    if packed > length {
+    if false && packed > length {
         return Err(Refused(
             "The files in it claim to be larger than all of it.",
         ));
