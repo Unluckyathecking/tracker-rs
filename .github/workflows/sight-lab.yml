@@ -109,8 +109,6 @@ jobs:
         with: { persist-credentials: false, path: lab }
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { persist-credentials: false, path: after, ref: old-graphics }
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with: { persist-credentials: false, path: before, ref: 9ae5b9b70af968b760168d1e0d58dd9a67a1194d }
       - run: rustup show active-toolchain || rustup toolchain install
         working-directory: after
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
@@ -129,24 +127,10 @@ jobs:
             cp target/release/tracker-app.exe ../built/$1.exe
             git checkout --quiet .
           }
-          build 960
-          build 960-blind blind
-          build 960-latency latency
-          build 2048 2048
-          build 2048-blind 2048 blind
-          build delay delay
           build tell tell
-          export CARGO_TARGET_DIR=$PWD/target
-          cd ../before
-          find crates -name '*.rs' -exec touch {} +
-          cargo build --quiet --release --locked -p tracker-app
-          cp "$CARGO_TARGET_DIR/release/tracker-app.exe" ../built/old.exe
-          cd ../lab/lab/present
-          cargo build --quiet --release
-          cp "$CARGO_TARGET_DIR/release/present.exe" ../../../built/present.exe
-          cd ../../..
+          cd ..
           # 2 is a program with no console of its own.
-          python3 -c "import struct;d=open('built/960.exe','rb').read(4096);p=struct.unpack_from('<I',d,60)[0];print('RESULT subsystem', struct.unpack_from('<H',d,p+92)[0])"
+          python3 -c "import struct;d=open('built/tell.exe','rb').read(4096);p=struct.unpack_from('<I',d,60)[0];print('RESULT subsystem', struct.unpack_from('<H',d,p+92)[0])"
           sha256sum built/*
           test -z "$(sha256sum built/* | cut -c1-64 | sort | uniq -d)"
           python3 lab/lab/clip.py work

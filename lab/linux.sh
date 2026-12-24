@@ -17,21 +17,11 @@ for way in burst refuse quick play jump; do
   full tell-full $way
 done
 for turn in 1 2; do
-  slow after-slow-$turn play
-  normal after-normal-$turn play
-  full after-full-$turn play
+  slow tell-slow-$turn play
+  normal tell-normal-$turn play
+  full tell-full-$turn play
 done
-for way in pace gaps quick jump rate; do
+for way in pace gaps; do
   normal after-normal $way
   full after-full $way
-done
-slow after-slow quick
-slow after-slow jump
-LP_NUM_THREADS=1 GAPS="1 0.75 0.5 0.4" BEAT=0.4 clicks 3840x2160 work after-slow gaps
-for kind in before; do
-  slow $kind-slow quick
-  normal $kind-normal quick
-  full $kind-full quick
-  normal $kind-normal pace
-  full $kind-full pace
 done
