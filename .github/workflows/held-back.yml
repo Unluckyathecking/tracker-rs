@@ -1,0 +1,74 @@
+name: Held-back films
+
+# One count of the held-back films, with the program as it was and with the finished rule. The
+# list of films comes locked, so that it is in no public place before that. Not for merging.
+on:
+  push:
+    branches: [first-click]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: held-back
+
+jobs:
+  # Everything but the programs: the list, the films and the clicks.
+  rehearse:
+    if: contains(github.event.head_commit.message, 'rehearse')
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps: &steps
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: score
+          persist-credentials: false
+      - run: sudo apt-get update -q && sudo apt-get install -qy --no-install-recommends ffmpeg python3-numpy python3-pil
+        timeout-minutes: 8
+      - id: programs
+        if: github.job == 'both'
+        run: |
+          programs=()
+          for name in before after; do
+            commit=0383b0498ecbfef4f4d5ccd6258fd01a7e2ebf6a
+            [ $name = before ] || commit=$(cat score/first_click/commit.txt)
+            [[ "$commit" =~ ^[0-9a-f]{40}$ ]]
+            git init -q $name
+            git -C $name fetch -q --depth 1 "https://github.com/$GITHUB_REPOSITORY" "$commit"
+            git -C $name checkout -q FETCH_HEAD
+            mkdir -p $name/crates/cli/examples
+            cp score/crates/cli/examples/first_click.rs $name/crates/cli/examples/
+            (cd $name && { rustup show active-toolchain || rustup toolchain install; } &&
+              cargo build --release --locked -p tracker-cli --example first_click)
+            programs+=("$name" "$PWD/$name/target/release/examples/first_click" "$commit")
+          done
+          [ "${programs[2]}" != "${programs[5]}" ]
+          echo "programs=${programs[*]}" >> "$GITHUB_OUTPUT"
+      - run: bash score/first_click/locked.sh door "$RUNNER_TEMP/keys"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: door
+          path: ${{ runner.temp }}/keys/door
+          retention-days: 1
+      - run: bash score/first_click/locked.sh wait "$RUNNER_TEMP/keys" "$GITHUB_RUN_ID" "$RUNNER_TEMP/list"
+      # Split into words on purpose. None of them holds a space.
+      - run: bash score/first_click/held-back.sh "$RUNNER_TEMP/list" /tmp/notes $PROGRAMS
+        env:
+          PROGRAMS: ${{ steps.programs.outputs.programs }}
+      - name: Lock the notes
+        if: always()
+        run: |
+          mkdir locked
+          tar -C /tmp -cf - notes |
+            openssl cms -encrypt -binary -stream -aes256 -outform DER -out locked/seen.cms score/first_click/cert.pem
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: judged
+          path: locked
+          retention-days: 1
+  both:
+    if: contains(github.event.head_commit.message, 'both programs')
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps: *steps
