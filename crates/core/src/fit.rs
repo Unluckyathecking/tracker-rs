@@ -61,14 +61,12 @@ pub enum Doubt {
     /// Usual for short clips, so this explains the uncertainties more than it warns.
     ///
     /// In trials with a link of 0.5 to 0.98 between neighbours, 95 % intervals from
-    /// recordings too short for the link held 57 to 97 % of the time. Not all are
-    /// noticed: up to 7 % of fits to 40 points with a link of 0.5 were wrong and had no
-    /// doubt.
-    ///
-    /// Clicks have errors of their own, so for places put by hand only the lens, uneven
-    /// frames or a curve of the wrong shape can link neighbours.
+    /// recordings too short for the link held 52 to 99 % of the time, and up to 8 % were
+    /// wrong with no doubt. Links that die away slowly are harder to notice. Straight
+    /// lines of 60 to 1800 points with such links held 66 to 84 % of the time, and up to
+    /// 23 % were wrong with no doubt.
     #[error(
-        "This is too short to tell how far the errors of neighbouring points go together. The real uncertainties may be larger than these."
+        "The uncertainty may be too small. There may be too few points, or the curve may be the wrong shape. Look at how the points lie around the curve."
     )]
     TooShort,
 }
