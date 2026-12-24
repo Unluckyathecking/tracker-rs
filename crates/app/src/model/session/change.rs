@@ -68,6 +68,10 @@ impl Session {
     }
 
     pub fn redo(&mut self) {
+        if self.can_redo().is_none() {
+            // Nor may it stop what is going on.
+            return;
+        }
         self.draft = None;
         self.travel(Travel::Forward);
     }

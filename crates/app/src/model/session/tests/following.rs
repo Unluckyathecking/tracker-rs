@@ -158,6 +158,15 @@ fn undo_before_anything_was_found_only_stops_the_run() {
     assert_eq!(s.aim(), Aim::Object(Tool::Follow));
 }
 
+#[test]
+fn redo_with_nothing_to_redo_stops_nothing() {
+    let mut s = session();
+    s.skip_length();
+    follow(&mut s, 0, 10);
+    s.redo();
+    assert!(s.is_following() && !s.take_jobs().contains(&Job::StopFollowing));
+}
+
 /// Click in frame `start` and find the object only up to `end`.
 fn follow_and_lose(s: &mut Session, start: usize, end: usize) {
     follow(s, start, end);
