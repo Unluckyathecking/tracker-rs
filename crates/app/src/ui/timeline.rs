@@ -204,6 +204,8 @@ fn speeds(ui: &mut Ui, session: &mut Session, filmed_at: Option<f64>) {
         let mut rate = filmed_at.unwrap_or(session.project().clip.rate);
         let field = DragValue::new(&mut rate)
             .range(1.0..=100_000.0)
+            // Or only opening this would change a slower clip.
+            .clamp_existing_to_range(false)
             .max_decimals(2)
             .suffix(" a second");
         let field = ui.add(field).labelled_by(label.id);
