@@ -27,7 +27,7 @@ const MASSES: RangeInclusive<f64> = 1e-31..=1e45;
 const OUTSIDE: f64 = 10.0;
 
 /// Characters in a name or a unit, as many as the name of a file can have.
-const LONGEST: usize = 255;
+pub const LONGEST: usize = 255;
 
 /// What is wrong with a project, in words.
 pub(super) fn check(project: &Project) -> Result<(), String> {
