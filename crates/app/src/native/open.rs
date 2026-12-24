@@ -56,6 +56,7 @@ impl Opener {
             clip: self.clip(&video),
             project: Project::new(project::Clip::of(&video)),
             file: None,
+            recovered: None,
         };
         Ok(Found {
             video,
@@ -70,12 +71,19 @@ impl Opener {
             let _using = using.ok_or_else(|| News::NotOpened(STUCK.into()))?;
             Project::open(&file).map_err(|why| News::NotOpened(why.to_string()))?
         };
-        let mut waiting = NoVideo {
+        let waiting = NoVideo {
             project,
-            file,
+            file: Some(file),
+            recovered: None,
             why: None,
         };
-        let beside = waiting.project.video_beside(&waiting.file);
+        self.find(waiting, stop)
+    }
+
+    /// Open a project with its video, if that can be found without asking.
+    pub fn find(&self, mut waiting: NoVideo, stop: &Stop) -> Opening {
+        let file = waiting.file.as_ref();
+        let beside = file.and_then(|file| waiting.project.video_beside(file));
         let video = match beside {
             Some(video) => video,
             None if waiting.project.clip.name == sample::NAME => match self.sample.clip(stop) {
@@ -102,8 +110,14 @@ impl Opener {
                 return Err(News::VideoMissing(Box::new(NoVideo { why, ..waiting })));
             }
         };
-        let NoVideo { project, file, .. } = waiting;
-        let in_file = Some(project.clone());
+        let NoVideo {
+            project,
+            file,
+            recovered,
+            ..
+        } = waiting;
+        // What a crash left behind is in no file of the user's.
+        let in_file = file.is_some().then(|| project.clone());
         // It may have been renamed. The new name is where to look next time.
         let name = project::Clip::of(&video).name;
         let opened = Opened {
@@ -115,7 +129,8 @@ impl Opener {
                 },
                 ..project
             },
-            file: Some(file),
+            file,
+            recovered,
         };
         Ok(Found {
             video,
