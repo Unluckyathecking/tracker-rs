@@ -1,0 +1,448 @@
+//! Runs jobs on threads of their own, because decoding and slow disks make them
+//! wait. Every job is answered, whatever happens to it.
+
+use super::open::{Found, Opener};
+use super::orders::{Follow, Orders, Show};
+use super::reader::Reader;
+use super::tell::{Message, Teller, Ticket, Turn, Wake, What};
+use super::{BROKEN, NO_ROOM, Start, guarded, start_thread};
+use crate::model::{Engine, Job, News};
+use std::io;
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::sync::mpsc::{Receiver, Sender, channel};
+use std::time::Duration;
+use tracker_core::project::{Project, ProjectError, write_whole};
+use tracker_core::video::{Stop, Video};
+
+/// How long to wait for files still being written when the program ends.
+const PATIENCE: Duration = Duration::from_secs(5);
+
+/// How long to wait for ffmpeg to stop then. It may be stuck on a slow drive, and
+/// opening gives up on it after two seconds.
+const STOPPING: Duration = Duration::from_secs(3);
+
+type Writing = Box<dyn FnOnce() -> News + Send>;
+
+pub struct Native {
+    start: Start,
+    out: Sender<Message>,
+    inbox: Receiver<Message>,
+    wake: Wake,
+    opener: Opener,
+    /// What is being opened, until there is news of it.
+    opening: Option<Job>,
+    /// For the last thing opened.
+    stop: Stop,
+    open_turn: Turn,
+    /// Apart from opening, so that the clip on show stays if the next one fails.
+    clip_turn: Turn,
+    follow_turn: Turn,
+    /// For the thread that reads the open clip.
+    orders: Option<Arc<Orders>>,
+    /// Every thread that may run ffmpeg holds a copy of the first until it ends.
+    decoding: (Sender<()>, Receiver<()>),
+    writer: Option<Writer>,
+}
+
+/// The thread that writes files.
+struct Writer {
+    work: Sender<Writing>,
+    /// Closes when everything has been written.
+    written: Receiver<()>,
+}
+
+impl Native {
+    pub fn new(wake: Wake) -> Self {
+        Self::starting_with(start_thread, wake)
+    }
+
+    fn starting_with(start: Start, wake: Wake) -> Self {
+        let (out, inbox) = channel();
+        Self {
+            start,
+            out,
+            inbox,
+            wake,
+            opener: Opener::default(),
+            opening: None,
+            stop: Stop::default(),
+            open_turn: Turn::default(),
+            clip_turn: Turn::default(),
+            follow_turn: Turn::default(),
+            orders: None,
+            decoding: channel(),
+            writer: None,
+        }
+    }
+
+    fn teller(&self, ticket: Ticket) -> Teller {
+        Teller::new(ticket, self.out.clone(), self.wake.clone())
+    }
+
+    /// Answer at once.
+    fn answer(&self, news: News) {
+        // It cannot fail while this holds the other end.
+        let _ = self.out.send(Message::always(news));
+        (self.wake)();
+    }
+
+    /// Open something. It takes the place of anything still being opened, but asking
+    /// twice for the same thing does not start again.
+    fn open(&mut self, job: Job, work: impl FnOnce(&Opener, &Stop) -> Found + Send + 'static) {
+        if self.opening.as_ref() == Some(&job) {
+            return;
+        }
+        self.stop_opening();
+        self.opening = Some(job);
+        let teller = self.teller(self.open_turn.next());
+        let refused = teller.clone();
+        let (opener, stop) = (self.opener.clone(), self.stop.clone());
+        let decoding = self.decoding.0.clone();
+        let started = (self.start)(Box::new(move || {
+            let _decoding = decoding;
+            // Let go of first, as the last one to do so clears the sample away.
+            let opener = opener;
+            let found = guarded(|| work(&opener, &stop));
+            match found.unwrap_or_else(|| Err(News::NotOpened(BROKEN.into()))) {
+                Ok((video, opened)) => teller.opened(video, opened),
+                Err(news) => teller.tell(news),
+            };
+        }));
+        if started.is_err() {
+            refused.tell(News::NotOpened(NO_ROOM.into()));
+        }
+    }
+
+    /// Give up on what is being opened, and stop its ffmpeg.
+    fn stop_opening(&mut self) {
+        self.opening = None;
+        self.open_turn.next();
+        std::mem::take(&mut self.stop).stop();
+    }
+
+    /// Read this clip from now on, and leave the one before. If that cannot be, the
+    /// one before stays.
+    fn use_video(&mut self, video: Video) -> io::Result<()> {
+        let (reader, take) = channel::<Reader>();
+        let decoding = self.decoding.0.clone();
+        (self.start)(Box::new(move || {
+            let _decoding = decoding;
+            if let Ok(reader) = take.recv() {
+                reader.run();
+            }
+        }))?;
+        // Whatever was being followed was in the clip before.
+        self.follow_turn.next();
+        if let Some(before) = self.orders.take() {
+            before.close();
+        }
+        let orders = Arc::new(Orders::default());
+        self.orders = Some(orders.clone());
+        let teller = self.teller(self.clip_turn.next());
+        // The thread waits for it, so this cannot fail.
+        let _ = reader.send(Reader::new(
+            video,
+            orders,
+            self.opener.files.clone(),
+            teller,
+        ));
+        Ok(())
+    }
+
+    fn write(&mut self, work: impl FnOnce() -> News + Send + 'static) {
+        let writer = match self.writer.take() {
+            Some(writer) => writer,
+            None => match self.start_writer() {
+                Ok(writer) => writer,
+                Err(_) => return self.answer(News::Failed(NO_ROOM.into())),
+            },
+        };
+        if writer.work.send(Box::new(work)).is_err() {
+            self.answer(News::Failed(BROKEN.into()));
+        }
+        self.writer = Some(writer);
+    }
+
+    fn start_writer(&self) -> io::Result<Writer> {
+        let (work, writings) = channel();
+        let (finished, written) = channel();
+        let (tell, wake) = (self.out.clone(), self.wake.clone());
+        (self.start)(Box::new(move || {
+            let _finished: Sender<()> = finished;
+            write_in_order(&writings, &tell, &wake);
+        }))?;
+        Ok(Writer { work, written })
+    }
+}
+
+impl Engine for Native {
+    fn start(&mut self, job: Job) {
+        match job {
+            Job::Open(ref path) => {
+                let path = path.clone();
+                self.open(job, move |opener, stop| opener.file(&path, stop));
+            }
+            Job::Attach {
+                ref waiting,
+                ref video,
+            } => {
+                let (waiting, video) = (waiting.clone(), video.clone());
+                self.open(job, move |opener, stop| {
+                    opener.attach(*waiting, &video, stop)
+                });
+            }
+            Job::Sample => self.open(job, Opener::sample),
+            Job::StopOpening => self.stop_opening(),
+            Job::Show { request, from, to } => match &self.orders {
+                Some(orders) => orders.show(Show { request, from, to }),
+                None => self.answer(News::Shown { request }),
+            },
+            Job::Follow { start, target, run } => {
+                let tell = self.teller(self.follow_turn.next());
+                match &self.orders {
+                    Some(orders) => orders.follow(Follow {
+                        start,
+                        target,
+                        run,
+                        tell,
+                    }),
+                    None => self.answer(News::FollowingFailed("No video is open.".into())),
+                }
+            }
+            Job::StopFollowing => {
+                self.follow_turn.next();
+            }
+            Job::Save {
+                project,
+                to,
+                version,
+            } => self.write(move || match save(&project, &to) {
+                Ok(()) => News::Saved { to, version },
+                Err(news) => news,
+            }),
+            Job::SaveTable { text, to } => self.write(move || save_table(&text, to)),
+        }
+    }
+
+    fn news(&mut self) -> Option<News> {
+        loop {
+            let Message { ticket, what, .. } = self.inbox.try_recv().ok()?;
+            // Checked here, as it may have been on its way when it went out of date.
+            if ticket.is_some_and(|ticket| !ticket.is_current()) {
+                continue;
+            }
+            let news = match what {
+                What::News(news) => news,
+                What::Opened(found) => {
+                    let (video, opened) = *found;
+                    match self.use_video(video) {
+                        Ok(()) => News::Opened(Box::new(opened)),
+                        Err(_) => News::NotOpened(NO_ROOM.into()),
+                    }
+                }
+            };
+            if matches!(
+                news,
+                News::Opened(_) | News::NotOpened(_) | News::VideoMissing(_)
+            ) {
+                self.opening = None;
+            }
+            return Some(news);
+        }
+    }
+}
+
+impl Drop for Native {
+    /// Finish writing, so that nothing said to be saved is lost, and leave no ffmpeg
+    /// behind. It would keep the clip open, and the sample could not be deleted.
+    fn drop(&mut self) {
+        self.stop_opening();
+        self.follow_turn.next();
+        if let Some(orders) = &self.orders {
+            orders.close();
+        }
+        if let Some(Writer { work, written }) = self.writer.take() {
+            drop(work);
+            let _ = written.recv_timeout(PATIENCE);
+        }
+        let (copy, all_ended) = std::mem::replace(&mut self.decoding, channel());
+        drop(copy);
+        let _ = all_ended.recv_timeout(STOPPING);
+    }
+}
+
+/// One after another, so that the newest version of a file is the one that stays.
+fn write_in_order(writings: &Receiver<Writing>, tell: &Sender<Message>, wake: &Wake) {
+    for work in writings {
+        let news = guarded(work).unwrap_or_else(|| News::Failed(BROKEN.into()));
+        // The window may have closed, and then nobody needs to know.
+        let _ = tell.send(Message::always(news));
+        wake();
+    }
+}
+
+fn save(project: &Project, to: &std::path::Path) -> Result<(), News> {
+    project.save(to).map_err(|why| match why {
+        ProjectError::Io(why) => not_written(&why),
+        why => News::Failed(why.to_string()),
+    })
+}
+
+fn save_table(text: &str, to: PathBuf) -> News {
+    match write_whole(&to, text.as_bytes()) {
+        Ok(()) => News::TableSaved(to),
+        Err(why) => not_written(&why),
+    }
+}
+
+fn not_written(why: &std::io::Error) -> News {
+    News::Failed(format!(
+        "The file could not be saved. If it is open in another program, close it there and try again. ({why})"
+    ))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::model::testing::{step, tracked};
+    use std::io::ErrorKind;
+    use std::thread;
+    use tracker_core::demo;
+
+    fn native() -> Native {
+        Native::new(Arc::new(|| {}))
+    }
+
+    #[test]
+    fn news_already_on_its_way_from_a_stopped_opening_is_dropped() {
+        let mut native = native();
+        let teller = native.teller(native.open_turn.next());
+        assert!(teller.tell(News::NotOpened("Too late.".into())));
+        native.start(Job::StopOpening);
+        assert!(native.news().is_none());
+    }
+
+    #[test]
+    fn steps_already_on_their_way_from_an_old_run_are_dropped() {
+        for next in [Job::StopFollowing, follow()] {
+            let mut native = native();
+            let teller = native.teller(native.follow_turn.next());
+            assert!(teller.tell(News::Step(step(3, Ok(tracked(3, 0, 0))))));
+            assert!(teller.tell(News::FollowingEnded));
+            native.start(next);
+            let news = native.news();
+            assert!(!matches!(news, Some(News::Step(_) | News::FollowingEnded)));
+        }
+    }
+
+    #[test]
+    fn jobs_without_a_clip_are_answered() {
+        let mut native = native();
+        native.start(Job::Show {
+            request: 7,
+            from: 0,
+            to: 5,
+        });
+        assert!(matches!(native.news(), Some(News::Shown { request: 7 })));
+        native.start(follow());
+        assert!(matches!(native.news(), Some(News::FollowingFailed(_))));
+    }
+
+    #[test]
+    fn work_that_breaks_is_answered_and_the_next_is_done() {
+        let mut native = native();
+        native.write(|| panic!("on purpose"));
+        native.write(|| News::TableSaved("next.csv".into()));
+        native.open(Job::Sample, |_, _| panic!("on purpose"));
+        let mut told = Vec::new();
+        while told.len() < 3 {
+            told.extend(native.news());
+            thread::sleep(Duration::from_millis(1));
+        }
+        let some = |test: fn(&News) -> bool| told.iter().any(test);
+        assert!(some(|n| matches!(n, News::Failed(_))));
+        assert!(some(|n| matches!(n, News::TableSaved(_))));
+        assert!(some(|n| matches!(n, News::NotOpened(_))));
+        assert!(native.opening.is_none());
+    }
+
+    /// As when the computer is out of memory.
+    const FULL: Start = |_| Err(ErrorKind::WouldBlock.into());
+
+    #[test]
+    fn work_that_gets_no_thread_is_answered_and_can_be_tried_again() {
+        let mut native = Native::starting_with(FULL, Arc::new(|| {}));
+        for _ in 0..2 {
+            native.start(Job::Sample);
+            let told = native.news();
+            assert!(matches!(told, Some(News::NotOpened(why)) if why.contains("Close")));
+            native.start(Job::SaveTable {
+                text: String::new(),
+                to: "nowhere/a.csv".into(),
+            });
+            let told = native.news();
+            assert!(matches!(told, Some(News::Failed(why)) if why.contains("Close")));
+        }
+        native.start = start_thread;
+        native.write(|| News::TableSaved("next.csv".into()));
+        assert!(matches!(next(&mut native), News::TableSaved(_)));
+    }
+
+    /// Its message is on its way when the user asks for something else.
+    #[test]
+    fn an_opening_that_got_no_thread_says_nothing_once_it_is_out_of_date() {
+        let mut native = Native::starting_with(FULL, Arc::new(|| {}));
+        native.start(Job::Sample);
+        native.start(Job::StopOpening);
+        assert!(native.news().is_none());
+
+        native.start(Job::Sample);
+        native.start = start_thread;
+        native.start(Job::Open("nowhere/a.mp4".into()));
+        let news = next(&mut native);
+        let about_the_first = matches!(&news, News::NotOpened(why) if why == NO_ROOM);
+        assert!(!about_the_first, "{news:?}");
+        assert!(native.opening.is_none());
+    }
+
+    #[test]
+    fn the_clip_on_show_stays_if_the_next_gets_no_thread() {
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join("a.mp4");
+        demo::write(&path).unwrap();
+        let mut native = native();
+        native.start(Job::Open(path.clone()));
+        assert!(matches!(next(&mut native), News::Opened(_)));
+        native.start(Job::Open(path));
+        // The thread that opens it has started, but not the one that will read it.
+        native.start = FULL;
+        assert!(matches!(next(&mut native), News::NotOpened(_)));
+        native.start(Job::Show {
+            request: 1,
+            from: 0,
+            to: 0,
+        });
+        assert!(matches!(next(&mut native), News::Picture(_)));
+    }
+
+    fn next(native: &mut Native) -> News {
+        loop {
+            if let Some(news) = native.news() {
+                return news;
+            }
+            thread::sleep(Duration::from_millis(1));
+        }
+    }
+
+    fn follow() -> Job {
+        Job::Follow {
+            start: 0,
+            target: tracker_core::follow::Target {
+                at: tracker_core::geom::Point::new(1.0, 1.0),
+                radius: None,
+            },
+            run: 0,
+        }
+    }
+}

@@ -3,7 +3,7 @@
 use crate::geom::Point;
 use crate::image::Yuv;
 use crate::synth::{Pose, Scene};
-use crate::video::{Codec, VideoError, encode};
+use crate::video::{Codec, Stop, VideoError, encode_until};
 use std::path::Path;
 
 pub const G: f64 = 9.81;
@@ -36,6 +36,11 @@ pub fn pixel(t: f64) -> Point {
 }
 
 pub fn write(path: &Path) -> Result<(), VideoError> {
+    write_until(path, &Stop::default())
+}
+
+/// As [`write`], but another thread may stop it.
+pub fn write_until(path: &Path, stop: &Stop) -> Result<(), VideoError> {
     let scene = Scene {
         noise: 2.0,
         ..Scene::default()
@@ -49,12 +54,13 @@ pub fn write(path: &Path) -> Result<(), VideoError> {
         with_rod(scene.render(pose, frame as u64))
     });
     let times = format!("(N+0.3*sin(1.7*N))/{RATE}");
-    encode(
+    encode_until(
         path,
         RATE,
         Codec::Mpeg4 { quality: 3 },
         Some(&times),
         pictures,
+        stop,
     )
 }
 
