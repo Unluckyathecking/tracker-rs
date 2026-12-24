@@ -46,9 +46,14 @@ impl Marked {
         pairs.map(|[a, b]| Some([of(a)?, of(b)?])).collect()
     }
 
-    /// The standard error of a value that would be this for each pair.
+    /// How far one standard error of each thing moves a value that would be this for each
+    /// pair.
+    pub fn errors(&self, moved: &[[f64; 2]]) -> impl Iterator<Item = f64> {
+        moved.iter().map(|[a, b]| (a - b) * self.share)
+    }
+
+    /// The standard error of such a value.
     pub fn error(&self, moved: &[[f64; 2]]) -> f64 {
-        let square = |[a, b]: &[f64; 2]| ((a - b) * self.share).powi(2);
-        moved.iter().map(square).sum::<f64>().sqrt()
+        self.errors(moved).map(|e| e * e).sum::<f64>().sqrt()
     }
 }
