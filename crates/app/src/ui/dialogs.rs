@@ -209,7 +209,7 @@ fn offer(ui: &mut Ui, desk: &mut Desk, one: &LeftBehind, now: SystemTime) {
         ui.label(&unreadable.why);
     }
     // Asked twice, as it cannot be undone.
-    let sure = ui.id().with("sure");
+    let sure = ui.scope_id().with("sure");
     let is_asked = ui.data(|data| data.get_temp(sure)).unwrap_or(false);
     ui.horizontal(|ui| {
         if is_asked {
