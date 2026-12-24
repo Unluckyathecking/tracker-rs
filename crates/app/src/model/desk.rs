@@ -32,6 +32,16 @@ pub enum Request {
     Quit,
 }
 
+impl Request {
+    /// Whether it asks for a file to write what is open now.
+    pub fn is_to_save(self) -> bool {
+        matches!(
+            self,
+            Self::AskWhereToSave | Self::AskWhereToSaveCopy | Self::AskWhereToPutTable
+        )
+    }
+}
+
 #[derive(Debug, Default)]
 pub struct Desk {
     open: Option<Session>,
@@ -334,6 +344,12 @@ impl Desk {
                 if let Some(file) = self.changed.take() {
                     self.stay();
                     self.problem = Some(not_saved(&file));
+                }
+                // The dialog would ask where to save the new clip instead.
+                let asked = self.requests.len();
+                self.requests.retain(|request| !request.is_to_save());
+                if self.requests.len() < asked {
+                    self.refuse_to_save("Not saved: another clip has been opened since.".into());
                 }
                 self.opened += 1;
                 self.open = Some(Session::new(*opened));
