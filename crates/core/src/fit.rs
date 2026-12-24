@@ -58,20 +58,26 @@ pub enum Doubt {
         "The curve misses the points by far more than their own uncertainty. It may be the wrong shape for this motion."
     )]
     Misses,
+    /// Neighbouring points lie off the curve together, and there are too few of them to
+    /// judge what that does to the uncertainties.
+    #[error(
+        "The uncertainty may be too small, because neighbouring points lie off the curve together. Long stretches on one side of the curve mean it is the wrong shape."
+    )]
+    Linked,
     /// Usual for short clips, so this explains the uncertainties more than it warns.
     ///
-    /// In trials with a link of 0.5 to 0.98 between neighbours, 95 % intervals from
-    /// recordings too short for the link held 52 to 99 % of the time, and up to 8 % were
-    /// wrong with no doubt. With 40 points and a link of 0.45, 7.5 % were wrong with no
-    /// doubt, and 9.7 % if the object was clicked again part-way. Links that die away
-    /// slowly are harder to notice. Straight lines of 60 to 1800 points with such links
-    /// held 66 to 84 % of the time, and up to 23 % were wrong with no doubt.
+    /// Having neither this nor [`Doubt::Linked`] doesn't prove an uncertainty right. In
+    /// trials with 40 points, whose errors each kept 0.45 of the one before, 7.5 % of 95 %
+    /// intervals were wrong with no doubt, and 9.7 % if the object was clicked again
+    /// part-way. Errors that fade more slowly are harder to notice.
     ///
     /// [`Analysis::fit`](crate::analysis::Analysis::fit) leaves this out when every point
     /// was marked by hand. That rests on the errors of separate clicks being independent,
-    /// which has not been checked on people clicking.
+    /// which has not been checked on people clicking. With fewer than about 26 marks a
+    /// curve that is slightly wrong then raises no doubt at all, such as a line through 15
+    /// marks on a cart that slows from 200 to 185 pixels a second.
     #[error(
-        "The uncertainty may be too small. There may be too few points, or the curve may be the wrong shape. Look at how the points lie around the curve."
+        "The uncertainty may be too small, because there are too few points to tell. Long stretches on one side of the curve mean it is the wrong shape."
     )]
     TooShort,
 }
@@ -241,13 +247,16 @@ fn telling(all: &[Vec<Datum>], reference: usize) -> Vec<&[Datum]> {
 }
 
 fn doubts(scatter: &Scatter, spreads: &[Spread]) -> Vec<Doubt> {
-    let short = scatter.is_short() || spreads.iter().any(|s| scatter.is_too_short_for(s));
+    let linked = spreads.iter().any(|s| scatter.is_too_short_for(s));
     let all = [
         (scatter.misses_by_far(), Doubt::Misses),
-        (short, Doubt::TooShort),
+        (linked, Doubt::Linked),
+        (scatter.is_short() && !linked, Doubt::TooShort),
     ];
-    let real = all.into_iter().filter(|(is_real, _)| *is_real);
-    real.map(|(_, doubt)| doubt).collect()
+    all.into_iter()
+        .filter(|(is_so, _)| *is_so)
+        .map(|(_, doubt)| doubt)
+        .collect()
 }
 
 /// Typical distance of a point from the curve, less its run's offset.

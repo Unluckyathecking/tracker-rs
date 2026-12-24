@@ -133,7 +133,8 @@ impl Analysis {
         let is_zero = |row: &&Row| self.zero.frame == Some(row.frame);
         let zero = runs.first().and_then(|run| run.iter().position(is_zero));
         let mut found = fit_runs_from(choice.model, &data, 0.0, zero)?;
-        // Separate clicks don't share errors, so few of them hide none.
+        // Separate clicks don't share errors, so few of them hide none. A link that was
+        // found still counts: it means the curve is wrong.
         if runs.iter().flatten().all(|row| row.by_hand) {
             found.doubts.retain(|doubt| *doubt != Doubt::TooShort);
         }
