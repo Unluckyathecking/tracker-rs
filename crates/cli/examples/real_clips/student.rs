@@ -21,6 +21,10 @@
 //! - Frames missed on the way are marked by hand at the end, until 95 % of the frames
 //!   that show the object are covered. A place by hand covers the frames up to the next.
 //! - The student does not notice a wrong place. Those are counted, not put right.
+//!
+//! Added after the first run, and shown beside the main count, whose rules are as they
+//! were: a student who gives up after the first click that adds nothing, whether it was
+//! refused or only the place clicked was kept, and marks all the rest by hand.
 
 use crate::ask;
 use anyhow::Result;
@@ -67,6 +71,7 @@ pub struct Student<'a, F> {
     noise: Noise,
     follow: F,
     clicked_again: bool,
+    gives_up: bool,
     covered: BTreeSet<usize>,
     work: Work,
 }
@@ -87,14 +92,29 @@ impl<'a, F: FnMut(usize, Point, Option<f64>) -> Result<Answer>> Student<'a, F> {
             noise: Noise::new(seed),
             follow,
             clicked_again: false,
+            gives_up: false,
             covered: BTreeSet::new(),
             work: Work::default(),
+        }
+    }
+
+    /// Mark everything by hand after the first click that adds nothing.
+    pub fn giving_up(self) -> Self {
+        Self {
+            clicked_again: true,
+            gives_up: true,
+            ..self
         }
     }
 
     pub fn finish(mut self) -> Result<Work> {
         let (mut next, mut idle) = (0, 0);
         while let Some((frame, at)) = self.known.range(next..).next().map(|(f, p)| (*f, *p)) {
+            if self.gives_up && idle > 0 {
+                self.mark(frame);
+                next = frame + self.every;
+                continue;
+            }
             if idle >= PATIENCE {
                 next = self.by_hand_for_a_while(frame);
                 idle = 0;
@@ -291,6 +311,24 @@ mod tests {
         // Clicked at 5 and 6, by hand to 11, clicked at 12 and 13, by hand at 14.
         assert_eq!(counts(&w), [4, 0, 6, 4, 0]);
         assert_eq!(w.total(), known().len());
+    }
+
+    #[test]
+    fn one_who_gives_up_marks_the_rest_by_hand() {
+        let work = |follow: fn(usize) -> Answer| {
+            let known = known();
+            let follow = |f, _, _| Ok(follow(f));
+            let student = Student::new(&known, 20.0, 1, 1, follow).giving_up();
+            student.finish().unwrap()
+        };
+        assert_eq!(counts(&work(|f| run(f, 20))), [1, 0, 0, 0, 20]);
+        // Only the place clicked was kept, so nine are left.
+        assert_eq!(counts(&work(|f| run(f, 0))), [1, 0, 9, 1, 0]);
+        // Refused, so all ten are left.
+        assert_eq!(counts(&work(|_| Answer::Nothing)), [1, 0, 10, 0, 0]);
+        // Good up to 8, then nothing from 9 on.
+        let w = work(|f| run(f, if f == 5 { 3 } else { 0 }));
+        assert_eq!(counts(&w), [2, 0, 5, 2, 3]);
     }
 
     #[test]

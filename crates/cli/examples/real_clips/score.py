@@ -145,7 +145,9 @@ def student(which, results):
     """What a student does in each clip: the middle of five sets of clicks, and the range."""
     print(f"\nWhat a student does, {which} clips. Clicks for a complete track are the first, choices of an outline, those")
     print("after a stop and places by hand. Five sets of clicks: the middle one, and the least and most in brackets.")
-    print(f"{'':16}{'clicks':>16}{'all by hand':>13}{'stops':>12}{'longest run':>15}{'wrong places':>14}   verdict")
+    print("A clip marked * needs an outline chosen. Until the window offers outlines, its count is what the tracker could do,")
+    print("not what a student gets. 'Giving up' marks all the rest by hand after the first click that adds nothing.")
+    print(f"{'':16}{'clicks':>16}{'giving up':>14}{'all by hand':>13}{'stops':>12}{'longest run':>15}{'wrong places':>14}   verdict")
     groups = {}
     for name in clips(which):
         path = results / f"{name}-student.csv"
@@ -156,22 +158,24 @@ def student(which, results):
         alone = int(tries[0]["alone"])
         wrong = sum(float(t["worst"]) > of(LIMIT, name) for t in tries)
         clicks = median(int(t["total"]) for t in tries)
+        chose = median(int(t["choices"]) for t in tries) > 0
         verdict = "no help" if clicks >= alone else f"saves {100 * (1 - clicks / alone):.0f} %"
         if clicks == 1 and not wrong:
             verdict = "one click"
         for group in (of(GROUPS, name), "all"):
-            groups.setdefault(group, []).append((verdict.split()[0], clicks, alone, wrong > 0))
+            groups.setdefault(group, []).append((verdict.split()[0], clicks, alone, wrong > 0, median(int(t["gives_up"]) for t in tries), chose))
         if which == "free":
             after = max(int(t["after"]) for t in tries)
             late = f", {after} places kept after it left" if after and name.startswith("a-") else ""
             parts = "+".join(f"{median(int(t[k]) for t in tries):.0f}" for k in ("clicks", "choices", "by_hand"))
-            print(f"{name:16}{middle('total'):>16}{alone:>13}{middle('stops'):>12}{middle('longest'):>15}{f'{wrong} of 5':>14}   {verdict}"
+            print(f"{name + ' *' * chose:16}{middle('total'):>16}{middle('gives_up'):>14}{alone:>13}{middle('stops'):>12}{middle('longest'):>15}{f'{wrong} of 5':>14}   {verdict}"
                   f" (clicked + chose + by hand {parts}){late}")
     for group, told in sorted(groups.items(), key=lambda g: g[0] == "all"):
         if group == "all" or which == "free":
             kinds = Counter(verdict for verdict, *_ in told)
             print(f"{group:18}{len(told)} clips: one click {kinds['one']}, saves clicks {kinds['saves']}, no help {kinds['no']}, "
-                  f"a wrong place {sum(w for *_, w in told)}; {sum(c for _, c, *_ in told):.0f} clicks against {sum(a for _, _, a, _ in told)} by hand")
+                  f"a wrong place {sum(t[3] for t in told)}; {sum(t[1] for t in told):.0f} clicks, {sum(t[4] for t in told):.0f} giving up, "
+                  f"{sum(t[2] for t in told)} by hand; {sum(t[5] for t in told)} need an outline chosen")
 
 
 what, which, first, *rest = sys.argv[1:]

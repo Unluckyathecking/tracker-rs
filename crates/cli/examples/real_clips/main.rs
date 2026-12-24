@@ -140,15 +140,18 @@ fn as_a_student(trial: &Trial, clips: &Path, known: &Path, out: &Path) -> Result
     let video = Video::open(&clips.join(&trial.file))?;
     // As the window suggests: 25 places a second.
     let every = (video.rate() / 25.0).round().max(1.0) as usize;
-    let mut text =
-        String::from("seed,total,clicks,choices,by_hand,stops,longest,worst,after,alone\n");
+    let mut text = String::from(
+        "seed,total,clicks,choices,by_hand,stops,longest,worst,after,alone,gives_up\n",
+    );
     for seed in 1..=5 {
         let follow = |frame, at, radius| click(&video, frame, end + 10, Target { at, radius });
-        let work = Student::new(&places, plan::size(&trial.name), every, seed, follow).finish()?;
+        let student = || Student::new(&places, plan::size(&trial.name), every, seed, follow);
+        let work = student().finish()?;
+        let gives_up = student().giving_up().finish()?.total();
         let off = |(frame, at): (&usize, &Point)| Some(at.distance(*places.get(frame)?));
         writeln!(
             text,
-            "{seed},{},{},{},{},{},{},{:.1},{},{}",
+            "{seed},{},{},{},{},{},{},{:.1},{},{},{gives_up}",
             work.total(),
             work.clicks,
             work.choices,
