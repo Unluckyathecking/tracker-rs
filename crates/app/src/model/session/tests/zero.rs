@@ -245,6 +245,19 @@ fn a_zero_that_the_student_placed_is_moved_by_no_object() {
 }
 
 #[test]
+fn a_moment_that_the_student_chose_as_zero_is_moved_by_no_object() {
+    let mut s = both(&[10, 15], &[12, 18]);
+    s.edit("", |p| p.time_origin = Some(12.0 / RATE));
+    assert_eq!(told(&s), None);
+    s.undo();
+    assert_eq!(told(&s), None);
+    s.redo();
+    // The places still count from a first point.
+    s.remove_object(0);
+    assert_eq!(told(&s).as_deref(), Some(REMOVED));
+}
+
+#[test]
 fn one_object_is_never_told_where_it_is_measured_from() {
     let mut s = session();
     set_length(&mut s, "1");
