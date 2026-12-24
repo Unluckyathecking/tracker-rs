@@ -150,11 +150,15 @@ def close_while_saving(command):
     try:
         code = program.wait(8)
     except subprocess.TimeoutExpired:
-        # The click came before the dialog was gone.
         see("still-open")
+        if person.look().dialog_button():
+            sys.exit("It still asks about work that has been saved")
+        # The click came before the dialog was gone.
         print("The first click to close did nothing, so once more", flush=True)
         hands.click(*closer(header))
         code = program.wait(20)
+    else:
+        print("The first click closed it", flush=True)
     print("closed:", code, flush=True)
     saved = points(json.loads(file.read_text("utf-8")))
     print(f"the file holds {saved} points", flush=True)

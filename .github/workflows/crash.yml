@@ -12,7 +12,7 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  APP: a55145b70796a5aec9933464c17558242b2c10cc
+  APP: fd6f102893676a5b9d1176630f7fbfc1fd9bf931
 
 jobs:
   linux:
