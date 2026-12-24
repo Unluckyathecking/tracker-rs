@@ -7,6 +7,7 @@
 mod colour;
 mod desk;
 mod graph;
+mod grid;
 mod history;
 mod job;
 mod length;
@@ -14,6 +15,7 @@ mod pictures;
 mod session;
 #[cfg(test)]
 pub(crate) mod testing;
+pub mod typed;
 mod words;
 mod work;
 
@@ -24,6 +26,7 @@ pub use history::History;
 pub use job::{Clip, Engine, Job, News, NoVideo, Opened, Picture, Version, is_project};
 pub use length::Unit;
 pub use pictures::Pictures;
+pub use session::axes;
 pub use session::{Aim, End, Remark, Session, Step, Tool, Trouble};
 pub use words::{
     advice, curve_hint, curve_name, equation, main_parameter, parameters, tidy_unit, told,

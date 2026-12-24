@@ -59,10 +59,10 @@ fn choose(ui: &mut Ui, session: &mut Session) {
         }
     });
     combo.response.accessible_name("What to draw");
-    let combo = ComboBox::from_id_salt("direction").selected_text(way.name());
+    let combo = ComboBox::from_id_salt("direction").selected_text(session.way_name(way));
     let combo = combo.show_ui(ui, |ui| {
         for w in kind.ways() {
-            ui.selectable_value(&mut way, *w, w.name());
+            ui.selectable_value(&mut way, *w, session.way_name(*w));
         }
     });
     combo.response.accessible_name("Direction");

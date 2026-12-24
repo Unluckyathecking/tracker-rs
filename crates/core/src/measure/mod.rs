@@ -235,7 +235,7 @@ fn shifted(scale: Scale, corner: usize, by: Point) -> Scale {
 /// places behind the camera, and it turns the plane over there. Everywhere else
 /// a step right and a step down in the picture make a clockwise turn in the
 /// world too. A lens bent so far that it folds the picture shows in the same way.
-fn is_in_view(mapping: &Mapping, pixel: Point) -> bool {
+pub fn is_in_view(mapping: &Mapping, pixel: Point) -> bool {
     const STEP: f64 = 0.01;
     let change = |by: Point| mapping.to_world(pixel + by) - mapping.to_world(pixel - by);
     let (right, down) = (change(Point::new(STEP, 0.0)), change(Point::new(0.0, STEP)));

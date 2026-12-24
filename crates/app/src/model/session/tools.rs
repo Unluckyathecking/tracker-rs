@@ -9,7 +9,7 @@ use tracker_core::export;
 use tracker_core::table::{Cells, Column, Decimal, Table};
 
 /// Said if a tool tries to change something while points are arriving.
-const WAIT: &str = "Wait until tracking has finished, or stop it first.";
+pub(super) const WAIT: &str = "Wait until tracking has finished, or stop it first.";
 
 /// What the tools have going, apart from what the project keeps.
 #[derive(Clone, Debug, Default)]

@@ -1,5 +1,6 @@
 //! One open clip: which step the user is at, and what each step changes.
 
+pub mod axes;
 mod by_hand;
 mod change;
 mod following;

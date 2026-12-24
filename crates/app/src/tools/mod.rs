@@ -48,6 +48,7 @@
 //! [`Work`]: crate::model::Work
 //! [`Column::with_note`]: tracker_core::table::Column::with_note
 
+mod axes;
 mod plugin;
 mod tape;
 
@@ -58,6 +59,7 @@ pub use plugin::{Plugin, Touch};
 pub fn all() -> Vec<Box<dyn Plugin>> {
     vec![
         // One to a line. This comment keeps them so.
+        Box::<axes::Axes>::default(),
         Box::<tape::TapeMeasure>::default(),
     ]
 }

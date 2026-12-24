@@ -71,7 +71,7 @@ impl Unit {
 const EXAMPLE: &str = "Type a length above zero, such as 30 cm.";
 
 /// Whether the comma could mark thousands or decimals, as in `1,000`.
-fn is_ambiguous(number: &str) -> bool {
+pub(super) fn is_ambiguous(number: &str) -> bool {
     number.split_once(',').is_some_and(|(whole, rest)| {
         whole != "0" && rest.len() == 3 && rest.chars().all(|c| c.is_ascii_digit())
     })

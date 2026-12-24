@@ -7,6 +7,7 @@ mod axes;
 mod canvas;
 mod chart;
 mod dialogs;
+mod grid;
 mod header;
 mod keys;
 mod overlay;

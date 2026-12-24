@@ -63,7 +63,7 @@ impl Way {
         }
     }
 
-    pub fn name(self) -> &'static str {
+    fn name(self) -> &'static str {
         match self {
             Self::Across => "Across (x)",
             Self::Up => "Up (y)",
@@ -128,8 +128,15 @@ fn quantity(kind: Kind, way: Way) -> Quantity {
     }
 }
 
-fn label(quantity: Quantity, length: &str) -> String {
+/// Turned axes go neither across nor up.
+fn label(quantity: Quantity, length: &str, is_turned: bool) -> String {
     let words = match quantity {
+        Quantity::X if is_turned => "Position along x",
+        Quantity::Y if is_turned => "Position along y",
+        Quantity::Vx if is_turned => "Velocity along x, vx",
+        Quantity::Vy if is_turned => "Velocity along y, vy",
+        Quantity::Ax if is_turned => "Acceleration along x, ax",
+        Quantity::Ay if is_turned => "Acceleration along y, ay",
         Quantity::X => "Position across, x",
         Quantity::Y => "Position up, y",
         Quantity::Vx => "Velocity across, vx",
@@ -151,6 +158,18 @@ impl Dot {
 }
 
 impl Session {
+    fn is_turned(&self) -> bool {
+        self.project().calibration.angle != 0.0
+    }
+
+    pub fn way_name(&self, way: Way) -> &'static str {
+        match way {
+            Way::Across if self.is_turned() => "Along x",
+            Way::Up if self.is_turned() => "Along y",
+            _ => way.name(),
+        }
+    }
+
     pub fn graph(&self) -> Graph {
         let quantity = quantity(self.kind(), self.way());
         let analysis = self.analysis();
@@ -174,7 +193,7 @@ impl Session {
             curve: self.curve(),
             symbol: quantity.symbol(),
             unit: tidy_unit(&quantity.unit(&analysis.unit)),
-            label: label(quantity, &analysis.unit),
+            label: label(quantity, &analysis.unit, self.is_turned()),
         }
     }
 

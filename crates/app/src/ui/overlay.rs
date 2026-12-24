@@ -1,10 +1,10 @@
 //! What is drawn on top of the video: the known length, the points and the axes.
 
-use super::axes;
 use super::screen::Screen;
 use super::theme::palette;
 use super::view::View;
 use super::widgets::handle;
+use super::{axes, grid};
 use crate::model::{Aim, End, Session, Step, Tool};
 use eframe::egui::{
     Color32, FontId, Painter, Pos2, Rect, Stroke, StrokeKind, Ui, Vec2, pos2, vec2,
@@ -13,6 +13,7 @@ use tracker_core::calibration::Scale;
 use tracker_core::geom::Point;
 
 pub fn show(ui: &Ui, session: &mut Session, screen: &Screen, view: View) {
+    grid::show(ui, session, view);
     line(ui, session, screen, view);
     points(ui, session, screen, view);
     if session.step() == Step::Graph {

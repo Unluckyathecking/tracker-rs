@@ -1,28 +1,14 @@
-//! Axes, speed of filming, and what the graph shows.
+//! Speed of filming, and what the graph shows.
 
 use super::{End, Session};
 use crate::model::graph::{Kind, Way};
 use tracker_core::fit::Model;
-use tracker_core::geom::Point;
 use tracker_core::project::{FitChoice, Project};
 
 /// Frames a second that a project can be saved with.
 const RATES: std::ops::RangeInclusive<f64> = 1e-9..=1e18;
 
 impl Session {
-    /// Move the zero point of the axes.
-    pub fn move_zero(&mut self, to: Point) {
-        let to = self.inside(to);
-        self.adjust("zero point", |p| p.calibration.origin = Some(to));
-    }
-
-    /// Turn the axes, in radians anticlockwise.
-    pub fn turn_axes(&mut self, angle: f64) {
-        if angle.is_finite() {
-            self.adjust("direction of the axes", |p| p.calibration.angle = angle);
-        }
-    }
-
     pub fn set_window(&mut self, window: usize) {
         self.adjust("smoothing", |p| p.window = window);
     }
