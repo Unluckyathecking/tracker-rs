@@ -371,7 +371,7 @@ fn a_click_that_led_nowhere_leaves_no_mark() {
     let folder = Folder::new("nowhere");
     let path = folder.0.join("gone.mkv");
     let grey = Yuv::new(480, 360, vec![100; Yuv::byte_len(480, 360)]).unwrap();
-    let pictures = std::iter::once(before_a_board(0)).chain(vec![grey; 9]);
+    let pictures = std::iter::once(before_a_board(0)).chain(vec![grey; 12]);
     encode(&path, 30.0, Codec::Lossless, None, pictures).unwrap();
     let video = Video::open(&path).unwrap();
     let mut project = empty(&video);
