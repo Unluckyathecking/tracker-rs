@@ -2,9 +2,11 @@
 
 use super::{Answer, Work};
 use std::path::{Path, PathBuf};
-use tracker_core::follow::{Step, Target};
+use tracker_core::follow::{Circle, Step};
+use tracker_core::geom::Point;
 use tracker_core::image::Yuv;
 use tracker_core::project::Project;
+use tracker_core::track::Guess;
 
 /// Something to do away from the thread that draws.
 #[derive(Clone, Debug, PartialEq)]
@@ -29,11 +31,18 @@ pub enum Job {
         from: usize,
         to: usize,
     },
-    /// Follow what is at `target` from frame `start` on. Its marks get the number
+    /// Say what could be meant by pointing at this place in the picture. There is an
+    /// answer to each, [`News::Looked`].
+    Look {
+        request: u64,
+        picture: Yuv,
+        at: Point,
+    },
+    /// Follow what the circle holds from frame `start` on. Its marks get the number
     /// `run`.
     Follow {
         start: usize,
-        target: Target,
+        circle: Circle,
         run: u32,
     },
     StopFollowing,
@@ -65,6 +74,10 @@ pub enum News {
     /// This request to show pictures is done. Any that did not come cannot be shown.
     Shown {
         request: u64,
+    },
+    Looked {
+        request: u64,
+        guess: Guess,
     },
     /// What following found in one frame. The first is the frame that was clicked.
     /// Its picture comes as [`Self::Picture`], and is not looked at here.

@@ -499,6 +499,13 @@ impl Desk {
                 }
                 self.with_session(|s| s.follow_step(&step));
             }
+            News::Looked { request, guess } => {
+                self.with_session(|s| s.looked(request, guess));
+                if self.session().is_some_and(Session::is_asking) {
+                    // It would stand in the place of the question.
+                    self.problem = None;
+                }
+            }
             News::WorkDone { tool, answer } => self.with_session(|s| s.work_done(tool, answer)),
             News::FollowingEnded => self.with_session(Session::follow_ended),
             News::Picture(_) | News::Shown { .. } => {}
@@ -571,7 +578,7 @@ fn name(file: &Path) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::model::testing::{opened, place, step, tracked};
+    use crate::model::testing::{circle, opened, place, step, tracked};
     use crate::model::{Aim, Opened, Picture, Tool};
     use std::collections::VecDeque;
     use tracker_core::geom::Point;
@@ -1097,7 +1104,7 @@ mod tests {
         let (mut desk, mut engine) = desk_with_clip();
         let session = desk.session_mut().unwrap();
         session.skip_length();
-        session.click(0, Point::new(9.0, 9.0));
+        session.track(0, circle(Point::new(9.0, 9.0)));
         engine
             .news
             .push_back(News::FollowingFailed("Nothing there.".into()));
@@ -1113,7 +1120,7 @@ mod tests {
         desk.problem = Some("Nothing there.".into());
         let session = desk.session_mut().unwrap();
         session.skip_length();
-        session.click(0, Point::new(9.0, 9.0));
+        session.track(0, circle(Point::new(9.0, 9.0)));
         let found = step(0, Ok(tracked(0, 0, 0)));
         engine.news.push_back(News::Step(found));
         desk.exchange(&mut engine, &mut Pictures::default());
@@ -1125,7 +1132,7 @@ mod tests {
         let (mut desk, mut engine) = desk_with_clip();
         let session = desk.session_mut().unwrap();
         session.skip_length();
-        session.click(0, place(0));
+        session.track(0, circle(place(0)));
         engine
             .news
             .push_back(News::FollowingFailed("Nothing there.".into()));
@@ -1168,7 +1175,7 @@ mod tests {
         let (mut desk, mut engine) = desk_with_clip();
         let session = desk.session_mut().unwrap();
         session.skip_length();
-        session.click(0, place(0));
+        session.track(0, circle(place(0)));
         desk.open_file("other.mp4".into());
         desk.exchange(&mut engine, &mut Pictures::default());
         assert!(engine.jobs.contains(&Job::StopFollowing));
@@ -1185,7 +1192,7 @@ mod tests {
         let (mut desk, mut engine) = desk_with_clip();
         let session = desk.session_mut().unwrap();
         session.skip_length();
-        session.click(0, place(0));
+        session.track(0, circle(place(0)));
         session.follow_step(&step(0, Ok(tracked(0, 0, 0))));
         desk.quit();
         assert!(desk.session().unwrap().is_following());

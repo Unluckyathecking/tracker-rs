@@ -1,5 +1,6 @@
 //! One open clip: which step the user is at, and what each step changes.
 
+mod asking;
 mod by_hand;
 mod change;
 mod following;
@@ -51,6 +52,10 @@ pub enum Aim {
     Nothing,
     Length,
     Object(Tool),
+    /// Choose one of the outlines on show.
+    Outline,
+    /// Draw a circle round the object, from its middle to its edge.
+    Circle,
     /// Whatever it means to the tool from the list that is in hand.
     InHand,
 }
@@ -110,6 +115,7 @@ pub struct Session {
     /// Seconds into the clip while playing.
     playing: Option<f64>,
     following: Option<following::Following>,
+    asking: asking::Asking,
     trouble: Option<Trouble>,
     /// Whether the last click to track the object found nothing new.
     found_nothing: bool,
@@ -164,6 +170,7 @@ impl Session {
             frame,
             playing: None,
             following: None,
+            asking: asking::Asking::default(),
             trouble: None,
             found_nothing: false,
             resizing: None,
@@ -242,6 +249,7 @@ impl Session {
     pub fn use_tool(&mut self, tool: Option<Tool>) {
         self.pause();
         self.put_away();
+        self.stop_asking();
         self.tool = tool;
         self.marking = tool == Some(Tool::Mark);
         if let Some(tool) = tool {
@@ -253,6 +261,7 @@ impl Session {
     }
 
     fn put_down(&mut self) {
+        self.stop_asking();
         self.tool = None;
         self.marking = false;
     }
@@ -268,6 +277,9 @@ impl Session {
         if self.in_hand().is_some() {
             return Aim::InHand;
         }
+        if let Some(asked) = self.asked_aim() {
+            return asked;
+        }
         match (self.tool, self.step) {
             (Some(tool), _) => Aim::Object(tool),
             (None, Step::Length) => Aim::Length,
@@ -280,9 +292,12 @@ impl Session {
     /// The video was clicked while showing `frame`.
     pub fn click(&mut self, frame: usize, at: Point) {
         match self.aim() {
-            Aim::Object(Tool::Follow) => self.follow_click(frame, at),
+            Aim::Object(Tool::Follow) => self.ask_about(frame, at),
             Aim::Object(Tool::Mark) => self.mark(frame, at),
-            Aim::Length | Aim::Nothing | Aim::InHand => {}
+            Aim::Outline => self.answer(frame, at),
+            // The circle was on the wrong thing, and tracking gets no further here.
+            Aim::Circle if self.was_lost_at_once() => self.mark(frame, at),
+            Aim::Length | Aim::Circle | Aim::Nothing | Aim::InHand => {}
         }
     }
 
