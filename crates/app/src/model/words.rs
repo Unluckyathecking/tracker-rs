@@ -151,6 +151,7 @@ fn minus(number: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use tracker_core::fit::Doubt;
 
     #[test]
     fn a_fit_is_told_in_words_with_units() {
@@ -171,6 +172,21 @@ mod tests {
         assert_eq!(told[2].0, "Acceleration");
         assert_eq!(told[2].2, "−9.810 ± 0.039 m s⁻²");
         assert_eq!(equation(Model::Parabola, Axis::Y), "y = y0 + v0 t + ½ a t²");
+    }
+
+    #[test]
+    fn numbers_of_a_curve_that_misses_its_points_have_no_plus_or_minus() {
+        let fit = Fit {
+            model: Model::Line,
+            start: 0.0,
+            parameters: vec![Measured::new(-1.42e-4, 2e-5), Measured::new(-1.406, 0.006)],
+            rms: 0.0,
+            offsets: Vec::new(),
+            doubts: vec![Doubt::Misses],
+        };
+        let told = parameters(&fit, Axis::Y, "m");
+        assert_eq!(told[0].2, "−0.142 mm, uncertainty at least 0.039 mm");
+        assert_eq!(told[1].2, "−1.406 m s⁻¹, uncertainty at least 0.012 m s⁻¹");
     }
 
     #[test]

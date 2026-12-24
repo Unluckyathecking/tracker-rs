@@ -184,6 +184,42 @@ fn what_is_wrong_with_a_curve_stays_in_sight_beside_its_numbers() {
     }
 }
 
+/// A line through a fall says nothing true about it, however small its uncertainty.
+#[test]
+fn a_curve_that_misses_its_points_says_so_and_has_no_plus_or_minus() {
+    const WHY: &str = "The curve misses the points by far";
+    for size in [LAPTOP_AT_200, LAPTOP] {
+        let mut person = Person::at(size);
+        graph_the_sample(&mut person);
+        person.click("Parabola");
+        assert!(!person.sees(WHY), "at {size}");
+        let name = |long: &'static str, short| if size == LAPTOP { long } else { short };
+        assert!(text(&person, name("Acceleration a = ", "a = ")).contains('±'));
+
+        person.click("Straight line");
+        assert!(person.sees(WHY), "at {size}");
+        let number = text(&person, name("Velocity v = ", "v = "));
+        assert!(!number.contains('±'), "{number}");
+        assert!(number.contains(", uncertainty at least "), "{number}");
+        let scale = LAPTOP.x / size.x;
+        let height = scale * person.graph_height();
+        assert!(height >= 250.0, "{height} at {size}");
+
+        // The strip above is needed for something else now, but the warning stays.
+        person.click("Move point");
+        assert!(person.sees(WHY), "at {size}");
+        person.click("Done");
+
+        if size == LAPTOP_AT_200 {
+            person.click("More detail");
+        }
+        assert!(person.sees("Each uncertainty is only a lower limit."));
+        assert!(!person.sees("± gives a 95 % interval"));
+        let other = text(&person, "Position at t = 0: y0 = ");
+        assert!(other.contains(", uncertainty at least "), "{other}");
+    }
+}
+
 /// Curves are fitted to the positions, whichever graph is on show.
 #[test]
 fn a_curve_has_the_same_numbers_on_every_graph() {
