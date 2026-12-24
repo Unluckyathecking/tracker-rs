@@ -17,16 +17,40 @@ jobs:
   measure:
     runs-on: ubuntu-latest
     timeout-minutes: 40
+    env:
+      HERE: crates/cli/examples/real_clips
+      CLIPS: /tmp/clips
+      NOTES: /tmp/notes
+      RESULTS: /tmp/results
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
-        timeout-minutes: 8
-      - run: bash crates/cli/examples/real_clips/fetch.sh "$RUNNER_TEMP/clips"
-      - run: python3 -I crates/cli/examples/real_clips/look.py "$RUNNER_TEMP/clips" "$RUNNER_TEMP/look"
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      - run: rustup show active-toolchain || rustup toolchain install
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          name: look
-          path: ${{ runner.temp }}/look
+          prefix-key: v1-real-clips
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg python3-numpy
+        timeout-minutes: 8
+      # Built before anything is fetched.
+      - run: cargo build --release --locked -p tracker-cli --example real_clips
+      - run: cargo clippy --release --locked -p tracker-cli --example real_clips -- -D warnings
+      - run: bash "$HERE/fetch.sh" "$CLIPS"
+      - run: |
+          mkdir "$NOTES"
+          python3 -I "$HERE/outlines.py" "$CLIPS" "$NOTES"
+          python3 -I "$HERE/look.py" "$CLIPS" "$NOTES"
+      - run: target/release/examples/real_clips "$CLIPS" "$RESULTS"
+      - run: |
+          ffprobe -v error -select_streams v:0 -show_entries frame=pts_time -of csv=p=0 "$CLIPS/d.mp4" > "$RESULTS/d-ffprobe.csv"
+          cd "$RESULTS"
+          for f in *.ppm; do ffmpeg -v error -nostdin -i "$f" "${f%.ppm}.png"; rm "$f"; done
+      # Numbers, and crops 220 pixels wide to look at once.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: results
+          path: |
+            ${{ env.NOTES }}
+            ${{ env.RESULTS }}
           retention-days: 1
