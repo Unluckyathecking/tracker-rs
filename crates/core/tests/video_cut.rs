@@ -64,3 +64,16 @@ fn pictures_shown_before_the_first_one_stored_are_kept_if_they_can_be_decoded() 
     assert_eq!(cut_from_a_longer_one("leading", &hevc, "mkv"), 28);
     assert_eq!(cut_from_a_longer_one("leading", &hevc, "ts"), 28);
 }
+
+/// It has pictures from between whole ones before the first that can be decoded properly.
+/// Some versions of ffmpeg make them anyway, from nothing.
+#[test]
+fn a_stream_that_begins_between_whole_pictures() {
+    let from = source("between-source.mkv");
+    let params = format!("lossless=1:{EVERY_THIRTY}:bframes=2:open-gop=1");
+    let codec = ["-r", "30", "-c:v", "libx265", "-x265-params", &params];
+    let whole = convert(&[], &from.0, &codec, "between-whole.ts");
+    let later = ["-c", "copy", "-copyinkf", "-ss", "0.4"];
+    let between = convert(&[], &whole.0, &later, "between.ts");
+    assert_eq!(check_the_rest(&between), 30);
+}
