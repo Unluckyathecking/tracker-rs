@@ -7,8 +7,11 @@ use thiserror::Error;
 
 mod marks;
 
-pub use marks::Replaced;
 pub(crate) use marks::{Correction, MOST as MOST_MARKS};
+pub use marks::{MARKS_ADVICE, Replaced};
+
+/// Pixels between the ends of a line below which it has no length.
+const NO_LENGTH: f64 = 1e-6;
 
 /// How well a person can place a point by hand, in pixels.
 pub const CLICK_SIGMA: f64 = 0.5;
@@ -182,7 +185,7 @@ impl Calibration {
                 if !(length.is_finite() && length > 0.0) {
                     return Err(CalibrationError::BadLength);
                 }
-                if !pixels.is_finite() || pixels < 1e-6 {
+                if !pixels.is_finite() || pixels < NO_LENGTH {
                     return Err(CalibrationError::NoLine);
                 }
                 scaling(length / pixels)
@@ -214,16 +217,15 @@ impl Calibration {
     }
 
     /// Fractional uncertainty of every length, from placing the scale by hand.
-    /// It is shared by all points, so it is not part of any one error bar. With marks
-    /// along a ruler it differs over the picture, and this is the largest along the ruler.
-    /// To the side of the ruler it can be ten times that, so for them use
-    /// [`Analysis::value`](crate::analysis::Analysis::value) or a tape.
-    pub fn scale_uncertainty(&self) -> f64 {
-        if let Some(error) = self.marks_uncertainty() {
-            return error;
+    /// It is shared by all points, so it is not part of any one error bar. `None` if
+    /// marks along a ruler correct the picture: then it differs over the picture, and no
+    /// one number would do.
+    pub fn scale_uncertainty(&self) -> Option<f64> {
+        if self.along_marks_uncertainty().is_some() {
+            return None;
         }
         let ends = CLICK_SIGMA * std::f64::consts::SQRT_2;
-        match self.scale {
+        Some(match self.scale {
             None => 0.0,
             Some(Scale::Line { a, b, .. }) => ends / a.distance(b).max(1.0),
             Some(Scale::Rectangle { corners, .. }) => {
@@ -232,7 +234,7 @@ impl Calibration {
                     .fold(f64::INFINITY, f64::min);
                 ends / shortest.max(1.0)
             }
-        }
+        })
     }
 
     /// What [`Calibration::scale_uncertainty`] cannot tell, as a sentence for the user. A
@@ -349,7 +351,7 @@ mod tests {
         );
         let cov = m.covariance(Point::new(200.0, 100.0), Cov2::round(1.0));
         assert!((cov.sigma_x() - 0.01).abs() < 1e-9);
-        assert!((cal.scale_uncertainty() - 0.5 * 2f64.sqrt() / 200.0).abs() < 1e-12);
+        assert!((cal.scale_uncertainty().unwrap() - 0.5 * 2f64.sqrt() / 200.0).abs() < 1e-12);
     }
 
     #[test]

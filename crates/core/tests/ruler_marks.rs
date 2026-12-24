@@ -119,7 +119,7 @@ fn marks_undo_a_bent_lens_and_say_so() {
     assert!((with.value / -1.6 - 1.0).abs() < 0.003, "{with:?}");
     let notes = analyse(&marked).notes.join("\n");
     assert!(
-        notes.contains("unevenly") && notes.contains("check those two"),
+        notes.contains("unevenly") && notes.contains("check those two") && notes.contains("zoom"),
         "{notes}"
     );
     assert_eq!(
@@ -373,6 +373,17 @@ fn known_points_do_not_throw_marks_away() {
     assert_eq!(found.unwrap_err(), KnownError::MarksInUse);
 }
 
+/// The error differs over the picture, so tools that take one number must get none.
+#[test]
+fn there_is_no_one_error_for_a_scale_from_marks() {
+    let square = Camera::default();
+    let with = |count| marked(square, &square.marks(count));
+    assert_eq!(with(8).calibration.scale_uncertainty(), None);
+    assert_eq!(analyse(&with(8)).scale_error, f64::INFINITY);
+    // The plain line has one, also when it is only fallen back on.
+    assert!(with(4).calibration.scale_uncertainty().unwrap() < 0.01);
+}
+
 #[test]
 fn a_damaged_list_of_marks_is_refused() {
     let camera = Camera {
@@ -408,6 +419,13 @@ fn a_damaged_list_of_marks_is_refused() {
         let refused = opened.analyse(&opened.objects[0]).unwrap_err();
         assert_eq!(refused, CalibrationError::UnevenMarks);
     }
+    // The first and last marks in the same place.
+    let mut closed = file.clone();
+    let line = &mut closed["calibration"]["scale"]["Line"];
+    line["b"] = line["a"].clone();
+    let opened = Project::from_bytes(closed.to_string().as_bytes()).unwrap();
+    let refused = opened.analyse(&opened.objects[0]).unwrap_err();
+    assert_eq!(refused, CalibrationError::NoLine);
     // Both corrections at once, and marks without their line.
     for (name, value) in [
         (
@@ -436,6 +454,22 @@ fn motion_far_beyond_the_marks_is_pointed_out() {
     assert!(!warns(&near));
     // The ball goes out to 0.4 m, and these reach 0.25 m.
     assert!(warns(&marked(camera, &camera.marks(6))));
+}
+
+#[test]
+fn motion_far_inside_the_marks_is_pointed_out() {
+    let camera = Camera::default();
+    let along = |x: f64| -> Vec<Point> {
+        let mark = |i: i32| camera.see(x, 0.1 * f64::from(i - 4));
+        (0..9).map(mark).collect()
+    };
+    let warns = |marks: &[Point]| {
+        let notes = analyse(&marked(camera, marks)).notes;
+        notes.iter().any(|n| n.contains("nearer to the middle"))
+    };
+    // The ball falls through the middle. One ruler is beside it, one near the edge.
+    assert!(!warns(&along(0.1)));
+    assert!(warns(&along(0.75)));
 }
 
 /// Marks, then lengths of tapes between two places with their uncertainty as a share,

@@ -367,7 +367,7 @@ mod tests {
             let metre = mapping
                 .to_world(see(Point::new(1.0, 0.0)))
                 .distance(mapping.to_world(see(Point::default())));
-            let sigma = found.calibration.scale_uncertainty();
+            let sigma = found.calibration.scale_uncertainty().unwrap();
             inside[0] += u32::from((metre - 1.0).abs() < 1.96 * sigma);
             inside[1] += u32::from((found.tilt.value - TILT).abs() < 1.96 * found.tilt.sigma);
         }

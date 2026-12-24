@@ -204,8 +204,10 @@ fn resized(used: &Used) -> Option<String> {
 }
 
 fn loose_scale(project: &Project) -> Option<String> {
-    let error = project.calibration.scale_uncertainty();
-    let is_marked = !project.calibration.marks_between.is_empty();
+    let calibration = &project.calibration;
+    let along_marks = calibration.along_marks_uncertainty();
+    let is_marked = along_marks.is_some();
+    let error = along_marks.or_else(|| calibration.scale_uncertainty())?;
     let percent = 196.0 * error;
     (error > LOOSE).then(|| {
         if is_marked {
@@ -224,11 +226,11 @@ fn loose_scale(project: &Project) -> Option<String> {
 
 fn beyond_marks(project: &Project, used: &Used) -> Option<String> {
     let mut places = used.points.iter().map(|point| point.mark.pixel);
-    project.calibration.is_beyond_marks(&mut places).then(|| {
-        "The object went further from the middle of the picture than the marks on the ruler. \
-         Lengths out there could be wrong by more than their uncertainty."
-            .into()
-    })
+    let side = project.calibration.beyond_marks(&mut places)?;
+    Some(format!(
+        "The object went much {side} the middle of the picture than the marks on the ruler. \
+         Lengths there could be wrong by more than their uncertainty."
+    ))
 }
 
 /// `run` has at least one row, all placed by one click or each by its own.

@@ -11,6 +11,8 @@
 //! - Whether the camera was turned sideways. The uncertainty assumes that it was
 //!   square on to within 3 degrees, as one standard error. Nothing measures this, and
 //!   it matters more the further the motion is to the side of the ruler.
+//! - How far the camera was zoomed in. Lengths from a ruler that leans, filmed with 3
+//!   times zoom or more, are out by more than the uncertainty.
 //! - Whether the first or last mark is out of place by a few pixels, which looks like a
 //!   bent picture.
 
@@ -18,7 +20,7 @@ mod correction;
 mod fit;
 mod judge;
 
-use super::{Calibration, CalibrationError, Lens, Mapping, Scale};
+use super::{Calibration, CalibrationError, Lens, Mapping, NO_LENGTH, Scale};
 use crate::geom::Point;
 pub(crate) use correction::Correction;
 use correction::DOUBTS;
@@ -33,6 +35,10 @@ const MARKS_REPLACE_EDGE: &str = "The marks along the ruler now correct the lens
      straight edge is no longer used.";
 const EDGE_STAYS: &str = "The straight edge still corrects the lens. The marks between the two \
      ends of the ruler were not used, because they do not settle a correction of their own.";
+/// To show all the time while marks are being placed.
+pub const MARKS_ADVICE: &str = "Keep the ruler flat in the plane of the motion, above all if you \
+     filmed with zoom, and the camera square to it within about 3 degrees. Check the first and \
+     last marks up close: a wrong one looks like a bent lens.";
 const FEW: &str = "With only five marks on the ruler, a rough click can go unnoticed. More marks \
      are safer.";
 const EDGE_REPLACES_MARKS: &str = "The straight edge now corrects the lens, so the marks between \
@@ -115,6 +121,9 @@ impl Calibration {
         if !(length.is_finite() && length > 0.0) {
             return Err(CalibrationError::BadLength);
         }
+        if a.distance(b) < NO_LENGTH {
+            return Err(CalibrationError::NoLine);
+        }
         let marks: Vec<Point> = [a]
             .into_iter()
             .chain(self.marks_between.clone())
@@ -150,8 +159,8 @@ impl Calibration {
     }
 
     /// The share by which any length along the ruler may be out, if its marks settle a
-    /// correction.
-    pub(super) fn marks_uncertainty(&self) -> Option<f64> {
+    /// correction. To the side of the ruler it can be ten times that.
+    pub(crate) fn along_marks_uncertainty(&self) -> Option<f64> {
         let correction = self.correction().ok()??;
         Some(correction.error(self.lens))
     }
@@ -168,7 +177,8 @@ impl Calibration {
                     format!(
                         "{UNEVEN}, {}. Lengths are corrected as far as the marks can tell. A \
                          first or last mark that is out of place looks the same, so check those \
-                         two.",
+                         two. If the ruler leaned and you filmed with zoom, lengths could be wrong \
+                         by more than their uncertainty.",
                         percent(share)
                     )
                 });
@@ -203,20 +213,29 @@ impl Calibration {
         }
     }
 
-    /// Whether any place is so far out that the marks say little about the picture there.
-    pub(crate) fn is_beyond_marks(&self, places: &mut impl Iterator<Item = Point>) -> bool {
-        let Ok(Some(_)) = self.correction() else {
-            return false;
-        };
+    /// Whether any place is so much further out or in than the marks that they say little
+    /// about the picture there.
+    pub(crate) fn beyond_marks(
+        &self,
+        places: &mut dyn Iterator<Item = Point>,
+    ) -> Option<&'static str> {
+        self.correction().ok()??;
         let Some(Scale::Line { a, b, .. }) = self.scale else {
-            return false;
+            return None;
         };
-        let out = |p: Point| p.distance(self.lens.centre);
-        let furthest = self
-            .marks_between
-            .iter()
-            .map(|p| out(*p))
-            .fold(out(a).max(out(b)), f64::max);
-        places.any(|place| out(place) > REACH * furthest)
+        // A bulge grows with the square of the distance from the middle.
+        let out = |p: Point| p.distance(self.lens.centre).powi(2);
+        let marks = || self.marks_between.iter().copied().chain([a, b]).map(out);
+        let furthest = marks().fold(0.0, f64::max);
+        let nearest = marks().fold(f64::INFINITY, f64::min);
+        places.map(out).find_map(|place| {
+            if place > REACH * REACH * furthest {
+                Some("further from")
+            } else if nearest - place > furthest - nearest {
+                Some("nearer to")
+            } else {
+                None
+            }
+        })
     }
 }
