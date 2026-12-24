@@ -1,10 +1,9 @@
 //! Reading video: a clip's size, the exact time of every frame, and its pictures.
 //!
 //! On a computer a separate `ffmpeg` process does the decoding. A browser decodes
-//! for itself and hands the pictures over through a [`Feed`].
+//! for itself.
 
 mod clip;
-mod feed;
 mod frames;
 mod times;
 
@@ -24,7 +23,6 @@ mod run;
 pub use clip::{MAX_PIXELS, Source, Video, shown_size};
 #[cfg(not(target_arch = "wasm32"))]
 pub use encode::{Codec, encode, encode_until};
-pub use feed::{Feed, Queue};
 pub use frames::{Frame, Frames, Picture};
 #[cfg(not(target_arch = "wasm32"))]
 pub use program::find_ffmpeg;
@@ -53,7 +51,4 @@ pub enum VideoError {
     Unwritable(String),
     #[error("Could not run ffmpeg: {0}")]
     Io(#[from] std::io::Error),
-    /// Only from a [`Feed`]. Ask again once another picture has been handed over.
-    #[error("The next picture has not been decoded yet.")]
-    NotYet,
 }

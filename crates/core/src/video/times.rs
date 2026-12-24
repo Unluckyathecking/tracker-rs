@@ -32,6 +32,11 @@ impl Times {
         self.pts.len()
     }
 
+    /// Seconds from the first frame to frame `index`, or to the last one.
+    pub fn time(&self, index: usize) -> f64 {
+        self.stamp(index.min(self.count() - 1)) - self.stamp(0)
+    }
+
     /// The file's own time of a frame, in seconds.
     pub(super) fn stamp(&self, index: usize) -> f64 {
         self.pts[index] as f64 * self.base.value()
