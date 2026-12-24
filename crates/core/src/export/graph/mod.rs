@@ -2,6 +2,7 @@
 
 mod axis;
 mod draw;
+mod fitted;
 mod words;
 
 pub use draw::svg;
@@ -21,12 +22,12 @@ pub struct Graph {
     pub best_fit: Option<BestFit>,
 }
 
-/// A line of best fit that has already been worked out.
+/// A line of best fit that has already been worked out. [`BestFit::new`] makes one
+/// from a [`Fit`](crate::fit::Fit).
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct BestFit {
     /// Such as `y = y0 + v t + a t^2 / 2`. It is printed as given, so it has to
-    /// hold for the numbers along the bottom of the graph. If `t` counts from
-    /// somewhere else, such as the first point, say so here.
+    /// hold for the numbers along the bottom of the graph.
     pub equation: String,
     pub values: Vec<FitValue>,
     /// Points along the line, close enough together to look smooth.
