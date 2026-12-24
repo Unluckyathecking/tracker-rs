@@ -126,16 +126,12 @@ async function prove(name) {
       count: clip.times.length === count,
       times: Math.max(...truth.times.map((time, i) => Math.abs(time - clip.times[i]))),
       all: await check(clip, truth, 0, Infinity, yuv),
-    };
-    if (seen.all.problem) return seen;
-    return {
-      ...seen,
       middle: await check(clip, truth, Math.floor(count / 2) + 3, 5, yuv),
       last: await check(clip, truth, count - 1, 5, yuv),
       shown: await check(clip, truth, 20, 10, { kind: "rgba", maxWidth: 640 }),
-      rate: await speed(clip),
-      held: await heldUp(clip),
     };
+    if (seen.all.problem) return seen;
+    return { ...seen, rate: await speed(clip), held: await heldUp(clip) };
   } finally {
     clip.close();
   }

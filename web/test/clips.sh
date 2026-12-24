@@ -64,11 +64,11 @@ open(sys.argv[2], "wb").write(file)
 END
 # Good encoders of VP8 add pictures that are never shown and only help to decode others.
 # With this clock, as is usual, each has the time of the one shown after it.
-hiding=(-c:v libvpx -deadline good -cpu-used 4 -b:v 4M -auto-alt-ref 1 -lag-in-frames 25
+hiding=(-c:v libvpx -deadline good -cpu-used 4 -b:v 4M -g 48 -auto-alt-ref 1 -lag-in-frames 25
   -enc_time_base 1:60)
 make even.nut vp8-pass.webm "${hiding[@]}" -pass 1
 make even.nut vp8-hidden.webm "${hiding[@]}" -pass 2
 rm vp8-pass.webm ffmpeg2pass-0.log
-# Then one hidden that has a time of its own, and one shown that is damaged.
+# Then one hidden that has a time of its own, and some with one picture wiped to zeros.
 python3 "$(dirname "$0")/vp8.py"
 rm even.nut uneven.nut

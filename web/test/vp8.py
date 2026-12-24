@@ -1,4 +1,4 @@
-"""Makes two clips by changing one packet each of others in this folder."""
+"""Makes clips by changing one packet each of others in this folder."""
 
 SEGMENT, CLUSTER, GROUP = b"\x18\x53\x80\x67", b"\x1f\x43\xb6\x75", b"\xa0"
 BLOCKS = b"\xa3", b"\xa1"
@@ -42,13 +42,27 @@ def hide(file, found):
     file[start] &= ~SHOWN
 
 
-def wipe(file, found):
-    hidden = [start for start, _ in found if file[start] & SHOWN == 0]
-    print(f"{len(hidden)} hidden pictures of {len(found)}")
-    assert hidden and len(found) - len(hidden) == 120
-    start, end = next(p for p in found[60:] if file[p[0]] & SHOWN)
-    file[start:end] = bytes(end - start)
+def wipe(kind, after):
+    """Set to zeros the first picture of a kind from this place on."""
+
+    def edit(file, found):
+        kinds = [kind_of(file[start]) for start, _ in found]
+        print(f"{kinds.count('hidden')} hidden and {kinds.count('whole')} whole of {len(found)}")
+        assert len(found) - kinds.count("hidden") == 120
+        start, end = found[kinds.index(kind, after)]
+        file[start:end] = bytes(end - start)
+
+    return edit
+
+
+def kind_of(first):
+    if not first & NEEDS_OTHERS:
+        return "whole"
+    return "shown" if first & SHOWN else "hidden"
 
 
 change("vp8.webm", "vp8-one-hidden.webm", hide)
-change("vp8-hidden.webm", "vp8-damaged.webm", wipe)
+change("vp8-hidden.webm", "vp8-damaged.webm", wipe("shown", 60))
+change("vp8-hidden.webm", "vp8-damaged-hidden.webm", wipe("hidden", 20))
+change("vp8-hidden.webm", "vp8-damaged-whole.webm", wipe("whole", 20))
+change("vp8-hidden.webm", "vp8-damaged-start.webm", wipe("whole", 0))
