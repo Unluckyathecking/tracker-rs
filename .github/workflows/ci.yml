@@ -61,8 +61,8 @@ jobs:
           [ "$status" = 1 ] && grep -q '^check 1 .*FAILED' late.txt
 
       # Fixed addresses, https only and no redirects. The project publishes no checksums,
-      # so the sizes are checked, and the SHA-256 of the first run is to be written here
-      # and checked from then on.
+      # so the sizes are checked here, and `install.sh` runs only what the first download
+      # held.
       - name: DOWNLOAD the two installers
         if: inputs.accept_licence == 'yes'
         run: |
@@ -81,14 +81,7 @@ jobs:
         if: inputs.accept_licence == 'yes'
         run: |
           echo "LICENCE GNU General Public License version 3, accepted by the person who started this run with accept_licence=yes"
-          for part in base upgrade; do
-            chmod 755 "$RUNNER_TEMP/fetched/$part.run"
-            status=0
-            sudo timeout 600 "$RUNNER_TEMP/fetched/$part.run" --mode unattended > /dev/null 2>&1 < /dev/null || status=$?
-            echo "$part installer ended with $status"
-            [ "$status" = 0 ]
-          done
-          [ -x /opt/tracker/tracker.sh ] && echo "start file found: yes" || { echo "start file found: no"; exit 1; }
+          bash window/install.sh "$RUNNER_TEMP/fetched"
       - name: Drive it through the four checks
         if: inputs.accept_licence == 'yes'
         run: /usr/bin/python3 window/check.py "$RUNNER_TEMP/clips" 6.3.5 /opt/tracker/tracker.sh
