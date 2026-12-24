@@ -70,10 +70,9 @@ fn measure(trial: &Trial, clips: &Path, out: &Path) -> Result<()> {
         }
         Err(why) => match ask::offered(&why) {
             None => Err(why.into()),
-            Some(choices) => match ask::choose(trial, choices, out)? {
-                Some(chosen) => measure(&chosen, clips, out),
-                None => Ok(()),
-            },
+            Some(choices) => ask::choose(trial, choices, out)?
+                .iter()
+                .try_for_each(|chosen| measure(chosen, clips, out)),
         },
     }
 }

@@ -11,6 +11,8 @@ asked: everything else, so the program stopped and said so.
 
 Some versions ask which outline was clicked. That counts as asked. Two more columns
 say how often the right outline was offered, and how it went once that was chosen.
+That is told twice, with the middle of a right outline within half a radius of the
+object's and within a quarter: see `ask.rs`.
 """
 import csv
 import math
@@ -29,6 +31,8 @@ NUT = {8: (211.5, 346), 120: (208, 330), 250: (209, 330.5), 380: (215.5, 325), 5
        770: (205.5, 312), 960: (218.5, 319)}
 RING = {1704: (647, 589), 1706: (728, 589), 1709: (849, 589), 1711: (992, 589), 1740: (625, 589)}
 BALL = {n: (x, 960) for n, (x, _) in RING.items()}
+# The two ways of scoring an offered outline, as `ask.rs` names them.
+RULES = {"chosen": "half", "close": "quarter"}
 
 
 def clips(which):
@@ -64,7 +68,7 @@ def places(name, notes):
 
 
 def judge(trial, results, notes):
-    name = trial.removesuffix("-sized").removesuffix("-chosen")
+    name = trial.removesuffix("-chosen").removesuffix("-close").removesuffix("-sized")
     path = results / f"{trial}.csv"
     if not path.exists():
         return "asked", 0, 0, 0.0
@@ -81,7 +85,12 @@ def judge(trial, results, notes):
 
 def offered(trial, results):
     path = results / f"{trial}-offered.csv"
-    return [(float(r["radius"]), r["right"] == "1") for r in rows(path)] if path.exists() else None
+    return rows(path) if path.exists() else None
+
+
+def shown(outline):
+    right = [RULES[rule] for rule in RULES if outline[rule] == "1"]
+    return f"{float(outline['radius']):.0f}" + (f" ({float(outline['off']):.2f} radii off, right by {' and '.join(right)})" if right else "")
 
 
 def tally(outcomes):
@@ -89,8 +98,10 @@ def tally(outcomes):
 
 
 def line(name, counts):
-    asked = counts.get("offered", [])
-    cells = tally(counts.get("guessed", [])), tally(counts.get("given", [])), f"{sum(asked)} of {len(asked)}", tally(counts.get("chosen", []))
+    cells = [tally(counts.get("guessed", [])), tally(counts.get("given", []))]
+    for rule in RULES:
+        asked = counts.get(f"offered {rule}", [])
+        cells += [f"{sum(asked)} of {len(asked)}", tally(counts.get(rule, []))]
     return f"{name:18}" + "".join(f"{c:>10}" for c in cells)
 
 
@@ -101,19 +112,22 @@ def table(which, results, notes, commit):
         choices = offered(trial, results)
         tries = [("given" if trial.endswith("-sized") else "guessed", trial)]
         if choices is not None:
-            right = any(ok for _, ok in choices)
-            tries += [("chosen", f"{trial}-chosen")] if right else []
-            for into in (group, every):
-                into.setdefault("offered", []).append(right)
+            for rule in RULES:
+                right = any(c[rule] == "1" for c in choices)
+                tries += [(rule, f"{trial}-{rule}")] if right else []
+                for into in (group, every):
+                    into.setdefault(f"offered {rule}", []).append(right)
         for how, name in tries:
             outcome, kept, known, worst = judge(name, results, notes)
             for into in (group, every):
                 into.setdefault(how, []).append(outcome)
             if which == "free":
-                radii = ", ".join(f"{r:.0f}{' (right)' if ok else ''}" for r, ok in choices or []) if how == "guessed" else ""
+                radii = ", ".join(shown(c) for c in choices or []) if how in ("guessed", "given") else ""
                 print(f"{name:22} {outcome:9} {kept:4} of {known:4} places, worst {worst:7.1f} px" + (f", offered {radii}" if radii else ""))
     print(f"\n{which} clips, tracker at {commit[:10]}: followed/asked/wrong")
-    print(f"{'':18}" + "".join(f"{h:>10}" for h in ("guessed", "given", "offered", "chosen")))
+    print("The right outline has its middle within half a radius, then within a quarter. The quarter allows the")
+    print("edge error that the size rule does. It was fixed before scoring, but after seeing seven offsets.")
+    print(f"{'':18}" + "".join(f"{h:>10}" for h in ("guessed", "given", *("offered", "chosen") * len(RULES))))
     if which == "free":
         for group in dict.fromkeys(GROUPS.values()):
             print(line(group, counts.get(group, {})))
