@@ -19,8 +19,7 @@ impl Headline {
     pub fn new(ui: &Ui, remarks: &[Remark], open: bool) -> Option<Self> {
         let first = remarks.first()?;
         let more = match remarks.len() {
-            // Neither word is left alone on a line.
-            n if n > 1 && !open => format!("+{}\u{a0}more", n - 1),
+            n if n > 1 && !open => format!("+{} more", n - 1),
             _ => String::new(),
         };
         let text = if is_short(ui) {
@@ -99,22 +98,16 @@ mod tests {
     fn a_short_window_shows_whole_sentences_and_how_many_others_there_are() {
         let warning = format!("{SHORT} Positions can jump by about a pixel there.");
         let narrow = shown(warning.clone(), 240.0);
-        let one_line = height(
-            &shown(SHORT.into(), 320.0),
-            &format!("{SHORT} +1\u{a0}more"),
-        );
-        assert_eq!(height(&narrow, &format!("{SHORT} +1\u{a0}more")), one_line);
+        let one_line = height(&shown(SHORT.into(), 320.0), &format!("{SHORT} +1 more"));
+        assert_eq!(height(&narrow, &format!("{SHORT} +1 more")), one_line);
         let wide = shown(warning.clone(), 800.0);
-        wide.get_by_label(&format!("{warning} +1\u{a0}more"));
+        wide.get_by_label(&format!("{warning} +1 more"));
     }
 
     #[test]
     fn a_sentence_too_long_for_a_line_goes_on_below() {
-        let one_line = height(
-            &shown(SHORT.into(), 320.0),
-            &format!("{SHORT} +1\u{a0}more"),
-        );
-        let long = height(&shown(LONG.into(), 240.0), &format!("{LONG} +1\u{a0}more"));
+        let one_line = height(&shown(SHORT.into(), 320.0), &format!("{SHORT} +1 more"));
+        let long = height(&shown(LONG.into(), 240.0), &format!("{LONG} +1 more"));
         assert!(long > 1.5 * one_line, "{long} and {one_line}");
     }
 }
