@@ -15,6 +15,11 @@ pub struct Gap(VecDeque<News>);
 
 impl Gap {
     pub fn new() -> Self {
+        Self::at_rate(RATE)
+    }
+
+    /// A clip that says it plays this many frames a second.
+    pub fn at_rate(rate: f64) -> Self {
         let (name, (width, height)) = (String::from("damaged.mp4"), SIZE);
         let clip = Clip {
             name: name.clone(),
@@ -28,7 +33,7 @@ impl Gap {
             width,
             height,
             frames: FRAMES,
-            rate: RATE,
+            rate,
         });
         let opened = Opened {
             clip,

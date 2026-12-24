@@ -10,7 +10,7 @@ use std::sync::Arc;
 use std::thread::sleep;
 use std::time::{Duration, Instant};
 use tracker_app::model::{Engine, Session, Step};
-use tracker_app::native::Native;
+use tracker_app::native::{Native, Question};
 use tracker_app::ui::{Window, theme};
 use tracker_core::geom::Point;
 
@@ -145,6 +145,43 @@ impl Person<'_> {
         }
         self.button(to, false);
         self.look();
+    }
+
+    /// As a careful hand does, moving a little from one frame to the next.
+    pub fn drag_slowly(&mut self, from: Pos2, to: Pos2) {
+        self.did
+            .push(format!("drag {} {} {} {}", from.x, from.y, to.x, to.y));
+        self.press_at(from);
+        let steps = (from.distance(to) / 2.0).ceil() as usize;
+        for step in 1..=steps {
+            let at = from.lerp(to, step as f32 / steps as f32);
+            self.window.event(Event::PointerMoved(at));
+            self.window.step();
+        }
+        self.button(to, false);
+        self.look();
+    }
+
+    /// The file dialog that the window has asked for.
+    pub fn question(&mut self) -> Question {
+        let desk = &mut self.window.state_mut().desk;
+        let asked = desk.take_requests();
+        assert_eq!(asked.len(), 1, "{asked:?} after {:#?}", self.did);
+        Question::new(asked[0], desk)
+    }
+
+    pub fn answer(&mut self, question: Question, path: &Path) {
+        self.did.push("choose a file".into());
+        question.answer(&mut self.window.state_mut().desk, Some(path.into()));
+        self.look();
+    }
+
+    /// Whether a text is on show that has this in it.
+    pub fn sees(&self, text: &str) -> bool {
+        let has = |node: &AccessKitNode<'_>| {
+            node.role() == Role::Label && node.value().is_some_and(|value| value.contains(text))
+        };
+        self.window.query_all_by(has).next().is_some()
     }
 
     pub fn drop_file(&mut self, path: &Path) {
