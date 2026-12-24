@@ -274,7 +274,7 @@ fn ask_to_check(project: &Project, stopped: Option<usize>) {
     }
     let count = project.to_check(0).len();
     let reason = project.objects[0].reason();
-    if let Some(words) = reason.of_run().filter(|_| count > 0) {
+    if let Some(words) = reason.of_run(count).filter(|_| count > 0) {
         note(&format!(
             "{}: {words} Places that have not been checked: {count}.",
             reason.label()

@@ -78,6 +78,7 @@ impl Session {
             return;
         };
         self.found_nothing = false;
+        self.was_wrong = false;
         self.work();
         // A tool changes nothing that the steps depend on.
         if parts != self.project().tools {

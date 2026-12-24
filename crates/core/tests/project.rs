@@ -8,7 +8,7 @@ use tracker_core::fit::Model;
 use tracker_core::geom::{Cov2, Measured, Point};
 use tracker_core::image::Yuv;
 use tracker_core::project::{
-    Axis, Clip, ClipRange, FitChoice, Mark, Project, ProjectError, TrackedObject,
+    Axis, Checks, Clip, ClipRange, FitChoice, Mark, Project, ProjectError, TrackedObject,
 };
 use tracker_core::video::{Codec, Video, encode};
 
@@ -70,6 +70,8 @@ fn full() -> Project {
     ball.left_out = [4].into();
     ball.to_check = [8, 10].into();
     ball.hard_to_follow = true;
+    ball.checked = [9].into();
+    ball.right_in_a_row = 1;
     ball.fit = Some(FitChoice {
         axis: Axis::Y,
         model: Model::Parabola,
@@ -132,6 +134,8 @@ fn a_file_without_the_optional_parts_still_opens() {
             "left_out",
             "to_check",
             "hard_to_follow",
+            "checked",
+            "right_in_a_row",
             "fit",
         ] {
             assert!(object.remove(name).is_some(), "{name}");
@@ -142,6 +146,7 @@ fn a_file_without_the_optional_parts_still_opens() {
     let project = read(&value).unwrap();
     assert_eq!(project.calibration.origin, None);
     assert!(project.to_check(0).is_empty() && !project.objects[0].hard_to_follow);
+    assert_eq!(project.checks(0), Checks::default());
     assert_eq!(project.objects[0].marks, full().objects[0].marks);
     assert_eq!((project.range, project.time_origin), (None, None));
 }
@@ -176,7 +181,8 @@ fn a_damaged_or_huge_list_of_places_to_check_is_refused() {
         json!("all"),
         json!(null),
     ] {
-        refuses("/objects/0/to_check", wrong);
+        refuses("/objects/0/to_check", wrong.clone());
+        refuses("/objects/0/checked", wrong);
     }
     // The limit on the size of a file holds for a list that names one frame over and over.
     let (start, end) = (r#"{"version":1,"objects":[{"to_check":["#, "0]}]}");

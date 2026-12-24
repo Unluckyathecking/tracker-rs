@@ -4,7 +4,7 @@ use super::remarks::Headline;
 use super::touch::Drag;
 use crate::model::{Pictures, Session, for_screen};
 use eframe::egui::{
-    ColorImage, Context, Event, Key, TextureHandle, TextureId, TextureOptions, Ui, Vec2, vec2,
+    ColorImage, Context, Event, Key, TextureHandle, TextureId, TextureOptions, Vec2, vec2,
 };
 use tracker_core::geom::Point;
 
@@ -58,12 +58,14 @@ impl Screen {
 
     /// Whether a press can be about the frame on show, and not about the one before it. A key
     /// that is held down goes on pressing whatever is shown.
-    pub fn takes_answers(&self, ui: &Ui) -> bool {
+    pub fn takes_answers(&self, ctx: &Context) -> bool {
         let is_held = |event: &Event| match event {
-            Event::Key { key, repeat, .. } => *repeat && matches!(key, Key::Enter | Key::Space),
+            Event::Key { key, repeat, .. } => {
+                *repeat && matches!(key, Key::Enter | Key::Space | Key::Y)
+            }
             _ => false,
         };
-        ui.input(|i| i.time - self.since >= A_LOOK && !i.events.iter().any(is_held))
+        ctx.input(|i| i.time - self.since >= A_LOOK && !i.events.iter().any(is_held))
     }
 
     pub fn is_ready(&self, frame: usize) -> bool {

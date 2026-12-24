@@ -203,6 +203,7 @@ pub(super) fn rows(
                 assumed: (point.run.is_none() && !judged)
                     .then(|| in_hundredths(point.mark.cov.sigma_max())),
                 to_check: object.is_to_check(point.frame),
+                checked: object.is_checked(point.frame),
                 run: point.run,
                 click: point
                     .run

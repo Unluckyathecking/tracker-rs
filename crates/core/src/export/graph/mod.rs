@@ -12,7 +12,7 @@ pub use picture::{FONT_LICENCE, png};
 pub(super) use words::equation;
 
 use crate::fit::{Doubt, FitError};
-use crate::project::{Reason, not_checked};
+use crate::project::Reason;
 use crate::table::{Table, TableError, Value};
 use thiserror::Error;
 
@@ -92,7 +92,8 @@ struct Point {
     x: Value,
     y: Value,
     left_out: bool,
-    to_check: bool,
+    /// In the table.
+    row: usize,
 }
 
 /// Whether there is anything wrong with a graph before it is drawn.
@@ -111,22 +112,22 @@ fn curve(graph: &Graph) -> Result<&[(f64, f64)], GraphError> {
 }
 
 /// What to say above a graph that shows places nobody has checked, whether or not its
-/// line uses them.
+/// line uses them. It is no warning once enough of them were right.
 pub(super) fn unchecked(table: &Table, graph: &Graph) -> Result<Option<String>, GraphError> {
     let points = points(table, graph)?;
-    let count = points.iter().filter(|point| point.to_check).count();
-    let reason = table.reason();
-    let lost = match reason {
+    let checks = table.checks(points.iter().map(|point| point.row));
+    let lost = match checks.reason {
         Reason::Lost => ", near where the object was lost,",
         Reason::Fast | Reason::LostAndFast => "",
     };
-    let places = match count {
+    let places = match checks.left {
         0 => return Ok(None),
         1 => format!("A place on this graph{lost} has"),
         n => format!("{n} places on this graph{lost} have"),
     };
-    let told = not_checked(&places, count, reason);
-    Ok(Some(format!("{}: {told}", reason.label())))
+    let told = checks.told();
+    let told = told.unwrap_or_else(|| checks.not_checked(&places));
+    Ok(Some(format!("{}: {told}", checks.label())))
 }
 
 /// Rows with a number in both columns.
@@ -144,7 +145,7 @@ fn points(table: &Table, graph: &Graph) -> Result<Vec<Point>, GraphError> {
                 x: x.value(row)?,
                 y: y.value(row)?,
                 left_out: table.is_left_out(row),
-                to_check: table.is_to_check(row),
+                row,
             })
         })
         .collect();

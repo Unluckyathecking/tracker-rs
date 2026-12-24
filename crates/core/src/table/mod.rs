@@ -13,7 +13,7 @@ pub(crate) use unit::superscript;
 pub(crate) use value::scaled;
 
 use crate::fit::Doubt;
-use crate::project::Reason;
+use crate::project::Checks;
 use std::cmp::Ordering;
 use thiserror::Error;
 
@@ -49,7 +49,8 @@ pub struct Table {
     columns: Vec<Column>,
     left_out: Vec<bool>,
     to_check: Vec<bool>,
-    reason: Reason,
+    checked: Vec<bool>,
+    checks: Checks,
     coverage: Coverage,
     doubts: Vec<Doubt>,
 }
@@ -66,13 +67,16 @@ pub struct Coverage {
 /// The heading of the column that exports add for [`Table::is_to_check`].
 pub const CHECK: &str = "Check this place";
 
-/// What to say beside a table with rows to check.
-pub(crate) fn about_to_check(reason: Reason) -> String {
-    let wrong = match reason.of_run() {
-        Some(words) => format!("{words} Places that have not been checked"),
-        None => "Some places near where the object was lost may be wrong. They".to_owned(),
+/// What to say beside a table while any of its rows are to check.
+pub(crate) fn about_to_check(checks: Checks) -> Option<String> {
+    let wrong = match (checks.told(), checks.run_words()) {
+        (Some(told), _) => format!("{told} Those not checked"),
+        (None, Some(words)) => format!("{words} Places that have not been checked"),
+        (None, None) => "Some places near where the object was lost may be wrong. They".to_owned(),
     };
-    format!("{wrong} say yes under \"{CHECK}\". The uncertainty does not allow for that.")
+    let told =
+        format!("{wrong} say yes under \"{CHECK}\". The uncertainty does not allow for that.");
+    (checks.left > 0).then_some(told)
 }
 
 #[derive(Clone, Debug, Error, PartialEq, Eq)]
@@ -241,7 +245,8 @@ impl Table {
             columns,
             left_out: vec![false; expected],
             to_check: vec![false; expected],
-            reason: Reason::default(),
+            checked: vec![false; expected],
+            checks: Checks::default(),
             coverage: Coverage::default(),
             doubts: Vec::new(),
         })
@@ -344,18 +349,29 @@ impl Table {
         Ok(self)
     }
 
-    /// Say why rows are to check.
-    pub(crate) fn with_reason(self, reason: Reason) -> Self {
-        Self { reason, ..self }
+    /// Which rows were to check until the user found them right, and what else is known.
+    pub(crate) fn with_checked(self, checked: Vec<bool>, checks: Checks) -> Self {
+        assert_eq!(checked.len(), self.rows());
+        Self {
+            checked,
+            checks,
+            ..self
+        }
     }
 
-    pub(crate) fn reason(&self) -> Reason {
-        self.reason
+    /// The doubtful places among these rows.
+    pub(crate) fn checks(&self, rows: impl Iterator<Item = usize> + Clone) -> Checks {
+        let is_checked = |row: &usize| self.checked[*row] && !self.is_left_out(*row);
+        Checks {
+            left: rows.clone().filter(|row| self.is_to_check(*row)).count(),
+            checked: rows.filter(is_checked).count(),
+            ..self.checks
+        }
     }
 
-    /// What to say while any row is to check.
+    /// What to say beside the whole table while any row is to check.
     pub(crate) fn about_to_check(&self) -> Option<String> {
-        self.any_to_check().then(|| about_to_check(self.reason))
+        about_to_check(self.checks(0..self.rows()))
     }
 
     /// Only these columns, in this order.
@@ -369,7 +385,8 @@ impl Table {
             columns: chosen?,
             left_out: self.left_out.clone(),
             to_check: self.to_check.clone(),
-            reason: self.reason,
+            checked: self.checked.clone(),
+            checks: self.checks,
             coverage: self.coverage.clone(),
             doubts: self.doubts.clone(),
         })
@@ -392,7 +409,8 @@ impl Table {
             columns: self.columns.iter().map(|c| c.picked(&rows)).collect(),
             left_out: rows.iter().map(|&r| self.left_out[r]).collect(),
             to_check: rows.iter().map(|&r| self.to_check[r]).collect(),
-            reason: self.reason,
+            checked: rows.iter().map(|&r| self.checked[r]).collect(),
+            checks: self.checks,
             coverage: self.coverage.clone(),
             doubts: self.doubts.clone(),
         })

@@ -26,6 +26,7 @@ impl Session {
         let at = self.inside(at);
         let is_checking = self.to_check().contains(&frame);
         self.edit_mark(frame, at);
+        self.was_wrong = is_checking;
         self.trouble = None;
         self.found_nothing = false;
         self.tool = Some(Tool::Mark);
@@ -78,6 +79,7 @@ impl Session {
         if unseen && self.project().to_check(self.object).contains(&frame) {
             return;
         }
+        self.was_wrong |= self.to_check().contains(&frame);
         let (object, to) = (self.object, self.inside(mark.pixel + by));
         self.adjust(MOVE, |p| {
             p.put(object, frame, Mark::by_hand(mark.time, to, mark.radius));
@@ -88,9 +90,8 @@ impl Session {
     pub fn remove_point(&mut self) {
         let (object, frame) = (self.object, self.frame);
         if self.is_settled() && self.object().marks.contains_key(&frame) {
-            self.edit(REMOVE, |p| {
-                p.objects[object].marks.remove(&frame);
-            });
+            self.was_wrong = self.to_check().contains(&frame);
+            self.edit(REMOVE, |p| p.remove(object, &[frame]));
             if !self.is_done(Step::Object) {
                 self.step = Step::Object;
             }

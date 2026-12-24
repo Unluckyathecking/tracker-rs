@@ -8,7 +8,7 @@ use tracker_core::calibration::Scale;
 use tracker_core::export::{BestFit, Graph, GraphError, Origin, clipboard, csv, png, svg, xlsx};
 use tracker_core::fit::{Doubt, FitError, Model};
 use tracker_core::geom::{Cov2, Point};
-use tracker_core::project::{Axis, Clip, FAST, FitChoice, Mark, Project, TrackedObject};
+use tracker_core::project::{Axis, Clip, FitChoice, Mark, Project, TrackedObject};
 use tracker_core::table::{Decimal, Direction, Table};
 
 /// Frames a second in the file. It was filmed at four times that.
@@ -426,10 +426,11 @@ fn a_run_that_is_hard_to_follow_is_warned_of_wherever_it_is_drawn() {
     let mut project = to_check(&[43, 44]);
     project.objects[0].hard_to_follow = true;
     let lost = "Warning: The object was lost, and it moved fast, so some places may be wrong. \
-                Check some of them, or mark it by hand.";
-    for (missed, reason) in [(None, format!("Note: {FAST}")), (Some(59), lost.to_owned())] {
+                Check each of them.";
+    let fast = "Note: This object moved fast, so some places may be wrong. Check each of them.";
+    for (missed, reason) in [(None, fast), (Some(59), lost)] {
         project.objects[0].missed = missed.into_iter().collect();
-        is_told_wherever_it_is_drawn(&project, &reason);
+        is_told_wherever_it_is_drawn(&project, reason);
     }
 }
 

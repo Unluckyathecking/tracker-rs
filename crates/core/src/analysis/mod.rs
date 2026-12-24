@@ -17,7 +17,7 @@ use crate::calibration::{CalibrationError, Mapping};
 use crate::fit::{Curve, Datum, Doubt, Fit, FitError, fit_runs_from};
 use crate::geom::{Cov2, Measured, Point};
 use crate::kinematics::{State, Vector};
-use crate::project::{Axis, FitChoice, Mark, Project, Reason, TrackedObject, not_checked};
+use crate::project::{Axis, Checks, FitChoice, Mark, Project, TrackedObject};
 use marked::Marked;
 use std::collections::BTreeMap;
 use std::f64::consts::TAU;
@@ -41,6 +41,8 @@ pub struct Row {
     pub assumed: Option<f64>,
     /// Following may have got it wrong, and nobody has looked; see [`Project::to_check`].
     pub to_check: bool,
+    /// It was so until the user found it right; see [`Project::checked`].
+    pub checked: bool,
     /// Points with the same number share the error of one click.
     pub run: Option<u32>,
     /// That error. None for places that share it with no other.
@@ -77,8 +79,8 @@ pub struct Analysis {
     zero: ZeroError,
     /// The error of a click, in pixels of the video.
     click_error: f64,
-    /// Why places are to check, if any are.
-    pub reason: Reason,
+    /// Of all the doubtful places in use.
+    pub(crate) checks: Checks,
     /// One sentence on what no uncertainty here covers. Show it in sight beside any value
     /// that a scale changes, and not beside others, such as a period. Empty without a scale.
     pub not_covered: String,
@@ -94,18 +96,32 @@ impl Project {
             notes: notes::notes(self, object, &used, &rows),
             zero: ZeroError::new(self, object, &mapping, &rows),
             left_out: runs::left_out(self, object, &mapping),
-            rows,
             unit: self.calibration.unit().to_owned(),
             scale_error: self
                 .calibration
                 .scale_uncertainty()
                 .unwrap_or(f64::INFINITY),
+            checks: count(rows.iter(), object.checks()),
             marked: Marked::new(self, object)?,
             click_error: self.calibration.click_error(),
-            reason: object.reason(),
             not_covered: self.calibration.not_covered(),
+            rows,
         })
     }
+}
+
+/// The doubtful places among these rows. The rest is as in `checks`.
+fn count<'a>(rows: impl Iterator<Item = &'a Row>, checks: Checks) -> Checks {
+    let none = Checks {
+        left: 0,
+        checked: 0,
+        ..checks
+    };
+    rows.fold(none, |sum, row| Checks {
+        left: sum.left + usize::from(row.to_check),
+        checked: sum.checked + usize::from(row.checked),
+        ..sum
+    })
 }
 
 /// Standard errors that chance hardly ever reaches. For two clicks these are at least two
@@ -227,24 +243,41 @@ impl Analysis {
         Some((times().reduce(f64::min)?, times().reduce(f64::max)?))
     }
 
-    /// What to show beside a curve, as [`Reason::is_advice`] says, while any place that it uses is still to be
-    /// checked.
-    pub fn unchecked(&self, choice: FitChoice) -> Option<String> {
-        let runs = self.runs(choice);
-        // A later run of one point tells the curve nothing.
-        let used = runs.iter().enumerate();
-        let used = used.filter(|(k, run)| *k == 0 || run.len() > 1);
-        let count = used
-            .flat_map(|(_, run)| run)
+    /// The doubtful places that a curve uses. They say how to show [`Analysis::unchecked`].
+    pub fn checks(&self, choice: FitChoice) -> Checks {
+        count(self.used(choice).into_iter(), self.checks)
+    }
+
+    /// The frames of those that nobody has looked at, in order.
+    pub fn to_check(&self, choice: FitChoice) -> Vec<usize> {
+        let used = self.used(choice).into_iter();
+        let mut frames: Vec<usize> = used
             .filter(|row| row.to_check)
-            .count();
-        let places = match count {
+            .map(|row| row.frame)
+            .collect();
+        frames.sort_unstable();
+        frames
+    }
+
+    fn used(&self, choice: FitChoice) -> Vec<&Row> {
+        let runs = self.runs(choice).into_iter().enumerate();
+        // A later run of one point tells the curve nothing.
+        let used = runs.filter(|(k, run)| *k == 0 || run.len() > 1);
+        used.flat_map(|(_, run)| run).collect()
+    }
+
+    /// What to show beside a curve while places that it uses are still to be checked, as
+    /// [`Checks::is_advice`] says.
+    pub fn unchecked(&self, choice: FitChoice) -> Option<String> {
+        let checks = self.checks(choice);
+        let places = match checks.left {
             0 => return None,
+            _ if checks.are_enough() => return checks.told(),
             1 => "a place that has".to_owned(),
             n => format!("{n} places that have"),
         };
         let places = format!("The curve uses {places}");
-        Some(not_checked(&places, count, self.reason))
+        Some(checks.not_checked(&places))
     }
 
     /// The parameters of the same curve for each pair in [`Marked`].

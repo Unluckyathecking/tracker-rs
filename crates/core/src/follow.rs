@@ -219,6 +219,7 @@ impl Project {
                 object.to_check.retain(|f| !ahead(*f));
                 // The reason goes with the last place that it was given for.
                 object.hard_to_follow &= !object.to_check.is_empty();
+                object.checked.retain(|f| !ahead(*f));
             }
             Ok(_) if is_corrected => {}
             Ok(mark) => {

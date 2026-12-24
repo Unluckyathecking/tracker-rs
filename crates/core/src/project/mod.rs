@@ -1,6 +1,7 @@
 //! Everything a user has set and measured for one video.
 
 mod check;
+mod checks;
 mod file;
 mod parts;
 mod recovery;
@@ -9,11 +10,12 @@ mod to_check;
 mod write;
 
 pub use check::{LONGEST, quoted};
+pub use checks::{Checks, ENOUGH};
 pub use file::ProjectError;
 pub use recovery::{LeftBehind, Recoverable, WorkingCopy, recoverable};
 pub use room::Parts;
-pub(crate) use to_check::not_checked;
-pub use to_check::{BEFORE_A_MISS, FAST, Reason, ToCheck};
+use to_check::not_checked;
+pub use to_check::{BEFORE_A_MISS, Reason, ToCheck};
 pub use write::{flush, write_whole};
 
 use crate::calibration::{CLICK_SIGMA, Calibration, CalibrationError, Mapping};
@@ -100,6 +102,14 @@ pub struct TrackedObject {
     /// place, or one put by hand, so ask [`Project::to_check`].
     #[serde(default)]
     pub to_check: BTreeSet<usize>,
+    /// Frames whose places were to check until the user found them right. Ask
+    /// [`Project::checked`], as for the ones above.
+    #[serde(default)]
+    pub checked: BTreeSet<usize>,
+    /// How many of those were right since one was wrong or more became doubtful. The list
+    /// above cannot tell, and only these say anything about the places still to check.
+    #[serde(default)]
+    pub right_in_a_row: usize,
     /// It moves far for its size between frames, so whole runs are to check and not only
     /// the places near where it was lost. See [`TrackedObject::reason`].
     #[serde(default)]
@@ -289,6 +299,7 @@ impl Project {
     /// frame.
     pub fn put(&mut self, object: usize, frame: usize, mark: Mark) {
         let object = &mut self.objects[object];
+        object.settle(frame);
         object.missed.remove(&frame);
         // A place put by hand needs no checking, but the rest of a run still has to know
         // that the object was missed there.
@@ -296,6 +307,15 @@ impl Project {
             object.to_check.remove(&frame);
         }
         object.marks.insert(frame, mark);
+    }
+
+    /// Take away the places in these frames.
+    pub fn remove(&mut self, object: usize, frames: &[usize]) {
+        let object = &mut self.objects[object];
+        for frame in frames {
+            object.settle(*frame);
+            object.marks.remove(frame);
+        }
     }
 }
 

@@ -155,6 +155,7 @@ fn check_object(object: &TrackedObject, clip: &Clip) -> Result<(), String> {
         object.missed.last(),
         object.left_out.last(),
         object.to_check.last(),
+        object.checked.last(),
     ];
     need(
         last.into_iter().flatten().all(|f| *f < clip.frames),

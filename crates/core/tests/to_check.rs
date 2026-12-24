@@ -7,12 +7,13 @@ use tracker_core::follow::{GIVE_UP, Step};
 use tracker_core::geom::{Cov2, Point};
 use tracker_core::image::Yuv;
 use tracker_core::project::{
-    Axis, BEFORE_A_MISS, Clip, ClipRange, FAST, FitChoice, Mark, Project, TrackedObject,
+    Axis, BEFORE_A_MISS, Clip, ClipRange, FitChoice, Mark, Project, TrackedObject,
 };
 use tracker_core::table::Decimal;
 use tracker_core::track::Miss;
 
 const FRAMES: usize = 60;
+const FAST: &str = "This object moved fast, so some places may be wrong. Check the 5 fastest.";
 const UNSURE: &str = "and the uncertainty does not allow for that.";
 
 fn empty() -> Project {

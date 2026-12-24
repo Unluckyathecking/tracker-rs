@@ -102,10 +102,9 @@ impl Analysis {
     /// What the uncertainties in [`Analysis::table`] stand for.
     pub fn about_uncertainties(&self) -> String {
         let about = format!("± gives a 95 % interval.{}", self.about_table());
-        if self.rows.iter().any(|row| row.to_check) {
-            format!("{about} {}", about_to_check(self.reason))
-        } else {
-            about
+        match about_to_check(self.checks) {
+            Some(words) => format!("{about} {words}"),
+            None => about,
         }
     }
 

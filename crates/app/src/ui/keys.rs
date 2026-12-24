@@ -1,6 +1,8 @@
 //! Keys that work wherever the keyboard is, except in a text box.
 
 use super::dialogs::Dialog;
+use super::screen::Screen;
+use super::to_check;
 use super::toolbox::Toolbox;
 use crate::model::{Aim, Desk, Request, Session, Step, Tool};
 use eframe::egui::{Context, Key, KeyboardShortcut, Modifiers};
@@ -22,7 +24,13 @@ pub fn quit(ctx: &Context, desk: &mut Desk) {
     }
 }
 
-pub fn act(ctx: &Context, desk: &mut Desk, dialog: &mut Option<Dialog>, tools: &mut Toolbox) {
+pub fn act(
+    ctx: &Context,
+    desk: &mut Desk,
+    dialog: &mut Option<Dialog>,
+    tools: &mut Toolbox,
+    screen: &Screen,
+) {
     let pressed = |keys: KeyboardShortcut| ctx.input_mut(|i| i.consume_shortcut(&keys));
     if pressed(OPEN) {
         desk.request(Request::AskWhatToOpen);
@@ -59,6 +67,12 @@ pub fn act(ctx: &Context, desk: &mut Desk, dialog: &mut Option<Dialog>, tools: &
     if ctx.input(|i| i.key_pressed(Key::Escape)) {
         session.stop();
         session.use_tool(None);
+    }
+    if to_check::is_seen(session, screen) {
+        let is_meant = screen.takes_answers(ctx);
+        if ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Y)) && is_meant {
+            session.confirm();
+        }
     }
     // These also mean something to whatever has the keyboard.
     if !ctx.egui_wants_keyboard_input() {

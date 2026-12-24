@@ -1,6 +1,7 @@
 use super::*;
 use crate::model::testing::followed;
-use tracker_core::project::FAST;
+
+const FAST: &str = "This object moved fast, so some places may be wrong. Check the 5 fastest.";
 
 /// One step back must bring back the places and what was known of them together.
 #[test]
@@ -188,5 +189,80 @@ fn a_fast_object_gets_advice_and_a_lost_one_a_warning() {
             && first
                 .text
                 .starts_with("The object was lost, and it moved fast")
+    );
+}
+
+const QUIET: &str = "5 of 58 places checked. The others may still be wrong.";
+
+/// Look at the fastest ones, all of them right.
+fn five_are_right(s: &mut Session) {
+    s.show(0);
+    assert!(s.check_after(0));
+    for left in (1..=5).rev() {
+        let look_at = s.look_at();
+        assert!(look_at.len() == left && look_at.contains(&s.frame()));
+        s.confirm();
+    }
+}
+
+#[test]
+fn five_right_places_are_enough_and_a_wrong_one_asks_for_five_more() {
+    let mut s = followed(1..2);
+    five_are_right(&mut s);
+    // It goes no further by itself, but the user still can.
+    let at = s.frame();
+    assert!(!s.to_check().contains(&at) && s.to_check().len() == 53);
+    assert!(s.is_check_advice() && s.about_to_check() == QUIET);
+    assert!(s.check_after(at));
+    s.remove_point();
+    assert!(!s.is_check_advice() && s.check_after(at));
+    let words = s.about_to_check();
+    let again = "One place was wrong, so more may be. Look at 5 more. Is the ring";
+    assert!(words.starts_with(again), "{words}");
+    s.confirm();
+    assert!(s.about_to_check().starts_with("Is the ring"));
+    s.undo();
+    s.undo();
+    s.show(0);
+    assert_eq!(s.about_to_check(), QUIET);
+}
+
+/// Places that a curve does not use say nothing about its values.
+#[test]
+fn the_places_to_look_at_are_those_that_the_curve_uses() {
+    let mut s = followed(1..2);
+    s.set_curve(Some(Model::Line));
+    five_are_right(&mut s);
+    let is_quiet = |s: &Session| {
+        let warns = s
+            .warnings()
+            .iter()
+            .any(|text| text.contains("not been checked"));
+        let advice = s.remarks().into_iter().find(|remark| remark.is_advice);
+        !warns && advice.is_some_and(|remark| remark.text == format!("Note: {QUIET}"))
+    };
+    assert!(is_quiet(&s));
+    // It moves fastest at the end, and this part has three of those places.
+    assert_eq!(s.project().checked(0), [55, 56, 57, 58, 59]);
+    let rows = &s.analysis().rows;
+    let time = |frame| {
+        rows.iter()
+            .find(|row| row.frame == frame)
+            .unwrap()
+            .video_time
+    };
+    let part = (time(10) - 1e-4, time(57) + 1e-4);
+    s.edit("", |p| {
+        p.objects[0].fit.as_mut().unwrap().between = Some(part)
+    });
+    assert!(!is_quiet(&s) && !s.is_check_advice());
+    assert_eq!(s.look_at(), [53, 54]);
+    s.show(53);
+    s.confirm();
+    s.confirm();
+    assert!(
+        !s.warnings()
+            .iter()
+            .any(|text| text.contains("not been checked"))
     );
 }

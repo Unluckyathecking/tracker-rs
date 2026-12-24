@@ -284,6 +284,7 @@ fn keys(ui: &mut Ui) {
         ("Backspace".into(), "Marking by hand: go back a point"),
         ("Enter".into(), "Marking by hand: skip this frame"),
         ("Delete".into(), "Delete the point in this frame"),
+        ("Y".into(), "Checking places: this is right"),
         ("Esc".into(), "Stop tracking, or put a tool away"),
         (format!("{command} T"), "Find a tool"),
         (format!("{command} O"), "Open"),

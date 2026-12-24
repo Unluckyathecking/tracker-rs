@@ -2,7 +2,7 @@
 //!
 //! Three rules mark them, each in a function of its own so that any can change alone.
 
-use super::{Mark, Project, TrackedObject};
+use super::{ENOUGH, Mark, Project, TrackedObject};
 
 /// How many places before a miss are marked. Not settled: in made-up falls most of the
 /// wrong ones were among these, but it has yet to be set on scenes that did not suggest it.
@@ -17,9 +17,9 @@ pub const BEFORE_A_MISS: usize = 5;
 const FAR: f64 = 1.5;
 
 /// What to say where an object moved far for its size and was never lost. Most of its places
-/// are right, so this says what to do and does not sound like a fault.
-pub const FAST: &str = "This object moved fast, so some places may be wrong. Check some of them, \
-                        or mark it by hand.";
+/// are right, so this does not sound like a fault.
+const FAST: &str = "This object moved fast, so some places may be wrong.";
+const LOST_AND_FAST: &str = "The object was lost, and it moved fast, so some places may be wrong.";
 
 /// Why places are to check. It decides how to say so.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -31,16 +31,19 @@ pub enum Reason {
 }
 
 impl Reason {
-    /// What to say of a whole run. Without it, only places near a loss are to check.
-    pub fn of_run(self) -> Option<&'static str> {
-        match self {
-            Self::Lost => None,
-            Self::Fast => Some(FAST),
-            Self::LostAndFast => Some(
-                "The object was lost, and it moved fast, so some places may be wrong. Check some \
-                 of them, or mark it by hand.",
-            ),
-        }
+    /// What to say of a whole run with so many places left to check, and what to do. Without
+    /// it, only places near a loss are to check.
+    pub fn of_run(self, left: usize) -> Option<String> {
+        let words = match self {
+            Self::Lost => return None,
+            Self::Fast => FAST,
+            Self::LostAndFast => LOST_AND_FAST,
+        };
+        Some(if left > ENOUGH {
+            format!("{words} Check the {ENOUGH} fastest.")
+        } else {
+            format!("{words} Check each of them.")
+        })
     }
 
     /// Whether this is only advice, and not a sign that something went wrong.
@@ -76,7 +79,7 @@ fn may_be_wrong(count: usize) -> String {
 /// Says that places have not been checked, and why that matters. `places` is how a sentence
 /// about so many of them starts, up to `has` or `have`.
 pub(crate) fn not_checked(places: &str, count: usize, reason: Reason) -> String {
-    if let Some(words) = reason.of_run() {
+    if let Some(words) = reason.of_run(count) {
         return format!(
             "{words} {places} not been checked, and the uncertainty does not allow for that."
         );
@@ -142,14 +145,33 @@ impl TrackedObject {
         }
     }
 
-    /// Have the place in a frame checked.
+    /// Have a place checked, whatever was known of it. What was right before says nothing
+    /// about it.
     pub(crate) fn doubt(&mut self, frame: usize) {
+        self.checked.remove(&frame);
         self.to_check.insert(frame);
+        self.right_in_a_row = 0;
+    }
+
+    /// The place in a frame is about to change or go. If it was doubtful, following was
+    /// wrong there, and may be in the others too.
+    pub(super) fn settle(&mut self, frame: usize) {
+        if self.is_to_check(frame) || self.is_checked(frame) {
+            self.right_in_a_row = 0;
+        }
+        self.checked.remove(&frame);
     }
 
     /// Whether a place is still to be checked. Files can name frames without one.
     pub(crate) fn is_to_check(&self, frame: usize) -> bool {
         self.to_check.contains(&frame) && self.marks.get(&frame).is_some_and(is_followed)
+    }
+
+    /// Whether a place was doubtful until the user looked at it.
+    pub(crate) fn is_checked(&self, frame: usize) -> bool {
+        self.checked.contains(&frame)
+            && !self.to_check.contains(&frame)
+            && self.marks.get(&frame).is_some_and(is_followed)
     }
 }
 
@@ -161,6 +183,15 @@ impl Project {
         let frames = object.to_check.iter().copied();
         frames
             .filter(|frame| object.is_to_check(*frame) && self.is_wanted(object, *frame))
+            .collect()
+    }
+
+    /// Frames in use whose places were to check and were found right, in order.
+    pub fn checked(&self, object: usize) -> Vec<usize> {
+        let object = &self.objects[object];
+        let frames = object.checked.iter().copied();
+        frames
+            .filter(|frame| object.is_checked(*frame) && self.is_wanted(object, *frame))
             .collect()
     }
 
@@ -191,9 +222,13 @@ impl Project {
 
     /// The user has looked at these places and they are right.
     pub fn confirm(&mut self, object: usize, frames: &[usize]) {
-        let to_check = &mut self.objects[object].to_check;
+        let object = &mut self.objects[object];
         for frame in frames {
-            to_check.remove(frame);
+            if object.is_to_check(*frame) {
+                object.to_check.remove(frame);
+                object.checked.insert(*frame);
+                object.right_in_a_row = object.right_in_a_row.saturating_add(1);
+            }
         }
     }
 

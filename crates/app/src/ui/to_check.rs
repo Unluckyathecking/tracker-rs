@@ -10,6 +10,7 @@ use eframe::egui::{
     Ui, Vec2, containers::menu::MenuButton, pos2, vec2,
 };
 use egui_plot::{PlotPoint, PlotTransform};
+use tracker_core::project::ENOUGH;
 
 /// Room for the controls beside the list, and for each place in it.
 const CONTROLS: f32 = 680.0;
@@ -130,27 +131,41 @@ fn place(ui: &mut Ui, session: &mut Session, frame: usize) {
     button.accessible_name(format!("Place to check at {time}"));
 }
 
+/// Whether the user can judge the place in the frame asked for. Nobody can before its
+/// picture is on show.
+pub fn is_seen(session: &Session, screen: &Screen) -> bool {
+    let here = session.frame();
+    let has_picture = screen.is_ready(here) && !screen.is_blank();
+    has_picture && session.can_check() && session.to_check().contains(&here)
+}
+
 fn controls(ui: &mut Ui, session: &mut Session, screen: &Screen, places: &[usize]) {
     let here = session.frame();
-    let next = ui.button("Next place to check");
+    let look_at = session.look_at().len();
+    let name = if look_at == ENOUGH && places.len() > ENOUGH && !places.contains(&here) {
+        format!("Check the {ENOUGH} fastest")
+    } else {
+        "Next place to check".to_owned()
+    };
+    let next = ui.button(name);
     if next.on_hover_text("Go to the next one.").clicked() {
         session.check_after(here);
     }
-    // Nobody can judge a place before its picture is on show.
-    let has_picture = screen.is_ready(here) && !screen.is_blank();
-    let is_seen = has_picture && places.contains(&here);
+    let is_seen = is_seen(session, screen);
     // Two of these go on to the next place, which the same press may not settle as well. A
     // button that is greyed out would lose the keyboard.
-    let is_meant = screen.takes_answers(ui);
+    let is_meant = screen.takes_answers(ui.ctx());
     let hint = "Go to a place to check first.";
     let mut button = |name: &str, does: &str| {
         let button = ui.add_enabled(is_seen, Button::new(name));
         let button = button.on_hover_text(does).on_disabled_hover_text(hint);
         button.clicked() && is_meant
     };
-    if button("This is right", "Keep this place, and go to the next one.") {
+    if button(
+        "This is right",
+        "Keep this place, and go to the next one. Or press Y.",
+    ) {
         session.confirm();
-        session.check_after(here);
     }
     if button("Move", "Then click the middle of the object.") {
         session.use_tool(Some(Tool::Mark));
@@ -186,6 +201,24 @@ mod tests {
         }
         let next = window.get_by_label("Next place to check");
         assert!(!next.accesskit_node().is_disabled());
+    }
+
+    #[test]
+    fn the_first_button_leads_to_the_five_fastest() {
+        let mut window = Harness::builder()
+            .with_size([1366.0, 384.0])
+            .build_ui_state(
+                |ui, session| bar(ui, session, &Screen::default()),
+                followed(1..2),
+            );
+        window.state_mut().show(0);
+        window.run();
+        window.get_by_label("Check the 5 fastest").click();
+        window.run();
+        let session = window.state();
+        assert_eq!(session.look_at(), [55, 56, 57, 58, 59]);
+        assert_eq!(session.frame(), 55);
+        assert!(window.query_by_label("Next place to check").is_some());
     }
 
     #[test]

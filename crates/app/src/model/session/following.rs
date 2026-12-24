@@ -175,9 +175,11 @@ impl Session {
         }
         let (object, from) = (self.object, self.frame);
         self.edit("removing wrong points", |p| {
-            let object = &mut p.objects[object];
-            object.marks.retain(|f, m| *f < from || m.run.is_none());
-            object.missed.retain(|f| *f < from);
+            let marks = p.objects[object].marks.range(from..);
+            let wrong = marks.filter(|(_, mark)| mark.run.is_some());
+            let wrong: Vec<usize> = wrong.map(|(frame, _)| *frame).collect();
+            p.remove(object, &wrong);
+            p.objects[object].missed.retain(|f| *f < from);
         });
         self.click_again(self.way_to_mark);
     }

@@ -127,7 +127,13 @@ impl Window {
             || !self.desk.offered().is_empty();
         dialogs::show(ui.ctx(), &mut self.desk, &mut self.dialog, &mut self.tools);
         if !asking {
-            keys::act(ui.ctx(), &mut self.desk, &mut self.dialog, &mut self.tools);
+            keys::act(
+                ui.ctx(),
+                &mut self.desk,
+                &mut self.dialog,
+                &mut self.tools,
+                &self.screen,
+            );
         }
         self.tell_tools();
     }

@@ -103,6 +103,22 @@ fn a_double_click_or_a_held_key_settles_one_place_only() {
     assert_eq!(left(&person), one_less, "moved, twice");
 }
 
+/// It may not answer for a place that nobody has looked at, or behind a dialog.
+#[test]
+fn one_key_says_that_a_place_is_right() {
+    let mut person = person_at_the_first_place();
+    person.hold(Key::Y);
+    assert_eq!(left(&person), (LAST[1..].to_vec(), LAST[1]), "held");
+    person.press_with(Modifiers::COMMAND, Key::T);
+    person.press(Key::Y);
+    assert_eq!(left(&person).0, LAST[1..], "in a dialog");
+    person.press(Key::Escape);
+    person.press(Key::Y);
+    assert_eq!(left(&person).0, LAST[2..], "pressed again");
+    person.press_with(Modifiers::COMMAND, Key::Z);
+    assert_eq!(left(&person).0, LAST[1..], "brought back");
+}
+
 #[test]
 fn a_place_can_be_chosen_from_the_list() {
     for size in [LAPTOP_AT_200, LAPTOP] {

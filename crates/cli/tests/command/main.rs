@@ -10,11 +10,11 @@ use tracker_core::calibration::Scale;
 use tracker_core::demo;
 use tracker_core::fit::Model;
 use tracker_core::geom::Point;
-use tracker_core::project::{
-    Axis, BEFORE_A_MISS, Clip, FAST, FitChoice, Mark, Project, TrackedObject,
-};
+use tracker_core::project::{Axis, BEFORE_A_MISS, Clip, FitChoice, Mark, Project, TrackedObject};
 use tracker_core::synth::{Pose, Scene};
 use tracker_core::video::{Codec, encode};
+
+const FAST: &str = "This object moved fast, so some places may be wrong. Check the 5 fastest.";
 
 const TRACK: [&str; 6] = [
     "track",

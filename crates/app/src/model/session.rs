@@ -115,6 +115,8 @@ pub struct Session {
     trouble: Option<Trouble>,
     /// Whether the last click to track the object found nothing new.
     found_nothing: bool,
+    /// Whether the last place that was to check was moved or taken away.
+    was_wrong: bool,
     /// The outline while it is being resized.
     resizing: Option<f64>,
     /// A line drawn along something whose length is not yet given.
@@ -168,6 +170,7 @@ impl Session {
             following: None,
             trouble: None,
             found_nothing: false,
+            was_wrong: false,
             resizing: None,
             draft: None,
             length_text: String::new(),
@@ -323,15 +326,21 @@ impl Session {
         warnings.chain(self.advice()).chain(explains).collect()
     }
 
-    /// What to do about a curve through places of an object that only moved fast. Students
-    /// would stop reading warnings if every fall that is right had one.
+    /// What to do about a curve through places of an object that only moved fast, or where
+    /// enough of them were right. Students would stop reading warnings if every fall that
+    /// is right had one.
     fn advice(&self) -> Option<Remark> {
-        let text = self.unchecked().filter(|_| self.is_check_advice())?;
+        let text = self.unchecked().filter(|_| self.is_curve_advice())?;
         Some(Remark {
             text: format!("Note: {text}"),
             is_warning: false,
             is_advice: true,
         })
+    }
+
+    fn is_curve_advice(&self) -> bool {
+        let of_curve = self.curve_checks();
+        of_curve.is_some_and(|(checks, _)| checks.is_advice())
     }
 
     /// What the core says about places that the curve uses and nobody has checked.
@@ -363,7 +372,7 @@ impl Session {
 
     /// What could make the numbers wrong or not what they seem, most serious first.
     pub fn warnings(&self) -> Vec<String> {
-        let unchecked = self.unchecked().filter(|_| !self.is_check_advice());
+        let unchecked = self.unchecked().filter(|_| !self.is_curve_advice());
         let no_curve = match self.fit() {
             Some((_, Err(why))) => Some(why.clone()),
             _ => None,
