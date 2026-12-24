@@ -40,6 +40,9 @@
 //! - Say what every number is in, how sure it is, and what that leaves out. For a
 //!   column, [`Column::with_note`] puts that into the saved table. Begin it with the
 //!   name of the tool, as it stands among notes on other columns.
+//! - [`Plugin::columns`] is asked again only after a change to the project, an answer or
+//!   the choice of another object.
+//! - Say what every number is in, how sure it is, and what that leaves out.
 //!
 //! [`Session::set_part`]: crate::model::Session::set_part
 //! [`Session::adjust_part`]: crate::model::Session::adjust_part

@@ -139,7 +139,10 @@ fn name(ui: &mut Ui, object: &Listed, chosen: bool, settled: bool) -> Response {
         let under = Stroke::new(3.0, colour);
         ui.painter().hline(line, rect.bottom() - 2.5, under);
     }
-    response.on_hover_text(&object.name)
+    match short_name(&object.name) == object.name {
+        true => response,
+        false => response.on_hover_text(&object.name),
+    }
 }
 
 /// The menu of an object.
