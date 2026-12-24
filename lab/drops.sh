@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Each free drop, real and with one cause at a time: drops.sh <clips> <notes> <films> <out>
+# Each free drop with one cause taken away: drops.sh <clips> <notes> <films> <out>
 # PLAIN is the tracker as it is and TELLING the one of helped.py.
 set -euo pipefail
 clips=$1 notes=$2 films=$3 out=$4
@@ -17,8 +17,7 @@ one() { # folder of clips, label, name
   done
 }
 for name in a-slr-{02,03,04,07,09,10} a-phone-{02,03,05,07,09,10}; do
-  one "$clips" real "$name"
-  for film in copy still smeared stretched both; do one "$films/$film" "$film" "$name"; done
+  for film in cut unred unstretched neither; do one "$films/$film" "$film" "$name"; done
 done
 # Numbers only are kept.
 find "$out" -type f ! -name '*.txt' ! -name '*.csv' -delete
