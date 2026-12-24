@@ -3,9 +3,11 @@
 //! Every reading carries two uncertainties: one from placing the tool, and one
 //! from placing the scale, which shifts every reading of a clip together. Neither
 //! covers a wrong real length for the scale, a bent lens left uncorrected, or
-//! axes placed badly.
+//! axes placed badly by hand. Axes set from [`known`] points are covered by the
+//! ruler that comes with them.
 
 mod circle;
+pub mod known;
 mod lines;
 
 pub use circle::Circle;
