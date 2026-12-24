@@ -99,19 +99,17 @@ fn left_out(object: &TrackedObject) -> Option<String> {
 /// Why the table does not start from nothing, if the user did not choose that.
 fn zero_elsewhere(project: &Project, object: &TrackedObject, rows: &[Row]) -> Option<String> {
     let (owner, frame, first) = project.first_mark()?;
-    rows.first()?;
-    let own = object.marks.get(&frame);
-    let used = own.filter(|_| !object.left_out.contains(&frame));
-    let time = project.time_origin.is_none() && used.is_none();
-    let place =
-        project.calibration.origin.is_none() && used.is_none_or(|own| own.pixel != first.pixel);
+    let start = rows.first()?.frame;
+    let is_there = start == frame && object.marks[&start].pixel == first.pixel;
+    let time = project.time_origin.is_none() && start != frame;
+    let place = project.calibration.origin.is_none() && !is_there;
     let what = match (time, place) {
         (true, true) => "Time and place count",
         (true, false) => "Time counts",
         (false, true) => "Place counts",
         (false, false) => return None,
     };
-    Some(if own == Some(first) {
+    Some(if owner == object {
         format!("{what} from the first point, in frame {frame}, though you left it out.")
     } else {
         let name = quoted(&owner.name);

@@ -336,6 +336,24 @@ fn a_project_with_several_objects_needs_a_choice() {
     assert_eq!(height("two", "--object", "Blue"), "-100");
     assert_eq!(height("two", "--object-number", "2"), "-100");
 
+    // Seen before the first of them was, which leaves that one's numbers alone.
+    let mut late = made_up(&["Red", "Blue"]);
+    late.objects[0].marks.retain(|frame, _| *frame >= 2);
+    folder.save("late", &late);
+    let times = |object: &str| -> Vec<f64> {
+        let table = folder.works(&["export", "late", "--object", object]);
+        let rows = table.results.lines().skip(1);
+        rows.map(|row| row.split(',').nth(2).unwrap().parse().unwrap())
+            .collect()
+    };
+    let is_near = |times: &[f64], real: &[f64]| {
+        assert_eq!(times.len(), real.len());
+        let mut pairs = times.iter().zip(real);
+        assert!(pairs.all(|(a, b)| (a - b).abs() < 1e-6), "{times:?}");
+    };
+    is_near(&times("Red"), &[0.0, 0.04, 0.08]);
+    is_near(&times("Blue"), &[-0.08, -0.04, 0.0, 0.04, 0.08]);
+
     folder.save("same", &made_up(&["Bob's", "Bob's"]));
     let said = folder.fails(1, &["export", "same", "--object", "Bob's"]);
     assert!(said.contains("\n  2  \"Bob's\""), "{said}");
