@@ -17,7 +17,12 @@
 //!
 //! Places followed from picture to picture are off together, by how much nobody knows. Give
 //! those as [`Reading::followed`]. Their errors are then added up as if each made the
-//! others worse, so no link between them can make an uncertainty here too small.
+//! others worse, so no link between them can make an uncertainty here too small. If their
+//! errors are really separate, that is far too wide: 20 times for a mean or an area over 40
+//! places, and 4 times for a gradient.
+//!
+//! [`Analysis::readings`](crate::analysis::Analysis::readings) gives the points of a table
+//! with all of this already right.
 
 mod column;
 mod graph;
@@ -62,9 +67,9 @@ pub enum Note {
     #[error("The values have no uncertainties, so the result has none either.")]
     Unstated,
     #[error(
-        "These places were followed from picture to picture, so they are not separate readings and have no standard error. Use the uncertainty of the mean."
+        "Neighbouring values here are off together, so they are not separate readings and have no standard error. Use the uncertainty of the mean."
     )]
-    Followed,
+    Linked,
 }
 
 #[derive(Clone, Copy, Debug, Error, PartialEq)]
@@ -101,11 +106,22 @@ impl Reading {
     }
 
     /// A place followed from picture to picture, or its distance along one axis, with
-    /// all of its uncertainty. Places that were followed from one click have one `run`.
+    /// all of its own uncertainty. Places that were followed from one click have one `run`.
+    ///
+    /// What moves all of them alike, such as the scale and that click, is known to do so. Add
+    /// it with [`Reading::with`] and leave it out of `sigma`.
     pub fn followed(value: f64, sigma: f64, run: u32) -> Self {
         Self {
-            together: vec![(run, sigma)],
             run: Some(run),
+            ..Self::linked(value, sigma, run)
+        }
+    }
+
+    /// A number whose error goes together with those of its `group`, by an unknown amount,
+    /// such as a speed that shares points with its neighbours.
+    pub fn linked(value: f64, sigma: f64, group: u32) -> Self {
+        Self {
+            together: vec![(group, sigma)],
             ..Self::exact(value)
         }
     }
@@ -173,6 +189,12 @@ impl Reading {
             }
         }
         Self::spread(values, &root, first)
+    }
+
+    /// How far one standard uncertainty of a source moves the value.
+    fn amount(&self, source: usize) -> f64 {
+        let of = |(s, amount): &(usize, f64)| (*s == source).then_some(*amount);
+        self.errors.iter().filter_map(of).sum()
     }
 
     /// The same errors about another value.
@@ -259,7 +281,7 @@ pub fn summarise(readings: &[Reading]) -> Result<Summary, StatsError> {
         deviation,
         minimum: lowest.clone(),
         maximum: highest.clone(),
-        note: is_followed.then_some(Note::Followed),
+        note: is_followed.then_some(Note::Linked),
     })
 }
 

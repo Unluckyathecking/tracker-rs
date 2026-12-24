@@ -5,6 +5,7 @@ mod speed;
 use super::{Answer, Note, Reading, StatsError, all_present, weighted};
 use crate::kinematics::MAX_WINDOW;
 use nalgebra::{Matrix3, Vector3};
+use std::collections::BTreeMap;
 
 /// Check a graph's points, and bring the times asked about to lie among them.
 fn check(times: &[f64], readings: &[Reading], asked: [f64; 2]) -> Result<[f64; 2], StatsError> {
@@ -79,7 +80,7 @@ pub fn gradient(
         return Ok(Answer { reading, note });
     }
     let more = speed::of_separate(times, readings, at, window);
-    let weights = &weights(readings)[lo..hi];
+    let weights = &weights(&own_sigmas(readings))[lo..hi];
     let (times, readings) = (&times[lo..hi], &readings[lo..hi]);
     let unit = times.iter().map(|t| (t - at).abs()).fold(0.0, f64::max);
     let row = |t: f64| {
@@ -109,14 +110,38 @@ pub fn gradient(
     })
 }
 
-/// How much each reading counts, by its uncertainty.
-fn weights(readings: &[Reading]) -> Vec<f64> {
-    let sigmas: Vec<f64> = readings.iter().map(Reading::sigma).collect();
-    let mut sorted = sigmas.clone();
+/// The uncertainty of each reading without what moves all of them, such as the scale. That
+/// says nothing about which one is better than another.
+fn own_sigmas(readings: &[Reading]) -> Vec<f64> {
+    let mut uses: BTreeMap<usize, usize> = BTreeMap::new();
+    for (source, _) in readings.iter().flat_map(|r| &r.errors) {
+        *uses.entry(*source).or_default() += 1;
+    }
+    // The one that distances are measured from can do without.
+    let is_shared = |source: &usize| uses[source] + 1 >= readings.len();
+    let own = |r: &Reading| {
+        let errors = r
+            .errors
+            .iter()
+            .filter(|(s, _)| r.run.is_none() && !is_shared(s));
+        let errors = errors.map(|(_, e)| e * e);
+        let together = r.together.iter().map(|(_, e)| e * e);
+        errors.chain(together).sum::<f64>().sqrt()
+    };
+    let sigmas: Vec<f64> = readings.iter().map(own).collect();
+    if sigmas.iter().all(|s| *s == 0.0) {
+        return readings.iter().map(Reading::sigma).collect();
+    }
+    sigmas
+}
+
+/// How much each reading counts, by its own uncertainty.
+fn weights(sigmas: &[f64]) -> Vec<f64> {
+    let mut sorted = sigmas.to_vec();
     sorted.sort_by(f64::total_cmp);
     let typical = sorted[sorted.len() / 2];
     if !(typical > 0.0 && typical.is_finite()) {
-        return vec![1.0; readings.len()];
+        return vec![1.0; sigmas.len()];
     }
     let weight = |s: &f64| match s / typical {
         // No error at all, but for rounding, as at the first point when distances
