@@ -35,10 +35,18 @@ impl ZeroError {
                 run: row.run,
             };
         }
-        // It was left out or belongs to another object. Its run may still say how good
-        // the tracking was.
+        // It was left out or belongs to another object. If it is this object's, the marks
+        // that were made the same way say how good it is.
+        //
+        // If its run has only one other mark in use, that one holds the error of their
+        // click as its own, so the click counts twice. This is rare, and errs on the wide
+        // side.
         let run = mark.run.filter(|_| is_own);
-        let next = rows.iter().find(|row| run.is_some() && row.run == run);
+        let is_alike = |row: &&Row| match run {
+            Some(_) => row.run == run,
+            None => is_own && mark.run.is_none() && row.by_hand,
+        };
+        let next = rows.iter().find(is_alike);
         let alone = || place_error(mapping, mark.pixel, mark.cov);
         Self {
             frame: None,

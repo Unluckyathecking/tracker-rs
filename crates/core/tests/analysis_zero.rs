@@ -128,6 +128,29 @@ fn the_start_of_a_curve_is_as_certain_as_it_says_whatever_it_is_measured_from() 
 }
 
 #[test]
+fn a_zero_put_by_hand_and_left_out_is_judged_by_the_other_marks() {
+    let mut rng = Noise::new(36);
+    let mut held: [Coverage; 2] = Default::default();
+    for _ in 0..1500 {
+        // Clicks three times as rough as they are taken to be at first.
+        let marks = (0..48).step_by(4);
+        let marks = marks.map(|k| mark(k, error(&mut rng, 3.0 * CLICK), CLICK, None));
+        let mut project = project(marks.collect::<Vec<_>>());
+        project.calibration.origin = None;
+        project.objects[0].left_out = [0].into();
+        let analysis = analyse(&project);
+        let (start, height) = true_zero(&project);
+        let row = analysis.rows.last().unwrap();
+        let last = analysis.value(row, Quantity::Y).unwrap();
+        held[0].add(last, place(time(row.frame)).y - height);
+        let curve = analysis.fit(HEIGHT).unwrap();
+        held[1].add(curve.parameters[0], place(start).y - height);
+    }
+    held[0].check("the last place, by hand, zero left out");
+    held[1].check("height of the curve, by hand, zero left out");
+}
+
+#[test]
 fn a_zero_changes_no_uncertainty_but_that_of_places() {
     let mut rng = Noise::new(33);
     for (name, mut project) in clips(&mut rng) {
