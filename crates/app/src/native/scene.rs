@@ -175,4 +175,73 @@ mod tests {
             assert!(wall - ball > 60.0, "{ball} on {wall}");
         }
     }
+
+    fn sum(data: &[u8]) -> u64 {
+        use std::hash::{DefaultHasher, Hasher};
+        let mut hasher = DefaultHasher::new();
+        hasher.write(data);
+        hasher.finish()
+    }
+
+    fn word(guess: &Guess) -> &'static str {
+        match guess {
+            Guess::Clear(_) => "clear",
+            Guess::Unclear(_) => "UNCLEAR",
+            Guess::Far(_) => "FAR",
+            Guess::Nothing => "NOTHING",
+        }
+    }
+
+    /// Prints only.
+    #[test]
+    fn what_a_click_on_the_sample_means() {
+        use tracker_core::video::{Picture, Stop, Video};
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join("sample.mp4");
+        demo::film(&path, picture, &Stop::default()).unwrap();
+        println!("SUM file {:016x}", sum(&std::fs::read(&path).unwrap()));
+        let video = Video::open(&path).unwrap();
+        let (mut drawn_sums, mut sums) = (Vec::new(), Vec::new());
+        let mut off_centre = [[0; 4]; 2];
+        for one in video.frames(0, Picture::Yuv).unwrap() {
+            let one = one.unwrap();
+            let (n, at) = (one.index, demo::pixel(one.time));
+            let image = one.into_yuv().unwrap();
+            let (_, drawn) = frame(n);
+            let most = image.data.iter().zip(&drawn.data);
+            let most = most.map(|(a, b)| a.abs_diff(*b)).max().unwrap();
+            drawn_sums.extend(sum(&drawn.data).to_le_bytes());
+            sums.extend(sum(&image.data).to_le_bytes());
+            let (plain, coded) = (Object::guess(&drawn, at), Object::guess(&image, at));
+            println!(
+                "FRAME {n:2} {:016x} most {most:2} drawn {} coded {}",
+                sum(&image.data),
+                word(&plain),
+                word(&coded)
+            );
+            for (kind, guess) in [("drawn", &plain), ("coded", &coded)] {
+                if !matches!(guess, Guess::Clear(_)) {
+                    println!("  WHY {n} {kind} click {at:?}: {guess:?}");
+                }
+            }
+            for (i, j) in (-2i32..=2).flat_map(|j| (-2i32..=2).map(move |i| (i, j))) {
+                let near = at + Point::new(f64::from(i), f64::from(j)) * 2.0;
+                for (k, image) in [&drawn, &image].into_iter().enumerate() {
+                    let which = match Object::guess(image, near) {
+                        Guess::Clear(_) => 0,
+                        Guess::Unclear(_) => 1,
+                        Guess::Far(_) => 2,
+                        Guess::Nothing => 3,
+                    };
+                    off_centre[k][which] += 1;
+                }
+            }
+        }
+        println!("SUM drawn {:016x}", sum(&drawn_sums));
+        println!("SUM decoded {:016x}", sum(&sums));
+        println!(
+            "NEAR (clear, unclear, far, nothing) drawn {:?} coded {:?}",
+            off_centre[0], off_centre[1]
+        );
+    }
 }
