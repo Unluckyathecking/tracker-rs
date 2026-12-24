@@ -84,3 +84,4 @@ if __name__ == "__main__":
         main(sys.argv[1:])
     finally:
         see("end")
+        person.leave_nothing_open()

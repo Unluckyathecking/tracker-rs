@@ -68,6 +68,7 @@ def stop(program):
         subprocess.run(["pkill", "-f", "MacOS/Open Physics Tracker"], check=True)
     else:
         program.terminate()
+    program.wait(20)
 
 
 def main(ffmpeg, *command):
@@ -110,3 +111,4 @@ if __name__ == "__main__":
         main(*sys.argv[1:])
     finally:
         see("end")
+        person.leave_nothing_open()

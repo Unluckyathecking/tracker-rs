@@ -68,6 +68,12 @@ def start(command):
     return program
 
 
+def leave_nothing_open():
+    """A program left open keeps the output open too, and the step would never end."""
+    if MAC:
+        subprocess.run(["pkill", "-9", "-f", "MacOS/Open Physics Tracker"], check=False)
+
+
 def choose(path, saves, wait=4):
     """Answer the file dialog as this system's users do."""
     time.sleep(4)
