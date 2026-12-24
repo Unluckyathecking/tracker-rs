@@ -42,6 +42,16 @@ const levelsVary = (name) => name.includes("hdr");
  * wherever reading starts. */
 const damaged = (name) => name.includes("damaged");
 
+/** Clips that fail at the start in a browser that plays others of their kind. The first
+ * is damaged there. The second is sound, but some browsers want what was cut off it. */
+const BAD_START = ["vp8-damaged-start.webm", "h264-after-cut.mkv"];
+
+/** What is wrong with the reason given for not playing a clip. */
+function misblamed(browser, name, problem) {
+  const file = BAD_START.includes(name) && expected(browser, name.split("-")[0]);
+  return /damaged/.test(problem) === file ? [] : [`blames the wrong thing: ${problem}`];
+}
+
 const levels = (off) => off.map((most) => most.toFixed(2)).join(" ");
 
 /** What is wrong with a clip that opened. */
@@ -75,7 +85,8 @@ for (const browser of process.argv.slice(2)) {
   for (const [name, clip] of Object.entries(result.clips)) {
     // Without its first picture a clip may be refused at once.
     const wanted = expected(browser, name) && name !== "vp8-damaged-start.webm";
-    const wrong = clip.problem ? (wanted ? [clip.problem] : []) : faults(browser, name, clip);
+    const refused = () => (wanted ? [clip.problem] : misblamed(browser, name, clip.problem));
+    const wrong = clip.problem ? refused() : faults(browser, name, clip);
     const right = clip.problem
       ? `not played: ${clip.problem}`
       : clip.fault

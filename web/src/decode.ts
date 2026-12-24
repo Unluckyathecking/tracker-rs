@@ -1,7 +1,7 @@
 // Frames in order from any point of a clip, decoded a few at a time.
 
 import type { Packets } from "./file.js";
-import { Problem, cannotPlay, isFault, stopped } from "./words.js";
+import { Problem, badStart, cannotPlay, isFault, stopped } from "./words.js";
 
 /** Pictures kept ready for whoever is reading. */
 const AHEAD = 4;
@@ -12,11 +12,13 @@ const EARLY = 16;
 /** A browser that does nothing for this long has given up without saying so. */
 const PATIENCE = 20_000;
 
+class Late extends Error {}
+
 /** What the browser is doing, or an error if it takes too long. */
 async function patiently<T>(work: Promise<T>): Promise<T> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   const late = new Promise<never>((_, reject) => {
-    timer = setTimeout(() => reject(new Error("The browser stopped answering")), PATIENCE);
+    timer = setTimeout(() => reject(new Late("The browser stopped answering")), PATIENCE);
   });
   try {
     return await Promise.race([work, late]);
@@ -46,6 +48,8 @@ export class Decoding<T> {
   #next: number;
   #run: Run<T>;
   #stopped = false;
+  /** Whether a decoder took this kind of video and then gave nothing. */
+  #barren = false;
   /** Ends when the call before has its frame. */
   #turn: Promise<unknown> = Promise.resolve();
 
@@ -78,6 +82,7 @@ export class Decoding<T> {
       } catch (error) {
         this.#run.stop();
         if (this.#stopped) return null;
+        this.#barren ||= this.#run.barren && !(error instanceof Late);
         const way = WAYS[this.#way + 1];
         const useless = !way || (way.stranded && !this.#run.leftOut);
         if (error instanceof Problem || isFault(error) || useless) throw this.#explain(error);
@@ -95,7 +100,8 @@ export class Decoding<T> {
   #explain(error: unknown): unknown {
     if (error instanceof Problem || isFault(error)) return error;
     console.warn(error);
-    return this.#next === 0 ? cannotPlay(this.#packets.codec) : stopped(this.#next);
+    if (this.#next > 0) return stopped(this.#next);
+    return this.#barren ? badStart() : cannotPlay(this.#packets.codec);
   }
 }
 
@@ -112,6 +118,8 @@ class Run<T> {
   #first: number | null = null;
   /** Whether any picture that needs others not read was left out. */
   leftOut = false;
+  /** Whether the decoder takes this kind of video but has given no picture of it. */
+  barren = false;
   /** Frames taken or being taken, by number. */
   #taken = new Map<number, Promise<T>>();
   #state: "feeding" | "flushing" | "ended" = "feeding";
@@ -166,6 +174,7 @@ class Run<T> {
     const { supported } = await patiently(VideoDecoder.isConfigSupported(config));
     if (!supported) throw new Error(`${config.codec} is not supported`);
     this.#decoder.configure(config);
+    this.barren = true;
   }
 
   async #feedOne(): Promise<void> {
@@ -194,6 +203,7 @@ class Run<T> {
   }
 
   #output(frame: VideoFrame): void {
+    this.barren = false;
     const number = this.#packets.number[Math.round(frame.timestamp / 1000)] ?? -1;
     if (number < this.#next || this.#failure) {
       frame.close();
