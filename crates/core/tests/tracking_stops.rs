@@ -1,11 +1,13 @@
 //! Lab: what comes of carrying on after a miss, or stopping. Balls let go in front of a wall, with everything that makes them hard, one at
+#![allow(dead_code)]
 //! a time and together.
 use std::f64::consts::PI;
 use std::f64::consts::TAU;
 use tracker_core::demo;
-use tracker_core::follow::{Follower, Target};
+use tracker_core::follow::{Follower, Step, Target};
 use tracker_core::geom::Point;
 use tracker_core::image::Yuv;
+use tracker_core::project::{Clip, Mark, Project, TrackedObject};
 use tracker_core::synth::{Noise, Pose};
 use tracker_core::video::{Picture, Video};
 
@@ -520,7 +522,7 @@ fn falls(part: u64, big: bool) {
     ];
 
     for (name, causes) in &kinds {
-        for seed in (500..580).filter(|n| n % 4 == part) {
+        for seed in (500..580).chain(600..680).filter(|n| n % 4 == part) {
             let scene = fall(seed, *causes);
             let rate = if causes.slow_rate { 30.0 } else { 60.0 };
             let pictures: Vec<Yuv> = (0..40)
@@ -537,8 +539,6 @@ fn falls(part: u64, big: bool) {
             };
             let head = format!("{name}|{seed}");
             let mut random = Noise::new(seed + 7);
-            let mut todo = vec![0];
-            let mut done = std::collections::BTreeSet::new();
             let misses: Vec<Point> = truths
                 .iter()
                 .map(|_| {
@@ -546,28 +546,112 @@ fn falls(part: u64, big: bool) {
                         * (0.1 * scene.radius)
                 })
                 .collect();
-            while let Some(from) = todo.pop() {
-                if from < pictures.len() && done.insert(from) {
-                    let clicked: Vec<Point> = truths.iter().map(|t| *t + misses[from]).collect();
-                    // A student never draws it exactly, and may draw all of a smear.
-                    let given = if big {
+            let given: Vec<f64> = (0..pictures.len())
+                .map(|from| {
+                    if big {
                         scene.radius + 0.5 * smear(from)
                     } else {
                         scene.radius * (0.85 + 0.3 * random.uniform())
-                    };
-                    todo.extend(stretch(
-                        &head,
-                        from,
-                        &pictures,
-                        &clicked,
-                        scene.radius,
-                        (given, rate),
-                        &smear,
-                    ));
-                }
+                    }
+                })
+                .collect();
+            for at_first in [true, false] {
+                student(
+                    &head,
+                    &pictures,
+                    &truths,
+                    &misses,
+                    &given,
+                    (scene.radius, rate),
+                    at_first,
+                );
             }
         }
     }
+}
+
+/// Through the project, as the window does it: click, let it follow, click again where it
+/// is missing (at the first miss, or after the last place found), mark by hand if refused.
+fn student(
+    head: &str,
+    pictures: &[Yuv],
+    truths: &[Point],
+    misses: &[Point],
+    given: &[f64],
+    (radius, rate): (f64, f64),
+    at_first: bool,
+) {
+    let mut project = Project::new(Clip {
+        name: "fall.mp4".into(),
+        width: 640,
+        height: 480,
+        frames: pictures.len(),
+        rate,
+    });
+    project.objects.push(TrackedObject::new("Ball"));
+    let end = pictures.len() - 1;
+    let step = |frame, found| Step {
+        frame,
+        found,
+        end,
+        picture: Yuv::new(2, 2, vec![0; 6]).unwrap(),
+    };
+    let time = |k: usize| k as f64 / rate;
+    let (mut from, mut clicks, mut refused) = (0, 0, 0);
+    let mut clicked = std::collections::BTreeMap::new();
+    while from < pictures.len() {
+        clicks += 1;
+        let at = truths[from] + misses[from];
+        let target = Target {
+            at,
+            radius: Some(given[from]),
+        };
+        let run = project.objects[0].next_run();
+        let Ok((mut follower, mark)) = Follower::start(&pictures[from], time(from), target, run)
+        else {
+            refused += 1;
+            project.put(0, from, Mark::by_hand(time(from), at, radius));
+            from += 1;
+            continue;
+        };
+        clicked.insert(run, from);
+        project.record(0, &step(from, Ok(mark)));
+        for k in from + 1..pictures.len() {
+            let found = follower.step(pictures[k].clone(), time(k));
+            project.record(0, &step(k, found));
+            if follower.gave_up() {
+                break;
+            }
+        }
+        let marks = &project.objects[0].marks;
+        let last = *marks.keys().next_back().unwrap();
+        from = if at_first {
+            (from + 1..pictures.len()).find(|k| !marks.contains_key(k))
+        } else {
+            Some(last + 1)
+        }
+        .unwrap_or(pictures.len());
+    }
+    let asked = project.to_check(0);
+    let (mut found, mut wrong, mut unmarked, mut right_marked) = (0, 0, 0, 0);
+    for (frame, mark) in &project.objects[0].marks {
+        let Some(run) = mark.run.filter(|_| !mark.is_click()) else {
+            continue;
+        };
+        found += 1;
+        let off = mark.pixel.distance(truths[*frame] + misses[clicked[&run]]) / radius;
+        let is_asked = asked.contains(frame);
+        if off > 0.5 {
+            wrong += 1;
+            unmarked += usize::from(!is_asked);
+        } else {
+            right_marked += usize::from(is_asked);
+        }
+    }
+    println!(
+        "KEPT|{head}|{at_first}|{}|{clicks}|{refused}|{found}|{wrong}|{unmarked}|{right_marked}",
+        pictures.len()
+    );
 }
 
 fn good(part: u64, box_shaped: bool, seeds: std::ops::Range<u64>) {

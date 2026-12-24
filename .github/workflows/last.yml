@@ -12,7 +12,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        which: [good, main]
+        which: [falls, big]
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
@@ -29,11 +29,6 @@ jobs:
         env:
           WHICH: ${{ matrix.which }}
         run: |
-          if [ ${{ matrix.which }} = main ]; then
-            git fetch -q --depth 1 origin 6cf81d527c02f9f6847f51020eceeb90e67d7f91
-            rm -r crates/core/src
-            git checkout -q FETCH_HEAD -- crates/core/src
-          fi
           cargo test --release -p tracker-core --locked --test tracking_stops -- --nocapture > ${{ matrix.which }}.txt 2>&1
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
