@@ -1,15 +1,18 @@
 //! What the project keeps about the line of known length, apart from the scale.
 
 use super::Session;
-use serde::{Deserialize, Serialize};
+use tracker_core::analysis::{AboutLine, Distance};
 use tracker_core::calibration::Scale;
+use tracker_core::project::Project;
 
-const KEY: &str = "length line";
+const KEY: &str = AboutLine::KEY;
 
-#[derive(Default, PartialEq, Serialize, Deserialize)]
-#[serde(default, deny_unknown_fields)]
-struct AboutLine {
-    hidden: bool,
+/// Keep what was said about a new line, together with its length.
+pub(super) fn keep(project: &mut Project, distance: Distance) {
+    if let Ok(kept) = project.part::<AboutLine>(KEY) {
+        // `set_distance` has tried this already.
+        let _ = project.set_part(KEY, &AboutLine { distance, ..kept });
+    }
 }
 
 impl Session {
@@ -34,6 +37,29 @@ impl Session {
         } else {
             "showing the line"
         };
-        self.set_part(KEY, label, &AboutLine { hidden })
+        let kept = self.kept()?;
+        self.set_part(KEY, label, &AboutLine { hidden, ..kept })
+    }
+
+    /// How far away the line was: the one just drawn, or the one in use.
+    pub fn distance(&self) -> Distance {
+        if self.is_drafting() {
+            self.asked
+        } else {
+            self.kept().unwrap_or_default().distance.checked()
+        }
+    }
+
+    /// Call [`Session::settle`] after the last of several changes. For a new line it is
+    /// kept once its length is set.
+    pub fn set_distance(&mut self, distance: Distance) -> Result<(), String> {
+        let kept = self.kept()?;
+        let kept = AboutLine { distance, ..kept };
+        if self.is_drafting() {
+            self.project().clone().set_part(KEY, &kept)?;
+            self.asked = distance;
+            return Ok(());
+        }
+        self.adjust_part(KEY, "distance from the camera", &kept)
     }
 }

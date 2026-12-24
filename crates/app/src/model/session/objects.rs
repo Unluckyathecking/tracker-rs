@@ -94,9 +94,12 @@ impl Session {
             let new = notes.filter(|note| !told.contains(note) && !note.contains(ELSEWHERE));
             each.extend(new.map(|note| format!("{name}: {note}")));
         }
-        // An object without marks has no notes, and leaves these to the others.
-        let own = &self.analysis().notes;
-        told.retain(|note| !self.worked.others.is_empty() && !own.contains(note));
+        // An object without marks has no notes, and leaves these to the others. It does have
+        // the doubt about the distance.
+        let own = self.analysis();
+        let is_own =
+            |note: &String| own.notes.contains(note) || own.distance_doubt.as_ref() == Some(note);
+        told.retain(|note| !self.worked.others.is_empty() && !is_own(note));
         told.extend(each);
         let all = self.project().objects.len();
         if all > SHOWN {
