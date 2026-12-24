@@ -1,0 +1,53 @@
+name: Ruler score
+
+# Works out g from 12 published drops, once. The clips are other people's, so nothing of
+# them is kept. The table is kept for one day. Not for merging.
+on:
+  push:
+    branches: [ruler-score]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ruler-score
+
+jobs:
+  score:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      HERE: crates/cli/examples/ruler_score
+      METHOD: e7cc466ed09f4cf47b0ca404e615c2b897f8978f
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 10
+      - name: The program is the one to be scored
+        run: |
+          git diff --exit-code --stat "$METHOD" HEAD -- . ":!$HERE" ':!.github/workflows/ruler-score.yml'
+          echo "nothing but the scoring differs from $METHOD"
+      - run: rustup show active-toolchain || rustup toolchain install
+      - run: sudo apt-get update -q && sudo apt-get install -qy --no-install-recommends ffmpeg
+      # Tried on a made-up drop before any clip is fetched.
+      - run: |
+          cargo test --release --locked -p tracker-cli --example ruler_score
+          cargo build --release --locked -p tracker-cli --example ruler_score
+      - name: Fetch the clips
+        run: |
+          mkdir /tmp/clips
+          curl --silent --show-error --fail --location --retry 3 --max-filesize 210000000 --user-agent video-check/1.0 \
+            --output /tmp/clips/a.zip "https://zenodo.org/api/records/23146349/files/Radial_Distortion_Dataset.zip/content"
+          [ "$(stat -c %s /tmp/clips/a.zip)" = 207316463 ]
+          echo "1dfc65bc7802d2d10940f3a7b60d55e9  /tmp/clips/a.zip" | md5sum --check --quiet
+          python3 -I "$HERE/unpack.py" /tmp/clips
+      - name: Work out the table
+        run: |
+          target/release/examples/ruler_score /tmp/clips /tmp/table.tsv
+          echo "$(tail -n +2 /tmp/table.tsv | wc -l) rows"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: table
+          path: /tmp/table.tsv
+          retention-days: 1
