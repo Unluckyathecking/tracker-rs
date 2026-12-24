@@ -271,22 +271,68 @@ fn a_click_beside_a_highlight_is_no_question() {
     );
 }
 
-/// Neither is a painted spot that the click has missed.
+/// Nor is a painted spot. A click right at the edge of one can be a question, but there is
+/// only one thing to choose.
 #[test]
-fn a_click_beside_a_small_spot_is_no_question() {
+fn a_click_beside_a_small_spot_offers_nothing_but_the_ball() {
     for side in [0.0, 1.0, 2.5, 4.0] {
         let way = Point::new(1.0, 0.0).rotated(side);
-        for off in [0.0, 1.0] {
-            let found = guess(
-                vec![disc(BALL, 14.0, 210.0), disc(BALL + way * 6.3, 3.9, 60.0)],
-                way * off,
-            );
-            assert!(
-                matches!(&found, Guess::Clear(o) if is(o, BALL, 14.0)),
-                "{side}, {off}: {found:?}"
-            );
+        let layers = || vec![disc(BALL, 14.0, 210.0), disc(BALL + way * 6.3, 3.9, 60.0)];
+        let found = guess(layers(), Point::default());
+        assert!(
+            matches!(&found, Guess::Clear(o) if is(o, BALL, 14.0)),
+            "{side}: {found:?}"
+        );
+        match guess(layers(), way) {
+            Guess::Clear(o) => assert!(is(&o, BALL, 14.0), "{side}: {o:?}"),
+            Guess::Unclear(all) => {
+                assert!(all.len() == 1 && is(&all[0], BALL, 14.0), "{side}: {all:?}");
+            }
+            other => panic!("{side}: {other:?}"),
         }
     }
+}
+
+/// Known and wrong: in one picture a small ball in front of a larger round thing looks the
+/// same as a marking on it. So a click that just missed the ball takes the larger thing.
+#[test]
+fn a_click_that_just_missed_a_small_ball_takes_the_board_behind_it() {
+    let layers = vec![
+        disc(BALL, 60.0, 200.0),
+        disc(BALL + Point::new(9.0, 0.0), 6.0, 60.0),
+    ];
+    let found = guess(layers, Point::default());
+    assert!(
+        matches!(&found, Guess::Clear(o) if is(o, BALL, 60.0)),
+        "{found:?}"
+    );
+}
+
+/// Known and wrong: a faint ball whose smear reaches all the way to the rim of a disc not
+/// much larger looks the same as shading. A little stronger, and it is a question.
+#[test]
+fn a_faint_smear_all_over_a_small_disc_passes_for_shading() {
+    let smeared = |grey: f64| {
+        let moments: Vec<[Layer; 3]> = (0..15)
+            .map(|k| {
+                let along = Point::new(20.0 * ((f64::from(k) + 0.5) / 15.0 - 0.5), 0.0);
+                [
+                    slab(BALL, (999.0, 999.0), 0.0, 90.0),
+                    disc(BALL, 17.0, 200.0),
+                    disc(BALL + along, 8.0, grey),
+                ]
+            })
+            .collect();
+        let moments: Vec<&[Layer]> = moments.iter().map(|m| &m[..]).collect();
+        Object::outlined(&paint_moving(&moments, 2.0, 5), BALL)
+    };
+    let faint = smeared(170.0);
+    assert!(
+        matches!(&faint, Guess::Clear(o) if is(o, BALL, 17.0)),
+        "{faint:?}"
+    );
+    let stronger = smeared(130.0);
+    assert!(matches!(stronger, Guess::Unclear(_)), "{stronger:?}");
 }
 
 /// The other way about: the ball is by far the clearest thing.

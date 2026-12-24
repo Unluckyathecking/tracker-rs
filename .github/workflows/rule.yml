@@ -12,7 +12,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [new, old]
+        part: [window, plain, old]
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -23,15 +23,16 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           save-if: false
-      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg libwayland-dev
         timeout-minutes: 8
-      - if: matrix.part == 'new'
-        run: cargo test --release -p tracker-core --locked --no-fail-fast --test lab --test tracking_click --test follow --test cost_lab -- --nocapture 2>&1
-      - if: matrix.part == 'old'
+      - if: matrix.part == 'plain'
         run: |
-          for f in find outline; do cp lab/old/$f.rs.txt crates/core/src/track/$f.rs; done
+          sed -i 's/ && !self.is_shaded(crop, click)$//; s/            && !found.is_shaded(&self.calm\[plane\], self.click)//' crates/core/src/track/*.rs
+          git diff
+          cargo test --release -p tracker-core --locked --no-fail-fast --test tracking_click -- --nocapture 2>&1
+      - if: matrix.part != 'plain'
+        run: |
+          if [ ${{ matrix.part }} = old ]; then for f in find outline; do cp lab/old/$f.rs.txt crates/core/src/track/$f.rs; done; fi
           sed -i 's/        match Self::outlined(image, click) {/        println!("ASKED {click:?} {}x{}: {:?}", image.width, image.height, Self::outlined(image, click));\n&/' crates/core/src/track/find.rs
-          git diff --stat
-          cargo test --release -p tracker-core --locked --test follow one_click -- --nocapture 2>&1 || true
-          sudo apt-get install -y --no-install-recommends xvfb libgl1-mesa-dri libegl1 mesa-vulkan-drivers || true
-          cargo test -p tracker-app --locked --test flow points_after -- --nocapture 2>&1 || true
+          git diff
+          cargo test -p tracker-app --locked --test flow points_after -- --nocapture 2>&1
