@@ -36,10 +36,10 @@ Coordinates: a pixel covers `[i, i+1)`, so the centre of the first pixel is `(0.
 
 ### How it tracks
 
-1. Cut a soft-edged disc around the click. This is the anchor.
+1. Cut a soft-edged disc around the click. This is the anchor. An object with a pattern of its own is cut off at its outline, because scenery just outside it misleads. A plain one has only its outline to go by, so its disc reaches a little past.
 2. Predict the next position from recent motion. Search around it, coarse to fine, by normalised cross-correlation.
 3. Refine by least squares over position, rotation, size, brightness and contrast (Lucas and Kanade 1981; Baker and Matthews 2004). A parabola through the correlation peak alone leans towards whole pixels.
-   Rotation and size are damped, because a plain ball shows no rotation and a free fit would wander.
+   Rotation and size are damped, because a plain ball shows no rotation and a free fit would wander. The last steps give less say to pixels that disagree with the rest (Holland and Welsch 1977), and a sudden change of size is refused.
 4. Measure against the anchor whenever it still matches, so errors do not build up. Fall back to a recent view when it does not, and carry that view's own uncertainty forward. A recent view is only taken from a confident match that still resembles the anchor, so an object passing in front is not learnt.
 5. The position uncertainty comes from the image residuals and gradients, allowing for neighbouring residuals being correlated, as they are after compression.
 
@@ -72,6 +72,7 @@ Speed is measured against the current version, stage by stage, on the same clips
 - One camera sees one plane. Something nearer the camera than the scale by a fraction `d` of the camera distance reads about `d` too large.
 - Rolling shutters time each row of the sensor differently. Fast motion along the readout direction is slightly stretched or squeezed.
 - Error bars cover image noise and tracking, not a wrong scale length.
+- Positions are relative to the place clicked. If that is off the centre of something that spins, the point circles with it.
 
 ## Order of work
 
