@@ -2,6 +2,7 @@
 
 use super::change::SET_LENGTH;
 use super::{Session, Step, line};
+use crate::model::length::without_unit;
 use crate::model::{Distance, Unit};
 use tracker_core::calibration::Scale;
 use tracker_core::geom::Point;
@@ -112,6 +113,14 @@ impl Session {
     /// The typed length and its unit, or what to type instead.
     pub fn typed_length(&self) -> Result<(f64, Unit), String> {
         self.length_unit.read(&self.length_text)
+    }
+
+    /// Choose the unit of the typed length, instead of one typed after the number.
+    pub fn choose_unit(&mut self, unit: Unit) {
+        if self.typed_length().is_ok() {
+            self.length_text = without_unit(&self.length_text).into();
+        }
+        self.length_unit = unit;
     }
 
     /// Use the typed length for the line, and go on to the next step. Everything is

@@ -7,13 +7,16 @@ use super::view::View;
 use super::widgets::handle;
 use crate::model::{Aim, End, Session, Step};
 use eframe::egui::{
-    CursorIcon, Id, Painter, Pos2, Rect, Role, Sense, Stroke, StrokeKind, Ui, WidgetInfo,
+    CursorIcon, Id, Painter, Pos2, Rect, Response, Role, Sense, Stroke, StrokeKind, Ui, WidgetInfo,
 };
 use tracker_core::calibration::Scale;
 use tracker_core::geom::Point;
 
 /// On a line shorter than this on the screen, the middle would be under the ends.
 const ROOM_FOR_MIDDLE: f32 = 48.0;
+
+/// A drag that begins this close to the line moves it. Further away it draws a new one.
+const REACH: f32 = 8.0;
 
 pub fn show(ui: &Ui, session: &mut Session, screen: &mut Screen, view: View) {
     let active = session.aim() == Aim::Length;
@@ -26,6 +29,9 @@ pub fn show(ui: &Ui, session: &mut Session, screen: &mut Screen, view: View) {
     let ends = [view.to_screen(a), view.to_screen(b)];
     let painter = ui.painter().with_clip_rect(view.rect.expand(2.0));
     draw(ui, &painter, ends, active);
+    if active && screen.first_end.is_none() && is_pointed_at(ui, view, ends) {
+        ui.ctx().set_cursor_icon(CursorIcon::Grab);
+    }
     // The end being chosen is under the pointer, and a handle would take the click. In
     // the later steps a click on the video means something else.
     let can_change = match session.aim() {
@@ -47,6 +53,51 @@ pub fn show(ui: &Ui, session: &mut Session, screen: &mut Screen, view: View) {
         }
         move_ends(ui, session, screen, view, active);
     }
+}
+
+fn is_pointed_at(ui: &Ui, view: View, ends: [Pos2; 2]) -> bool {
+    let at = ui.ctx().pointer_hover_pos();
+    ui.rect_contains_pointer(view.rect) && at.is_some_and(|at| is_close(ends, at))
+}
+
+fn is_close([a, b]: [Pos2; 2], at: Pos2) -> bool {
+    let along = b - a;
+    let part = (at - a).dot(along) / along.length_sq();
+    at.distance(a + part.clamp(0.0, 1.0) * along) <= REACH
+}
+
+/// Move the whole line with a drag on the video that began on it. Returns whether this
+/// is such a drag.
+pub fn drag(
+    ui: &Ui,
+    response: &Response,
+    session: &mut Session,
+    screen: &mut Screen,
+    view: View,
+) -> bool {
+    let (from, now) = ui.input(|i| (i.pointer.press_origin(), i.pointer.interact_pos()));
+    if response.drag_started() {
+        let line = session.line().filter(|_| screen.first_end.is_none());
+        let ends = line.map(|(a, b)| [view.to_screen(a), view.to_screen(b)]);
+        let from = from.filter(|from| ends.is_some_and(|ends| is_close(ends, *from)));
+        screen.line_grip = from.map(|from| view.to_video(from));
+    }
+    let is_dragged = response.dragged() || response.drag_stopped();
+    let Some(mut grip) = screen.line_grip.take().filter(|_| is_dragged) else {
+        return false;
+    };
+    if let (Some(now), Some((before, _))) = (now, session.line()) {
+        session.move_line(view.to_video(now) - grip);
+        // At the edge of the picture, the pointer goes further than the line.
+        let after = session.line().map_or(before, |(a, _)| a);
+        grip = grip + (after - before);
+    }
+    screen.line_grip = response.dragged().then_some(grip);
+    if response.drag_stopped() {
+        session.settle();
+        screen.wants_length = session.is_drafting();
+    }
+    true
 }
 
 fn draw(ui: &Ui, painter: &Painter, [a, b]: [Pos2; 2], active: bool) {

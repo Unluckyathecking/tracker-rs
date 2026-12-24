@@ -456,7 +456,13 @@ fn length(ui: &mut Ui, session: &mut Session, screen: &mut Screen) -> Result<(),
         ui.painter()
             .rect_stroke(around, 5.0, ring, StrokeKind::Outside);
     }
-    if units::menu(ui, "Unit of length", 58.0, &mut session.length_unit).changed() {
+    // A unit typed after the number counts, so the menu has to show that one.
+    let mut unit = match session.typed_length() {
+        Ok((_, typed)) => typed,
+        Err(_) => session.length_unit,
+    };
+    if units::menu(ui, "Unit of length", 58.0, &mut unit).changed() {
+        session.choose_unit(unit);
         // Or the number typed next, or Enter, would go nowhere.
         field.request_focus();
         screen.replaces_length = true;
