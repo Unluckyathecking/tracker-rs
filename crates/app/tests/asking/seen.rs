@@ -224,3 +224,135 @@ fn after_a_loss_a_click_in_the_enlarged_picture_marks_what_is_seen_there() {
         assert_eq!(held.followed().len(), 1);
     }
 }
+
+/// A ball in front of a disc, whichever of them the program thinks of first.
+fn ball_and_disc() -> (Object, Object, [Vec<Object>; 2]) {
+    let ball = object(HERE, 15.0);
+    let disc = object(HERE + Point::new(30.0, 0.0), 70.0);
+    (ball, disc, [vec![disc, ball], vec![ball, disc]])
+}
+
+type Click = fn(&mut Person<'_>, Point);
+
+fn click_there(person: &mut Person<'_>, at: Point) {
+    let at = person.on_screen(at);
+    move_to(person, at);
+    quick_click(person, at);
+}
+
+#[test]
+fn a_click_on_a_ball_in_front_of_a_disc_asks_about_the_ball() {
+    let (ball, disc, orders) = ball_and_disc();
+    for size in SIZES {
+        let [disc_first, ball_first] = orders.clone();
+        let ways: [(Vec<Object>, Click); 4] = [
+            (disc_first.clone(), click_there),
+            (disc_first, tap),
+            (ball_first.clone(), click_there),
+            (ball_first, tap),
+        ];
+        for (all, click) in ways {
+            let (mut person, held) = ask(size, Guess::Unclear(all));
+            assert!(person.sees("Which circle is the object?"), "at {size}");
+            let place = person.on_screen(HERE);
+            click(&mut person, HERE);
+            pass(&mut person, 0.6);
+            assert!(held.followed().is_empty(), "at {size}");
+            assert!(is_ringed(&person, ball) && dashes(&person, ball) == 0);
+            assert!(!is_ringed(&person, disc) && dashes(&person, disc) > 8);
+            // It may have been the full circle before, so the words have to change.
+            assert!(!person.sees("Which circle is the object?"), "at {size}");
+            assert!(person.sees("Is this the object?"), "at {size}");
+            assert!(person.sees("If so, click in it."), "at {size}");
+            person.find("Next circle");
+            assert_eq!(person.on_screen(HERE), place, "at {size}");
+            click(&mut person, HERE);
+            assert_eq!(held.followed(), [Circle::Found(ball)], "at {size}");
+            assert_eq!(held.looks().len(), 1, "at {size}");
+        }
+    }
+}
+
+#[test]
+fn two_quick_clicks_where_circles_overlap_follow_none() {
+    let (ball, _, orders) = ball_and_disc();
+    for all in orders {
+        for click in [click_there, tap] {
+            let (mut person, held) = ask(LAPTOP, Guess::Unclear(all.clone()));
+            click(&mut person, HERE);
+            click(&mut person, HERE);
+            pass(&mut person, 0.6);
+            assert!(held.followed().is_empty(), "{all:?}");
+            assert_eq!(person.session().offered(), Some(ball), "{all:?}");
+        }
+    }
+}
+
+#[test]
+fn whoever_means_the_disc_behind_the_ball_gets_the_disc() {
+    let (ball, disc, orders) = ball_and_disc();
+    let beside = HERE + Point::new(60.0, 0.0);
+    let [disc_first, ball_first] = orders;
+    // At once where the ball is not.
+    let (mut person, held) = ask(LAPTOP, Guess::Unclear(disc_first.clone()));
+    click_there(&mut person, beside);
+    assert_eq!(held.followed(), [Circle::Found(disc)]);
+
+    let ways: [Click; 2] = [click_there, |person, _| person.click("Next circle")];
+    for all in [disc_first, ball_first.clone()] {
+        for turn in ways {
+            let (mut person, held) = ask(LAPTOP, Guess::Unclear(all.clone()));
+            click_there(&mut person, HERE);
+            pass(&mut person, 0.6);
+            assert_eq!(person.session().offered(), Some(ball));
+            turn(&mut person, beside);
+            pass(&mut person, 0.6);
+            assert!(held.followed().is_empty());
+            assert!(is_ringed(&person, disc) && dashes(&person, ball) > 0);
+            // Now all of it says yes, also where the ball is.
+            click_there(&mut person, HERE);
+            assert_eq!(held.followed(), [Circle::Found(disc)]);
+        }
+    }
+
+    // The cross is on the ball all the time.
+    let (mut person, held) = person_at(LAPTOP);
+    let there = Point::new(60.0, 20.0);
+    let all = ball_first
+        .into_iter()
+        .map(|o| object(o.centre + there, o.radius));
+    let all = Vec::from_iter(all);
+    enter_in_the_middle(&mut person, &held, Guess::Unclear(all.clone()));
+    key(&mut person, Key::Enter, false);
+    person.press(Key::ArrowRight);
+    pass(&mut person, 0.6);
+    person.press(Key::Enter);
+    assert_eq!(held.followed(), [Circle::Found(all[1])]);
+}
+
+/// Both are so small that they are shown enlarged.
+#[test]
+fn circles_that_overlap_are_told_apart_in_the_enlarged_picture_too() {
+    let (ball, disc) = (object(HERE, 2.5), object(HERE + Point::new(2.0, 0.0), 6.0));
+    for size in [LAPTOP_AT_200, LAPTOP] {
+        for all in [[disc, ball], [ball, disc]] {
+            let (mut person, held) = ask(size, Guess::Unclear(all.to_vec()));
+            let (middle, reach) = enlarged(&person);
+            assert!(middle.distance(person.on_screen(HERE)) > 28.0, "at {size}");
+            let off = (HERE - all[0].centre) * (f64::from(reach) / all[0].radius);
+            let on_ball = middle + Vec2::new(off.x as f32, off.y as f32);
+            move_to(&mut person, on_ball);
+            quick_click(&mut person, on_ball);
+            // It has only just come.
+            let (on_ball, _) = enlarged(&person);
+            move_to(&mut person, on_ball);
+            quick_click(&mut person, on_ball);
+            pass(&mut person, 0.6);
+            assert!(held.followed().is_empty(), "{all:?} at {size}");
+            assert_eq!(person.session().offered(), Some(ball), "{all:?} at {size}");
+            quick_click(&mut person, on_ball);
+            assert_eq!(held.followed(), [Circle::Found(ball)], "{all:?} at {size}");
+            assert_eq!(held.looks().len(), 1, "{all:?} at {size}");
+        }
+    }
+}

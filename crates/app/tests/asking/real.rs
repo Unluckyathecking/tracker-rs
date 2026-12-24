@@ -152,6 +152,33 @@ fn one_drag_is_enough_when_the_program_is_not_sure() {
     }
 }
 
+/// The board holds each click on the ball as well, so the first answer only asks about the
+/// ball. This takes one action more than any limit here allows, so it only says how many.
+/// That has to be gone before a release.
+#[test]
+fn clicks_on_a_ball_in_front_of_a_board_follow_the_ball() {
+    for (is_dropped, way) in [(true, "dropped clip"), (false, "file dialog")] {
+        for size in [LAPTOP_AT_200, LAPTOP] {
+            let folder = TempDir::new().unwrap();
+            let mut person = open_by(size, board(&folder), is_dropped);
+            person.click_on_video(rolled(0));
+            person.wait("the question", |p| p.session().is_asking());
+            let is_overlap = person.session().has_other_outlines();
+            assert!(is_overlap, "or this tests something else, at {size}");
+            person.look();
+            person.click_on_video(rolled(0));
+            assert!(!person.session().is_following(), "at {size}");
+            assert!(person.session().object().marks.is_empty(), "at {size}");
+            let radius = person.session().offered().unwrap().radius;
+            assert!((radius / BALL - 1.0).abs() < 0.2, "{radius} at {size}");
+            person.click_on_video(rolled(0));
+            person.wait("tracking to end", |p| p.is_tracked());
+            assert_is_followed(&person);
+            person.tell_actions(&format!("{way}, ball in front of a disc, to graph"), true);
+        }
+    }
+}
+
 /// Half the size of a block that slides.
 const HALF: Point = Point { x: 45.0, y: 9.0 };
 
