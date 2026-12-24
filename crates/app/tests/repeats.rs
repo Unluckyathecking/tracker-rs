@@ -124,8 +124,13 @@ fn the_next_clip_needs_only_a_look_at_the_line_and_a_click() {
         person.click("Number to average");
         person.click("Velocity at t = 0, v0");
         assert!(person.sees("where t = 0 is"));
+        assert!(!person.sees("where the zero of the axes is"));
         person.press_with(Modifiers::COMMAND, Key::Z);
         assert!(!person.sees("where t = 0 is"));
+        person.click("Number to average");
+        person.click("Position at t = 0, y0");
+        assert!(person.sees("where t = 0 is") && person.sees("where the zero of the axes is"));
+        person.press_with(Modifiers::COMMAND, Key::Z);
 
         person.click("Run 1");
         assert!(person.sees("Left out: Run 1."));

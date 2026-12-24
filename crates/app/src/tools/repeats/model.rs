@@ -78,7 +78,7 @@ pub struct Listed {
 fn curve(session: &Session) -> Result<(FitChoice, &Fit), String> {
     // Another one is chosen with a click, and the average would change to that without a word.
     if session.has_several() {
-        return Err("Only a clip with one object can be a run so far. Press Done, then remove the others with the … button beside each name. Undo brings them back.".into());
+        return Err("Only a clip with one object can be a run so far. Press Done, then remove the others with the … button beside each name. Undo brings them back until you open the next clip.".into());
     }
     if !session.is_done(Step::Object) {
         return Err("This clip has no points yet. Press Done, then follow the object.".into());
@@ -203,11 +203,12 @@ fn can_choose(model: Model, place: usize) -> bool {
 }
 
 /// All that is said about the clip, and that the object was lost. The strip above the
-/// video says that otherwise, but not while a tool is in hand.
+/// video says that otherwise, but not while a tool is in hand. That the zero has moved
+/// tells of a change just made, and nothing is wrong with the run.
 fn warnings(session: &Session) -> Vec<String> {
-    let lost = session.lost();
+    let (lost, moved) = (session.lost(), session.zero_moved());
     let others = session.warnings().into_iter();
-    let others = others.filter(|text| Some(text.as_str()) != lost);
+    let others = others.filter(|text| Some(text.as_str()) != lost && Some(text) != moved.as_ref());
     let all = lost.map(str::to_owned).into_iter().chain(others);
     all.map(|text| short(&text)).take(MOST_WARNINGS).collect()
 }

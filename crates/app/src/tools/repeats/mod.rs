@@ -63,9 +63,10 @@ impl RepeatRuns {
         }
         let choices = first.run.choices();
         let name = choices.iter().find(|(k, _)| *k == place);
-        let start = name.and_then(|(_, name)| words::about_start(name));
-        let start = start.filter(|_| list.len() > 1).map(str::to_owned);
-        for text in start.into_iter().chain(words::warnings(&list)) {
+        let name = name.filter(|_| list.len() > 1);
+        let cautions = name.map_or(Vec::new(), |(_, name)| words::cautions(place, name));
+        let cautions = cautions.into_iter().map(str::to_owned);
+        for text in cautions.chain(words::warnings(&list)) {
             ui.label(RichText::new(text).color(p.on_alert));
         }
         self.list(ui, session, &list, place, this.is_some());

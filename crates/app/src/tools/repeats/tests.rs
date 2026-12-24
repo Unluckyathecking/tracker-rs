@@ -4,8 +4,8 @@ use super::model::*;
 use crate::model::testing::{circle, opened, place, step, tracked};
 use crate::model::{Opened, Session, Unit, main_parameter};
 use tracker_core::calibration::Scale;
-use tracker_core::fit::{Doubt, Model};
-use tracker_core::geom::Point;
+use tracker_core::fit::{Doubt, Fit, Model};
+use tracker_core::geom::{Measured, Point};
 use tracker_core::project::{Axis, FitChoice, Mark, TrackedObject};
 use tracker_core::track::Miss;
 
@@ -144,6 +144,9 @@ fn a_clip_with_several_objects_is_no_run_and_says_what_to_do() {
     let mut opened = throw(Some(2.0), Model::Parabola);
     let mut second = opened.project.objects[0].clone();
     second.name = "Trolley".into();
+    for mark in second.marks.values_mut() {
+        mark.pixel.y += 50.0;
+    }
     opened.project.objects.push(second);
     let mut both = Session::new(opened);
     for place in [0, 1] {
@@ -153,7 +156,13 @@ fn a_clip_with_several_objects_is_no_run_and_says_what_to_do() {
         assert_eq!(why, without);
     }
     both.remove_object(0);
-    assert_eq!(Run::now(&both).unwrap().object, "Trolley");
+    let run = Run::now(&both).unwrap();
+    assert_eq!(run.object, "Trolley");
+    // That is what the message says to do, so it leaves no warning with the run.
+    let moved = "Trolley is now measured from its own first point";
+    let says = |all: &[String]| all.iter().any(|text| text.starts_with(moved));
+    assert!(says(&both.warnings()), "{:?}", both.warnings());
+    assert!(!says(&run.warnings), "{:?}", run.warnings);
     both.undo();
     assert!(Run::now(&both).is_err());
     // The runs before it are still there.
@@ -375,10 +384,6 @@ fn another_number_can_be_chosen_but_never_a_phase() {
             "Acceleration, a"
         ]
     );
-    // Where the clip starts must not matter to an average without a word about it.
-    let depends = |(_, name): &(usize, String)| super::words::about_start(name).is_some();
-    let depends: Vec<bool> = choices.iter().map(depends).collect();
-    assert_eq!(depends, [true, true, false]);
     Runs::choose(&mut session, 1).unwrap();
     let runs = Runs::of(&session).unwrap();
     assert_eq!(runs.place(None), Some((Model::Parabola, 1)));
@@ -390,6 +395,82 @@ fn another_number_can_be_chosen_but_never_a_phase() {
     };
     let places: Vec<usize> = sine.choices().iter().map(|(place, _)| *place).collect();
     assert_eq!(places, [0, 1, 3]);
+}
+
+/// Where a clip starts and where its axes are must not matter to an average without a word.
+#[test]
+fn numbers_that_depend_on_the_zero_come_with_a_caution() {
+    let run = Run::now(&after(0)).unwrap();
+    let cautions = |model: Model| {
+        let run = Run {
+            model,
+            numbers: vec![run.numbers[0]; model.parameters().len()],
+            ..run.clone()
+        };
+        let about = |(place, name): (usize, String)| {
+            let all = super::words::cautions(place, &name).concat();
+            let of = (all.contains("t = 0"), all.contains("zero of the axes"));
+            (name.split(',').next().unwrap().to_owned(), of)
+        };
+        run.choices().into_iter().map(about).collect::<Vec<_>>()
+    };
+    let expected = |all: &[(&str, (bool, bool))]| {
+        let all = all.iter().map(|(name, of)| ((*name).to_owned(), *of));
+        all.collect::<Vec<_>>()
+    };
+    let (moment, zero, both, neither) =
+        ((true, false), (false, true), (true, true), (false, false));
+    let line = [("Position at t = 0", both), ("Velocity", neither)];
+    assert_eq!(cautions(Model::Line), expected(&line));
+    let parabola = [
+        ("Position at t = 0", both),
+        ("Velocity at t = 0", moment),
+        ("Acceleration", neither),
+    ];
+    assert_eq!(cautions(Model::Parabola), expected(&parabola));
+    let sine = [
+        ("Middle", zero),
+        ("Amplitude", neither),
+        ("Period", neither),
+    ];
+    assert_eq!(cautions(Model::Sine), expected(&sine));
+    let fading = [
+        ("Middle", zero),
+        ("Amplitude at t = 0", moment),
+        ("Period", neither),
+        ("Fading time", neither),
+    ];
+    assert_eq!(cautions(Model::DampedSine), expected(&fading));
+    let exponential = [
+        ("Final position", zero),
+        ("Distance to go at t = 0", moment),
+        ("Rate", neither),
+    ];
+    assert_eq!(cautions(Model::Exponential), expected(&exponential));
+}
+
+/// Whatever curves there will be: a number that lifts all of its curve is a position.
+#[test]
+fn no_curve_has_a_position_without_a_caution() {
+    for model in Model::ALL {
+        let count = model.parameters().len();
+        let curve = |lifted: Option<usize>| Fit {
+            model,
+            start: 0.0,
+            parameters: (0..count)
+                .map(|k| Measured::new(if lifted == Some(k) { 2.5 } else { 1.5 }, 0.1))
+                .collect(),
+            rms: 0.0,
+            offsets: Vec::new(),
+            doubts: Vec::new(),
+        };
+        for place in 0..count {
+            let by = |t: f64| curve(Some(place)).at(t) - curve(None).at(t);
+            let is_position = [0.0, 0.3, 0.7].iter().all(|t| (by(*t) - 1.0).abs() < 1e-9);
+            let is_told = !super::words::cautions(place, "").is_empty();
+            assert_eq!(is_told, is_position, "{model:?} {place}");
+        }
+    }
 }
 
 /// The file may come from anybody.

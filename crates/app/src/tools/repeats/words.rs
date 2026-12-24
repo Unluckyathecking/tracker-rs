@@ -176,11 +176,16 @@ fn own_warnings(list: &[Listed]) -> Option<String> {
     ))
 }
 
-/// What to check before averaging this number, by its name.
-pub fn about_start(name: &str) -> Option<&'static str> {
-    name.contains("t = 0").then_some(
-        "This number depends on where t = 0 is. It has to be the same moment in every clip, such as the moment of letting go.",
-    )
+const SAME_MOMENT: &str = "This number depends on where t = 0 is. It has to be the same moment in every clip, such as the moment of letting go.";
+
+const SAME_ZERO: &str = "This number depends on where the zero of the axes is. It has to be the same place in every clip. If you have not placed it, it is the first point of each clip.";
+
+/// What to check before averaging the number at this place of a curve, which has this name.
+pub fn cautions(place: usize, name: &str) -> Vec<&'static str> {
+    let moment = name.contains("t = 0").then_some(SAME_MOMENT);
+    // Every curve starts with the height it is drawn at, and nothing else moves with the axes.
+    let zero = (place == 0).then_some(SAME_ZERO);
+    moment.into_iter().chain(zero).collect()
 }
 
 /// What no number here can show.

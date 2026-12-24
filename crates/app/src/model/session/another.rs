@@ -133,6 +133,11 @@ impl Session {
             .map(String::as_str)
     }
 
+    /// What a change to one object has just done to the zero of the others.
+    pub fn zero_moved(&self) -> Option<String> {
+        self.worked.moved()
+    }
+
     /// What to ask about the settings from the last clip, and a few words of help.
     pub fn carried(&self) -> Option<(&str, &'static str)> {
         let carried = self.carried.as_ref();
