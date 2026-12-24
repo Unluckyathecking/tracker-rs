@@ -151,7 +151,11 @@ impl Toolbox {
         let entered = field.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter));
         let mut chosen = None;
         let room = (ui.ctx().content_rect().height() - 230.0).max(80.0);
-        ScrollArea::vertical().max_height(room).show(ui, |ui| {
+        // Or it grows for a few frames, and its buttons move.
+        let list = ScrollArea::vertical()
+            .max_height(room)
+            .min_scrolled_height(room);
+        list.show(ui, |ui| {
             let found = self
                 .tools
                 .iter()
