@@ -17,8 +17,7 @@ pub const SIGN: f32 = 14.0;
 pub fn show(ui: &Ui, area: Rect, pane: &mut Pane, view: &View, places: &Places<'_>, table: Id) {
     let p = palette(ui);
     ui.painter().rect_filled(area, 0.0, p.card);
-    // Time comes last, as the others go behind it.
-    for column in (0..places.columns()).rev() {
+    for column in 0..places.columns() {
         let across = places.across(column);
         let mut rect = Rect::from_x_y_ranges(across, area.y_range());
         if column > 0 {
@@ -53,6 +52,7 @@ fn heading(ui: &Ui, rect: Rect, pane: &mut Pane, view: &View, column: usize, tab
             select(ui, pane, view, column, true, table);
         } else {
             pane.sheet.turn(name);
+            pane.to_top = true;
         }
         ui.ctx().request_repaint();
     }
@@ -71,6 +71,7 @@ fn menu(ui: &mut Ui, pane: &mut Pane, view: &View, column: usize, name: &str, ta
     ] {
         if ui.button(words).clicked() {
             pane.sheet.sort(order);
+            pane.to_top = true;
         }
     }
     if ui.button("Select this column").clicked() {

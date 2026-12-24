@@ -15,14 +15,24 @@ pub enum Style {
 }
 
 impl Sheet {
+    /// The lines and the columns to copy.
+    fn to_copy(&self, view: &View) -> (RangeInclusive<usize>, RangeInclusive<usize>) {
+        match self.selection.filter(|selection| selection.is_range()) {
+            Some(selection) => (selection.lines(), selection.columns()),
+            None => (0..=view.last().line, 0..=view.last().column),
+        }
+    }
+
+    /// Whether there is a point in what would be copied.
+    pub fn can_copy(&self, view: &View) -> bool {
+        let lines = view.lines.get(self.to_copy(view).0);
+        lines.is_some_and(|lines| lines.iter().any(|line| row(line).is_some()))
+    }
+
     /// The selected cells, or the whole table on show if there are none, as text for a
     /// spreadsheet.
     pub fn copy(&self, view: &View, style: Style) -> Option<String> {
-        let selection = self.selection.filter(|selection| selection.is_range());
-        let (lines, columns) = match selection {
-            Some(selection) => (selection.lines(), selection.columns()),
-            None => (0..=view.last().line, 0..=view.last().column),
-        };
+        let (lines, columns) = self.to_copy(view);
         let rows: Vec<usize> = view.lines.get(lines)?.iter().filter_map(row).collect();
         if rows.is_empty() {
             return None;
@@ -72,14 +82,15 @@ impl View {
             let table = table.and_then(|table| table.with_to_check(k, to_check));
             table.expect("the row is there")
         });
-        let about = [&[self.about.as_str()], &picked.column_notes()[..]].concat();
+        let about = format!("± gives a 95 % interval. {}", picked.coverage().full);
+        let about = [&[about.trim_end()], &picked.column_notes()[..]].concat();
         let about = std::iter::once(about.join(" ")).chain(std::iter::repeat(String::new()));
         let about = Column::text("About the numbers", about.take(rows.len()));
         let table = table.with_column(about).expect("it has these rows");
         table.with_doubts(picked.doubts().to_vec())
     }
 
-    /// Gaps have no row, so the one after says it.
+    /// Gaps have no row, so the one after says it. The rows may be in any order.
     fn with_gaps(&self, table: Table, rows: &[usize]) -> Table {
         let before = |row: &usize| {
             let frame = self.frames[*row];
@@ -95,7 +106,7 @@ impl View {
             1 => "1 frame without a point".into(),
             n => format!("{n} frames without a point"),
         });
-        let wider = table.with_column(Column::text("Just before this", words));
+        let wider = table.with_column(Column::text("Gap before this time", words));
         wider.expect("there is one for each row")
     }
 }

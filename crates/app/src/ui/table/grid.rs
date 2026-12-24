@@ -313,14 +313,17 @@ fn point(
     }
 }
 
-/// Keep the line of the frame on show in sight when it changes.
+/// Keep the line of the frame on show in sight when it changes. After sorting, the first
+/// line is what was asked for.
 fn follow(ui: &Ui, session: &Session, pane: &mut Pane, view: &View, places: &Places<'_>) {
     let frame = session.frame();
-    if pane.followed == Some(frame) {
+    let to_top = std::mem::take(&mut pane.to_top);
+    if pane.followed == Some(frame) && !to_top {
         return;
     }
     pane.followed = Some(frame);
-    if let Some(line) = view.line_of(frame) {
+    let line = if to_top { Some(0) } else { view.line_of(frame) };
+    if let Some(line) = line {
         let across = places.seen.x_range();
         ui.scroll_to_rect(Rect::from_x_y_ranges(across, places.down(line)), None);
     }
