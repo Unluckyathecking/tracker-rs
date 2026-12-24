@@ -40,6 +40,7 @@ elif how == "latency":
         "        ..Default::default()\n    }\n}",
     )
 elif how == "tell":
+    change(SIGHT, "    nth: u64,\n", "    pub nth: u64,\n")
     change(
         SIGHT,
         "                self.press = Some(Press {\n",
@@ -57,8 +58,8 @@ elif how == "tell":
     )
     change(
         "crates/app/src/ui/video.rs",
-        "            session.click(on.frame, at);",
-        '            eprintln!("used {} for {}", act.nth, on.frame);\n            session.click(on.frame, at);',
+        "        session.click(on.frame, at);",
+        '        eprintln!("used {} for {}", act.nth, on.frame);\n        session.click(on.frame, at);',
     )
 elif how == "certain":
     # As before: whatever was sent last is taken to be what the person sees.

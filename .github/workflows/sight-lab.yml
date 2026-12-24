@@ -27,7 +27,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { persist-credentials: false, path: lab }
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with: { persist-credentials: false, path: before, ref: 9ae5b9b70af968b760168d1e0d58dd9a67a1194d }
+        with: { persist-credentials: false, path: before, ref: f25e541042cb927460c28169121fc543bf6f13cc }
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { persist-credentials: false, path: after, ref: seen-frame }
       - run: rustup show active-toolchain || rustup toolchain install
