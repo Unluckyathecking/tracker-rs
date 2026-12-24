@@ -1,6 +1,6 @@
 //! Axes, speed of filming, and what the graph shows.
 
-use super::Session;
+use super::{End, Session};
 use crate::model::graph::{Kind, Way};
 use tracker_core::fit::Model;
 use tracker_core::geom::Point;
@@ -64,6 +64,35 @@ impl Session {
                 fit.between = between;
             }
         });
+    }
+
+    /// Bring one end of the fitted part to the point nearest a time on the graph, but
+    /// not past the other end.
+    pub fn move_stretch(&mut self, end: End, to: f64) {
+        let Some((from, until)) = self.fitted_stretch() else {
+            return;
+        };
+        self.set_stretch(Some(match end {
+            End::First => (to.min(until), until),
+            End::Second => (from, to.max(from)),
+        }));
+    }
+
+    /// The same, this many points on or back.
+    pub fn step_stretch(&mut self, end: End, points: isize) {
+        let Some((from, until)) = self.fitted_stretch() else {
+            return;
+        };
+        let now = match end {
+            End::First => from,
+            End::Second => until,
+        };
+        let rows = &self.worked.analysis.rows;
+        let Some(place) = rows.iter().position(|row| row.state.time == now) else {
+            return;
+        };
+        let place = place.saturating_add_signed(points).min(rows.len() - 1);
+        self.move_stretch(end, rows[place].state.time);
     }
 
     pub fn kind(&self) -> Kind {

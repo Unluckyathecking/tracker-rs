@@ -4,10 +4,10 @@ use super::results;
 use super::screen::Screen;
 use super::theme::{is_short, palette};
 use super::widgets::{Handle, arrows, handle, keep_arrows};
-use crate::model::{Dot, Graph, Kind, Session, told};
+use crate::model::{Dot, End, Graph, Kind, Session, told};
 use eframe::egui::{
-    CentralPanel, Color32, ComboBox, Frame, Label, Margin, Panel, Pos2, Rangef, RichText, Role,
-    Shape, Stroke, Ui, WidgetInfo, pos2, vec2,
+    CentralPanel, Color32, ComboBox, Frame, Label, Margin, Panel, Rangef, RichText, Role, Shape,
+    Stroke, Ui, WidgetInfo, pos2, vec2,
 };
 use egui_plot::{
     AxisHints, FilledArea, Line, MarkerShape, Plot, PlotPoint, PlotPoints, PlotResponse,
@@ -263,11 +263,10 @@ fn stretch(ui: &Ui, session: &mut Session, transform: &PlotTransform) {
     };
     let frame = *transform.frame();
     let x = |t: f64| transform.position_from_point(&PlotPoint::new(t, 0.0)).x;
-    let nudge = x(session.clip.time(1) * session.project().time_scale()) - x(0.0);
     let colour = palette(ui).fit;
-    for (name, t) in [
-        ("Start of the fitted part", from),
-        ("End of the fitted part", to),
+    for (end, name, t) in [
+        (End::First, "Start of the fitted part", from),
+        (End::Second, "End of the fitted part", to),
     ] {
         // At the top, clear of the numbers on the axis.
         let at = pos2(x(t), frame.top() + 10.0);
@@ -275,14 +274,18 @@ fn stretch(ui: &Ui, session: &mut Session, transform: &PlotTransform) {
         let stroke = Stroke::new(1.0, colour);
         ui.painter()
             .extend(Shape::dashed_line(&line, stroke, 4.0, 4.0));
-        let handle = handle(ui, at, name, nudge.max(1.0));
+        let handle = handle(ui, at, name, 1.0);
         handle.paint(ui, at, colour);
         if let Some(by) = handle.moved {
-            let time = transform
-                .value_from_position(Pos2::new(at.x + by.x, at.y))
-                .x;
-            let ends = if t == from { (time, to) } else { (from, time) };
-            session.set_stretch(Some(ends));
+            if handle.response.dragged() {
+                // The handle itself only goes from point to point, so a small movement
+                // from there would be lost.
+                if let Some(pointer) = handle.response.interact_pointer_pos() {
+                    session.move_stretch(end, transform.value_from_position(pointer).x);
+                }
+            } else {
+                session.step_stretch(end, (by.x - by.y) as isize);
+            }
         }
         finish(session, handle);
     }
