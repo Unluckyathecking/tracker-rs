@@ -51,7 +51,7 @@ pub struct Steady {
 /// them: if an object speeds up or slows down by too little to show, the
 /// uncertainties do not cover it.
 pub fn steady(bodies: &[Body], span: Span, scale_uncertainty: f64) -> Result<Steady, BodyError> {
-    let model = Model::read(bodies, &[span], scale_uncertainty)?;
+    let model = Model::read(bodies, &[span], None, scale_uncertainty)?;
     Ok(model.describe(0))
 }
 
@@ -60,13 +60,18 @@ pub fn steady(bodies: &[Body], span: Span, scale_uncertainty: f64) -> Result<Ste
 pub struct Model {
     pub inputs: Inputs,
     objects: usize,
+    /// How fast each velocity changes.
+    changing: Vec<f64>,
     spans: Vec<(usize, Vec<String>)>,
 }
 
 impl Model {
+    /// With velocities averaged over each span, or those at the time `at`. If that
+    /// is unsure, everything speeding up or slowing down is unsure with it.
     pub fn read(
         bodies: &[Body],
         spans: &[Span],
+        at: Option<Measured>,
         scale_uncertainty: f64,
     ) -> Result<Self, BodyError> {
         if bodies.is_empty() {
@@ -78,15 +83,18 @@ impl Model {
         if !(scale_uncertainty.is_finite() && scale_uncertainty >= 0.0) {
             return Err(BodyError::BadScale);
         }
-        // Velocities come first, in the order span, object, direction. Then the
-        // masses, the nearnesses and the scale.
+        // Velocities come first, in the order span, object, direction. Then how
+        // much later the moment is, the masses, the nearnesses and the scale.
         let mut inputs = Inputs::default();
         let mut described = Vec::new();
+        let mut changing = Vec::new();
         for span in spans {
-            let (lines, notes) = velocities(bodies, *span)?;
-            inputs.add_group(&lines.slopes, lines.cov, lines.freedom);
-            described.push((lines.freedom + 2, notes));
+            let (lines, notes) = velocities(bodies, *span, at.map(|t| t.value))?;
+            inputs.add_group(&lines.slopes, lines.cov, lines.freedom, &lines.unseen);
+            described.push((lines.frames, notes));
+            changing.extend(lines.changing);
         }
+        inputs.add(Measured::new(0.0, at.map_or(0.0, |t| t.sigma)));
         for body in bodies {
             inputs.add(body.mass);
         }
@@ -98,6 +106,7 @@ impl Model {
         Ok(Self {
             inputs,
             objects: bodies.len(),
+            changing,
             spans: described,
         })
     }
@@ -105,7 +114,9 @@ impl Model {
     pub fn velocity(&self, x: &[f64], span: usize, object: usize) -> Point {
         let k = 2 * (span * self.objects + object);
         let nearer = x[x.len() - 1 - self.objects + object];
-        Point::new(x[k], x[k + 1]) * (1.0 - nearer)
+        let later = x[self.changing.len()];
+        let at = |k: usize| x[k] + self.changing[k] * later;
+        Point::new(at(k), at(k + 1)) * (1.0 - nearer)
     }
 
     fn mass(&self, x: &[f64], object: usize) -> f64 {
@@ -174,7 +185,11 @@ pub fn shared_distance(bodies: &[Body], scale_uncertainty: f64) -> (Vec<Measured
     (vec![known; each.len()], scale_uncertainty.hypot(stretch))
 }
 
-fn velocities(bodies: &[Body], span: Span) -> Result<(Lines, Vec<String>), BodyError> {
+fn velocities(
+    bodies: &[Body],
+    span: Span,
+    at: Option<f64>,
+) -> Result<(Lines, Vec<String>), BodyError> {
     let within = |body: &Body| -> Vec<Sample> {
         let whole = span.from - SAME_FRAME..=span.to + SAME_FRAME;
         let inside = |s: &&Sample| whole.contains(&s.time);
@@ -199,11 +214,17 @@ fn velocities(bodies: &[Body], span: Span) -> Result<(Lines, Vec<String>), BodyE
             ));
         }
     }
-    let lines = fit_lines(&rows);
+    let lines = fit_lines(&rows, at);
+    let problem = if at.is_some() {
+        "slow down or speed up evenly {span}, so its velocity at the contact is in doubt"
+    } else {
+        "keep a steady velocity {span}, so its velocity here is an average"
+    };
     for (body, bent) in bodies.iter().zip(lines.bent.chunks(2)) {
         if bent.contains(&true) {
+            let problem = problem.replace("{span}", &span.to_string());
             notes.push(format!(
-                "{} did not keep a steady velocity {span}, so its velocity here is an average. A shorter span would vary less.",
+                "{} did not {problem}. A shorter span would vary less.",
                 body.name
             ));
         }
