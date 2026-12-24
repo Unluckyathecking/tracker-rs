@@ -10,6 +10,9 @@ use thiserror::Error;
 /// Stop after this many frames in a row without the object.
 pub const GIVE_UP: usize = 10;
 
+/// Seconds to wait for an object that has left the picture. A pendulum comes back.
+const RETURN: f64 = 3.0;
+
 /// What was clicked. Without a radius the size is judged from the picture.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Target {
@@ -54,6 +57,10 @@ pub struct Follower {
     /// Size when clicked.
     radius: f64,
     run: u32,
+    /// When it was last seen.
+    seen: f64,
+    /// Whether it has left the picture and could still come back.
+    away: bool,
 }
 
 impl Follower {
@@ -93,13 +100,21 @@ impl Follower {
             tracker,
             radius: object.radius,
             run,
+            seen: time,
+            away: false,
         };
         Ok((follower, mark))
     }
 
     /// Look for the object in the next picture.
     pub fn step(&mut self, image: Yuv, time: f64) -> Result<Mark, Miss> {
-        self.tracker.step(image, time).map(|fix| Mark {
+        let found = self.tracker.step(image, time);
+        if found.is_ok() {
+            self.seen = time;
+        }
+        // Less than zero when following backwards.
+        self.away = found == Err(Miss::Edge) && (time - self.seen).abs() < RETURN;
+        found.map(|fix| Mark {
             time,
             pixel: fix.centre,
             cov: fix.cov,
@@ -110,7 +125,7 @@ impl Follower {
 
     /// Whether the object has been missing for so long that only a new click helps.
     pub fn gave_up(&self) -> bool {
-        self.tracker.misses() >= GIVE_UP
+        self.tracker.misses() >= GIVE_UP && !self.away
     }
 }
 
