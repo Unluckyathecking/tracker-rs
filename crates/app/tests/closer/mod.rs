@@ -5,7 +5,7 @@ use super::*;
 use eframe::egui::Rect;
 
 /// Ready to mark the ball of the sample.
-fn by_hand(size: Vec2) -> Person<'static> {
+pub fn by_hand(size: Vec2) -> Person<'static> {
     let mut person = Person::at(size);
     open_sample(&mut person);
     person.click("Skip");
@@ -14,13 +14,13 @@ fn by_hand(size: Vec2) -> Person<'static> {
 }
 
 /// Where the ball is in the picture asked for, once that is on show.
-fn ball(person: &mut Person<'_>) -> Point {
+pub fn ball(person: &mut Person<'_>) -> Point {
     person.wait("the picture", |p| p.window.state().is_up_to_date());
     let session = person.session();
     demo::pixel(session.clip.time(session.frame()))
 }
 
-fn mark(person: &mut Person<'_>, times: usize) {
+pub fn mark(person: &mut Person<'_>, times: usize) {
     for _ in 0..times {
         let at = ball(person);
         person.click_on_video(at);
