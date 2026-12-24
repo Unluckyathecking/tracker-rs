@@ -6,6 +6,7 @@
 use super::{Clip, FitChoice, Mark, Project, TrackedObject};
 use crate::calibration::{Calibration, MOST_MARKS, Scale};
 use crate::geom::{Cov2, Point};
+use serde_json::Value;
 use std::ops::RangeInclusive;
 
 /// The largest picture side the program reads.
@@ -28,6 +29,15 @@ const OUTSIDE: f64 = 10.0;
 
 /// Characters in a name or a unit, as many as the name of a file can have.
 const LONGEST: usize = 255;
+
+/// Numbers and texts that one tool can keep, about as many as a million frames give.
+const MOST_PIECES: usize = 1 << 20;
+
+/// Lists within lists that a tool can keep.
+const DEEPEST: usize = 32;
+
+/// A number that a tool keeps, either way from zero.
+const LARGEST: f64 = 1e18;
 
 /// What is wrong with a project, in words.
 pub(super) fn check(project: &Project) -> Result<(), String> {
@@ -61,6 +71,10 @@ pub(super) fn check(project: &Project) -> Result<(), String> {
         is_sound_calibration(&project.calibration, clip),
         "Its scale or axes are impossible.",
     )?;
+    for (key, part) in &project.tools {
+        check_text(key, "The key of a tool")?;
+        check_part(part)?;
+    }
     project
         .objects
         .iter()
@@ -73,7 +87,7 @@ fn need(good: bool, problem: &str) -> Result<(), String> {
 
 /// Every text that a project holds has to pass this, because it may end up on a
 /// screen or in a table. The message must not repeat it.
-fn check_text(text: &str, what: &str) -> Result<(), String> {
+pub(super) fn check_text(text: &str, what: &str) -> Result<(), String> {
     if text.chars().count() > LONGEST {
         return Err(format!("{what} is too long."));
     }
@@ -90,6 +104,32 @@ pub fn quoted(text: &str) -> String {
     match whole.char_indices().nth(MOST) {
         Some((end, _)) => format!("{}…\"", &whole[..end]),
         None => whole,
+    }
+}
+
+/// Whether what a tool keeps can be saved, whatever it means.
+pub(super) fn check_part(part: &Value) -> Result<(), String> {
+    let mut left = MOST_PIECES;
+    check_piece(part, DEEPEST, &mut left)
+}
+
+fn check_piece(piece: &Value, deeper: usize, left: &mut usize) -> Result<(), String> {
+    need(*left > 0 && deeper > 0, "A tool has too much in it.")?;
+    *left -= 1;
+    match piece {
+        Value::Null | Value::Bool(_) => Ok(()),
+        Value::Number(number) => need(
+            number.as_f64().is_some_and(|n| n.abs() <= LARGEST),
+            "A number that a tool keeps is impossible.",
+        ),
+        Value::String(text) => check_text(text, "A text that a tool keeps"),
+        Value::Array(all) => all
+            .iter()
+            .try_for_each(|piece| check_piece(piece, deeper - 1, left)),
+        Value::Object(all) => all.iter().try_for_each(|(name, piece)| {
+            check_text(name, "A name that a tool keeps")?;
+            check_piece(piece, deeper - 1, left)
+        }),
     }
 }
 
