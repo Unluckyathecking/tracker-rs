@@ -20,6 +20,7 @@ pub mod geom;
 pub mod image;
 pub mod kinematics;
 pub mod measure;
+pub mod light;
 pub mod project;
 pub mod sequence;
 pub mod spectrum;
