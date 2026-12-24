@@ -58,7 +58,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { persist-credentials: false, path: lab }
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with: { persist-credentials: false, path: before, ref: cc130abe65525b5bc4f3616ae31582a8f3f2d1d5 }
+        with: { persist-credentials: false, path: before, ref: 9ae5b9b70af968b760168d1e0d58dd9a67a1194d }
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { persist-credentials: false, path: after, ref: seen-frame }
       - run: rustup show active-toolchain || rustup toolchain install
@@ -85,13 +85,16 @@ jobs:
           git -C after checkout --quiet .
           python3 lab/lab/patch.py delay after
           build after delay
+          git -C after checkout --quiet .
+          python3 lab/lab/patch.py tell after
+          build after tell
           sha256sum built/*
           test -z "$(sha256sum built/* | cut -c1-64 | sort | uniq -d)"
           python3 lab/lab/clip.py work
           CLIP_SCALE=3 python3 lab/lab/clip.py work3
       - name: Test
         run: bash lab/lab/linux.sh 2>&1 | tee work/results.txt
-      - if: ${{ !cancelled() }}
+      - if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with: { name: linux, path: "work*", retention-days: 5 }
 
@@ -107,7 +110,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { persist-credentials: false, path: after, ref: old-graphics }
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with: { persist-credentials: false, path: before, ref: cc130abe65525b5bc4f3616ae31582a8f3f2d1d5 }
+        with: { persist-credentials: false, path: before, ref: 9ae5b9b70af968b760168d1e0d58dd9a67a1194d }
       - run: rustup show active-toolchain || rustup toolchain install
         working-directory: after
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
@@ -128,9 +131,11 @@ jobs:
           }
           build 960
           build 960-blind blind
+          build 960-latency latency
           build 2048 2048
           build 2048-blind 2048 blind
           build delay delay
+          build tell tell
           export CARGO_TARGET_DIR=$PWD/target
           cd ../before
           find crates -name '*.rs' -exec touch {} +
@@ -147,6 +152,6 @@ jobs:
           python3 lab/lab/clip.py work
       - name: Test
         run: bash lab/lab/windows.sh 2>&1 | tee work/results.txt
-      - if: ${{ !cancelled() }}
+      - if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with: { name: windows, path: work, retention-days: 5 }

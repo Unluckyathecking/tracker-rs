@@ -68,6 +68,8 @@ def fill():
     """Make the program's window as large as the screen."""
     if WINDOWS:
         user.ShowWindow(user.FindWindowW(None, "Open Physics Tracker"), 3)
+        if os.environ.get("FRONT") == "old":
+            return
         time.sleep(0.5)
         # Windows gives the keys to a window once its title has been clicked.
         click(width() // 2, 10)
@@ -103,7 +105,8 @@ def clear():
 
 
 def start(command, log):
-    clear()
+    if os.environ.get("FRONT") != "old":
+        clear()
     return subprocess.Popen(command, stdout=log, stderr=log)
 
 

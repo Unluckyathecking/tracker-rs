@@ -118,21 +118,26 @@ try:
         after = number(place)
         looks.append((before, after, begin))
 
+    # How long a picture takes here, so that some clicks are too early and some are not.
+    beat = float(os.environ.get("BEAT", 0.1))
+
     def settle():
-        time.sleep(2)
+        time.sleep(2 + 2 * beat)
 
     if way != "rate":
         # The first mark opens the graph, which makes the picture smaller.
         shoot(0)
         settle()
-        place = find_picture()
+
+        def moved_on():
+            found = find_picture()
+            return found if found and found != place and number(found) == 1 else None
+
+        place = desk.wait("the second picture", moved_on)
         desk.save(folder / f"{name}-{way}-marked.png")
         # The picture moved under the mouse, so the magnifier may cover the number.
         desk.move(*on_screen(place, spot(1)))
         settle()
-
-    # How long a picture takes here, so that some clicks are too early and some are not.
-    beat = float(os.environ.get("BEAT", 0.1))
 
     def pause():
         time.sleep(random.choice((0, 0, 0.3, 0.6, 1, 1.5, 2, 3)) * beat)
@@ -161,12 +166,18 @@ try:
             pause()
     elif way == "refuse":
         # What a person sees after a click that came too early.
-        for count in range(1, 4):
-            shoot(count)
+        shoot(1)
+        time.sleep(0.1)
+        shoot(2)
         begin = time.monotonic()
         for look in range(1, 9):
             time.sleep(max(0, begin + look * beat / 2 - time.monotonic()))
             desk.save(folder / f"{name}-refused-{look}.png")
+    elif way == "burst":
+        for count in range(1, 31):
+            shoot(count)
+            if count % 3 == 0:
+                time.sleep(4 * beat + 0.5)
     elif way == "pace":
         waits = []
         for count in range(1, 101):
@@ -248,5 +259,20 @@ print(
     f"RESULT {name} {way}: {wrong} wrong of {len(marks)} saved, from {len(looks)} clicks; "
     f"{between} saved while the picture changed, {elsewhere} at a place where nobody clicked"
 )
+told = [line.split() for line in (folder / f"{name}-{way}.log").read_text(errors="replace").splitlines() if line]
+downs = {line[1] for line in told if line[0] == "down" and line[-1] == "true"}
+silent = set()
+if downs:
+    used = {line[1] for line in told if line[0] == "used"}
+    refused = {line[1] for line in told if line[0] == "refused"}
+    said = {nth for line in told if line[0] == "said" for nth in line[1:]}
+    why = [line[2] for line in told if line[0] == "refused"]
+    # What was refused for its frame had been about to be used.
+    silent = downs - (used - refused) - said
+    print(
+        f"RESULT {name} {way}: {len(looks)} clicks made, {len(downs)} heard of on the picture; "
+        f"{len(downs & (used - refused))} used, {len(downs & said)} said to be refused {dict((w, why.count(w)) for w in set(why))}, "
+        f"{len(silent)} neither"
+    )
 # A mark that an unfair click replaced is lost, and cannot be counted here.
-sys.exit(2 if wrong or elsewhere else 0)
+sys.exit(2 if wrong or elsewhere or silent else 0)
