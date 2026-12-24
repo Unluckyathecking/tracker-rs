@@ -4,13 +4,15 @@ on:
     branches: [link-lab]
 permissions:
   contents: read
+  # For the rows of an earlier run.
+  actions: read
 concurrency:
   group: links-${{ github.ref }}
   cancel-in-progress: true
 jobs:
   measure:
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 30
     defaults:
       run:
         shell: bash
@@ -18,27 +20,25 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - run: rustup show active-toolchain || rustup toolchain install
-      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg python3-numpy
-      - run: cargo build --release --locked -p tracker-core --example links
-      - name: Check the measurement on errors of known links
-        run: |
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends python3-numpy
+      - run: |
+          gh run download 51594086228 -n links -D turning
+          gh run download 51598398456 -n links -D still
+        env:
+          GH_TOKEN: ${{ github.token }}
+      - run: |
+          mkdir out
           /usr/bin/python3 measure/check.py >known.csv
-          /usr/bin/python3 measure/links.py known.csv | tee known.txt
-      - run: |
-          ffmpeg -version | head -1
-          time target/release/examples/links made more >made.csv
-          wc -l made.csv
-      - run: |
-          /usr/bin/python3 measure/links.py made.csv | tee made.txt
-          /usr/bin/python3 measure/summary.py made.csv "rate=30 noise=2 spin=0 shutter=0 click=exact" | tee summary.txt
+          /usr/bin/python3 measure/links.py known.csv | tee out/known.txt
+          for kind in "turning 0.05" "still 0"; do
+            set -- $kind
+            /usr/bin/python3 measure/links.py $1/made.csv | tee out/$1.txt
+            /usr/bin/python3 measure/summary.py $1/made.csv \
+              "rate=30 noise=2 spin=$2 shutter=0 click=exact" | tee out/$1-summary.txt
+          done
       - if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: links
-          path: |
-            known.txt
-            made.txt
-            summary.txt
-            made.csv
+          path: out
           retention-days: 7

@@ -14,17 +14,18 @@ Across and down are counted together. The columns are
   about a parabola    what a fit is left with
   g, v     how many times larger the error of the fitted acceleration and speed is than
            separate errors of this size would make it
-  d3-d5    the link that best explains the 3rd, 4th and 5th differences of the places
+  12 20 30 the link and its uncertainty from the places alone, cut into pieces of so many
+           frames with a cubic taken off each
 
 A link is the correlation between the errors of two frames that far apart. Taking a mean or
 a curve off makes even separate errors look a little opposed. That is allowed for, so they
 give 0.
 
-Without the truth, the first columns cannot be had: a wrong curve would look like a link. A
-4th difference is nothing for any path that is a cubic over 5 frames, so `d3 d4 d5` need no
-curve. A wrong path makes the three disagree, as each order removes most of what is left of
-a smooth path and none of the errors. But they see only links that fade within a few
-frames. A slow error is lost to them, as a path would be.
+Without the truth, the first columns cannot be had: a wrong curve would look like a link.
+But any smooth path is close to a cubic over a short piece. What the cubic misses grows about
+16 times when a piece is twice as long, and a real link stays the same. So trust the link
+where `12 20 30` agree, and where they climb only the shortest, if any. Errors that change
+slowly over a whole clip follow the cubic too, and are lost.
 
 --against gives the link of the difference between two tracks, not of the error in one.
 What goes wrong the same way in both cancels, and what each does by itself adds up.
@@ -34,7 +35,6 @@ import csv
 import re
 import sys
 from collections import defaultdict
-from math import comb
 
 import numpy as np
 
@@ -120,28 +120,56 @@ def fit_errors(error):
     return np.array(out)
 
 
-def from_differences(places, order):
-    """The evenly fading link that explains the differences best."""
-    sums, counts = np.zeros(7), np.zeros(7)
+FADES = np.arange(-0.5, 0.96, 0.05)
+EXPECTED = {}
+
+
+def expected(ok):
+    """What links of each strength leave of the products, for a piece with these frames."""
+    key = ok.tobytes()
+    if key not in EXPECTED:
+        n = len(ok)
+        x = np.vander(np.linspace(-1, 1, n)[ok], 4)
+        kept = np.zeros((n, n))
+        kept[np.ix_(ok, ok)] = np.eye(len(x)) - x @ np.linalg.pinv(x)
+        apart = np.abs(np.subtract.outer(np.arange(n), np.arange(n))).astype(float)
+        left = [kept @ (fade**apart) @ kept for fade in FADES]
+        EXPECTED[key] = np.array([[np.trace(m, k) for k in range(4)] for m in left])
+    return EXPECTED[key]
+
+
+def best_link(seen, wanted):
+    shape = wanted[:, 1:] / wanted[:, :1]
+    off = ((seen[1:] / seen[0] - shape) ** 2).sum(axis=1)
+    k = int(np.argmin(off))
+    if 0 < k < len(FADES) - 1:
+        a, b, c = off[k - 1 : k + 2]
+        return FADES[k] + 0.05 * 0.5 * (a - c) / (a - 2 * b + c)
+    return FADES[k]
+
+
+def from_pieces(places, length):
+    """The evenly fading link that explains the places best, its uncertainty, and how many
+    pieces they were cut into."""
+    seen, wanted = [], []
     for p in places:
-        d = np.diff(p, order, axis=0)
-        for k in range(min(7, len(d))):
-            pairs = d[: len(d) - k] * d[k:]
-            sums[k] += np.nansum(pairs)
-            counts[k] += (~np.isnan(pairs)).sum()
-    if counts[0] < 30:
-        return np.nan, int(counts[0])
-    seen = sums / np.maximum(counts, 1)
-    lag = np.arange(7)
-    best = np.inf, np.nan
-    for fade in np.arange(-0.5, 0.99, 0.01):
-        shape = sum(
-            (-1) ** m * comb(2 * order, order + m) * fade ** np.abs(lag + m).astype(float)
-            for m in range(-order, order + 1)
-        )
-        off = ((seen / seen[0] - shape / shape[0]) ** 2).sum()
-        best = min(best, (off, fade))
-    return best[1], int(counts[0])
+        for start in range(0, len(p) - length + 1, length):
+            for piece in p[start : start + length].T:
+                ok = ~np.isnan(piece)
+                if ok.sum() < max(8, 0.7 * length):
+                    continue
+                x = np.vander(np.linspace(-1, 1, length)[ok], 4)
+                left = np.zeros(length)
+                left[ok] = piece[ok] - x @ (np.linalg.pinv(x) @ piece[ok])
+                seen.append([(left[: length - k] * left[k:]).sum() for k in range(4)])
+                wanted.append(expected(ok))
+    if len(seen) < 4:
+        return np.nan, np.nan, len(seen)
+    seen, wanted = np.array(seen), np.array(wanted)
+    rng = np.random.default_rng(1)
+    draws = rng.integers(0, len(seen), (100, len(seen)))
+    of = lambda i: best_link(seen[i].sum(axis=0), wanted[i].sum(axis=0))
+    return of(np.arange(len(seen))), np.std([of(i) for i in draws]), len(seen)
 
 
 def measure(name, group):
@@ -186,8 +214,7 @@ def measure(name, group):
             "v": rms(ratios[:, 1]),
         }
     places = [p for p, *_ in kept]
-    found = [from_differences(places, order) for order in (3, 4, 5)]
-    return out | {"d": [link for link, _ in found], "count": found[0][1]}
+    return out | {"pieces": [from_pieces(places, length) for length in (12, 20, 30)]}
 
 
 HEAD = (
@@ -195,7 +222,8 @@ HEAD = (
     + "".join(f" {'+' + str(k):>5}" for k in SHOWN) + " about the mean |"
     + "".join(f" {'+' + str(k):>5}" for k in SHOWN) + " about offset, turn |"
     + "".join(f" {'+' + str(k):>5}" for k in SHOWN) + " about a parabola |"
-    + "    g    v |    d3    d4    d5  count"
+    + "    g    v |"
+    + "".join(f"  link    ±  of {n}" for n in (12, 20, 30))
 )
 
 
@@ -207,8 +235,8 @@ def text(name, m):
         line += "".join(f" {m[k]:6.4f}" for k in sizes) + " |"
         line += "|".join(links(m[k]) for k in ("mean", "turn", "curve"))
         line += f" | {m['g']:4.2f} {m['v']:4.2f} |"
-    if "d" in m:
-        line += links(m["d"]) + f" {m['count']:6}"
+    if "pieces" in m:
+        line += "".join(f" {a:5.2f} {b:4.2f} {n:5}" for a, b, n in m["pieces"])
     return line
 
 

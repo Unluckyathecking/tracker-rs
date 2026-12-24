@@ -36,7 +36,8 @@ for name, ms in sets.items():
         "curve +1": lambda m: m["curve"][0],
         "g": lambda m: m["g"],
         "v": lambda m: m["v"],
-        "d4": lambda m: m["d"][1],
+        "12": lambda m: m["pieces"][0][0],
+        "20": lambda m: m["pieces"][1][0],
     }.items():
         v = [get(m) for m in ms]
         line += f"| {what} {np.median(v):.3f} ({min(v):.3f} {max(v):.3f}) "
