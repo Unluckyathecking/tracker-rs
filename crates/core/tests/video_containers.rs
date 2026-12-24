@@ -156,3 +156,27 @@ fn a_clip_filmed_with_the_phone_on_its_side() {
     assert_eq!((frame.width, frame.height), (HEIGHT, WIDTH));
     assert!(frame.data[0].abs_diff(grey(5)) <= 1);
 }
+
+/// MPEG-TS seeks can land between whole pictures, and ffmpeg 6 then fills in the
+/// missing HEVC references with grey and carries on.
+#[test]
+fn an_hevc_stream_joined_between_whole_pictures() {
+    let from = source("hevc-source.mkv");
+    let x265 = "keyint=60:min-keyint=60:scenecut=0:log-level=error";
+    let encoders = [
+        ["-c:v", "libx265", "-x265-params", x265],
+        ["-c:v", "libkvazaar", "-kvazaar-params", "period=64"],
+    ];
+    let usable = Command::new(find_ffmpeg().unwrap())
+        .args(["-hide_banner", "-encoders"])
+        .output()
+        .unwrap();
+    let usable = String::from_utf8_lossy(&usable.stdout).into_owned();
+    let encoder = encoders.iter().find(|e| usable.contains(e[1]));
+    let encoder = encoder.expect("this test needs an ffmpeg that can write HEVC");
+    let quality = ["-b:v", "2M"];
+    check(
+        &convert(&[], &from.0, &[&encoder[..], &quality].concat(), "hevc.ts"),
+        0,
+    );
+}
