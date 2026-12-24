@@ -7,7 +7,7 @@ use throw::{
     CLICK, Coverage, G, HEIGHT, analyse, error, follow_linked, mark, place, project, time,
 };
 use tracker_core::analysis::{Analysis, Quantity, Row};
-use tracker_core::fit::{Datum, fit_runs};
+use tracker_core::fit::{Datum, Doubt, fit_runs};
 use tracker_core::geom::{Measured, Point};
 use tracker_core::project::{ClipRange, Mark, Project, TrackedObject};
 use tracker_core::synth::Noise;
@@ -298,4 +298,55 @@ fn the_mark_that_is_zero_is_exactly_zero() {
         let expected = usize::from(!elsewhere.iter().any(|what| name.contains(what)));
         assert_eq!(zeros, expected, "{name}");
     }
+}
+
+#[test]
+fn which_shortfalls_already_come_with_a_doubt() {
+    const NAMES: [&str; 3] = ["height", "speed", "g"];
+    for link in [0.0, 0.45] {
+        let mut rng = Noise::new(32);
+        // Clips, those with a doubt, those held, held with a doubt.
+        let mut counts: BTreeMap<String, [u32; 4]> = BTreeMap::new();
+        let mut notes: BTreeMap<&str, BTreeMap<String, u32>> = BTreeMap::new();
+        for _ in 0..CLIPS {
+            for (name, project) in clips(link, &mut rng) {
+                let (start, height) = true_zero(&project);
+                let truth = [place(start).y - height, 1275.0 - G * start, -G];
+                let analysis = analyse(&project);
+                let fit = analysis.fit(HEIGHT).unwrap();
+                assert!(!fit.doubts.contains(&Doubt::Misses));
+                let doubt = fit.doubts.contains(&Doubt::TooShort);
+                for note in &analysis.notes {
+                    *notes.entry(name).or_default().entry(note.clone()).or_default() += 1;
+                }
+                let row = analysis.rows.last().unwrap();
+                let last = analysis.value(row, Quantity::Y).unwrap();
+                let end = place(time(row.frame)).y - height;
+                let found = fit.parameters.iter().copied().zip(truth);
+                let whats = NAMES.into_iter().zip(found);
+                for (what, (m, truth)) in whats.chain([("last place", (last, end))]) {
+                    let held = (m.value - truth).abs() < 1.96 * m.sigma;
+                    let count = counts.entry(format!("{name} | {what}")).or_default();
+                    count[0] += 1;
+                    count[1] += u32::from(doubt);
+                    count[2] += u32::from(held);
+                    count[3] += u32::from(held && doubt);
+                }
+            }
+        }
+        for (name, [all, doubted, held, both]) in counts {
+            let share = |a: u32, b: u32| 100.0 * f64::from(a) / f64::from(b.max(1));
+            println!(
+                "ROW link {link} | {name} | held {:.1} | doubt shown {:.1} | held with {:.1} | \
+                 held without {:.1} | wrong and no doubt {:.1}",
+                share(held, all),
+                share(doubted, all),
+                share(both, doubted),
+                share(held - both, all - doubted),
+                share(all - doubted - (held - both), all)
+            );
+        }
+        println!("ROW notes {link} {notes:#?}");
+    }
+    panic!("to show the rows");
 }
