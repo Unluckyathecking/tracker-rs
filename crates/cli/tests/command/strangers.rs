@@ -54,6 +54,14 @@ fn names_are_shown_but_never_in_a_command() {
     let mut list = said.lines().filter(|line| line.starts_with("  "));
     assert!(list.all(|line| line.len() < 60), "{said}");
     assert!(!said.contains("ran"), "{said}");
+    // The other object's table counts from this one.
+    let said = folder.works(&["export", "long", "--object-number", "2"]);
+    assert!(
+        said.notes.contains("another object, \"a  "),
+        "{}",
+        said.notes
+    );
+    assert!(!said.notes.contains("ran"), "{}", said.notes);
 }
 
 #[test]
