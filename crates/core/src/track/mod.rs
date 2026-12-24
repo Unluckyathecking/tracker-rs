@@ -171,7 +171,11 @@ impl Tracker {
             last: image.clone(),
             misses: 0,
             lost: None,
-            start: Start::new(image, &object),
+            start: if std::env::var("NOCHECK").is_ok() {
+                None
+            } else {
+                Start::new(image, &object)
+            },
             unproven: 0,
         })
     }

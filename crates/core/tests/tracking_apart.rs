@@ -239,3 +239,60 @@ fn a_ball_that_fills_its_circle_is_not_cut() {
         }
     }
 }
+
+#[test]
+fn lab() {
+    let from: u64 = std::env::var("FROM").unwrap().parse().unwrap();
+    for whole in [false, true] {
+        for (name, sizes) in [("small", (6.0, 20.0)), ("large", (30.0, 60.0))] {
+            for coloured in [false, true] {
+                let mut t = [0; 4];
+                let (mut over1, mut over2, mut cut, mut worst) = (0, 0, 0, 0.0f64);
+                for seed in from..from + 400 {
+                    let s = scene(seed, sizes, whole, coloured);
+                    let Ok((off, end)) = std::panic::catch_unwind(|| slide(&s, seed)) else {
+                        t[3] += 1;
+                        continue;
+                    };
+                    t[if off > 0.5 { 2 } else { usize::from(!end) }] += 1;
+                    println!("RUN block {whole} {name} {coloured} {seed} {off:.3} {end}");
+                    let first = s.picture(0, seed);
+                    cut += usize::from(Object::sized(&first, s.at(0.0), s.radius).is_cut(&first));
+                    over1 += usize::from(off > 0.1);
+                    over2 += usize::from(off > 0.2);
+                    worst = worst.max(off);
+                }
+                println!(
+                    "LAB block whole {whole} {name} coloured {coloured}: {} followed, {} asked, {} wrong, {} crashed, over .1 {over1}, over .2 {over2}, worst {worst:.2}, warned {cut}",
+                    t[0], t[1], t[2], t[3]
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn a_time() {
+    for radius in [8.0, 15.0, 30.0, 60.0, 120.0] {
+        let (mut spent, mut count) = (vec![], 0);
+        for seed in 0..12 {
+            let s = scene(seed, (radius, radius), true, false);
+            let first = s.picture(0, seed);
+            let object = Object::sized(&first, s.at(0.0), s.radius);
+            let mut tracker = Tracker::new(&first, object, 0.0).unwrap();
+            for k in (1..12).take_while(|k| s.in_view(s.at(f64::from(*k)))) {
+                let picture = s.picture(k as usize, seed);
+                let t = std::time::Instant::now();
+                let _ = std::hint::black_box(tracker.step(picture, f64::from(k) / 30.0));
+                spent.push(1000.0 * t.elapsed().as_secs_f64());
+                count += 1;
+            }
+        }
+        spent.sort_by(f64::total_cmp);
+        println!(
+            "LAB time radius {radius}: median {:.2} ms, 95 % {:.2} ms, of {count} pictures",
+            spent[count / 2],
+            spent[95 * count / 100]
+        );
+    }
+}
