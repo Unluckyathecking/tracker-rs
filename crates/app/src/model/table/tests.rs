@@ -1,0 +1,266 @@
+use super::*;
+use crate::model::testing::{opened, tracked};
+use crate::model::{Kind, Way};
+use tracker_core::calibration::Scale;
+use tracker_core::geom::Point;
+use tracker_core::project::TrackedObject;
+use tracker_core::table::Value;
+
+/// A throw with these frames tracked, those left out, and a column from a tool.
+fn session(frames: impl IntoIterator<Item = usize>, left_out: &[usize]) -> Session {
+    let mut opened = opened();
+    let (a, b) = (Point::new(50.0, 100.0), Point::new(50.0, 200.0));
+    opened.project.calibration.scale = Some(Scale::Line { a, b, length: 1.0 });
+    opened.project.calibration.unit = "m".into();
+    let mut object = TrackedObject::new("Ball");
+    let marks = frames
+        .into_iter()
+        .map(|frame| (frame, tracked(frame, 0, 0)));
+    object.marks.extend(marks);
+    object.left_out.extend(left_out);
+    opened.project.objects.push(object);
+    let mut session = Session::new(opened);
+    let used = session.analysis().rows.iter().map(|row| row.frame as f64);
+    let twice = used
+        .map(|frame| Value::new(2.0 * frame, None))
+        .collect::<Vec<_>>();
+    session.set_tool_columns(vec![Column::numbers("Twice", "", "", twice)]);
+    session
+}
+
+fn names(view: &View) -> Vec<&str> {
+    let columns = view.table.columns().iter();
+    columns.map(|column| column.name.as_str()).collect()
+}
+
+fn frames(view: &View) -> Vec<usize> {
+    let lines = 0..view.lines.len();
+    lines.map(|line| view.frame(line).unwrap()).collect()
+}
+
+fn column(view: &View, name: &str) -> usize {
+    names(view).iter().position(|n| *n == name).unwrap()
+}
+
+fn cells(text: &str) -> Vec<Vec<&str>> {
+    text.lines()
+        .map(|line| line.split('\t').collect())
+        .collect()
+}
+
+#[test]
+fn it_starts_with_time_the_place_and_what_is_on_the_graph() {
+    let mut session = session(0..10, &[]);
+    let mut sheet = Sheet::default();
+    let place = ["Time", "Position along x", "Position along y"];
+    assert_eq!(
+        names(&sheet.view(&session)),
+        [&place[..], &["Twice"]].concat()
+    );
+    session.draw(Kind::Velocity, Way::Up);
+    let with_graph = [&place[..], &["Velocity along y", "Twice"]].concat();
+    assert_eq!(names(&sheet.view(&session)), with_graph);
+
+    sheet.show_column("Frame", true);
+    sheet.show_column("Position along x", false);
+    let chosen = [
+        "Time",
+        "Frame",
+        "Position along y",
+        "Velocity along y",
+        "Twice",
+    ];
+    assert_eq!(names(&sheet.view(&session)), chosen);
+    let view = sheet.view(&session);
+    assert!(view.choices.iter().all(|choice| choice.name != "Time"));
+    let shown = view.choices.iter().filter(|choice| choice.is_shown);
+    assert_eq!(shown.count(), 4);
+}
+
+#[test]
+fn a_heading_sorts_up_then_down_then_by_time_and_the_project_stays() {
+    let session = session(0..10, &[]);
+    let before = session.project().clone();
+    let mut sheet = Sheet::default();
+    let name = "Position along x";
+    let across = |view: &View| {
+        let k = column(view, name);
+        let values = (0..10).map(|row| view.table.columns()[k].value(row).unwrap().value());
+        values.collect::<Vec<f64>>()
+    };
+    sheet.turn(name);
+    assert_eq!(sheet.direction(name), Some(Direction::Up));
+    assert!(across(&sheet.view(&session)).is_sorted());
+    sheet.turn(name);
+    let down = sheet.view(&session);
+    assert!(across(&down).is_sorted_by(|a, b| a >= b));
+    // What a tool gave stays beside its frame.
+    let twice = &down.table.columns()[column(&down, "Twice")];
+    for (line, frame) in frames(&down).into_iter().enumerate() {
+        assert_eq!(twice.value(line).unwrap().value(), 2.0 * frame as f64);
+    }
+    sheet.turn(name);
+    assert_eq!(sheet.direction("Time"), Some(Direction::Up));
+    assert_eq!(frames(&sheet.view(&session)), (0..10).collect::<Vec<_>>());
+    // Time only goes back and forth.
+    sheet.turn("Time");
+    assert_eq!(sheet.direction("Time"), Some(Direction::Down));
+    sheet.turn("Time");
+    assert_eq!(sheet.direction("Time"), Some(Direction::Up));
+    assert_eq!(session.project(), &before);
+}
+
+#[test]
+fn a_hidden_column_does_not_keep_the_rows_in_its_order() {
+    let session = session(0..10, &[]);
+    let mut sheet = Sheet::default();
+    sheet.sort(Some(("Position along x", Direction::Down)));
+    sheet.show_column("Position along x", false);
+    assert_eq!(frames(&sheet.view(&session)), (0..10).collect::<Vec<_>>());
+}
+
+#[test]
+fn gaps_and_points_left_out_have_lines_of_their_own() {
+    let session = session([0, 1, 2, 3, 7, 8, 9], &[2]);
+    let mut sheet = Sheet::default();
+    let view = sheet.view(&session);
+    assert_eq!(frames(&view), [0, 1, 2, 3, 4, 7, 8, 9]);
+    assert_eq!(view.words(4), "3 frames have no point");
+    assert!(view.words(2).ends_with(", left out"), "{}", view.words(2));
+    assert_eq!((view.line_of(5), view.line_of(7)), (Some(4), Some(5)));
+    assert_eq!(view.line_of(20), None);
+    let twice = column(&view, "Twice");
+    assert_eq!(view.text(2, twice, Decimal::Point), "");
+    assert_eq!(view.text(3, twice, Decimal::Point), "6");
+    assert!(view.why_empty(2, twice).unwrap().contains("left out"));
+
+    // They are not between anything once the rows are in another order.
+    sheet.turn("Twice");
+    let sorted = sheet.view(&session);
+    assert_eq!(sorted.lines.len(), 7);
+    assert_eq!(sorted.missing(), 3);
+    assert_eq!((sorted.next_gap(0), sorted.next_gap(4)), (Some(4), Some(4)));
+}
+
+#[test]
+fn an_empty_cell_can_say_why() {
+    let session = session(0..2, &[]);
+    let mut sheet = Sheet::default();
+    sheet.show_column("Velocity along y", true);
+    let view = sheet.view(&session);
+    let velocity = column(&view, "Velocity along y");
+    let why = view.why_empty(0, velocity).unwrap();
+    assert!(why.contains("three points"), "{why}");
+    assert_eq!(view.why_empty(0, 0), None);
+}
+
+#[test]
+fn numbers_are_rounded_to_suit_their_uncertainty() {
+    let session = session(0..10, &[]);
+    let view = Sheet::default().view(&session);
+    let (up, row) = (column(&view, "Position along y"), 3);
+    let value = view.table.columns()[up].value(row).unwrap();
+    let rounded = value.rounded(Decimal::Point).replace('-', "−");
+    assert!(rounded.contains(" ± "), "{rounded}");
+    assert_eq!(view.text(row, up, Decimal::Point), rounded);
+    assert_eq!(
+        view.text(row, up, Decimal::Comma),
+        rounded.replace('.', ",")
+    );
+    let clock = format!("{} s", view.text(row, 0, Decimal::Point));
+    assert_eq!(clock, session.clock(3));
+}
+
+#[test]
+fn the_whole_table_is_copied_with_every_digit_and_each_uncertainty() {
+    let session = session([0, 1, 2, 3, 7, 8, 9], &[2]);
+    let mut sheet = Sheet::default();
+    let view = sheet.view(&session);
+    // One cell is only where the keyboard is.
+    sheet.select(Cell { line: 1, column: 1 });
+    let (text, said) = sheet.copy(&view, Style::Full).unwrap();
+    assert!(
+        said.starts_with("Copied the whole table, 7 rows."),
+        "{said}"
+    );
+    let rows = cells(&text);
+    let at = |name: &str| {
+        let place = rows[0].iter().position(|heading| *heading == name);
+        place.unwrap_or_else(|| panic!("{name} in {:?}", rows[0]))
+    };
+    assert_eq!(rows.len(), 8);
+    assert!(rows.iter().all(|row| row.len() == rows[0].len()));
+    let up = view.table.columns()[column(&view, "Position along y")]
+        .value(3)
+        .unwrap();
+    let cell = |name: &str| rows[4][at(name)].parse::<f64>().unwrap();
+    assert_eq!(cell("y / m"), up.value());
+    assert_eq!(cell("± y / m (95 %)"), up.half().unwrap());
+    assert_eq!(rows[3][at("left out")], "yes");
+    assert_eq!(rows[5][at("Just before this")], "3 frames without a point");
+    assert!(rows[1][at("Notes")].contains("95 %"));
+}
+
+#[test]
+fn only_the_selected_cells_are_copied_in_the_order_on_show() {
+    let session = session(0..10, &[]);
+    let mut sheet = Sheet {
+        comma: true,
+        ..Sheet::default()
+    };
+    sheet.turn("Twice");
+    sheet.turn("Twice");
+    let view = sheet.view(&session);
+    // From below to above, as well.
+    let (up, twice) = (column(&view, "Position along y"), column(&view, "Twice"));
+    sheet.select(Cell {
+        line: 2,
+        column: twice,
+    });
+    sheet.extend(Cell {
+        line: 0,
+        column: up,
+    });
+    let (text, said) = sheet.copy(&view, Style::AsShown).unwrap();
+    assert!(said.starts_with("Copied 2 columns from 3 rows."), "{said}");
+    let rows = cells(&text);
+    assert_eq!(rows[0], ["y / m", "Twice", "Notes"]);
+    assert_eq!(rows[1][0], view.text(0, up, Decimal::Comma));
+    assert!(rows[1][0].contains(',') && rows[1][0].contains(" ± "));
+    let twice: Vec<&str> = rows[1..].iter().map(|row| row[1]).collect();
+    assert_eq!(twice, ["18", "16", "14"]);
+    assert!(rows[1][2].contains("95 %"), "{:?}", rows[1]);
+}
+
+#[test]
+fn a_change_of_the_project_or_the_order_forgets_the_selection() {
+    let mut session = session(0..10, &[]);
+    let mut sheet = Sheet::default();
+    let view = sheet.view(&session);
+    sheet.select_all(&view);
+    assert_eq!(sheet.selection().unwrap().lines(), 0..=9);
+    assert_eq!(sheet.selection().unwrap().columns(), 0..=3);
+    sheet.view(&session);
+    assert!(sheet.selection().is_some());
+    session.show(4);
+    session.remove_point();
+    let view = sheet.view(&session);
+    assert!(sheet.selection().is_none());
+    assert_eq!(view.table.rows(), 9);
+
+    sheet.select_column(&view, 1, false);
+    sheet.select_column(&view, 2, true);
+    assert_eq!(sheet.selection().unwrap().columns(), 1..=2);
+    sheet.turn("Time");
+    assert!(sheet.selection().is_none());
+}
+
+#[test]
+fn a_clip_without_points_has_an_empty_table() {
+    let session = Session::new(opened());
+    let mut sheet = Sheet::default();
+    let view = sheet.view(&session);
+    sheet.select_all(&view);
+    assert!(view.lines.is_empty() && sheet.copy(&view, Style::Full).is_none());
+    assert_eq!((view.frame(0), view.next_gap(0)), (None, None));
+}

@@ -1,0 +1,188 @@
+//! The table in the place of the graph: its buttons, and what to know about it.
+
+mod grid;
+mod head;
+
+use super::remarks::{Headline, say};
+use super::screen::Screen;
+use crate::model::{Choice, Session, Sheet, Style, View, without_point};
+use eframe::egui::containers::menu::{MenuButton, MenuConfig};
+use eframe::egui::{
+    Button, CentralPanel, Frame, Label, Margin, Panel, PopupCloseBehavior, RichText, ScrollArea, Ui,
+};
+use std::rc::Rc;
+
+/// What stays of the table from one moment to the next.
+#[derive(Default)]
+pub struct Pane {
+    pub is_open: bool,
+    sheet: Sheet,
+    /// How wide the columns of a view have to be.
+    widths: Option<(Rc<View>, Vec<f32>)>,
+    /// The frame that was last scrolled to.
+    followed: Option<usize>,
+    /// What came of copying.
+    said: Option<String>,
+}
+
+impl Pane {
+    fn copy(&mut self, ui: &Ui, view: &View, style: Style) {
+        let copied = self.sheet.copy(view, style);
+        let nothing = || "There are no points to copy yet.".to_owned();
+        self.said = Some(copied.map_or_else(nothing, |(text, said)| {
+            ui.ctx().copy_text(text);
+            said
+        }));
+    }
+
+    /// The widths for a view. One that is new begins without old news.
+    fn widths(&mut self, ui: &Ui, view: &Rc<View>) -> Vec<f32> {
+        if let Some((of, widths)) = &self.widths
+            && Rc::ptr_eq(of, view)
+        {
+            return widths.clone();
+        }
+        let widths = grid::widths(ui, view);
+        self.widths = Some((view.clone(), widths.clone()));
+        self.followed = None;
+        self.said = None;
+        widths
+    }
+}
+
+pub fn show(ui: &mut Ui, session: &mut Session, screen: &mut Screen) {
+    let mut pane = std::mem::take(&mut screen.table);
+    let view = pane.sheet.view(session);
+    bar(ui, &mut pane, &view);
+    let view = pane.sheet.view(session);
+    let widths = pane.widths(ui, &view);
+    let room = ui.available_height();
+    Panel::bottom("notes on the table")
+        .frame(Frame::new().inner_margin(Margin {
+            top: 3,
+            ..Margin::ZERO
+        }))
+        .show_separator_line(false)
+        .show(ui, |ui| {
+            if let Some(said) = &pane.said {
+                say(ui, said, false);
+            }
+            gaps(ui, session, &view);
+            notes(ui, session, screen, &view.about, room);
+        });
+    CentralPanel::no_frame().show(ui, |ui| {
+        if view.lines.is_empty() {
+            let why = session.problem().unwrap_or("There are no points yet.");
+            ui.label(why);
+        } else {
+            grid::show(ui, session, &mut pane, &view, &widths, screen.shown());
+        }
+    });
+    screen.table = pane;
+}
+
+/// On one line even at 200 %.
+fn bar(ui: &mut Ui, pane: &mut Pane, view: &View) {
+    ui.horizontal_wrapped(|ui| {
+        ui.spacing_mut().item_spacing.x = 5.0;
+        if ui.button("Show graph").clicked() {
+            pane.is_open = false;
+        }
+        // Several can be ticked before it closes.
+        let stays = MenuConfig::new().close_behavior(PopupCloseBehavior::CloseOnClickOutside);
+        MenuButton::new("Columns")
+            .config(stays.clone())
+            .ui(ui, |ui| columns(ui, &mut pane.sheet, &view.choices));
+        let selection = pane.sheet.selection();
+        let face = match selection.is_some_and(|selection| selection.is_range()) {
+            true => "Copy cells",
+            false => "Copy table",
+        };
+        let hint = "Every digit, with each uncertainty in a column of its own.";
+        if ui.button(face).on_hover_text(hint).clicked() {
+            pane.copy(ui, view, Style::Full);
+        }
+        MenuButton::new("More").config(stays).ui(ui, |ui| {
+            let hint = "Rounded, with ± beside each number. This is for reading, not for sums.";
+            if ui.button("Copy as shown").on_hover_text(hint).clicked() {
+                pane.copy(ui, view, Style::AsShown);
+                ui.close();
+            }
+            let hint = "Tick this if your spreadsheet writes 9,81 and not 9.81.";
+            ui.checkbox(&mut pane.sheet.comma, "Copy with decimal commas")
+                .on_hover_text(hint);
+        });
+    });
+}
+
+fn columns(ui: &mut Ui, sheet: &mut Sheet, choices: &[Choice]) {
+    let height = 0.6 * ui.ctx().content_rect().height();
+    ScrollArea::vertical()
+        .max_height(height)
+        .min_scrolled_height(height)
+        .show(ui, |ui| {
+            ui.label(RichText::new("Time is always shown.").small().weak());
+            for choice in choices {
+                let mut on = choice.is_shown;
+                if ui.checkbox(&mut on, &choice.label).changed() {
+                    sheet.show_column(&choice.name, on);
+                }
+            }
+        });
+}
+
+/// How many frames have no point, and a way to go from one gap to the next.
+fn gaps(ui: &mut Ui, session: &mut Session, view: &View) {
+    let missing = view.missing();
+    if missing == 0 {
+        return;
+    }
+    ui.horizontal_wrapped(|ui| {
+        let words = format!("{}.", without_point(missing));
+        ui.add(Label::new(RichText::new(words).small()).extend());
+        let button = Button::new(RichText::new("Show me").small());
+        let button = ui.add_enabled(session.is_settled(), button);
+        let hint = "Go to the next frame without a point.";
+        if button.on_hover_text(hint).clicked()
+            && let Some(frame) = view.next_gap(session.frame())
+        {
+            session.pause();
+            session.show(frame);
+        }
+    });
+}
+
+/// What the uncertainties leave out always shows. The rest is one click away.
+fn notes(ui: &mut Ui, session: &Session, screen: &mut Screen, about: &str, room: f32) {
+    let not_covered = &session.analysis().not_covered;
+    if !not_covered.is_empty() {
+        say(ui, not_covered, false);
+    }
+    let remarks = session.remarks();
+    let open = screen.detail == Some(true);
+    // Unless the strip above the video has room for it.
+    if screen.headline.is_none()
+        && let Some(headline) = Headline::new(ui, &remarks, open)
+    {
+        headline.show(ui);
+    }
+    let button = Button::selectable(open, RichText::new("More detail").small());
+    if ui.add(button.frame_when_inactive(true)).clicked() {
+        screen.detail = Some(!open);
+    }
+    if !open {
+        return;
+    }
+    let height = (0.35 * room).max(40.0);
+    ScrollArea::vertical()
+        .id_salt("more on the table")
+        .max_height(height)
+        .min_scrolled_height(height)
+        .auto_shrink([false, true])
+        .show(ui, |ui| {
+            for remark in &remarks {
+                say(ui, &remark.text, remark.is_warning);
+            }
+            say(ui, about, false);
+        });
+}

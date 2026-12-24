@@ -13,6 +13,7 @@ mod left_behind;
 mod length;
 mod pictures;
 mod session;
+mod table;
 #[cfg(test)]
 pub(crate) mod testing;
 mod words;
@@ -27,6 +28,7 @@ pub use left_behind::{Decision, LeftBehind, Unreadable};
 pub use length::Unit;
 pub use pictures::Pictures;
 pub use session::{Aim, End, Remark, Session, Step, Tool, Trouble};
+pub use table::{Cell, Choice, Line, Selection, Sheet, Style, View, without_point};
 pub use words::{
     advice, curve_hint, curve_name, equation, main_parameter, parameters, tidy_unit, told,
 };

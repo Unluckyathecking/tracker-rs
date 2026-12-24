@@ -158,6 +158,9 @@ fn words(session: &Session, screen: &Screen) -> (String, String) {
             "Click the object to track it.",
             "To start later in the clip, first move along the tape below.",
         ),
+        (Aim::Nothing | Aim::InHand, _) if screen.table.is_open => {
+            own("Here is your table.", "Click a line to see that moment.")
+        }
         (Aim::Nothing | Aim::InHand, _) => {
             own("Here is your graph.", "Click a point to see that moment.")
         }
