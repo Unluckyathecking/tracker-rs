@@ -86,10 +86,9 @@ pub fn one_line(ui: &Ui, text: String, width: f32, size: f32, ink: Color32) -> A
 
 fn words(view: &View, row: usize, column: usize) -> String {
     let text = view.text(row, column, Decimal::Point);
-    if column == 0 && view.table.is_left_out(row) {
-        format!("{text}, left out")
-    } else {
-        text
+    match view.mark(row) {
+        Some(mark) if column == 0 => format!("{text}, {mark}"),
+        _ => text,
     }
 }
 
@@ -109,10 +108,10 @@ pub fn widths(ui: &Ui, view: &View) -> Vec<f32> {
             .max_by_key(|text| text.chars().count());
         let cells = longest.map_or(0.0, width);
         let heading = width(view.heading(column)) + head::SIGN;
-        let marked = match column == 0 && view.table.any_left_out() {
-            true => width(format!("{}, left out", view.text(0, 0, Decimal::Point))),
-            false => 0.0,
-        };
+        let mut marked = (0..view.table.rows()).filter(|&row| view.mark(row).is_some());
+        let marked = marked
+            .next()
+            .map_or(0.0, |row| width(words(view, row, column)));
         // Digits are not all as wide as each other.
         cells.max(heading).max(marked) + 2.0 * PAD + 4.0
     });

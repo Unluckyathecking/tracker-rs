@@ -67,8 +67,10 @@ impl View {
         let table = Table::new(columns.map(words).collect()).expect("all have these rows");
         let marked = rows.iter().enumerate();
         let table = marked.fold(table, |table, (k, &row)| {
-            let left_out = self.table.is_left_out(row);
-            table.with_left_out(k, left_out).expect("the row is there")
+            let (left_out, to_check) = (self.table.is_left_out(row), self.table.is_to_check(row));
+            let table = table.with_left_out(k, left_out);
+            let table = table.and_then(|table| table.with_to_check(k, to_check));
+            table.expect("the row is there")
         });
         let about = [&[self.about.as_str()], &picked.column_notes()[..]].concat();
         let about = std::iter::once(about.join(" ")).chain(std::iter::repeat(String::new()));
