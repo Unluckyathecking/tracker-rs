@@ -2,7 +2,7 @@
 
 use super::dialogs::Dialog;
 use super::signs::{self, Sign};
-use super::theme::{is_short, on_header, palette};
+use super::theme::{is_short, on_header, palette, tighten};
 use super::toolbox::Toolbox;
 use super::widgets::{paint_sign, sign_button};
 use crate::NAME;
@@ -17,7 +17,7 @@ use eframe::egui::{
 /// Below this width there is room for the steps only.
 const ROOMY: f32 = 900.0;
 
-/// Below this one, exporting moves into the menu.
+/// Below this one, exporting and the tools move into the menu.
 const NARROW: f32 = 600.0;
 
 pub fn show(ui: &mut Ui, desk: &mut Desk, dialog: &mut Option<Dialog>, tools: &mut Toolbox) {
@@ -39,14 +39,11 @@ pub fn show(ui: &mut Ui, desk: &mut Desk, dialog: &mut Option<Dialog>, tools: &m
                     steps(ui, desk);
                 }
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    menu(ui, desk, dialog);
+                    menu(ui, desk, dialog, tools);
                     undo(ui, desk);
                     if !is_narrow(ui) {
                         export(ui, desk);
-                    }
-                    if desk.session_mut().is_some() && tools_button(ui) {
-                        tools.open();
-                        *dialog = Some(Dialog::Tools);
+                        tools_button(ui, desk, dialog, tools);
                     }
                     notice(ui, desk);
                 });
@@ -117,9 +114,15 @@ fn undo(ui: &mut Ui, desk: &mut Desk) {
     }
 }
 
-fn tools_button(ui: &mut Ui) -> bool {
+fn tools_button(ui: &mut Ui, desk: &mut Desk, dialog: &mut Option<Dialog>, tools: &mut Toolbox) {
+    if desk.session_mut().is_none() {
+        return;
+    }
     let button = ui.button("Tools");
-    button.on_hover_text("Find a tool by its name.").clicked()
+    if button.on_hover_text("Find a tool by its name.").clicked() {
+        tools.open();
+        *dialog = Some(Dialog::Tools);
+    }
 }
 
 fn notice(ui: &mut Ui, desk: &Desk) {
@@ -139,6 +142,10 @@ fn list(ui: &mut Ui, button: Button<'_>, items: impl FnOnce(&mut Ui)) -> Respons
         menu_style(ui.style_mut());
         ui.visuals_mut().widgets.active.bg_stroke = has_keyboard;
         ui.spacing_mut().button_padding = vec2(10.0, 4.0);
+        // Or the menu is higher than the smallest window.
+        if is_short(ui) {
+            tighten(ui);
+        }
         ui.set_min_width(210.0);
         items(ui);
     });
@@ -185,7 +192,7 @@ fn export_items(ui: &mut Ui, desk: &mut Desk) {
     }
 }
 
-fn menu(ui: &mut Ui, desk: &mut Desk, dialog: &mut Option<Dialog>) {
+fn menu(ui: &mut Ui, desk: &mut Desk, dialog: &mut Option<Dialog>, tools: &mut Toolbox) {
     let button = Button::new("").min_size(ui.spacing().interact_size);
     let response = list(ui, button, |ui| {
         files(ui, desk);
@@ -194,6 +201,7 @@ fn menu(ui: &mut Ui, desk: &mut Desk, dialog: &mut Option<Dialog>) {
             ui.add_enabled_ui(ready, |ui| {
                 ui.menu_button("Export", |ui| export_items(ui, desk));
             });
+            tools_button(ui, desk, dialog, tools);
         }
         ui.separator();
         look(ui);
