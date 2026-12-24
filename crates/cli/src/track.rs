@@ -266,6 +266,7 @@ fn follow(video: &Video, project: &mut Project, options: &Options) -> Result<Opt
         why => anyhow!(shown(&why.to_string())),
     })?;
     let mut reached = start;
+    // The first frame without it, and why, if it has not been found since.
     let mut lost = None;
     let mut damaged = None;
     for step in run.by_ref() {
@@ -287,26 +288,29 @@ fn follow(video: &Video, project: &mut Project, options: &Options) -> Result<Opt
                 mark.radius, mark.pixel.x, mark.pixel.y
             )),
             Ok(_) => lost = None,
-            // Later ones go by where it would be, not by anything seen.
+            // Later reasons come from looking only where it is expected by then.
             Err(why) => {
-                lost.get_or_insert(why);
+                lost.get_or_insert((reached, why));
             }
         }
         project.record(0, &step);
     }
     let led_nowhere = run.led_nowhere();
-    match lost {
-        Some(why) if run.gave_up() => {
-            note(&format!("Stopped at frame {reached}. {why}"));
-            let ask = project.check_before(0, reached);
-            if let Some(ask) = ask.filter(|_| !led_nowhere) {
-                note(&ask.words);
-            }
+    if let Some((from, why)) = lost {
+        note(&if run.gave_up() {
+            format!("Stopped at frame {reached}. {why}")
+        } else {
+            format!("Lost at frame {from}. {why}")
+        });
+        let ask = project.check_before(0, reached);
+        if let Some(ask) = ask.filter(|_| !led_nowhere) {
+            note(&ask.words);
         }
-        _ if reached < end && damaged.is_none() => note(&format!(
+    }
+    if reached < end && damaged.is_none() && !run.gave_up() {
+        note(&format!(
             "Note: The video has no pictures after frame {reached}, though it lists more."
-        )),
-        _ => {}
+        ));
     }
     if led_nowhere {
         project.take_back_click(0, start);
