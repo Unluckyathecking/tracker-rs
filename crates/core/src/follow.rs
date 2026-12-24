@@ -238,11 +238,17 @@ impl Project {
                 self.put(object, step.frame, mark);
                 self.objects[object].doubt_after_miss(step.frame);
             }
-            Err(_) => {
+            Err(why) => {
+                let doubted = match why {
+                    Miss::Apart { back } => back,
+                    _ => 0,
+                };
                 let object = &mut self.objects[object];
-                if !is_corrected {
-                    object.marks.remove(&step.frame);
-                    object.missed.insert(step.frame);
+                for frame in step.frame.saturating_sub(doubted)..=step.frame {
+                    if !object.marks.get(&frame).is_some_and(by_hand) {
+                        object.marks.remove(&frame);
+                        object.missed.insert(frame);
+                    }
                 }
                 // Counted from the places that are left.
                 object.doubt_before_miss(step.frame);
