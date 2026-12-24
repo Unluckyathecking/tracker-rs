@@ -5,6 +5,8 @@
 //! up, as on a graph.
 
 pub mod calibration;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod demo;
 pub mod fit;
 pub mod geom;
 pub mod image;
