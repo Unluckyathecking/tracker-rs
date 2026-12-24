@@ -7,7 +7,7 @@ use std::fmt;
 /// What to turn each picture into.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Picture {
-    /// Full-size YUV 4:2:0, for tracking.
+    /// Full-size YUV 4:2:0 with brightness from 16 to 235, for tracking.
     Yuv,
     /// RGBA no wider than this, for showing.
     Rgba { max_width: usize },

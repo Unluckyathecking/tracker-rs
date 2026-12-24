@@ -22,6 +22,8 @@ const PATIENCE: Duration = Duration::from_secs(2);
 pub struct Ffmpeg {
     /// Whether pixels in the file are not square.
     pub stretched: bool,
+    /// Whether brightness runs from 0 to 255 instead of 16 to 235.
+    pub full_range: bool,
     /// Whether decoding may start part way through.
     pub can_seek: bool,
 }
@@ -51,7 +53,7 @@ impl Stream {
     ) -> Result<Self, VideoError> {
         // Where to ask ffmpeg to start for this frame. `None` is the beginning.
         let seek = (start > 0 && ffmpeg.can_seek).then(|| video.times().stamp(start));
-        let filters = filters(picture, video, ffmpeg.stretched);
+        let filters = filters(picture, video, ffmpeg);
         let mut reader = Reader::start(video, seek, picture, &filters)?;
         let mut first = reader.next();
         // Seeking should land on a whole picture at or before the one wanted. Some
@@ -135,10 +137,13 @@ impl Process {
     }
 }
 
-fn filters(picture: Picture, video: &Video, stretched: bool) -> String {
+fn filters(picture: Picture, video: &Video, ffmpeg: Ffmpeg) -> String {
     let (width, height) = picture.size(video.width, video.height);
-    let resize = stretched || (width, height) != (video.width, video.height);
-    let scale = if resize {
+    let resize = ffmpeg.stretched || (width, height) != (video.width, video.height);
+    let scale = if ffmpeg.full_range && picture == Picture::Yuv {
+        // Whoever measures brightness then has one range to deal with.
+        format!("scale={width}:{height}:out_range=tv,format=yuv420p,setsar=1,")
+    } else if resize {
         format!("scale={width}:{height},setsar=1,")
     } else {
         String::new()
