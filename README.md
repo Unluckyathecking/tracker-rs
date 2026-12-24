@@ -50,6 +50,8 @@ Errors in position are typical (RMS) errors in each direction, across and up.
 | 95 % intervals for distance moved, speed and acceleration, over 200 grainy throws | they hold the true value 90 to 98 % of the time |
 | A ball that passes behind a post, in 50 clips | no position is given that is more than 3 pixels wrong |
 
+The test of 95 % intervals does not cover `g` from a curve fitted to a fall. The ± on that `g` does not hold yet. [PLAN.md](docs/PLAN.md#limits-to-state-in-the-app) has the figures.
+
 The tests are in [`tracking.rs`](crates/core/tests/tracking.rs) and [`tracking_physics.rs`](crates/core/tests/tracking_physics.rs). An error bar covers the tracking and the error of placing the scale. It does not cover a wrong length typed in for the scale, or axes that were put or turned wrongly. [PLAN.md](docs/PLAN.md#limits-to-state-in-the-app) lists the other limits.
 
 ## Helping
