@@ -308,7 +308,8 @@ impl Session {
 
     /// All there is to know before trusting the results, warnings first.
     pub fn remarks(&self) -> Vec<Remark> {
-        let explains = self.doubts(false).map(|text| Remark {
+        let explains = self.doubts(false).chain(self.others());
+        let explains = explains.map(|text| Remark {
             text,
             is_warning: false,
         });
@@ -326,19 +327,22 @@ impl Session {
             .map(ToString::to_string)
     }
 
+    /// Which object this is, if there are several. Nothing is wrong then.
+    fn others(&self) -> Option<String> {
+        (self.project().objects.len() > 1).then(|| {
+            format!(
+                "This project has more objects. Only \"{}\" is shown here, and the rest stay in the project.",
+                self.object().name
+            )
+        })
+    }
+
     /// What could make the numbers wrong or not what they seem, most serious first.
     pub fn warnings(&self) -> Vec<String> {
         let no_curve = match self.fit() {
             Some((_, Err(why))) => Some(why.clone()),
             _ => None,
         };
-        let others = self.project().objects.len() - 1;
-        let others = (others > 0).then(|| {
-            format!(
-                "This project has more objects. Only \"{}\" is shown here, and the rest stay in the project.",
-                self.object().name
-            )
-        });
         // The strip above the video says this until the user goes on, but not while it
         // has the words of a tool.
         let told = self.has_stopped() && self.in_hand().is_none();
@@ -353,7 +357,6 @@ impl Session {
             .chain(self.doubts(true))
             .chain(of_curve.iter().cloned())
             .chain(notes.cloned())
-            .chain(others)
             .collect()
     }
 
