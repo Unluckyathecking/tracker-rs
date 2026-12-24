@@ -394,7 +394,9 @@ impl Desk {
     }
 
     fn go_on_leaving(&mut self) {
-        if std::mem::take(&mut self.leave_after_saving)
+        // Saving may have been for another reason, but it answers the question too.
+        let is_answered = !self.has_unsaved_work();
+        if (std::mem::take(&mut self.leave_after_saving) || is_answered)
             && let Some(to) = self.leaving.take()
         {
             // Asks again if something was changed meanwhile.
@@ -592,25 +594,54 @@ mod tests {
         assert_eq!(desk.take_requests(), [Request::Quit]);
     }
 
-    /// Something else has saved to the project's file, and then it is saved here.
+    /// Something else has saved to the project's file. Then it is saved here, to close
+    /// the window.
     fn desk_with_changed_file() -> (Desk, Fake) {
+        let (mut desk, mut engine) = desk_with_saved_file();
+        desk.quit();
+        desk.save_and_leave();
+        find_changed(&mut desk, &mut engine);
+        (desk, engine)
+    }
+
+    /// Changed since.
+    fn desk_with_saved_file() -> (Desk, Fake) {
         let (mut desk, mut engine) = desk_with_clip();
         desk.save_to("mine.motion".into());
         desk.exchange(&mut engine, &mut Pictures::default());
         save_done(&mut engine);
         desk.exchange(&mut engine, &mut Pictures::default());
         change(&mut desk);
-        desk.quit();
-        desk.save_and_leave();
-        desk.exchange(&mut engine, &mut Pictures::default());
+        (desk, engine)
+    }
+
+    /// The save asked for finds that something else has saved there.
+    fn find_changed(desk: &mut Desk, engine: &mut Fake) {
+        desk.exchange(engine, &mut Pictures::default());
         let Some(Job::Save { to, version, .. }) = engine.jobs.last().cloned() else {
             panic!("{:?}", engine.jobs);
         };
         engine
             .news
             .push_back(News::ChangedElsewhere { to, version });
+        desk.exchange(engine, &mut Pictures::default());
+    }
+
+    #[test]
+    fn closing_goes_on_once_there_is_nothing_left_to_save() {
+        let (mut desk, mut engine) = desk_with_saved_file();
+        desk.save();
+        find_changed(&mut desk, &mut engine);
+        // While the user is asked which version to keep.
+        desk.quit();
+        assert_eq!(desk.leaving(), Some(&Leaving::Quit));
+        desk.replace_changed();
         desk.exchange(&mut engine, &mut Pictures::default());
-        (desk, engine)
+        assert!(desk.take_requests().is_empty());
+        save_done(&mut engine);
+        desk.exchange(&mut engine, &mut Pictures::default());
+        assert!(desk.leaving().is_none() && desk.may_quit());
+        assert_eq!(desk.take_requests(), [Request::Quit]);
     }
 
     /// Where the last save asked for goes, and whether it may replace what is there.
