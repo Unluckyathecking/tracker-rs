@@ -7,7 +7,7 @@ mod show;
 pub use show::{Quantity, unit};
 
 use crate::calibration::{CLICK_SIGMA, CalibrationError, Mapping};
-use crate::fit::{Datum, Fit, FitError, fit_runs};
+use crate::fit::{Datum, Doubt, Fit, FitError, fit_runs};
 use crate::geom::{Cov2, Measured};
 use crate::kinematics::{State, Vector};
 use crate::project::{Axis, FitChoice, Project, TrackedObject};
@@ -112,7 +112,11 @@ impl Analysis {
             .iter()
             .map(|run| run.iter().map(datum).collect())
             .collect();
-        let found = fit_runs(choice.model, &data, 0.0)?;
+        let mut found = fit_runs(choice.model, &data, 0.0)?;
+        // Separate clicks don't share errors, so few of them hide none.
+        if runs.iter().flatten().all(|row| row.by_hand) {
+            found.doubts.retain(|doubt| *doubt != Doubt::TooShort);
+        }
         // Every model starts with the height it is drawn at, which that run's click
         // moves up or down.
         let click = choice.along(runs[0][0].click).sigma;
