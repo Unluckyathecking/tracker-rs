@@ -8,7 +8,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: shots
+  group: ask-shots
   cancel-in-progress: true
 
 jobs:
