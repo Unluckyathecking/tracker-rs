@@ -255,8 +255,15 @@ mod tests {
             warnings(&list),
             ["Run 1, Run 3 have warnings. Read them in the list before you use the average."]
         );
+        // It is no trouble in a run that does not count.
+        list[0].run.left_out = true;
+        assert!(warnings(&list)[0].starts_with("Run 3 has a warning."));
+        list[2].unlike = Some("Not counted.".into());
+        list.push(run("d"));
+        assert!(warnings(&list).is_empty());
         // One run alone is not an average.
         list.truncate(1);
+        list[0].run.left_out = false;
         assert!(warnings(&list).is_empty());
     }
 }
