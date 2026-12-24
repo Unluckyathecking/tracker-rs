@@ -286,8 +286,11 @@ fn follow(video: &Video, project: &mut Project, options: &Options) -> Result<Opt
                 "Following an object of radius {:.1} px at {:.1}, {:.1}",
                 mark.radius, mark.pixel.x, mark.pixel.y
             )),
-            Ok(_) => {}
-            Err(why) => lost = Some(why),
+            Ok(_) => lost = None,
+            // Later ones go by where it would be, not by anything seen.
+            Err(why) => {
+                lost.get_or_insert(why);
+            }
         }
         project.record(0, &step);
     }
