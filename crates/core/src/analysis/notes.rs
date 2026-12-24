@@ -193,8 +193,9 @@ fn resized(used: &Used) -> Option<String> {
         .fold(1.0, f64::max);
     (most > RESIZED && most.is_finite()).then(|| {
         format!(
-            "The object's size changed by {:.0} %. If it moved towards or away from the camera, \
-             lengths are wrong by about as much.",
+            "The object looked {:.0} % bigger in some frames than in others. Check whether it \
+             moved towards or away from the camera. A lens can also cause this near the edges of \
+             the picture.",
             100.0 * (most - 1.0)
         )
     })
