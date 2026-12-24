@@ -67,6 +67,11 @@ pub enum KnownError {
          Remove the rectangle first if you want to use points instead."
     )]
     RectangleInUse,
+    #[error(
+        "The scale already comes from marks along a ruler. Remove the marks between its ends \
+         first if you want to use points instead."
+    )]
+    MarksInUse,
     #[error("The point is outside the area that can be measured.")]
     OutOfReach,
     #[error("The origin would be too far outside the picture to place.")]
@@ -83,6 +88,9 @@ pub fn from_two_points(
 ) -> Result<Placed, KnownError> {
     if matches!(now.scale, Some(Scale::Rectangle { .. })) {
         return Err(KnownError::RectangleInUse);
+    }
+    if !now.marks_between.is_empty() {
+        return Err(KnownError::MarksInUse);
     }
     check(first)?;
     check(second)?;

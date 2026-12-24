@@ -5,6 +5,11 @@ use nalgebra::{Matrix3, SMatrix, SVector, SymmetricEigen, Vector3};
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
+mod marks;
+
+pub use marks::Replaced;
+pub(crate) use marks::{Correction, MOST as MOST_MARKS};
+
 /// How well a person can place a point by hand, in pixels.
 pub const CLICK_SIGMA: f64 = 0.5;
 
@@ -37,6 +42,11 @@ pub struct Calibration {
     pub lens: Lens,
     /// Without a scale, lengths are in pixels.
     pub scale: Option<Scale>,
+    /// Marks between the two ends of a scale line along a ruler, in order. With its
+    /// ends, all are the same real distance apart. Set them with
+    /// [`Calibration::with_marks`]. For any other scale this must be empty.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub marks_between: Vec<Point>,
     /// Where the axes cross, in pixels, if the user has placed them. Otherwise
     /// [`Project::zero`](crate::project::Project::zero) says.
     pub origin: Option<Point>,
@@ -55,6 +65,17 @@ pub enum CalibrationError {
         "Those four corners do not make a rectangle seen at an angle. Place them in order around it."
     )]
     BadRectangle,
+    #[error(
+        "The gaps between the marks on the ruler differ too much. One may be missing, or out of \
+         order. Place a mark at every step from one end to the other."
+    )]
+    UnevenMarks,
+    #[error("The marks do not fit a straight ruler. At least one is out of place. Check each one.")]
+    StrayMark,
+    #[error("There are too many marks on the ruler. Place no more than {MOST_MARKS}.")]
+    TooManyMarks,
+    #[error("The marks along the ruler do not go with the scale that is set. Set the scale again.")]
+    LooseMarks,
 }
 
 impl Lens {
@@ -133,6 +154,7 @@ impl Calibration {
         Self {
             lens: Lens::perfect(width, height),
             scale: None,
+            marks_between: Vec::new(),
             origin: None,
             angle: 0.0,
             unit: "m".into(),
@@ -150,6 +172,9 @@ impl Calibration {
     /// `origin` is where the axes cross, which can depend on more than what is here.
     /// So ask [`Project::mapping`](crate::project::Project::mapping).
     pub(crate) fn mapping(&self, origin: Point) -> Result<Mapping, CalibrationError> {
+        if let Some(correction) = self.correction()? {
+            return self.corrected(&correction, &Correction::SURE, origin);
+        }
         let plane = match self.scale {
             None => scaling(1.0),
             Some(Scale::Line { a, b, length }) => {
@@ -173,6 +198,10 @@ impl Calibration {
                 homography(corners.map(|c| self.lens.straighten(c)), width, height)?
             }
         };
+        self.on_plane(plane, origin)
+    }
+
+    fn on_plane(&self, plane: Matrix3<f64>, origin: Point) -> Result<Mapping, CalibrationError> {
         let back = plane.try_inverse().ok_or(CalibrationError::BadRectangle)?;
         let origin = apply(&plane, self.lens.straighten(origin));
         Ok(Mapping {
@@ -185,8 +214,14 @@ impl Calibration {
     }
 
     /// Fractional uncertainty of every length, from placing the scale by hand.
-    /// It is shared by all points, so it is not part of any one error bar.
+    /// It is shared by all points, so it is not part of any one error bar. With marks
+    /// along a ruler it differs over the picture, and this is the largest along the ruler.
+    /// To the side of the ruler it can be ten times that, so for them use
+    /// [`Analysis::value`](crate::analysis::Analysis::value) or a tape.
     pub fn scale_uncertainty(&self) -> f64 {
+        if let Some(error) = self.marks_uncertainty() {
+            return error;
+        }
         let ends = CLICK_SIGMA * std::f64::consts::SQRT_2;
         match self.scale {
             None => 0.0,

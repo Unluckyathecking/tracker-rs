@@ -4,7 +4,7 @@
 //! numbers overflow when squared, and a result made from one looks like any other.
 
 use super::{Clip, FitChoice, Mark, Project, TrackedObject};
-use crate::calibration::{Calibration, Scale};
+use crate::calibration::{Calibration, MOST_MARKS, Scale};
 use crate::geom::{Cov2, Point};
 use std::ops::RangeInclusive;
 
@@ -123,7 +123,13 @@ fn is_sound_calibration(calibration: &Calibration, clip: &Clip) -> bool {
             height,
         }) => near(&corners) && LENGTHS.contains(&width) && LENGTHS.contains(&height),
     };
+    // Marks out of order or unevenly spaced are for `Calibration::mapping` to refuse,
+    // as that can say which it is, and a student may yet put them right.
+    let marks = &calibration.marks_between;
+    let is_line = matches!(calibration.scale, Some(Scale::Line { .. }));
+    let marked = is_line && lens.bulge == 0.0 && marks.len() + 2 <= MOST_MARKS && near(marks);
     scale
+        && (marks.is_empty() || marked)
         && near(&[lens.centre])
         && calibration.origin.is_none_or(|p| is_near(p, clip))
         && (1e-3..=1e6).contains(&lens.half_diagonal)
