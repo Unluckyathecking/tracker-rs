@@ -350,7 +350,7 @@ fn more_detail_says_nothing_twice_and_keeps_each_number_on_one_line() {
         let warning = "No scale is set, so lengths are in pixels.";
         assert_eq!(window.get_all_by_label(warning).count(), 1, "at {size}");
         for name in ["Start position", "Start velocity"] {
-            let number = window.get_by(|n| n.label().is_some_and(|l| l.starts_with(name)));
+            let number = window.get_by_label_contains(name);
             let height = number.rect().height();
             assert!(height < 25.0, "{name} is {height} high at {size}");
         }
