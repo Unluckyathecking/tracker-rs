@@ -6,7 +6,7 @@
 //! the steps along the inside of the circle, or it is only the pattern of a wall.
 
 use super::crop::Crop;
-use super::find::MIN_RADIUS;
+use super::find::{FAINT, MIN_RADIUS};
 use crate::geom::Point;
 use std::f64::consts::TAU;
 
@@ -80,6 +80,26 @@ impl Outline {
         (f64::from(crop.linear(x, y)) - self.inside).abs() < 0.5 * self.edge
     }
 
+    /// Whether the place clicked differs from what is around it in most directions, as
+    /// something in front would even when it is too smeared to have an outline. Shading
+    /// changes a ball towards one side only. Give it a crop with the noise averaged out.
+    pub fn has_in_front(&self, crop: &Crop, click: Point) -> bool {
+        const NEAR: i32 = 4;
+        const WITHIN: f64 = 0.8;
+        let value = |place: Point| {
+            let (x, y) = crop.inside(place);
+            f64::from(crop.linear(x, y))
+        };
+        let here = value(click);
+        let differs = |k: &usize| {
+            (NEAR..)
+                .map(|distance| click + towards(*k) * f64::from(distance))
+                .take_while(|p| p.distance(self.centre) < WITHIN * self.radius)
+                .any(|p| (value(p) - here).abs() > FAINT)
+        };
+        (0..AROUND).filter(differs).count() >= AROUND - SPARE
+    }
+
     /// Move and resize to the strongest edge nearby.
     fn settled(self, crop: &Crop, click: Point) -> Option<Self> {
         let edge = |centre, radius, beat| {
@@ -123,12 +143,16 @@ impl Outline {
     }
 }
 
+fn towards(direction: usize) -> Point {
+    Point::new(1.0, 0.0).rotated(TAU * direction as f64 / AROUND as f64)
+}
+
 /// The value just inside a circle in one direction, and the size of the step across
 /// it. What is behind an object may be darker in one place and lighter in another,
 /// so its sign does not matter.
 fn step(crop: &Crop, centre: Point, radius: f64, gap: f64, direction: usize) -> (f64, f64) {
     let gap = (gap * radius).max(1.0);
-    let out = Point::new(1.0, 0.0).rotated(TAU * direction as f64 / AROUND as f64);
+    let out = towards(direction);
     let value = |distance: f64| {
         let (x, y) = crop.inside(centre + out * distance);
         f64::from(crop.linear(x, y))

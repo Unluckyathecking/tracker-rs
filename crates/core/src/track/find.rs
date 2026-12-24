@@ -34,7 +34,7 @@ pub const MAX_RADIUS: f64 = 200.0;
 const USUAL_RADIUS: f64 = 15.0;
 
 /// Weakest outline worth trusting, in grey levels.
-const FAINT: f64 = 12.0;
+pub const FAINT: f64 = 12.0;
 
 /// Colour planes have half the detail, so they must stand out this much more.
 const COLOUR_MARGIN: f64 = 2.0;
@@ -127,6 +127,7 @@ fn outlines(image: &Yuv, click: Point) -> Vec<Rival> {
     let mut found = Vec::new();
     for (plane, margin) in [(0, 1.0), (1, COLOUR_MARGIN), (2, COLOUR_MARGIN)] {
         let crop = Crop::cut(image, plane, region);
+        let calm = crop.halved();
         let (specks, whole): (Vec<_>, Vec<_>) = closed(&crop, click, biggest, FAINT)
             .into_iter()
             .partition(|o| o.radius < MEASURED);
@@ -139,7 +140,7 @@ fn outlines(image: &Yuv, click: Point) -> Vec<Rival> {
             clarity: o.edge / margin,
             inside: o.inside / margin,
             whole: o.whole,
-            alike: specks.is_empty() && o.is_like(&crop, click),
+            alike: specks.is_empty() && o.is_like(&crop, click) && !o.has_in_front(&calm, click),
         }));
     }
     found.sort_by(|a, b| b.clarity.total_cmp(&a.clarity));
