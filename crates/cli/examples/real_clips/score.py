@@ -1,6 +1,7 @@
 """How each clip was followed, against places that did not come from the tracker.
 
-`score.py names <free|aside> <folder>` writes the trials to run, in four lists.
+`score.py names <free|aside> <folder> <notes>` writes the trials to run, in four lists,
+and where the object is known to be, for the clicks of the student in `student.rs`.
 `score.py table <free|aside> <results> <notes> <commit>` prints the table for the
 tracker at that commit. For the clips set
 aside it prints totals alone, so that nobody can repair the tracker to suit them.
@@ -13,11 +14,17 @@ Some versions ask which outline was clicked. That counts as asked. Two more colu
 say how often the right outline was offered, and how it went once that was chosen.
 That is told twice, with the middle of a right outline within half a radius of the
 object's and within a quarter: see `ask.rs`.
+
+A second table says what a student has to do, by the rules in `student.rs`, against
+marking the whole clip by hand. A clip that takes as many clicks as that is no help.
+It leaves out the ball and hook, whose place is known in only five pictures.
 """
 import csv
 import math
 import sys
+from collections import Counter
 from pathlib import Path
+from statistics import median
 
 ASIDE = {"a-slr": [1, 5, 6, 8], "a-phone": [1, 4, 6, 8], "b-pend-45": [4, 5], "b-pend-90": [2, 5], "b-pend-150": [1, 2],
          "b-slid-low": [2, 3], "b-slid-mid": [2, 3], "b-slid-high": [2, 3]}
@@ -134,6 +141,39 @@ def table(which, results, notes, commit):
     print(line("all", every))
 
 
+def student(which, results):
+    """What a student does in each clip: the middle of five sets of clicks, and the range."""
+    print(f"\nWhat a student does, {which} clips. Clicks for a complete track are the first, choices of an outline, those")
+    print("after a stop and places by hand. Five sets of clicks: the middle one, and the least and most in brackets.")
+    print(f"{'':16}{'clicks':>16}{'all by hand':>13}{'stops':>12}{'longest run':>15}{'wrong places':>14}   verdict")
+    groups = {}
+    for name in clips(which):
+        path = results / f"{name}-student.csv"
+        if not path.exists():
+            continue
+        tries = rows(path)
+        middle = lambda key: f"{median(int(t[key]) for t in tries):.0f} ({min(int(t[key]) for t in tries)}-{max(int(t[key]) for t in tries)})"
+        alone = int(tries[0]["alone"])
+        wrong = sum(float(t["worst"]) > of(LIMIT, name) for t in tries)
+        clicks = median(int(t["total"]) for t in tries)
+        verdict = "no help" if clicks >= alone else f"saves {100 * (1 - clicks / alone):.0f} %"
+        if clicks == 1 and not wrong:
+            verdict = "one click"
+        for group in (of(GROUPS, name), "all"):
+            groups.setdefault(group, []).append((verdict.split()[0], clicks, alone, wrong > 0))
+        if which == "free":
+            after = max(int(t["after"]) for t in tries)
+            late = f", {after} places kept after it left" if after and name.startswith("a-") else ""
+            parts = "+".join(f"{median(int(t[k]) for t in tries):.0f}" for k in ("clicks", "choices", "by_hand"))
+            print(f"{name:16}{middle('total'):>16}{alone:>13}{middle('stops'):>12}{middle('longest'):>15}{f'{wrong} of 5':>14}   {verdict}"
+                  f" (clicked + chose + by hand {parts}){late}")
+    for group, told in sorted(groups.items(), key=lambda g: g[0] == "all"):
+        if group == "all" or which == "free":
+            kinds = Counter(verdict for verdict, *_ in told)
+            print(f"{group:18}{len(told)} clips: one click {kinds['one']}, saves clicks {kinds['saves']}, no help {kinds['no']}, "
+                  f"a wrong place {sum(w for *_, w in told)}; {sum(c for _, c, *_ in told):.0f} clicks against {sum(a for _, _, a, _ in told)} by hand")
+
+
 what, which, first, *rest = sys.argv[1:]
 if which not in ("free", "aside"):
     sys.exit("Say free or aside.")
@@ -141,5 +181,9 @@ if what == "names":
     wanted = trials(which)
     for part in range(4):
         (Path(first) / f"{which}-{part}").write_text("\n".join(wanted[part::4]) + "\n")
+    known = [(n, places(n, Path(rest[0]))) for n in clips(which) if n.startswith(("a-", "b-"))]
+    with open(Path(first) / "known.csv", "a") as f:
+        f.writelines(f"{n},{frame},{x},{y}\n" for n, at in known for frame, (x, y) in sorted(at.items()))
 else:
     table(which, Path(first), Path(rest[0]), rest[1])
+    student(which, Path(first))

@@ -50,6 +50,7 @@ jobs:
       # Built before anything is fetched.
       - run: |
           grep -q 'Unclear(' crates/core/src/follow.rs && export RUSTFLAGS='--cfg can_ask'
+          cargo test --release --locked -p tracker-cli --example real_clips
           cargo build --release --locked -p tracker-cli --example real_clips
         working-directory: tracker
       - run: bash "$HERE/fetch.sh" "$CLIPS"
@@ -62,15 +63,17 @@ jobs:
           COMMIT: ${{ steps.chosen.outputs.commit }}
         run: |
           for set in $SETS; do
-            python3 -I "$HERE/score.py" names "$set" /tmp/names
+            python3 -I "$HERE/score.py" names "$set" /tmp/names "$NOTES"
             mkdir "$RESULTS-$set"
             for part in 0 1 2 3; do
-              tracker/target/release/examples/real_clips "$CLIPS" "$RESULTS-$set/$part" "/tmp/names/$set-$part" > /dev/null 2> "/tmp/$set-$part.txt" &
+              for how in plain student; do
+                tracker/target/release/examples/real_clips "$CLIPS" "$RESULTS-$set/$part-$how" "/tmp/names/$set-$part" "$how" || exit 1
+              done > /dev/null 2> "/tmp/$set-$part.txt" &
               waiting[part]=$!
             done
             for part in 0 1 2 3; do
               wait "${waiting[part]}" || { echo "SCORE part $part of $set failed"; [ "$set" = aside ] || cat "/tmp/$set-$part.txt"; exit 1; }
-              cp "$RESULTS-$set/$part"/*.csv "$RESULTS-$set/" 2> /dev/null || true
+              cp "$RESULTS-$set/$part"-*/*.csv "$RESULTS-$set/" 2> /dev/null || true
             done
             python3 -I "$HERE/score.py" table "$set" "$RESULTS-$set" "$NOTES" "$COMMIT" | sed 's/^/SCORE /'
           done

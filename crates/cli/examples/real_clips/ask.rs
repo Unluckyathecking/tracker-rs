@@ -69,3 +69,13 @@ pub fn choose(trial: &Trial, choices: &[Object], out: &Path) -> Result<Vec<Trial
     };
     Ok(RULES.into_iter().filter_map(best).collect())
 }
+
+/// The outline a student would choose: one that fits by the stricter way of scoring.
+pub fn by_eye(choices: &[Object], middle: Point, size: f64) -> Option<Object> {
+    let off = |o: &Object| (o.radius / size).ln().abs();
+    choices
+        .iter()
+        .filter(|o| is_right(o, middle, size, 1.0 - CLOSE))
+        .min_by(|a, b| off(a).total_cmp(&off(b)))
+        .copied()
+}

@@ -3,7 +3,9 @@
 //!
 //! `real_clips <folder of clips> <new folder for results> <file of names> [hand]`
 //!
-//! With `hand` it uses the places in `a-places.csv` and follows nothing.
+//! With `hand` it uses the places in `a-places.csv` and follows nothing. With `student`
+//! it counts what a student has to do, with the places in `known.csv` in the folder of
+//! the names.
 //!
 //! `plan.rs` says where to click and who made the clips. Nothing in the tracker
 //! or here is adjusted to suit them.
@@ -11,12 +13,15 @@
 mod ask;
 mod crop;
 mod plan;
+mod student;
 
 use anyhow::{Context, Result, ensure};
 use plan::Trial;
+use std::collections::BTreeMap;
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 use std::time::Instant;
+use student::{Answer, Student};
 use tracker_core::calibration::Scale;
 use tracker_core::fit::Fit;
 use tracker_core::follow::{FollowError, Run, Target};
@@ -28,8 +33,10 @@ fn main() -> Result<()> {
     let mut args = std::env::args().skip(1);
     let clips = PathBuf::from(args.next().context("Say where the clips are.")?);
     let out = PathBuf::from(args.next().context("Say where to put the results.")?);
-    let names = std::fs::read_to_string(args.next().context("Say which trials to run.")?)?;
-    let hand = args.next().is_some_and(|word| word == "hand");
+    let listed = PathBuf::from(args.next().context("Say which trials to run.")?);
+    let names = std::fs::read_to_string(&listed)?;
+    let how = args.next().unwrap_or_default();
+    let known = listed.with_file_name("known.csv");
     std::fs::create_dir(&out)?;
     let mut stopped = 0;
     for trial in plan::trials(&clips)
@@ -38,10 +45,10 @@ fn main() -> Result<()> {
     {
         println!("\n## {}", trial.name);
         // One clip that cannot be followed must not hide the others.
-        let done = if hand {
-            by_hand(trial, &clips)
-        } else {
-            measure(trial, &clips, &out)
+        let done = match how.as_str() {
+            "hand" => by_hand(trial, &clips),
+            "student" => as_a_student(trial, &clips, &known, &out),
+            _ => measure(trial, &clips, &out),
         };
         if let Err(why) = done {
             println!("STOPPED: {why:#}");
@@ -115,6 +122,62 @@ fn follow(trial: &Trial, video: &Video, mut run: Run, out: &Path) -> Result<()> 
     );
     std::fs::write(out.join(format!("{}.csv", trial.name)), text)?;
     answers(trial, project)
+}
+
+/// Count what a student does, for five sets of clicks, and how far off the places are.
+fn as_a_student(trial: &Trial, clips: &Path, known: &Path, out: &Path) -> Result<()> {
+    let mut places = BTreeMap::new();
+    for line in std::fs::read_to_string(known)?.lines() {
+        let parts: Vec<&str> = line.split(',').collect();
+        if parts[0] == trial.name && parts[1].parse::<usize>()? >= trial.frame {
+            let at = Point::new(parts[2].parse()?, parts[3].parse()?);
+            places.insert(parts[1].parse()?, at);
+        }
+    }
+    let Some((&end, _)) = places.last_key_value() else {
+        return Ok(());
+    };
+    let video = Video::open(&clips.join(&trial.file))?;
+    // As the window suggests: 25 places a second.
+    let every = (video.rate() / 25.0).round().max(1.0) as usize;
+    let mut text =
+        String::from("seed,total,clicks,choices,by_hand,stops,longest,worst,after,alone\n");
+    for seed in 1..=5 {
+        let follow = |frame, at, radius| click(&video, frame, end + 10, Target { at, radius });
+        let work = Student::new(&places, plan::size(&trial.name), every, seed, follow).finish()?;
+        let off = |(frame, at): (&usize, &Point)| Some(at.distance(*places.get(frame)?));
+        writeln!(
+            text,
+            "{seed},{},{},{},{},{},{},{:.1},{},{}",
+            work.total(),
+            work.clicks,
+            work.choices,
+            work.by_hand,
+            work.stops,
+            work.longest,
+            work.track.iter().filter_map(off).fold(0.0, f64::max),
+            work.track.range(end + 1..).count(),
+            places.len().div_ceil(every),
+        )?;
+    }
+    std::fs::write(out.join(format!("{}-student.csv", trial.name)), text)?;
+    Ok(())
+}
+
+/// Follow one click, as the window does.
+fn click(video: &Video, frame: usize, end: usize, target: Target) -> Result<Answer> {
+    let run = match Run::start(video, frame, end, target, 0) {
+        Ok(run) => run,
+        Err(FollowError::Nothing) => return Ok(Answer::Nothing),
+        Err(why) => {
+            return match ask::offered(&why) {
+                Some(choices) => Ok(Answer::Unclear(choices.to_vec())),
+                None => Err(why.into()),
+            };
+        }
+    };
+    let steps = run.map(|step| step.map(|s| (s.frame, s.found.ok().map(|m| m.pixel))));
+    Ok(Answer::Ran(steps.collect::<Result<_, _>>()?))
 }
 
 /// The answer from places put by hand, one line for each frame.
