@@ -44,6 +44,27 @@ impl RulerMarks {
         Ok((spacing, unit, found))
     }
 
+    /// Above the picture, which would push these out of a small window.
+    fn start_again(&mut self, ui: &mut Ui, session: &mut Session) {
+        ui.horizontal_wrapped(|ui| {
+            if !self.marks.is_empty() {
+                if ui.button("Take back the last mark").clicked() {
+                    self.marks.pop();
+                }
+                if ui.button("Place the marks again").clicked() {
+                    self.marks.clear();
+                }
+            }
+            if session.ruler_marks().is_some() {
+                let button = ui.button("Use only the two ends");
+                let hint = "The marks between them are removed, and the picture is not corrected.";
+                if button.on_hover_text(hint).clicked() {
+                    self.problem = session.remove_marks().err();
+                }
+            }
+        });
+    }
+
     fn preview(&self, ui: &mut Ui, session: &Session, found: &Graduated) {
         let (w, h) = (session.clip.width as f64, session.clip.height as f64);
         let Some(Scale::Line { a, b, length }) = found.calibration.scale else {
@@ -190,10 +211,12 @@ impl Plugin for RulerMarks {
         ui.label(MARKS_ADVICE);
         if self.marks.len() < 2 {
             ui.label("Five marks are enough to correct the picture, and more are better.");
+            self.start_again(ui, session);
         } else {
             let entered = self.ask_spacing(ui);
             let found = self.found(session);
             let use_it = main_button_if(ui, found.is_ok(), "Use these marks").clicked();
+            self.start_again(ui, session);
             match &found {
                 Ok((_, _, found)) => {
                     explain(ui, session, found);
@@ -206,21 +229,6 @@ impl Plugin for RulerMarks {
             }
             if let (true, Ok((spacing, unit, _))) = (use_it || entered, found) {
                 self.problem = session.set_marks(&self.marks, spacing, unit).err();
-            }
-        }
-        if !self.marks.is_empty() {
-            if ui.button("Take back the last mark").clicked() {
-                self.marks.pop();
-            }
-            if ui.button("Place the marks again").clicked() {
-                self.marks.clear();
-            }
-        }
-        if session.ruler_marks().is_some() {
-            let button = ui.button("Use only the two ends");
-            let hint = "The marks between them are removed, and the picture is not corrected.";
-            if button.on_hover_text(hint).clicked() {
-                self.problem = session.remove_marks().err();
             }
         }
     }
