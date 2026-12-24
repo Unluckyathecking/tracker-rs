@@ -1,8 +1,8 @@
 //! The strip that says what to do next, with the controls for it.
 
 use super::asking::is_about;
-use super::question;
 use super::distance;
+use super::question;
 use super::remarks::Headline;
 use super::screen::Screen;
 use super::theme::{is_short, palette};

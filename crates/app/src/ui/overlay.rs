@@ -1,7 +1,7 @@
 //! What is drawn on top of the video: the known length, the points and the axes.
 
-use super::lens::Lens;
 use super::length_line;
+use super::lens::Lens;
 use super::screen::Screen;
 use super::theme::palette;
 use super::view::View;
