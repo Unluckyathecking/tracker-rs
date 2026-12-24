@@ -379,7 +379,10 @@ fn length(ui: &mut Ui, session: &mut Session, screen: &mut Screen) {
         ui.painter()
             .rect_stroke(around, 5.0, ring, StrokeKind::Outside);
     }
-    unit(ui, session);
+    if unit(ui, session) {
+        // Or the number typed next, or Enter, would go nowhere.
+        field.request_focus();
+    }
     let typed = session.typed_length();
     let ready = typed.is_ok();
     let set = main_button_if(ui, ready, "Set length");
@@ -403,15 +406,19 @@ fn select_all(ui: &Ui, field: Id, text: &str) {
     TextEdit::store_state(ui.ctx(), field, state);
 }
 
-fn unit(ui: &mut Ui, session: &mut Session) {
+/// Whether one was chosen.
+fn unit(ui: &mut Ui, session: &mut Session) -> bool {
+    let mut is_chosen = false;
     let combo = ComboBox::from_id_salt("unit")
         .width(58.0)
         .selected_text(session.length_unit.symbol());
     let combo = combo.show_ui(ui, |ui| {
         ui.set_min_size(vec2(58.0, 0.0));
         for unit in Unit::ALL {
-            ui.selectable_value(&mut session.length_unit, unit, unit.symbol());
+            let choice = ui.selectable_value(&mut session.length_unit, unit, unit.symbol());
+            is_chosen |= choice.clicked();
         }
     });
     combo.response.accessible_name("Unit of length");
+    is_chosen
 }
