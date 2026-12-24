@@ -10,6 +10,7 @@ use tracker_core::calibration::Scale;
 use tracker_core::demo;
 use tracker_core::fit::Model;
 use tracker_core::geom::Point;
+use tracker_core::image::Yuv;
 use tracker_core::project::{Axis, BEFORE_A_MISS, Clip, FitChoice, Mark, Project, TrackedObject};
 use tracker_core::synth::{Pose, Scene};
 use tracker_core::video::{Codec, encode};
@@ -219,6 +220,39 @@ fn an_unclear_place_lists_what_to_type() {
     let ball = ball.unwrap_or_else(|| panic!("{said}"));
     let said = folder.works(&[&["track", CLIP], &ball[..]].concat());
     assert!(said.results.starts_with("60 positions."), "{}", said.notes);
+}
+
+/// A ball in the first picture only, clicked well off its middle.
+#[test]
+fn a_ball_that_is_gone_at_once_leaves_no_position() {
+    let folder = Folder::new("gone");
+    let (width, height) = (480, 360);
+    let picture = |ball: f64| {
+        let place = |k: usize| Point::new((k % width) as f64 + 0.5, (k / width) as f64 + 0.5);
+        let is_ball = |k| place(k).distance(Point::new(200.0, 150.0)) < ball;
+        let mut data: Vec<u8> = (0..width * height)
+            .map(|k| if is_ball(k) { 220 } else { 100 })
+            .collect();
+        data.resize(Yuv::byte_len(width, height), 128);
+        Yuv::new(width, height, data).unwrap()
+    };
+    let pictures = (0..12).map(|k| picture(if k == 0 { 40.0 } else { 0.0 }));
+    encode(
+        &folder.0.join("a.mkv"),
+        30.0,
+        Codec::Lossless,
+        None,
+        pictures,
+    )
+    .unwrap();
+    let said = folder.fails(1, &["track", "a.mkv", "--at", "220,150"]);
+    assert!(said.contains("middle far from the place given"), "{said}");
+    let line = said.lines().find(|line| line.starts_with("  --at "));
+    let typed: Vec<&str> = line.unwrap().split_whitespace().collect();
+    let said = folder.works(&[&["track", "a.mkv"], &typed[..]].concat());
+    let words = "the point there was removed.";
+    assert_eq!(said.notes.matches(words).count(), 1, "{}", said.notes);
+    assert_eq!(said.results, "0 positions.\n");
 }
 
 #[test]
