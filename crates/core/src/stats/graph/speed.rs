@@ -22,7 +22,9 @@ impl Slope {
         let alone = unit * self.scatter;
         let more = self.whole.powi(2) - alone.powi(2);
         if more < 0.0 {
-            self.whole / alone
+            // Only the scatter shrinks. What the readings share, such as the scale, stays.
+            let shrunk = 1.0 + more / given.powi(2);
+            shrunk.max((self.whole / alone).powi(2)).sqrt()
         } else if given > 0.0 {
             (1.0 + more / given.powi(2)).sqrt()
         } else {
