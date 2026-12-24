@@ -203,6 +203,39 @@ fn climb(
     (centre, radius)
 }
 
+/// Whether what is in the middle of a circle goes on past its rim. Then it holds only
+/// part of something. A pattern on the object can hide this.
+pub fn goes_on(crop: &Crop, centre: Point, radius: f64) -> bool {
+    /// Places looked at from the middle to the rim, and how far past it to look.
+    const PLACES: usize = 20;
+    const PAST: usize = 3;
+    /// Fewer directions could be a string, or a line behind the object.
+    const FEW: usize = 2;
+    let value = |out: Point| {
+        let (x, y) = crop.inside(centre + out);
+        f64::from(crop.linear(x, y))
+    };
+    let middle = (0..AROUND).map(|k| value(towards(k) * (0.08 * radius)));
+    let middle = middle.sum::<f64>() / AROUND as f64;
+    let same = |k: usize| {
+        let step = radius / PLACES as f64;
+        let mut places = (1..=PLACES + PAST).map(|n| towards(k) * (step * n as f64));
+        places.all(|out| (value(out) - middle).abs() < FAINT)
+    };
+    (0..AROUND).filter(|k| same(*k)).count() >= FEW
+}
+
+/// Whether a circle chosen by the user lies on an edge that goes all the way round, or
+/// nearly does.
+pub fn has_edge(crop: &Crop, centre: Point, radius: f64) -> bool {
+    let near = Outline::at(crop, centre, radius, WIDE, 0.0);
+    let settled = near.and_then(|o| o.settled(crop, centre));
+    settled.is_some_and(|o| {
+        let grown = o.radius / radius;
+        o.edge >= FAINT && (0.75..1.33).contains(&grown) && o.centre.distance(centre) < 0.3 * radius
+    })
+}
+
 /// The best circle of every size that holds the click and has an edge of at least
 /// `faint`. Several can be the same thing.
 pub fn closed(crop: &Crop, click: Point, biggest: f64, faint: f64) -> Vec<Outline> {
