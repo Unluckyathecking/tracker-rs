@@ -5,7 +5,7 @@ import { Decoding, type Take } from "./decode.js";
 import { openFile, type Opened } from "./file.js";
 import type { Ask, Frame, Info, Picture, Reply } from "./messages.js";
 import { copy, draw } from "./pixels.js";
-import { Problem, damaged, fault, isFault, resized, tooOld, worded } from "./words.js";
+import { HDR_LIGHT, Problem, damaged, fault, isFault, resized, tooOld, worded } from "./words.js";
 
 interface Open {
   file: Opened;
@@ -40,7 +40,7 @@ async function open(name: File): Promise<Info> {
   const clip = new Clip(file.timing, file.shape(stored.width, stored.height));
   const times = clip.times();
   current = { file, clip, times, stored, way: first.way };
-  return { width: clip.width, height: clip.height, times };
+  return { width: clip.width, height: clip.height, times, noLight: file.hdr ? HDR_LIGHT : null };
 }
 
 function sizeOf(frame: VideoFrame): { width: number; height: number } {

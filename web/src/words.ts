@@ -38,6 +38,11 @@ export function cannotPlay(codec: string | null): Problem {
   return new Problem(`This browser cannot play ${kind}. ${INSTEAD}`);
 }
 
+/** Browsers bring high dynamic range down to the usual one, each in its own way. */
+export const HDR_LIGHT =
+  "Light cannot be measured in this video. It is an HDR video, and browsers change how bright those are. " +
+  "Turn off HDR in the camera's settings and film it again. Following an object still works.";
+
 export const tooOld = () =>
   new Problem("This browser is too old to open videos. Update it, try another, or use the desktop version.");
 
