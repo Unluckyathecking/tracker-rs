@@ -3,6 +3,8 @@
 use super::*;
 use tracker_core::analysis::Distance;
 use tracker_core::calibration::Scale;
+use tracker_core::export::{clipboard, csv};
+use tracker_core::table::Decimal;
 
 const NEARER: Distance = Distance::Other {
     line: 2.5,
@@ -93,7 +95,16 @@ fn a_no_is_about_every_object_and_said_once() {
     for place in [0, 1] {
         s.choose_object(place);
         is_said_once(&s);
-        assert!(s.table_text().contains(&doubt));
+        let table = s.table_to_save();
+        let texts = [csv, clipboard].map(|made| made(&table, Decimal::Point));
+        for text in texts.iter().chain([&table.coverage().brief]) {
+            assert_eq!(text.matches(&doubt).count(), 1, "{text}");
+            assert!(!text.contains(&format!(": {doubt}")), "{text}");
+            // One is followed and one marked by hand, so the rest is not the same.
+            for name in ["Object A: ", "Object B: "] {
+                assert_eq!(text.matches(name).count(), 1, "{name} in {text}");
+            }
+        }
     }
     // It has no points and no notes then.
     s.restart_object(1);
