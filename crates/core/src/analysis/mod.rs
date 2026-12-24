@@ -289,11 +289,11 @@ impl Analysis {
             .count();
         let places = match count {
             0 => return None,
-            1 => "a place that has".to_owned(),
-            n => format!("{n} places that have"),
+            1 => "an unchecked place".to_owned(),
+            n => format!("{n} unchecked places"),
         };
         let wrong = may_be_wrong(count);
-        Some(format!("The curve uses {places} not been checked. {wrong}"))
+        Some(format!("The curve uses {places}. {wrong}"))
     }
 
     /// The parameters of the same curve for each pair in [`Marked`].
