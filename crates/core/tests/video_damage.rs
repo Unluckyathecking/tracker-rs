@@ -94,3 +94,15 @@ fn a_damaged_picture_is_not_taken_for_a_hidden_one() {
         assert_eq!(frames.note(), note, "from {start}");
     }
 }
+
+/// Not to be taken for the pictures at the start of a cut clip, which need others that
+/// are not in the file.
+#[test]
+fn a_damaged_start_is_counted_too() {
+    let file = damaged(&["mjpeg"], "damaged-start.avi", &[0, 1]);
+    let video = Video::open(&file.0).unwrap();
+    assert_eq!(video.frame_count(), COUNT);
+    let mut frames = video.frames(0, Picture::Yuv).unwrap();
+    assert_eq!(frames.next().unwrap().unwrap().index, 2);
+    assert_eq!((frames.by_ref().count(), frames.missing()), (COUNT - 3, 2));
+}

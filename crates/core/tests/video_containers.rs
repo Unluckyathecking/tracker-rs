@@ -196,6 +196,29 @@ fn can_make_10_bits(name: &str, encoder: &str) -> bool {
     can
 }
 
+/// Cut where a whole picture is stored. The two stored after it but shown before it need
+/// pictures left in the other piece, so nobody can decode them.
+#[test]
+fn a_clip_cut_from_a_longer_one() {
+    let from = source("cut-source.mkv");
+    let codec = ["-c:v", "mpeg2video", "-r", "30", "-bf", "2"];
+    let whole = convert(&[], &from.0, &[&codec[..], &FINE].concat(), "uncut.mkv");
+    let cut = ["-c", "copy", "-f", "segment", "-segment_times", "0.7"];
+    // Named by the time of day, which this name leaves out, so the second replaces the first.
+    let one_name = ["-strftime", "1"];
+    let second = convert(&[], &whole.0, &[&cut[..], &one_name].concat(), "cut.mkv");
+    let video = Video::open(&second.0).unwrap();
+    let frame = video.frames(0, Picture::Yuv).unwrap().next().unwrap();
+    let shade = frame.unwrap().data[WIDTH * HEIGHT / 2 + WIDTH / 2];
+    let begins = (usize::from(shade) - 20 + 1) / 3;
+    assert!((21..COUNT - 2).contains(&begins), "begins at {begins}");
+    check(&second, begins);
+    // None of those is reported as a picture that could not be read.
+    let mut frames = video.frames(0, Picture::Yuv).unwrap();
+    assert_eq!(frames.by_ref().count(), COUNT - begins);
+    assert_eq!(frames.note(), None);
+}
+
 /// Change an MP4's track header to show the picture on its side, as phones do.
 /// Versions of ffmpeg differ in how they are asked to do this.
 fn quarter_turn(mut file: Vec<u8>) -> Vec<u8> {

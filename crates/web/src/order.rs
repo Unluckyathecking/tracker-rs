@@ -75,6 +75,14 @@ mod tests {
     }
 
     #[test]
+    fn pictures_that_need_others_cut_off_the_file_get_no_number() {
+        let made = order(BASE, &[8, 6, 7, 11, 9, 10], &ALL).unwrap();
+        let numbers = [Some(0), None, None, Some(3), Some(1), Some(2)];
+        assert_eq!(made.numbers, numbers);
+        assert_eq!(made.times.count(), 4);
+    }
+
+    #[test]
     fn time_bases_are_exact() {
         let is = |resolution, top, bottom| base(resolution) == Some(Ratio { top, bottom });
         assert!(is(15_360.0, 1, 15_360));
