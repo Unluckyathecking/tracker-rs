@@ -446,6 +446,42 @@ fn slow_motion_is_put_back_to_life_speed() {
     assert!(notes(&project).contains("does not say how fast it plays"));
 }
 
+/// More often half a number than a time-lapse. The rate of a clip is a mean, so it is never
+/// quite what the camera says.
+#[test]
+fn a_filming_speed_below_that_of_the_clip_is_asked_about() {
+    let mut project = project((0..20).map(|k| (k, tracked(k, 0))));
+    let slower = "That's slower than the clip plays.";
+    for (rate, filmed, is_asked) in [
+        (30.0, 1.0, true),
+        (30.0, 2.0, true),
+        (30.0, 24.0, true),
+        (25.0, 24.0, true),
+        (30.0, 29.97, false),
+        (29.97, 29.97, false),
+        (30.2, 30.0, false),
+        (30.0, 30.0, false),
+        (30.0, 240.0, false),
+        (0.0, 2.0, false),
+    ] {
+        project.clip.rate = rate;
+        project.filmed_at = Some(filmed);
+        let said = notes(&project).contains(slower);
+        assert_eq!(said, is_asked, "{filmed} for {rate}");
+    }
+    project.clip.rate = 30.0;
+    for (filmed, start) in [
+        (1.0, "Filmed at 1 picture a second? "),
+        (2.0, "Filmed at 2 pictures a second? "),
+        (12.5, "Filmed at 12.5 pictures a second? "),
+    ] {
+        project.filmed_at = Some(filmed);
+        assert!(notes(&project).contains(&format!("{start}{slower}")));
+    }
+    project.filmed_at = None;
+    assert!(!notes(&project).contains(slower));
+}
+
 #[test]
 fn left_out_points_and_a_range_are_respected() {
     let mut project = project((0..30).map(|k| (k, tracked(k, 0))));
