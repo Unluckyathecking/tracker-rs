@@ -1,5 +1,5 @@
-//! What the two tools share that undo a tilted camera and a bent lens. What they set belongs
-//! to the scale of the project, so neither saves anything of its own.
+//! What the tools share that undo a tilted camera and a bent lens. What they set belongs to
+//! the scale of the project, so none of them saves anything of its own.
 
 mod preview;
 

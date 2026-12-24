@@ -51,6 +51,7 @@
 mod corrected;
 mod lens;
 mod plugin;
+mod ruler;
 mod tape;
 mod tilt;
 
@@ -62,6 +63,7 @@ pub fn all() -> Vec<Box<dyn Plugin>> {
     vec![
         // One to a line. This comment keeps them so.
         Box::<lens::BentEdges>::default(),
+        Box::<ruler::RulerMarks>::default(),
         Box::<tape::TapeMeasure>::default(),
         Box::<tilt::TiltedCamera>::default(),
     ]

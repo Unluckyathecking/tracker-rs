@@ -19,7 +19,7 @@ const SAYS_LITTLE: &str = "This edge says too little about the lens. Choose one 
      all of it.";
 
 /// How many standard errors make a 95 % interval.
-const WIDE: f64 = 1.96;
+pub(super) const WIDE: f64 = 1.96;
 
 /// How near to level or upright is taken to mean just that, in radians.
 const NEARLY: f64 = 0.04;
@@ -170,7 +170,11 @@ impl Session {
         self.correct("removing the lens correction", Calibration { lens, ..now })
     }
 
-    fn correct(&mut self, label: &'static str, calibration: Calibration) -> Result<(), String> {
+    pub(super) fn correct(
+        &mut self,
+        label: &'static str,
+        calibration: Calibration,
+    ) -> Result<(), String> {
         if !self.is_settled() {
             return Err(WAIT.into());
         }
@@ -183,7 +187,7 @@ impl Session {
     }
 
     /// For a calibration that is not in use yet, or why it cannot be.
-    fn ruler(&self, calibration: &Calibration) -> Result<Ruler, String> {
+    pub(super) fn ruler(&self, calibration: &Calibration) -> Result<Ruler, String> {
         let project = self.project();
         let zero = project.zero().place;
         let ruler = Ruler::new(&self.bare(calibration, zero)).map_err(|why| why.to_string())?;
@@ -199,7 +203,7 @@ impl Session {
     }
 
     /// From this place and along the bottom, wherever the axes are.
-    fn level(&self, calibration: &Calibration, from: Point) -> Result<Mapping, String> {
+    pub(super) fn level(&self, calibration: &Calibration, from: Point) -> Result<Mapping, String> {
         let mut project = self.bare(calibration, from);
         project.calibration.angle = 0.0;
         project.mapping().map_err(|why| why.to_string())
