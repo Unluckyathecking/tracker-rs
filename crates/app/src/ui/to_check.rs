@@ -280,8 +280,8 @@ mod tests {
         window.get_by_label("Check the 5 fastest").click();
         window.run();
         let session = window.state();
-        assert_eq!(session.look_at(), [55, 56, 57, 58, 59]);
-        assert_eq!(session.frame(), 55);
+        assert_eq!(session.look_at(), [2, 3, 4, 58, 59]);
+        assert_eq!(session.frame(), 2);
         assert!(window.query_by_label("Next place to check").is_some());
     }
 

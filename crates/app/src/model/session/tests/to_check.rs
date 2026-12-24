@@ -242,8 +242,8 @@ fn the_places_to_look_at_are_those_that_the_curve_uses() {
         !warns && advice.is_some_and(|remark| remark.text == format!("Note: {QUIET}"))
     };
     assert!(is_quiet(&s));
-    // It moves fastest at the end, and this part has three of those places.
-    assert_eq!(s.project().checked(0), [55, 56, 57, 58, 59]);
+    // It moves fastest at both ends, and this part has three of those places.
+    assert_eq!(s.project().checked(0), [2, 3, 4, 58, 59]);
     let rows = &s.analysis().rows;
     let time = |frame| {
         rows.iter()
@@ -251,13 +251,13 @@ fn the_places_to_look_at_are_those_that_the_curve_uses() {
             .unwrap()
             .video_time
     };
-    let part = (time(10) - 1e-4, time(57) + 1e-4);
+    let part = (time(3) - 1e-4, time(58) + 1e-4);
     s.edit("", |p| {
         p.objects[0].fit.as_mut().unwrap().between = Some(part)
     });
     assert!(!is_quiet(&s) && !s.is_check_advice());
-    assert_eq!(s.look_at(), [53, 54]);
-    s.show(53);
+    assert_eq!(s.look_at(), [5, 57]);
+    s.show(5);
     s.confirm();
     s.confirm();
     assert!(
