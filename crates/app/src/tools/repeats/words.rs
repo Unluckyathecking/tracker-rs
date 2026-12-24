@@ -57,10 +57,10 @@ pub fn about(average: &Average, list: &[Listed], unit: &str) -> Vec<String> {
     let random = half(average.random);
     let random = if average.is_from_runs {
         format!(
-            "± {random} is from the uncertainty of each run, because the runs agree better than that. More runs make it smaller."
+            "± {random} is from the uncertainty of each run, because the runs agree better than that. More runs usually make it smaller."
         )
     } else {
-        format!("± {random} is from how much the runs differ. More runs make it smaller.")
+        format!("± {random} is from how much the runs differ. More runs usually make it smaller.")
     };
     let scale = (average.scale > 0.0).then(|| {
         format!(
@@ -69,13 +69,21 @@ pub fn about(average: &Average, list: &[Listed], unit: &str) -> Vec<String> {
         )
     });
     let few = (count < ENOUGH).then(|| {
-        format!(
-            "With only {count} runs, the ± is wide. {ENOUGH} or more show better how much they differ."
-        )
+        // Runs that agree by luck have a ± that is not wide at all.
+        let so = if average.is_from_runs {
+            "they may agree by chance"
+        } else {
+            "the ± is wide"
+        };
+        format!("With only {count} runs, {so}. {ENOUGH} or more show better how much they differ.")
     });
     let all = [Some(random), scale, Some(only.into()), few];
     all.into_iter().flatten().collect()
 }
+
+/// Runs that agree look like a proof that the curve is right.
+const SAME_SHAPE: &str =
+    "A curve of the wrong shape puts every run out in the same way, so the average cannot show it.";
 
 /// Why the uncertainty of a run may be too small, once for all the runs that count.
 pub fn notes(list: &[Listed]) -> Vec<String> {
@@ -88,10 +96,14 @@ pub fn notes(list: &[Listed]) -> Vec<String> {
             .iter()
             .filter(|&&k| list[k].run.doubts.contains(&doubt));
         let names: Vec<String> = runs.map(|&k| name(k)).collect();
-        (!names.is_empty()).then(|| format!("{}: {doubt}", names.join(", ")))
+        (!names.is_empty()).then(|| format!("{}: {doubt}", all_of(&names)))
     };
     let all = [Doubt::Linked, Doubt::TooShort];
-    all.into_iter().filter_map(note).collect()
+    let mut notes: Vec<String> = all.into_iter().filter_map(note).collect();
+    if !notes.is_empty() {
+        notes.push(SAME_SHAPE.into());
+    }
+    notes
 }
 
 /// What could make the average wrong, from the runs that count.
@@ -234,7 +246,7 @@ mod tests {
         let about_few = about(&average, &runs[..3], "m s⁻²");
         assert_eq!(
             about_few[0],
-            "± 0.2 m s⁻² is from how much the runs differ. More runs make it smaller."
+            "± 0.2 m s⁻² is from how much the runs differ. More runs usually make it smaller."
         );
         assert_eq!(
             about_few[1],
@@ -244,6 +256,14 @@ mod tests {
         assert!(about_few[2].ends_with(caution), "{about_few:?}");
         assert!(about_few[3].starts_with("With only 3 runs, the ± is wide."));
         assert_eq!(about(&average, &runs, "m s⁻²").len(), 3);
+        let lucky = Average {
+            is_from_runs: true,
+            ..average
+        };
+        assert_eq!(
+            about(&lucky, &runs[..2], "m s⁻²")[3],
+            "With only 2 runs, they may agree by chance. 6 or more show better how much they differ."
+        );
         // A time needs no known length.
         let time = Average {
             scale: 0.0,
@@ -297,7 +317,8 @@ mod tests {
             notes(&list),
             [
                 format!("Run 2: {}", Doubt::Linked),
-                format!("Run 1, Run 3: {}", Doubt::TooShort)
+                format!("Run 1 and Run 3: {}", Doubt::TooShort),
+                SAME_SHAPE.into()
             ]
         );
         // Without a ± there is nothing to be too small.
@@ -307,7 +328,7 @@ mod tests {
         for k in [0, 1] {
             list[k].run.left_out = true;
         }
-        assert_eq!(notes(&list), [format!("Run 3: {}", Doubt::TooShort)]);
+        assert_eq!(notes(&list)[0], format!("Run 3: {}", Doubt::TooShort));
     }
 
     #[test]

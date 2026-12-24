@@ -261,7 +261,9 @@ impl Runs {
         let runs: Vec<&Run> = self.earlier.iter().chain(this).collect();
         let place = self.place(this);
         let has_lengths = place.is_some_and(|(model, place)| model.parameters()[place].1 != 0);
-        let mut units = runs.iter().map(|run| run.unit.as_str());
+        // One that is left out must not keep the others out.
+        let used = runs.iter().filter(|run| !run.left_out);
+        let mut units = used.map(|run| run.unit.as_str());
         let real = units.find(|unit| *unit != PIXELS).unwrap_or(PIXELS);
         let list = |(k, run): (usize, &&Run)| Listed {
             run: (*run).clone(),

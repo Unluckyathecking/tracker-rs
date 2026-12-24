@@ -158,7 +158,7 @@ impl Next {
     /// What is lost if the clip that is open is left without saving it.
     pub(in crate::model) fn leaves_behind(&self) -> &'static str {
         if self.is_instead {
-            "What you did on this clip is lost. The runs before it are kept."
+            "If you open the next clip now, what you did on this clip is lost. The runs before it are kept."
         } else {
             "If you open the next clip now, the points of this run are lost. Its numbers stay in the list of runs."
         }
@@ -251,7 +251,7 @@ impl Taken {
     fn of_the_line(&self) -> (String, &'static str) {
         let title = match self.filmed_at {
             Some(rate) => {
-                format!("Does the line fit, and was this filmed at {rate:.0} frames a second too?")
+                format!("Does the line fit, and was this filmed at {rate} frames a second too?")
             }
             None if self.lost_speed => "Does this line fit? Set slow motion again.".into(),
             None => "Does this line still fit?".into(),
@@ -267,7 +267,7 @@ impl Taken {
     fn of_a_new_line(&self) -> (String, &'static str) {
         let title = match self.filmed_at {
             Some(rate) => {
-                format!("Draw the line again. Was this filmed at {rate:.0} frames a second too?")
+                format!("Draw the line again. Was this filmed at {rate} frames a second too?")
             }
             None if self.lost_speed => "Draw the line and set slow motion again.".into(),
             None => "Draw the line again for this clip.".into(),
@@ -290,7 +290,7 @@ impl Taken {
             _ => "The filming speed is from the last clip.",
         };
         let title = match self.filmed_at {
-            Some(rate) => format!("Was this filmed at {rate:.0} frames a second too?"),
+            Some(rate) => format!("Was this filmed at {rate} frames a second too?"),
             None if self.lost_speed => "Set slow motion again for this clip.".into(),
             None if !self.moved_axes => return None,
             None if self.same_size => "Do the axes still fit?".into(),

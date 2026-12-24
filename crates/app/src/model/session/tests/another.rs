@@ -219,6 +219,12 @@ fn what_matters_is_asked_when_there_was_no_length() {
         next.carried().unwrap().0,
         "Was this filmed at 240 frames a second too?"
     );
+    // A frame every few seconds, as of a plant that grows.
+    first.set_filmed_at(Some(0.4));
+    first.settle();
+    let next = next_of(&mut first, opened());
+    let asked = next.carried().unwrap().0;
+    assert_eq!(asked, "Was this filmed at 0.4 frames a second too?");
     let mut faster = opened();
     faster.project.clip.rate *= 4.0;
     let next = next_of(&mut first, faster);
@@ -345,7 +351,10 @@ fn it_is_said_what_the_next_run_leaves_behind() {
     desk.exchange(&mut engine, &mut Pictures::default());
     desk.open_another("second.mp4".into());
     let lost = desk.leaves_behind().unwrap();
-    assert!(lost.contains("The runs before it are kept"), "{lost}");
+    assert_eq!(
+        lost,
+        "If you open the next clip now, what you did on this clip is lost. The runs before it are kept."
+    );
     // With a file of its own, only what is new is lost.
     desk.session_mut().unwrap().file = Some("first.motion".into());
     assert_eq!(desk.leaves_behind(), None);

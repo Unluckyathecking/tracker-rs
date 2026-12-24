@@ -189,6 +189,61 @@ fn a_run_in_another_unit_is_not_averaged_and_says_how_to_change_it() {
     assert!(why.ends_with("set the length again in that unit."), "{why}");
 }
 
+/// The list starts with a run in metres that is no use, and all the rest are in another unit.
+#[test]
+fn a_run_that_is_left_out_does_not_choose_the_unit() {
+    let mut runs = Runs::of(&after(3)).unwrap();
+    for run in &mut runs.earlier[1..] {
+        run.unit = "cm".into();
+    }
+    assert_eq!(counted(&runs.all(None)), [0]);
+    runs.earlier[0].left_out = true;
+    let list = runs.all(None);
+    assert_eq!(counted(&list), [1, 2]);
+    let g = main_parameter(Model::Parabola);
+    let (_, told) = result(&list, Model::Parabola, g).unwrap();
+    assert!(told.ends_with(" cm s⁻²"), "{told}");
+}
+
+/// A light ball that the air slows down, with a parabola through it. It is out in every
+/// run in the same way, so the more runs there are, the surer they look.
+#[test]
+fn runs_that_agree_on_a_curve_of_the_wrong_shape_say_that_it_may_be_wrong() {
+    // The fastest that it can fall, in metres a second.
+    const FASTEST: f64 = 8.0;
+    let mut opened = throw(Some(2.0), Model::Parabola);
+    let (mut height, mut speed) = (0.0, 5.0);
+    for frame in 0..60 {
+        let time = opened.clip.time(frame);
+        let shake = [0.4, -0.3, -0.2, 0.5, -0.4][frame % 5];
+        let at = Point::new(100.0, 300.0 - 100.0 * height + shake);
+        let marks = &mut opened.project.objects[0].marks;
+        marks.insert(frame, Mark::by_hand(time, at, 12.0));
+        for _ in 0..10 {
+            let step = 1.0 / 600.0;
+            speed -= 9.81 * (1.0 + speed * f64::abs(speed) / (FASTEST * FASTEST)) * step;
+            height += speed * step;
+        }
+    }
+    let run = Run::now(&Session::new(opened)).unwrap();
+    assert_eq!(run.doubts, [Doubt::Linked]);
+    let runs = Runs {
+        earlier: vec![run; 5],
+        ..Runs::default()
+    };
+    let list = runs.all(None);
+    let g = main_parameter(Model::Parabola);
+    let (_, told) = result(&list, Model::Parabola, g).unwrap();
+    assert!(told.contains(" ± "), "{told}");
+    let notes = super::words::notes(&list);
+    assert!(
+        notes[0].starts_with("Run 1, Run 2, Run 3, Run 4 and Run 5: ")
+            && notes[0].contains("it is the wrong shape"),
+        "{notes:?}"
+    );
+    assert!(notes[1].contains("the average cannot show it"), "{notes:?}");
+}
+
 /// As under the graph, where such a curve has no ± either.
 #[test]
 fn an_average_with_a_curve_that_misses_its_points_has_no_plus_or_minus() {
