@@ -25,7 +25,10 @@ const ROOMY: f32 = 480.0;
 /// With this much width the main number has its name beside it.
 const NAMED: f32 = 440.0;
 
-pub fn show(ui: &mut Ui, session: &mut Session, screen: &mut Screen, room: f32) {
+/// There is `room` for the graph and this. The `names` of several objects have taken some
+/// already, which comes from the details too, so that they cost the graph nothing.
+pub fn show(ui: &mut Ui, session: &mut Session, screen: &mut Screen, room: f32, names: f32) {
+    let room = room + names;
     let top = ui.cursor().top();
     curves(ui, session);
     let remarks = session.remarks();
@@ -58,7 +61,7 @@ pub fn show(ui: &mut Ui, session: &mut Session, screen: &mut Screen, room: f32) 
         // Two rows are always there: the curves, and the main number.
         let spacing = ui.spacing();
         let rows = 2.0 * (spacing.interact_size.y + spacing.item_spacing.y);
-        let told = (ui.cursor().top() - top - rows).max(0.0);
+        let told = (ui.cursor().top() - top - rows).max(0.0) + names;
         detail(ui, session, rest, room, told);
     }
 }

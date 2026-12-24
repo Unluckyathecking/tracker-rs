@@ -83,3 +83,28 @@ fn nothing_is_confirmed_while_more_may_come() {
     s.follow_ended();
     assert!(s.can_check() && s.to_check().contains(&21));
 }
+
+#[test]
+fn places_to_check_belong_to_their_object() {
+    let mut s = lost();
+    s.finish();
+    let all = s.to_check();
+    s.add_object();
+    s.use_tool(Some(Tool::Mark));
+    s.set_every(1);
+    for frame in 0..5 {
+        s.click(frame, place(frame) + Point::new(200.0, 0.0));
+    }
+    s.use_tool(None);
+    let counts = |s: &Session| -> Vec<usize> { s.objects().iter().map(|o| o.to_check).collect() };
+    assert!(s.to_check().is_empty() && !s.check_after(0));
+    assert_eq!(counts(&s), [5, 0]);
+    s.choose_object(0);
+    assert_eq!(s.to_check(), all);
+    assert!(s.check_after(0) && s.frame() == 15);
+    s.confirm(&all);
+    assert_eq!(counts(&s), [0, 0]);
+    s.choose_object(1);
+    s.undo();
+    assert_eq!((s.chosen_object().place, s.to_check()), (0, all));
+}

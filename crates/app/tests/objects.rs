@@ -72,7 +72,6 @@ fn a_second_object_takes_two_clicks() {
         let mut person = Person::at(size);
         follow_one(&mut person, &clip);
         assert!(person.did.len() <= 6, "{:#?}", person.did);
-        let alone = person.graph_height();
         let before = person.did.len();
         person.click("Add another object");
         assert!(person.sees("Click Object B"), "says which to click");
@@ -88,9 +87,13 @@ fn a_second_object_takes_two_clicks() {
         let gone = (speed(FRAMES - 1) - speed(0)).abs();
         let real = 210.0 / PIXELS_PER_METRE * (FRAMES - 1) as f64 / 60.0;
         assert!((gone - real).abs() < 0.01, "{gone} {real}");
-        // The names must not push the graph away.
-        let height = person.graph_height();
-        assert!(height >= 110.0, "{height}, and {alone} for one object");
+        // The names must not push the graph away. As a pixel on the screen of the laptop.
+        for curve in [None, Some("Straight line")] {
+            curve.into_iter().for_each(|curve| person.click(curve));
+            let height = LAPTOP.x / size.x * person.graph_height();
+            println!("graph of two objects at {size} with {curve:?}: {height}");
+            assert!(height >= 250.0, "{height} at {size} with {curve:?}");
+        }
     }
     std::fs::remove_dir_all(&folder).unwrap();
 }
@@ -146,7 +149,8 @@ fn objects_are_chosen_named_hidden_and_removed() {
     std::fs::remove_dir_all(&folder).unwrap();
 }
 
-/// Clicking the other object's points on the graph chooses it.
+/// Clicking the other object's points on the graph chooses it, unless the next click is
+/// for something else. That one would land on the wrong object.
 #[test]
 fn a_click_on_the_graph_chooses_the_object_there() {
     let folder = new_folder("graph");
@@ -166,11 +170,19 @@ fn a_click_on_the_graph_chooses_the_object_there() {
             rect.bottom() - 4.0 * y as f32 - 2.0,
         )
     });
-    let found = near.any(|at| {
-        person.click_at(at);
+    let found = near.find(|at| {
+        person.click_at(*at);
         person.session().chosen_object().place == 0
     });
-    assert!(found, "no point of Object A could be clicked");
+    let at = found.expect("a point of Object A can be clicked");
+
+    person.click("Object B");
+    person.click("Move point");
+    person.click_at(at);
+    assert_eq!(person.session().chosen_object().place, 1);
+    person.click("Done");
+    person.click_at(at);
+    assert_eq!(person.session().chosen_object().place, 0);
     std::fs::remove_dir_all(&folder).unwrap();
 }
 

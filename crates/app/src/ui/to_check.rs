@@ -26,14 +26,19 @@ fn how_many(count: usize) -> String {
 }
 
 /// Says on the graph what the sign means, in the corner that hides the fewest points.
-pub fn key(ui: &Ui, dots: &[Dot], transform: &PlotTransform) {
+/// The count is of the chosen object, so several have none here.
+pub fn key(ui: &Ui, dots: &[Dot], transform: &PlotTransform, has_several: bool) {
     let count = dots.iter().filter(|dot| dot.to_check).count();
     if count == 0 {
         return;
     }
     let p = palette(ui);
     let painter = ui.painter();
-    let text = painter.layout_no_wrap(how_many(count), FontId::proportional(13.0), p.ink);
+    let text = match has_several {
+        true => "To check".into(),
+        false => how_many(count),
+    };
+    let text = painter.layout_no_wrap(text, FontId::proportional(13.0), p.ink);
     let size = text.size() + vec2(28.0, 6.0);
     let room = transform.frame().shrink(4.0);
     let (right, bottom) = (room.right() - size.x, room.bottom() - size.y);

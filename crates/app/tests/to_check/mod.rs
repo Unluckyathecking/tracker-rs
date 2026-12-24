@@ -153,3 +153,35 @@ fn the_graph_stays_large_enough_above_the_bar() {
         "{heights:?}"
     );
 }
+
+/// The bar is about the object that is chosen. What is left to check of the other one
+/// must not go out of sight with it.
+#[test]
+fn each_object_has_its_own_places_to_check() {
+    for (size, least) in [(LAPTOP_AT_200, 190.0), (LAPTOP, 250.0)] {
+        let mut person = person_at_start(size, &[Ok(4), Ok(4)]);
+        click_the_ball(&mut person);
+        person.click("Finish here");
+        person.click("Add another object");
+        click_the_ball(&mut person);
+        person.click("Finish here");
+        person.click("Straight line");
+        let height = LAPTOP.x / size.x * person.graph_height();
+        println!("graph of two objects above the bar at {size}: {height}");
+        assert!(height >= least, "{height} at {size}");
+
+        person.find("Object B, 3 to check");
+        person.click("All are right");
+        assert!(left(&person).0.is_empty(), "at {size}");
+        person.find("Object B");
+        // With the one that explains them.
+        assert_eq!(signs(&person, graph_rect(&person)), 4, "at {size}");
+        person.click("Object A, 3 to check");
+        assert_eq!(left(&person).0, LAST, "at {size}");
+        person.click("Next place to check");
+        see_picture(&mut person);
+        person.click("This is right");
+        assert_eq!(left(&person).0, LAST[1..], "at {size}");
+        person.find("Object A, 2 to check");
+    }
+}

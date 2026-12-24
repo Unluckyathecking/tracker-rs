@@ -32,6 +32,8 @@ pub struct Listed {
     /// Left out of the graph and the video, but not of the table.
     pub is_hidden: bool,
     pub has_marks: bool,
+    /// How many of its places may be wrong and nobody has looked at.
+    pub to_check: usize,
 }
 
 impl Session {
@@ -375,6 +377,7 @@ pub(super) fn listed(project: &Project) -> Vec<Listed> {
             look: one.look,
             is_hidden: one.hidden,
             has_marks: !object.marks.is_empty(),
+            to_check: project.to_check(place).len(),
         }
     });
     objects.collect()

@@ -24,7 +24,9 @@ pub fn show(ui: &mut Ui, session: &mut Session, screen: &mut Screen) {
     let graph = session.graph();
     let shown = screen.shown();
     let now = graph.dots.iter().find(|d| Some(d.frame) == shown).copied();
+    let whole = ui.available_height();
     objects::row(ui, session);
+    let names = whole - ui.available_height();
     let is_narrow = objects::is_narrow(ui);
     ui.horizontal(|ui| {
         choose(ui, session);
@@ -41,7 +43,7 @@ pub fn show(ui: &mut Ui, session: &mut Session, screen: &mut Screen) {
             ..Margin::ZERO
         }))
         .show_separator_line(false)
-        .show(ui, |ui| results::show(ui, session, screen, room));
+        .show(ui, |ui| results::show(ui, session, screen, room, names));
     CentralPanel::no_frame().show(ui, |ui| {
         let others = session.other_dots();
         let others: Vec<Others> = others.into_iter().map(Others::from).collect();
@@ -57,7 +59,7 @@ pub fn show(ui: &mut Ui, session: &mut Session, screen: &mut Screen) {
         let plot = plot(ui, &graph, &others, look, now);
         let others_dots = others.iter().flat_map(|other| &other.dots);
         let all: Vec<Dot> = graph.dots.iter().chain(others_dots).copied().collect();
-        to_check::key(ui, &all, &plot.transform);
+        to_check::key(ui, &all, &plot.transform, session.has_several());
         point(ui, session, &graph, &others, &plot);
         stretch(ui, session, &plot.transform);
         units::beside_axes(ui, session, *plot.transform.frame());

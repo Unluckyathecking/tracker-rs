@@ -3,6 +3,7 @@
 use super::looks;
 use super::signs::Sign;
 use super::theme::palette;
+use super::to_check;
 use super::widgets::sign_button;
 use crate::model::{LOOKS, Listed, Session};
 use eframe::egui::{
@@ -115,8 +116,10 @@ fn one(ui: &mut Ui, session: &mut Session, object: &Listed, chosen: bool) -> Opt
 /// The chosen one has a line under it, as its background shows its colour best.
 fn name(ui: &mut Ui, object: &Listed, chosen: bool, settled: bool) -> Response {
     let p = palette(ui);
-    // Room for the shape in front.
-    let text = RichText::new(format!("     {}", short_name(&object.name)));
+    let has_doubts = object.to_check > 0;
+    // Room for the shape in front, and for the sign behind.
+    let behind = if has_doubts { "    " } else { "" };
+    let text = RichText::new(format!("     {}{behind}", short_name(&object.name)));
     let mut button = Button::new(if object.is_hidden {
         text.color(p.weak).strikethrough()
     } else {
@@ -126,22 +129,30 @@ fn name(ui: &mut Ui, object: &Listed, chosen: bool, settled: bool) -> Response {
         button = button.fill(p.button_hovered);
     }
     let response = ui.add_enabled(settled, button);
-    let said = match object.is_hidden {
-        true => format!("{}, hidden", object.name),
-        false => object.name.clone(),
-    };
+    let mut said = object.name.clone();
+    if object.is_hidden {
+        said += ", hidden";
+    }
+    if has_doubts {
+        said += &format!(", {} to check", object.to_check);
+    }
     response.widget_info(|| WidgetInfo::selected(Role::Button, settled, chosen, &said));
     let (rect, colour) = (response.rect, looks::colour(ui, object.look));
     let at = rect.left_center() + vec2(15.0, 0.0);
     looks::paint(ui.painter(), object.look, at, 5.0, colour);
+    if has_doubts {
+        let at = rect.right_center() + vec2(-14.0, 1.0);
+        to_check::sign(ui.painter(), at, 6.0, Stroke::new(1.5, colour));
+    }
     if chosen {
         let line = rect.x_range().shrink(4.0);
         let under = Stroke::new(3.0, colour);
         ui.painter().hline(line, rect.bottom() - 2.5, under);
     }
-    match short_name(&object.name) == object.name {
+    let is_whole = short_name(&object.name) == object.name && !has_doubts;
+    match is_whole {
         true => response,
-        false => response.on_hover_text(&object.name),
+        false => response.on_hover_text(said),
     }
 }
 
