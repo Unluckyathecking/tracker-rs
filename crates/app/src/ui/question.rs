@@ -1,6 +1,6 @@
 //! What the strip says while tracking waits for an answer, and the other answers there are.
 
-use super::prompt::{HINT, TITLE, by_hand, ways};
+use super::prompt::{HINT, TITLE, by_hand, named, ways};
 use super::screen::Screen;
 use crate::model::{Aim, Session, Step};
 use eframe::egui::{Color32, FontId, TextStyle, Ui, Vec2};
@@ -59,7 +59,8 @@ pub fn height(ui: &Ui, session: &Session, screen: &Screen) -> f32 {
         .sum();
     // Rounding must not make it one line less here.
     let left = all - buttons - 2.0;
-    let title = size(ui, WHICH, FontId::proportional(TITLE), left).y;
+    let title = named(session, WHICH);
+    let title = size(ui, &title, FontId::proportional(TITLE), left).y;
     let hints = [ONE, TWO, DRAG].map(|hint| size(ui, hint, FontId::proportional(HINT), all).y);
     let words = title.max(spacing.interact_size.y) + 1.0 + hints.into_iter().fold(0.0, f32::max);
     words.max(before)

@@ -142,11 +142,15 @@ fn say_in_a_line(ui: &mut Ui, (title, hint): (String, String), ink: Color32, wea
 /// What to do now, naming the object if there are several.
 fn words(session: &Session, screen: &Screen) -> (String, String) {
     let (title, hint) = plain_words(session, screen);
+    (named(session, &title), hint)
+}
+
+/// These words with the name of the object, if there are several.
+pub fn named(session: &Session, title: &str) -> String {
     if !session.has_several() {
-        return (title, hint);
+        return title.to_owned();
     }
-    let name = short_name(&session.chosen_object().name);
-    (naming(&title, &name), hint)
+    naming(title, &short_name(&session.chosen_object().name))
 }
 
 fn naming(title: &str, name: &str) -> String {
@@ -480,7 +484,7 @@ pub fn select_all(ui: &Ui, field: Id, text: &str) {
 #[cfg(test)]
 mod tests {
     use super::{HAS_POINT, naming, words};
-    use crate::model::testing::{place, session};
+    use crate::model::testing::{circle, place, session};
     use crate::model::{Session, Tool};
     use crate::ui::screen::Screen;
 
@@ -495,7 +499,7 @@ mod tests {
         s.add_object();
         s.use_tool(Some(Tool::Follow));
         assert_eq!(said(&s), "Click Object B to track it.");
-        s.click(5, place(5));
+        s.track(5, circle(place(5)));
         assert_eq!(said(&s), "Tracking Object B");
         s.use_tool(Some(Tool::Mark));
         s.click(5, place(5));
@@ -513,6 +517,8 @@ mod tests {
             ),
             (HAS_POINT, "Ball has its point in this frame."),
             ("Click where the object is now.", "Click where Ball is now."),
+            ("Which circle is the object?", "Which circle is Ball?"),
+            ("Is this the object?", "Is this Ball?"),
             ("Here is your graph.", "Here is your graph."),
         ] {
             assert_eq!(naming(title, "Ball"), named);

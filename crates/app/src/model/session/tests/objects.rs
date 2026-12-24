@@ -1,9 +1,11 @@
 //! Two objects in one clip.
 
+use super::asking::{look, ready};
 use super::*;
 use crate::model::testing::{opened, project};
 use crate::model::{Opened, Way};
 use tracker_core::project::Mark;
+use tracker_core::track::Guess;
 
 /// Put a point by hand, `right` pixels to the right of where the throw is.
 fn put(s: &mut Session, frame: usize, right: f64) {
@@ -112,7 +114,7 @@ fn nothing_about_the_objects_changes_while_one_is_followed() {
     let mut s = two();
     s.choose_object(0);
     s.use_tool(Some(Tool::Follow));
-    s.click(30, place(30));
+    s.track(30, circle(place(30)));
     let before = s.project().clone();
     s.choose_object(1);
     s.add_object();
@@ -122,6 +124,48 @@ fn nothing_about_the_objects_changes_while_one_is_followed() {
     s.set_look(1, 4);
     s.name_object(1, "Red");
     assert_eq!((s.chosen_object().place, s.project()), (0, &before));
+}
+
+/// Or tracking would begin for an object that nobody was asked about.
+#[test]
+fn a_question_about_one_object_goes_when_another_is_turned_to() {
+    let (_, pictures) = ready();
+    let clicked = || {
+        let mut s = two();
+        s.use_tool(Some(Tool::Follow));
+        s.click(5, place(5));
+        let (request, _) = look(&mut s, &pictures).unwrap();
+        (s, request)
+    };
+    let found = Guess::Clear(object(place(5), 12.0));
+    let turns: [(&str, fn(&mut Session)); 4] = [
+        ("chosen", |s| s.choose_object(0)),
+        ("added", Session::add_object),
+        ("started again", |s| s.restart_object(1)),
+        ("removed", |s| s.remove_object(1)),
+    ];
+    for (what, turn) in turns {
+        let turned = |s: &mut Session| {
+            turn(s);
+            s.show(5);
+        };
+        let (mut late, request) = clicked();
+        turned(&mut late);
+        late.looked(request, found.clone());
+        assert!(!late.is_looking() && !late.is_asking(), "late, {what}");
+
+        let (mut open, request) = clicked();
+        open.looked(request, found.clone());
+        assert!(open.is_asking());
+        turned(&mut open);
+        assert!(!open.is_asking(), "open, {what}");
+
+        let (mut drawn, _) = clicked();
+        drawn.draw_circle(place(5), place(9));
+        turned(&mut drawn);
+        drawn.finish_circle(5);
+        assert!(drawn.is_settled(), "half drawn, {what}");
+    }
 }
 
 #[test]

@@ -13,7 +13,7 @@ fn at(x: f64, radius: f64) -> Object {
 }
 
 /// With the pictures of the first frames there.
-fn ready() -> (Session, Pictures) {
+pub(super) fn ready() -> (Session, Pictures) {
     let mut s = session();
     set_length(&mut s, "1");
     let mut pictures = Pictures::default();
@@ -26,7 +26,7 @@ fn ready() -> (Session, Pictures) {
 }
 
 /// The number of the look that begins now.
-fn look(s: &mut Session, pictures: &Pictures) -> Option<(u64, Point)> {
+pub(super) fn look(s: &mut Session, pictures: &Pictures) -> Option<(u64, Point)> {
     s.next_look(pictures).map(|job| match job {
         Job::Look { request, at, .. } => (request, at),
         other => panic!("{other:?}"),

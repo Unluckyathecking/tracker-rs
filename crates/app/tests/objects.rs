@@ -35,7 +35,7 @@ fn follow_one(person: &mut Person<'_>, clip: &std::path::Path) {
     person.drag_on_video(Point::new(100.0, 420.0), Point::new(400.0, 420.0));
     person.type_text("1");
     person.press(Key::Enter);
-    person.click_on_video(places(0.0)[0]);
+    person.click_the_circle_at(places(0.0)[0]);
     person.wait("tracking to end", |p| p.is_tracked());
 }
 
@@ -43,7 +43,7 @@ fn follow_both(person: &mut Person<'_>, clip: &std::path::Path) {
     follow_one(person, clip);
     person.click("Add another object");
     assert_eq!(person.session().step(), Step::Object);
-    person.click_on_video(places(0.0)[1]);
+    person.click_the_circle_at(places(0.0)[1]);
     person.wait("tracking to end", |p| p.is_tracked());
 }
 
@@ -75,9 +75,10 @@ fn a_second_object_takes_two_clicks() {
         let before = person.did.len();
         person.click("Add another object");
         assert!(person.sees("Click Object B"), "says which to click");
-        person.click_on_video(places(0.0)[1]);
+        let has_asked = person.click_the_circle_at(places(0.0)[1]);
         person.wait("tracking to end", |p| p.is_tracked());
-        assert_eq!(person.did.len(), before + 2);
+        person.tell_actions("two objects to graph", has_asked);
+        assert_eq!(person.did.len(), before + 2 + usize::from(has_asked));
 
         assert_eq!(names(&person), ["Object A", "Object B"]);
         assert_both_are_right(&person);
@@ -121,7 +122,7 @@ fn a_second_object_leaves_the_explanations_open() {
         "{height}"
     );
     person.click("Add another object");
-    person.click_on_video(places(0.0)[1]);
+    person.click_the_circle_at(places(0.0)[1]);
     person.wait("tracking to end", |p| p.is_tracked());
     assert!(is_open(&mut person, height), "{height}");
 
@@ -188,6 +189,31 @@ fn objects_are_chosen_named_hidden_and_removed() {
         assert_eq!(names(&person), ["Trolley", "Object B"]);
         assert_both_are_right(&person);
     }
+    std::fs::remove_dir_all(&folder).unwrap();
+}
+
+/// It ends the typing, and is no yes to the circle that was on show before.
+#[test]
+fn enter_after_a_name_begins_no_tracking() {
+    let folder = new_folder("enter");
+    let clip = balls::two_balls(&folder, FRAMES, places);
+    let mut person = Person::at(LAPTOP);
+    follow_both(&mut person, &clip);
+    person.click("It went wrong here");
+    let points = person.session().object().marks.len();
+    person.click_on_video(places((FRAMES - 1) as f64 / 60.0)[1]);
+    person.wait("a question", |p| p.session().is_asking());
+    assert!(person.session().offered().is_some());
+
+    person.click("Change Object B");
+    person.click("Name");
+    person.press_with(Modifiers::COMMAND, Key::A);
+    person.type_text("Trolley");
+    person.press(Key::Enter);
+    let session = person.session();
+    assert!(session.is_asking() && session.is_settled());
+    assert_eq!(session.object().marks.len(), points);
+    assert!(person.sees(" Trolley?"), "asks about it by its name");
     std::fs::remove_dir_all(&folder).unwrap();
 }
 
