@@ -84,6 +84,9 @@ pub struct Desk {
     last_save: Option<Saving>,
     /// Such saves of clips that are no longer open.
     unsure: Vec<Saving>,
+    /// Whether copies are being kept, so that work that is not saved can be offered the
+    /// next time.
+    pub keeps_copies: bool,
     /// Where the project was not saved, as something else has saved there since.
     changed: Option<PathBuf>,
     /// What crashes left behind, until the user has decided.
@@ -241,6 +244,12 @@ impl Desk {
     pub fn unsaved_work(&self) -> Option<(Version, &Project)> {
         let session = self.open.as_ref().filter(|s| s.is_unsaved())?;
         Some((session.version(self.opened), session.project()))
+    }
+
+    /// Whether work is on its way to a file, and not only a table.
+    pub fn is_saving_work(&self) -> bool {
+        let last = self.last_save.as_ref();
+        !self.writing.is_empty() && last.is_some_and(|save| save.failed.is_none())
     }
 
     /// What was to be saved before its clip was left, and may not have been.
@@ -560,7 +569,7 @@ impl Desk {
             return;
         };
         if let Some(why) = &save.failed {
-            self.problem = Some(format!("{why} {LATER}"));
+            self.problem = Some(self.and_later(why));
         }
         self.unsure.push(save);
     }
@@ -573,9 +582,17 @@ impl Desk {
             save.failed = Some(why.clone());
         }
         if self.unsure.iter().any(|save| Some(save.version) == version) {
-            return format!("{why} {LATER}");
+            return self.and_later(&why);
         }
         why
+    }
+
+    fn and_later(&self, why: &str) -> String {
+        if self.keeps_copies {
+            format!("{why} {LATER}")
+        } else {
+            why.to_owned()
+        }
     }
 
     fn with_session(&mut self, act: impl FnOnce(&mut Session)) {
@@ -979,6 +996,7 @@ mod tests {
     /// Leave the clip while its first change is being saved. The second is not wanted.
     fn desk_left_during_a_save() -> (Desk, Fake, Version, Project) {
         let (mut desk, mut engine) = desk_with_clip();
+        desk.keeps_copies = true;
         change(&mut desk);
         desk.save_to("mine.motion".into());
         let (version, project) = desk.unsaved_work().unwrap();
@@ -1026,6 +1044,37 @@ mod tests {
                 assert!(desk.may_quit() && desk.changed().is_none());
             }
         }
+    }
+
+    #[test]
+    fn nothing_is_promised_if_no_copies_are_kept() {
+        for is_late in [true, false] {
+            let (mut desk, mut engine, ..) = desk_left_during_a_save();
+            desk.keeps_copies = false;
+            let failed = News::Failed("The disk is full.".into());
+            let next = News::Opened(Box::new(opened()));
+            let news = if is_late {
+                [next, failed]
+            } else {
+                [failed, next]
+            };
+            engine.news.extend(news);
+            desk.exchange(&mut engine, &mut Pictures::default());
+            assert_eq!(desk.problem.as_deref(), Some("The disk is full."));
+        }
+    }
+
+    #[test]
+    fn a_table_is_not_work_that_can_be_offered_again() {
+        let (mut desk, _) = desk_with_clip();
+        desk.save_table_to("a.csv".into());
+        desk.quit();
+        assert!(desk.is_waiting_to_leave() && !desk.is_saving_work());
+        desk.stay();
+        change(&mut desk);
+        desk.save_to("mine.motion".into());
+        desk.quit();
+        assert!(desk.is_waiting_to_leave() && desk.is_saving_work());
     }
 
     /// A table is no reason to say that work was not saved.
