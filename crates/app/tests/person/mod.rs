@@ -42,6 +42,12 @@ impl DroppedFile for Dropped {
     }
 }
 
+/// Unlike what is printed, this is not held back when the test passes.
+pub fn tell(line: &str) {
+    let line = format!("{line}\n");
+    std::io::stderr().write_all(line.as_bytes()).unwrap();
+}
+
 fn starts(node: &AccessKitNode<'_>, name: &str) -> bool {
     node.label().is_some_and(|label| label.starts_with(name))
 }
@@ -81,9 +87,7 @@ impl Person<'_> {
     /// only because the program did not ask must not go unseen.
     pub fn tell_actions(&self, what: &str, has_asked: bool) {
         let asked = if has_asked { "asked" } else { "did not ask" };
-        // Unlike what is printed, this is not held back.
-        let line = format!("ACTIONS {what}: {}, {asked}\n", self.did.len());
-        std::io::stderr().write_all(line.as_bytes()).unwrap();
+        tell(&format!("ACTIONS {what}: {}, {asked}", self.did.len()));
     }
 
     /// Let a few frames pass. The window may keep repainting while it works.

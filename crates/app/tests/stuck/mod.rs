@@ -139,6 +139,38 @@ fn marking_by_hand_comes_first_after_a_click_that_finds_no_more() {
     }
 }
 
+/// The click was right, but on places that are known already.
+#[test]
+fn marking_by_hand_comes_first_after_a_click_on_what_was_found_before() {
+    for size in [LAPTOP_AT_200, LAPTOP] {
+        let mut person = person_at_start(size, &[Ok(3), Ok(2)]);
+        click_the_ball(&mut person);
+        assert!(!person.sees("That click found no more points."));
+        let so_far = frames(&person);
+        for _ in 0..2 {
+            person.press(Key::ArrowLeft);
+        }
+        assert_eq!(person.session().frame(), START + 1);
+
+        click_the_ball(&mut person);
+        assert!(person.sees("Tracking stopped at"), "at {size}");
+        assert!(person.sees("That click found no more points."), "at {size}");
+        assert!(is_main(&person, "Mark by hand"), "at {size}");
+        for name in ["Track it", "Finish here"] {
+            person.find(name);
+        }
+        assert_eq!(person.session().frame(), START + 3);
+        assert_eq!(frames(&person), so_far);
+
+        person.click("Mark by hand");
+        assert_eq!(person.session().aim(), Aim::Object(Tool::Mark));
+        assert_eq!(frames(&person), so_far);
+        person.wait("its picture", |p| p.window.state().is_up_to_date());
+        person.click_on_video(BALL);
+        assert_eq!(frames(&person).len(), so_far.len() + 1);
+    }
+}
+
 /// In pixels a second, each second.
 const FALL: f64 = 1000.0;
 

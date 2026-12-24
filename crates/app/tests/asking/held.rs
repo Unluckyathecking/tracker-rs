@@ -4,11 +4,11 @@ use std::cell::RefCell;
 use std::collections::VecDeque;
 use std::rc::Rc;
 use tracker_app::model::{Clip, Engine, Job, News, Opened, Picture};
-use tracker_core::follow::Circle;
-use tracker_core::geom::Point;
+use tracker_core::follow::{self, Circle};
+use tracker_core::geom::{Cov2, Point};
 use tracker_core::image::Yuv;
-use tracker_core::project::{self, Project};
-use tracker_core::track::{Guess, Object};
+use tracker_core::project::{self, Mark, Project};
+use tracker_core::track::{Guess, Miss, Object};
 
 const FRAMES: usize = 10;
 const SIZE: (usize, usize) = (320, 240);
@@ -19,6 +19,8 @@ struct State {
     news: VecDeque<News>,
     looks: Vec<(u64, Point)>,
     followed: Vec<Circle>,
+    /// The first frame and the number of the last run.
+    run: Option<(usize, u32)>,
 }
 
 #[derive(Clone)]
@@ -80,6 +82,28 @@ impl Held {
         let (request, _) = last.expect("nothing was looked at");
         self.tell(News::Looked { request, guess });
     }
+
+    /// The last run finds the object in the frame of the click and in no other.
+    pub fn lose(&self) {
+        let (start, run) = self.0.borrow().run.expect("nothing was followed");
+        let circle = self.followed().pop().unwrap();
+        let (Circle::Found(Object { centre, radius, .. }) | Circle::Drawn { centre, radius }) =
+            circle;
+        for frame in start..FRAMES {
+            let mark = Mark {
+                cov: Cov2::round(0.0),
+                run: Some(run),
+                ..Mark::by_hand(frame as f64 / RATE, centre, radius)
+            };
+            self.tell(News::Step(follow::Step {
+                frame,
+                found: (frame == start).then_some(mark).ok_or(Miss::Unlike),
+                end: FRAMES - 1,
+                picture: Yuv::new(2, 2, vec![0; 6]).unwrap(),
+            }));
+        }
+        self.tell(News::FollowingEnded);
+    }
 }
 
 impl Engine for Held {
@@ -95,7 +119,11 @@ impl Engine for Held {
                 self.tell(News::Shown { request });
             }
             Job::Look { request, at, .. } => self.0.borrow_mut().looks.push((request, at)),
-            Job::Follow { circle, .. } => self.0.borrow_mut().followed.push(circle),
+            Job::Follow { start, circle, run } => {
+                let mut state = self.0.borrow_mut();
+                state.followed.push(circle);
+                state.run = Some((start, run));
+            }
             _ => {}
         }
     }

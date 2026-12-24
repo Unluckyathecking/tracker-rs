@@ -188,3 +188,39 @@ fn a_small_circle_is_judged_and_answered_enlarged() {
         }
     }
 }
+
+/// The circle that lost the object stays enlarged. What is under the enlarged picture is
+/// hidden, so nobody means that.
+#[test]
+fn after_a_loss_a_click_in_the_enlarged_picture_marks_what_is_seen_there() {
+    let radius = 4.0;
+    for size in [LAPTOP_AT_200, LAPTOP] {
+        let (mut person, held) = ask(size, Guess::Unclear(vec![object(HERE, radius)]));
+        let at = person.on_screen(HERE);
+        quick_click(&mut person, at);
+        held.lose();
+        pass(&mut person, 0.6);
+        assert!(person.session().was_lost_at_once(), "at {size}");
+        let (middle, reach) = enlarged(&person);
+        assert!(reach > 15.0 && middle.distance(person.on_screen(HERE)) > 28.0);
+
+        drag(&mut person, middle, middle + Vec2::new(15.0, 0.0));
+        pass(&mut person, 0.6);
+        assert_eq!(held.followed().len(), 1, "a drag at {size}");
+        assert!(person.session().was_lost_at_once(), "a drag at {size}");
+        assert!(person.session().object().marks.is_empty());
+
+        // No hand is quite still.
+        let place = middle + Vec2::new(0.5 * reach, 0.0);
+        move_to(&mut person, place);
+        button(&mut person, place, true);
+        let slipped = place + Vec2::new(4.0, 0.0);
+        move_to(&mut person, slipped);
+        button(&mut person, slipped, false);
+        let marks = &person.session().object().marks;
+        let seen = HERE + Point::new(0.5 * radius, 0.0);
+        assert!(marks[&0].pixel.distance(seen) < 0.1, "{marks:?} at {size}");
+        assert_eq!((marks.len(), person.session().frame()), (1, 1));
+        assert_eq!(held.followed().len(), 1);
+    }
+}
