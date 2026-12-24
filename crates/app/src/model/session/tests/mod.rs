@@ -1,6 +1,5 @@
 use super::*;
 use crate::model::testing::{FRAMES, place, session, step, tracked};
-use tracker_core::calibration::Scale;
 use tracker_core::fit::Model;
 use tracker_core::track::Miss;
 
@@ -8,6 +7,7 @@ mod by_hand;
 mod following;
 mod settings;
 mod to_check;
+mod units;
 
 fn set_length(s: &mut Session, text: &str) {
     s.draw_line(Point::new(50.0, 100.0), Point::new(50.0, 200.0));
@@ -83,15 +83,6 @@ fn each_step_leads_to_the_next() {
     assert!(s.trouble().is_none());
     s.caught_up();
     assert_eq!(s.graph().dots.len(), FRAMES);
-}
-
-#[test]
-fn a_length_in_centimetres_gives_a_graph_in_metres() {
-    let mut s = session();
-    set_length(&mut s, "30 cm");
-    let calibration = &s.project().calibration;
-    assert_eq!(calibration.unit, "m");
-    assert!(matches!(calibration.scale, Some(Scale::Line { length, .. }) if length == 0.3));
 }
 
 #[test]
