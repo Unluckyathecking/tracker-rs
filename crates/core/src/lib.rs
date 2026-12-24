@@ -4,6 +4,7 @@
 //! centre of the first pixel is `(0.5, 0.5)`. World coordinates run right and
 //! up, as on a graph.
 
+pub mod bodies;
 pub mod calibration;
 pub mod clip;
 #[cfg(not(target_arch = "wasm32"))]
