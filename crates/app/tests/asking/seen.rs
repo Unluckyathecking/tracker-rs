@@ -1,7 +1,8 @@
 //! What is drawn to tell which circle is meant.
 
 use super::*;
-use eframe::egui::{Color32, Shape};
+use eframe::egui::{Color32, Rect, Role, Shape};
+use egui_kittest::kittest::AccessKitNode;
 
 fn shapes(person: &Person<'_>) -> Vec<Shape> {
     fn open(shape: &Shape, all: &mut Vec<Shape>) {
@@ -82,6 +83,38 @@ fn a_rival_is_on_show_too_but_fainter() {
         let (person, _) = ask(size, Guess::Unclear(vec![ball]));
         assert!(is_ringed(&person, ball) && dashes(&person, shadow) == 0);
         assert!(person.sees("Is this the object?"));
+    }
+}
+
+/// Also what to do if it is something else, and all of it at once.
+#[test]
+fn the_question_says_what_to_do_if_the_circle_is_wrong() {
+    let (ball, wall) = (object(HERE, 30.0), object(HERE, 80.0));
+    let one = "If so, click in it. If not, drag from the object's middle to its edge.";
+    let two = "Click in it. If neither, drag from the object's middle to its edge.";
+    let more = "Click in it. If none, drag from the object's middle to its edge.";
+    let cases = [
+        (vec![ball], one),
+        (vec![ball, wall], two),
+        (vec![ball, wall, object(HERE, 50.0)], more),
+    ];
+    for size in SIZES {
+        for (all, words) in cases.clone() {
+            let (person, _) = ask(size, Guess::Unclear(all));
+            let is_it = |node: &AccessKitNode<'_>| {
+                node.role() == Role::Label && node.value().is_some_and(|value| value == words)
+            };
+            let place = person.window.get_by(is_it).rect();
+            let window = Rect::from_min_size(Pos2::ZERO, size);
+            assert!(window.contains_rect(place), "{words} at {size}: {place}");
+            assert!(place.height() < 20.0, "{words} at {size}: {place}");
+            // It is no use to somebody who cannot drag.
+            person.find("Draw it");
+            let is_video =
+                |node: &AccessKitNode<'_>| node.label().is_some_and(|l| l.starts_with("Video. "));
+            let video = person.window.get_by(is_video).rect();
+            assert!(place.bottom() <= video.top(), "{words} at {size}");
+        }
     }
 }
 

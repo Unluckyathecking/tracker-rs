@@ -1,5 +1,6 @@
 //! The strip that says what to do next, with the controls for it.
 
+use super::asking::is_about;
 use super::question;
 use super::remarks::Headline;
 use super::screen::Screen;
@@ -12,6 +13,10 @@ use eframe::egui::{
     Align, Button, Color32, DragValue, FontId, Frame, Id, Key, Layout, Margin, Panel, RichText,
     Stroke, StrokeKind, TextEdit, Ui, text::CCursorRange, vec2,
 };
+
+/// Sizes of the words.
+pub const TITLE: f32 = 16.5;
+pub const HINT: f32 = 13.0;
 
 pub fn show(ui: &mut Ui, desk: &mut Desk, screen: &mut Screen, tools: &Toolbox) {
     let p = palette(ui);
@@ -31,7 +36,7 @@ pub fn show(ui: &mut Ui, desk: &mut Desk, screen: &mut Screen, tools: &Toolbox) 
     let alert = desk.problem.is_some() || stopped || warns || lost;
     screen.headline = None;
     let fill = if alert { p.alert } else { p.card };
-    let (margin, height) = match (in_a_line, short) {
+    let (margin, height): (i8, f32) = match (in_a_line, short) {
         (true, _) => (2, 23.0),
         (_, true) => (4, 40.0),
         _ => (7, 40.0),
@@ -40,8 +45,18 @@ pub fn show(ui: &mut Ui, desk: &mut Desk, screen: &mut Screen, tools: &Toolbox) 
         .fill(fill)
         .inner_margin(Margin::symmetric(14, margin))
         .stroke(Stroke::new(1.0, p.line));
+    let (ink, weak) = if alert {
+        (p.on_alert, p.on_alert)
+    } else {
+        (p.ink, p.weak)
+    };
     Panel::top("next step").frame(frame).show(ui, |ui| {
-        ui.set_min_height(height);
+        let has_no_problem = desk.problem.is_none();
+        let asks = desk.session().filter(|s| has_no_problem && is_about(s));
+        let least = asks.map_or(0.0, |session| question::height(ui, session, screen));
+        let keeps_still = asks.is_none_or(question::keeps_still);
+        let is_stacked = asks.is_some() && question::is_narrow(ui);
+        ui.set_min_height(height.max(least));
         if desk.problem.is_none()
             && let Some(session) = desk.session_mut()
             && session.aim() == Aim::Length
@@ -56,9 +71,14 @@ pub fn show(ui: &mut Ui, desk: &mut Desk, screen: &mut Screen, tools: &Toolbox) 
             return;
         }
         // Not all the height there is, or the strip would stay as high as it ever was.
-        let room = vec2(ui.available_width(), height);
+        let mut room = vec2(ui.available_width(), height);
+        if is_stacked {
+            room.y = ui.spacing().interact_size.y;
+            ui.spacing_mut().item_spacing.y = 1.0;
+        }
+        let mut below = String::new();
         ui.allocate_ui_with_layout(room, Layout::right_to_left(Align::Center), |ui| {
-            let words = if let Some(problem) = &desk.problem {
+            let mut words = if let Some(problem) = &desk.problem {
                 let problem = problem.clone();
                 let stuck = desk.session_mut().filter(|session| session.is_stuck());
                 let is_seen = if let Some(session) = stuck {
@@ -76,11 +96,9 @@ pub fn show(ui: &mut Ui, desk: &mut Desk, screen: &mut Screen, tools: &Toolbox) 
             } else {
                 return;
             };
-            let (ink, weak) = if alert {
-                (p.on_alert, p.on_alert)
-            } else {
-                (p.ink, p.weak)
-            };
+            if is_stacked {
+                below = std::mem::take(&mut words.1);
+            }
             let open = screen.detail == Some(true);
             if let Some(headline) = Headline::new(ui, &remarks, open) {
                 // It would take room from the graph anywhere else.
@@ -95,22 +113,28 @@ pub fn show(ui: &mut Ui, desk: &mut Desk, screen: &mut Screen, tools: &Toolbox) 
                 ui.with_layout(side, |ui| say(ui, words, ink, weak));
             }
         });
+        if !below.is_empty() {
+            ui.label(RichText::new(below).size(HINT).color(weak));
+        }
+        if !keeps_still {
+            screen.strip = ui.min_rect().height();
+        }
     });
 }
 
 fn say(ui: &mut Ui, (title, hint): (String, String), ink: Color32, weak: Color32) {
     ui.spacing_mut().item_spacing.y = 1.0;
-    ui.label(RichText::new(title).size(16.5).color(ink));
+    ui.label(RichText::new(title).size(TITLE).color(ink));
     if !hint.is_empty() {
-        ui.label(RichText::new(hint).size(13.0).color(weak));
+        ui.label(RichText::new(hint).size(HINT).color(weak));
     }
 }
 
 fn say_in_a_line(ui: &mut Ui, (title, hint): (String, String), ink: Color32, weak: Color32) {
     ui.label(RichText::new(title).size(15.0).color(ink));
     // Half a sentence would only puzzle, and the graph is clear without it.
-    if fits(ui, &hint, FontId::proportional(13.0), ui.available_width()) {
-        ui.label(RichText::new(hint).size(13.0).color(weak));
+    if fits(ui, &hint, FontId::proportional(HINT), ui.available_width()) {
+        ui.label(RichText::new(hint).size(HINT).color(weak));
     }
 }
 
@@ -280,7 +304,7 @@ pub fn ways(ui: &mut Ui, session: &mut Session) {
 
 /// The obvious next thing once tracking gets no further. Returns whether it was chosen.
 pub fn by_hand(ui: &mut Ui, session: &mut Session) -> bool {
-    let name = "Mark by hand";
+    let name = question::BY_HAND;
     let button = if session.is_stuck() || session.was_lost_at_once() {
         main_button(ui, name)
     } else {

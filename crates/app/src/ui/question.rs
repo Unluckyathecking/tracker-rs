@@ -1,30 +1,81 @@
 //! What the strip says while tracking waits for an answer, and the other answers there are.
 
-use super::prompt::{by_hand, ways};
+use super::prompt::{HINT, TITLE, by_hand, ways};
 use super::screen::Screen;
 use crate::model::{Aim, Session, Step};
-use eframe::egui::Ui;
+use eframe::egui::{Color32, FontId, TextStyle, Ui, Vec2};
 use tracker_core::follow::TAKEN_BACK;
 
 /// What can be done once the object was lost at once.
 const AFTER_LOSS: &str = "\"Mark by hand\" puts it back. If the circle is wrong, click the \
      object, or draw a circle round it to track that.";
 
-/// What tracking has to know first. While a circle is on show the words are short, or
-/// they would move the video from under the pointer.
+const WHICH: &str = "Which circle is the object?";
+/// What to do if it is another object matters as much as how to say yes.
+const ONE: &str = "If so, click in it. If not, drag from the object's middle to its edge.";
+const TWO: &str = "Click in it. If neither, drag from the object's middle to its edge.";
+const MORE: &str = "Click in it. If none, drag from the object's middle to its edge.";
+
+pub const BY_HAND: &str = "Mark by hand";
+const DRAW: &str = "Draw it";
+const NEXT: &str = "Next circle";
+
+/// In a window narrower than this, the words do not fit beside the buttons.
+const NARROW: f32 = 900.0;
+
+pub fn is_narrow(ui: &Ui) -> bool {
+    ui.ctx().content_rect().width() < NARROW
+}
+
+/// Whether the video has to stay where it is: a click there is being answered, or is the
+/// first of two.
+pub fn keeps_still(session: &Session) -> bool {
+    session.is_looking() || session.aim() == Aim::Outline || session.is_drawing()
+}
+
+/// How high the strip has to be. It has room for any question before one is asked, and
+/// gets no lower until it is answered, or the video would move from under the pointer.
+pub fn height(ui: &Ui, session: &Session, screen: &Screen) -> f32 {
+    let before = if keeps_still(session) {
+        screen.strip
+    } else {
+        0.0
+    };
+    if !is_narrow(ui) {
+        return before;
+    }
+    let (spacing, all) = (ui.spacing(), ui.available_width());
+    let around = 2.0 * spacing.button_padding.x + spacing.item_spacing.x;
+    let font = TextStyle::Button.resolve(ui.style());
+    let done = session.is_done(Step::Object).then_some("Done");
+    let names = [BY_HAND, DRAW, NEXT].into_iter().chain(done);
+    let buttons: f32 = names
+        .map(|name| size(ui, name, font.clone(), all).x + around)
+        .sum();
+    // Rounding must not make it one line less here.
+    let left = all - buttons - 2.0;
+    let title = size(ui, WHICH, FontId::proportional(TITLE), left).y;
+    let hint = [ONE, TWO].map(|hint| size(ui, hint, FontId::proportional(HINT), all).y);
+    let words = title.max(spacing.interact_size.y) + 1.0 + hint[0].max(hint[1]);
+    words.max(before)
+}
+
+fn size(ui: &Ui, text: &str, font: FontId, width: f32) -> Vec2 {
+    let painter = ui.painter();
+    let laid_out = painter.layout(text.into(), font, Color32::PLACEHOLDER, width);
+    laid_out.size()
+}
+
+/// What tracking has to know first.
 pub fn words(session: &Session, screen: &Screen) -> (String, String) {
     let own = |title: &str, hint: &str| (title.to_owned(), hint.to_owned());
     let how = "Press on its middle and drag to its edge.";
     match session.offered() {
-        Some(_) if session.has_other_outlines() => {
-            let hint = if session.is_chosen() {
-                "Click in it, or press Enter."
-            } else {
-                "Click in it, or use the arrows."
-            };
-            own("Which circle is the object?", hint)
-        }
-        Some(_) => own("Is this the object?", "Click in the circle if so."),
+        Some(_) => match session.other_outlines().count() {
+            0 => own("Is this the object?", ONE),
+            1 => own(WHICH, TWO),
+            _ => own(WHICH, MORE),
+        },
         None if screen.first_end.is_some() => own(
             "Click the edge of the object.",
             "The circle should hold the whole object.",
@@ -53,11 +104,11 @@ pub fn controls(ui: &mut Ui, session: &mut Session) {
     by_hand(ui, session);
     let hint =
         "Draw a circle round the object yourself. A drag from its middle to its edge does so too.";
-    if ui.button("Draw it").on_hover_text(hint).clicked() {
+    if ui.button(DRAW).on_hover_text(hint).clicked() {
         session.draw_outline();
     }
     let hint = "Show another circle that it may be. The arrow keys do so too.";
-    if session.has_other_outlines() && ui.button("Next circle").on_hover_text(hint).clicked() {
+    if session.has_other_outlines() && ui.button(NEXT).on_hover_text(hint).clicked() {
         session.show_other_outline(true);
     }
 }
