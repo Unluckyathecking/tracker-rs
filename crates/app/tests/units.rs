@@ -20,7 +20,7 @@ fn graph_with(person: &mut Person<'_>, length: &str) {
     person.type_text(length);
     person.press(Key::Enter);
     assert_eq!(person.session().step(), Step::Object);
-    person.click_on_video(demo::pixel(0.0));
+    person.click_the_circle_at(demo::pixel(0.0));
     person.wait("tracking to end", |p| p.is_tracked());
 }
 

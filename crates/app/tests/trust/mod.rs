@@ -120,7 +120,7 @@ fn too_few_points_to_trust_the_uncertainty_are_told() {
         }
         person.wait("its picture", |p| p.window.state().is_up_to_date());
         let time = person.session().clip.time(30);
-        person.click_on_video(demo::pixel(time));
+        person.click_the_circle_at(demo::pixel(time));
         person.wait("tracking to end", |p| p.is_tracked());
         person.click("Parabola");
         assert_eq!(doubts(&person), [Doubt::TooShort]);
@@ -167,7 +167,7 @@ fn a_curve_through_places_to_check_says_so_beside_its_number() {
         person.drop_file(&clip);
         person.wait("the clip to open", |p| p.shows_video());
         person.click("Skip");
-        person.click_on_video(demo::pixel(0.0));
+        person.click_the_circle_at(demo::pixel(0.0));
         person.wait("tracking to stop", |p| p.is_tracked());
         person.session().trouble().expect("the post hides it");
         assert!(person.sees(ASK), "at {size}");

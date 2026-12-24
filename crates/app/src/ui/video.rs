@@ -4,7 +4,7 @@ use super::screen::Screen;
 use super::toolbox::Toolbox;
 use super::view::View;
 use super::widgets::{arrows, keep_arrows};
-use super::{overlay, touch};
+use super::{asking, overlay, touch};
 use crate::model::{Aim, Session, Tool};
 use eframe::egui::{
     Align2, Color32, CursorIcon, FontId, Id, Rect, Response, Role, Sense, Ui, WidgetInfo, pos2,
@@ -35,7 +35,12 @@ pub fn show(ui: &mut Ui, session: &mut Session, screen: &mut Screen, tools: &mut
         touch::act(ui, &response, session, screen, view, tools)
     } else {
         screen.drag = None;
-        point(ui, &response, session, screen, view)
+        if asking::is_about(session) {
+            asking::point(ui, &response, session, screen, view)
+        } else {
+            screen.pointing = asking::Pointing::default();
+            point(ui, &response, session, screen, view)
+        }
     };
     overlay::show(ui, session, screen, view);
     tools.paint(ui, view, session, screen, target.filter(|_| in_hand));
@@ -46,10 +51,13 @@ pub fn show(ui: &mut Ui, session: &mut Session, screen: &mut Screen, tools: &mut
     if screen.is_blank() {
         say_blank(ui, view);
     }
+    let small = asking::paint(ui, session, screen, view, target);
     // Tracking finds the middle by itself, and the loupe would hide what to click.
     let exact = session.aim() != Aim::Object(Tool::Follow) || screen.cross.is_some();
-    if let Some(target) = target.filter(|_| exact) {
-        overlay::loupe(ui, screen, view, target);
+    if let Some((middle, radius)) = small {
+        overlay::loupe(ui, screen, view, middle, Some(radius));
+    } else if let Some(target) = target.filter(|_| exact) {
+        overlay::loupe(ui, screen, view, target, None);
     }
 }
 
@@ -68,8 +76,19 @@ fn canvas(ui: &Ui, session: &Session, view: View, takes_clicks: bool) -> Respons
         Aim::Nothing => "Video",
         Aim::InHand => "Video. Arrow keys move the cross, Enter uses the tool there",
         Aim::Length => "Video. Arrow keys move the cross, Enter sets each end of the line",
+        Aim::Object(Tool::Follow) if session.is_looking() => "Video. Looking at what you clicked",
         Aim::Object(Tool::Follow) => {
-            "Video. Arrow keys move the cross, Enter tracks what is under it"
+            "Video. Arrow keys move the cross, Enter shows what would be tracked there"
+        }
+        Aim::Outline if session.has_other_outlines() => {
+            "Video. Arrow keys show another circle, Enter tracks what the circle holds"
+        }
+        Aim::Outline => "Video. Arrow keys move the cross, Enter tracks what the circle holds",
+        Aim::Circle if session.was_lost_at_once() => {
+            "Video. Arrow keys move the cross, Enter puts a point there"
+        }
+        Aim::Circle => {
+            "Video. Arrow keys move the cross, Enter sets the middle of the circle and then its edge"
         }
         Aim::Object(Tool::Mark) => "Video. Arrow keys move the cross, Enter puts a point there",
     };
@@ -152,7 +171,9 @@ pub fn move_cross(ui: &Ui, response: &Response, session: &Session, screen: &mut 
     let by_keyboard = !ui.input(|i| i.pointer.any_down() || i.pointer.any_released());
     if by_keyboard {
         let at = screen.cross.unwrap_or(Point::new(w / 2.0, h / 2.0));
-        let by = arrows(ui).unwrap_or_default();
+        // Unless there are other circles to go through with them.
+        let is_free = !session.has_other_outlines();
+        let by = is_free.then(|| arrows(ui)).flatten().unwrap_or_default();
         let (x, y) = (at.x + f64::from(by.x), at.y + f64::from(by.y));
         screen.cross = Some(Point::new(x.clamp(0.0, w), y.clamp(0.0, h)));
     }

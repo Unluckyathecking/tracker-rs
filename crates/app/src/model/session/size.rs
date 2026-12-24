@@ -1,7 +1,7 @@
 //! The outline of what is followed, and changing its size.
 
 use super::Session;
-use tracker_core::follow::Target;
+use tracker_core::follow::Circle;
 use tracker_core::geom::Point;
 
 impl Session {
@@ -17,8 +17,9 @@ impl Session {
     pub fn resize(&mut self, radius: f64) {
         if radius.is_finite() && radius > 0.0 && self.outline().is_some() {
             self.pause();
-            self.halt();
-            self.resizing = Some(radius);
+            if !self.halt() {
+                self.resizing = Some(radius);
+            }
         }
     }
 
@@ -38,10 +39,7 @@ impl Session {
             .map_or((self.frame, here), |(frame, mark)| (*frame, *mark));
         // It may have grown since the click by coming closer.
         let radius = radius * click.1.radius / here.radius;
-        let target = Target {
-            at: click.1.pixel,
-            radius: Some(radius),
-        };
-        self.follow(click.0, target);
+        let centre = click.1.pixel;
+        self.follow(click.0, Circle::Drawn { centre, radius });
     }
 }

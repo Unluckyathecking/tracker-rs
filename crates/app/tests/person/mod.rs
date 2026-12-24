@@ -50,8 +50,14 @@ impl Person<'_> {
     }
 
     pub fn with(size: Vec2, engine: Box<dyn Engine>) -> Self {
+        Self::in_steps(0.25, size, engine)
+    }
+
+    /// With this many seconds from one drawing to the next.
+    pub fn in_steps(seconds: f32, size: Vec2, engine: Box<dyn Engine>) -> Self {
         let window = Harness::builder()
             .with_size(size)
+            .with_step_dt(seconds)
             .with_context_setup(theme::apply)
             .build_ui_state(
                 |ui, window: &mut Window| {
@@ -130,6 +136,28 @@ impl Person<'_> {
     pub fn click_on_video(&mut self, at: Point) {
         let at = self.on_screen(at);
         self.click_at(at);
+    }
+
+    /// Rest the pointer on the middle of the object and click it. If the program is not
+    /// sure it asks, and a second click says yes. That one is made only if the circle on
+    /// show is round the object, as nobody would say yes to another.
+    pub fn click_the_circle_at(&mut self, at: Point) {
+        let on_screen = self.on_screen(at);
+        self.window.event(Event::PointerMoved(on_screen));
+        self.window.step();
+        self.wait("a look there", |p| p.session().guess_here().is_some());
+        let is_sure = self.session().found_here().is_some();
+        self.click_at(on_screen);
+        if is_sure {
+            return;
+        }
+        let shown = self.session().offered().expect("a circle to say yes to");
+        let off = shown.centre.distance(at);
+        assert!(
+            off < 0.25 * shown.radius,
+            "{off} from the middle: {shown:?}"
+        );
+        self.click_at(on_screen);
     }
 
     pub fn drag_on_video(&mut self, from: Point, to: Point) {

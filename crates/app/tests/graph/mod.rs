@@ -34,7 +34,7 @@ fn track_from(person: &mut Person<'_>, frame: usize) {
     }
     person.wait("its picture", |p| p.window.state().is_up_to_date());
     let time = person.session().clip.time(frame);
-    person.click_on_video(demo::pixel(time));
+    person.click_the_circle_at(demo::pixel(time));
     person.wait("tracking to end", |p| p.is_tracked());
 }
 
