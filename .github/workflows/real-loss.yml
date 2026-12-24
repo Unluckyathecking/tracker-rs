@@ -1,6 +1,6 @@
 name: Real loss
 
-# Prints why the tracker refused one picture of one clip. Not for merging.
+# Runs the blank wall test without the fix and with it. Not for merging.
 on:
   push:
     branches: [real-loss]
@@ -16,23 +16,18 @@ jobs:
   look:
     runs-on: ubuntu-latest
     timeout-minutes: 30
-    env:
-      HERE: ${{ github.workspace }}/crates/cli/examples/real_clips
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: flat-wall
+          fetch-depth: 0
           persist-credentials: false
       - run: rustup show active-toolchain || rustup toolchain install
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          prefix-key: v1-real-score
-      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg python3-numpy
-        timeout-minutes: 8
-      - run: cargo build --release --locked -p tracker-cli --example real_clips
-      - run: bash "$HERE/fetch.sh" /tmp/clips
       - run: |
-          mkdir /tmp/notes
-          python3 -I "$HERE/outlines.py" /tmp/clips /tmp/notes > /dev/null
-          echo b-pend-45-02 > /tmp/names
-          target/release/examples/real_clips /tmp/clips /tmp/results /tmp/names > /tmp/all.txt
-          awk '/^TELL [0-9]/ { t = $2; show = (t > 0.55 && t < 0.80) || (t > 5.3 && t < 5.66) } /^TELL/ && show' /tmp/all.txt | cut -c1-420
+          git checkout -q HEAD~1
+          cargo test --locked -p tracker-core --lib track::kernel 2>&1 | grep -E '^test |panicked|^wall|^ball|result|error' | sed 's/^/WITHOUT /'
+          cargo test --locked -p tracker-core --test tracking --test tracking_objects --test tracking_physics --test tracking_twins 2>&1 | grep -E 'result|FAILED|error' | sed 's/^/WITHOUT /'
+          git checkout -q flat-wall
+          cargo test --locked -p tracker-core --lib track 2>&1 | grep -E '^test |panicked|^wall|^ball|result|error|warning' | sed 's/^/WITH /'
+          cargo test --locked -p tracker-core --test tracking --test tracking_objects --test tracking_physics --test tracking_twins 2>&1 | grep -E 'result|FAILED|error' | sed 's/^/WITH /'
+          cargo clippy --locked -p tracker-core --all-targets 2>&1 | tail -3 | sed 's/^/WITH /'
