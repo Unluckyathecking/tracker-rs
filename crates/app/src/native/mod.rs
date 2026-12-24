@@ -1,5 +1,6 @@
 //! What only a program on a computer can do: run ffmpeg, use threads and files.
 
+mod display;
 mod engine;
 mod files;
 mod in_use;
@@ -14,6 +15,7 @@ mod scene;
 mod shell;
 mod tell;
 
+pub use display::{ask_for_x11, what_went_wrong};
 pub use engine::Native;
 pub use files::Question;
 pub use room::OPENING_SIZE;

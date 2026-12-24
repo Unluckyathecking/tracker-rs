@@ -17,6 +17,10 @@ tempfile.workspace = true
 [target.'cfg(target_os = "macos")'.dependencies]
 tracker-quit.workspace = true
 
+# To ask for X11. The version that eframe uses.
+[target.'cfg(target_os = "linux")'.dependencies]
+winit = { workspace = true, features = ["x11"] }
+
 [dev-dependencies]
 egui_kittest.workspace = true
 

@@ -3312,6 +3312,7 @@ dependencies = [
  "tempfile",
  "tracker-core",
  "tracker-quit",
+ "winit",
 ]
 
 [[package]]
