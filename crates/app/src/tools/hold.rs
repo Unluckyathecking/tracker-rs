@@ -22,10 +22,16 @@ pub struct Hold {
 }
 
 /// What became of a tool whose handles were on show.
-#[derive(Default)]
 pub struct Moved<T> {
     pub to: Option<T>,
     pub is_let_go: bool,
+}
+
+impl<T> Moved<T> {
+    fn not(is_let_go: bool) -> Self {
+        let to = None;
+        Self { to, is_let_go }
+    }
 }
 
 impl Hold {
@@ -60,15 +66,14 @@ impl Hold {
     ) -> Moved<End> {
         let place = canvas.frame.map(|frame| (frame, end.place(session, frame)));
         let Some((frame, Ok(place))) = place else {
-            return Moved::default();
+            return Moved::not(false);
         };
         let Grip { to, is_let_go } = canvas.handle(name, place.pixel);
         if to.is_some() {
             self.moving = Some(name.to_owned());
         }
         if self.moving.as_deref() != Some(name) {
-            let to = None;
-            return Moved { to, is_let_go };
+            return Moved::not(is_let_go);
         }
         let now = End::fixed(session, to.unwrap_or(place.pixel));
         let under = ends::under(session, frame, now.at, self.reach)
@@ -101,7 +106,7 @@ impl Hold {
             .to_screen(line[0])
             .distance(canvas.to_screen(line[1]));
         if long < ROOM || ends.iter().any(|end| end.on.is_some()) {
-            return Moved::default();
+            return Moved::not(false);
         }
         let middle = (line[0] + line[1]) * 0.5;
         let Grip { to, is_let_go } = canvas.handle(name, middle);

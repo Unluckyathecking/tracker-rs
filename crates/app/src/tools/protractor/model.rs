@@ -72,8 +72,8 @@ impl Angle {
 
 /// Put another angle on the picture. One without an arm is passed over.
 pub fn add(session: &mut Session, corner: End, from: Option<End>, to: End) -> Result<(), String> {
-    let mut arms = [&to].into_iter().chain(&from);
-    if arms.any(|end| end.at.distance(corner.at) < SHORTEST) {
+    let is_short = |end: &End| end.at.distance(corner.at) < SHORTEST;
+    if is_short(&to) || from.as_ref().is_some_and(is_short) {
         return Ok(());
     }
     Angles::add(session, |number| Angle {
