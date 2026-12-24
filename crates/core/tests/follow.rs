@@ -364,3 +364,48 @@ fn nothing_is_followed_until_the_user_has_said_which_object() {
     assert_eq!(marks.len(), 6);
     assert!(marks[&5].pixel.distance(rolled(5)) < 1.0);
 }
+
+/// Something clear in the frame that was clicked, and gone in the next.
+#[test]
+fn a_click_that_led_nowhere_leaves_no_mark() {
+    let folder = Folder::new("nowhere");
+    let path = folder.0.join("gone.mkv");
+    let grey = Yuv::new(480, 360, vec![100; Yuv::byte_len(480, 360)]).unwrap();
+    let pictures = std::iter::once(before_a_board(0)).chain(vec![grey; 9]);
+    encode(&path, 30.0, Codec::Lossless, None, pictures).unwrap();
+    let video = Video::open(&path).unwrap();
+    let mut project = empty(&video);
+    let target = Target {
+        at: rolled(0),
+        radius: Some(18.0),
+    };
+    let mut run = Run::start(&video, 0, usize::MAX, target, 0).unwrap();
+    for step in run.by_ref() {
+        project.record(0, &step.unwrap());
+    }
+    assert!(run.gave_up());
+    let taken = project.take_back_click(0, 0).unwrap();
+    assert_eq!((taken.pixel, taken.radius), (rolled(0), 18.0));
+    assert!(project.objects[0].marks.is_empty());
+    assert_eq!(project.take_back_click(0, 0), None);
+}
+
+#[test]
+fn a_click_that_was_followed_or_put_by_hand_stays() {
+    let folder = Folder::new("stays");
+    let video = folder.rolling(6, 6);
+    let mut project = empty(&video);
+    for step in Run::start(&video, 0, usize::MAX, click(rolled(0)), 0).unwrap() {
+        project.record(0, &step.unwrap());
+    }
+    let marks = project.objects[0].marks.clone();
+    assert_eq!(project.take_back_click(0, 0), None);
+    assert_eq!(project.take_back_click(0, 3), None);
+    assert_eq!(project.objects[0].marks, marks);
+    let by_hand = Mark {
+        run: None,
+        ..marks[&0]
+    };
+    project.objects[0].marks = [(0, by_hand)].into();
+    assert_eq!(project.take_back_click(0, 0), None);
+}

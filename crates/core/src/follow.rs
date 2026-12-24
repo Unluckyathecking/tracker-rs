@@ -27,6 +27,12 @@ pub enum FollowError {
     /// its centre and give its radius.
     #[error("{}", unclear(.0))]
     Unclear(Vec<Object>),
+    /// This is the only outline there, but its middle is far from what was clicked. To
+    /// follow it, click its centre and give its radius.
+    #[error(
+        "The outline found there has its middle far from the place you clicked. If it is the object, choose it. If not, give the size of the one you want."
+    )]
+    Far(Object),
     #[error("The radius must be more than zero.")]
     Radius,
     #[error("The last frame to search comes before the frame that was clicked.")]
@@ -77,6 +83,7 @@ impl Follower {
             None => match Object::guess(image, target.at) {
                 Guess::Clear(object) => object,
                 Guess::Unclear(choices) => return Err(FollowError::Unclear(choices)),
+                Guess::Far(object) => return Err(FollowError::Far(object)),
                 Guess::Nothing => return Err(FollowError::Nothing),
             },
         };
@@ -211,7 +218,23 @@ impl Iterator for Run {
     }
 }
 
+/// What to say when [`Project::take_back_click`] has taken a mark away.
+pub const TAKEN_BACK: &str = "The object was lost straight after the click, so nothing was followed and the point there was removed.";
+
 impl Project {
+    /// For a run that has ended and missed its object. If it found nothing at all after the
+    /// click, take the clicked mark away: nothing shows that the right thing was found there,
+    /// so it must not count in a curve. Gives that mark, to show with [`TAKEN_BACK`].
+    pub fn take_back_click(&mut self, object: usize, clicked: usize) -> Option<Mark> {
+        let marks = &mut self.objects[object].marks;
+        let mark = marks.get(&clicked).filter(|mark| mark.is_click())?;
+        let of_run = marks.values().filter(|other| other.run == mark.run);
+        if of_run.count() > 1 {
+            return None;
+        }
+        marks.remove(&clicked)
+    }
+
     /// Keep what a step found.
     ///
     /// A click starts afresh, so what tracking found before in the frames ahead goes,
