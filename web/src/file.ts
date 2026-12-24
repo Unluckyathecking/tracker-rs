@@ -40,6 +40,8 @@ export interface Opened {
   shape(width: number, height: number): Shape;
   turns: number;
   mirrored: boolean;
+  /** Whether the file says it has a high dynamic range. */
+  hdr: boolean;
 }
 
 export async function openFile(file: File): Promise<Opened> {
@@ -66,6 +68,7 @@ export async function openFile(file: File): Promise<Opened> {
       worded(() => new Shape(width, height, pixel.num, pixel.den, turns, mirrored)),
     turns,
     mirrored,
+    hdr: await track.hasHighDynamicRange(),
   };
 }
 
