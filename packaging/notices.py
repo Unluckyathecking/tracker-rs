@@ -66,7 +66,7 @@ def main(out):
     for triple in TRIPLES:
         packages |= packages_for(triple)
 
-    texts, bare = {}, []
+    texts, bare, boost = {}, [], []
     for package in sorted(packages.values(), key=lambda p: (p["name"], p["version"])):
         title = f"{package['name']} {package['version']}"
         files = notices_in(Path(package["manifest_path"]).parent)
@@ -74,11 +74,19 @@ def main(out):
             text = file.read_text(encoding="utf-8", errors="replace").strip()
             texts.setdefault(text, {})[title] = None
         if not any(NOTICE.match(file.name) for file in files):
+            if package["license"] == "BSL-1.0":
+                boost.append(title)
+                continue
             choice = next((n for n in ("MIT", "Apache-2.0") if n in (package["license"] or "")), None)
             if choice is None:
                 sys.exit(f"{title} has no licence file, and is under {package['license']}")
             authors = ", ".join(package["authors"]) or "its authors"
             bare.append(f"  {title}, {choice}, by {authors}\n    {package['repository']}")
+
+    # This one names no author, so the copy in another package serves.
+    for title in boost:
+        text = next(text for text in texts if text.startswith("Boost Software License"))
+        texts[text][title] = None
 
     parts = ["Open Physics Tracker contains the Rust packages below, under these licences."]
     for text, users in texts.items():
