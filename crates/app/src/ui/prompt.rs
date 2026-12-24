@@ -227,10 +227,17 @@ fn stopped(session: &Session, trouble: Trouble) -> (String, String) {
         advice(trouble.why)
     };
     let check = session.check_before().unwrap_or_default();
+    let blur = session.if_blurred().unwrap_or_default();
     (
         format!("Tracking stopped at {time}. {}", trouble.why),
-        format!("{hint} {check}").trim_end().to_owned(),
+        in_one([hint, &check, blur]),
     )
+}
+
+/// These sentences one after another, without the empty ones.
+pub fn in_one(said: [&str; 3]) -> String {
+    let said = said.into_iter().filter(|words| !words.is_empty());
+    said.collect::<Vec<_>>().join(" ")
 }
 
 /// Laid out from the right.

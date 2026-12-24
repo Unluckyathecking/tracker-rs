@@ -50,6 +50,16 @@ impl Session {
         ask.words.split_inclusive('.').next().map(str::to_owned)
     }
 
+    /// What helps against a blur, if the object moved fast just before tracking stopped, or
+    /// was lost straight after the click.
+    pub fn if_blurred(&self) -> Option<&'static str> {
+        if let Some(why) = self.why_lost_at_once() {
+            return follow::if_blurred_at_once(why);
+        }
+        let Trouble { frame, why } = self.trouble?;
+        self.project().if_blurred(self.object, frame, why)
+    }
+
     /// Whether tracking stopped short and the user has not said yet how to go on.
     pub fn has_stopped(&self) -> bool {
         let is_free = self.tool.is_none() && self.asked_aim().is_none();
@@ -175,7 +185,8 @@ impl Session {
             return false;
         };
         self.trouble = following.lost;
-        let Some(clicked) = self.take_back(&following) else {
+        let clicked = self.take_back(&following);
+        let (Some(clicked), Some(lost)) = (clicked, following.lost) else {
             return false;
         };
         self.trouble = following.before.1;
@@ -184,7 +195,7 @@ impl Session {
         if !self.is_done(Step::Object) {
             self.step = Step::Object;
         }
-        self.ask_again(following.start, clicked);
+        self.ask_again(following.start, clicked, lost.why);
         true
     }
 

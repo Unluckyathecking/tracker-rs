@@ -1,4 +1,5 @@
 use super::*;
+use tracker_core::project::Mark;
 
 #[test]
 fn losing_the_object_shows_where_and_one_click_carries_on() {
@@ -233,4 +234,64 @@ fn with_a_tool_in_hand_the_notes_say_that_the_object_was_lost() {
     assert!(told(&s));
     s.put_away();
     assert!(!told(&s));
+}
+
+/// Follow from the first frame with this many pixels from one frame to the next. The radius
+/// is 12.
+fn follow_at(s: &mut Session, step_length: f64, end: usize) {
+    s.track(0, circle(place(0)));
+    let run = started(s);
+    for frame in 0..end {
+        let mark = Mark {
+            pixel: place(0) + Point::new(step_length * frame as f64, 0.0),
+            ..tracked(frame, 0, run)
+        };
+        s.follow_step(&step(frame, Ok(mark)));
+    }
+}
+
+#[test]
+fn what_helps_against_a_blur_is_told_only_where_a_fast_object_was_lost() {
+    for (length, is_fast) in [(23.0, false), (25.0, true)] {
+        let mut s = session();
+        set_length(&mut s, "1");
+        follow_at(&mut s, length, 20);
+        assert_eq!(s.if_blurred(), None, "it is still being followed");
+        for frame in 20..30 {
+            missed(&mut s, frame, Miss::Unlike);
+        }
+        s.follow_ended();
+        assert_eq!(s.if_blurred().is_some(), is_fast, "{length}");
+        s.finish();
+        assert_eq!(s.if_blurred(), None);
+
+        let mut s = session();
+        set_length(&mut s, "1");
+        follow_at(&mut s, length, FRAMES);
+        s.follow_ended();
+        assert_eq!(s.if_blurred(), None, "it was followed to the end");
+    }
+}
+
+#[test]
+fn what_helps_against_a_blur_is_told_after_a_click_that_leads_nowhere() {
+    for (why, is_told) in [
+        (Miss::Unlike, true),
+        (Miss::Vague, true),
+        (Miss::Edge, false),
+        (Miss::Tied, false),
+        (Miss::Ambiguous, false),
+    ] {
+        let mut s = session();
+        set_length(&mut s, "1");
+        follow(&mut s, 10, 11);
+        missed(&mut s, 11, why);
+        // Only the first miss is about the click.
+        missed(&mut s, 12, Miss::Edge);
+        s.follow_ended();
+        assert!(s.was_lost_at_once());
+        assert_eq!(s.if_blurred().is_some(), is_told, "{why:?}");
+        s.use_tool(Some(Tool::Follow));
+        assert_eq!(s.if_blurred(), None, "the question is gone");
+    }
 }

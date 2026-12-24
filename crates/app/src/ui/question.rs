@@ -1,6 +1,6 @@
 //! What the strip says while tracking waits for an answer, and the other answers there are.
 
-use super::prompt::{HINT, TITLE, by_hand, ways};
+use super::prompt::{HINT, TITLE, by_hand, in_one, ways};
 use super::screen::Screen;
 use crate::model::{Aim, Session, Step};
 use eframe::egui::{Color32, FontId, TextStyle, Ui, Vec2};
@@ -90,7 +90,11 @@ pub fn words(session: &Session, screen: &Screen) -> (String, String) {
         ),
         None if session.was_lost_at_once() => own(
             "Mark the object by hand in each frame instead.",
-            &format!("{TAKEN_BACK} {AFTER_LOSS}"),
+            &in_one([
+                TAKEN_BACK,
+                AFTER_LOSS,
+                session.if_blurred().unwrap_or_default(),
+            ]),
         ),
         // There was a click, and no circle came of it.
         None if session.asked_at().is_some() => own("No clear edge found here.", DRAG),
