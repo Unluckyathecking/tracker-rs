@@ -180,7 +180,12 @@ fn objects_are_chosen_named_hidden_and_removed() {
         assert_eq!(names(&person), ["Object B"]);
         assert_eq!(person.session().chosen_object().look, 1);
         assert_eq!(person.session().object().marks.len(), FRAMES);
+        let moved =
+            "Object B is now measured from its own first point, because you removed Trolley.";
+        assert!(person.sees(moved), "at {size}");
         person.press_with(Modifiers::COMMAND, Key::Z);
+        assert!(!person.sees(moved), "at {size}");
+        assert!(person.sees("Object B is now measured from the first point of Trolley."));
         assert_eq!(names(&person), ["Trolley", "Object B"]);
         assert_both_are_right(&person);
     }
