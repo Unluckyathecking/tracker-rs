@@ -1,6 +1,6 @@
 //! When to say what helps against a blur: only where an object that moved fast was lost.
 
-use tracker_core::follow::{GIVE_UP, IF_BLURRED, Step};
+use tracker_core::follow::{GIVE_UP, IF_BLURRED, Step, if_blurred_at_once};
 use tracker_core::geom::{Cov2, Point};
 use tracker_core::image::Yuv;
 use tracker_core::project::{Clip, Mark, Project, TrackedObject};
@@ -143,6 +143,12 @@ fn it_is_said_only_where_the_object_was_not_made_out() {
     ] {
         let said = project.if_blurred(0, 2, why);
         assert_eq!(said.is_some(), is_said, "{why:?}");
+        let at_once = if_blurred_at_once(why);
+        assert_eq!(
+            at_once.is_some(),
+            is_said,
+            "{why:?} straight after the click"
+        );
     }
     // Nor away from the place where it was lost.
     assert_eq!(project.if_blurred(0, 1, Miss::Unlike), None);

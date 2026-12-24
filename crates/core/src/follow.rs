@@ -304,6 +304,12 @@ const FAST: f64 = 2.0;
 /// Pictures between two places that still tell how fast the object was at the end.
 const NEAR: usize = 2;
 
+/// [`IF_BLURRED`], if following lost the object straight after the click because it could not
+/// make it out. No speed is known then, but the words claim nothing.
+pub fn if_blurred_at_once(why: Miss) -> Option<&'static str> {
+    matches!(why, Miss::Unlike | Miss::Vague).then_some(IF_BLURRED)
+}
+
 impl Project {
     /// Take the clicked mark away. Only for a run that has ended and [led
     /// nowhere](Run::led_nowhere): nothing shows that the right thing was found there, so it
@@ -324,9 +330,9 @@ impl Project {
         let clicked = marks.values().find(|m| m.is_click() && m.run == end.run)?;
         let pictures = last - before;
         let step = end.pixel.distance(start.pixel) / pictures as f64;
-        let is_lost_here = matches!(why, Miss::Unlike | Miss::Vague) && last + 1 == lost;
-        let is_fast = pictures <= NEAR && step >= FAST * clicked.radius;
-        (is_lost_here && is_fast).then_some(IF_BLURRED)
+        let is_near = last + 1 == lost && pictures <= NEAR;
+        let is_fast = step >= FAST * clicked.radius;
+        if_blurred_at_once(why).filter(|_| is_near && is_fast)
     }
 
     /// Keep what a step found.

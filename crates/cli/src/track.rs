@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf, absolute};
 use std::time::Instant;
 use tracker_core::calibration::Scale;
 use tracker_core::export::csv as csv_file;
-use tracker_core::follow::{FollowError, Run, TAKEN_BACK, Target};
+use tracker_core::follow::{FollowError, Run, TAKEN_BACK, Target, if_blurred_at_once};
 use tracker_core::geom::{Measured, Point};
 use tracker_core::kinematics::DEFAULT_WINDOW;
 use tracker_core::project::{Clip, ClipRange, FitChoice, Project, ProjectError, TrackedObject};
@@ -304,9 +304,6 @@ fn follow(video: &Video, project: &mut Project, options: &Options) -> Result<Opt
             if let Some(ask) = ask.filter(|_| !led_nowhere) {
                 note(&ask.words);
             }
-            if let Some(words) = first_missed.and_then(|(at, why)| project.if_blurred(0, at, why)) {
-                note(words);
-            }
         }
         _ if reached < end && damaged.is_none() => note(&format!(
             "Note: The video has no pictures after frame {reached}, though it lists more."
@@ -318,6 +315,16 @@ fn follow(video: &Video, project: &mut Project, options: &Options) -> Result<Opt
         note(&format!(
             "{TAKEN_BACK} To mark it by hand, open the clip in the window."
         ));
+    }
+    let blur = first_missed.and_then(|(at, why)| {
+        if led_nowhere {
+            if_blurred_at_once(why)
+        } else {
+            project.if_blurred(0, at, why).filter(|_| run.gave_up())
+        }
+    });
+    if let Some(words) = blur {
+        note(words);
     }
     Ok(damaged)
 }
