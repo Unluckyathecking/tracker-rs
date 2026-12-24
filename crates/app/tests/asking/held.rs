@@ -119,7 +119,9 @@ impl Engine for Held {
                 self.tell(News::Shown { request });
             }
             Job::Look { request, at, .. } => self.0.borrow_mut().looks.push((request, at)),
-            Job::Follow { start, circle, run } => {
+            Job::Follow {
+                start, circle, run, ..
+            } => {
                 let mut state = self.0.borrow_mut();
                 state.followed.push(circle);
                 state.run = Some((start, run));

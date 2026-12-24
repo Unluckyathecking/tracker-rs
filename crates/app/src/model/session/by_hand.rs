@@ -21,7 +21,7 @@ impl Session {
         self.stop_asking();
         if frame != self.nearest_used(frame) {
             // A mark in a frame that is not used would not reach the graph.
-            self.show(self.nearest_used(frame));
+            self.show_nearest_used(frame);
             return;
         }
         let at = self.inside(at);
@@ -156,7 +156,11 @@ impl Session {
     }
 
     pub(super) fn show_used(&mut self) {
-        self.show(self.nearest_used(self.frame));
+        self.show_nearest_used(self.frame);
+    }
+
+    pub(super) fn show_nearest_used(&mut self, frame: usize) {
+        self.show(self.nearest_used(frame));
     }
 }
 
