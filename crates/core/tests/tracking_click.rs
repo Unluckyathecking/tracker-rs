@@ -218,7 +218,7 @@ fn a_ball_before_a_faint_square_board_is_found_or_offered() {
         let board = slab(BALL + Point::new(20.0, 10.0), (110.0, 100.0), 0.1, 130.0);
         let found = guess(vec![board, disc(BALL, 18.0, 190.0)], Point::new(x, y));
         let choices = match &found {
-            Guess::Clear(one) => std::slice::from_ref(one),
+            Guess::Clear(one) | Guess::Far(one) => std::slice::from_ref(one),
             Guess::Unclear(choices) => choices,
             Guess::Nothing => &[],
         };
@@ -234,7 +234,7 @@ fn a_faint_ball_across_the_edge_of_a_clear_board_is_a_question() {
         let layers = vec![disc(BALL - edge, 90.0, 220.0), disc(BALL, 18.0, 160.0)];
         let found = guess(layers, Point::new(-6.0, 0.0).rotated(side));
         let choices = match &found {
-            Guess::Clear(one) => std::slice::from_ref(one),
+            Guess::Clear(one) | Guess::Far(one) => std::slice::from_ref(one),
             Guess::Unclear(choices) => choices,
             Guess::Nothing => continue,
         };
