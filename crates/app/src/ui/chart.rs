@@ -98,9 +98,11 @@ fn plot(ui: &mut Ui, graph: &Graph, now: Option<Dot>) -> PlotResponse<()> {
     };
     let time = AxisHints::new_x()
         .label(words("Time (s)".into()))
+        .formatter(|mark, _| number(mark.value, mark.step_size))
         .label_spacing(Rangef::new(32.0, 44.0));
     let value = AxisHints::new_y()
         .label(words(across))
+        .formatter(|mark, _| number(mark.value, mark.step_size))
         .label_spacing(Rangef::new(16.0, 22.0));
     Plot::new("graph")
         .custom_x_axes(vec![time])
@@ -130,6 +132,21 @@ fn steps(least: f64) -> [f64; 3] {
     let step = round.into_iter().find(|step| *step >= least);
     let step = step.unwrap_or(10.0 * ten);
     [step, 10.0 * step, 100.0 * step]
+}
+
+/// A number for a line, with as many decimals as the step between lines needs.
+fn number(value: f64, step: f64) -> String {
+    let digits = (-step.log10().floor()).clamp(0.0, 12.0) as usize;
+    let text = format!("{value:.digits$}");
+    let text = match text.split_once('.') {
+        Some(_) => text.trim_end_matches('0').trim_end_matches('.'),
+        None => &text,
+    };
+    if text == "-0" {
+        "0".into()
+    } else {
+        text.replace('-', "−")
+    }
 }
 
 fn draw(
@@ -244,7 +261,22 @@ fn finish(session: &mut Session, handle: Handle) {
 
 #[cfg(test)]
 mod tests {
-    use super::steps;
+    use super::{number, steps};
+
+    #[test]
+    fn numbers_on_the_axes_are_those_of_their_lines() {
+        let all = [
+            (0.5, 0.5, "0.5"),
+            (1.0, 0.2, "1"),
+            (-0.15, 0.05, "−0.15"),
+            (0.30000000000000004, 0.1, "0.3"),
+            (-0.0, 0.5, "0"),
+            (300.0, 100.0, "300"),
+        ];
+        for (value, step, text) in all {
+            assert_eq!(number(value, step), text);
+        }
+    }
 
     #[test]
     fn lines_are_a_round_step_apart() {
