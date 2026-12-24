@@ -474,6 +474,16 @@ fn points_left_out_or_to_check_are_marked_for_their_own_object() {
     assert!(!rows[0].contains(&"Check this place (Other)".to_owned()));
 }
 
+/// No part of the text would be a formula, whatever a spreadsheet splits it at.
+pub(super) fn runs_nothing(text: &str) {
+    for piece in text.lines().flat_map(|line| line.split([',', ';'])) {
+        let start = piece.trim_start_matches(|c: char| c == '"' || c.is_whitespace());
+        let is_number = start.trim_end_matches('"').parse::<f64>().is_ok();
+        let runs = start.starts_with(['=', '+', '-', '@']) && !is_number;
+        assert!(!runs, "{piece} in {text}");
+    }
+}
+
 /// Names come from the project, which may be from anybody.
 #[test]
 fn a_name_cannot_put_a_formula_in_the_table() {
@@ -487,13 +497,7 @@ fn a_name_cannot_put_a_formula_in_the_table() {
             opened.project.objects.push(object);
         }
         let text = Session::new(opened).table_text();
-        let pieces = text.lines().flat_map(|line| line.split([',', ';']));
-        for piece in pieces {
-            let start = piece.trim_start_matches(|c: char| c == '"' || c.is_whitespace());
-            let is_number = start.trim_end_matches('"').parse::<f64>().is_ok();
-            let runs = start.starts_with(['=', '+', '-', '@']) && !is_number;
-            assert!(!runs, "{name}: {piece}");
-        }
+        runs_nothing(&text);
         let wide = cells(&text).iter().map(Vec::len).collect::<Vec<_>>();
         assert_eq!(wide[0], wide[1], "{name}");
     }

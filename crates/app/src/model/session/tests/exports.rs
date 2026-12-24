@@ -19,13 +19,13 @@ fn thrown(typed: &str) -> (Analysis, Table, Graph) {
 }
 
 /// The words of a drawing in the order they are drawn, each with a space around it.
-fn printed(drawing: &str) -> String {
+pub(super) fn printed(drawing: &str) -> String {
     let texts = drawing.split("<text").skip(1);
     let words = texts.filter_map(|text| text.split_once('>')?.1.split_once('<'));
     words.map(|(words, _)| format!(" {words} ")).collect()
 }
 
-fn sheet(file: &[u8], name: &str) -> Vec<Vec<Data>> {
+pub(super) fn sheet(file: &[u8], name: &str) -> Vec<Vec<Data>> {
     let mut book: Xlsx<_> = open_workbook_from_rs(Cursor::new(file.to_vec())).unwrap();
     let sheet = book.worksheet_range(name).unwrap();
     sheet.rows().map(<[Data]>::to_vec).collect()
