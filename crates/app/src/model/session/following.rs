@@ -39,13 +39,15 @@ impl Session {
     }
 
     pub fn trouble(&self) -> Option<Trouble> {
+        // Nobody needs the object where the clip is not used.
         self.trouble
+            .filter(|trouble| self.is_in_part(trouble.frame))
     }
 
     /// Which places before the one where tracking stopped may be wrong, if any. The why
     /// is told beside the numbers, as there is no room for it where this is shown.
     pub fn check_before(&self) -> Option<String> {
-        let lost = self.trouble?.frame;
+        let lost = self.trouble()?.frame;
         let ask = self.project().check_before(self.object, lost)?;
         ask.words.split_inclusive('.').next().map(str::to_owned)
     }
@@ -53,7 +55,7 @@ impl Session {
     /// Whether tracking stopped short and the user has not said yet how to go on.
     pub fn has_stopped(&self) -> bool {
         let is_free = self.tool.is_none() && self.asked_aim().is_none();
-        self.trouble.is_some() && is_free && self.step == Step::Graph
+        self.trouble().is_some() && is_free && self.step == Step::Graph
     }
 
     /// Whether another click is needed and the last one led no further. Marking by hand
@@ -85,7 +87,12 @@ impl Session {
         });
         self.show(start);
         let run = self.object().next_run();
-        self.jobs.push(Job::Follow { start, circle, run });
+        self.jobs.push(Job::Follow {
+            start,
+            end: self.used_part().1,
+            circle,
+            run,
+        });
     }
 
     /// Keep what was found in one frame. The first is the click itself: points
@@ -237,22 +244,29 @@ impl Session {
     pub fn finish(&mut self) {
         self.trouble = None;
         self.put_down();
-        if let Some(last) = self.object().marks.keys().next_back().copied() {
+        let end = self.used_part().1;
+        if let Some((&last, _)) = self.object().marks.range(..=end).next_back() {
             self.show(last);
         }
     }
 
     /// From the frame shown on, tracking followed the wrong thing. Take those points
-    /// away and be ready for a click here. Points put by hand stay.
+    /// away and be ready for a click here. Points put by hand stay, and so do those
+    /// after the part used.
     pub fn went_wrong_here(&mut self) {
         if !self.is_settled() {
             return;
         }
-        let (object, from) = (self.object, self.frame);
+        if !self.is_in_part(self.frame) {
+            self.show_used();
+            return;
+        }
+        let (object, wrong) = (self.object, self.frame..=self.used_part().1);
         self.edit("removing wrong points", |p| {
             let object = &mut p.objects[object];
-            object.marks.retain(|f, m| *f < from || m.run.is_none());
-            object.missed.retain(|f| *f < from);
+            let stays = |f: &usize| !wrong.contains(f);
+            object.marks.retain(|f, m| stays(f) || m.run.is_none());
+            object.missed.retain(stays);
         });
         self.trouble = None;
         self.found_nothing = false;

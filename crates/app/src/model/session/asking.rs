@@ -84,6 +84,10 @@ impl Choice {
 impl Session {
     /// The pointer rests here, so look for a circle to show.
     pub fn look_at(&mut self, frame: usize, at: Point) {
+        if !self.is_in_part(frame) {
+            self.look_away();
+            return;
+        }
         let is_known = |p: &Place| p.is_click || (p.frame == frame && p.at == at);
         if !self.asking.place.as_ref().is_some_and(is_known) {
             self.look_for(frame, at, false, Look::Wanted);
@@ -182,6 +186,10 @@ impl Session {
     /// what would.
     pub(super) fn ask_about(&mut self, frame: usize, at: Point) {
         self.pause();
+        if !self.is_in_part(frame) {
+            self.show_nearest_used(frame);
+            return;
+        }
         let known = self.asking.place.take();
         let known = known.filter(|p| p.frame == frame && p.at == at);
         self.stop_asking();
@@ -354,7 +362,10 @@ impl Session {
 
     /// Follow what this circle holds. It has to have been on show in that frame.
     pub fn track(&mut self, frame: usize, circle: Circle) {
-        if self.is_settled() {
+        if !self.is_in_part(frame) {
+            // Nothing found there would reach the graph.
+            self.show_nearest_used(frame);
+        } else if self.is_settled() {
             self.follow(frame, circle);
         }
     }

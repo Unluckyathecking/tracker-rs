@@ -277,7 +277,7 @@ fn keys(ui: &mut Ui) {
             "Page Up, Page Down".into(),
             "One frame back or on, also while marking",
         ),
-        ("Home, End".into(), "First or last frame"),
+        ("Home, End".into(), "Start or end of the part used"),
         ("Tab".into(), "Next button, handle, video or graph"),
         ("Arrows, Enter".into(), "Aim and click on the video"),
         ("Arrows".into(), "Marking by hand: move the last point"),

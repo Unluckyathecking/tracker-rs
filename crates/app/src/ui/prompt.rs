@@ -167,6 +167,10 @@ fn words(session: &Session, screen: &Screen) -> (String, String) {
             "Drag along something whose length you know.",
             "Best is something long, as far from the camera as the motion is.",
         ),
+        (Aim::Object(_), _) if !session.is_in_part(session.frame()) => own(
+            "This frame is outside the part you use.",
+            "Click to go to the nearest frame in it, or move its ends on the tape.",
+        ),
         (Aim::Object(_), _) if screen.is_blank() => own(
             "This frame has no picture.",
             "Go on to the next one. The graph does not need every frame.",

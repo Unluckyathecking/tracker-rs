@@ -6,6 +6,7 @@ mod change;
 mod following;
 mod length;
 mod play;
+mod range;
 mod settings;
 mod size;
 #[cfg(test)]
@@ -153,7 +154,9 @@ impl Session {
         } else {
             Step::Length
         };
-        let frame = shown.marks.keys().next().copied().unwrap_or(0);
+        let start = project.range.map_or(0, |range| range.start);
+        let first = shown.marks.range(start..).next();
+        let frame = first.map_or(start, |(frame, _)| *frame);
         let chosen = shown.fit.map(|fit| (Kind::Position, Way::from(fit.axis)));
         let history = History::new(project);
         let mut session = Self {
@@ -236,7 +239,8 @@ impl Session {
         match step {
             Step::Length => self.prefill_length(),
             Step::Object => {
-                if let Some(first) = self.object().marks.keys().next().copied() {
+                let start = self.used_part().0;
+                if let Some((&first, _)) = self.object().marks.range(start..).next() {
                     self.show(first);
                 }
             }
@@ -284,7 +288,7 @@ impl Session {
             (Some(tool), _) => Aim::Object(tool),
             (None, Step::Length) => Aim::Length,
             (None, Step::Object) => Aim::Object(self.way_to_mark),
-            (None, Step::Graph) if self.trouble.is_some() => Aim::Object(self.way_to_mark),
+            (None, Step::Graph) if self.trouble().is_some() => Aim::Object(self.way_to_mark),
             (None, Step::Graph) => Aim::Nothing,
         }
     }
@@ -389,6 +393,15 @@ impl Session {
     /// Why there are no numbers, if there are none.
     pub fn problem(&self) -> Option<&str> {
         self.worked.problem.as_deref()
+    }
+
+    /// Why there is no graph yet.
+    pub fn too_few_points(&self) -> &'static str {
+        if self.is_trimmed() && self.object().marks.len() > 1 {
+            "Most of the points are left out. Move an end on the tape to use them."
+        } else {
+            "The graph starts after a few points."
+        }
     }
 
     /// The curve asked for, if it belongs to the graph on show. The size of a velocity

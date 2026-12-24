@@ -8,6 +8,7 @@ mod asking;
 mod by_hand;
 mod exports;
 mod following;
+mod range;
 mod settings;
 mod still;
 mod to_check;

@@ -37,9 +37,7 @@ pub fn show(ui: &mut Ui, session: &mut Session, screen: &mut Screen) {
     CentralPanel::no_frame().show(ui, |ui| {
         // One point has no scale to draw it to.
         if graph.dots.len() < 2 {
-            let why = session
-                .problem()
-                .unwrap_or("The graph starts after a few points.");
+            let why = session.problem().unwrap_or(session.too_few_points());
             ui.label(why);
             return;
         }
@@ -85,6 +83,9 @@ fn readout(ui: &mut Ui, session: &Session, graph: &Graph, now: Option<Dot>) {
             let named = format!("{} = {value}", graph.symbol);
             let time = session.clock(frame);
             [format!("t = {time}, {named}"), named, value]
+        }
+        None if !session.is_in_part(session.frame()) => {
+            ["This frame is not used", "Not used", "Not used"].map(String::from)
         }
         None => ["No point in this frame", "No point here", "No point"].map(String::from),
     };

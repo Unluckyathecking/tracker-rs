@@ -6,18 +6,36 @@ use super::screen::Screen;
 use super::signs::Sign;
 use super::speed;
 use super::theme::{is_short, palette};
+use super::trim;
 use super::widgets::{arrows, keep_arrows, sign_button};
 use crate::model::{Session, Step};
 use eframe::egui::{
-    Align, Color32, CursorIcon, Frame, Label, Layout, Margin, Painter, Panel, Rect, RichText,
-    Sense, Stroke, StrokeKind, Ui, WidgetInfo, pos2, vec2,
+    Align, Color32, CursorIcon, Frame, Id, Label, Layout, Margin, Painter, Panel, Rect, RichText,
+    Sense, Stroke, StrokeKind, TextStyle, Ui, WidgetInfo, pos2, vec2,
 };
-
-/// Width of the time beside the tape.
-const CLOCK: f32 = 80.0;
 
 /// With less than this, the tape is hard to drag along.
 const LEAST_TAPE: f32 = 150.0;
+
+/// Where the frames are along the tape.
+#[derive(Clone, Copy)]
+pub struct Strip {
+    left: f32,
+    width: f32,
+    last: usize,
+}
+
+impl Strip {
+    pub fn x(self, frame: usize) -> f32 {
+        self.left + self.width * frame as f32 / self.last.max(1) as f32
+    }
+
+    /// The frame nearest to a place.
+    pub fn frame(self, x: f32) -> usize {
+        let part = (x - self.left) / self.width.max(1.0);
+        (part.clamp(0.0, 1.0) * self.last as f32).round() as usize
+    }
+}
 
 pub fn show(ui: &mut Ui, session: &mut Session, screen: &Screen) {
     let frame = Frame::new()
@@ -34,6 +52,7 @@ pub fn show(ui: &mut Ui, session: &mut Session, screen: &Screen) {
                     ui.spacing_mut().item_spacing.x = 8.0;
                     given(ui, session);
                     clock(ui, session, screen);
+                    trim::button(ui, session);
                     tape(ui, session, screen);
                 });
             });
@@ -79,6 +98,17 @@ fn buttons(ui: &mut Ui, session: &mut Session) {
     }
 }
 
+/// Always the same, or the tape would move under the hand that drags an end, as time
+/// zero moves with it.
+fn clock_width(ui: &Ui, session: &Session) -> f32 {
+    let font = TextStyle::Monospace.resolve(ui.style());
+    let longest = session.longest_clock();
+    let line = ui
+        .painter()
+        .layout_no_wrap(longest, font, Color32::PLACEHOLDER);
+    line.size().x.ceil()
+}
+
 fn clock(ui: &mut Ui, session: &Session, screen: &Screen) {
     let frame = screen.shown().unwrap_or(0);
     let text = RichText::new(session.clock(frame)).monospace();
@@ -87,23 +117,28 @@ fn clock(ui: &mut Ui, session: &Session, screen: &Screen) {
         "Frame {frame}. The first is 0 and the last {}.",
         session.clip.last()
     );
-    ui.add_sized(vec2(CLOCK, 20.0), Label::new(text))
+    let width = clock_width(ui, session);
+    ui.add_sized(vec2(width, 20.0), Label::new(text).extend())
         .on_hover_text(hint);
 }
 
 fn tape(ui: &mut Ui, session: &mut Session, screen: &Screen) {
     let size = vec2(ui.available_width(), ui.spacing().interact_size.y);
-    let (rect, response) = ui.allocate_exact_size(size, Sense::click_and_drag());
+    let (all, _) = ui.allocate_exact_size(size, Sense::hover());
+    let rect = all.shrink2(vec2(trim::ROOM, 0.0));
+    let response = ui.interact(rect, Id::unique("tape"), Sense::click_and_drag());
     let enabled = session.is_settled();
-    let last = session.clip.last();
     let shown = screen.shown().unwrap_or(0);
     response.widget_info(|| WidgetInfo::slider(enabled, shown as f64, "Frame"));
-    let strip = rect.shrink2(vec2(8.0, 2.0));
+    let strip = Strip {
+        left: rect.left() + 8.0,
+        width: rect.width() - 16.0,
+        last: session.clip.last(),
+    };
     if enabled {
         if let Some(at) = response.interact_pointer_pos() {
-            let part = (at.x - strip.left()) / strip.width().max(1.0);
             session.pause();
-            session.show((part.clamp(0.0, 1.0) * last as f32).round() as usize);
+            session.show(strip.frame(at.x));
         }
         if response.has_focus() {
             keep_arrows(ui, response.id);
@@ -111,15 +146,17 @@ fn tape(ui: &mut Ui, session: &mut Session, screen: &Screen) {
                 session.step_by((by.x - by.y) as isize);
             }
         }
+        // The right button has just brought up the frame it was pressed on.
+        response.context_menu(|ui| trim::menu(ui, session));
     }
-    let x = |frame: usize| strip.left() + strip.width() * frame as f32 / last.max(1) as f32;
-    let focused = response.has_focus();
-    paint(ui, session, rect, focused, x);
-    playhead(ui, rect, x(shown));
+    paint(ui, session, rect, response.has_focus(), strip);
+    trim::paint(ui, session, rect, strip);
+    trim::handles(ui, session, rect, strip);
+    playhead(ui, rect, strip.x(shown));
     response.on_hover_cursor(CursorIcon::PointingHand);
 }
 
-fn paint(ui: &Ui, session: &Session, rect: Rect, focused: bool, x: impl Fn(usize) -> f32) {
+fn paint(ui: &Ui, session: &Session, rect: Rect, focused: bool, strip: Strip) {
     let p = palette(ui);
     let painter = ui.painter();
     let edge = if focused {
@@ -129,11 +166,11 @@ fn paint(ui: &Ui, session: &Session, rect: Rect, focused: bool, x: impl Fn(usize
     };
     painter.rect(rect, 3.0, p.tape, edge, StrokeKind::Inside);
     let y = rect.center().y;
-    let spacing = x(1) - x(0);
+    let spacing = strip.x(1) - strip.x(0);
     let radius = (0.4 * spacing).clamp(0.8, 2.6);
     let mut before = f32::NEG_INFINITY;
     for (frame, mark) in &session.object().marks {
-        let x = x(*frame);
+        let x = strip.x(*frame);
         // On a long clip many points share a place.
         if x - before < 0.5 {
             continue;
@@ -149,7 +186,7 @@ fn paint(ui: &Ui, session: &Session, rect: Rect, focused: bool, x: impl Fn(usize
     if session.step() == Step::Graph
         && let Some(trouble) = session.trouble()
     {
-        trouble_mark(painter, x(trouble.frame), rect, p.fit);
+        trouble_mark(painter, strip.x(trouble.frame), rect, p.fit);
     }
 }
 
@@ -176,10 +213,16 @@ fn playhead(ui: &Ui, rect: Rect, x: f32) {
 fn given(ui: &mut Ui, session: &mut Session) {
     let (told, length) = (given::speed(session), given::length(session));
     let all: Vec<&Told> = length.iter().chain([&told]).collect();
-    let rest = CLOCK + ui.spacing().item_spacing.x + LEAST_TAPE;
+    let menu = ui.spacing().interact_size.x;
+    let tape = LEAST_TAPE + 2.0 * trim::ROOM;
+    let rest = clock_width(ui, session) + menu + 2.0 * ui.spacing().item_spacing.x + tape;
     let is_short = given::is_tight(ui, &all, rest);
     if is_short {
-        ui.spacing_mut().button_padding.x = 6.0;
+        // For the rest of the row too.
+        let spacing = ui.spacing_mut();
+        spacing.button_padding.x = 4.0;
+        spacing.item_spacing.x = 4.0;
+        spacing.interact_size.x = 24.0;
     }
     let settled = session.is_settled();
     ui.add_enabled_ui(settled, |ui| speed::button(ui, session, &told, is_short));
