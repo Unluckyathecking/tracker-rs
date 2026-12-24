@@ -128,7 +128,10 @@ fn a_file_without_the_optional_parts_still_opens() {
             assert!(object.remove(name).is_some(), "{name}");
         }
     }
+    let calibration = value["calibration"].as_object_mut().unwrap();
+    assert!(calibration.remove("origin").is_some());
     let project = read(&value).unwrap();
+    assert_eq!(project.calibration.origin, None);
     assert_eq!(project.objects[0].marks, full().objects[0].marks);
     assert_eq!((project.range, project.time_origin), (None, None));
 }

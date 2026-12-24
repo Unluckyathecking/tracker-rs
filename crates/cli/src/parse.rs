@@ -1,11 +1,10 @@
 //! Reading numbers, points, scales and fits from the command line.
 
-use crate::output::quoted;
 use tracker_core::calibration::Scale;
 use tracker_core::fit::Model;
 use tracker_core::geom::{Measured, Point};
 use tracker_core::kinematics::{MAX_WINDOW, MIN_WINDOW};
-use tracker_core::project::{Axis, FitChoice};
+use tracker_core::project::{Axis, FitChoice, quoted};
 
 pub fn number(text: &str) -> Result<f64, String> {
     match text.trim().parse::<f64>() {
