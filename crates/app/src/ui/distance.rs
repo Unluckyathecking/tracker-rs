@@ -7,7 +7,7 @@ use eframe::egui::{
     style::StyleModifier,
 };
 
-const QUESTION: &str = "Was this as far from the camera as the motion? Nearer things look larger, so if it was not, every length comes out wrong.";
+const QUESTION: &str = "Was this length as far from the camera as the motion? If not, every length comes out wrong, because nearer things look larger.";
 
 /// Nobody has to answer. Returns whether that is done with a "Yes".
 pub fn ask(ui: &mut Ui, session: &mut Session) -> Result<bool, String> {

@@ -3,7 +3,7 @@
 #[allow(dead_code, reason = "not every test needs all that a person can do")]
 mod person;
 
-use eframe::egui::{Key, Modifiers, vec2};
+use eframe::egui::{Event, Key, Modifiers, PointerButton, vec2};
 use egui_kittest::kittest::Queryable;
 use person::sample::{graph_the_sample, open_sample};
 use person::{LAPTOP, LAPTOP_AT_200, Person};
@@ -68,6 +68,12 @@ fn the_middle_moves_the_line_and_changes_no_results() {
         assert!((after.1 - before.1).distance(by) < 1e-3, "at {size}");
         assert!((share_of_gravity(&person) / g - 1.0).abs() < 1e-6);
         assert_eq!(person.session().step(), Step::Graph);
+        // Each movement is a step of its own to undo.
+        let from = person.find(MIDDLE);
+        person.drag(from, from + vec2(40.0, 10.0));
+        assert_ne!(line(&person), after);
+        person.click("Undo");
+        assert_eq!(line(&person), after);
         person.click("Undo");
         assert_eq!(line(&person), before);
     }
@@ -169,6 +175,9 @@ fn a_drag_on_the_line_moves_all_of_it() {
         assert!(moved(before, after, by), "{after:?} at {size}");
         assert!(!person.session().is_drafting());
         assert!(is_near(share_of_gravity(&person), 1.0));
+        person.drag_on_video(from + by, from + by + by);
+        person.click("Undo");
+        assert_eq!(line(&person), after);
         person.click("Undo");
         assert_eq!(line(&person), before);
 
@@ -183,7 +192,52 @@ fn a_drag_on_the_line_moves_all_of_it() {
         person.drag_on_video(from, from + by);
         assert!(person.session().is_drafting(), "at {size}");
         assert!(line(&person).0.distance(from) < 0.01);
+        // The length in use is not that of the new line.
+        assert!(person.window.query_by_label(NUMBER).is_none());
     }
+}
+
+/// The pointer can go further than the line, which then waits for it.
+#[test]
+fn the_line_stays_under_the_pointer_at_the_edge() {
+    let mut person = graph_at(LAPTOP);
+    person.click(NUMBER);
+    let (before, from) = (line(&person), along(&person, 0.25));
+    let by = Point::new(10.0, 0.0);
+    let button = |person: &Person<'_>, at, pressed| Event::PointerButton {
+        pos: person.on_screen(at),
+        button: PointerButton::Primary,
+        pressed,
+        modifiers: Modifiers::NONE,
+    };
+    let events = [
+        Event::PointerMoved(person.on_screen(from)),
+        button(&person, from, true),
+        Event::PointerMoved(person.on_screen(from - Point::new(100.0, 0.0))),
+        Event::PointerMoved(person.on_screen(from + by)),
+        button(&person, from + by, false),
+    ];
+    for event in events {
+        person.window.event(event);
+        person.window.step();
+    }
+    person.look();
+    let after = line(&person);
+    assert!(moved(before, after, by), "{after:?}");
+}
+
+#[test]
+fn without_a_line_there_is_none_to_hide() {
+    let mut person = Person::at(LAPTOP);
+    open_sample(&mut person);
+    person.click("Menu");
+    person.find("Save project");
+    assert!(
+        person
+            .window
+            .query_by_label("Show the length line")
+            .is_none()
+    );
 }
 
 /// Too short for a handle in the middle, and without a length yet.
