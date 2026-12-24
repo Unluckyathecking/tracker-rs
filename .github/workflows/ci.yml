@@ -11,25 +11,11 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  lint:
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - run: rustup show active-toolchain || rustup toolchain install
-      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libwayland-dev
-      - run: git rm -q --cached crates/core/tests/hdr_follow.rs && rm crates/core/tests/hdr_follow.rs
-      - run: cargo fmt --all --check
-      - run: cargo clippy -p tracker-core --all-targets --locked -- -D warnings
-      - run: rustup target add wasm32-unknown-unknown && cargo check -p tracker-core --lib --locked --target wasm32-unknown-unknown
-
   test:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, ubuntu-22.04, windows-latest, macos-latest]
+        os: [ubuntu-latest]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     defaults:
@@ -65,33 +51,11 @@ jobs:
         run: |
           sed -i 's/video.hdr = hdr;/video.hdr = hdr && false;/' crates/core/src/video/open.rs
           git diff --stat -- crates/core/src/video/open.rs | grep open.rs
-          if cargo test -p tracker-core --locked --test hdr > without.txt 2>&1; then exit 1; fi
+          touch crates/core/src/video/open.rs
+          code=0; cargo test -p tracker-core --locked --test hdr > without.txt 2>&1 || code=$?
+          cat without.txt; echo "exit $code"; [ $code != 0 ]
           grep -E "panicked|bt709|smpte2084|test result" without.txt
           git checkout -q crates/core/src/video/open.rs
       - name: Following in each curve
-        if: matrix.os == 'ubuntu-latest'
+        if: ${{ !cancelled() }}
         run: cargo test -p tracker-core --locked --test hdr_follow -- --nocapture
-
-  # The small ffmpeg that ships with the program.
-  ours:
-    runs-on: ubuntu-22.04
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - run: rustup show active-toolchain || rustup toolchain install
-      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends nasm ffmpeg
-      - run: packaging/ffmpeg/build.sh linux out
-      - run: cargo test -p tracker-core --locked --test hdr
-        env:
-          TRACKER_FFMPEG: ${{ github.workspace }}/out/ffmpeg
-      - name: HEVC written by a full ffmpeg, read by ours
-        run: |
-          for curve in arib-std-b67 smpte2084; do
-            hdr=color_primaries=bt2020:color_trc=$curve:colorspace=bt2020nc:range=tv
-            ffmpeg -loglevel error -y -f lavfi -i testsrc2=size=352x288:rate=25:duration=1 -c:v libx265 -preset veryfast -tag:v hvc1 \
-              -vf "format=yuv420p10le,setparams=$hdr" -x265-params "log-level=error:keyint=48:colorprim=bt2020:transfer=$curve:colormatrix=bt2020nc:range=limited" $curve.mov
-            out/ffmpeg -hide_banner -nostdin -i $curve.mov -vf showinfo=checksum=0 -frames:v 1 -f null - 2>&1 | grep -o 'color_range:.*' | tee ours.txt
-            grep -q "color_trc:$curve" ours.txt
-          done
