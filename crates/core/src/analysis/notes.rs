@@ -34,6 +34,8 @@ pub(super) fn notes(
         without_speed(rows),
         resized(used),
         loose_scale(project),
+        project.calibration.about_marks(),
+        beyond_marks(project, used),
     ]
     .into_iter()
     .flatten()
@@ -203,12 +205,29 @@ fn resized(used: &Used) -> Option<String> {
 
 fn loose_scale(project: &Project) -> Option<String> {
     let error = project.calibration.scale_uncertainty();
+    let is_marked = !project.calibration.marks_between.is_empty();
+    let percent = 196.0 * error;
     (error > LOOSE).then(|| {
-        format!(
-            "The scale is short in the picture, so every length could be out by {:.1} %. Use \
-             something longer if you can.",
-            196.0 * error
-        )
+        if is_marked {
+            format!(
+                "The scale could be out by {percent:.1} % in part of the picture, judging by the \
+                 marks on the ruler. Point the camera squarely at it, and mark more of it."
+            )
+        } else {
+            format!(
+                "The scale is short in the picture, so every length could be out by \
+                 {percent:.1} %. Use something longer if you can."
+            )
+        }
+    })
+}
+
+fn beyond_marks(project: &Project, used: &Used) -> Option<String> {
+    let mut places = used.points.iter().map(|point| point.mark.pixel);
+    project.calibration.is_beyond_marks(&mut places).then(|| {
+        "The object went further from the middle of the picture than the marks on the ruler. \
+         Lengths out there could be wrong by more than their uncertainty."
+            .into()
     })
 }
 

@@ -4,7 +4,8 @@
 //! from placing the scale, which shifts every reading of a clip together. Neither
 //! covers a wrong real length for the scale, a bent lens left uncorrected, or
 //! axes placed badly by hand. Axes set from [`known`] points are covered by the
-//! ruler that comes with them.
+//! ruler that comes with them. Marks along a ruler correct a bent lens, as far as they
+//! settle it.
 
 mod circle;
 pub mod known;
@@ -13,7 +14,7 @@ mod lines;
 pub use circle::Circle;
 pub use lines::Tape;
 
-use crate::calibration::{CLICK_SIGMA, Calibration, CalibrationError, Mapping, Scale};
+use crate::calibration::{CLICK_SIGMA, Calibration, CalibrationError, Correction, Mapping, Scale};
 use crate::geom::{Cov2, Measured, Point};
 use crate::project::Project;
 use nalgebra::{SMatrix, SVector};
@@ -143,6 +144,14 @@ impl Ruler {
     /// Where zero is does not matter to a length, an angle or a radius.
     pub fn new(project: &Project) -> Result<Self, CalibrationError> {
         let (calibration, origin) = (&project.calibration, project.zero().place);
+        if let Some(found) = calibration.correction()? {
+            let moved = |doubts: &_| calibration.corrected(&found, doubts, origin);
+            return Self::set_by(
+                moved(&Correction::SURE)?,
+                Correction::CLICKS,
+                |click, by| moved(&Correction::moved(click, by)),
+            );
+        }
         let clicks = match calibration.scale {
             None => 0,
             Some(Scale::Line { .. }) => 2,
@@ -173,6 +182,12 @@ impl Ruler {
         Ok(Self { mapping, nudged })
     }
 
+    /// What each doubt about the scale would do: pairs of mappings with it out one way
+    /// and the other, and how many of the change between them make a standard error.
+    pub(crate) fn doubts(&self) -> (&[[Mapping; 2]], f64) {
+        (&self.nudged, CLICK_SIGMA / (2.0 * NUDGE))
+    }
+
     /// Covariance that placing the scale by hand gives to a set of values.
     /// `values` must not jump, so angles are best given as changes.
     fn scale_covariance<const N: usize>(
@@ -180,9 +195,9 @@ impl Ruler {
         values: impl Fn(&Mapping) -> Result<[f64; N], MeasureError>,
     ) -> Result<SMatrix<f64, N, N>, MeasureError> {
         let mut cov = SMatrix::zeros();
-        for [up, down] in &self.nudged {
+        for [up, down] in self.doubts().0 {
             let change = SVector::from(values(up)?) - SVector::from(values(down)?);
-            let effect = change * (CLICK_SIGMA / (2.0 * NUDGE));
+            let effect = change * self.doubts().1;
             cov += effect * effect.transpose();
         }
         Ok(cov)
