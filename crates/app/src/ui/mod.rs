@@ -14,6 +14,7 @@ mod lens;
 mod overlay;
 mod prompt;
 mod question;
+mod reading;
 mod remarks;
 mod results;
 mod screen;

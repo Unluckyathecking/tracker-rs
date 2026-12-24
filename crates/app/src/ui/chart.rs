@@ -1,5 +1,6 @@
 //! The graph, and what to draw on it.
 
+use super::reading;
 use super::results;
 use super::screen::Screen;
 use super::theme::{is_short, palette};
@@ -33,7 +34,13 @@ pub fn show(ui: &mut Ui, session: &mut Session, screen: &mut Screen) {
             ..Margin::ZERO
         }))
         .show_separator_line(false)
-        .show(ui, |ui| results::show(ui, session, screen, room));
+        .show(ui, |ui| {
+            if screen.reader.is_on() {
+                reading::show(ui, session, &mut screen.reader, &graph, room);
+            } else {
+                results::show(ui, session, screen, room);
+            }
+        });
     CentralPanel::no_frame().show(ui, |ui| {
         // One point has no scale to draw it to.
         if graph.dots.len() < 2 {
@@ -45,7 +52,11 @@ pub fn show(ui: &mut Ui, session: &mut Session, screen: &mut Screen) {
         }
         let plot = plot(ui, &graph, now);
         point(ui, session, &graph, &plot);
-        stretch(ui, session, &plot.transform);
+        if screen.reader.is_on() {
+            reading::choose(ui, session, &mut screen.reader, &graph, &plot);
+        } else {
+            stretch(ui, session, &plot.transform);
+        }
         units::beside_axes(ui, session, *plot.transform.frame());
     });
 }

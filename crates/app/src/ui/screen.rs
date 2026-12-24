@@ -1,6 +1,7 @@
 //! The picture on show.
 
 use super::asking::Pointing;
+use super::reading::Reader;
 use super::remarks::Headline;
 use super::shown::Shown;
 use super::touch::Drag;
@@ -41,6 +42,8 @@ pub struct Screen {
     pub detail: Option<bool>,
     /// What the strip above the video says of the results, if it does.
     pub headline: Option<Headline>,
+    /// The part of the graph that is being read.
+    pub reader: Reader,
 }
 
 impl Screen {
