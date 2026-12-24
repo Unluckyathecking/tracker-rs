@@ -202,7 +202,7 @@ fn a_curve_that_misses_its_points_says_so_and_has_no_plus_or_minus() {
         let spaced = |text: String| text.replace('\u{a0}', " ");
         let number = spaced(text(&person, name("Velocity v = ", "v = ")));
         assert!(!number.contains('±'), "{number}");
-        assert!(number.contains(", uncertainty at least "), "{number}");
+        assert!(number.ends_with(", uncertainty not known"), "{number}");
         let scale = LAPTOP.x / size.x;
         let height = scale * person.graph_height();
         assert!(height >= 250.0, "{height} at {size}");
@@ -215,28 +215,37 @@ fn a_curve_that_misses_its_points_says_so_and_has_no_plus_or_minus() {
         if size == LAPTOP_AT_200 {
             person.click("More detail");
         }
-        assert!(person.sees("Each uncertainty is only a lower limit."));
+        assert!(person.sees("the uncertainties of these values are not known."));
         assert!(!person.sees("± gives a 95 % interval"));
         let other = spaced(text(&person, "Position at t = 0: y0 = "));
-        assert!(other.contains(", uncertainty at least "), "{other}");
+        assert!(other.ends_with(", uncertainty not known"), "{other}");
     }
 }
 
 /// Or "1.3 m s⁻¹" could be read as "1.3 m".
 #[test]
 fn a_number_and_its_unit_stay_on_one_line() {
-    let mut person = Person::at(LAPTOP_AT_200);
-    graph_the_sample(&mut person);
-    person.click("Straight line");
-    let told = shapes(&person).into_iter().find_map(|shape| match shape {
-        Shape::Text(text) if text.galley.text().starts_with("v = ") => Some(text.galley),
-        _ => None,
-    });
-    let lines: Vec<String> = told.unwrap().rows.iter().map(|row| row.text()).collect();
-    assert!(lines.len() > 1, "{lines:?}");
-    let whole = |line: &String| line.trim_end().trim_end_matches(',').ends_with("s⁻¹");
-    assert!(lines.iter().all(whole), "{lines:?}");
-    assert!(lines.iter().all(|line| line.len() > 8), "{lines:?}");
+    let mut breaks = false;
+    for size in [LAPTOP_AT_200, Vec2::new(480.0, 320.0)] {
+        let mut person = Person::at(size);
+        graph_the_sample(&mut person);
+        person.click("Straight line");
+        let told = shapes(&person).into_iter().find_map(|shape| match shape {
+            Shape::Text(text) if text.galley.text().starts_with("v = ") => Some(text.galley),
+            _ => None,
+        });
+        let rows = told.unwrap().rows.clone();
+        let lines = rows.iter().map(|row| row.text().replace('\u{a0}', " "));
+        let lines: Vec<String> = lines.collect();
+        assert!(lines[0].contains(" m s⁻¹,"), "{lines:?}");
+        assert!(lines.join(" ").ends_with("uncertainty not known"));
+        if lines.len() > 1 {
+            breaks = true;
+            assert!(lines[0].trim_end().ends_with("s⁻¹,"), "{lines:?}");
+            assert_eq!(lines[1..], ["uncertainty not known"]);
+        }
+    }
+    assert!(breaks, "it always fits on one line, so this shows nothing");
 }
 
 /// Curves are fitted to the positions, whichever graph is on show.

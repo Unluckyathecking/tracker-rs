@@ -118,13 +118,19 @@ pub fn told(value: Measured, unit: &str) -> String {
     told_as(value, unit, Value::measured)
 }
 
-/// `value_of` knows whether the uncertainty is a whole one or only a lower limit.
+/// `value_of` knows whether the uncertainty is known.
 fn told_as(value: Measured, unit: &str, value_of: impl Fn(Measured) -> Option<Value>) -> String {
     let written = |value, unit: &str| {
         let text = value_of(value).map(|value| value.with_unit(Decimal::Point, unit));
         text.map_or("not known".into(), |text| minus(&text))
     };
     let text = written(value, unit);
+    let not_known = value_of(value).is_some_and(Value::is_not_known);
+    // Then only the number itself can choose a unit.
+    let value = match not_known {
+        true => Measured::new(value.value, 0.0),
+        false => value,
+    };
     if !text.contains('×') {
         return text;
     }
@@ -190,14 +196,15 @@ mod tests {
         let fit = Fit {
             model: Model::Line,
             start: 0.0,
-            parameters: vec![Measured::new(-1.42e-4, 2e-5), Measured::new(-1.406, 0.006)],
+            // So large an uncertainty would call for metres.
+            parameters: vec![Measured::new(-1.42e-4, 0.5), Measured::new(-1.406, 0.006)],
             rms: 0.0,
             offsets: Vec::new(),
             doubts: vec![Doubt::Misses],
         };
         let told = parameters(&fit, Axis::Y, "m");
-        assert_eq!(told[0].2, "−0.142 mm, uncertainty at least 0.039 mm");
-        assert_eq!(told[1].2, "−1.406 m s⁻¹, uncertainty at least 0.012 m s⁻¹");
+        assert_eq!(told[0].2, "−0.142 mm, uncertainty not known");
+        assert_eq!(told[1].2, "−1.41 m s⁻¹, uncertainty not known");
     }
 
     #[test]
