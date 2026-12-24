@@ -5,14 +5,16 @@
 #[allow(dead_code, reason = "the other tests do more with the window")]
 mod person;
 
-use person::{LAPTOP, Person};
+use eframe::egui::{Event, Modifiers, MouseWheelSource, MouseWheelUnit, TouchPhase, vec2};
+use egui_kittest::kittest::Queryable;
+use person::{LAPTOP, LAPTOP_AT_200, Person};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread::sleep;
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 use tempfile::TempDir;
-use tracker_app::model::Tool;
+use tracker_app::model::{LeftBehind, Tool, Unreadable};
 use tracker_app::native::Keeper;
 use tracker_core::demo;
 use tracker_core::project::{Project, TrackedObject, WorkingCopy, recoverable};
@@ -390,4 +392,55 @@ fn a_place_where_nothing_can_be_written_is_told() {
         program.step();
     }
     assert!(program.person.session().is_unsaved());
+}
+
+#[test]
+fn every_answer_can_be_reached_in_the_smallest_window() {
+    let _alone = alone();
+    let mut person = Person::at(LAPTOP_AT_200);
+    let why = "It was made by a newer version of this program. Update to open it.";
+    let work = Err(Unreadable {
+        why: why.into(),
+        for_good: true,
+    });
+    let time = SystemTime::now();
+    let offer = |id| LeftBehind {
+        id,
+        time,
+        work: work.clone(),
+    };
+    let desk = &mut person.window.state_mut().desk;
+    desk.offer((0..4).map(offer).collect());
+    // The longest there is.
+    let why = "No copy of unsaved work is being kept, so save often. ".repeat(3);
+    desk.problem = Some(why);
+    person.look();
+    let not_now = person.find("Not now");
+    let discard = |person: &Person<'_>, last: bool| {
+        let mut all = person.window.query_all_by_label("Discard");
+        let one = if last { all.last() } else { all.next() };
+        one.unwrap().rect()
+    };
+    let left = |person: &Person<'_>| -> Vec<u64> {
+        let offered = person.window.state().desk.offered();
+        offered.iter().map(|one| one.id).collect()
+    };
+    let first = discard(&person, false);
+    assert!(first.max.y < not_now.y, "{first:?} {not_now:?}");
+    person.click_at(first.center());
+    assert_eq!(left(&person), [1, 2, 3]);
+    // The others are further down.
+    person.window.event(Event::MouseWheel {
+        unit: MouseWheelUnit::Point,
+        delta: vec2(0.0, -2000.0),
+        phase: TouchPhase::Move,
+        source: MouseWheelSource::Wheel,
+        modifiers: Modifiers::NONE,
+    });
+    person.window.run_steps(60);
+    let last = discard(&person, true);
+    person.click_at(last.center());
+    assert_eq!(left(&person), [1, 2]);
+    person.click("Not now");
+    assert!(left(&person).is_empty());
 }
