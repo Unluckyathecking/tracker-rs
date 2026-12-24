@@ -1,11 +1,12 @@
 """Reads the screen: its words, where a clip's picture is, and when it stops changing."""
 import io
+import re
 import subprocess
 import time
 
-import cv2
 import numpy as np
 from PIL import Image, ImageGrab
+from scipy import ndimage
 
 
 def grab():
@@ -29,28 +30,57 @@ def read(picture, zoom=2, mode=11):
 
 
 def said(picture=None):
-    return "\n".join(" ".join(w[0] for w in line) for line in read(grab() if picture is None else picture))
+    picture = grab() if picture is None else picture
+    return "\n".join(" ".join(w[0] for w in line) for line in read(picture) + buttons(picture))
 
 
 def plain(word):
     return "".join(c for c in word.lower() if c.isalnum())
 
 
+def buttons(picture):
+    """The words on the coloured buttons, whose dark letters are lost in the whole picture."""
+    red, green, blue = (picture[..., i].astype(int) for i in range(3))
+    spots, _ = ndimage.label((green > red + 60) & (blue > red + 60) & (green > 120))
+    lines = []
+    for down, across in ndimage.find_objects(spots):
+        if down.stop - down.start < 20 or across.stop - across.start < 30:
+            continue
+        inside = picture[down.start + 4:down.stop - 4, across.start + 4:across.stop - 4]
+        for line in read(np.pad(inside, ((12, 12), (12, 12), (0, 0)), "edge"), 3, 7):
+            lines.append([(w, x + across.start - 8, y + down.start - 8, wide, high) for w, x, y, wide, high in line])
+    return lines
+
+
+def places(line, wanted):
+    """Where the words stand in a line. Two words read as one still count."""
+    for i in range(len(line)):
+        so_far = ""
+        for j in range(i, len(line)):
+            so_far += plain(line[j][0])
+            if so_far == wanted:
+                left, right = line[i][1], line[j][1] + line[j][3]
+                yield (left + right) / 2, line[i][2] + line[i][4] / 2
+            if not wanted.startswith(so_far):
+                break
+
+
 def find(phrase, picture=None):
     """The middle of the highest place where a phrase stands, or None."""
-    wanted = [plain(w) for w in phrase.split()]
     picture = grab() if picture is None else picture
-    for zoom, seen in ((2, picture), (3, picture), (2, 255 - picture)):
-        found = []
-        for line in read(seen, zoom):
-            for i in range(len(line) - len(wanted) + 1):
-                part = line[i:i + len(wanted)]
-                if [plain(p[0]) for p in part] == wanted:
-                    left, right = part[0][1], part[-1][1] + part[-1][3]
-                    found.append(((left + right) / 2, part[0][2] + part[0][4] / 2))
+    wanted = "".join(plain(w) for w in phrase.split())
+    for seen in (lambda: read(picture, 2) + buttons(picture), lambda: read(picture, 3), lambda: read(255 - picture, 2)):
+        found = [at for line in seen() for at in places(line, wanted)]
         if found:
             return min(found, key=lambda p: p[1])
     return None
+
+
+def clock():
+    """The time beside the tape, in seconds, or None."""
+    words = "".join(w[0] for line in read(grab()[735:762, 1168:1252], 5, 7) for w in line)
+    found = re.search(r"(\d+)[.,](\d{3})", words)
+    return float(f"{found[1]}.{found[2]}") if found else None
 
 
 def wait_for(*phrases, seconds=30):
@@ -79,19 +109,12 @@ def settle(before, quiet=0.8, seconds=20):
     return first, changed
 
 
-def picture_place(clip_picture):
-    """Left, top and size on the screen of each of the clip's pixels."""
-    screen = cv2.cvtColor(grab(), cv2.COLOR_RGB2GRAY)
-    clip = cv2.cvtColor(cv2.imread(str(clip_picture)), cv2.COLOR_BGR2GRAY)
+def picture_place(size):
+    """Left, top and size on the screen of each of the clip's pixels, as the window fits it.
 
-    def score(scale):
-        size = (round(clip.shape[1] * scale), round(clip.shape[0] * scale))
-        if size[0] > screen.shape[1] or size[1] > screen.shape[0] or min(size) < 60:
-            return -1.0, (0, 0)
-        _, best, _, at = cv2.minMaxLoc(cv2.matchTemplate(screen, cv2.resize(clip, size, interpolation=cv2.INTER_AREA), cv2.TM_CCOEFF_NORMED))
-        return best, at
-    top = min(screen.shape[1] / clip.shape[1], screen.shape[0] / clip.shape[0])
-    coarse = max(np.arange(0.12, top, 0.01), key=lambda s: score(s)[0])
-    best = max(np.arange(coarse - 0.012, coarse + 0.012, 0.0005), key=lambda s: score(s)[0])
-    sure, (left, up) = score(best)
-    return left, up, float(best), sure
+    For a window that fills 1366 by 768. The strip above the graph is lighter.
+    """
+    has_graph = int(grab()[118, 1000].sum()) > 55
+    left, right, top, bottom = 6, 677 if has_graph else 1360, 122, 722
+    scale = min((right - left) / size[0], (bottom - top) / size[1])
+    return (left + right - size[0] * scale) / 2, (top + bottom - size[1] * scale) / 2, scale, has_graph
