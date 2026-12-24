@@ -330,6 +330,33 @@ fn the_graph_is_large_enough_on_a_small_screen() {
     assert!(least >= 250.0, "{heights:#?}");
 }
 
+#[test]
+fn more_detail_says_nothing_twice_and_keeps_each_number_on_one_line() {
+    for size in [LAPTOP_AT_200, LAPTOP] {
+        let mut person = Person::at(size);
+        open_sample(&mut person);
+        person.click("Skip");
+        person.click_on_video(demo::pixel(0.0));
+        person.wait("tracking to end", |p| p.is_tracked());
+        let window = &person.window;
+        let more = window.query_by_label("More detail");
+        assert!(more.is_none(), "at {size} there is nothing more to say");
+
+        person.click("Parabola");
+        if size == LAPTOP_AT_200 {
+            person.click("More detail");
+        }
+        let window = &person.window;
+        let warning = "No scale is set, so lengths are in pixels.";
+        assert_eq!(window.get_all_by_label(warning).count(), 1, "at {size}");
+        for name in ["Start position", "Start velocity"] {
+            let number = window.get_by(|n| n.label().is_some_and(|l| l.starts_with(name)));
+            let height = number.rect().height();
+            assert!(height < 25.0, "{name} is {height} high at {size}");
+        }
+    }
+}
+
 fn new_folder(name: &str) -> PathBuf {
     let name = format!("tracker-app-{name}-{}", std::process::id());
     let folder = std::env::temp_dir().join(name);
