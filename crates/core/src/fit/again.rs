@@ -23,7 +23,8 @@ impl Curve {
     /// a period afresh takes the square of the number of points.
     pub fn moved_to(&self, runs: &[Vec<Datum>]) -> Option<Vec<f64>> {
         let all = from_first(runs, self.first);
-        let runs = telling(&all, reference(&all));
+        // Links between errors change how certain the curve is, but not where it goes.
+        let (runs, _) = telling(&all, reference(&all), &vec![0.0; all.len()]);
         let best = refine(self.model, &runs, self.best.clone());
         let chi2 = Meeting::new(self.model, &runs, &best).chi2();
         let (best, _) = origin::moved(self.model, &best, self.first - self.start);
@@ -74,7 +75,8 @@ mod tests {
                     sigma: 0.002,
                 });
             }
-            let find = |runs: &[Vec<Datum>]| fit_runs_from(model, runs, 4.0, None).unwrap();
+            let find =
+                |runs: &[Vec<Datum>]| fit_runs_from(model, runs, 4.0, None, &[0.0; 2]).unwrap();
             let (_, curve) = find(&runs);
             for by in [-0.01, 0.01] {
                 let mut runs = runs.clone();
