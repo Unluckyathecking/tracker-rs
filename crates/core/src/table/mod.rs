@@ -71,7 +71,8 @@ pub const CHECK: &str = "Check this place";
 pub(crate) fn about_to_check() -> String {
     format!(
         "Some places near where the object was lost may be wrong. In a saved table they say yes \
-         under \"{CHECK}\". The ± does not allow for that."
+         under \"{CHECK}\". The uncertainty does not allow \
+         for that."
     )
 }
 

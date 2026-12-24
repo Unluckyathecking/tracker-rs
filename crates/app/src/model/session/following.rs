@@ -47,14 +47,6 @@ impl Session {
             .filter(|trouble| self.is_in_part(trouble.frame))
     }
 
-    /// Which places before the one where tracking stopped may be wrong, if any. The why
-    /// is told beside the numbers, as there is no room for it where this is shown.
-    pub fn check_before(&self) -> Option<String> {
-        let lost = self.trouble()?.frame;
-        let ask = self.project().check_before(self.object, lost)?;
-        ask.words.split_inclusive('.').next().map(str::to_owned)
-    }
-
     /// What helps against a blur, if the object moved fast just before tracking stopped, or
     /// was lost straight after the click.
     pub fn if_blurred(&self) -> Option<&'static str> {

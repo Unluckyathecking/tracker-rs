@@ -1,10 +1,11 @@
 //! What is drawn on the video.
 
 use crate::person::Person;
-use eframe::egui::{Color32, Pos2, Rect, Shape};
+use eframe::egui::{Color32, Pos2, Rect, Shape, Vec2};
 
 /// The frames whose points of an object, by its place, are drawn on the video filled
-/// in, or else empty in the middle.
+/// in, or else empty in the middle. A place to check has a hollow triangle, and counts as
+/// filled in, as only a point that is used can be one.
 pub fn points(person: &Person<'_>, object: usize, is_filled: bool) -> Vec<usize> {
     let shapes = &person.window.output().shapes;
     // The middle is drawn after the edge.
@@ -13,6 +14,13 @@ pub fn points(person: &Person<'_>, object: usize, is_filled: bool) -> Vec<usize>
             Shape::Circle(dot) if dot.radius < 3.0 => Some((dot.center, dot.fill)),
             Shape::Path(path) if path.closed && path.points.len() == 4 => {
                 Some((Rect::from_points(&path.points).center(), path.fill))
+            }
+            Shape::Path(path)
+                if path.closed && path.points.len() == 3 && path.fill == Color32::TRANSPARENT =>
+            {
+                let corners = path.points.iter();
+                let sum = corners.fold(Vec2::ZERO, |sum, at| sum + at.to_vec2());
+                Some(((sum / 3.0).to_pos2(), path.fill))
             }
             _ => None,
         });
