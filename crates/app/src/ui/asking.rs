@@ -51,6 +51,8 @@ pub struct Pointing {
     to_cross: Shown,
     /// The enlarged picture of the circle on show.
     lens: Option<Lens>,
+    /// The question during which somebody tried to draw in the enlarged picture.
+    missed: Option<u64>,
 }
 
 /// A place where the pointer rests.
@@ -176,6 +178,11 @@ fn frame(session: &Session, screen: &Screen) -> Option<usize> {
 }
 
 impl Pointing {
+    /// Whether a drag in the enlarged picture has just done nothing.
+    pub fn has_missed(&self, session: &Session) -> bool {
+        self.missed == Some(session.questions())
+    }
+
     /// Whether nothing is asked, or it has been asked for long enough.
     fn may_answer(&self, session: &Session) -> bool {
         let number = session.questions();
@@ -259,6 +266,7 @@ fn press(
     let far = press.from.distance(at);
     if press.in_lens && far >= SLIP {
         // A circle drawn there would be a much smaller one somewhere else.
+        screen.pointing.missed = Some(press.question);
         return;
     }
     let is_first = session.aim() == Aim::Circle && screen.first_end.is_none();

@@ -1,7 +1,7 @@
 //! What is drawn to tell which circle is meant.
 
 use super::*;
-use eframe::egui::{Color32, Rect, Role, Shape};
+use eframe::egui::{Color32, Rect, Role, Shape, accesskit::Live};
 
 fn shapes(person: &Person<'_>) -> Vec<Shape> {
     fn open(shape: &Shape, all: &mut Vec<Shape>) {
@@ -114,10 +114,16 @@ fn a_very_small_rival_still_looks_like_a_circle() {
     }
 }
 
-/// Where these words are, all of them on show and none on the video.
+/// Where these words are, all of them on show and none on the video. They are whole
+/// sentences. A title is read out together with its hint, so more may follow it there.
 fn words_on_show(person: &Person<'_>, size: Vec2, words: &str) -> Rect {
+    assert!(words.ends_with(['.', '?']), "{words}");
     let is_it = |node: &AccessKitNode<'_>| {
-        node.role() == Role::Label && node.value().is_some_and(|value| value == words)
+        let value = node.value().unwrap_or_default();
+        let is_read_out = node.live() == Live::Polite;
+        let is_title = |rest: &str| is_read_out && rest.starts_with(' ');
+        let rest = value.strip_prefix(words);
+        node.role() == Role::Label && rest.is_some_and(|rest| rest.is_empty() || is_title(rest))
     };
     let place = person.window.get_by(is_it).rect();
     let window = Rect::from_min_size(Pos2::ZERO, size);
@@ -204,8 +210,12 @@ fn a_small_circle_is_judged_and_answered_enlarged() {
                 "{when}: {reach}"
             );
             // A drag there would draw something else than it seems to.
+            let why = "The enlarged part is only for clicks. To draw a circle, choose Draw it.";
+            assert!(!person.sees(why), "{when}");
             drag(&mut person, middle, middle + Vec2::new(15.0, 0.0));
             pass(&mut person, 0.6);
+            assert!(person.sees(why), "{when}");
+            assert_eq!(person.on_screen(HERE), at, "{when}");
             assert!(held.followed().is_empty(), "{when}");
             assert_eq!(person.session().offered(), Some(ball), "{when}");
             let edge = middle + Vec2::new(0.8 * reach, 0.0);

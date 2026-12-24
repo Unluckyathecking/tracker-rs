@@ -8,6 +8,7 @@ mod person;
 mod held;
 mod real;
 mod seen;
+mod told;
 mod twice;
 
 use eframe::egui::{Event, Key, Modifiers, PointerButton, Pos2, Vec2};
