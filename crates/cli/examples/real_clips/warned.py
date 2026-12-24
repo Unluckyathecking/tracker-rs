@@ -102,7 +102,8 @@ def work(results):
 
 
 def steady(a, b, folders, notes):
-    print("\nPart 2. Trials followed to the end, student clicks, clicks when giving up, sets of clicks with a wrong place, A then B")
+    print("\nA click that led nowhere now counts as nothing found, which can raise the clicks. Compare A with B only, not with older tables.")
+    print("Part 2. Trials followed to the end, student clicks, clicks when giving up, sets of clicks with a wrong place, A then B")
     then, now = map(work, folders)
     for done, folder, trials in ((then, folders[0], a), (now, folders[1], b)):
         for t in trials.values():
@@ -128,6 +129,17 @@ def good_places(a, b):
     return not any(lost.values()) and not any(f for n, f in doubted.items() if b[n].group in NO_DOUBT)
 
 
+def blocks(b):
+    """A sentence that shows on nearly every block tells little, so good and wrong films are kept apart."""
+    print("\nSliding blocks on B, by circle: films with a wrong place, then films without one")
+    for way in ("", "-sized", *score.DRAWN, "-chosen", "-close"):
+        those = [t for t in b.values() if t.group == "B sliding block" and t.name == score.clip(t.name) + way]
+        for kind, films in (("wrong", [t for t in those if t.wrong]), ("good", [t for t in those if not t.wrong])):
+            told = [t for t in films if t.named is not None]
+            more = sum(sum(map(t.covers, t.good)) > sum(map(t.covers, t.wrong)) for t in told)
+            print(f"{way.strip('-') or 'guessed':14} {kind:5} films {len(films)}: the sentence shows in {len(told)}, and covers more good places than wrong ones in {more}")
+
+
 def main():
     folders, notes = [Path(p) for p in sys.argv[1:3]], Path(sys.argv[3])
     a, b = (read(folder, notes) for folder in folders)
@@ -136,6 +148,7 @@ def main():
     differ = [n for n in a.keys() | b.keys() if n not in a or n not in b or tracks(folders[0], n) != tracks(folders[1], n)]
     print(f"\nTrials where A and B did not find the same places or list the same ones: {', '.join(sorted(differ)) or 'none'}")
     parts = [warnings(a, b), steady(a, b, folders, notes), good_places(a, b)]
+    blocks(b)
     print("\n" + ", ".join(f"part {n} {'holds' if holds else 'FAILS'}" for n, holds in enumerate(parts, 1)))
 
 

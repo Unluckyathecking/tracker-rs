@@ -20,8 +20,6 @@ jobs:
     env:
       HERE: ${{ github.workspace }}/score/crates/cli/examples/real_clips
       CLIPS: /tmp/clips
-      NOTES: /tmp/notes
-      RESULTS: /tmp/results
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -59,34 +57,5 @@ jobs:
             bash "$HERE/build.sh" "$version"
           done
       - run: bash "$HERE/fetch.sh" "$CLIPS"
-      - run: |
-          mkdir "$NOTES" /tmp/names
-          python3 -I "$HERE/outlines.py" "$CLIPS" "$NOTES" > /dev/null
-          python3 -I "$HERE/score.py" names free /tmp/names "$NOTES"
       # The log is public, so what the program says about single clips is shown only in short.
-      - run: |
-          for version in A B; do
-            mkdir "$RESULTS-$version"
-            for part in 0 1 2 3; do
-              for how in plain student; do
-                "$version/target/release/examples/real_clips" "$CLIPS" "$RESULTS-$version/$part-$how" "/tmp/names/free-$part" "$how" || exit 1
-              done > /dev/null 2> "/tmp/$version-$part.txt" &
-              waiting[part]=$!
-            done
-            for part in 0 1 2 3; do
-              wait "${waiting[part]}" || { echo "part $part of $version failed"; cat "/tmp/$version-$part.txt"; exit 1; }
-              cp "$RESULTS-$version/$part"-*/*-said.txt "$RESULTS-$version/" 2> /dev/null || true
-              cp "$RESULTS-$version/$part"-*/*.csv "$RESULTS-$version/"
-            done
-          done
-      # Nothing is printed until everything has been worked out.
-      - env:
-          A: ${{ steps.chosen.outputs.a }}
-          B: ${{ steps.chosen.outputs.b }}
-        run: |
-          {
-            python3 -I "$HERE/score.py" table free "$RESULTS-A" "$NOTES" "$A"
-            python3 -I "$HERE/score.py" table free "$RESULTS-B" "$NOTES" "$B"
-            python3 -I "$HERE/warned.py" "$RESULTS-A" "$RESULTS-B" "$NOTES"
-          } > /tmp/table.txt
-          sed 's/^/SCORE /' /tmp/table.txt
+      - run: bash "$HERE/follow.sh" "$CLIPS" /tmp/results
