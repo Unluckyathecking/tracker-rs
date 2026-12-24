@@ -412,7 +412,7 @@ fn length(ui: &mut Ui, session: &mut Session, screen: &mut Screen) {
     }
 }
 
-fn select_all(ui: &Ui, field: Id, text: &str) {
+pub fn select_all(ui: &Ui, field: Id, text: &str) {
     let mut state = TextEdit::load_state(ui.ctx(), field).unwrap_or_default();
     let all = CCursorRange::select_all_str(text);
     state.cursor.set_char_range(Some(all));
