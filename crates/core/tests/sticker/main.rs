@@ -201,25 +201,42 @@ fn acceleration(project: &Project) -> String {
     }
 }
 
-/// The sums with the true places put in, a twentieth of a pixel off.
+/// The sums with the true places put in, a twentieth of a pixel off; then with the last
+/// five on something else, which must be counted.
 fn check_sums(scene: &Scene, seed: u64) -> String {
-    let mut random = Noise::new(seed ^ 0x7ED);
-    let mut project = project(scene);
-    let run = Some(project.objects[0].next_run());
-    for k in 0..scene.count {
-        let time = k as f64 / scene.rate;
-        let sigma = if k == 0 { 0.0 } else { 0.05 };
-        let off = Point::new(sigma * random.gaussian(), sigma * random.gaussian());
-        let mark = Mark {
-            time,
-            pixel: scene.at(time) + off,
-            cov: Cov2::round(sigma),
-            radius: 0.5 * scene.sticker,
-            run,
+    let told = [0.0, 0.3].map(|slip| {
+        let mut random = Noise::new(seed ^ 0x7ED);
+        let mut project = project(scene);
+        let run = Some(project.objects[0].next_run());
+        for k in 0..scene.count {
+            let time = k as f64 / scene.rate;
+            let sigma = if k == 0 { 0.0 } else { 0.05 };
+            let off = Point::new(sigma * random.gaussian(), sigma * random.gaussian());
+            let is_last = k + 5 >= scene.count;
+            let slip = if is_last { slip * scene.sticker } else { 0.0 };
+            let mark = Mark {
+                time,
+                pixel: scene.at(time) + off + Point::new(slip, 0.0),
+                cov: Cov2::round(sigma),
+                radius: 0.5 * scene.sticker,
+                run,
+            };
+            project.record(0, &step(scene, k, Ok(mark)));
+        }
+        let put = Followed {
+            scene,
+            has_sticker: true,
+            way: Way::Yes,
+            answer: "put",
+            project,
+            follower: None,
+            misses: 0,
+            gave_up: false,
+            last: scene.count - 1,
         };
-        project.record(0, &step(scene, k, Ok(mark)));
-    }
-    acceleration(&project)
+        put.told()
+    });
+    told.join("|#|")
 }
 
 fn head(n: u64, seed: u64, scene: &Scene) -> String {

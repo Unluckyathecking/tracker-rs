@@ -18,8 +18,6 @@ pub const STEPS: [(f64, f64); 4] = [(0.0, 0.5), (0.5, 1.0), (1.0, 2.0), (2.0, 4.
 const PICTURES: [(usize, usize); 3] = [(854, 480), (1280, 720), (1920, 1080)];
 const FEWEST: usize = 12;
 const MOST: usize = 120;
-/// Shortest way that it goes, in metres.
-const LEAST_WAY: f64 = 0.2;
 const STRONG: f64 = 40.0;
 const FAINTEST: f64 = 12.0;
 /// How far the block stands out from the wall in some plane, at the least.
@@ -180,10 +178,6 @@ fn movement(random: &mut Noise, pushed: bool, size: (f64, f64), step: (f64, f64)
         .take_while(|k| is_sliding(*k) && is_inside(scene.at(*k as f64 / rate)))
         .count();
     if scene.count < FEWEST {
-        return None;
-    }
-    let last = scene.at((scene.count - 1) as f64 / rate);
-    if last.distance(scene.start) < LEAST_WAY * metre {
         return None;
     }
     let steps = (1..scene.count).map(|k| {
