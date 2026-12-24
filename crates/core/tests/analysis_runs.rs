@@ -203,30 +203,33 @@ fn a_curve_says_how_well_its_height_is_known() {
 
 #[test]
 fn places_put_by_hand_are_judged_by_themselves() {
-    let mut rng = Noise::new(24);
-    let mut held: [Coverage; 3] = Default::default();
-    for _ in 0..1000 {
-        let tracked = follow(0..30, 0, &mut rng);
-        // A click that nothing was followed from is no better than any other.
-        let by_hand = (30..60).step_by(2).map(|frame| {
-            let run = (frame % 4 == 0).then_some(frame as u32);
-            let sigma = if run.is_some() { 0.0 } else { CLICK };
-            mark(frame, error(&mut rng, CLICK), sigma, run)
-        });
-        let marks: Vec<(usize, Mark)> = tracked.into_iter().chain(by_hand).collect();
-        let analysis = analyse(&project(marks.clone()));
-        held[0].add(analysis.fit(HEIGHT).unwrap().parameters[2], -G);
-        let row = analysis.rows.iter().find(|row| row.frame == 44).unwrap();
-        held[1].add(
-            analysis.value(row, Quantity::Vy).unwrap(),
-            1275.0 - G * time(44),
-        );
-        let alone = analyse(&project(marks.into_iter().skip(30)));
-        held[2].add(alone.fit(HEIGHT).unwrap().parameters[2], -G);
+    // Links between the errors of neighbouring frames, which must not make clicks look better.
+    for link in [0.0, 0.45, 0.85] {
+        let mut rng = Noise::new(24);
+        let mut held: [Coverage; 3] = Default::default();
+        for _ in 0..1000 {
+            let tracked = follow_linked(0..30, 0, link, &mut rng);
+            // A click that nothing was followed from is no better than any other.
+            let by_hand = (30..60).step_by(2).map(|frame| {
+                let run = (frame % 4 == 0).then_some(frame as u32);
+                let sigma = if run.is_some() { 0.0 } else { CLICK };
+                mark(frame, error(&mut rng, CLICK), sigma, run)
+            });
+            let marks: Vec<(usize, Mark)> = tracked.into_iter().chain(by_hand).collect();
+            let analysis = analyse(&project(marks.clone()));
+            held[0].add(analysis.fit(HEIGHT).unwrap().parameters[2], -G);
+            let row = analysis.rows.iter().find(|row| row.frame == 44).unwrap();
+            held[1].add(
+                analysis.value(row, Quantity::Vy).unwrap(),
+                1275.0 - G * time(44),
+            );
+            let alone = analyse(&project(marks.into_iter().skip(30)));
+            held[2].add(alone.fit(HEIGHT).unwrap().parameters[2], -G);
+        }
+        held[0].check_followed(&format!("g from tracking, link {link}, and places by hand"));
+        held[1].check("speed from places by hand");
+        held[2].check("g from places by hand alone");
     }
-    held[0].check_followed("g from tracking and places by hand");
-    held[1].check("speed from places by hand");
-    held[2].check("g from places by hand alone");
 }
 
 #[test]
