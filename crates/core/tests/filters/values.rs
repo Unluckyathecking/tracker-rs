@@ -158,12 +158,18 @@ fn uneven_changes_of_grey_over_a_pattern_stay_within_the_stated_amount() {
 #[test]
 fn levels_warn_exactly_when_they_can_cut_off_detail() {
     // Straight-line changes that cut nothing off move nothing.
-    for (brightness, contrast) in [(0.0, 1.0), (15.0, 1.0), (0.0, 0.1), (0.0, 0.5), (0.0, 1.1)] {
+    for (brightness, contrast, limit) in [
+        (0.0, 1.0, 0.05),
+        (15.0, 1.0, 0.05),
+        (0.0, 0.5, 0.05),
+        (0.0, 1.1, 0.05),
+        // Rounding to only 22 greys costs a little more.
+        (0.0, 0.1, 0.06),
+    ] {
         let filter = levels(brightness, contrast);
         let worst = worst_over_patterns(&filter);
         println!("levels {brightness} {contrast}: {worst:.3} px");
-        // Rounding to only 22 greys, at the weakest contrast, is what costs most.
-        assert!(worst < 0.06, "{worst}");
+        assert!(worst < limit, "{worst}");
         assert_eq!(cautions(&filter), 0);
     }
     for (brightness, contrast) in [

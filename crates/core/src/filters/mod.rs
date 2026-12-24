@@ -18,17 +18,23 @@ mod deinterlace;
 mod grey;
 mod levels;
 mod lookup;
+mod moves;
 mod negative;
 mod player;
+mod resize;
 mod shades;
 mod strobe;
 mod trails;
+mod turn;
 
 pub use chain::{Chain, Clip};
+pub use moves::Carried;
 pub use player::Player;
 
+use crate::calibration::CalibrationError;
 use crate::image::Yuv;
 use chain::{MOST_BYTES, MOST_FILTERS};
+use moves::Moves;
 use serde::{Deserialize, Serialize};
 use std::ops::RangeInclusive;
 use std::sync::Arc;
@@ -106,6 +112,8 @@ filters! {
     trails: Trails,
     strobe: Strobe,
     deinterlace: Deinterlace,
+    turn: Turn,
+    resize: Resize,
 }
 
 /// What each filter's description can do.
@@ -147,6 +155,17 @@ trait Step: Send + Sync {
     /// they are shared out between calls.
     fn fill(&self, from: &[Arc<Yuv>], plane: usize, top: usize, rows: &mut [u8]);
 
+    /// How places move, for filters that move them.
+    fn moves(&self) -> Option<&dyn Moves> {
+        None
+    }
+
+    /// Whether this works on the camera's own lines, so must come before any
+    /// filter that moves places.
+    fn needs_camera_lines(&self) -> bool {
+        false
+    }
+
     /// The brightness that may come out when `old` goes in.
     fn greys(&self, old: Greys) -> Greys;
 
@@ -179,6 +198,16 @@ pub enum FilterError {
     NoBackground,
     #[error("A picture is {width} x {height}, which is not the size the filters were set up for.")]
     WrongSize { width: usize, height: usize },
+    #[error("Put deinterlacing before filters that turn, resize or straighten the picture.")]
+    DeinterlaceLate,
+    #[error(
+        "The filters cannot be combined with this lens correction. Remove it from the calibration, and correct the lens with a filter instead, before the others."
+    )]
+    LensLost,
+    #[error("Part of the scale or axes falls outside anything the filtered picture could show.")]
+    CalibrationLost,
+    #[error(transparent)]
+    Calibration(#[from] CalibrationError),
 }
 
 /// Refuses settings outside their range, and those that are not numbers.

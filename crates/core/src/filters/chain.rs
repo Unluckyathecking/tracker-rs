@@ -59,6 +59,10 @@ impl Chain {
             bytes += filter.table_bytes(clip);
             fits(bytes + clip.picture_bytes())?;
             let step = filter.prepare(clip)?;
+            let moved = stages.iter().any(|s: &Stage| s.step.moves().is_some());
+            if moved && step.needs_camera_lines() {
+                return Err(FilterError::DeinterlaceLate);
+            }
             bytes += clip.picture_bytes() * step.most_needed().min(clip.frames) as f64;
             clip = step.output(clip);
             fits(bytes + clip.picture_bytes())?;

@@ -63,6 +63,10 @@ impl Step for Deinterlace {
         }
     }
 
+    fn needs_camera_lines(&self) -> bool {
+        true
+    }
+
     fn greys(&self, old: Greys) -> Greys {
         old
     }

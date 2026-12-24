@@ -2,5 +2,6 @@
 
 mod chain;
 mod history;
+mod moving;
 mod tools;
 mod values;
