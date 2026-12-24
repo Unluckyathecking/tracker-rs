@@ -1,7 +1,7 @@
 //! What the user should know before trusting the numbers.
 
-use super::Row;
 use super::runs::{Used, is_wanted};
+use super::{Row, repeats};
 use crate::geom::Measured;
 use crate::project::{Project, TrackedObject, quoted};
 use crate::table::{Decimal, Value};
@@ -31,6 +31,7 @@ pub(super) fn notes(
         gaps(project, object, rows),
         lost_at_end(project, object, rows),
         restarted(rows),
+        repeats::note(&used.points),
         without_speed(rows),
         resized(used),
         loose_scale(project),
