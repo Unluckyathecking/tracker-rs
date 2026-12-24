@@ -50,6 +50,16 @@ jobs:
           app="/Applications/Open Physics Tracker.app"
           rm -rf "$HOME/Library/Application Support/Open Physics Tracker"
           python3 lab/line.py open -W "$app" 2>&1 | tee line.txt
+      # Before the slow part, so that these can be looked at first.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: shots-macos-checks
+          path: |
+            shots
+            saved
+            *.txt
+          overwrite: true
       - name: Processor use with the window idle
         if: ${{ !cancelled() }}
         run: |
