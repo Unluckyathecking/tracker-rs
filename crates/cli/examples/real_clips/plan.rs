@@ -36,14 +36,9 @@ pub struct Trial {
     pub last: usize,
     pub click: Point,
     pub radius: Option<f64>,
-    pub fit_from: usize,
     pub axis: Axis,
-    pub angle: f64,
     pub model: Model,
     pub rulers: Vec<Ruler>,
-    /// Evenly spaced marks beside the path, and the distance between them.
-    pub marks: Vec<Point>,
-    pub spacing: f64,
     pub check_times: bool,
 }
 
@@ -146,9 +141,7 @@ fn plain(name: String, file: String, frame: usize, click: Point) -> Trial {
         last: usize::MAX,
         click,
         radius: None,
-        fit_from: frame,
         axis: Axis::X,
-        angle: 0.0,
         model: Model::Parabola,
         rulers: vec![Ruler {
             name: "pixels",
@@ -156,8 +149,6 @@ fn plain(name: String, file: String, frame: usize, click: Point) -> Trial {
             b: click,
             length: None,
         }],
-        marks: Vec::new(),
-        spacing: 0.0,
         check_times: false,
     }
 }
@@ -180,8 +171,6 @@ fn falling(i: usize, &(frame, x, y, a, b): &Drop) -> Trial {
     ];
     Trial {
         rulers,
-        marks: marks.clone(),
-        spacing: 0.02,
         ..plain(name.clone(), format!("{name}.mov"), frame, Point::new(x, y))
     }
 }
