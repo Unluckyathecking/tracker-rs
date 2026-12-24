@@ -40,7 +40,7 @@ Coordinates: a pixel covers `[i, i+1)`, so the centre of the first pixel is `(0.
 2. Predict the next position from recent motion. Search around it, coarse to fine, by normalised cross-correlation.
 3. Refine by least squares over position, rotation, size, brightness and contrast (Lucas and Kanade 1981; Baker and Matthews 2004). A parabola through the correlation peak alone leans towards whole pixels.
    Rotation and size are damped, because a plain ball shows no rotation and a free fit would wander. The last steps give less say to pixels that disagree with the rest (Holland and Welsch 1977), and a sudden change of size is refused.
-A find far from where the object was expected, or after a gap, is refused if a look-alike was already there in the last good picture.
+A find away from where the object was expected is refused if a look-alike was already near there in the last good picture. Once the object has been lost it is only accepted back close to where it should be by then; anywhere else could be another object that arrived meanwhile, so the program asks.
 4. Measure against the anchor whenever it still matches, so errors do not build up. Fall back to a recent view when it does not, and carry that view's own uncertainty forward. A recent view is only taken from a confident match that still resembles the anchor, so an object passing in front is not learnt.
 5. The position uncertainty comes from the image residuals and gradients, allowing for neighbouring residuals being correlated, as they are after compression.
 

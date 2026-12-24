@@ -148,8 +148,11 @@ fn two_equal_balls_are_not_guessed_between() {
     let left = stamp(&ball, &empty, (280, 180), (250, 180), 40);
     let both = stamp(&ball, &left, (280, 180), (310, 180), 40);
     assert_eq!(tracker.step(both, 0.1), Err(Miss::Ambiguous));
-    let one = tracker.step(left, 0.2).unwrap();
-    assert!(one.centre.distance(Point::new(270.0, 200.0)) < 0.01);
+    // One alone is no better: it could be either. Back where it was, it is known.
+    assert!(tracker.step(left, 0.2).is_err());
+    let back = stamp(&ball, &empty, (280, 180), (286, 180), 40);
+    let one = tracker.step(back, 0.3).unwrap();
+    assert!(one.centre.distance(Point::new(306.0, 200.0)) < 0.01);
 }
 
 #[test]
@@ -316,4 +319,94 @@ fn motion_blur_as_a_ball_falls() {
         );
         assert!(refused <= limit && worst < 1.0);
     }
+}
+
+/// Several balls, each with its place, turn and brightness of marking, and a
+/// post in front of them between two columns.
+fn cast(balls: &[(f64, f64, f64)], post: Option<(usize, usize)>, seed: u64) -> Yuv {
+    const HALF: usize = 24;
+    let scene = |marking: f64| Scene {
+        noise: 2.0,
+        marking: [marking, 128.0, 128.0],
+        ..Scene::default()
+    };
+    let mut picture = scene(60.0).render(level(-900.0), seed);
+    for (n, (x, angle, marking)) in balls.iter().enumerate() {
+        let pose = Pose {
+            angle: *angle,
+            ..level(*x)
+        };
+        let alone = scene(*marking).render(pose, seed + 1000 * (n as u64 + 1));
+        let corner = (*x as usize - HALF, 200 - HALF);
+        picture = stamp(&alone, &picture, corner, corner, 2 * HALF);
+    }
+    if let Some((left, right)) = post {
+        for row in 0..picture.height {
+            picture.data[row * 640 + left..row * 640 + right].fill(150);
+        }
+    }
+    picture
+}
+
+/// Follow the first ball from where it stands in picture 0. It must be found
+/// before picture `hidden` and must not be found from there on.
+fn never_swapped(name: &str, hidden: usize, count: usize, at: impl Fn(usize) -> (f64, Yuv)) {
+    let (x, first) = at(0);
+    let object = Object::sized(&first, Point::new(x, 200.0), 14.0);
+    let mut tracker = Tracker::new(&first, object, 0.0).unwrap();
+    for k in 1..count {
+        let (x, picture) = at(k);
+        match tracker.step(picture, k as f64 / 30.0) {
+            Ok(fix) => {
+                let off = fix.centre.distance(Point::new(x, 200.0));
+                assert!(k < hidden && off < 0.5, "{name}, step {k}: {off:.1} px off");
+            }
+            Err(why) => assert!(k >= hidden, "{name}, step {k}: {why:?}"),
+        }
+    }
+}
+
+#[test]
+fn a_twin_is_known_though_both_have_changed_their_look() {
+    never_swapped("both faded", 24, 30, |k| {
+        let marking = 60.0 + 3.0 * k.min(24) as f64;
+        let balls = [(150.3, 0.0, marking), (198.3, 0.0, marking)];
+        let post = (k >= 24).then_some((126, 172));
+        (150.3, cast(&balls, post, k as u64))
+    });
+}
+
+#[test]
+fn a_twin_turned_another_way_is_known() {
+    never_swapped("turned", 5, 20, |k| {
+        let x = 90.3 + 4.0 * k as f64;
+        let balls = [(x, 0.2 * k as f64, 60.0), (230.3, 2.0, 60.0)];
+        (x, cast(&balls, (k >= 5).then_some((80, 214)), k as u64))
+    });
+}
+
+#[test]
+fn a_twin_just_past_a_post_is_known_at_once() {
+    never_swapped("past a post", 5, 6, |k| {
+        let x = 50.3 + 25.0 * k as f64;
+        let balls = [(x, 0.0, 60.0), (206.3, 0.0, 60.0)];
+        (x, cast(&balls, Some((161, 191)), k as u64))
+    });
+}
+
+#[test]
+fn a_twin_that_arrives_while_the_ball_is_hidden_is_not_taken_for_it() {
+    never_swapped("enters", 4, 13, |k| {
+        let balls = [(100.3, 0.0, 60.0), (300.3, 0.0, 60.0)];
+        let seen = if k >= 9 { &balls[..] } else { &balls[..1] };
+        (100.3, cast(seen, (k >= 4).then_some((80, 121)), k as u64))
+    });
+    never_swapped("rolls in", 4, 16, |k| {
+        let x = (250.3 - 8.0 * k.saturating_sub(3) as f64).max(178.8);
+        let balls = [(150.3, 0.0, 60.0), (x, 0.0, 60.0)];
+        (
+            150.3,
+            cast(&balls, (k >= 4).then_some((130, 164)), k as u64),
+        )
+    });
 }
