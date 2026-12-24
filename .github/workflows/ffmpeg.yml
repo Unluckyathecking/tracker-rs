@@ -82,7 +82,7 @@ jobs:
       - run: |
           mkdir clips/tests
           TRACKER_SAVE_CLIPS=$PWD/clips/tests cargo test -p tracker-core --locked \
-            --test video_containers --test video_damage
+            --test video_containers --test video_cut --test video_damage
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: clips
