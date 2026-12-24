@@ -123,9 +123,11 @@ fn neighbours_that_miss_the_curve_together_are_told() {
         let session = person.window.state_mut().desk.session_mut().unwrap();
         for frame in 0..demo::FRAMES {
             session.show(frame);
-            // As a lens that bends the picture could do, by about a pixel.
+            // As a lens that bends the picture could do. These points lie within a
+            // twentieth of a pixel of their neighbours' path, so a curve that missed
+            // them by a whole pixel would be wrong by far.
             let bend = (std::f64::consts::TAU * frame as f64 / 15.0).sin();
-            session.nudge(Point::new(0.0, 1.2 * bend));
+            session.nudge(Point::new(0.0, 0.25 * bend));
             session.settle();
         }
         person.look();
