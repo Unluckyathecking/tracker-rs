@@ -18,14 +18,18 @@ mod log;
 mod open;
 #[cfg(not(target_arch = "wasm32"))]
 mod program;
+#[cfg(not(target_arch = "wasm32"))]
+mod run;
 
 pub use clip::{MAX_PIXELS, Source, Video, shown_size};
 #[cfg(not(target_arch = "wasm32"))]
-pub use encode::{Codec, encode};
+pub use encode::{Codec, encode, encode_until};
 pub use feed::{Feed, Queue};
 pub use frames::{Frame, Frames, Picture};
 #[cfg(not(target_arch = "wasm32"))]
 pub use program::find_ffmpeg;
+#[cfg(not(target_arch = "wasm32"))]
+pub use run::Stop;
 pub use times::{Ratio, Times};
 
 use thiserror::Error;
@@ -42,6 +46,9 @@ pub enum VideoError {
     Unreadable(String),
     #[error("ffmpeg stopped early. {0}")]
     Stopped(String),
+    /// Somebody asked for it, with a `Stop`.
+    #[error("This was stopped before it had finished.")]
+    Cancelled,
     #[error("Could not write the video. {0}")]
     Unwritable(String),
     #[error("Could not run ffmpeg: {0}")]
