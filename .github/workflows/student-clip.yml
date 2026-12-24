@@ -1,6 +1,6 @@
 name: A person with a real clip
 
-# Uses the packaged window on two published clips. The clips stay on the runner. Pictures
+# Uses the packaged window on published clips. The clips stay on the runner. Pictures
 # of the window are kept for one day, locked so that only the tester can open them.
 on:
   push:
@@ -22,7 +22,7 @@ env:
 jobs:
   linux:
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -40,23 +40,28 @@ jobs:
           sudo apt-get update -q > /dev/null
           sudo apt-get install -qy --no-install-recommends xvfb openbox xdotool wmctrl x11-utils zenity dbus \
             libgl1-mesa-dri libglx-mesa0 libegl1 libxkbcommon-x11-0 tesseract-ocr tesseract-ocr-eng \
-            python3-numpy python3-scipy python3-pil > /dev/null
+            python3-numpy python3-scipy python3-pil python3-opencv ffmpeg > /dev/null
           mkdir unpacked && tar -C unpacked -xzf download/*.tar.gz
           ls unpacked/*
       - run: bash person/fetch.sh "$RUNNER_TEMP/clips"
-      - name: Use it on both clips
+      # The window must do with the one it came with.
+      - run: sudo apt-get remove -qy ffmpeg > /dev/null && ! command -v ffmpeg
+      - name: Use it on each clip
         run: |
           Xvfb :99 -screen 0 1366x768x24 > /dev/null 2>&1 &
           for i in $(seq 50); do xdpyinfo > /dev/null 2>&1 && break; sleep 0.2; done
           openbox > /dev/null 2>&1 &
           sleep 1
           folder=$(echo "$PWD"/unpacked/*)
-          for kind in swing drop; do
+          for kind in small fast drop swing; do
+            clip=$(echo "$RUNNER_TEMP/clips/$kind".m??)
             /usr/bin/python3 person/trial.py $kind "$folder/Open Physics Tracker" \
-              "$RUNNER_TEMP/clips/$kind.mp4" "$RUNNER_TEMP/seen/$kind" 2> "$RUNNER_TEMP/$kind.err" ||
+              "$clip" "$RUNNER_TEMP/seen/$kind" 2> "$RUNNER_TEMP/$kind.err" ||
               { echo "$kind stopped early"; tail -1 "$RUNNER_TEMP/$kind.err"; }
             pkill -f 'Open Physics Tracker' || true
             mkdir -p "$RUNNER_TEMP/seen/$kind" && cp "$RUNNER_TEMP/$kind.err" "$RUNNER_TEMP/seen/$kind/"
+            [ ! -e "$RUNNER_TEMP/clips/$kind.motion" ] || /usr/bin/python3 person/crops.py $kind "$clip" \
+              "$RUNNER_TEMP/clips/$kind.motion" "$RUNNER_TEMP/seen/$kind" || echo "no enlarged pictures of $kind"
           done
       - name: Lock the pictures
         if: always()

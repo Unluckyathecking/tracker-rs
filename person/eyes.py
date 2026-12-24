@@ -1,6 +1,5 @@
 """Reads the screen: its words, where a clip's picture is, and when it stops changing."""
 import io
-import re
 import subprocess
 import time
 
@@ -76,11 +75,12 @@ def find(phrase, picture=None):
     return None
 
 
-def clock():
-    """The time beside the tape, in seconds, or None."""
-    words = "".join(w[0] for line in read(grab()[735:762, 1168:1252], 5, 7) for w in line)
-    found = re.search(r"(\d+)[.,](\d{3})", words)
-    return float(f"{found[1]}.{found[2]}") if found else None
+def frame_shown(last):
+    """The frame on show, from where the handle stands on the tape under the picture."""
+    band = grab()[731:739, 118:1168].astype(int)
+    orange = (band[..., 0] > 200) & (abs(band[..., 1] - 165) < 40) & (band[..., 2] < 110)
+    across = np.nonzero(orange)[1]
+    return None if across.size == 0 else (across.mean() + 118 - 128) / (1155.5 - 128) * last
 
 
 def wait_for(*phrases, seconds=30):

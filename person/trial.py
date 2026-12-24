@@ -1,15 +1,18 @@
 """Uses the packaged window on a published clip, as a student would with a mouse and keys.
 
-    trial.py swing|drop PROGRAM CLIP FOLDER_FOR_PICTURES
+    trial.py swing|drop|fast|small PROGRAM CLIP FOLDER_FOR_PICTURES
 
 Every picture and word of the window goes to the folder. The public log gets no more than
 the steps done.
 """
 import csv
+import shutil
 import subprocess
 import sys
 import time
 from pathlib import Path
+
+import cv2
 
 import eyes
 import hands
@@ -18,7 +21,7 @@ kind, program, clip, out = sys.argv[1], *map(Path, sys.argv[2:5])
 out.mkdir(parents=True, exist_ok=True)
 notes = open(out / "notes.txt", "w", buffering=1)
 count = {"clicks": 0, "drags": 0, "typed": 0, "keys": 0}
-SIZE = {"swing": (1920, 1080), "drop": (1080, 1920)}
+SIZE = {"swing": (1920, 1080), "drop": (1080, 1920), "fast": (1920, 1080), "small": (640, 360)}
 # Where these stood in an earlier picture, for when they cannot be read.
 KNOWN = {"Choose a video": (585, 508), "Set length": (406, 85)}
 BEGAN = time.monotonic()
@@ -218,46 +221,64 @@ def swing():
                 look("other-way-sine")
 
 
-def drop():
-    places = {int(r[0]): (float(r[1]), float(r[2])) for r in csv.reader(open(Path(__file__).with_name("drop.csv")))}
-    first, last = min(places), max(places)
-    length((497, 151.2), (498, 1667.8), "70", "cm")
-    for _ in range(first):
+def places(shrunk=1):
+    rows = csv.reader(open(Path(__file__).with_name("places.csv")))
+    name = "drop" if kind == "drop" else "fast"
+    return {int(f): (float(x) / shrunk, float(y) / shrunk) for clip_name, f, x, y in rows if clip_name == name}
+
+
+def fall(known, press_to_start):
+    """Click the ball where it first shows, then do what the window asks."""
+    first, last = min(known), max(known)
+    for keys in press_to_start:
         count["keys"] += 1
-        hands.key("Right")
-        time.sleep(0.15)
+        hands.key(*keys)
+        time.sleep(0.2)
     time.sleep(1)
     look("at-first-frame")
-    note(f"the clock says {eyes.clock()}")
-    click("the ball", on_screen(places[first])[0])
-    came("an answer", "Mark the rest by hand", "Tracking stopped", "Here is your graph", seconds=60)
+    frames = int(cv2.VideoCapture(str(clip)).get(cv2.CAP_PROP_FRAME_COUNT))
+    note(f"{frames} frames, showing {eyes.frame_shown(frames - 1):.2f}, meant {first}")
+    click("the ball", on_screen(known[first])[0])
+    answer = came("an answer", "Mark the rest by hand", "Tracking stopped", "Here is your graph", seconds=60)
     look("after-one-click")
-    button("Mark by hand")
-    look("by-hand")
-    # Do what the window asks in the frame it shows.
+    if answer != "Here is your graph":
+        go_on(known, first, last, frames)
+    results("parabola", "Parabola")
+
+
+def go_on(known, first, last, frames):
+    if eyes.find("Mark by hand"):
+        button("Mark by hand")
+        look("by-hand")
     marked = {first}
     for _ in range(20):
-        now = eyes.clock()
-        frame = None if now is None else round(now * 30)
-        note(f"the clock says {now}, frame {frame}")
-        if frame is None or frame > last:
+        shown = eyes.frame_shown(frames - 1)
+        note(f"showing frame {shown}")
+        frame = None if shown is None else round(shown)
+        if frame not in known or frame in marked:
             break
-        if frame in marked:
-            look(f"again-at-{frame}")
-            if not button("Go on", 5):
-                break
-        elif frame in places:
-            click(f"the ball in frame {frame}", on_screen(places[frame])[0])
-            marked.add(frame)
-            if len(marked) < 4:
-                look(f"marked-{frame}")
-        else:
-            break
+        click(f"the ball in frame {frame}", on_screen(known[frame])[0])
+        marked.add(frame)
+        if len(marked) < 4 or frame == last:
+            look(f"marked-{frame}")
     note(f"marked {sorted(marked)}")
     look("all-marked")
-    button("Done")
+    button("Done", 5) or button("Finish here", 5)
     look("done")
-    results("parabola", "Parabola")
+
+
+def drop():
+    length((497, 151.2), (498, 1667.8), "70", "cm")
+    fall(places(), [("Right",)] * 10)
+
+
+def fast(shrunk=1):
+    length((10 / shrunk, 543 / shrunk), (1884.5 / shrunk, 543 / shrunk), "88 cm")
+    fall(places(shrunk), [("Right", "shift")] * 12 + [("Right",)] * 9)
+
+
+def small():
+    fast(3)
 
 
 print(kind)
@@ -267,8 +288,11 @@ is_open = came("clip open", "Drag along")
 look("opened")
 if not is_open:
     sys.exit("The clip did not open")
-{"swing": swing, "drop": drop}[kind]()
+{"swing": swing, "drop": drop, "fast": fast, "small": small}[kind]()
 note(f"ACTIONS to the result {count}, without the file dialogs' own clicks")
 finish(clip.parent)
 note(f"ACTIONS in all {count}")
 print(f"  {sum(count.values())} actions in all")
+for kept in (clip.parent / f"{kind}.motion", clip.parent / f"{kind}.csv"):
+    if kept.exists():
+        shutil.copy(kept, out)

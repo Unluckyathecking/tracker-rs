@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# Fetch two published clips into an empty folder, check each archive's size and published
-# checksum, and unpack only the two that are named. Nothing here is kept.
+# Fetch three published clips into an empty folder, check each archive's size and published
+# checksum, and unpack only those that are named. Nothing here is kept.
 #
-# drop:  Oziane Lima de Andrade and Jackson Martins de Souza, CC BY 4.0, zenodo.org/records/23146349.
+# drop, fast: Oziane Lima de Andrade and Jackson Martins de Souza, CC BY 4.0, zenodo.org/records/23146349.
 # swing: Delfys75 by Castañeda Garcia, Warchocki, van Gemert, Brinks and Tömen, arxiv.org/abs/2410.01376,
 #        shared by Jaswar on Kaggle under the MIT licence.
 set -euo pipefail
@@ -24,12 +24,16 @@ python3 -I - "$to" <<'P'
 import shutil, sys, zipfile
 to = sys.argv[1]
 for archive, member, name in (("a.zip", "Experimental_acquisition_Smartphone/Free_fall/10.mp4", "drop.mp4"),
+                              ("a.zip", "Experimental_acquisition_DSLR_Reduced/Free Fall/DSC_0010.MOV", "fast.mov"),
                               ("b.zip", "output_selected/pendulum/pendulum_45/01/video.mp4", "swing.mp4")):
     with zipfile.ZipFile(f"{to}/{archive}") as z:
-        if z.getinfo(member).file_size > 40_000_000:
+        if z.getinfo(member).file_size > 200_000_000:
             sys.exit("A clip is too large")
         # Reading to the end also checks the member's own checksum.
         with z.open(member) as source, open(f"{to}/{name}", "xb") as out:
             shutil.copyfileobj(source, out)
 P
 rm "$to/a.zip" "$to/b.zip"
+# The same fall a third as large, so that the ball is about 7 px in radius.
+ffmpeg -v error -i "$to/fast.mov" -vf scale=640:360:flags=area -c:v libx264 -crf 18 -an \
+  -fps_mode passthrough "$to/small.mp4" < /dev/null
