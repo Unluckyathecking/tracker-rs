@@ -174,6 +174,7 @@ fn step(frame: usize, found: Result<Mark, Miss>) -> Step {
         found,
         end: 9,
         picture: Yuv::new(2, 2, vec![0; 6]).unwrap(),
+        slid: None,
     }
 }
 

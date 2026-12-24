@@ -69,6 +69,7 @@ fn full() -> Project {
     ball.missed = [12, 13].into();
     ball.left_out = [4].into();
     ball.to_check = [8, 10].into();
+    ball.slid = [(1, 9)].into();
     ball.fit = Some(FitChoice {
         axis: Axis::Y,
         model: Model::Parabola,
@@ -125,7 +126,7 @@ fn a_file_without_the_optional_parts_still_opens() {
     }
     for object in top["objects"].as_array_mut().unwrap() {
         let object = object.as_object_mut().unwrap();
-        for name in ["mass", "missed", "left_out", "to_check", "fit"] {
+        for name in ["mass", "missed", "left_out", "to_check", "slid", "fit"] {
             assert!(object.remove(name).is_some(), "{name}");
         }
     }
@@ -175,6 +176,20 @@ fn a_damaged_or_huge_list_of_places_to_check_is_refused() {
     let long = start.to_owned() + &"0,".repeat(65 << 20) + end;
     let error = Project::from_bytes(long.as_bytes()).unwrap_err();
     assert!(matches!(error, ProjectError::TooLarge), "{error}");
+}
+
+#[test]
+fn a_frame_from_which_the_circle_may_have_slid_is_one_of_the_video() {
+    for wrong in [
+        json!({"1": 60}),
+        json!({"1": -1}),
+        json!({"-1": 9}),
+        json!({"4294967296": 9}),
+        json!([9]),
+        json!(null),
+    ] {
+        refuses("/objects/0/slid", wrong);
+    }
 }
 
 #[test]

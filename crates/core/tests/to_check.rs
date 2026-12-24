@@ -58,6 +58,7 @@ fn go_on(project: &mut Project, run: u32, from: usize, seen: &str) {
             },
             end: FRAMES - 1,
             picture: Yuv::new(2, 2, vec![0; 6]).unwrap(),
+            slid: None,
         };
         project.record(0, &step);
     }

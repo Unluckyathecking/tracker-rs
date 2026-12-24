@@ -1,6 +1,7 @@
 //! The program as a user runs it.
 
 mod same;
+mod slid;
 mod still;
 mod strangers;
 

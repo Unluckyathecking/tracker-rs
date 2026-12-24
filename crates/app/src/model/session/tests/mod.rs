@@ -9,6 +9,7 @@ mod by_hand;
 mod exports;
 mod following;
 mod settings;
+mod slid;
 mod still;
 mod to_check;
 mod units;

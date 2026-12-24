@@ -63,6 +63,7 @@ impl Engine for Stuck {
                     .ok_or(Miss::Unlike),
                 end: gap::FRAMES - 1,
                 picture: Yuv::new(2, 2, vec![0; 6]).unwrap(),
+                slid: None,
             })
         };
         // The last to come is the first in the list.

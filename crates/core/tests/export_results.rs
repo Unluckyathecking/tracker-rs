@@ -218,11 +218,28 @@ fn wall() -> Project {
     project
 }
 
+/// The ball followed by a circle that may have slid along it from frame 12 on.
+fn slid_ball() -> Project {
+    let mut project = bounce();
+    let ball = &mut project.objects[0];
+    for (frame, mark) in &mut ball.marks {
+        mark.run = Some(0);
+        mark.cov = Cov2::round(if *frame == 0 { 0.0 } else { 0.05 });
+    }
+    ball.slid = [(0, 12)].into();
+    project
+}
+
 #[test]
-fn an_object_that_hardly_moved_is_told_once_in_everything_that_is_saved() {
-    let warning = format!("Warning: {}", Doubt::HardlyMoved);
-    let (still, moving) = (wall(), bounce());
-    for (project, times) in [(&still, 1), (&moving, 0)] {
+fn a_doubt_about_the_object_is_told_once_in_everything_that_is_saved() {
+    let (still, slid) = (Doubt::HardlyMoved, Doubt::MayHaveSlid { from: 12 });
+    for (project, doubt, times) in [
+        (&wall(), still, 1),
+        (&slid_ball(), slid, 1),
+        (&bounce(), still, 0),
+        (&bounce(), slid, 0),
+    ] {
+        let warning = format!("Warning: {doubt}");
         let analysis = analyse(project);
         let with_curve = drawn(project, RISE);
         let without = Graph {

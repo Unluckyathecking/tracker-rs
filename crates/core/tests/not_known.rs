@@ -152,6 +152,8 @@ fn no_uncertainty_is_said_to_be_too_small_once_a_curve_misses() {
     let wrong = [Doubt::HardlyMoved, Doubt::Misses, Doubt::Linked];
     assert_eq!(said(&wrong), wrong[..2]);
     assert!(Doubt::HardlyMoved.is_warning());
+    let slid = [Doubt::MayHaveSlid { from: 12 }, Doubt::Misses];
+    assert_eq!(said(&slid), slid);
 }
 
 /// Whatever is worked out from a fit goes the same way, such as g from its curve.
@@ -172,6 +174,7 @@ fn only_a_fit_that_misses_gives_no_uncertainties() {
         (vec![Doubt::Linked], false),
         // Something at rest has a speed of nothing, as well known as any other.
         (vec![Doubt::HardlyMoved], false),
+        (vec![Doubt::MayHaveSlid { from: 12 }], false),
         (vec![Doubt::Misses], true),
         (vec![Doubt::TooShort, Doubt::Misses], true),
     ] {
