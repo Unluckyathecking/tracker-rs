@@ -367,7 +367,7 @@ fn an_object_that_is_hard_to_follow_has_its_reason_beside_every_value() {
     }
     // It was never lost, so nothing may say so.
     let table = analysis.table();
-    let graph = Graph::of_fit(&analysis, curve(None), Decimal::Point).unwrap();
+    let (graph, _) = Graph::of_fit(&analysis, curve(None), Decimal::Point).unwrap();
     let drawn = svg(&table, &graph, Decimal::Point).unwrap();
     let all = drawn + &analysis.csv() + &analysis.about_uncertainties();
     assert!(!all.contains("lost"), "{all}");
