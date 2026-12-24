@@ -7,7 +7,7 @@ mod picture;
 mod words;
 
 pub use draw::svg;
-pub use picture::png;
+pub use picture::{FONT_LICENCE, png};
 
 use crate::table::{Table, TableError, Value};
 use thiserror::Error;
@@ -58,6 +58,10 @@ pub enum GraphError {
     ImpossibleSize,
     #[error("A picture can be from {} to {} pixels wide.", .0, .1)]
     PictureSize(u32, u32),
+    #[error(
+        "There is too much writing above the graph for a picture. Shorten the title, or save the graph as SVG instead."
+    )]
+    TooTall,
     #[error(
         "The picture cannot show the character \"{0}\". Remove it, or save the graph as SVG instead."
     )]
