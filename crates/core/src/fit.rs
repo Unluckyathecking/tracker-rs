@@ -141,6 +141,15 @@ impl Model {
 }
 
 impl Fit {
+    /// What to do when a swing or a vibration isn't quite the shape of the curve. Halves
+    /// of one recording can then disagree by more than its uncertainty says.
+    pub fn advice(&self) -> Option<&'static str> {
+        let is_periodic = matches!(self.model, Model::Sine | Model::DampedSine);
+        (is_periodic && self.doubts.contains(&Doubt::Misses)).then_some(
+            "Time many small swings and repeat the recording. The spread between recordings can show more than the \u{b1} of one.",
+        )
+    }
+
     pub fn at(&self, time: f64) -> f64 {
         let mut p: Vec<f64> = self.parameters.iter().map(|m| m.value).collect();
         if matches!(self.model, Model::Sine | Model::DampedSine) {
