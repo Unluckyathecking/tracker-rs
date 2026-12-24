@@ -197,12 +197,6 @@ impl Session {
             .collect()
     }
 
-    /// Times of the first and last point, on the graph.
-    pub fn span(&self) -> Option<(f64, f64)> {
-        let rows = &self.analysis().rows;
-        Some((rows.first()?.state.time, rows.last()?.state.time))
-    }
-
     /// Times of the first and last point that the curve is fitted to, on the graph.
     pub fn fitted_stretch(&self) -> Option<(f64, f64)> {
         let (from, to) = self

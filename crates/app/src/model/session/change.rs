@@ -77,9 +77,10 @@ impl Session {
             return;
         };
         self.work();
+        // A change to no mark leaves the user with the tool that was in use.
         if [MARK, MOVE, REMOVE].contains(&change) && self.marking {
             self.stay_marking(&before, change, travel);
-        } else {
+        } else if change == SET_LENGTH || before != self.object().marks {
             self.trouble = None;
             self.put_down();
         }
