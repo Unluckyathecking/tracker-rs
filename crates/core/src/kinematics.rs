@@ -89,6 +89,34 @@ pub fn differentiate_runs<R: AsRef<[Sample]>>(runs: &[R], window: usize) -> Vec<
     states(runs, window, Errors::All)
 }
 
+/// How much of the error of one followed place the next one is taken to keep. Links seen in
+/// made-up clips, plain and compressed, were 0 to 0.86. A short clip doesn't show its own.
+///
+/// In trials with 9 to 150 frames, all links up to this and errors that turn with a ball,
+/// 95 % intervals for places, speeds and curves held 94 to 100 % of the time. For errors
+/// that are really separate they are up to four times too wide.
+///
+/// This does not cover a spot on a ball that turns slowly, if it lies further from the
+/// middle than the scatter, such as half a pixel. It moves as smoothly as the ball does, so
+/// nothing in the places shows it. Intervals then held as little as 15 % of the time.
+pub(crate) const FOLLOWED_LINK: f64 = 0.85;
+
+/// As [`differentiate_runs`], for places that were followed from picture to picture. The
+/// uncertainties of speed and acceleration allow for [`FOLLOWED_LINK`]. Those of places are
+/// only their own scatter, to be multiplied by [`place_widening`].
+pub(crate) fn differentiate_followed<R: AsRef<[Sample]>>(
+    runs: &[R],
+    window: usize,
+) -> Vec<Vec<State>> {
+    states(runs, window, Errors::Followed)
+}
+
+/// How much further off a followed place may be than its scatter shows, because its
+/// neighbours are off with it.
+pub(crate) fn place_widening() -> f64 {
+    noise::hidden_by(FOLLOWED_LINK)
+}
+
 /// As [`differentiate`], but the uncertainties of speed and acceleration are only for the
 /// scatter of the points. What smoothing hides is not random, so it must not be taken for
 /// noise.
@@ -100,6 +128,8 @@ pub(crate) fn differentiate_with_scatter(samples: &[Sample], window: usize) -> V
 #[derive(Clone, Copy, PartialEq)]
 enum Errors {
     All,
+    /// All, with a link that need not show.
+    Followed,
     Scatter,
 }
 
@@ -185,13 +215,14 @@ fn along_axis(
         })
         .collect();
     let spread = match errors {
-        Errors::All => Noise::judge(&runs),
+        Errors::All | Errors::Followed => Noise::judge(&runs),
         // Stretches would take a tight turn for noise.
         Errors::Scatter => Noise::separate(&runs),
     };
+    let assumed = (errors == Errors::Followed).then(|| spread.at_least(FOLLOWED_LINK));
     runs.iter()
         .map(|points| {
-            let bends = Bends::new(points, window, &spread, errors);
+            let bends = Bends::new(points, window, &spread, assumed.as_ref(), errors);
             derivatives(points, window, &bends)
         })
         .collect()
