@@ -1,0 +1,52 @@
+name: Pointer lab
+
+# Measures what a moving mouse costs in the real window. Not for merging.
+on:
+  push:
+    branches: [pointer-cost]
+    paths: ["lab/moves.py", ".github/workflows/pointer-lab.yml"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pointer-lab
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  linux:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - run: rustup show active-toolchain || rustup toolchain install
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with: { prefix-key: pointer-lab, cache-on-failure: true }
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg libwayland-dev xvfb xauth openbox xdotool wmctrl imagemagick libxtst6 libgl1-mesa-dri libglx-mesa0 libegl1 libxkbcommon-x11-0
+      - name: Build
+        run: |
+          mkdir files shots
+          LAB_FILES=$PWD/files cargo test --release --locked -p tracker-app --test pointer_files
+          cargo build --release --locked -p tracker-app
+      - run: cargo test --release --locked -p tracker-app --test pointer -- --test-threads=1 --nocapture 2>&1 | tee shots/counts.txt
+      - name: Measure
+        if: ${{ !cancelled() }}
+        run: |
+          one() {
+            xvfb-run -a -s "-screen 0 1366x768x24" bash -c 'openbox 2>/dev/null & sleep 1; "$@"; kill %1' - python3 lab/moves.py target/release/tracker-app "$@"
+          }
+          {
+            nproc; grep -m1 'model name' /proc/cpuinfo
+            one files/length.motion "length step" 0.4 0.5
+            one files/click.motion "before a click" 0.4 0.4
+            one files/graph.motion "graph with a curve, over the video" 0.2 0.5
+            one files/graph.motion "graph with a curve, over the graph" 0.75 0.4
+          } 2>&1 | tee shots/results.txt
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with: { name: pointer, path: shots, retention-days: 5 }

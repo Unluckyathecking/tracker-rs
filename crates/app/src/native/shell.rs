@@ -64,6 +64,7 @@ impl Shell {
 
 impl eframe::App for Shell {
     fn logic(&mut self, ctx: &Context, frame: &mut eframe::Frame) {
+        crate::lab::frame(frame.info().cpu_usage);
         self.fits = self.fits || room::fit(ctx);
         self.dialogs.answer(&mut self.window.desk);
         self.window.exchange(ctx);
