@@ -228,6 +228,7 @@ fn follow(video: &Video, project: &mut Project, options: &Options) -> Result<Opt
             Ok(step) => step,
             Err(why) => {
                 let why = shown(&why.to_string());
+                ask_to_check(project, None);
                 return Ok(Some(format!(
                     "The video could only be read as far as frame {reached}. {why}\n\
                      The results stop there. For the rest, copy the video again."
@@ -245,17 +246,29 @@ fn follow(video: &Video, project: &mut Project, options: &Options) -> Result<Opt
         }
         project.record(0, &step);
     }
+    let stopped = run.gave_up().then_some(reached);
     match lost {
-        Some(why) if run.gave_up() => {
-            note(&format!("Stopped at frame {reached}. {why}"));
-            if let Some(ask) = project.check_before(0, reached) {
-                note(&ask.words);
-            }
-        }
+        Some(why) if stopped.is_some() => note(&format!("Stopped at frame {reached}. {why}")),
         _ if reached < end => note(&format!(
             "Note: The video has no pictures after frame {reached}, though it lists more."
         )),
         _ => {}
     }
+    ask_to_check(project, stopped);
     Ok(None)
+}
+
+/// Point out the places just before following stopped, and say if there are more to check.
+fn ask_to_check(project: &Project, stopped: Option<usize>) {
+    let ask = stopped.and_then(|frame| project.check_before(0, frame));
+    if let Some(ask) = &ask {
+        note(&ask.words);
+    }
+    let count = project.to_check(0).len();
+    if count > ask.map_or(0, |ask| ask.frames.len()) {
+        note(&format!(
+            "Warning: {count} places near where the object was lost have not been checked. \
+             Some may be wrong."
+        ));
+    }
 }
