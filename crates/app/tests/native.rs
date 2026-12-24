@@ -485,14 +485,8 @@ mod faulty {
     #[test]
     fn no_ffmpeg_is_left_running() {
         with_faults("no_ffmpeg_is_left_running", |folder| {
-            let running = || {
-                let log = fs::read_to_string(folder.join("log")).unwrap();
-                let runs = |process: &&str| {
-                    let asked = Command::new("kill").args(["-0", process]).output();
-                    asked.unwrap().status.success()
-                };
-                log.lines().filter(runs).count()
-            };
+            let ffmpeg = Processes(folder.to_owned());
+            let running = || ffmpeg.running();
             let mut bench = Bench::new();
             bench.open_clip();
             // One picture of many, so that ffmpeg waits to hand over the rest.
@@ -509,6 +503,89 @@ mod faulty {
             bench.until(|news| matches!(news, News::Step(_)));
             drop(bench.native);
             assert_eq!(running(), 0);
+        });
+    }
+
+    /// Every ffmpeg started, from the notes it leaves.
+    struct Processes(PathBuf);
+
+    impl Processes {
+        fn started(&self) -> usize {
+            let log = fs::read_to_string(self.0.join("log"));
+            log.map_or(0, |log| log.lines().count())
+        }
+
+        fn running(&self) -> usize {
+            let log = fs::read_to_string(self.0.join("log")).unwrap();
+            let runs = |process: &&str| {
+                let asked = Command::new("kill").args(["-0", process]).output();
+                asked.unwrap().status.success()
+            };
+            log.lines().filter(runs).count()
+        }
+
+        fn wait_for(&self, what: &str, done: impl Fn(&Self) -> bool) {
+            let began = Instant::now();
+            while !done(self) {
+                assert!(began.elapsed() < Duration::from_secs(5), "no {what}");
+                thread::sleep(Duration::from_millis(5));
+            }
+        }
+    }
+
+    /// Opening takes long for a large file or on a slow drive.
+    #[test]
+    fn giving_up_on_opening_stops_ffmpeg() {
+        with_faults("giving_up_on_opening_stops_ffmpeg", |folder| {
+            let ffmpeg = Processes(folder.to_owned());
+            let stall = folder.join("stall");
+            let mut bench = Bench::new();
+            let (a, b) = (bench.path("a.mp4"), bench.path("b.mp4"));
+            fs::copy(&a, &b).unwrap();
+            let project = bench.open_clip().project;
+            let project = bench.save(&project, "a.motion");
+            // The clip on show has one of its own.
+            let shown = ffmpeg.running();
+            for job in [Job::Open(b.clone()), Job::Open(project), Job::Sample] {
+                fs::write(&stall, "").unwrap();
+                let before = ffmpeg.started();
+                bench.native.start(job.clone());
+                ffmpeg.wait_for("start", |f| f.started() > before);
+                bench.native.start(Job::StopOpening);
+                ffmpeg.wait_for("end", |f| f.running() <= shown);
+                assert!(bench.is_quiet());
+                // Nothing is in the way of trying again.
+                fs::remove_file(&stall).unwrap();
+                bench.opened(job);
+            }
+
+            // Opening something else gives up on it too.
+            fs::write(&stall, "").unwrap();
+            let before = ffmpeg.started();
+            bench.native.start(Job::Open(a));
+            ffmpeg.wait_for("start", |f| f.started() > before);
+            fs::remove_file(&stall).unwrap();
+            bench.opened(Job::Open(b));
+            ffmpeg.wait_for("end", |f| f.running() <= shown);
+        });
+    }
+
+    #[test]
+    fn closing_the_window_stops_what_is_being_opened() {
+        let name = "closing_the_window_stops_what_is_being_opened";
+        with_faults(name, |folder| {
+            let ffmpeg = Processes(folder.to_owned());
+            for sample in [false, true] {
+                let _ = fs::remove_file(folder.join("stall"));
+                let mut bench = Bench::new();
+                let clip = Job::Open(bench.path("a.mp4"));
+                fs::write(folder.join("stall"), "").unwrap();
+                let before = ffmpeg.started();
+                bench.native.start(if sample { Job::Sample } else { clip });
+                ffmpeg.wait_for("start", |f| f.started() > before);
+                drop(bench.native);
+                assert_eq!(ffmpeg.running(), 0, "{sample}");
+            }
         });
     }
 
