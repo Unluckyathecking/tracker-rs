@@ -260,7 +260,12 @@ mod tests {
             assert!(bad.is_empty(), "{unit}: {bad:?}");
 
             let rows = cells(&text, b',');
-            assert!(!rows[0].concat().contains("px"), "{:?}", rows[0]);
+            // The unit is really there, with nothing but apostrophes added.
+            let headings: Vec<_> = rows[0].iter().map(|cell| cell.replace('\'', "")).collect();
+            for name in ["x", "y", "Tape 1"] {
+                let heading = format!("{name} / {unit}");
+                assert!(headings.contains(&heading), "{heading} in {headings:?}");
+            }
             let wide = rows[0].len();
             assert!(rows.len() == 6 && rows.iter().all(|row| row.len() == wide));
         }
