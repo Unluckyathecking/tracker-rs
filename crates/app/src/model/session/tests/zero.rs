@@ -160,6 +160,37 @@ fn what_a_run_did_is_told_after_its_end() {
     assert_eq!(told(&s).as_deref(), Some(NEW));
 }
 
+/// The click is taken back, so all is measured as it was before it.
+#[test]
+fn a_click_that_led_nowhere_changes_nothing_that_is_told() {
+    let lose_at_once = |s: &mut Session| {
+        s.use_tool(Some(Tool::Follow));
+        s.track(8, circle(place(8)));
+        let run = started(s);
+        s.follow_step(&step(8, Ok(tracked(8, 8, run))));
+        missed(s, 9, Miss::Unlike);
+        s.follow_ended();
+        assert!(s.was_lost_at_once());
+    };
+    let mut s = both(&[10, 15], &[12, 18]);
+    s.restart_object(0);
+    let before = told(&s);
+    assert!(before.is_some());
+    lose_at_once(&mut s);
+    assert_eq!(told(&s), before);
+
+    s.choose_object(1);
+    s.go_to(Step::Graph);
+    s.set_curve(Some(Model::Line));
+    assert_eq!(told(&s), None);
+    s.choose_object(0);
+    lose_at_once(&mut s);
+    assert_eq!(told(&s), None);
+    // This does bring the first point back.
+    s.undo();
+    assert_eq!(told(&s).as_deref(), Some(BACK));
+}
+
 #[test]
 fn nothing_is_told_that_is_no_longer_so() {
     let mut s = both(&[10, 15], &[12, 18]);

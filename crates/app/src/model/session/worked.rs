@@ -26,7 +26,7 @@ pub(super) struct Worked {
     basis: Basis,
     /// What they were measured from before a change to one of them moved that, for as
     /// long as it is told.
-    before: Option<Basis>,
+    pub before: Option<Basis>,
 }
 
 impl Worked {
