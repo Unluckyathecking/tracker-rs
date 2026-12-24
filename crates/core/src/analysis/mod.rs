@@ -18,6 +18,8 @@ use std::collections::BTreeMap;
 use std::f64::consts::TAU;
 use zero::ZeroError;
 
+pub static LAB: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
 /// One line of the table.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Row {
@@ -197,6 +199,10 @@ impl Analysis {
             // A place that is lost when the marks move could be anywhere.
             let is_whole = moved.rows.len() == self.rows.len();
             let data = data(choice, &moved.runs(choice));
+            if LAB.load(std::sync::atomic::Ordering::Relaxed) {
+                let (fit, _) = fit_runs_from(choice.model, &data, 0.0, None).ok()?;
+                return Some(fit.parameters.iter().map(|m| m.value).collect());
+            }
             is_whole.then(|| curve.moved_to(&data)).flatten()
         };
         self.marked.each(moved).ok_or(FitError::Undetermined)

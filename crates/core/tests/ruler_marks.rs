@@ -595,3 +595,98 @@ fn a_tape_agrees_with_the_method_as_tried_out() {
         }
     }
 }
+
+fn swing(camera: Camera, frames: usize, clicks: &[Point], noise: f64, rng: &mut Noise, place: impl Fn(f64) -> (f64, f64)) -> Project {
+    let clip = Clip { name: "a.mp4".into(), width: 1920, height: 1080, frames, rate: 30.0 };
+    let mut project = Project::new(clip);
+    project.objects.push(TrackedObject::new("Ball"));
+    for frame in 0..frames {
+        let time = frame as f64 / 30.0;
+        let (x, y) = place(time);
+        let at = camera.see(x, y) + Point::new(rng.gaussian(), rng.gaussian()) * noise;
+        let mut mark = Mark::by_hand(time, at, 9.0);
+        mark.cov = tracker_core::geom::Cov2::round(noise.max(0.02));
+        mark.run = Some(0);
+        project.put(0, frame, mark);
+    }
+    if let Ok(found) = project.calibration.with_marks(clicks, 0.1) {
+        project.calibration = found.calibration;
+    }
+    project
+}
+
+#[test]
+#[ignore]
+fn lab_agree() {
+    let mut rng = Noise::new(4242);
+    for (model, label) in [(Model::Sine, "sine"), (Model::DampedSine, "damped"), (Model::Parabola, "parabola"), (Model::Line, "line"), (Model::Exponential, "exponential")] {
+      for turns in [0.5, 0.75, 0.95, 1.05, 1.5, 3.0, 8.0] {
+        if !matches!(model, Model::Sine | Model::DampedSine) && turns > 0.5 { continue; }
+        let (mut worst_sigma, mut worst_value, mut held, mut n, mut odd, mut failed) = (0.0f64, 0.0f64, 0, 0, 0, 0);
+        let mut worst_plain = 0.0f64;
+        for scene in 0..40 {
+            let camera = Camera { drop: 0.02 * (scene % 5) as f64, up: (scene % 3) as f64 };
+            let clicks = shaken(&camera.marks(8), &mut rng);
+            let frames = 60;
+            let period = 2.0 / turns;
+            let phase = TAU * rng.uniform();
+            let project = swing(camera, frames, &clicks, 0.1, &mut rng, |t| match model {
+                Model::Sine => (0.25 * (TAU * t / period + phase).sin(), -0.1),
+                Model::DampedSine => (0.25 * (-0.3 * t).exp() * (TAU * t / period + phase).sin(), -0.1),
+                Model::Parabola => (-0.3 + 0.1 * t + 0.1 * t * t, -0.1),
+                Model::Line => (-0.3 + 0.3 * t, -0.1),
+                Model::Exponential => (0.3 - 0.5 * (-1.5 * t).exp(), -0.1),
+            });
+            if project.calibration.scale_uncertainty().is_some() { failed += 1; continue; }
+            let choice = FitChoice { axis: Axis::X, model, between: None };
+            let analysis = analyse(&project);
+            let near = analysis.fit(choice);
+            tracker_core::analysis::LAB.store(true, std::sync::atomic::Ordering::Relaxed);
+            let fresh = analysis.fit(choice);
+            tracker_core::analysis::LAB.store(false, std::sync::atomic::Ordering::Relaxed);
+            let (Ok(near), Ok(fresh)) = (near, fresh) else { odd += 1; println!("ODD {label} {turns} {scene} no fit"); continue };
+            n += 1;
+            for (k, (a, b)) in near.parameters.iter().zip(&fresh.parameters).enumerate() {
+                worst_value = worst_value.max((a.value - b.value).abs());
+                let apart = (a.sigma / b.sigma - 1.0).abs();
+                if apart > 1e-3 { odd += 1; println!("ODD {label} {turns} {scene} parameter {k}: near {a:?} fresh {b:?}"); }
+                else { worst_sigma = worst_sigma.max(apart); }
+            }
+            let alone = analyse(&plain(&project)).fit(choice).unwrap();
+            if matches!(model, Model::Sine | Model::DampedSine) {
+                let found = near.parameters[3];
+                held += u32::from((found.value - period).abs() < 1.96 * found.sigma);
+                worst_plain = worst_plain.max((alone.parameters[3].value / found.value - 1.0).abs());
+            }
+        }
+        println!("AGREE {label} turns {turns}: {n} fits, {failed} no marks, value apart {worst_value:e}, +- apart {worst_sigma:e}, over 1e-3: {odd}, period inside {held}, correction moves the period by up to {worst_plain:.4}");
+      }
+    }
+}
+
+#[test]
+#[ignore]
+fn lab_time() {
+    let camera = Camera { drop: 0.04, up: 1.0 };
+    let mut rng = Noise::new(5);
+    let clicks = camera.marks(8);
+    for frames in [300, 3000, 10_000, 20_000, 500_000] {
+        let project = swing(camera, frames, &clicks, 0.1, &mut rng, |t| (0.25 * (TAU * t / 1.7).sin(), -0.1));
+        for (name, project) in [("marks", project.clone()), ("plain", plain(&project))] {
+            let start = std::time::Instant::now();
+            let analysis = analyse(&project);
+            println!("TIME {frames} {name} analysis {:.4} s", start.elapsed().as_secs_f64());
+            for model in Model::ALL {
+                let choice = FitChoice { axis: Axis::X, model, between: None };
+                let start = std::time::Instant::now();
+                let found = analysis.fit(choice).map(|f| f.parameters.last().copied());
+                println!("TIME {frames} {name} {} {:.4} s {found:?}", model.name(), start.elapsed().as_secs_f64());
+            }
+            let start = std::time::Instant::now();
+            let size = analysis.csv().len();
+            println!("TIME {frames} {name} csv {:.4} s {size} bytes", start.elapsed().as_secs_f64());
+        }
+        let status = std::fs::read_to_string("/proc/self/status").unwrap();
+        println!("TIME {frames} memory {}", status.lines().find(|l| l.starts_with("VmHWM")).unwrap());
+    }
+}
