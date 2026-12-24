@@ -283,7 +283,7 @@ fn stretch(ui: &Ui, session: &mut Session, transform: &PlotTransform) {
         let handle = handle(ui, at, name, 1.0);
         handle.paint(ui, at, colour);
         if let Some(by) = handle.moved {
-            if handle.response.dragged() {
+            if handle.by_pointer {
                 // The handle itself only goes from point to point, so a small movement
                 // from there would be lost.
                 if let Some(pointer) = handle.response.interact_pointer_pos() {
