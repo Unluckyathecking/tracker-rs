@@ -56,7 +56,7 @@ jobs:
           path: out
           if-no-files-found: error
 
-  # Clips from a full ffmpeg, in the codecs that the program's own tests leave out.
+  # Clips from a full ffmpeg, as ours writes few codecs.
   clips:
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -67,6 +67,11 @@ jobs:
       - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
         timeout-minutes: 8
       - run: packaging/ffmpeg/clips.sh make clips
+      # Our tests turn some clips into others, with encoders that ours leaves out.
+      - run: |
+          mkdir clips/tests
+          TRACKER_SAVE_CLIPS=$PWD/clips/tests cargo test -p tracker-core --locked \
+            --test video_containers --test video_damage
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: clips
@@ -92,6 +97,7 @@ jobs:
         shell: bash
     env:
       TRACKER_FFMPEG: ${{ github.workspace }}/built/${{ matrix.file }}
+      TRACKER_CLIPS: ${{ github.workspace }}/clips/tests
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -114,19 +120,5 @@ jobs:
           if command -v ffmpeg || ls /{opt/homebrew,usr/local,usr}/bin/ffmpeg 2>/dev/null; then
             exit 1
           fi
-      # The skipped test writes HEVC, which needs x265, which is GPL.
-      - run: cargo test -p tracker-core --locked -- --skip an_hevc_stream_joined_between_whole_pictures
+      - run: cargo test -p tracker-core --locked
       - run: packaging/ffmpeg/clips.sh check clips
-      # Here an installed ffmpeg writes the HEVC clip, and ours does the rest.
-      - name: The skipped test
-        if: matrix.target == 'linux'
-        run: |
-          sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
-          cat >both <<'END'
-          #!/bin/sh
-          case "$*" in *-encoders* | *libx265*) exec /usr/bin/ffmpeg "$@" ;; esac
-          exec "$OURS" "$@"
-          END
-          chmod +x both
-          OURS=$TRACKER_FFMPEG TRACKER_FFMPEG=$PWD/both \
-            cargo test -p tracker-core --locked an_hevc_stream_joined_between_whole_pictures

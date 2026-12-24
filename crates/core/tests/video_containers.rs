@@ -1,25 +1,15 @@
 //! The right frame at the right time from awkward kinds of file.
 
-use std::path::{Path, PathBuf};
+mod made;
+
+use made::{Clip, clip, convert, ready_made};
 use std::process::Command;
 use tracker_core::image::Yuv;
-use tracker_core::video::{Codec, Picture, Video, encode, find_ffmpeg};
+use tracker_core::video::{Codec, Picture, Video, VideoError, encode, find_ffmpeg};
 
 const WIDTH: usize = 64;
 const HEIGHT: usize = 48;
 const COUNT: usize = 60;
-
-struct Clip(PathBuf);
-
-impl Drop for Clip {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_file(&self.0);
-    }
-}
-
-fn clip(name: &str) -> Clip {
-    Clip(std::env::temp_dir().join(format!("tracker-{}-{name}", std::process::id())))
-}
 
 fn grey(n: usize) -> u8 {
     (20 + 3 * n) as u8
@@ -34,21 +24,6 @@ fn source(name: &str) -> Clip {
         Yuv::new(WIDTH, HEIGHT, data).unwrap()
     });
     encode(&file.0, 30.0, Codec::Lossless, None, pictures).unwrap();
-    file
-}
-
-fn convert(before: &[&str], from: &Path, after: &[&str], name: &str) -> Clip {
-    let file = clip(name);
-    let made = Command::new(find_ffmpeg().unwrap())
-        .args(["-loglevel", "error", "-nostdin", "-y"])
-        .args(before)
-        .arg("-i")
-        .arg(from)
-        .args(after)
-        .arg(&file.0)
-        .status()
-        .unwrap();
-    assert!(made.success());
     file
 }
 
@@ -79,6 +54,14 @@ fn check(file: &Clip, first_shown: usize) {
     }
     let all = video.frames(0, Picture::Yuv).unwrap();
     assert_eq!(all.map(Result::unwrap).count(), count);
+}
+
+/// Its times cannot be trusted, and the reason says so.
+fn refused(file: &Clip) {
+    let Err(VideoError::Unreadable(why)) = Video::open(&file.0) else {
+        panic!("it was opened");
+    };
+    assert!(why.contains("repeat") && why.contains("original"), "{why}");
 }
 
 /// Good quality, with a whole picture only once in thirty. Left to itself the
@@ -180,16 +163,214 @@ fn an_hevc_stream_joined_between_whole_pictures() {
         ["-c:v", "libx265", "-x265-params", x265],
         ["-c:v", "libkvazaar", "-kvazaar-params", "period=64"],
     ];
-    let usable = Command::new(find_ffmpeg().unwrap())
-        .args(["-hide_banner", "-encoders"])
-        .output()
-        .unwrap();
-    let usable = String::from_utf8_lossy(&usable.stdout).into_owned();
-    let encoder = encoders.iter().find(|e| usable.contains(e[1]));
-    let encoder = encoder.expect("this test needs an ffmpeg that can write HEVC");
+    let encoder = if ready_made().is_some() {
+        // It will not be used.
+        &encoders[0]
+    } else {
+        let usable = Command::new(find_ffmpeg().unwrap())
+            .args(["-hide_banner", "-encoders"])
+            .output()
+            .unwrap();
+        let usable = String::from_utf8_lossy(&usable.stdout).into_owned();
+        let encoder = encoders.iter().find(|e| usable.contains(e[1]));
+        encoder.expect("this test needs an ffmpeg that can write HEVC")
+    };
     let quality = ["-b:v", "2M"];
     check(
         &convert(&[], &from.0, &[&encoder[..], &quality].concat(), "hevc.ts"),
         0,
     );
+}
+
+/// In `.mpg` files small pictures share a packet, and only one of them gets a time.
+/// ffmpeg guesses the rest, and gives two pictures the same time in some files.
+#[test]
+fn mpeg_files_that_time_only_a_few_pictures() {
+    let from = source("mpg-source.mkv");
+    let sound = ["-f", "lavfi", "-i", "sine=duration=2"];
+    let first = ["-c:v", "mpeg1video"];
+    let second = ["-c:v", "mpeg2video"];
+    let reordered = [&second[..], &["-bf", "2"], &FINE].concat();
+    check(&convert(&[], &from.0, &first, "one.mpg"), 0);
+    check(&convert(&[], &from.0, &reordered, "two.mpg"), 0);
+    let both = [&sound[..], &second].concat();
+    let shorter = [&both[..], &["-ss", "0.333"]].concat();
+    check(&convert(&[], &from.0, &shorter, "shorter.mpg"), 10);
+    // No picture is missing here either. But the file ends before a time that would
+    // close its last gap, so the times cannot show that.
+    refused(&convert(&[], &from.0, &both, "sound.mpg"));
+}
+
+/// ffmpeg puts all but the first few of these a frame late, and nothing after shows
+/// that. The times only ever increase.
+#[test]
+fn an_mpeg_file_with_a_gap_and_no_repeat_is_refused() {
+    let from = clip("gap-source.mkv");
+    let flat = |_| Yuv::new(WIDTH, HEIGHT, vec![128; Yuv::byte_len(WIDTH, HEIGHT)]).unwrap();
+    encode(&from.0, 50.0, Codec::Lossless, None, (0..300).map(flat)).unwrap();
+    let codec = ["-c:v", "mpeg1video", "-q:v", "2", "-f", "vob"];
+    refused(&convert(&[], &from.0, &codec, "gap.mpg"));
+}
+
+/// To fill a television's sixty fields a second, film holds its frames for two fields
+/// and three in turn. The file marks those to hold for longer.
+#[test]
+fn an_mpeg_file_made_from_film_keeps_its_uneven_times() {
+    let from = source("film-source.mkv");
+    let codec = ["-c:v", "mpeg2video", "-flags", "+ildct"];
+    let codec = [&codec[..], &FINE].concat();
+    let film = convert(&[], &from.0, &codec, "film.m2v");
+    let mut data = std::fs::read(&film.0).unwrap();
+    // The start of what MPEG-2 adds about each picture.
+    let starts: Vec<usize> = (0..data.len())
+        .filter(|&i| data[i..].starts_with(&[0, 0, 1, 0xB5]) && data[i + 4] >> 4 == 8)
+        .collect();
+    assert_eq!(starts.len(), COUNT);
+    for (n, start) in starts.into_iter().enumerate() {
+        // Not the last, whose own length ffmpeg 4.4 adds to its time.
+        let is_held = n % 2 == 1 && n + 1 < COUNT;
+        data[start + 7] |= if is_held { 2 } else { 0 };
+        // It must also say that both fields were filmed at once.
+        data[start + 8] |= 0x80;
+    }
+    std::fs::write(&film.0, data).unwrap();
+    let before = ["-fflags", "+genpts"];
+    let file = convert(&before, &film.0, &["-c", "copy"], "film.mpg");
+    let times = (0..COUNT).map(|n| (n as f64 + (n / 2) as f64 / 2.0) / 30.0);
+    check_order(&file, &times.collect::<Vec<_>>());
+}
+
+#[test]
+fn webm_from_browsers_and_screen_recorders() {
+    let from = source("webm-source.mkv");
+    for (codec, name) in [("libvpx", "vp8.webm"), ("libvpx-vp9", "vp9.webm")] {
+        let codec = ["-c:v", codec, "-b:v", "1M", "-g", "30"];
+        check(&convert(&[], &from.0, &codec, name), 0);
+    }
+}
+
+#[test]
+fn formats_of_old_cameras_and_phones() {
+    let from = source("old-source.mkv");
+    for (codec, name) in [
+        ("wmv2", "old.wmv"),
+        ("flv", "old.flv"),
+        ("mpeg4", "old.3gp"),
+    ] {
+        let codec = ["-c:v", codec, "-r", "30"];
+        check(
+            &convert(&[], &from.0, &[&codec[..], &FINE].concat(), name),
+            0,
+        );
+    }
+}
+
+/// As [`check`], for files whose brightness is stored on another scale. Each picture
+/// is still brighter than the one before, so they can be told apart.
+fn check_order(file: &Clip, times: &[f64]) {
+    let video = Video::open(&file.0).unwrap();
+    let from = |start| {
+        let frames = video.frames(start, Picture::Yuv).unwrap();
+        frames.map(|frame| {
+            let frame = frame.unwrap();
+            let shade = frame.data[WIDTH * HEIGHT / 2 + WIDTH / 2];
+            (frame.index, frame.time, shade)
+        })
+    };
+    assert_eq!(video.frame_count(), times.len());
+    let all: Vec<_> = from(0).collect();
+    let mut frames = video.frames(0, Picture::Yuv).unwrap();
+    assert_eq!(frames.by_ref().count(), times.len());
+    assert_eq!(frames.note(), None);
+    assert_eq!(all.len(), times.len());
+    assert!(all.windows(2).all(|pair| pair[0].2 < pair[1].2), "{all:?}");
+    for (n, (index, time, _)) in all.iter().enumerate() {
+        assert_eq!(*index, n);
+        assert!((time - times[n]).abs() < 0.0011, "{n} at {time}");
+        assert!((video.time(n) - times[n]).abs() < 0.0011);
+        assert_eq!(from(n).next(), Some(all[n]));
+    }
+}
+
+#[test]
+fn motion_jpeg_from_old_cameras() {
+    let from = source("jpeg-source.mkv");
+    let codec = ["-c:v", "mjpeg", "-q:v", "2", "-r", "30"];
+    let times: Vec<f64> = (0..COUNT).map(|n| n as f64 / 30.0).collect();
+    check_order(&convert(&[], &from.0, &codec, "camera.avi"), &times);
+}
+
+/// The delays are written over afterwards, so they do not depend on what ffmpeg
+/// makes of uneven times.
+#[test]
+fn an_animated_gif_with_uneven_delays() {
+    const DELAYS: [u8; 4] = [3, 10, 4, 7];
+    let from = source("gif-source.mkv");
+    let file = convert(&[], &from.0, &["-pix_fmt", "gray"], "uneven.gif");
+    let mut data = std::fs::read(&file.0).unwrap();
+    // A block before each picture holds its delay in hundredths of a second.
+    let starts: Vec<usize> = (0..data.len())
+        .filter(|&i| data[i..].starts_with(&[0x21, 0xF9, 4]))
+        .collect();
+    assert_eq!(starts.len(), COUNT);
+    let mut times = Vec::new();
+    let mut hundredths = 0;
+    for (n, start) in starts.into_iter().enumerate() {
+        let delay = DELAYS[n % DELAYS.len()];
+        data[start + 4..start + 6].copy_from_slice(&[delay, 0]);
+        times.push(f64::from(hundredths) / 100.0);
+        hundredths += i32::from(delay);
+    }
+    std::fs::write(&file.0, data).unwrap();
+    check_order(&file, &times);
+}
+
+/// WebM counts in thousandths of a second, too coarse for a high-speed camera.
+#[test]
+fn more_pictures_than_the_clock_can_tell_apart_are_refused() {
+    let from = source("fast-source.mkv");
+    let codec = ["-c:v", "libvpx", "-b:v", "1M"];
+    let file = convert(&["-r", "2000"], &from.0, &codec, "fast.webm");
+    refused(&file);
+}
+
+/// The fourth picture was dropped, and two later ones share a time. Spacing them
+/// evenly would hide both, and move the picture at 133 ms to 100 ms.
+#[test]
+fn a_dropped_picture_is_not_hidden_by_a_repeated_time() {
+    let from = source("dropped-source.mkv");
+    // Times in tenths of a millisecond, which the file then rounds. The eighth and
+    // ninth are 266.6 and 267.3.
+    let times = "setpts='if(between(N,3,7),N+1,N)*1000/3+7*eq(N,8)'";
+    let filters = format!("settb=1/10000,{times}");
+    let codec = ["-c:v", "ffv1", "-enc_time_base", "1:10000"];
+    let rest = ["-vf", &filters, "-frames:v", "11"];
+    let file = convert(&[], &from.0, &[codec, rest].concat(), "dropped.mkv");
+    refused(&file);
+}
+
+/// VP8 may hold pictures that are never shown and only help to decode others.
+/// Encoders choose where, so hide one that is there.
+#[test]
+fn a_hidden_picture_is_not_one_that_cannot_be_read() {
+    const HIDDEN: usize = 10;
+    let from = source("hidden-source.mkv");
+    let codec = ["-c:v", "libvpx", "-b:v", "1M", "-g", "1000"];
+    let file = convert(&[], &from.0, &codec, "hidden.webm");
+    let mut data = std::fs::read(&file.0).unwrap();
+    // The track, the time in milliseconds and no flags come before each picture.
+    let [high, low] = (HIDDEN as u16 * 100 / 3).to_be_bytes();
+    let block = [0x81, high, low, 0];
+    let found: Vec<usize> = (0..data.len())
+        .filter(|&i| data[i..].starts_with(&block))
+        .collect();
+    assert_eq!(found.len(), 1);
+    // The first byte of a picture says whether to show it.
+    let first = &mut data[found[0] + block.len()];
+    assert_eq!(*first & 0x11, 0x11);
+    *first &= !0x10;
+    std::fs::write(&file.0, data).unwrap();
+    let shown = (0..COUNT).filter(|&n| n != HIDDEN);
+    let times: Vec<f64> = shown.map(|n| n as f64 / 30.0).collect();
+    check_order(&file, &times);
 }
