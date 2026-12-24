@@ -24,7 +24,7 @@ const LEAST: f64 = 0.1;
 
 /// How many times larger errors with such a link are than what they leave about a quadratic
 /// through [`WINDOW`] points shows.
-pub(super) fn hidden_by(link: f64) -> f64 {
+pub(crate) fn hidden_by(link: f64) -> f64 {
     // The two shapes that no quadratic can take up, and their squares.
     const LEFT: [([f64; WINDOW], f64); 2] = [
         ([-1.0, 2.0, 0.0, -2.0, 1.0], 10.0),
