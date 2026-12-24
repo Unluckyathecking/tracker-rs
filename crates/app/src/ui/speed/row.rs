@@ -93,6 +93,7 @@ fn speeds(ui: &mut Ui, session: &mut Session, screen: &mut Screen, unit: &str) {
 /// drawing the line is enough. Returns whether Enter did.
 fn another(ui: &mut Ui, session: &mut Session, screen: &mut Screen, is_chosen: bool) -> bool {
     let mut other = screen.speed.take().unwrap_or_else(|| unlisted(session));
+    other.go_to(ui, screen);
     let field = field(ui, &mut other, |text| {
         text.font(TextStyle::Small)
             .hint_text("Other")

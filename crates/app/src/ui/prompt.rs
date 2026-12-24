@@ -5,6 +5,7 @@ use super::objects::short_name;
 use super::question;
 use super::remarks::Headline;
 use super::screen::Screen;
+use super::speed::slower;
 use super::theme::{is_short, palette};
 use super::toolbox::Toolbox;
 use super::units;
@@ -31,6 +32,12 @@ pub fn show(ui: &mut Ui, desk: &mut Desk, screen: &mut Screen, tools: &Toolbox) 
         .filter(|session| in_a_line && session.is_settled());
     let remarks = settled.map_or(Vec::new(), Session::remarks);
     let warns = remarks.first().is_some_and(|first| first.is_warning);
+    let asks_speed = desk
+        .session()
+        .is_some_and(|s| slower::is_first(s, &remarks));
+    let has_words = desk.problem.is_some() || of_tool.is_some();
+    let speed = desk.session().filter(|_| !has_words);
+    let speed = speed.and_then(|session| slower::instead_of_hint(session, screen));
     let has_stopped = |s: &Session| s.has_stopped() && s.in_hand().is_none();
     let stopped = desk.session().is_some_and(has_stopped);
     let lost = desk.session().is_some_and(Session::was_lost_at_once);
@@ -104,6 +111,9 @@ pub fn show(ui: &mut Ui, desk: &mut Desk, screen: &mut Screen, tools: &Toolbox) 
             if is_stacked {
                 below = std::mem::take(&mut words.1);
             }
+            if asks_speed && let Some(session) = desk.session() {
+                slower::change(ui, session, screen);
+            }
             let open = screen.detail == Some(true);
             if let Some(headline) = Headline::new(ui, &remarks, open) {
                 // It would take room from the graph anywhere else.
@@ -115,13 +125,23 @@ pub fn show(ui: &mut Ui, desk: &mut Desk, screen: &mut Screen, tools: &Toolbox) 
                 ui.with_layout(side, |ui| say_in_a_line(ui, words, ink, weak));
             } else {
                 let side = Layout::top_down(Align::Min);
-                let said = ui.with_layout(side, |ui| say(ui, words, ink, weak));
+                let said = ui.with_layout(side, |ui| match (&speed, desk.session()) {
+                    (Some(speed), Some(session)) if !is_stacked => {
+                        let hint = std::mem::take(&mut words.1);
+                        let title = say(ui, words, ink, weak);
+                        slower::ask(ui, session, screen, speed, &hint);
+                        title
+                    }
+                    _ => say(ui, words, ink, weak),
+                });
                 if let Some(aloud) = aloud {
                     read_out(&said.inner, aloud);
                 }
             }
         });
-        if !below.is_empty() {
+        if let (Some(speed), Some(session), true) = (&speed, desk.session(), is_stacked) {
+            slower::ask(ui, session, screen, speed, &below);
+        } else if !below.is_empty() {
             ui.label(RichText::new(below).size(HINT).color(weak));
         }
         if !keeps_still {

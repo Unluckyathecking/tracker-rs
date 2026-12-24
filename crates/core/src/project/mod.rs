@@ -246,6 +246,20 @@ impl Project {
         }
     }
 
+    /// Asks about a filming speed below that of the clip. A time-lapse has one, but so has
+    /// a clip for which only half of the number was typed.
+    pub fn slower_than_clip(&self) -> Option<String> {
+        // The rate of a clip is a mean and can be a little off, as 29.97 is from 30. The
+        // nearest rates that differ are 24 and 25.
+        const NEAR: f64 = 0.99;
+        let filmed = self.filmed_at?;
+        (filmed < NEAR * self.clip.rate).then(|| {
+            let filmed = (100.0 * filmed).round() / 100.0;
+            let s = if filmed == 1.0 { "" } else { "s" };
+            format!("Filmed at {filmed} picture{s} a second? That's slower than the clip plays.")
+        })
+    }
+
     /// The zero in use. That is the earliest mark of the first object that has any in
     /// the part of the video that is used, so that a throw starts from nothing, except
     /// for what the user has placed. It is worked out each time, so it cannot depend on

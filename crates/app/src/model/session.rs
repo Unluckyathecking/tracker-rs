@@ -359,6 +359,10 @@ impl Session {
         let notes = self.analysis().notes.iter();
         let notes = notes.filter(|note| !(told && note.starts_with(LOST)));
         let notes = notes.filter(|note| self.measured_from() != Some(note.as_str()));
+        // It makes every number wrong by the same factor.
+        let slower = self.project().slower_than_clip();
+        let (slower, notes): (Vec<_>, Vec<_>) =
+            notes.partition(|note| Some(*note) == slower.as_ref());
         let of_curve = match self.fit() {
             Some(_) => self.worked.fit_notes.as_slice(),
             None => &[],
@@ -370,12 +374,13 @@ impl Session {
         // If it is the wrong object, nothing else matters.
         refused
             .chain(self.doubts(Doubt::is_about_object))
+            .chain(slower.into_iter().cloned())
             .chain(self.worked.moved())
             .chain(no_curve)
             .chain(unchecked)
             .chain(self.doubts(|doubt| doubt.is_warning() && !doubt.is_about_object()))
             .chain(of_curve.iter().cloned())
-            .chain(notes.cloned())
+            .chain(notes.into_iter().cloned())
             .chain(self.notes_on_others())
             .collect()
     }

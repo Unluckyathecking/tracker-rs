@@ -3,6 +3,7 @@
 use super::objects;
 use super::remarks::{Headline, say};
 use super::screen::Screen;
+use super::speed::slower;
 use super::theme::{is_short, palette};
 use super::widgets::fits;
 use crate::model::{
@@ -57,9 +58,15 @@ pub fn show(ui: &mut Ui, session: &mut Session, screen: &mut Screen, room: f32, 
         }
     });
     if let Some(headline) = here {
-        if has_button {
+        let asks = slower::is_first(session, &remarks);
+        if has_button || asks {
             ui.horizontal(|ui| {
-                more_detail(ui, screen, open);
+                if has_button {
+                    more_detail(ui, screen, open);
+                }
+                if asks {
+                    slower::change(ui, session, screen);
+                }
                 headline.show(ui);
             });
         } else {

@@ -2,6 +2,7 @@
 //! the speeds themselves.
 
 mod row;
+pub mod slower;
 
 pub use row::show as beside_tape;
 
@@ -28,6 +29,9 @@ const NOT_A_SPEED: &str =
     "This is not a speed, so nothing was set. Type one number from 1 to 100000, such as 240.";
 const TWO_MEANINGS: &str = "A comma before three digits can mean two things, so nothing was set. Use a point for the decimals, as in 29.97.";
 
+/// The keys that press a button.
+const PRESSES: [Key; 2] = [Key::Enter, Key::Space];
+
 /// The box for a speed that is not in the list, while it is in use.
 #[derive(Clone)]
 pub struct Other {
@@ -39,6 +43,8 @@ pub struct Other {
     wants_keyboard: bool,
     /// Whether the next key replaces all of it.
     is_replaced: bool,
+    /// Whether the key that led here is still down.
+    is_held: bool,
 }
 
 impl Other {
@@ -55,7 +61,19 @@ impl Other {
             refused: None,
             wants_keyboard: false,
             is_replaced: false,
+            is_held: false,
         }
+    }
+
+    /// Give it the keyboard if a button elsewhere has just asked for that. Returns whether
+    /// one has.
+    fn go_to(&mut self, ui: &Ui, screen: &mut Screen) -> bool {
+        let is_wanted = std::mem::take(&mut screen.wants_speed);
+        if is_wanted {
+            self.wants_keyboard = true;
+            self.is_held = ui.input(|i| PRESSES.iter().any(|key| i.key_down(*key)));
+        }
+        is_wanted
     }
 
     fn is_typed(&self) -> bool {
@@ -129,7 +147,8 @@ pub fn button(
     }
     // The button closes it too, without the mouse.
     let is_stuck = was_open && !is_open && button.clicked() && !other.leave(session);
-    if is_refused || is_stuck {
+    let is_wanted = other.go_to(ui, screen);
+    if is_refused || is_stuck || is_wanted {
         Popup::open_id(ui.ctx(), popup);
         is_open = true;
     }
@@ -293,6 +312,9 @@ fn field(
 ) -> Response {
     let edge = Stroke::new(1.0, palette(ui).line);
     ui.visuals_mut().widgets.inactive.bg_stroke = edge;
+    if other.is_held {
+        other.is_held = let_go(ui);
+    }
     let text = TextEdit::singleline(&mut other.text).char_limit(40);
     let field = ui.add(looks(text));
     if std::mem::take(&mut other.wants_keyboard) {
@@ -310,6 +332,18 @@ fn field(
         other.refused = None;
     }
     field
+}
+
+/// Keep a key that is still down from a button out of the box. Returns whether it is.
+fn let_go(ui: &Ui) -> bool {
+    ui.input_mut(|i| {
+        for key in PRESSES {
+            i.consume_key(Modifiers::NONE, key);
+        }
+        i.events
+            .retain(|event| !matches!(event, Event::Text(text) if text == " "));
+        PRESSES.iter().any(|key| i.key_down(*key))
+    })
 }
 
 #[cfg(test)]

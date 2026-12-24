@@ -25,6 +25,7 @@ pub(super) fn notes(
     [
         unscaled(project),
         unknown_rate(project),
+        project.slower_than_clip(),
         repeats::note(&used.points),
         resized(used),
         loose_scale(project),
