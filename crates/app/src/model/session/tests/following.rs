@@ -112,8 +112,13 @@ fn a_new_size_is_followed_again_from_the_click() {
         centre,
         radius: 18.0,
     };
-    let (start, run) = (0, 1);
-    assert_eq!(jobs, [Job::Follow { start, circle, run }]);
+    let follow = Job::Follow {
+        start: 0,
+        end: FRAMES - 1,
+        circle,
+        run: 1,
+    };
+    assert_eq!(jobs, [follow]);
     s.follow_step(&step(0, Ok(tracked(0, 0, 1))));
     s.follow_ended();
     s.undo();

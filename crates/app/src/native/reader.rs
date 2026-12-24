@@ -137,12 +137,12 @@ impl Reader {
     fn steps(&self, order: &Follow) -> Result<(), FollowError> {
         let Follow {
             start,
+            end,
             circle,
             run,
             ref tell,
         } = *order;
-        let mut steps =
-            self.waiting(|| Run::start_on(&self.video, start, usize::MAX, circle, run))?;
+        let mut steps = self.waiting(|| Run::start_on(&self.video, start, end, circle, run))?;
         while let Some(step) = self.waiting(|| steps.next()) {
             let mut step = step?;
             let nothing = Yuv {

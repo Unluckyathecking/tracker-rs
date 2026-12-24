@@ -11,6 +11,7 @@ mod exports;
 mod following;
 mod line;
 mod objects;
+mod range;
 mod saved;
 mod settings;
 mod still;
