@@ -13,6 +13,7 @@ use egui_plot::{
     AxisHints, FilledArea, Line, MarkerShape, Plot, PlotPoint, PlotPoints, PlotResponse,
     PlotTransform, PlotUi, Points, VLine, uniform_grid_spacer,
 };
+use std::ops::{Range, RangeInclusive};
 use tracker_core::geom::Measured;
 
 pub fn show(ui: &mut Ui, session: &mut Session, screen: &Screen) {
@@ -96,13 +97,26 @@ fn plot(ui: &mut Ui, graph: &Graph, now: Option<Dot>) -> PlotResponse<()> {
     } else {
         format!("{} ({})", graph.symbol, graph.unit)
     };
+    let room = ui.available_size();
     let time = AxisHints::new_x()
         .label(words("Time (s)".into()))
-        .formatter(|mark, _| number(mark.value, mark.step_size))
+        .formatter(move |mark, range| {
+            let text = number(mark.value, mark.step_size);
+            let half = 1.0 + 3.7 * text.chars().count() as f32;
+            let fits = is_clear_of_ends(mark.value, range, half / room.x);
+            if fits { text } else { String::new() }
+        })
         .label_spacing(Rangef::new(32.0, 44.0));
     let value = AxisHints::new_y()
         .label(words(across))
-        .formatter(|mark, _| number(mark.value, mark.step_size))
+        .formatter(move |mark, range| {
+            let fits = is_clear_of_ends(mark.value, range, 10.0 / room.y);
+            if fits {
+                number(mark.value, mark.step_size)
+            } else {
+                String::new()
+            }
+        })
         .label_spacing(Rangef::new(16.0, 22.0));
     Plot::new("graph")
         .custom_x_axes(vec![time])
@@ -149,6 +163,26 @@ fn number(value: f64, step: f64) -> String {
     }
 }
 
+/// Whether a number that takes up this part of the axis on each side of its line
+/// can be drawn whole.
+fn is_clear_of_ends(value: f64, range: &RangeInclusive<f64>, part: f32) -> bool {
+    let margin = f64::from(part) * (range.end() - range.start());
+    (range.start() + margin..=range.end() - margin).contains(&value)
+}
+
+/// Where points follow each other closely enough to draw something between them.
+/// Nobody knows how the object moved in a gap.
+fn unbroken(times: &[f64]) -> Vec<Range<usize>> {
+    let steps: Vec<f64> = times.windows(2).map(|pair| pair[1] - pair[0]).collect();
+    let mut sorted = steps.clone();
+    sorted.sort_by(f64::total_cmp);
+    let usual = sorted.get(sorted.len() / 2).copied().unwrap_or(0.0);
+    let gaps = (0..steps.len()).filter(|&i| steps[i] > 3.0 * usual);
+    let ends: Vec<usize> = gaps.map(|i| i + 1).chain([times.len()]).collect();
+    let starts = [0].into_iter().chain(ends.iter().copied());
+    starts.zip(&ends).map(|(from, to)| from..*to).collect()
+}
+
 fn draw(
     plot: &mut PlotUi<'_>,
     graph: &Graph,
@@ -163,11 +197,14 @@ fn draw(
     let per_unit = plot.transform().dpos_dvalue_y().abs();
     let widest = low.iter().zip(&high).map(|(a, b)| b - a);
     if widest.fold(0.0, f64::max) * per_unit > 1.0 {
-        plot.add(
-            FilledArea::new("95 % interval", &times, &low, &high)
-                .fill_color(data.gamma_multiply(0.22))
-                .allow_hover(false),
-        );
+        for part in unbroken(&times) {
+            let (low, high) = (&low[part.clone()], &high[part.clone()]);
+            plot.add(
+                FilledArea::new("95 % interval", &times[part], low, high)
+                    .fill_color(data.gamma_multiply(0.22))
+                    .allow_hover(false),
+            );
+        }
     }
     if let Some(now) = now {
         let line = VLine::new("now", now.time).color(current).width(1.5);
@@ -261,7 +298,7 @@ fn finish(session: &mut Session, handle: Handle) {
 
 #[cfg(test)]
 mod tests {
-    use super::{number, steps};
+    use super::{is_clear_of_ends, number, steps, unbroken};
 
     #[test]
     fn numbers_on_the_axes_are_those_of_their_lines() {
@@ -290,6 +327,26 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn a_number_that_would_be_cut_off_is_left_out() {
+        let range = 0.0..=1.0;
+        let clear =
+            [0.0, 0.04, 0.05, 0.5, 0.95, 0.96, 1.0].map(|v| is_clear_of_ends(v, &range, 0.045));
+        assert_eq!(clear, [false, false, true, true, true, false, false]);
+    }
+
+    #[test]
+    fn nothing_is_drawn_across_a_gap() {
+        let times = [0.0, 0.1, 0.2, 0.4, 0.5, 0.9, 1.0];
+        let parts = |times: &[f64]| -> Vec<(usize, usize)> {
+            let parts = unbroken(times).into_iter();
+            parts.map(|part| (part.start, part.end)).collect()
+        };
+        assert_eq!(parts(&times), [(0, 5), (5, 7)]);
+        assert_eq!(parts(&times[..3]), [(0, 3)]);
+        assert_eq!(parts(&times[..1]), [(0, 1)]);
     }
 
     #[test]
