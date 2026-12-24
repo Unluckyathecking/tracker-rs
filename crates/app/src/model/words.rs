@@ -227,6 +227,17 @@ mod tests {
         assert_eq!(told, "(−3.20 ± 0.20) × 10⁻¹⁰ m");
     }
 
+    /// Which curve suits a fall is for the student to find out.
+    #[test]
+    fn no_hint_tells_which_curve_a_fall_should_have() {
+        for model in Model::ALL {
+            let hint = curve_hint(model).to_lowercase();
+            for told in ["fall", "drop", "throw", "gravity"] {
+                assert!(!hint.contains(told), "{model:?}: {hint}");
+            }
+        }
+    }
+
     #[test]
     fn every_number_of_every_curve_has_words() {
         for model in Model::ALL {

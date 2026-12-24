@@ -222,6 +222,31 @@ fn a_curve_that_misses_its_points_says_so_and_has_no_plus_or_minus() {
     }
 }
 
+#[test]
+fn more_detail_takes_no_room_from_the_graph_on_a_small_screen() {
+    let mut person = Person::at(LAPTOP_AT_200);
+    graph_the_sample(&mut person);
+    person.click("Straight line");
+    let height = person.graph_height();
+    person.click("More detail");
+    assert_eq!(person.graph_height(), height);
+    // All of it can be read, without the first line of it being cut off.
+    assert!(person.sees("Position at t = 0: y0 = "));
+    assert!(person.sees("Each uncertainty is only a lower limit."));
+
+    person.click("Show the video");
+    assert!(!person.sees("Position at t = 0: y0 = "));
+    assert!(person.shows_video());
+
+    // The video is there whenever it has to be clicked, and the rest comes back.
+    person.click("More detail");
+    person.click("Move point");
+    assert!(!person.sees("Position at t = 0: y0 = "));
+    person.click_on_video(demo::pixel(0.0));
+    person.click("Done");
+    assert!(person.sees("Position at t = 0: y0 = "));
+}
+
 /// Or "1.3 m s⁻¹" could be read as "1.3 m".
 #[test]
 fn a_number_and_its_unit_stay_on_one_line() {
