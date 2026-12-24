@@ -196,7 +196,11 @@ pub fn tighten(ui: &mut Ui) {
 }
 
 pub fn is_short(ui: &Ui) -> bool {
-    ui.ctx().content_rect().height() < SHORT
+    is_short_window(ui.ctx())
+}
+
+pub fn is_short_window(ctx: &Context) -> bool {
+    ctx.content_rect().height() < SHORT
 }
 
 /// The size of a button that matters.

@@ -92,7 +92,7 @@ fn a_double_click_or_a_held_key_settles_one_place_only() {
         person.tab_to(name);
         person.hold(Key::Enter);
         assert_eq!(left(&person), one_less, "{name}, held");
-        // The keyboard is still there.
+        // The keyboard is still there, though one place less is in the list.
         person.press(Key::Enter);
         assert_eq!(left(&person).0, LAST[2..], "{name}, pressed again");
     }
@@ -147,6 +147,58 @@ fn the_keyboard_is_enough_to_check_places() {
     person.press(Key::Enter);
     assert_eq!(left(&person), (vec![], LAST[1]));
     assert!(!person.session().object().marks.contains_key(&LAST[2]));
+}
+
+/// The other buttons come and go in a short window.
+#[test]
+fn the_keyboard_stays_on_the_button_for_the_next_place() {
+    let mut person = person_who_lost_it(LAPTOP_AT_200);
+    assert!(person.window.query_by_label("This is right").is_none());
+    person.tab_to("Next place to check");
+    for frame in LAST {
+        person.press(Key::Enter);
+        see_picture(&mut person);
+        assert_eq!(person.session().frame(), frame);
+    }
+    assert!(person.window.query_by_label("This is right").is_some());
+}
+
+/// The object in the sample is never lost, but it moves fast.
+#[test]
+fn a_short_window_keeps_the_room_for_the_graph_until_the_bar_is_wanted() {
+    const NEXT: &str = "Next place to check";
+    let mut person = Person::at(LAPTOP_AT_200);
+    graph_the_sample(&mut person);
+    person.click("Parabola");
+    assert!(person.sees("Note: This object moved fast, so some places may be wrong."));
+    assert!(person.window.query_by_label(NEXT).is_none());
+    let height = person.graph_height();
+    person.tab_to("Look at the places to check");
+    person.press(Key::Enter);
+    person.click(NEXT);
+    let first = person.session().frame();
+    assert_eq!(person.session().look_at()[0], first);
+    see_picture(&mut person);
+    person.click("This is right");
+    assert!(!person.session().to_check().contains(&first));
+    // Nobody can see what the key would answer without the bar.
+    person.click("Look at the places to check");
+    assert!(person.window.query_by_label(NEXT).is_none());
+    assert_eq!(person.graph_height(), height);
+    let left = person.session().to_check();
+    assert!(left.contains(&person.session().frame()));
+    person.press(Key::Y);
+    assert_eq!(person.session().to_check(), left);
+
+    let mut person = Person::at(LAPTOP);
+    graph_the_sample(&mut person);
+    person.find(NEXT);
+    assert!(
+        person
+            .window
+            .query_by_label("Look at the places to check")
+            .is_none()
+    );
 }
 
 /// Nobody should have to save anything to learn that a result uses them.
@@ -215,6 +267,9 @@ fn the_graph_stays_large_enough_above_the_bar() {
         // As a pixel on the screen of the laptop.
         let height = |person: &Person<'_>| LAPTOP.x / size.x * person.graph_height();
         let stopped = height(&person);
+        person.click("Next place to check");
+        see_picture(&mut person);
+        let stopped = stopped.min(height(&person));
         person.click("Finish here");
         let finished = height(&person);
         person.click("Straight line");

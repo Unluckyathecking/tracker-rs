@@ -68,8 +68,8 @@ pub fn act(
         session.stop();
         session.use_tool(None);
     }
-    if to_check::is_seen(session, screen) {
-        let is_meant = screen.takes_answers(ctx);
+    if to_check::is_seen(ctx, session, screen) {
+        let is_meant = screen.is_ready(session.frame()) && screen.takes_answers(ctx);
         if ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Y)) && is_meant {
             session.confirm();
         }

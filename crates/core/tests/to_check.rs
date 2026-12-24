@@ -29,9 +29,10 @@ fn empty() -> Project {
     project
 }
 
+/// It never moves far for its size, which would be a reason of its own to doubt a run.
 fn by_hand(frame: usize) -> Mark {
     let t = frame as f64 / 30.0;
-    Mark::by_hand(t, Point::new(100.0 + 90.0 * t, 50.0 + 80.0 * t * t), 6.0)
+    Mark::by_hand(t, Point::new(100.0 + 90.0 * t, 50.0 + 80.0 * t * t), 8.0)
 }
 
 /// Click in frame `start` and follow; see [`go_on`].
@@ -173,7 +174,9 @@ fn everything_found_again_after_a_miss_is_to_check() {
         .chain(27..29)
         .collect();
     assert_eq!(project.to_check(0), both);
-    assert_eq!(project.check_before(0, 29).unwrap().frames, both);
+    // It asks for the last of them only.
+    let last = &both[both.len() - BEFORE_A_MISS..];
+    assert_eq!(project.check_before(0, 29).unwrap().frames, last);
     // Places that are right already are not asked for again.
     project.confirm(0, &[24]);
     assert_eq!(project.check_before(0, 29).unwrap().frames, [25, 27, 28]);

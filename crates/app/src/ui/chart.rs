@@ -45,7 +45,10 @@ pub fn show(ui: &mut Ui, session: &mut Session, screen: &mut Screen) {
             return;
         }
         let plot = plot(ui, &graph, now);
-        to_check::key(ui, &graph, &plot.transform, session.to_check().len());
+        let key = to_check::key(ui, &graph, &plot.transform, session.to_check().len());
+        if let Some(key) = key {
+            to_check::on_key(ui, key, session, screen);
+        }
         point(ui, session, &graph, &plot);
         stretch(ui, session, &plot.transform);
         units::beside_axes(ui, session, *plot.transform.frame());

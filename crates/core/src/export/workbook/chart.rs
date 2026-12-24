@@ -56,18 +56,21 @@ pub(super) fn write(
     let mut chart = Chart::new(ChartType::Scatter);
     chart.set_width(860).set_height(520);
     add_points(&mut chart, table, &x, &y)?;
+    // The last row that is printed.
+    let mut last = top + VALUES;
     if let Some(fit) = &graph.best_fit {
-        write_fit(sheet, fit, top + VALUES)?;
+        write_fit(sheet, fit, last)?;
+        last += row_number(fit.values.len())?;
         // The values may be read, or copied, without what is above the graph.
         if let Some(warning) = unchecked(table, graph)?.filter(|_| !fit.values.is_empty()) {
-            let row = top + VALUES + 1 + row_number(fit.values.len())?;
-            write_line(sheet, row, &warning)?;
+            last += 1;
+            write_line(sheet, last, &warning)?;
         }
         add_line(&mut chart, fit)?;
     }
     dress(&mut chart, table, graph);
     sheet.insert_chart(top, 0, &chart)?;
-    print_on_one_page(sheet, graph, top + VALUES)
+    print_on_one_page(sheet, last)
 }
 
 /// What a drawing says above the graph about doubts, places to check and the two columns.
@@ -140,16 +143,10 @@ fn add_points(chart: &mut Chart, table: &Table, x: &Place, y: &Place) -> Result<
     Ok(())
 }
 
-/// The graph and the values of the fit, without the columns of numbers beside
+/// The graph and the values of the fit, down to the last row of them, without the columns of numbers beside
 /// them, which would cut the graph into pieces on paper.
-fn print_on_one_page(
-    sheet: &mut Worksheet,
-    graph: &Graph,
-    under: RowNum,
-) -> Result<(), WorkbookError> {
-    let values = graph.best_fit.as_ref().map_or(0, |fit| fit.values.len());
-    // With a line under the values for a warning.
-    sheet.set_print_area(0, 0, under + 1 + row_number(values)?, USED - 1)?;
+fn print_on_one_page(sheet: &mut Worksheet, last: RowNum) -> Result<(), WorkbookError> {
+    sheet.set_print_area(0, 0, last, USED - 1)?;
     sheet.set_landscape().set_print_fit_to_pages(1, 1);
     Ok(())
 }

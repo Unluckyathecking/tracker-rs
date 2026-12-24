@@ -3,11 +3,11 @@
 
 use super::remarks::say;
 use super::screen::Screen;
-use super::theme::{is_short, palette};
+use super::theme::{is_short, is_short_window, palette};
 use crate::model::{Graph, Session, Tool};
 use eframe::egui::{
-    Button, FontId, Frame, Margin, Painter, Panel, Pos2, Rect, ScrollArea, Sense, Shape, Stroke,
-    Ui, Vec2, containers::menu::MenuButton, pos2, vec2,
+    Button, Context, FontId, Frame, Margin, Painter, Panel, Pos2, Rect, Role, ScrollArea, Sense,
+    Shape, Stroke, StrokeKind, Ui, Vec2, WidgetInfo, containers::menu::MenuButton, pos2, vec2,
 };
 use egui_plot::{PlotPoint, PlotTransform};
 use tracker_core::project::ENOUGH;
@@ -27,9 +27,10 @@ fn how_many(count: usize) -> String {
 }
 
 /// Says on the graph what the sign means, in the corner that hides the fewest points.
-pub fn key(ui: &Ui, graph: &Graph, transform: &PlotTransform, count: usize) {
+/// Returns where.
+pub fn key(ui: &Ui, graph: &Graph, transform: &PlotTransform, count: usize) -> Option<Rect> {
     if count == 0 {
-        return;
+        return None;
     }
     let p = palette(ui);
     let painter = ui.painter();
@@ -51,23 +52,49 @@ pub fn key(ui: &Ui, graph: &Graph, transform: &PlotTransform, count: usize) {
         let dots = dots.map(|at| transform.position_from_point(&PlotPoint::from(at)));
         dots.filter(|at| covered.contains(*at)).count()
     };
-    let Some((x, y)) = corners.into_iter().min_by_key(hides) else {
-        return;
-    };
+    let (x, y) = corners.into_iter().min_by_key(hides)?;
     let rect = Rect::from_min_size(pos2(x, y), size);
     painter.rect_filled(rect, 3.0, p.panel.gamma_multiply(0.9));
     let at = rect.left_center() + vec2(13.0, 1.0);
     sign(painter, at, 5.0, Stroke::new(1.5, p.data));
     painter.galley(rect.min + vec2(23.0, 3.0), text, p.ink);
+    Some(rect)
 }
 
-/// How many there are, where they are, and what to do with the one on show.
+/// In a short window the graph needs the room of the bar. Where nothing worse is known than
+/// that the object moved fast, the bar waits to be asked for.
+fn is_optional(ctx: &Context, session: &Session) -> bool {
+    is_short_window(ctx) && session.is_check_advice() && session.can_check()
+}
+
+/// The key of the graph is the button for the bar, where that is optional.
+pub fn on_key(ui: &Ui, key: Rect, session: &Session, screen: &mut Screen) {
+    if !is_optional(ui.ctx(), session) {
+        return;
+    }
+    let button = ui.interact(key, ui.scope_id().with("look at places"), Sense::click());
+    let name = "Look at the places to check";
+    button.widget_info(|| WidgetInfo::selected(Role::Button, true, screen.checks, name));
+    let look = ui.style().interact_selectable(&button, screen.checks);
+    let edge = Stroke::new(look.bg_stroke.width.max(1.0), look.fg_stroke.color);
+    ui.painter().rect_stroke(key, 3.0, edge, StrokeKind::Inside);
+    if button.on_hover_text(name).clicked() {
+        screen.checks = !screen.checks;
+    }
+}
+
+/// How many there are, where they are, and what to do with the one on show. The buttons come
+/// before the list, as the keyboard would move to the next button when a place goes.
 pub fn bar(ui: &mut Ui, session: &mut Session, screen: &Screen) {
     let places = session.to_check();
     if places.is_empty() || !session.can_check() {
         return;
     }
-    let margin = Margin::symmetric(12, if is_short(ui) { 2 } else { 6 });
+    if is_optional(ui.ctx(), session) && !screen.checks {
+        return;
+    }
+    let short = is_short(ui);
+    let margin = Margin::symmetric(12, if short { 2 } else { 6 });
     let (p, warns) = (palette(ui), !session.is_check_advice());
     let fill = if warns { p.alert } else { p.card };
     let frame = Frame::new().fill(fill).inner_margin(margin);
@@ -75,13 +102,31 @@ pub fn bar(ui: &mut Ui, session: &mut Session, screen: &Screen) {
         .frame(frame)
         .show_separator_line(false)
         .show(ui, |ui| {
-            say(ui, &session.about_to_check(), warns);
+            let words = session.about_to_check();
+            if short && !places.contains(&session.frame()) {
+                return brief(ui, session, &places, &words);
+            }
+            say(ui, &words, warns);
             ui.horizontal_wrapped(|ui| {
-                ui.spacing_mut().item_spacing.x = 5.0;
-                list(ui, session, &places);
+                ui.spacing_mut().item_spacing.x = if short { 3.0 } else { 5.0 };
+                next(ui, session, &places);
                 controls(ui, session, screen, &places);
+                list(ui, session, &places);
             });
         });
+}
+
+/// While there is nothing to judge, the graph needs the room more than the other buttons.
+fn brief(ui: &mut Ui, session: &mut Session, places: &[usize], words: &str) {
+    // In place of the words above, so that the keyboard stays on the button.
+    ui.skip_ahead_auto_ids(1);
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = 5.0;
+        next(ui, session, places);
+        list(ui, session, places);
+        let warns = !session.is_check_advice();
+        ui.vertical(|ui| say(ui, words, warns));
+    });
 }
 
 /// Every place by its time. They go into a menu if they would not fit.
@@ -131,15 +176,18 @@ fn place(ui: &mut Ui, session: &mut Session, frame: usize) {
     button.accessible_name(format!("Place to check at {time}"));
 }
 
-/// Whether the user can judge the place in the frame asked for. Nobody can before its
-/// picture is on show.
-pub fn is_seen(session: &Session, screen: &Screen) -> bool {
+/// Whether the user can see that the place in the frame asked for is to be judged.
+pub fn is_seen(ctx: &Context, session: &Session, screen: &Screen) -> bool {
     let here = session.frame();
-    let has_picture = screen.is_ready(here) && !screen.is_blank();
-    has_picture && session.can_check() && session.to_check().contains(&here)
+    let has_bar = screen.checks || !is_optional(ctx, session);
+    has_bar && session.can_check() && can_judge(screen, here, &session.to_check())
 }
 
-fn controls(ui: &mut Ui, session: &mut Session, screen: &Screen, places: &[usize]) {
+fn can_judge(screen: &Screen, here: usize, places: &[usize]) -> bool {
+    places.contains(&here) && !(screen.is_ready(here) && screen.is_blank())
+}
+
+fn next(ui: &mut Ui, session: &mut Session, places: &[usize]) {
     let here = session.frame();
     let look_at = session.look_at().len();
     let name = if look_at == ENOUGH && places.len() > ENOUGH && !places.contains(&here) {
@@ -149,15 +197,20 @@ fn controls(ui: &mut Ui, session: &mut Session, screen: &Screen, places: &[usize
     };
     let next = ui.button(name);
     if next.on_hover_text("Go to the next one.").clicked() {
-        session.check_after(here);
+        session.check_after(session.frame());
     }
-    let is_seen = is_seen(session, screen);
-    // Two of these go on to the next place, which the same press may not settle as well. A
-    // button that is greyed out would lose the keyboard.
-    let is_meant = screen.takes_answers(ui.ctx());
+}
+
+fn controls(ui: &mut Ui, session: &mut Session, screen: &Screen, places: &[usize]) {
+    let here = session.frame();
+    // Nobody can judge a place before its picture is on show. Two of these go on to the next
+    // place, which the same press may not settle as well. A button that is greyed out would
+    // lose the keyboard, so they only ignore a press that comes too soon.
+    let can_judge = can_judge(screen, here, places);
+    let is_meant = screen.is_ready(here) && screen.takes_answers(ui.ctx());
     let hint = "Go to a place to check first.";
     let mut button = |name: &str, does: &str| {
-        let button = ui.add_enabled(is_seen, Button::new(name));
+        let button = ui.add_enabled(can_judge, Button::new(name));
         let button = button.on_hover_text(does).on_disabled_hover_text(hint);
         button.clicked() && is_meant
     };
@@ -192,9 +245,20 @@ mod tests {
     fn nobody_can_judge_a_place_without_its_picture() {
         let mut session = followed(20..FRAMES);
         assert!(session.check_after(20));
-        let window = Harness::builder()
-            .with_size([1366.0, 200.0])
-            .build_ui(move |ui| bar(ui, &mut session, &Screen::default()));
+        let (project, at) = (session.project().clone(), session.frame());
+        let mut window = Harness::builder()
+            .with_size([1366.0, 768.0])
+            .build_ui_state(|ui, session| bar(ui, session, &Screen::default()), session);
+        for name in ["This is right", "Move", "Remove"] {
+            window.get_by_label(name).click();
+            window.run();
+            let session = window.state();
+            assert_eq!((session.project(), session.frame()), (&project, at));
+            assert!(session.tool().is_none(), "{name}");
+        }
+        // Elsewhere there is nothing to judge.
+        window.state_mut().show(0);
+        window.run();
         for name in ["This is right", "Move", "Remove"] {
             let button = window.get_by_label(name);
             assert!(button.accesskit_node().is_disabled(), "{name}");
@@ -230,6 +294,8 @@ mod tests {
         );
         let all = window.state().to_check();
         assert_eq!(all.len(), FRAMES - 2);
+        window.state_mut().check_after(0);
+        window.run();
         window.get_by_label("To check (58)").click();
         window.run();
         let places = window.query_all_by_label_contains("Place to check at");
@@ -238,6 +304,11 @@ mod tests {
         let whole = Rect::from_min_size(Pos2::ZERO, size.into());
         let button = window.get_by_label("Mark these by hand").rect();
         assert!(whole.contains_rect(button), "{button:?}");
+        // All of them are in one row.
+        for name in ["Next place to check", "To check (58)"] {
+            let other = window.get_by_label(name).rect();
+            assert!((other.center().y - button.center().y).abs() < 1.0, "{name}");
+        }
         let third = window.state().clock(all[2]);
         window
             .get_by_label(&format!("Place to check at {third}"))

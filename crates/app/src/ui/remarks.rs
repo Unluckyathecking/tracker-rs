@@ -7,7 +7,7 @@ use crate::model::Remark;
 use eframe::egui::{Color32, Label, RichText, TextStyle, Ui};
 
 /// The most serious remark, or its beginning, and how many more there are. Advice is told
-/// with it, however serious the other one is.
+/// with it, however serious the other one is, and never takes its place.
 #[derive(Clone)]
 pub struct Headline {
     text: String,
@@ -22,24 +22,33 @@ impl Headline {
     /// `open` is whether the others show anyway.
     pub fn new(ui: &Ui, remarks: &[Remark], open: bool) -> Option<Self> {
         let first = remarks.first()?;
-        let advice = remarks.iter().skip(1).find(|remark| remark.is_advice);
-        let advice = advice.map(|remark| remark.text.as_str());
-        let more = match remarks.len() - 1 - usize::from(advice.is_some()) {
+        let other = if first.is_advice {
+            remarks.get(1).filter(|_| is_short(ui))
+        } else {
+            remarks.iter().find(|remark| remark.is_advice)
+        };
+        let other = other.map(|remark| remark.text.as_str());
+        let more = match remarks.len() - 1 - usize::from(other.is_some()) {
             n if n > 0 && !open => format!("+{n} more"),
             _ => String::new(),
         };
-        let (text, below) = match advice {
-            Some(advice) if is_short(ui) => (both(ui, &first.text, advice, &more), None),
+        let (text, below) = match other {
+            Some(other) if is_short(ui) => (both(ui, &first.text, other, &more), None),
             None if is_short(ui) => (beginning(ui, &first.text, &more), None),
-            _ => (told(&first.text, &more), advice.map(str::to_owned)),
+            _ => (told(&first.text, &more), other.map(str::to_owned)),
         };
         let is_whole = |remark: &str| text.contains(remark) || below.as_deref() == Some(remark);
         Some(Self {
-            is_cut: !(is_whole(&first.text) && advice.is_none_or(is_whole)),
+            is_cut: !(is_whole(&first.text) && other.is_none_or(is_whole)),
             is_warning: first.is_warning,
             advice: below,
             text,
         })
+    }
+
+    /// Whether all of a remark is in it.
+    pub fn tells(&self, remark: &Remark) -> bool {
+        self.text.contains(&remark.text) || self.advice.as_ref() == Some(&remark.text)
     }
 
     pub fn show(&self, ui: &mut Ui) {
@@ -147,7 +156,7 @@ mod tests {
         };
         let warning = format!("{SHORT} Positions can jump by about a pixel there.");
         let all = [warning.clone(), "You left out 1 point.".into()].map(Remark::warning);
-        let all = [&all[..], &[advice.clone()]].concat();
+        let all = [&all[..], std::slice::from_ref(&advice)].concat();
         for (size, told, is_cut) in [
             (
                 [400.0, 200.0],
@@ -172,8 +181,32 @@ mod tests {
                 headline.show(ui);
             });
             window.run();
-            told.iter().for_each(|text| drop(window.get_by_label(text)));
+            for text in &told {
+                window.get_by_label(text);
+            }
         }
+    }
+
+    /// Nor does it push out what came first until now.
+    #[test]
+    fn an_explanation_stays_in_sight_after_advice() {
+        let remark = |text: &str, is_advice| Remark {
+            text: text.into(),
+            is_warning: false,
+            is_advice,
+        };
+        let advice = remark("Note: This object moved fast. Check some places.", true);
+        let all = [advice, remark(SHORT, false), remark(LONG, false)];
+        let mut window = Harness::builder()
+            .with_size([400.0, 200.0])
+            .build_ui(move |ui| {
+                let headline = Headline::new(ui, &all, false).unwrap();
+                let told = all.each_ref().map(|remark| headline.tells(remark));
+                assert_eq!((headline.is_cut, told), (true, [false, true, false]));
+                headline.show(ui);
+            });
+        window.run();
+        window.get_by_label(&format!("Note: This object moved fast. {SHORT} +1 more"));
     }
 
     #[test]
