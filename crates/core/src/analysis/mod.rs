@@ -6,6 +6,7 @@ mod gaps;
 mod notes;
 mod runs;
 mod show;
+mod split;
 mod zero;
 
 pub use estimates::{Estimate, Estimates};
@@ -43,6 +44,9 @@ pub struct Analysis {
     pub rows: Vec<Row>,
     /// Where points are missing between others, in order of time.
     pub gaps: Vec<Gap>,
+    /// Confirmed bounces, each as the first frame after it, in order of time. Speeds are
+    /// worked out from the points on one side alone, so draw nothing across them.
+    pub bounces: Vec<usize>,
     /// Unit of length.
     pub unit: String,
     /// Things the user should know before trusting the numbers.
@@ -61,13 +65,15 @@ impl Project {
     pub fn analyse(&self, object: &TrackedObject) -> Result<Analysis, CalibrationError> {
         let mapping = self.mapping()?;
         let used = runs::used(self, object, &mapping);
-        let rows = runs::rows(self, &used.points, &mapping);
+        let rows = runs::rows(self, object, &used.points, &mapping);
         let gaps = gaps::find(self, object, &rows);
+        let bounces = split::between(object, &rows);
         Ok(Analysis {
-            notes: notes::notes(self, object, &used, &rows, &gaps),
+            notes: notes::notes(self, object, &used, &rows, (&gaps, &bounces)),
             zero: ZeroError::new(self, object, &mapping, &rows),
             rows,
             gaps,
+            bounces,
             unit: self.calibration.unit().to_owned(),
             scale_error: self.calibration.scale_uncertainty(),
             not_covered: self.calibration.not_covered(),
@@ -119,6 +125,12 @@ impl Analysis {
         Measured::new(own.value, own.sigma.hypot(zero).hypot(clicks))
     }
 
+    /// The point in a frame, if there is one.
+    pub fn row(&self, frame: usize) -> Option<&Row> {
+        let at = self.rows.binary_search_by_key(&frame, |row| row.frame);
+        at.ok().map(|at| &self.rows[at])
+    }
+
     /// A curve through one axis. Its `t` counts from [`Project::zero`], as in
     /// the table. Uncertainties include the clicks and the scale. Show
     /// [`Analysis::about_fit`] with it.
@@ -165,7 +177,8 @@ impl Analysis {
             with_scale(placed, self.scale_error, *lengths)
         });
         let parameters = parameters.collect();
-        let notes = self.off_the_curve(choice, &runs, &found);
+        let mut notes = self.off_the_curve(choice, &runs, &found);
+        notes.extend(self.across(&runs));
         Ok((
             Fit {
                 parameters,

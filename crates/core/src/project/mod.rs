@@ -6,7 +6,7 @@ mod parts;
 mod room;
 mod write;
 
-pub use check::quoted;
+pub use check::{MOST_BOUNCES, quoted};
 pub use file::ProjectError;
 pub use room::Parts;
 pub use write::write_whole;
@@ -91,7 +91,8 @@ pub struct TrackedObject {
     /// Frames whose marks are kept but not used.
     #[serde(default)]
     pub left_out: BTreeSet<usize>,
-    /// The first frame after each bounce or hit that the user has confirmed. It tells
+    /// The first frame after each bounce or hit that the user has confirmed, up to
+    /// [`MOST_BOUNCES`]. It tells
     /// of the video and not of the marks, so it stays when those change.
     #[serde(default)]
     pub bounces: BTreeSet<usize>,

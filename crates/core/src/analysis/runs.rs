@@ -1,6 +1,6 @@
 //! Which marks are used, and how certain each one is.
 
-use super::{Row, click_error};
+use super::{Row, click_error, split};
 use crate::calibration::{CLICK_SIGMA, Mapping};
 use crate::geom::Cov2;
 use crate::kinematics::{Sample, Vector, differentiate_runs, is_usable};
@@ -123,18 +123,26 @@ fn times(cov: Cov2, k: f64) -> Cov2 {
     }
 }
 
-/// Speeds and accelerations, never worked out across a step between two runs.
-pub(super) fn rows(project: &Project, points: &[Point], mapping: &Mapping) -> Vec<Row> {
+/// Speeds and accelerations, never worked out across a step between two runs or across a
+/// bounce.
+pub(super) fn rows(
+    project: &Project,
+    object: &TrackedObject,
+    points: &[Point],
+    mapping: &Mapping,
+) -> Vec<Row> {
     // Places put by hand share nothing, so together they count as one run. They are
     // so much rougher than tracking that each kind is judged by itself.
-    let mut runs: BTreeMap<Option<u32>, Vec<&Point>> = BTreeMap::new();
-    for point in points {
-        runs.entry(point.run).or_default().push(point);
+    let mut runs: BTreeMap<(Option<u32>, usize), Vec<&Point>> = BTreeMap::new();
+    let sides = split::sides(object, points.iter().map(|point| point.frame));
+    for (point, side) in points.iter().zip(sides) {
+        runs.entry((point.run, side)).or_default().push(point);
     }
-    let by_hand: Vec<Vec<&Point>> = runs.remove(&None).into_iter().collect();
-    let followed: Vec<Vec<&Point>> = runs.into_values().collect();
+    let (by_hand, followed): (Vec<_>, Vec<_>) =
+        runs.into_iter().partition(|((run, _), _)| run.is_none());
     let mut rows = Vec::with_capacity(points.len());
     for kind in [by_hand, followed] {
+        let kind: Vec<Vec<&Point>> = kind.into_iter().map(|(_, points)| points).collect();
         let samples: Vec<Vec<Sample>> = kind
             .iter()
             .map(|run| run.iter().map(|p| p.sample).collect())

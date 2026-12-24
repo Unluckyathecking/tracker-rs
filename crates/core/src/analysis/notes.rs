@@ -1,7 +1,7 @@
 //! What the user should know before trusting the numbers.
 
 use super::runs::{Used, is_wanted};
-use super::{Gap, Row};
+use super::{Gap, Row, split};
 use crate::project::{Project, TrackedObject, quoted};
 use crate::table::{Decimal, Value};
 use std::collections::{BTreeMap, BTreeSet};
@@ -17,7 +17,7 @@ pub(super) fn notes(
     object: &TrackedObject,
     used: &Used,
     rows: &[Row],
-    gaps: &[Gap],
+    (gaps, bounces): (&[Gap], &[usize]),
 ) -> Vec<String> {
     if object.marks.is_empty() {
         return Vec::new();
@@ -31,6 +31,7 @@ pub(super) fn notes(
         missing(gaps),
         lost_at_end(project, object, rows),
         restarted(rows),
+        split::note(bounces),
         without_speed(rows),
         resized(used),
         loose_scale(project),
