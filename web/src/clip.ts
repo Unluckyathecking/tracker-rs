@@ -54,13 +54,16 @@ export class Clip {
   readonly height: number;
   /** Seconds from the first frame to each. */
   readonly times: Float64Array;
+  /** Why light must not be measured in this clip, to show the student, or null. */
+  readonly noLight: string | null;
 
-  private constructor(line: Line, name: string, { width, height, times }: Info) {
+  private constructor(line: Line, name: string, { width, height, times, noLight }: Info) {
     this.#line = line;
     this.name = name;
     this.width = width;
     this.height = height;
     this.times = times;
+    this.noLight = noLight;
   }
 
   /** Throws a `Problem`, worded for the student, if the clip cannot be used. */
