@@ -1,0 +1,100 @@
+//! Axes, speed of filming, and what the graph shows.
+
+use super::Session;
+use crate::model::graph::{Kind, Way};
+use tracker_core::fit::Model;
+use tracker_core::geom::Point;
+use tracker_core::project::{FitChoice, Project};
+
+/// Frames a second that a project can be saved with.
+const RATES: std::ops::RangeInclusive<f64> = 1e-9..=1e18;
+
+impl Session {
+    /// Move the zero point of the axes.
+    pub fn move_zero(&mut self, to: Point) {
+        let to = self.inside(to);
+        self.adjust("zero point", |p| p.calibration.origin = Some(to));
+    }
+
+    /// Turn the axes, in radians anticlockwise.
+    pub fn turn_axes(&mut self, angle: f64) {
+        if angle.is_finite() {
+            self.adjust("direction of the axes", |p| p.calibration.angle = angle);
+        }
+    }
+
+    pub fn set_window(&mut self, window: usize) {
+        self.adjust("smoothing", |p| p.window = window);
+    }
+
+    /// Frames a second when filmed, for a clip that plays in slow motion. A rate that
+    /// makes no sense changes nothing.
+    pub fn set_filmed_at(&mut self, rate: Option<f64>) {
+        if rate.is_none_or(|r| RATES.contains(&r)) {
+            self.adjust("filming speed", |p| p.filmed_at = rate);
+        }
+    }
+
+    /// Draw a best-fit curve through the position being shown, or none.
+    pub fn set_curve(&mut self, model: Option<Model>) {
+        let (Some(axis), object) = (self.way().axis(), self.object) else {
+            return;
+        };
+        self.edit("best fit", |p| {
+            let fit = &mut p.objects[object].fit;
+            let between = fit.and_then(|f| f.between);
+            *fit = model.map(|model| FitChoice {
+                axis,
+                model,
+                between,
+            });
+        });
+    }
+
+    /// Fit only from the point nearest one time to the point nearest another, in the
+    /// seconds of the graph.
+    pub fn set_stretch(&mut self, between: Option<(f64, f64)>) {
+        // The project keeps the time in the video, which the point itself has. Working
+        // it out from the graph's could miss the point by a rounding error.
+        let at = |time: f64| self.nearest_row(time).map(|row| row.video_time);
+        let between = between.and_then(|(a, b)| Some((at(a.min(b))?, at(a.max(b))?)));
+        let object = self.object;
+        self.adjust("part of the motion", |p| {
+            if let Some(fit) = &mut p.objects[object].fit {
+                fit.between = between;
+            }
+        });
+    }
+
+    pub fn kind(&self) -> Kind {
+        self.chosen.map_or(Kind::Position, |c| c.0)
+    }
+
+    pub fn way(&self) -> Way {
+        self.chosen
+            .map_or_else(|| Way::clearest(&self.worked.analysis.rows), |c| c.1)
+    }
+
+    /// Choose what to draw. A best-fit curve moves with it from x to y.
+    pub fn draw(&mut self, kind: Kind, way: Way) {
+        let way = match (kind, way) {
+            (Kind::Position, Way::Overall) => Way::clearest(&self.worked.analysis.rows),
+            _ => way,
+        };
+        self.chosen = Some((kind, way));
+        let (Some(axis), Some(fit)) = (way.axis(), self.object().fit) else {
+            return;
+        };
+        if fit.axis == axis {
+            return;
+        }
+        let object = self.object;
+        let turn = |p: &mut Project| p.objects[object].fit = Some(FitChoice { axis, ..fit });
+        if self.is_settled() {
+            self.edit("best fit", turn);
+        } else {
+            // Points still arriving belong to the same step as those before.
+            self.history.extend(turn);
+        }
+    }
+}

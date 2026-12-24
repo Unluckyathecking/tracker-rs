@@ -4,18 +4,22 @@
 //! version for the browser can share it. Work of that kind is asked for with a
 //! [`Job`] and its results come back as [`News`].
 
+mod graph;
 mod history;
 mod job;
 mod length;
 mod pictures;
+mod session;
 #[cfg(test)]
 mod testing;
 mod words;
 
+pub use graph::{Dot, Graph, Kind, Way};
 pub use history::History;
 pub use job::{Clip, Engine, Job, News, NoVideo, Opened, Picture, Version, is_project};
 pub use length::Unit;
 pub use pictures::Pictures;
+pub use session::{Aim, End, Session, Step, Tool, Trouble};
 pub use words::{
     advice, curve_hint, curve_name, equation, main_parameter, parameters, tidy_unit, told,
 };

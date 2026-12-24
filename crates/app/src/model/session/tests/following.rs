@@ -1,0 +1,146 @@
+use super::*;
+
+#[test]
+fn losing_the_object_shows_where_and_one_click_carries_on() {
+    let mut s = lost();
+    let trouble = s.trouble().unwrap();
+    assert_eq!((trouble.frame, trouble.why), (20, Miss::Unlike));
+    assert_eq!((s.frame(), s.aim()), (20, Aim::Object(Tool::Follow)));
+    let run = follow(&mut s, 25, FRAMES);
+    s.follow_ended();
+    assert!(s.trouble().is_none());
+    assert_eq!(frames(&s).len(), FRAMES - 5);
+    // A run of its own, as its click has an error of its own.
+    assert_eq!(run, 1);
+}
+
+#[test]
+fn a_miss_that_was_made_good_is_not_trouble() {
+    let mut s = session();
+    s.skip_length();
+    let run = follow(&mut s, 0, 5);
+    missed(&mut s, 5, Miss::Vague);
+    for frame in 6..10 {
+        s.follow_step(&step(frame, Ok(tracked(frame, 0, run))));
+    }
+    s.follow_ended();
+    assert!(s.trouble().is_none());
+    assert_eq!(frames(&s).len(), 9);
+}
+
+#[test]
+fn a_whole_run_is_undone_at_once_and_redone() {
+    let mut s = finished();
+    s.undo();
+    assert!(frames(&s).is_empty());
+    assert_eq!(s.step(), Step::Object);
+    s.redo();
+    assert_eq!((frames(&s).len(), s.step()), (FRAMES, Step::Graph));
+    s.undo();
+    s.undo();
+    assert_eq!((s.step(), s.can_undo()), (Step::Length, None));
+}
+
+#[test]
+fn undoing_during_a_run_stops_it() {
+    let mut s = session();
+    set_length(&mut s, "1");
+    let run = follow(&mut s, 0, 10);
+    s.undo();
+    assert_eq!(s.take_jobs(), [Job::StopFollowing]);
+    s.follow_step(&step(10, Ok(tracked(10, 0, run))));
+    assert!(frames(&s).is_empty());
+}
+
+#[test]
+fn a_new_click_clears_old_tracking_ahead_but_nothing_put_by_hand() {
+    let mut s = finished();
+    s.use_tool(Some(Tool::Mark));
+    s.click(50, place(50));
+    s.use_tool(Some(Tool::Follow));
+    let run = follow(&mut s, 30, 40);
+    for frame in 40..50 {
+        missed(&mut s, frame, Miss::Unlike);
+    }
+    s.follow_ended();
+    let expected: Vec<usize> = (0..40).chain([50]).collect();
+    assert_eq!(frames(&s), expected);
+    let runs = |f: usize| s.object().marks[&f].run;
+    assert_eq!((runs(29), runs(30), runs(50)), (Some(0), Some(run), None));
+}
+
+#[test]
+fn points_from_where_it_went_wrong_can_be_taken_away() {
+    let mut s = finished();
+    s.show(35);
+    s.went_wrong_here();
+    assert_eq!(frames(&s), (0..35).collect::<Vec<_>>());
+    assert_eq!((s.frame(), s.aim()), (35, Aim::Object(Tool::Follow)));
+    s.undo();
+    assert_eq!(frames(&s).len(), FRAMES);
+    s.show(0);
+    s.went_wrong_here();
+    assert_eq!((frames(&s).len(), s.step()), (0, Step::Object));
+}
+
+#[test]
+fn a_new_size_is_followed_again_from_the_click() {
+    let mut s = finished();
+    s.show(7);
+    let (centre, radius) = s.outline().unwrap();
+    assert_eq!((centre, radius), (place(7), 12.0));
+    s.resize(15.0);
+    s.resize(18.0);
+    assert_eq!(s.outline().unwrap().1, 18.0);
+    assert!(s.take_jobs().is_empty());
+    s.use_size();
+    assert_eq!(s.frame(), 0);
+    let jobs = s.take_jobs();
+    let [Job::Follow { start, target, run }] = &jobs[..] else {
+        panic!("{jobs:?}");
+    };
+    assert_eq!((*start, target.at, *run), (0, place(0), 1));
+    assert_eq!(target.radius, Some(18.0));
+    s.follow_step(&step(0, Ok(tracked(0, 0, 1))));
+    s.follow_ended();
+    s.undo();
+    assert_eq!(frames(&s).len(), FRAMES);
+}
+
+#[test]
+fn a_place_put_by_hand_has_no_outline_to_resize() {
+    let mut s = session();
+    s.skip_length();
+    s.use_tool(Some(Tool::Mark));
+    s.click(3, place(3));
+    s.show(3);
+    s.resize(30.0);
+    s.use_size();
+    assert!(s.outline().is_none() && s.take_jobs().is_empty());
+}
+
+#[test]
+fn stopping_after_a_miss_still_says_why() {
+    let mut s = session();
+    s.skip_length();
+    follow(&mut s, 0, 10);
+    missed(&mut s, 10, Miss::Edge);
+    missed(&mut s, 11, Miss::Edge);
+    s.stop();
+    let trouble = s.trouble().unwrap();
+    assert_eq!((trouble.frame, trouble.why), (10, Miss::Edge));
+    assert_eq!((s.frame(), s.aim()), (10, Aim::Object(Tool::Follow)));
+}
+
+#[test]
+fn undo_before_anything_was_found_only_stops_the_run() {
+    let mut s = session();
+    set_length(&mut s, "1");
+    s.click(0, place(0));
+    started(&mut s);
+    assert!(s.can_undo().is_some());
+    s.undo();
+    assert_eq!(s.take_jobs(), [Job::StopFollowing]);
+    assert!(s.is_done(Step::Length));
+    assert_eq!(s.aim(), Aim::Object(Tool::Follow));
+}

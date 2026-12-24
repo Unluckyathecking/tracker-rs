@@ -1,6 +1,6 @@
 //! Pictures kept ready to show, and which to ask for next.
 
-use super::{Clip, Job, Picture};
+use super::{Clip, Job, Picture, Session};
 use std::collections::{BTreeMap, BTreeSet};
 use tracker_core::image::Yuv;
 
@@ -89,15 +89,25 @@ impl Pictures {
         }
     }
 
+    /// What to ask for next, if anything. While an object is being followed, that
+    /// brings the pictures.
+    pub fn next(&mut self, session: &Session) -> Option<Job> {
+        if session.is_following() {
+            self.give_up_waiting();
+            return None;
+        }
+        self.ask(session.frame(), &session.clip)
+    }
+
     /// Expect nothing more of what was asked for. Following takes the place of
     /// showing, so the rest of it will not come.
-    pub fn give_up_waiting(&mut self) {
+    fn give_up_waiting(&mut self) {
         self.asked = None;
     }
 
     /// What to ask for so that `frame` and those after it are ready. Nothing if
     /// they are here, on their way, or cannot be shown.
-    pub fn ask(&mut self, frame: usize, clip: &Clip) -> Option<Job> {
+    fn ask(&mut self, frame: usize, clip: &Clip) -> Option<Job> {
         let bytes = Yuv::byte_len(clip.width, clip.height).max(1);
         // The nearest are kept, on both sides alike. Asking for one that has to go
         // again at once would never end.
@@ -128,6 +138,8 @@ impl Pictures {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::model::testing::session;
+    use tracker_core::geom::Point;
 
     /// A clip of 100 frames.
     fn clip(width: usize, height: usize) -> Clip {
@@ -230,6 +242,19 @@ mod tests {
                 assert!(pictures.bytes <= BUDGET);
             }
         }
+    }
+
+    #[test]
+    fn following_brings_its_own_pictures() {
+        let mut pictures = Pictures::default();
+        let mut session = session();
+        assert!(pictures.next(&session).is_some());
+        session.skip_length();
+        session.click(0, Point::new(100.0, 300.0));
+        assert!(pictures.next(&session).is_none());
+        session.follow_ended();
+        // What was asked for before never came.
+        assert_eq!(asked(pictures.next(&session)), Some((0, 24)));
     }
 
     #[test]
