@@ -28,6 +28,9 @@ struct Strip<'a> {
     fields: Vec<Field<'a>>,
 }
 
+/// Stands where the size of an uncertainty would.
+const NOT_KNOWN: &str = "not known";
+
 /// Doubts that mean the values of a curve may be worth little.
 fn warnings(doubts: &[Doubt]) -> Vec<String> {
     let serious = doubts.iter().filter(|doubt| doubt.is_warning());
@@ -65,18 +68,22 @@ fn strips(table: &Table) -> Vec<Strip<'_>> {
 }
 
 fn column_strips(column: &Column) -> Vec<Strip<'_>> {
-    let field = |value: &Option<Value>, part: fn(Value) -> Option<f64>| {
+    let number = |value: &Option<Value>, part: fn(Value) -> Option<f64>| {
         let number = value.and_then(|v| Some(Field::Number(part(v)?, v.last_place())));
         number.unwrap_or(Field::Empty)
+    };
+    let half = |value: &Option<Value>| match value {
+        Some(value) if value.is_not_known() => Field::Text(NOT_KNOWN),
+        _ => number(value, Value::half),
     };
     let (fields, halves) = match &column.cells {
         Cells::Text(notes) => (notes.iter().map(|n| Field::Text(n)).collect(), Vec::new()),
         Cells::Numbers(values) => (
             values
                 .iter()
-                .map(|v| field(v, |v| Some(v.value())))
+                .map(|v| number(v, |v| Some(v.value())))
                 .collect(),
-            values.iter().map(|v| field(v, Value::half)).collect(),
+            values.iter().map(half).collect(),
         ),
     };
     let main = Strip {
