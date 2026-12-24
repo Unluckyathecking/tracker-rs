@@ -1,8 +1,8 @@
 //! Each stage on one clip, timed by itself.
 
 use crate::clips::Track;
-use crate::ffmpeg::{describe, drain, list, milliseconds, reading, run, together};
-use crate::scrub;
+use crate::ffmpeg::{drain, milliseconds, reading, run};
+use crate::{opening, scrub};
 use anyhow::{Context, Result, ensure};
 use std::hint::black_box;
 use std::path::Path;
@@ -23,22 +23,30 @@ const BLOCK: usize = 32;
 pub type Rows = Vec<(String, f64)>;
 type Found = Vec<Result<Mark, Miss>>;
 
-pub fn once(clip: &Path) -> Result<Rows> {
+/// Time one part, or all of them.
+pub fn once(clip: &Path, part: &str) -> Result<Rows> {
     let mut rows = Rows::new();
     let mut add = |name: &str, value: f64| rows.push((name.to_owned(), value));
-    // These come first, as the first use of ffmpeg asks it which options it has.
+    let wanted = |name: &str| part == "all" || part == name;
+    // This comes first, as the first use of ffmpeg asks it which options it has.
     let begun = Instant::now();
     let video = Video::open(clip)?;
-    add("open, ms", milliseconds(begun));
-    add("open to first picture shown, ms", first(&video, begun)?);
-    add(
-        "first picture once open, ms",
-        first(&video, Instant::now())?,
-    );
-    parts_of_opening(clip, &video, &mut add)?;
-    decoding(clip, &video, &mut add)?;
-    following(&video, &mut add)?;
-    scrub::jumping(clip, &video, &mut add)?;
+    if wanted("opening") {
+        add("open, ms", milliseconds(begun));
+        add("open to first picture shown, ms", first(&video, begun)?);
+        let again = first(&video, Instant::now())?;
+        add("first picture once open, ms", again);
+        opening::parts(clip, &video, &mut add)?;
+    }
+    if wanted("decoding") {
+        decoding(clip, &video, &mut add)?;
+    }
+    if wanted("following") {
+        following(&video, &mut add)?;
+    }
+    if wanted("jumping") {
+        scrub::jumping(clip, &video, &mut add)?;
+    }
     Ok(rows)
 }
 
@@ -47,31 +55,6 @@ fn first(video: &Video, begun: Instant) -> Result<f64> {
     let mut frames = video.frames(0, SHOWN)?;
     frames.next().context("no picture")??;
     Ok(milliseconds(begun))
-}
-
-fn parts_of_opening(clip: &Path, video: &Video, add: &mut impl FnMut(&str, f64)) -> Result<()> {
-    let mut idle = std::process::Command::new(tracker_core::video::find_ffmpeg()?);
-    add(
-        "ffmpeg starting and stopping, ms",
-        run(idle.arg("-version"))?.0,
-    );
-    add(
-        "open: describe first frame, ms",
-        run(&mut describe(clip)?)?.0,
-    );
-    add("open: list times, ms", run(&mut list(clip)?)?.0);
-    let both = together(&mut describe(clip)?, &mut list(clip)?)?;
-    add("trial: both at once, ms", both);
-    // One run can describe the first frame and hand over its picture.
-    let (width, height) = SHOWN.size(video.width, video.height);
-    let filters = format!("scale={width}:{height},setsar=1,showinfo=checksum=0,format=rgba");
-    let mut picture = reading(clip, "info", None)?;
-    picture
-        .args(["-vf", &filters, "-frames:v", "1"])
-        .args(["-f", "rawvideo", "-"]);
-    let shown = together(&mut picture, &mut list(clip)?)?;
-    add("trial: first picture and times at once, ms", shown);
-    Ok(())
 }
 
 fn decoding(clip: &Path, video: &Video, add: &mut impl FnMut(&str, f64)) -> Result<()> {
@@ -214,6 +197,20 @@ fn accuracy(track: &Track, found: &Found, states: &[State], add: &mut impl FnMut
     add("frames", found.len() as f64);
     add("frames missed", (found.len() - off.len()) as f64);
     add("typical error of position, px", mean(&squares).sqrt());
+    // How far the middle was placed from the click, which every later frame shares.
+    let from_click = |m: &Mark| m.pixel - track.at(m.time);
+    if let Some(shift) = found.iter().flatten().next().map(from_click) {
+        let squares: Vec<f64> = found
+            .iter()
+            .flatten()
+            .map(|m| from_click(m).distance(shift).powi(2))
+            .collect();
+        add("shift of the middle when clicked, px", shift.length());
+        add(
+            "typical error apart from that shift, px",
+            mean(&squares).sqrt(),
+        );
+    }
     add(
         "worst error of position, px",
         off.iter().copied().fold(0.0, f64::max),

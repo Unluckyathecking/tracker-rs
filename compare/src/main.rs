@@ -2,6 +2,7 @@
 
 mod clips;
 mod ffmpeg;
+mod opening;
 mod scrub;
 mod stages;
 
@@ -16,14 +17,17 @@ fn main() -> Result<()> {
     let words: Vec<&str> = words.iter().map(String::as_str).collect();
     match words[..] {
         ["make", folder, frames] => clips::make(Path::new(folder), frames.parse()?),
-        ["time", folder, repeats] => time(Path::new(folder), repeats.parse()?),
-        ["once", clip] => {
-            for (name, value) in stages::once(Path::new(clip))? {
+        ["time", folder, repeats] => time(Path::new(folder), repeats.parse()?, "all"),
+        ["time", folder, repeats, part] => time(Path::new(folder), repeats.parse()?, part),
+        ["once", clip, part] => {
+            for (name, value) in stages::once(Path::new(clip), part)? {
                 println!("{name}\t{value}");
             }
             Ok(())
         }
-        _ => bail!("use: make <folder> <frames>, or time <folder> <repeats>"),
+        _ => bail!(
+            "use: make <folder> <frames>, or time <folder> <repeats> [opening, decoding, following or jumping]"
+        ),
     }
 }
 
@@ -34,13 +38,13 @@ struct Row {
 }
 
 /// The clips take turns, so that a slow spell on the machine touches them all.
-fn time(folder: &Path, repeats: usize) -> Result<()> {
+fn time(folder: &Path, repeats: usize, part: &str) -> Result<()> {
     let mut rows: Vec<Row> = Vec::new();
     // Round 0 fills the file cache and does not count.
     for round in 0..=repeats {
         for (column, size) in SIZES.iter().enumerate() {
             let clip = folder.join(size.name).with_extension("mp4");
-            let values = apart(&clip)?;
+            let values = apart(&clip, part)?;
             if round == 0 {
                 continue;
             }
@@ -60,10 +64,11 @@ fn time(folder: &Path, repeats: usize) -> Result<()> {
 }
 
 /// One repeat in a process of its own, so that nothing is left over from the last.
-fn apart(clip: &Path) -> Result<Vec<(String, f64)>> {
+fn apart(clip: &Path, part: &str) -> Result<Vec<(String, f64)>> {
     let output = Command::new(env::current_exe()?)
         .arg("once")
         .arg(clip)
+        .arg(part)
         .stderr(Stdio::inherit())
         .output()?;
     ensure!(output.status.success(), "timing {} failed", clip.display());

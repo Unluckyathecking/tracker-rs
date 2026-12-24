@@ -1,6 +1,6 @@
 //! Jumping to frames all over the clip, as when a slider is dragged.
 
-use crate::ffmpeg::{milliseconds, reading, run};
+use crate::ffmpeg::{Look, glimpse, looking, milliseconds};
 use crate::stages::SHOWN;
 use anyhow::{Context, Result};
 use std::path::Path;
@@ -14,7 +14,8 @@ const SMALL: Picture = Picture::Rgba { max_width: 640 };
 
 pub fn jumping(clip: &Path, video: &Video, add: &mut impl FnMut(&str, f64)) -> Result<()> {
     let count = video.frame_count();
-    let (mut now, mut closing, mut trial, mut same) = (vec![], vec![], vec![], 0);
+    let (mut now, mut closing) = (vec![], vec![]);
+    let (mut trial, mut short, mut same) = (vec![], vec![], 0);
     for jump in 1..=JUMPS {
         // Spread over the clip in no particular order.
         let frame = jump * 7919 % count;
@@ -25,9 +26,11 @@ pub fn jumping(clip: &Path, video: &Video, add: &mut impl FnMut(&str, f64)) -> R
         let begun = Instant::now();
         drop(frames);
         closing.push(milliseconds(begun));
-        let (taken, data) = only(clip, video, frame)?;
+        let (taken, data) = only(clip, video, frame, Look::Usual)?;
         trial.push(taken);
-        same += usize::from(data == picture.data);
+        let (taken, other) = only(clip, video, frame, Look::Short)?;
+        short.push(taken);
+        same += usize::from(data == picture.data && other == picture.data);
     }
     add("jump to a frame, ms", middle(&mut now));
     add(
@@ -39,6 +42,7 @@ pub fn jumping(clip: &Path, video: &Video, add: &mut impl FnMut(&str, f64)) -> R
         "trial: jump, converting only the frame shown, ms",
         middle(&mut trial),
     );
+    add("trial: the same with a short look, ms", middle(&mut short));
     add(
         "trial: jumps that gave the same picture, of 20",
         same as f64,
@@ -76,7 +80,7 @@ fn next(video: &Video, picture: Picture) -> Result<f64> {
 
 /// The same picture, but those decoded on the way to it are neither resized nor
 /// handed over.
-fn only(clip: &Path, video: &Video, frame: usize) -> Result<(f64, Vec<u8>)> {
+fn only(clip: &Path, video: &Video, frame: usize, look: Look) -> Result<(f64, Vec<u8>)> {
     let time = video.time(frame);
     let (width, height) = SHOWN.size(video.width, video.height);
     // Half a frame early, as times are rounded.
@@ -84,10 +88,9 @@ fn only(clip: &Path, video: &Video, frame: usize) -> Result<(f64, Vec<u8>)> {
     let filters = format!(
         "select='gte(t,{from:.6})',scale={width}:{height},setsar=1,showinfo=checksum=0,format=rgba"
     );
-    let mut command = reading(clip, "info", (frame > 0).then_some(time))?;
+    let mut command = looking(clip, "info", (frame > 0).then_some(time), look)?;
     command
         .args(["-fps_mode", "passthrough", "-vf", &filters])
-        .args(["-frames:v", "1", "-f", "rawvideo", "-"]);
-    let (taken, output) = run(&mut command)?;
-    Ok((taken, output.stdout))
+        .args(["-f", "rawvideo", "-"]);
+    glimpse(&mut command, SHOWN.bytes(width, height))
 }

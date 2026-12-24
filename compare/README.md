@@ -5,6 +5,7 @@ the first picture, decoding, following, working out the motion, and jumping abou
 
     cargo run --release -- make clips 300
     cargo run --release -- time clips 5
+    cargo run --release -- time clips 5 opening
 
 Clips are 60 frames a second with a key frame each second, at about the bit rate a
 phone uses. The ball does not spin, blur or pass behind anything, so this measures
