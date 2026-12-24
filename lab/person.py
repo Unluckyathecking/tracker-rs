@@ -13,7 +13,7 @@ import hands
 from PIL import ImageChops, ImageGrab
 from sight import Sight
 
-SHOTS, SAVED = Path("shots").resolve(), Path("saved").resolve()
+SHOTS, SAVED = Path("shots", Path(sys.argv[0]).stem).resolve(), Path("saved").resolve()
 MAC, LINUX = sys.platform == "darwin", sys.platform == "linux"
 seen = 0
 
@@ -68,14 +68,15 @@ def start(command):
     return program
 
 
-def choose(path, saves):
+def choose(path, saves, wait=4):
     """Answer the file dialog as this system's users do."""
     time.sleep(4)
     see("dialog")
     if MAC:
         if saves:
             hands.key("a", "main")
-            hands.text(path.name)
+            # This dialog keeps the ending by itself.
+            hands.text(path.stem)
         hands.key("g", "main", "shift")
         time.sleep(2)
         hands.text(str(path.parent if saves else path))
@@ -95,7 +96,7 @@ def choose(path, saves):
             # This dialog completes paths by itself, so the first answer only finds it.
             time.sleep(3)
             hands.click(790, 408)
-    time.sleep(4)
+    time.sleep(wait)
 
 
 def save_table(path):
@@ -137,25 +138,35 @@ def parabola():
     see("parabola")
 
 
-def measure(command):
-    program = start(command)
+def open_sample():
+    """Where the rule is in the sample."""
     see("welcome")
     _, right, middle = wait_for("button", Sight.main_button)
     hands.click(right + 106, middle)
-    x, low, high = wait_for("rule", lambda s: s.header() and s.rule())
+    rule = wait_for("rule", lambda s: s.header() and s.rule())
     settle()
     see("sample")
+    return rule
+
+
+def follow_ball():
+    # A few pixels off its middle, as a person would click.
+    x, y = wait_for("ball", Sight.ball)
+    hands.click(round(x) + 5, round(y) - 4)
+    settle()
+    see("graph")
+
+
+def measure(command):
+    program = start(command)
+    x, low, high = open_sample()
     hands.drag((round(x), round(low)), (round(x), round(high)))
     see("length-drawn")
     hands.text("1")
     hands.key("enter")
     settle()
     see("length-set")
-    # A few pixels off the middle of the ball, as a person would click.
-    x, y = wait_for("ball", Sight.ball)
-    hands.click(round(x) + 5, round(y) - 4)
-    settle()
-    see("graph")
+    follow_ball()
     parabola()
     hands.key("s", "main")
     choose(SAVED / "throw.motion", True)
@@ -189,11 +200,16 @@ def check():
     sys.exit(not (good and same))
 
 
-SHOTS.mkdir(exist_ok=True)
-SAVED.mkdir(exist_ok=True)
-try:
-    measure(sys.argv[1:])
-    reopen(sys.argv[1:])
-finally:
-    see("end")
-check()
+def main():
+    SHOTS.mkdir(parents=True, exist_ok=True)
+    SAVED.mkdir(exist_ok=True)
+    try:
+        measure(sys.argv[1:])
+        reopen(sys.argv[1:])
+    finally:
+        see("end")
+    check()
+
+
+if __name__ == "__main__":
+    main()

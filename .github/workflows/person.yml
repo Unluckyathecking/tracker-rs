@@ -30,7 +30,7 @@ jobs:
           - { system: macos, os: macos-latest }
     name: ${{ matrix.system }}
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 20
+    timeout-minutes: 30
     env:
       PYTHONPATH: modules
     steps:
@@ -53,7 +53,7 @@ jobs:
             libxkbcommon-x11-0 xdotool openbox zenity
           mkdir unpacked && tar -C unpacked -xzf download/*.tar.gz
           xvfb-run -a -s "-screen 0 1366x768x24" bash -c \
-            '(openbox &) ; sleep 2; python3 lab/person.py unpacked/*/"Open Physics Tracker"'
+            '(openbox &) ; sleep 2; for part in person crash; do python3 lab/$part.py unpacked/*/"Open Physics Tracker" || exit 1; done'
       # As package.yml does, because a runner has no graphics driver.
       - if: matrix.system == 'windows'
         env:
@@ -67,13 +67,17 @@ jobs:
       - if: matrix.system == 'windows'
         run: |
           7z x -bso0 -ounpacked download/*-portable*.zip
-          python3 lab/person.py "unpacked/Open Physics Tracker/Open Physics Tracker.exe"
+          for part in person crash; do
+            python3 lab/$part.py "unpacked/Open Physics Tracker/Open Physics Tracker.exe"
+          done
       - if: matrix.system == 'macos'
         run: |
           hdiutil attach -nobrowse -readonly -mountpoint "$PWD/mounted" download/*.dmg
           cp -R "mounted/Open Physics Tracker.app" /Applications/
           hdiutil detach mounted
-          python3 lab/person.py open -W "/Applications/Open Physics Tracker.app"
+          for part in person crash; do
+            python3 lab/$part.py open -W "/Applications/Open Physics Tracker.app"
+          done
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:

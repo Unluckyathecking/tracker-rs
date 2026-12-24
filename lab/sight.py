@@ -49,6 +49,20 @@ class Sight:
                 return run[0], run[1], y + 15
         return None
 
+    def dialog_button(self):
+        """The coloured button of a dialog, which darkens the first screen behind it."""
+        if self.main_button():
+            return None
+        for y in range(self.height // 5, self.height):
+            run = self.runs(self.row(y), near(BUTTONS))
+            if run and 38 < run[1] - run[0] < 85:
+                # The mouse may hide a part of the button, so it is looked at up and down.
+                line = self.column(run[0] + 3)[y - 40 : y + 40]
+                high, low = self.runs(line, near(BUTTONS))
+                if low - high > 15:
+                    return run[0], run[1], y - 40 + (high + low) // 2
+        return None
+
     def rule(self):
         """Both ends of the sample's metre rule: x, bottom and top."""
         left, right, top = self.header()

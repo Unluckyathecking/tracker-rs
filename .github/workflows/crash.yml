@@ -1,0 +1,52 @@
+name: Killed and closed on Linux
+
+on:
+  push:
+    branches: [crash-lab]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: crash-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  APP: a55145b70796a5aec9933464c17558242b2c10cc
+
+jobs:
+  linux:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      PYTHONPATH: modules
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ env.APP }}
+          path: app
+          persist-credentials: false
+      - run: |
+          python3 -m pip install --quiet --only-binary :all: --target modules pillow==13.0.0
+      - timeout-minutes: 8
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends ffmpeg libwayland-dev xvfb xauth \
+            libgl1-mesa-dri libglx-mesa0 libegl1 libxkbcommon-x11-0 xdotool openbox zenity
+      - working-directory: app
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          cargo build --locked -p tracker-app
+      - run: |
+          xvfb-run -a -s "-screen 0 1366x768x24" bash -c \
+            '(openbox &) ; sleep 2; python3 lab/crash.py app/target/debug/tracker-app'
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: shots-linux
+          path: |
+            shots
+            saved
