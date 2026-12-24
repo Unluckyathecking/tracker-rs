@@ -1,0 +1,40 @@
+name: Plain
+on:
+  push:
+    branches: [plain-lab]
+permissions:
+  contents: read
+concurrency:
+  group: plain-lab-${{ github.sha }}
+  cancel-in-progress: true
+jobs:
+  stops:
+    strategy:
+      fail-fast: false
+      matrix:
+        which: [plain]
+        seeds: [old, new]
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup show active-toolchain || rustup toolchain install
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          save-if: false
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
+        timeout-minutes: 8
+      - timeout-minutes: 38
+        env:
+          WHICH: ${{ matrix.which }}
+          SEEDS: ${{ matrix.seeds }}
+        run: |
+          cargo test --release -p tracker-core --locked --test tracking_stops -- --nocapture > ${{ matrix.which }}.txt 2>&1
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: stops-${{ matrix.which }}-${{ matrix.seeds }}
+          path: "*.txt"
+          retention-days: 1
