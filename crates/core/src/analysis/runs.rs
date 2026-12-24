@@ -3,7 +3,9 @@
 use super::{Row, click_error};
 use crate::calibration::{CLICK_SIGMA, Mapping};
 use crate::geom::Cov2;
-use crate::kinematics::{Sample, Vector, differentiate_followed, differentiate_runs, is_usable};
+use crate::kinematics::{
+    Sample, Vector, across_changes, differentiate_followed, differentiate_runs, is_usable,
+};
 use crate::project::{Mark, Project, TrackedObject};
 use std::collections::BTreeMap;
 
@@ -144,7 +146,9 @@ pub(super) fn rows(project: &Project, points: &[Point], mapping: &Mapping) -> Ve
         } else {
             differentiate_runs(&samples, project.window)
         };
-        for (point, state) in kind.concat().into_iter().zip(states.concat()) {
+        let sudden = across_changes(&samples, project.window).concat();
+        let points = kind.concat().into_iter().zip(states.concat());
+        for ((point, state), is_sudden) in points.zip(sudden) {
             rows.push(Row {
                 frame: point.frame,
                 video_time: point.mark.time,
@@ -154,6 +158,7 @@ pub(super) fn rows(project: &Project, points: &[Point], mapping: &Mapping) -> Ve
                 click: point
                     .run
                     .map_or_else(Vector::default, |_| click_error(mapping, &point.mark)),
+                is_sudden,
             });
         }
     }

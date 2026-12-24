@@ -30,6 +30,8 @@ pub struct Row {
     pub run: Option<u32>,
     /// That error. None for places that share it with no other.
     click: Vector,
+    /// The speed was worked out across a sudden change of motion, so it means little.
+    is_sudden: bool,
 }
 
 impl Row {

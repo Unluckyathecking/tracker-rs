@@ -54,11 +54,7 @@ struct Piece {
 /// The real scatter over the stated uncertainty, for each point of each run. With no
 /// run of [`WINDOW`] points there is nothing to judge by, and it is 1.
 pub(super) fn levels(runs: &[Vec<Datum>]) -> Vec<Vec<f64>> {
-    let spans = runs
-        .iter()
-        .filter(|run| run.len() >= WINDOW)
-        .flat_map(|run| (0..run.len()).map(|i| span(&run[nearest_range(run, i, WINDOW)])));
-    let longest = 2.0 * median(spans.collect());
+    let longest = longest(runs);
     let pieces: Vec<Vec<Piece>> = runs.iter().map(|run| cut(run, longest)).collect();
     // Only a change inside a run starts a new part: a new click changes nothing real.
     let mut parts: Vec<Vec<&Piece>> = vec![Vec::new()];
@@ -85,6 +81,33 @@ pub(super) fn levels(runs: &[Vec<Datum>]) -> Vec<Vec<f64>> {
             spread_out(run.len(), pieces, &found[first..=part])
         })
         .collect()
+}
+
+/// Where each run changes at once: the points beside it, or within it if it lasts.
+pub(super) fn sudden_changes(runs: &[Vec<Datum>]) -> Vec<Vec<Range<usize>>> {
+    let longest = longest(runs);
+    let places = |run: &Vec<Datum>| {
+        let (_, changed) = windows(run, longest);
+        let mut next = 0;
+        let place = |alike: &[bool]| {
+            let first = next;
+            next += alike.len();
+            // Every one of these windows holds the change.
+            let (last, end) = (next - 1, first + WINDOW - 1);
+            alike[0].then(|| last.min(end)..last.max(end) + 1)
+        };
+        changed.chunk_by(|a, b| a == b).filter_map(place).collect()
+    };
+    runs.iter().map(places).collect()
+}
+
+/// A window that lasts longer than this holds a gap.
+fn longest(runs: &[Vec<Datum>]) -> f64 {
+    let spans = runs
+        .iter()
+        .filter(|run| run.len() >= WINDOW)
+        .flat_map(|run| (0..run.len()).map(|i| span(&run[nearest_range(run, i, WINDOW)])));
+    2.0 * median(spans.collect())
 }
 
 fn span(points: &[Datum]) -> f64 {
@@ -115,14 +138,20 @@ fn spread_out(length: usize, pieces: &[Piece], levels: &[f64]) -> Vec<f64> {
         .collect()
 }
 
-/// The windows of a run, cut where the motion changes. Those that last longer than
-/// `longest` hold a gap, and a misfit across one is not noise.
-fn cut(run: &[Datum], longest: f64) -> Vec<Piece> {
+/// The misfit of each window of a run, and whether the motion changes in it. Those that
+/// last longer than `longest` hold a gap, and a misfit across one is not noise.
+fn windows(run: &[Datum], longest: f64) -> (Vec<Option<f64>>, Vec<bool>) {
     let misfits: Vec<Option<f64>> = run
         .windows(WINDOW)
         .map(|w| (span(w) <= longest).then(|| misfit(w)).flatten())
         .collect();
     let changed = changes(run, &misfits);
+    (misfits, changed)
+}
+
+/// The windows of a run, cut where the motion changes.
+fn cut(run: &[Datum], longest: f64) -> Vec<Piece> {
+    let (misfits, changed) = windows(run, longest);
     let mut windows = vec![0..0; 0];
     for first in (0..misfits.len()).filter(|first| !changed[*first]) {
         match windows.last_mut() {

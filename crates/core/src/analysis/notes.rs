@@ -13,6 +13,12 @@ const RESIZED: f64 = 1.1;
 /// Error of the scale that is worth a warning.
 const LOOSE: f64 = 0.01;
 
+/// Points followed from one click that show how far out speeds can be.
+const ENOUGH: usize = 10;
+
+/// Stretches of frames to name in one note.
+const NAMED: usize = 3;
+
 pub(super) fn notes(
     project: &Project,
     object: &TrackedObject,
@@ -32,6 +38,8 @@ pub(super) fn notes(
         lost_at_end(project, object, rows),
         restarted(rows),
         without_speed(rows),
+        sudden(rows),
+        short(rows),
         resized(used),
         loose_scale(project),
     ]
@@ -175,6 +183,47 @@ fn without_speed(rows: &[Row]) -> Option<String> {
             }
         )
     })
+}
+
+/// Not every sudden change is found, so having no note about one says nothing.
+fn sudden(rows: &[Row]) -> Option<String> {
+    let named = |part: &&[Row]| match (part[0].frame, part[part.len() - 1].frame) {
+        (from, to) if from == to => from.to_string(),
+        (from, to) => format!("{from} to {to}"),
+    };
+    let near: Vec<&[Row]> = rows
+        .chunk_by(|a, b| a.is_sudden == b.is_sudden)
+        .filter(|alike| alike[0].is_sudden)
+        .collect();
+    let mut frames: Vec<String> = near.iter().take(NAMED).map(named).collect();
+    let more = near.len().saturating_sub(NAMED);
+    if more > 0 {
+        frames.push(counted(more, "more place"));
+    }
+    let last = frames.pop()?;
+    let list = if frames.is_empty() {
+        last
+    } else {
+        format!("{} and {last}", frames.join(", "))
+    };
+    Some(format!(
+        "The motion seems to change suddenly in frames {list}, so the speeds and accelerations \
+         there, and their uncertainties, are not reliable. Fit the parts before and after \
+         separately."
+    ))
+}
+
+fn short(rows: &[Row]) -> Option<String> {
+    let mut runs: BTreeMap<u32, usize> = BTreeMap::new();
+    let with_speed = rows.iter().filter(|row| row.state.velocity.is_some());
+    for run in with_speed.filter_map(|row| row.run) {
+        *runs.entry(run).or_default() += 1;
+    }
+    let fewest = runs.into_values().min().filter(|n| *n < ENOUGH)?;
+    Some(format!(
+        "Only {fewest} points were followed from one click. That is too few to judge how far \
+         out the speeds and accelerations there can be. Follow the object for longer if you can."
+    ))
 }
 
 /// Each click judges the size afresh, so sizes are only compared within a run.
