@@ -1,7 +1,7 @@
 //! Follows a click through published clips and fits the motion, to compare the
 //! answer and its stated uncertainty with what is known about each clip.
 //!
-//! `real_clips <folder of clips> <new folder for results> [part of a name]`
+//! `real_clips <folder of clips> <new folder for results> <file of names>`
 //!
 //! `plan.rs` says where to click and who made the clips. Nothing in the tracker
 //! or here is adjusted to suit them.
@@ -25,11 +25,11 @@ fn main() -> Result<()> {
     let mut args = std::env::args().skip(1);
     let clips = PathBuf::from(args.next().context("Say where the clips are.")?);
     let out = PathBuf::from(args.next().context("Say where to put the results.")?);
-    let only = args.next().unwrap_or_default();
+    let names = std::fs::read_to_string(args.next().context("Say which trials to run.")?)?;
     std::fs::create_dir(&out)?;
     for trial in plan::trials(&clips)
         .iter()
-        .filter(|t| t.name.contains(&only))
+        .filter(|t| names.lines().any(|n| n == t.name))
     {
         println!("\n## {}", trial.name);
         // One clip that cannot be followed must not hide the others.
