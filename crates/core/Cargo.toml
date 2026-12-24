@@ -12,5 +12,10 @@ serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
 
+# It takes the place of ffmpeg, so it has to read its own arguments.
+[[test]]
+name = "stopping"
+harness = false
+
 [lints]
 workspace = true

@@ -1,8 +1,8 @@
 //! Writing rendered clips, for examples, tests and benchmarks.
 
+use super::run::{Running, Stop, everything};
 use super::{VideoError, program};
 use crate::image::Yuv;
-use std::io::Write;
 use std::path::Path;
 use std::process::Stdio;
 
@@ -23,6 +23,19 @@ pub fn encode(
     times: Option<&str>,
     pictures: impl IntoIterator<Item = Yuv>,
 ) -> Result<(), VideoError> {
+    encode_until(path, rate, codec, times, pictures, &Stop::default())
+}
+
+/// As [`encode`], but another thread may stop it. That may leave part of a file.
+pub fn encode_until(
+    path: &Path,
+    rate: f64,
+    codec: Codec,
+    times: Option<&str>,
+    pictures: impl IntoIterator<Item = Yuv>,
+    stop: &Stop,
+) -> Result<(), VideoError> {
+    stop.check()?;
     let mut pictures = pictures.into_iter().peekable();
     let Some(first) = pictures.peek() else {
         return Err(VideoError::Unwritable("There are no pictures.".into()));
@@ -38,7 +51,7 @@ pub fn encode(
         .args(["-pix_fmt", "yuv420p", "-s", &size])
         .args(["-r", &rate.to_string(), "-i", "pipe:0"])
         .args(["-vf", &spacing, "-enc_time_base", "1:90000"]);
-    program::every_frame_once(&mut command);
+    program::every_frame_once(&mut command, stop)?;
     match codec {
         Codec::Mpeg4 { quality } => {
             command.args(["-c:v", "mpeg4", "-q:v", &quality.to_string()]);
@@ -49,25 +62,15 @@ pub fn encode(
             command.args(["-c:v", "ffv1"]);
         }
     }
-    let mut child = command
+    command
         .arg(std::path::absolute(path)?)
-        .stdin(Stdio::piped())
-        .stdout(Stdio::null())
-        .spawn()?;
-    let mut written = Ok(());
-    if let Some(mut stdin) = child.stdin.take() {
-        for picture in pictures {
-            written = stdin.write_all(&picture.data);
-            if written.is_err() {
-                break;
-            }
-        }
-    }
+        .stdin(Stdio::piped());
+    let mut running = Running::start(&mut command, stop, everything)?;
+    let written = running.write(pictures.map(|picture| picture.data))?;
     // ffmpeg's own message says more than a broken pipe does.
-    let output = child.wait_with_output()?;
-    if !output.status.success() {
-        let text = String::from_utf8_lossy(&output.stderr);
-        let reason = text.lines().last().unwrap_or_default().to_owned();
+    let output = running.finish()?;
+    if !output.succeeded {
+        let reason = output.stderr.lines().last().unwrap_or_default().to_owned();
         return Err(VideoError::Unwritable(reason));
     }
     Ok(written?)

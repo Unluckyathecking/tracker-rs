@@ -2,27 +2,35 @@
 
 use super::decode::Ffmpeg;
 use super::log::{FrameInfo, Line, parse, ratio};
+use super::run::{Output, Pipe, Running, Stop, everything};
 use super::{Ratio, Times, Video, VideoError, program, shown_size};
 use std::collections::HashSet;
 use std::io::{self, BufReader, Read};
 use std::path::Path;
-use std::process::{Command, Stdio};
+use std::process::Command;
 use std::sync::Arc;
 
 impl Video {
     /// Read the frame times, without decoding where possible, and the shape of
     /// the first picture.
     pub fn open(path: &Path) -> Result<Self, VideoError> {
-        if !path.is_file() {
+        Self::open_until(path, &Stop::default())
+    }
+
+    /// As [`open`](Self::open), but another thread may stop it. By the time this
+    /// returns ffmpeg has gone, unless it is stuck and could not be stopped.
+    pub fn open_until(path: &Path, stop: &Stop) -> Result<Self, VideoError> {
+        let file = path.to_owned();
+        if !stop.unless_stopped(move || file.is_file())? {
             return Err(VideoError::NoFile(path.display().to_string()));
         }
-        let first = first_frame(path)?;
+        let first = first_frame(path, stop)?;
         let size = shown_size(first.width, first.height, first.pixel_shape)?;
         // Times the file does not state are worked out by decoding from the start,
         // and decoding from anywhere else could give others.
-        let (listed, stated) = match stated_times(path)? {
+        let (listed, stated) = match stated_times(path, stop)? {
             Some(listed) => (listed, true),
-            None => (decoded_times(path)?, false),
+            None => (decoded_times(path, stop)?, false),
         };
         let times = Times::new(listed.base, listed.pts)
             .ok_or_else(|| VideoError::Unreadable("It holds no frames.".into()))?;
@@ -44,6 +52,10 @@ fn last_line(text: &str) -> String {
     text.lines().last().unwrap_or_default().trim().to_owned()
 }
 
+fn run(command: &mut Command, stop: &Stop) -> Result<Output<Vec<u8>>, VideoError> {
+    Running::start(command, stop, everything)?.finish()
+}
+
 /// A run of ffmpeg on this file, up to the choice of output.
 fn reading(path: &Path, level: &str) -> Result<Command, VideoError> {
     let mut command = program::command()?;
@@ -55,17 +67,15 @@ fn reading(path: &Path, level: &str) -> Result<Command, VideoError> {
 
 /// Copy the packets to a text listing of their times. `None` if any is missing,
 /// as in AVI files that store frames out of order, or if two are the same.
-fn stated_times(path: &Path) -> Result<Option<Listed>, VideoError> {
-    let output = reading(path, "error")?
-        .args(["-c", "copy", "-f", "framecrc", "-"])
-        .output()?;
+fn stated_times(path: &Path, stop: &Stop) -> Result<Option<Listed>, VideoError> {
+    let mut command = reading(path, "error")?;
+    let output = run(command.args(["-c", "copy", "-f", "framecrc", "-"]), stop)?;
     let text = String::from_utf8_lossy(&output.stdout);
     let base = text
         .lines()
         .find_map(|l| ratio(l.strip_prefix("#tb 0:")?, '/'));
     let Some(base) = base else {
-        let reason = String::from_utf8_lossy(&output.stderr);
-        return Err(VideoError::Unreadable(last_line(&reason)));
+        return Err(VideoError::Unreadable(last_line(&output.stderr)));
     };
     let packets: Vec<Packet> = text
         .lines()
@@ -73,7 +83,7 @@ fn stated_times(path: &Path) -> Result<Option<Listed>, VideoError> {
         .filter_map(packet)
         .collect();
     let shown = if text.lines().any(|l| l == "#codec_id 0: vp8") {
-        shown_in_vp8(path, &packets)?
+        shown_in_vp8(path, &packets, stop)?
     } else {
         vec![true; packets.len()]
     };
@@ -114,30 +124,25 @@ fn packet(line: &str) -> Option<Packet> {
 /// Which packets hold a picture to show. VP8 has others, which only help to decode
 /// those after them, and nothing says so but a bit in their first byte. Those are
 /// never whole pictures. One that claims to be is damaged, as all zeros would be.
-fn shown_in_vp8(path: &Path, packets: &[Packet]) -> Result<Vec<bool>, VideoError> {
+fn shown_in_vp8(path: &Path, packets: &[Packet], stop: &Stop) -> Result<Vec<bool>, VideoError> {
+    let sizes: Vec<u64> = packets.iter().map(|packet| packet.size).collect();
+    let mut command = reading(path, "quiet")?;
+    command.args(["-c", "copy", "-f", "rawvideo", "-"]);
+    let read = move |pipe| shown(BufReader::new(pipe), &sizes);
+    Ok(Running::start(&mut command, stop, read)?.finish()?.stdout)
+}
+
+fn shown(mut data: BufReader<Pipe>, sizes: &[u64]) -> io::Result<Vec<bool>> {
     const SHOWN: u8 = 0x10;
     const NOT_WHOLE: u8 = 0x01;
-    let mut child = reading(path, "quiet")?
-        .args(["-c", "copy", "-f", "rawvideo", "-"])
-        .stderr(Stdio::null())
-        .spawn()?;
-    let stdout = child.stdout.take();
-    let stdout = stdout.ok_or_else(|| io::Error::from(io::ErrorKind::BrokenPipe))?;
-    let mut data = BufReader::new(stdout);
-    let shown: io::Result<Vec<bool>> = packets
-        .iter()
-        .map(|packet| {
-            let mut rest = data.by_ref().take(packet.size);
-            let first = rest.by_ref().bytes().next().transpose()?;
-            io::copy(&mut rest, &mut io::sink())?;
-            // An empty packet repeats the picture before it.
-            Ok(first.is_none_or(|byte| byte & (SHOWN | NOT_WHOLE) != NOT_WHOLE))
-        })
-        .collect();
-    // It cannot be stuck writing once there is nobody to write to.
-    drop(data);
-    child.wait()?;
-    Ok(shown?)
+    let packet = |size: &u64| {
+        let mut rest = data.by_ref().take(*size);
+        let first = rest.by_ref().bytes().next().transpose()?;
+        io::copy(&mut rest, &mut io::sink())?;
+        // An empty packet repeats the picture before it.
+        Ok(first.is_none_or(|byte| byte & (SHOWN | NOT_WHOLE) != NOT_WHOLE))
+    };
+    sizes.iter().map(packet).collect()
 }
 
 /// What `.mpg` files do between one frame and the next.
@@ -206,13 +211,16 @@ fn times_in_mpg(pts: Vec<i64>) -> Option<Vec<i64>> {
 }
 
 /// Decode everything and note when each frame is shown.
-fn decoded_times(path: &Path) -> Result<Listed, VideoError> {
+fn decoded_times(path: &Path, stop: &Stop) -> Result<Listed, VideoError> {
     let mut command = reading(path, "info")?;
-    program::every_frame_once(&mut command);
-    let output = command
-        .args(["-vf", "showinfo=checksum=0", "-f", "null", "-"])
-        .output()?;
-    let text = String::from_utf8_lossy(&output.stderr);
+    program::every_frame_once(&mut command, stop)?;
+    // It writes a little for each frame, which is not used. But if a launcher started
+    // ffmpeg, it is having nowhere to write that ends it.
+    command
+        .args(["-vf", "showinfo=checksum=0", "-c:v", "wrapped_avframe"])
+        .args(["-flush_packets", "1", "-f", "rawvideo", "-"]);
+    let ignore = |mut pipe: Pipe| io::copy(&mut pipe, &mut io::sink());
+    let text = Running::start(&mut command, stop, ignore)?.finish()?.stderr;
     let lines = || text.lines().filter_map(parse);
     let base = lines().find_map(|l| match l {
         Line::TimeBase(base) => Some(base),
@@ -252,12 +260,12 @@ fn format(log: &str) -> Option<&str> {
     Some(input.split_once(", from ")?.0)
 }
 
-fn first_frame(path: &Path) -> Result<FrameInfo, VideoError> {
-    let output = reading(path, "info")?
+fn first_frame(path: &Path, stop: &Stop) -> Result<FrameInfo, VideoError> {
+    let mut command = reading(path, "info")?;
+    command
         .args(["-vf", "showinfo=checksum=0", "-frames:v", "1"])
-        .args(["-f", "null", "-"])
-        .output()?;
-    let text = String::from_utf8_lossy(&output.stderr);
+        .args(["-f", "null", "-"]);
+    let text = run(&mut command, stop)?.stderr;
     text.lines()
         .find_map(|l| match parse(l)? {
             Line::Frame(info) => Some(info),
