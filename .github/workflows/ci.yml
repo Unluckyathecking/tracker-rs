@@ -1,22 +1,30 @@
-# A trial of reading and clicking on a virtual screen, for a branch that never merges.
+# Drives another program's window on a virtual screen, for a branch that never merges.
 # It has the name of a file on main, because only such a file can be started by hand on a
-# branch. Nothing else starts it.
-name: Window trial
-run-name: Window trial
+# branch. Nothing else starts it. Without `accept_licence=yes` it fetches nothing, and
+# only tries the driving on a stand-in of our own.
+#
+# No file of the other program is kept, cached or uploaded, nothing it prints is shown,
+# and no picture of the screen is saved.
+name: Window checks
+run-name: Window checks
 
 on:
   workflow_dispatch:
+    inputs:
+      accept_licence:
+        description: Type yes to download Tracker 6.2.0 and 6.3.5 and accept their licence, the GNU GPL version 3
+        default: 'no'
 
 permissions:
   contents: read
 
 concurrency:
-  group: window-trial
+  group: window-checks
 
 jobs:
-  trial:
+  check:
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 60
     env:
       DISPLAY: ':99'
       PYTHONDONTWRITEBYTECODE: '1'
@@ -28,7 +36,7 @@ jobs:
         run: |
           sudo apt-get update -q > /dev/null
           sudo apt-get install -qy --no-install-recommends ffmpeg xvfb openbox xdotool x11-utils tesseract-ocr tesseract-ocr-eng \
-            python3-numpy python3-scipy python3-pil python3-pil.imagetk python3-tk fontconfig fonts-dejavu-core > /dev/null
+            python3-numpy python3-scipy python3-pil python3-pil.imagetk python3-tk fontconfig fonts-dejavu-core libxtst6 libxi6 libxrender1 > /dev/null
           lscpu | grep -E '^(Model name|CPU\(s\))'
       - name: Make the clips
         run: |
@@ -51,3 +59,39 @@ jobs:
           /usr/bin/python3 window/check.py "$RUNNER_TEMP/clips" 0.0.0 /usr/bin/python3 "$PWD/window/standin.py" late > late.txt || status=$?
           grep '^check' late.txt
           [ "$status" = 1 ] && grep -q '^check 1 .*FAILED' late.txt
+
+      # Fixed addresses, https only and no redirects. The project publishes no checksums,
+      # so the sizes are checked, and the SHA-256 of the first run is to be written here
+      # and checked from then on.
+      - name: DOWNLOAD the two installers
+        if: inputs.accept_licence == 'yes'
+        run: |
+          mkdir "$RUNNER_TEMP/fetched"
+          get() { # name, size, address
+            curl --silent --show-error --fail --proto '=https' --max-redirs 0 --max-filesize "$2" --max-time 900 \
+              --user-agent video-check/1.0 --output "$RUNNER_TEMP/fetched/$1" "$3"
+            size=$(stat -c %s "$RUNNER_TEMP/fetched/$1")
+            echo "$3"
+            echo "$1: $size bytes, SHA-256 $(sha256sum "$RUNNER_TEMP/fetched/$1" | cut -d ' ' -f 1)"
+            [ "$size" = "$2" ] || { echo "$1: expected $2 bytes, so nothing is run"; exit 1; }
+          }
+          get base.run 127391860 https://physlets.org/tracker/installers/Tracker-6.2.0-linux-x64-installer.run
+          get upgrade.run 15809637 https://opensourcephysics.github.io/tracker-website/installers/upgrade/TrackerUpgrade-6.3.5-linux-x64-installer.run
+      - name: LICENCE accepted by whoever started this run, then install
+        if: inputs.accept_licence == 'yes'
+        run: |
+          echo "LICENCE GNU General Public License version 3, accepted by the person who started this run with accept_licence=yes"
+          for part in base upgrade; do
+            chmod 755 "$RUNNER_TEMP/fetched/$part.run"
+            status=0
+            sudo timeout 600 "$RUNNER_TEMP/fetched/$part.run" --mode unattended > /dev/null 2>&1 < /dev/null || status=$?
+            echo "$part installer ended with $status"
+            [ "$status" = 0 ]
+          done
+          [ -x /opt/tracker/tracker.sh ] && echo "start file found: yes" || { echo "start file found: no"; exit 1; }
+      - name: Drive it through the four checks
+        if: inputs.accept_licence == 'yes'
+        run: /usr/bin/python3 window/check.py "$RUNNER_TEMP/clips" 6.3.5 /opt/tracker/tracker.sh
+      - name: Remove it
+        if: always() && inputs.accept_licence == 'yes'
+        run: sudo rm -rf /opt/tracker "$RUNNER_TEMP/fetched"
