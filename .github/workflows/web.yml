@@ -62,7 +62,9 @@ jobs:
           clips=$GITHUB_WORKSPACE/target/release/examples/clips
           "$clips" make .
           "$GITHUB_WORKSPACE/web/test/clips.sh"
-          "$clips" read *.*
+          # A damaged clip has to match the whole one, up to a warning.
+          "$clips" read $(ls | grep -v damaged)
+          cp vp8-hidden.webm.json vp8-damaged.webm.json
           python3 -c 'import json, os; print(json.dumps(sorted(f for f in os.listdir() if not f.endswith(".json"))))' > list.json
           cp ../../test/proof.html ../../test/proof.js ..
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
