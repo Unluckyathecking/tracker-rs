@@ -349,3 +349,48 @@ fn a_mean_and_an_area_of_a_tables_places_hold_over_several_runs() {
         assert!(share >= 0.92, "{name}: {share}");
     }
 }
+
+/// One bad click makes every place look rough, but not the speeds away from it. Those are
+/// then surer than the places suggest, and the scale is as uncertain as before.
+#[test]
+fn a_shared_scale_stays_whole_beside_a_bad_click() {
+    const LENGTH: f64 = 35.0;
+    const BAD: usize = 20;
+    // What separate errors of 1 in seven even places do to the speed in their middle.
+    let unit = 1.0 / (time(1) * 28f64.sqrt());
+    let mut rng = Noise::new(8_900);
+    let [mut held, mut shrunk]: [Coverage; 2] = Default::default();
+    for _ in 0..CLIPS {
+        let marks = (0..40).map(|frame| {
+            let slip = if frame == BAD { 5.0 } else { 0.0 };
+            let off = error(&mut rng, CLICK) + Point::new(slip, 0.0);
+            mark(frame, off, CLICK, None)
+        });
+        let mut project = project(marks.collect::<Vec<_>>());
+        // Two clicks this close leave the scale 2 % uncertain.
+        let ends = error(&mut rng, CLICK * 2f64.sqrt());
+        project.calibration.scale = Some(Scale::Line {
+            a: Point::new(0.0, 0.0),
+            b: Point::new(LENGTH + ends.x, 0.0),
+            length: LENGTH,
+        });
+        let analysis = analyse(&project);
+        let (times, places) = analysis.readings(Quantity::X);
+        for row in &analysis.rows[3..37] {
+            let own = row.state.position.x.sigma * unit;
+            let speed = row.state.velocity.unwrap().x;
+            if speed.sigma > 0.75 * own {
+                continue;
+            }
+            let found = gradient(&times, &places, row.state.time, 7).unwrap();
+            held.add(found.reading.measured(), 416.0);
+            let whole = own.hypot(speed.value * analysis.scale_error);
+            let all = Measured::new(speed.value, whole * speed.sigma / own);
+            shrunk.add(all, 416.0);
+        }
+    }
+    let share = held.share("gradient of clicks, one bad, scale 2 % out");
+    assert!(share >= 0.92, "{share}");
+    // Otherwise this test would prove nothing.
+    assert!(shrunk.share("the same, scale shrunk too") < 0.9);
+}
