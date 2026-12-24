@@ -1,0 +1,68 @@
+<!--
+title: Film a collision to test momentum conservation
+description: How to film two balls or trolleys colliding, find the velocity of each before and after, and compare the total momentum fairly.
+short: Collisions and momentum
+what: Compare the total momentum before and after two things collide.
+order: 12
+-->
+<article class="wrap guide">
+<div class="guide-head">
+<h1>Test conservation of momentum by filming a collision</h1>
+<p class="lead">Film two balls or trolleys colliding. Find the velocity of each just before and just after, then compare the total momentum.</p>
+{{if ready}}{{else}}<p class="note">Open Physics Tracker is still being built. To analyse a video today, use <a href="https://opensourcephysics.github.io/tracker-website/">Tracker</a> by Open Source Physics, which is free. This guide works with either.</p>
+{{end}}</div>
+{{contents}}
+<div class="guide-text">
+<h2 id="film">What to film</h2>
+{{setup}}
+<ul>
+<li>Measure the mass of each object first.</li>
+<li>For balls on a table, clamp the phone straight above, facing directly down. For trolleys or air-track gliders, put it beside the track, facing it squarely.</li>
+<li>Check that the surface is level. A ball placed on it should stay where it is.</li>
+<li>Make the two objects easy to tell apart, with different colours or stickers. Shiny balls reflect lamps, and the bright spot does not move with the ball, so use soft light.</li>
+<li>Get at least ten frames before the collision and ten after it, with both objects in the picture. Slow motion helps.</li>
+<li>Practise the roll a few times before you record.</li>
+</ul>
+<p><strong>Safety.</strong> Fix the stand so that it and the phone cannot fall. Stop balls and trolleys from rolling off the edge.</p>
+
+<h2 id="scale">Setting the length scale</h2>
+<p>Put the ruler at the height of the middle of the balls, not flat on the table. If it is lower than the balls, it is further from the phone, and the balls seem to travel further than they do.</p>
+<p>If you only want to know whether the total stays the same, a wrong scale does less harm than you might think. It changes the totals before and after by the same percentage. A tilted phone is worse, because it changes the scale from one side of the picture to the other.</p>
+<p>If the balls go off at angles, point the <i>x</i>-axis along the path of the incoming ball. Its velocity then has no <i>y</i> part.</p>
+
+<h2 id="graph">What to look for in the graph</h2>
+{{sketch}}
+<ul>
+<li>Follow each object separately, and plot its position against time.</li>
+<li>Each should give one straight line before the collision and another after it. The gradient is the velocity. An object moving the other way has a negative gradient, and the minus sign matters.</li>
+<li>Fit one line to the points just before and another to the points just after. Leave out the frames where the objects touch.</li>
+<li>If the lines curve, something else is pushing, such as friction or a slope. Use the points closest to the collision.</li>
+<li>If the balls go off at angles, do this for <i>x</i> and for <i>y</i>. Momentum is a vector, so compare the total in each direction by itself.</li>
+</ul>
+
+<h3>Kinetic energy</h3>
+<p>You can use the same velocities to compare the total kinetic energy, ½<i>mv</i>², before and after. Take care with rolling balls. They also have energy because they spin, which ½<i>mv</i>² leaves out.</p>
+<p>You may have read that two balls leave at right angles. That is only expected when their masses are equal, one was still, and no kinetic energy is lost.</p>
+
+<h2 id="mistakes">Common mistakes</h2>
+<ul>
+<li><strong>Using speed instead of velocity.</strong> If one object bounces back, its momentum has the opposite sign.</li>
+<li><strong>Fitting one line through the collision.</strong> The velocity changes there, so one line describes neither part.</li>
+<li><strong>Swapping the objects.</strong> Automatic tracking can jump from one ball to the other when they touch. Check the frames around the collision.</li>
+<li><strong>Letting a hand into the picture.</strong> Wait until the ball has left your hand before you use its points.</li>
+</ul>
+
+<h2 id="uncertainty">Where the uncertainty comes from</h2>
+<ul>
+<li><strong>Each velocity.</strong> A line fitted to a few points is less certain than one fitted to many. How much could you tilt the line and still pass close to the points?</li>
+<li><strong>Friction.</strong> It takes momentum away all the time, so the answer depends on how close to the collision you measure.</li>
+<li><strong>The phone.</strong> If it does not face the motion squarely, velocities on one side of the picture come out larger.</li>
+<li><strong>The masses.</strong> A balance is usually so good that this is the smallest part. Check that it is.</li>
+</ul>
+<p>The totals will never match exactly. The question to ask is whether the difference between them is bigger than the uncertainty in that difference.</p>
+
+<h2 id="course">In your course</h2>
+{{courses}}
+{{next}}
+</div>
+</article>

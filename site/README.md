@@ -8,6 +8,8 @@ node build.mjs
 
 writes the site to `dist/`. Each file in `pages/` becomes one page. Its first comment holds the title and description, and `{{name}}` stands for something in `lib/`.
 
+A page whose comment has a `short` name is a practical guide. It appears in the lists of guides, and takes its drawing, sketch graphs and course list from `lib/setups.mjs`, `lib/sketches.mjs` and `lib/courses.mjs`. Check `lib/courses.mjs` against the exam boards' own documents each summer.
+
 ## Switching on the program
 
 `settings.json` holds everything that changes when the program is ready:

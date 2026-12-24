@@ -15,7 +15,20 @@ function application({ settings }) {
   };
 }
 
+const guide = (page, { siteUrl }) => ({
+  '@context': 'https://schema.org',
+  '@type': 'LearningResource',
+  name: page.title,
+  description: page.description,
+  learningResourceType: 'Guide',
+  educationalLevel: 'A level',
+  inLanguage: 'en-GB',
+  isAccessibleForFree: true,
+  ...(siteUrl && { url: `${siteUrl}${page.path}` }),
+});
+
 export function structuredData(page, site, flags) {
+  if (page.short) return guide(page, site);
   if (page.path !== '/') return null;
   const items = [
     { '@type': 'WebSite', name: program, inLanguage: 'en-GB', ...(site.siteUrl && { url: `${site.siteUrl}/` }) },

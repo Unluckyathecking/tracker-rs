@@ -106,3 +106,129 @@ svg .on-film {
     opacity: 0;
   }
 }
+
+/* Drawings in the guides, which follow the page's light or dark colours */
+
+figcaption {
+  margin-top: 0.6rem;
+  color: var(--weak);
+  font-size: 1rem;
+}
+
+.setup svg {
+  width: 100%;
+  max-width: 32rem;
+}
+
+.sketches {
+  display: grid;
+  gap: 1.25rem 2rem;
+}
+
+.sketches svg {
+  width: 100%;
+  max-width: 28rem;
+}
+
+.sketches figcaption {
+  grid-column: 1 / -1;
+  margin-top: 0;
+}
+
+.axis,
+.frame,
+.measure,
+.measured,
+.pointer,
+.sight,
+.faint,
+.ring-band {
+  fill: none;
+}
+
+.axis {
+  stroke: var(--weak);
+  stroke-width: 1.5;
+}
+
+.band {
+  fill: var(--panel);
+}
+
+.measure {
+  stroke: var(--moment);
+  stroke-width: 2;
+}
+
+.measured {
+  stroke: var(--data);
+  stroke-width: 2.5;
+}
+
+.other {
+  fill: var(--fit);
+}
+
+.mini path {
+  stroke-width: 3;
+}
+
+.mini .axis {
+  stroke-width: 1.5;
+}
+
+.surface {
+  fill: var(--rule);
+}
+
+.frame {
+  stroke: var(--weak);
+  stroke-width: 3;
+  stroke-linejoin: round;
+}
+
+.phone,
+.block {
+  fill: var(--weak);
+}
+
+.sight,
+.faint {
+  stroke: var(--weak);
+  stroke-width: 1.2;
+  stroke-dasharray: 5 5;
+}
+
+.pointer {
+  stroke: var(--weak);
+  stroke-width: 1.2;
+}
+
+.soft {
+  fill: var(--now);
+}
+
+.liquid {
+  fill: var(--data);
+  opacity: 0.16;
+}
+
+.ring-band {
+  stroke: var(--moment);
+  stroke-width: 2;
+  stroke-dasharray: 3 4;
+}
+
+.object {
+  fill: var(--data);
+}
+
+.second {
+  fill: var(--fit);
+}
+
+.ghosts {
+  fill: none;
+  stroke: var(--data);
+  stroke-width: 1.5;
+}

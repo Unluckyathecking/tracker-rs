@@ -35,6 +35,7 @@ export function layout(page, site, flags) {
 <meta name="color-scheme" content="light dark">
 ${canonical}<link rel="icon" href="/icon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="/style.css">
+<link rel="stylesheet" href="/guides.css">
 <link rel="stylesheet" href="/drawings.css">
 ${data ? `<script type="application/ld+json">${JSON.stringify(data).replaceAll('<', '\\u003c')}</script>\n` : ''}</head>
 <body>

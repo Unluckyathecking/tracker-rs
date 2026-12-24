@@ -1,0 +1,63 @@
+<!--
+title: Measure g by filming a falling object
+description: How to film a falling ball beside a metre rule, set the scale, read g from the gradient of the velocity graph, and find where the uncertainty comes from.
+short: Free fall
+what: Find g from a falling ball.
+order: 11
+-->
+<article class="wrap guide">
+<div class="guide-head">
+<h1>Measure g by filming a falling object</h1>
+<p class="lead">Film something small and heavy falling beside a metre rule. The gradient of its velocity–time graph is its acceleration, g.</p>
+{{if ready}}{{else}}<p class="note">Open Physics Tracker is still being built. To analyse a video today, use <a href="https://opensourcephysics.github.io/tracker-website/">Tracker</a> by Open Source Physics, which is free. This guide works with either.</p>
+{{end}}</div>
+{{contents}}
+<div class="guide-text">
+<h2 id="film">What to film</h2>
+{{setup}}
+<ul>
+<li>Choose something small, heavy and easy to see, such as a steel or golf ball. Air slows light things down, so a table tennis ball is a poor choice.</li>
+<li>Stand a metre rule upright beside the path of the ball. A string with a weight on it shows you what is truly vertical.</li>
+<li>Put the phone on a stand, upright and level with the middle of the fall, at least 2 m away.</li>
+<li>Film at 60 frames per second or more if you can. A 1 m fall takes less than half a second, which is about 14 frames at 30 per second, 27 at 60 and 108 at 240.</li>
+<li>Start recording, then let go cleanly without pushing or spinning the ball.</li>
+</ul>
+<p><strong>Safety.</strong> Give the ball a soft landing, keep your feet out of the way, and make sure stands cannot fall over.</p>
+
+<h2 id="scale">Setting the length scale</h2>
+<p>Mark the longest length you can see clearly, ideally the whole metre. Zoom in and click exactly on the end marks. A 1 % mistake in the scale makes a 1 % mistake in g.</p>
+<p>The ball and the rule must be the same distance from the phone. If the ball falls 5 cm in front of the rule and the phone is 2 m from the rule, every distance comes out about 2.5 % too large.</p>
+<p>Line up the vertical axis with the rule or the hanging string. Then decide whether up or down is positive, and keep to it.</p>
+
+<h2 id="graph">What to look for in the graph</h2>
+{{sketch}}
+<ul>
+<li>The height–time graph curves, because the ball covers more distance in each frame than in the one before.</li>
+<li>The velocity–time graph should be a straight line. Its gradient is the acceleration. If up is positive, the line slopes downwards and the gradient is negative.</li>
+<li>The line does not have to start at zero. The gradient is the same whenever you start the clock, which is an advantage over timing a drop with a stopwatch.</li>
+<li>If the line bends and becomes less steep, think about air resistance. If it has a kink at the start, a hand may still have been touching the ball.</li>
+</ul>
+<p>You can also fit a parabola to the height–time graph. Check what the program tells you. The number in front of <i>t</i>² is half the acceleration, not the acceleration.</p>
+
+<h2 id="mistakes">Common mistakes</h2>
+<ul>
+<li><strong>Using frames from before the release or after the landing.</strong> Only use the part where nothing but gravity and air is acting.</li>
+<li><strong>Getting the frame rate wrong.</strong> If you film at 240 frames per second and the program thinks it is 30, every time is 8 times too long and g comes out 64 times too small.</li>
+<li><strong>Putting the rule against the wall behind.</strong> It is then further away than the ball, so the scale is wrong.</li>
+<li><strong>Reading g off the acceleration graph.</strong> Each point there is found from tiny differences between positions, so it jumps about. The gradient of the velocity graph uses all the points together.</li>
+</ul>
+
+<h2 id="uncertainty">Where the uncertainty comes from</h2>
+<ul>
+<li><strong>The scale.</strong> How well do you know the length you marked, and how closely did you click on its ends? This shifts every distance by the same percentage, so taking more frames does not help.</li>
+<li><strong>Distance from the phone.</strong> How far in front of or behind the rule might the ball have been? This is also the same in every frame.</li>
+<li><strong>Finding the ball in each frame.</strong> Blur and blocky video move each point a little, at random. Fitting a line through many points reduces this.</li>
+<li><strong>Air resistance.</strong> It always makes the acceleration smaller, never larger.</li>
+</ul>
+<p>The ± from a fit covers the scatter of the points about the line. To see the rest, do the whole thing again several times, marking the scale afresh each time, and look at how much g changes.</p>
+
+<h2 id="course">In your course</h2>
+{{courses}}
+{{next}}
+</div>
+</article>

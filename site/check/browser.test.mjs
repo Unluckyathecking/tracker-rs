@@ -55,6 +55,21 @@ for (const [state, folder] of Object.entries(folders)) {
         }
       });
 
+      test(`${path} keeps the words in its drawings inside them`, async () => {
+        const page = await browser.newPage();
+        await page.goto(server.origin + path);
+        const cut = await page.evaluate(() =>
+          [...document.querySelectorAll('svg text')]
+            .filter((words) => {
+              const [box, view] = [words.getBBox(), words.ownerSVGElement.viewBox.baseVal];
+              return box.x < 0 || box.y < 0 || box.x + box.width > view.width || box.y + box.height > view.height;
+            })
+            .map((words) => words.textContent),
+        );
+        assert.deepEqual(cut, []);
+        await page.close();
+      });
+
       test(`${path} loads and stores nothing for anyone else, and shows its focus`, async () => {
         const context = await browser.newContext();
         const page = await context.newPage();
@@ -72,14 +87,14 @@ for (const [state, folder] of Object.entries(folders)) {
 
         await page.keyboard.press('Tab');
         assert.equal(await page.evaluate(() => document.activeElement.className), 'skip');
-        const stops = await page.locator('a[href]').count();
+        const stops = await page.locator('a[href], [tabindex="0"]').count();
         for (let i = 1; i < stops; i += 1) {
           await page.keyboard.press('Tab');
           const seen = await page.evaluate(() => {
             const { outlineStyle, outlineWidth } = getComputedStyle(document.activeElement);
             return outlineStyle !== 'none' && parseFloat(outlineWidth) >= 2;
           });
-          assert.ok(seen, `link ${i} shows no focus`);
+          assert.ok(seen, `stop ${i} shows no focus`);
         }
         await context.close();
       });

@@ -1,0 +1,66 @@
+<!--
+title: Film a pendulum to find its period and g
+description: How to film a pendulum, measure its length and period, plot period squared against length, and find where the uncertainty in g comes from.
+short: Pendulum
+what: Time the swing at several lengths, and use the pattern to find g.
+order: 13
+-->
+<article class="wrap guide">
+<div class="guide-head">
+<h1>Film a pendulum to find its period and g</h1>
+<p class="lead">Film many small swings at several different lengths. The video gives you the period of each, and a ruler gives you the length.</p>
+{{if ready}}{{else}}<p class="note">Open Physics Tracker is still being built. To analyse a video today, use <a href="https://opensourcephysics.github.io/tracker-website/">Tracker</a> by Open Source Physics, which is free. This guide works with either.</p>
+{{end}}</div>
+{{contents}}
+<div class="guide-text">
+<h2 id="film">What to film</h2>
+{{setup}}
+<ul>
+<li>Use a small, heavy bob on a thin string that does not stretch. Grip the string between two flat blocks, so that the point it swings from cannot move.</li>
+<li>Put the phone level with the bob, facing the swing squarely.</li>
+<li>Pull the bob to one side by less than about 10°, and let go without pushing. Look from the end as well. The bob should go straight back and forth, not round in an oval.</li>
+<li>Record at least ten full swings. The usual 30 or 60 frames per second is plenty.</li>
+<li>Do the same for at least five or six lengths, spread as widely as you can.</li>
+</ul>
+<p><strong>Safety.</strong> Clamp the stand to the bench, and keep heads out of the way of the bob.</p>
+
+<h2 id="scale">Setting the length scale</h2>
+<p>Measure the length of the pendulum with a ruler, not from the video. Let the bob hang still, then measure from the bottom of the blocks to the centre of the bob.</p>
+<p>The period does not depend on the length scale in the video at all. A wrong scale makes the swing look wider or narrower, but not slower or faster. It is still worth setting, so that you can check how big the angle was.</p>
+<p>The times matter much more. If you filmed in slow motion, make sure the program knows the real frame rate.</p>
+
+<h2 id="graph">What to look for in the graph</h2>
+{{sketch}}
+<ul>
+<li>Sideways position against time should be a smooth wave.</li>
+<li>One period is one full cycle, there and back. Measure across as many cycles as you can and divide.</li>
+<li>Time it from where the bob crosses the middle. It moves fastest there, so the moment is clear. At the ends it hardly moves for several frames, so the moment is hard to pick.</li>
+<li>A sine curve fitted to the whole graph does the same job, and uses every point.</li>
+<li>The swings slowly get smaller as air takes energy away. Check whether the period stays the same as they do.</li>
+</ul>
+
+<h3>From periods to g</h3>
+<p>For small swings, <i>T</i> = 2π√(<i>l</i>/<i>g</i>). If you plot <i>T</i>² against <i>l</i>, theory predicts a straight line through the origin with gradient 4π²/<i>g</i>.</p>
+<p>If your line is straight but misses the origin, think about how you measured the length. Measuring to the top of the bob every time moves the whole line sideways, but leaves its gradient alone.</p>
+
+<h2 id="mistakes">Common mistakes</h2>
+<ul>
+<li><strong>Counting half swings.</strong> The bob crosses the middle twice in every cycle. Count crossings in the same direction.</li>
+<li><strong>Swinging too far.</strong> The formula is for small angles. A swing of 10° to each side takes about 0.2 % longer than it says, and one of 30° about 1.7 % longer.</li>
+<li><strong>Measuring to the wrong point.</strong> The length goes to the centre of the bob, not the knot or the bottom.</li>
+<li><strong>Using lengths that are all alike.</strong> Points bunched together do not fix a gradient well.</li>
+</ul>
+
+<h2 id="uncertainty">Where the uncertainty comes from</h2>
+<ul>
+<li><strong>The period.</strong> You can be wrong by about a frame at the start and at the end. Spread over many swings, that becomes small. Compare it with the reaction time of someone using a stopwatch.</li>
+<li><strong>The length.</strong> How closely can you judge the centre of the bob, and the exact point where the string bends?</li>
+<li><strong>Squaring.</strong> The percentage uncertainty in <i>T</i>² is twice the percentage uncertainty in <i>T</i>.</li>
+<li><strong>The gradient.</strong> Draw the steepest and shallowest lines that still fit your points, or use the uncertainty from a fitted line.</li>
+</ul>
+
+<h2 id="course">In your course</h2>
+{{courses}}
+{{next}}
+</div>
+</article>

@@ -1,5 +1,8 @@
 // The named pieces a page can ask for with {{name}}.
+import { courseTable, coursesFor } from './courses.mjs';
 import { hero } from './hero.mjs';
+import { setup } from './setups.mjs';
+import { mini, sketches } from './sketches.mjs';
 
 const about = {
   browser: 'Nothing to install. For Chromebooks, and for school computers you cannot install things on.',
@@ -21,9 +24,50 @@ function waysToGet({ browserApp, downloads }) {
   return `<ul class="ways">${row('In your browser', about.browser, browser)}${systems.join('')}</ul>`;
 }
 
-export const parts = (site) => ({
-  repository: site.settings.repository,
-  browserApp: site.settings.browserApp ?? '',
-  ways: waysToGet(site.settings),
-  hero: hero(),
-});
+/** The guides in order, each with the last part of its address. */
+const guidesIn = (pages) =>
+  pages
+    .filter((page) => page.short)
+    .sort((a, b) => a.order - b.order)
+    .map((page) => ({ ...page, slug: page.path.split('/').at(-2) }));
+
+/** `level` keeps the headings in step with the page they sit on. */
+const guideList = (guides, level) =>
+  `<ul class="guides">${guides
+    .map(({ slug, path, short, what }) => `<li>${mini(slug)}<div><h${level}><a href="${path}">${short}</a></h${level}><p>${what}</p></div></li>`)
+    .join('')}</ul>`;
+
+/** Links to the page's own sections, taken from its headings. */
+function contents({ body }) {
+  const links = [...body.matchAll(/<h2 id="([^"]+)">([^<]+)<\/h2>/g)].map(
+    ([, id, name]) => `<li><a href="#${id}">${name}</a></li>`,
+  );
+  return `<nav class="contents" aria-labelledby="contents"><h2 id="contents">On this page</h2><ol>${links.join('')}</ol></nav>`;
+}
+
+function guideParts(page, guides) {
+  const place = guides.findIndex(({ path }) => path === page.path);
+  if (place < 0) return {};
+  const { slug } = guides[place];
+  const next = guides[(place + 1) % guides.length];
+  return {
+    contents: contents(page),
+    setup: setup(slug),
+    sketch: sketches[slug](),
+    courses: coursesFor(slug),
+    next: `<p class="next">Next guide: <a href="${next.path}">${next.short}</a></p>`,
+  };
+}
+
+export function parts(site, page) {
+  const guides = guidesIn(site.pages);
+  return {
+    repository: site.settings.repository,
+    browserApp: site.settings.browserApp ?? '',
+    ways: waysToGet(site.settings),
+    hero: hero(),
+    guides: guideList(guides, page.path === '/' ? 3 : 2),
+    courseTable: courseTable(guides),
+    ...guideParts(page, guides),
+  };
+}
