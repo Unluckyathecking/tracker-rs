@@ -126,6 +126,8 @@ fn nothing_about_the_objects_changes_while_one_is_followed() {
     assert_eq!((s.chosen_object().place, s.project()), (0, &before));
 }
 
+type Turn = fn(&mut Session);
+
 /// Or tracking would begin for an object that nobody was asked about.
 #[test]
 fn a_question_about_one_object_goes_when_another_is_turned_to() {
@@ -138,7 +140,7 @@ fn a_question_about_one_object_goes_when_another_is_turned_to() {
         (s, request)
     };
     let found = Guess::Clear(object(place(5), 12.0));
-    let turns: [(&str, fn(&mut Session)); 4] = [
+    let turns: [(&str, Turn); 4] = [
         ("chosen", |s| s.choose_object(0)),
         ("added", Session::add_object),
         ("started again", |s| s.restart_object(1)),
