@@ -62,8 +62,8 @@ pub enum Doubt {
     ///
     /// In trials with a link of 0.5 to 0.98 between neighbours, 95 % intervals from
     /// recordings too short for the link held 57 to 97 % of the time. Not all are
-    /// noticed: up to 7 % of fits to 40 points with a link of 0.5 were wrong and had no
-    /// doubt.
+    /// noticed: with 40 points and a link of 0.45, 7.5 % of fits were wrong and had no
+    /// doubt, and 9.7 % if the object was clicked again part-way.
     ///
     /// Clicks have errors of their own, so for places put by hand only the lens, uneven
     /// frames or a curve of the wrong shape can link neighbours.
