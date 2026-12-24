@@ -9,6 +9,7 @@ type Marks = BTreeMap<usize, Mark>;
 
 // Labels of changes that undo needs to tell apart.
 pub(super) const SET_LENGTH: &str = "known length";
+pub(super) const SET_MARKS: &str = "marks along a ruler";
 pub(super) const MARK: &str = "point put by hand";
 pub(super) const MOVE: &str = "moving a point";
 pub(super) const REMOVE: &str = "removing a point";
@@ -21,7 +22,7 @@ enum Travel {
 
 /// Whether the change was the step that gives the clip its scale.
 fn sets_scale(change: &str) -> bool {
-    [SET_LENGTH, SET_RECTANGLE].contains(&change)
+    [SET_LENGTH, SET_MARKS, SET_RECTANGLE].contains(&change)
 }
 
 impl Session {

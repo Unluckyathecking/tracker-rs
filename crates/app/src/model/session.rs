@@ -6,6 +6,7 @@ mod change;
 mod following;
 mod length;
 mod play;
+mod ruler;
 mod settings;
 mod size;
 #[cfg(test)]
@@ -29,6 +30,7 @@ const LOST: &str = "The object was not found in the last";
 pub use camera::{Straightened, Unbent, in_order};
 pub use following::Trouble;
 pub use length::End;
+pub use ruler::Graduated;
 
 /// The steps after opening a video, in order.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]

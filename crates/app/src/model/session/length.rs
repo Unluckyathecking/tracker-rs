@@ -80,6 +80,8 @@ impl Session {
                 place(&mut a, &mut b);
                 if a.distance(b) >= SHORTEST {
                     p.calibration.scale = Some(Scale::Line { a, b, length });
+                    // They are no longer evenly spaced between the ends.
+                    p.calibration.marks_between.clear();
                 }
             });
         }
@@ -97,10 +99,14 @@ impl Session {
             return;
         };
         let was_tilted = self.has_rectangle();
+        let is_new = self.draft.is_some();
         self.edit(SET_LENGTH, |p| {
             if was_tilted {
                 // It counted from the bottom of the rectangle.
                 p.calibration.angle = 0.0;
+            }
+            if is_new {
+                p.calibration.marks_between.clear();
             }
             p.calibration.scale = Some(Scale::Line { a, b, length });
             p.calibration.unit = unit.symbol().into();

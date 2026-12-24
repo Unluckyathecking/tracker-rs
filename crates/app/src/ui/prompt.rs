@@ -126,9 +126,18 @@ fn words(session: &Session, screen: &Screen) -> (String, String) {
         (Aim::Length, _) if screen.first_end.is_some() => {
             own("Click the other end.", "Or drag from one end to the other.")
         }
-        (Aim::Length, _) if session.is_drafting() => {
-            own("How long is it really?", "Type the length and press Enter.")
-        }
+        (Aim::Length, _) if session.is_drafting() => own(
+            "How long is it really?",
+            if session.ruler_marks().is_some() {
+                "Type the length and press Enter. The marks along the ruler are then not used."
+            } else {
+                "Type the length and press Enter."
+            },
+        ),
+        (Aim::Length, _) if session.ruler_marks().is_some() => own(
+            "The scale comes from marks along a ruler.",
+            "If you move an end, only the two ends are used.",
+        ),
         (Aim::Length, _) if session.line().is_some() => own(
             "How long is it really?",
             "Drag the ends of the line to move them.",

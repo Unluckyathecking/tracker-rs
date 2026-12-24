@@ -7,6 +7,7 @@ mod by_hand;
 mod camera;
 mod exports;
 mod following;
+mod ruler;
 mod settings;
 mod to_check;
 mod units;
