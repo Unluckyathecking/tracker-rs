@@ -44,6 +44,12 @@ jobs:
           app="/Applications/Open Physics Tracker.app"
           rm -rf "$HOME/Library/Application Support/Open Physics Tracker"
           python3 lab/overlap.py "$app/Contents/MacOS/ffmpeg" open -W "$app" --args 2>&1 | tee overlap.txt
+      - name: A length line after the middle of a circle
+        if: ${{ !cancelled() }}
+        run: |
+          app="/Applications/Open Physics Tracker.app"
+          rm -rf "$HOME/Library/Application Support/Open Physics Tracker"
+          python3 lab/line.py open -W "$app" 2>&1 | tee line.txt
       - name: Processor use with the window idle
         if: ${{ !cancelled() }}
         run: |
