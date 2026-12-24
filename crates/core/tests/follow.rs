@@ -3,12 +3,12 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 use tracker_core::demo;
-use tracker_core::follow::{FollowError, GIVE_UP, Run, Step, Target};
+use tracker_core::follow::{Circle, FollowError, GIVE_UP, Run, Step, Target};
 use tracker_core::geom::{Cov2, Point};
 use tracker_core::image::Yuv;
 use tracker_core::project::{Clip, Mark, Project, TrackedObject};
 use tracker_core::synth::{Pose, Scene};
-use tracker_core::track::{Miss, Object};
+use tracker_core::track::{Guess, Miss, Object};
 use tracker_core::video::{
     Codec, Frames, Picture, Ratio, Source, Times, Video, VideoError, encode,
 };
@@ -408,4 +408,40 @@ fn a_click_that_was_followed_or_put_by_hand_stays() {
     };
     project.objects[0].marks = [(0, by_hand)].into();
     assert_eq!(project.take_back_click(0, 0), None);
+}
+
+/// The circle that was on show is the one that is followed, whoever put it there.
+#[test]
+fn a_circle_on_show_is_followed_as_it_is() {
+    let folder = Folder::new("shown");
+    let video = folder.rolling(6, 6);
+    let picture = ball(rolled(0).x, 0);
+    let Guess::Clear(found) = Object::guess(&picture, rolled(0)) else {
+        panic!("the ball is clear");
+    };
+    let centre = rolled(0) + Point::new(2.0, 0.0);
+    let circles = [
+        (Circle::Found(found), found.centre, found.radius),
+        (
+            Circle::Drawn {
+                centre,
+                radius: 9.0,
+            },
+            centre,
+            9.0,
+        ),
+    ];
+    for (circle, centre, radius) in circles {
+        let mut run = Run::start_on(&video, 0, usize::MAX, circle, 0).unwrap();
+        let first = run.next().unwrap().unwrap().found.unwrap();
+        assert_eq!((first.pixel, first.radius), (centre, radius));
+        assert!(run.all(|step| step.unwrap().found.is_ok()), "{circle:?}");
+    }
+    let start = |centre, radius| {
+        let circle = Circle::Drawn { centre, radius };
+        Run::start_on(&video, 0, usize::MAX, circle, 0).err()
+    };
+    let outside = start(Point::new(-1.0, 5.0), 9.0);
+    assert!(matches!(outside, Some(FollowError::Outside)));
+    assert!(matches!(start(centre, 0.0), Some(FollowError::Radius)));
 }
