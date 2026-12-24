@@ -12,6 +12,7 @@ mod following;
 mod line;
 mod objects;
 mod saved;
+mod range;
 mod settings;
 mod still;
 mod to_check;

@@ -125,8 +125,13 @@ fn frames(pictures: &[Picture]) -> Vec<usize> {
 }
 
 fn follow_ball(start: usize) -> Job {
+    follow_ball_to(demo::FRAMES - 1, start)
+}
+
+fn follow_ball_to(end: usize, start: usize) -> Job {
     Job::Follow {
         start,
+        end,
         circle: Circle::Drawn {
             centre: demo::pixel(demo::time(start)),
             radius: Scene::default().radius,
@@ -199,6 +204,22 @@ fn a_followed_picture_is_the_same_as_a_shown_one() {
     for picture in followed {
         assert!(picture == shown[picture.frame], "{}", picture.frame);
     }
+}
+
+#[test]
+fn following_stops_at_the_end_asked_for() {
+    let mut bench = Bench::new();
+    bench.open_clip();
+    bench.native.start(follow_ball_to(25, 10));
+    let told = bench.until(|news| matches!(news, News::FollowingEnded));
+    let steps: Vec<usize> = told
+        .iter()
+        .filter_map(|news| match news {
+            News::Step(step) => Some(step.frame),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(steps, Vec::from_iter(10..=25));
 }
 
 #[test]
