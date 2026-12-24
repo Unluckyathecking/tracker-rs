@@ -8,10 +8,11 @@ use throw::{
     CLICK, Coverage, G, HEIGHT, SCATTER, analyse, error, follow_errors, follow_linked,
     linked_errors, place, project, time,
 };
-use tracker_core::analysis::Quantity;
+use tracker_core::analysis::{Analysis, Quantity, Row};
 use tracker_core::fit::Model;
 use tracker_core::geom::Point;
 use tracker_core::project::{Axis, FitChoice, Mark};
+use tracker_core::stats::{Note, Reading, area, gradient, summarise};
 use tracker_core::synth::Noise;
 
 const CLIPS: usize = 1200;
@@ -146,4 +147,98 @@ fn separate_errors_cost_a_known_width_and_clicks_none() {
     }
     followed.check_followed("g from 25 followed places");
     clicked.check("g from 25 clicks");
+}
+
+/// The heights of a clip, without the error of the click that they were followed from.
+fn heights(analysis: &Analysis) -> (Vec<f64>, Vec<Reading>) {
+    let reading = |row: &Row| {
+        let place = analysis.value(row, Quantity::Y).unwrap();
+        let sigma = (place.sigma.powi(2) - CLICK.powi(2)).sqrt();
+        Reading::followed(place.value, sigma, row.run.unwrap())
+    };
+    let rows = analysis.rows.iter();
+    (
+        rows.clone().map(|row| row.state.time).collect(),
+        rows.map(reading).collect(),
+    )
+}
+
+#[test]
+fn a_gradient_of_followed_places_is_their_speed() {
+    let mut rng = Noise::new(8_300);
+    // The second click is off by more than the scatter, and no window may reach across.
+    let marks = [
+        follow_linked(0..25, 0, 0.45, &mut rng),
+        follow_linked(25..60, 1, 0.45, &mut rng),
+    ];
+    let mut project = project(marks.concat());
+    for window in [3, 7, 10] {
+        project.window = window;
+        let analysis = analyse(&project);
+        let (times, places) = heights(&analysis);
+        for row in &analysis.rows {
+            let speed = analysis.value(row, Quantity::Vy).unwrap();
+            let found = gradient(&times, &places, row.state.time, window).unwrap();
+            let found = found.reading.measured();
+            assert!((found.value - speed.value).abs() < 1e-6 * G, "{window}");
+            assert!((found.sigma / speed.sigma - 1.0).abs() < 1e-6, "{window}");
+        }
+    }
+}
+
+#[test]
+fn sums_over_followed_places_hold_whatever_the_link() {
+    let kinds = [
+        Kind::Linked(0.0),
+        Kind::Linked(0.45),
+        Kind::Linked(0.85),
+        Kind::Turning(0.02),
+    ];
+    let names = ["gradient", "area", "mean", "spread", "distance from speeds"];
+    let mut separate = Coverage::default();
+    for (kind, count) in kinds.into_iter().flat_map(|k| [(k, 12), (k, 40)]) {
+        let mut rng = Noise::new(8_400 + count as u64);
+        let mut held: [Coverage; 5] = Default::default();
+        for _ in 0..CLIPS / 4 {
+            let off = errors(kind, count, &mut rng);
+            let analysis = analyse(&project(follow_errors(0..count, 0, off.into_iter())));
+            let (times, places) = heights(&analysis);
+            let exact: Vec<Reading> = times.iter().map(|t| Reading::exact(place(*t).y)).collect();
+            let (from, to, at) = (times[0], times[count - 1], times[count / 2] + 0.004);
+            let speeds: Vec<Reading> = times
+                .iter()
+                .map(|t| gradient(&times, &places, *t, 7).unwrap().reading)
+                .collect();
+            let (found, truth) = (summarise(&places).unwrap(), summarise(&exact).unwrap());
+            assert_eq!(
+                (found.standard_error, found.note),
+                (None, Some(Note::Followed))
+            );
+            let under = |of: &[Reading]| area(&times, of, from, to).unwrap().reading;
+            let slope = gradient(&times, &places, at, 7).unwrap().reading;
+            for (coverage, (found, truth)) in held.iter_mut().zip([
+                (slope, 1275.0 - G * at),
+                (under(&places), under(&exact).value),
+                (found.mean, truth.mean.value),
+                (found.deviation.unwrap(), truth.deviation.unwrap().value),
+                (under(&speeds), place(to).y - place(from).y),
+            ]) {
+                coverage.add(found.measured(), truth);
+            }
+            // What the mean would be given if each place were taken for a separate reading.
+            if matches!(kind, Kind::Linked(0.85)) && count == 40 {
+                let apart = places.iter().enumerate();
+                let apart = apart.map(|(i, r)| Reading::new(r.value, SCATTER, i));
+                let mean = summarise(&apart.collect::<Vec<_>>()).unwrap().mean;
+                separate.add(mean.measured(), truth.mean.value);
+            }
+        }
+        for (name, coverage) in names.iter().zip(&held) {
+            let name = format!("{name}, {kind:?}, {count} frames");
+            let share = coverage.share(&name);
+            assert!(share >= 0.92, "{name}: {share}");
+        }
+    }
+    // Otherwise this test would prove nothing.
+    assert!(separate.share("the mean, links ignored") < 0.7);
 }
