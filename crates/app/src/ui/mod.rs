@@ -9,6 +9,8 @@ mod dialogs;
 mod given;
 mod header;
 mod keys;
+mod looks;
+mod objects;
 mod overlay;
 mod prompt;
 mod remarks;

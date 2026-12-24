@@ -4,7 +4,7 @@
 use super::remarks::say;
 use super::screen::Screen;
 use super::theme::{is_short, palette};
-use crate::model::{Graph, Session, Tool};
+use crate::model::{Dot, Session, Tool};
 use eframe::egui::{
     Button, FontId, Frame, Margin, Painter, Panel, Pos2, Rect, ScrollArea, Sense, Shape, Stroke,
     Ui, Vec2, containers::menu::MenuButton, pos2, vec2,
@@ -26,7 +26,8 @@ fn how_many(count: usize) -> String {
 }
 
 /// Says on the graph what the sign means, in the corner that hides the fewest points.
-pub fn key(ui: &Ui, graph: &Graph, transform: &PlotTransform, count: usize) {
+pub fn key(ui: &Ui, dots: &[Dot], transform: &PlotTransform) {
+    let count = dots.iter().filter(|dot| dot.to_check).count();
     if count == 0 {
         return;
     }
@@ -46,7 +47,7 @@ pub fn key(ui: &Ui, graph: &Graph, transform: &PlotTransform, count: usize) {
     ];
     let hides = |(x, y): &(f32, f32)| {
         let covered = Rect::from_min_size(pos2(*x, *y), size).expand(4.0);
-        let dots = graph.dots.iter().map(|dot| [dot.time, dot.value]);
+        let dots = dots.iter().map(|dot| [dot.time, dot.value]);
         let dots = dots.map(|at| transform.position_from_point(&PlotPoint::from(at)));
         dots.filter(|at| covered.contains(*at)).count()
     };

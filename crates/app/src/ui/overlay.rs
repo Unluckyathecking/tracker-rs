@@ -1,5 +1,6 @@
 //! What is drawn on top of the video: the known length, the points and the axes.
 
+use super::looks;
 use super::screen::Screen;
 use super::theme::palette;
 use super::to_check::sign;
@@ -113,23 +114,23 @@ fn points(ui: &Ui, session: &Session, screen: &Screen, view: View) {
     let painter = ui.painter().with_clip_rect(view.rect);
     let marking = session.aim() == Aim::Object(Tool::Mark);
     // Fainter while marking, or they would hide what to click.
-    let (edge, fill) = if marking {
-        (Color32::from_white_alpha(70), p.data.gamma_multiply(0.5))
-    } else {
-        (Color32::from_white_alpha(200), p.data)
-    };
-    let marks = &session.object().marks;
-    let to_check = session.to_check();
-    for (frame, mark) in marks {
-        let at = view.to_screen(mark.pixel);
-        if to_check.binary_search(frame).is_ok() {
-            sign(&painter, at, 6.0, Stroke::new(4.0, edge));
-            sign(&painter, at, 6.0, Stroke::new(2.0, fill));
-            continue;
+    let (edge, strength) = if marking { (70, 0.5) } else { (200, 1.0) };
+    let edge = Color32::from_white_alpha(edge);
+    for (object, marks) in session.marks() {
+        let fill = looks::colour(ui, object.look).gamma_multiply(strength);
+        let to_check = session.project().to_check(object.place);
+        for (frame, mark) in marks {
+            let at = view.to_screen(mark.pixel);
+            if to_check.binary_search(frame).is_ok() {
+                sign(&painter, at, 6.0, Stroke::new(4.0, edge));
+                sign(&painter, at, 6.0, Stroke::new(2.0, fill));
+                continue;
+            }
+            looks::paint(&painter, object.look, at, 3.4, edge);
+            looks::paint(&painter, object.look, at, 2.4, fill);
         }
-        painter.circle_filled(at, 3.4, edge);
-        painter.circle_filled(at, 2.4, fill);
     }
+    let marks = &session.object().marks;
     let Some(mark) = screen.shown().and_then(|frame| marks.get(&frame)) else {
         return;
     };

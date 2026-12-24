@@ -102,25 +102,41 @@ impl Session {
     }
 
     pub fn way(&self) -> Way {
-        self.chosen
-            .map_or_else(|| Way::clearest(&self.worked.analysis.rows), |c| c.1)
+        self.chosen.map_or_else(|| self.clearest_way(), |c| c.1)
     }
 
-    /// Choose what to draw. A best-fit curve moves with it from x to y.
+    /// One for all objects, as they share the graph.
+    fn clearest_way(&self) -> Way {
+        let others = self.worked.others.iter().map(|(_, analysis)| analysis);
+        let all = others.chain([&self.worked.analysis]);
+        Way::clearest(all.map(|analysis| &analysis.rows[..]))
+    }
+
+    /// Choose what to draw. Best-fit curves move with it from x to y.
     pub fn draw(&mut self, kind: Kind, way: Way) {
         let way = match (kind, way) {
-            (Kind::Position, Way::Overall) => Way::clearest(&self.worked.analysis.rows),
+            (Kind::Position, Way::Overall) => self.clearest_way(),
             _ => way,
         };
         self.chosen = Some((kind, way));
-        let (Some(axis), Some(fit)) = (way.axis(), self.object().fit) else {
+        let Some(axis) = way.axis() else {
             return;
         };
-        if fit.axis == axis {
+        let mut fits = self
+            .project()
+            .objects
+            .iter()
+            .filter_map(|object| object.fit);
+        if fits.all(|fit| fit.axis == axis) {
             return;
         }
-        let object = self.object;
-        let turn = |p: &mut Project| p.objects[object].fit = Some(FitChoice { axis, ..fit });
+        let turn = |p: &mut Project| {
+            let fits = p
+                .objects
+                .iter_mut()
+                .filter_map(|object| object.fit.as_mut());
+            fits.for_each(|fit| fit.axis = axis);
+        };
         if self.is_settled() {
             self.edit("best fit", turn);
         } else {

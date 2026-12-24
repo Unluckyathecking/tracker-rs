@@ -6,10 +6,11 @@ use super::theme::{is_short, palette};
 use super::to_check;
 use super::units;
 use super::widgets::{Handle, arrows, fits, handle, keep_arrows};
-use crate::model::{Dot, End, Graph, Kind, Session, told};
+use super::{looks, objects};
+use crate::model::{Dot, End, Graph, Kind, Listed, Session, told};
 use eframe::egui::{
-    CentralPanel, Color32, ComboBox, FontId, Frame, Margin, Panel, Rangef, RichText, Role, Shape,
-    Stroke, Ui, WidgetInfo, pos2, vec2,
+    CentralPanel, Color32, ComboBox, FontId, Frame, Margin, Panel, Pos2, Rangef, RichText, Role,
+    Shape, Stroke, Ui, WidgetInfo, pos2, vec2,
 };
 use egui_plot::{
     AxisHints, FilledArea, Line, MarkerShape, Plot, PlotPoint, PlotPoints, PlotResponse,
@@ -22,8 +23,13 @@ pub fn show(ui: &mut Ui, session: &mut Session, screen: &mut Screen) {
     let graph = session.graph();
     let shown = screen.shown();
     let now = graph.dots.iter().find(|d| Some(d.frame) == shown).copied();
+    objects::row(ui, session);
+    let is_narrow = objects::is_narrow(ui);
     ui.horizontal(|ui| {
         choose(ui, session);
+        if !is_narrow {
+            objects::add_to_one(ui, session, true);
+        }
         readout(ui, session, &graph, now);
     });
     let short = is_short(ui);
@@ -36,17 +42,22 @@ pub fn show(ui: &mut Ui, session: &mut Session, screen: &mut Screen) {
         .show_separator_line(false)
         .show(ui, |ui| results::show(ui, session, screen, room));
     CentralPanel::no_frame().show(ui, |ui| {
+        let others = session.other_dots();
+        let others: Vec<Others> = others.into_iter().map(Others::from).collect();
         // One point has no scale to draw it to.
-        if graph.dots.len() < 2 {
+        if graph.dots.len() < 2 && others.iter().all(|other| other.dots.len() < 2) {
             let why = session
                 .problem()
                 .unwrap_or("The graph starts after a few points.");
             ui.label(why);
             return;
         }
-        let plot = plot(ui, &graph, now);
-        to_check::key(ui, &graph, &plot.transform, session.to_check().len());
-        point(ui, session, &graph, &plot);
+        let look = session.chosen_object().look;
+        let plot = plot(ui, &graph, &others, look, now);
+        let others_dots = others.iter().flat_map(|other| &other.dots);
+        let all: Vec<Dot> = graph.dots.iter().chain(others_dots).copied().collect();
+        to_check::key(ui, &all, &plot.transform);
+        point(ui, session, &graph, &others, &plot);
         stretch(ui, session, &plot.transform);
         units::beside_axes(ui, session, *plot.transform.frame());
     });
@@ -97,8 +108,15 @@ fn readout(ui: &mut Ui, session: &Session, graph: &Graph, now: Option<Dot>) {
     ui.label(RichText::new(text).font(font).color(palette(ui).ink));
 }
 
-fn plot(ui: &mut Ui, graph: &Graph, now: Option<Dot>) -> PlotResponse<()> {
+fn plot(
+    ui: &mut Ui,
+    graph: &Graph,
+    others: &[Others],
+    look: usize,
+    now: Option<Dot>,
+) -> PlotResponse<()> {
     let p = palette(ui);
+    let colours = looks::colours(ui);
     let words = |text: String| RichText::new(text).size(13.0).color(p.ink);
     // The full words need this much height, turned on their side.
     let across = if ui.available_height() > 190.0 {
@@ -143,7 +161,13 @@ fn plot(ui: &mut Ui, graph: &Graph, now: Option<Dot>) -> PlotResponse<()> {
         .show_crosshair(false)
         .set_margin_fraction(vec2(0.04, 0.09))
         .label_formatter(|_| None)
-        .show(ui, |plot| draw(plot, graph, now, p.data, p.fit, p.now))
+        .show(ui, |plot| {
+            for other in others {
+                band(plot, &other.dots, colours[other.look]);
+                points(plot, &other.dots, other.look, colours[other.look]);
+            }
+            draw(plot, graph, now, look, [colours[look], p.fit, p.now]);
+        })
 }
 
 /// Round steps between the lines, at least this far apart, so that each has room
@@ -192,16 +216,27 @@ fn unbroken(times: &[f64]) -> Vec<Range<usize>> {
     starts.zip(&ends).map(|(from, to)| from..*to).collect()
 }
 
-fn draw(
-    plot: &mut PlotUi<'_>,
-    graph: &Graph,
-    now: Option<Dot>,
-    data: Color32,
-    fit: Color32,
-    current: Color32,
-) {
-    let times: Vec<f64> = graph.dots.iter().map(|d| d.time).collect();
-    let (low, high): (Vec<f64>, Vec<f64>) = graph.dots.iter().map(Dot::interval).unzip();
+/// What is drawn of an object that is not chosen.
+struct Others {
+    place: usize,
+    look: usize,
+    dots: Vec<Dot>,
+}
+
+impl From<(&Listed, Vec<Dot>)> for Others {
+    fn from((object, dots): (&Listed, Vec<Dot>)) -> Self {
+        Self {
+            place: object.place,
+            look: object.look,
+            dots,
+        }
+    }
+}
+
+/// How sure each value is.
+fn band(plot: &mut PlotUi<'_>, dots: &[Dot], colour: Color32) {
+    let times: Vec<f64> = dots.iter().map(|d| d.time).collect();
+    let (low, high): (Vec<f64>, Vec<f64>) = dots.iter().map(Dot::interval).unzip();
     // Thinner than a pixel it only leaves specks.
     let per_unit = plot.transform().dpos_dvalue_y().abs();
     let widest = low.iter().zip(&high).map(|(a, b)| b - a);
@@ -210,11 +245,40 @@ fn draw(
             let (low, high) = (&low[part.clone()], &high[part.clone()]);
             plot.add(
                 FilledArea::new("95 % interval", &times[part], low, high)
-                    .fill_color(data.gamma_multiply(0.22))
+                    .fill_color(colour.gamma_multiply(0.22))
                     .allow_hover(false),
             );
         }
     }
+}
+
+fn points(plot: &mut PlotUi<'_>, dots: &[Dot], look: usize, colour: Color32) {
+    let (doubted, sure): (Vec<&Dot>, Vec<&Dot>) = dots.iter().partition(|d| d.to_check);
+    let (by_hand, followed): (Vec<&Dot>, Vec<&Dot>) = sure.into_iter().partition(|d| d.by_hand);
+    // A point to check has the same sign as on the video, whatever the object.
+    for (dots, shape, radius, is_sure) in [
+        (followed, looks::marker(look, false), 3.0, true),
+        (by_hand, looks::marker(look, true), 3.0, true),
+        (doubted, MarkerShape::Up, 5.5, false),
+    ] {
+        let dots: PlotPoints<'_> = dots.iter().map(|d| [d.time, d.value]).collect();
+        let points = Points::new("points", dots)
+            .shape(shape)
+            .radius(radius)
+            .filled(is_sure)
+            .color(colour);
+        plot.points(points.allow_hover(false));
+    }
+}
+
+fn draw(
+    plot: &mut PlotUi<'_>,
+    graph: &Graph,
+    now: Option<Dot>,
+    look: usize,
+    [data, fit, current]: [Color32; 3],
+) {
+    band(plot, &graph.dots, data);
     if let Some(now) = now {
         let line = VLine::new("now", now.time).color(current).width(1.5);
         plot.vline(line.allow_hover(false));
@@ -223,41 +287,32 @@ fn draw(
         let line = Line::new("best fit", graph.curve.clone());
         plot.line(line.color(fit).width(2.0).allow_hover(false));
     }
-    for shape in [MarkerShape::Circle, MarkerShape::Square, MarkerShape::Up] {
-        let dots = graph.dots.iter().filter(|d| sign(d) == shape);
-        let dots: PlotPoints<'_> = dots.map(|d| [d.time, d.value]).collect();
-        let to_check = shape == MarkerShape::Up;
-        let points = Points::new("points", dots)
-            .shape(shape)
-            .radius(if to_check { 5.5 } else { 3.0 })
-            .filled(!to_check)
-            .color(data);
-        plot.points(points.allow_hover(false));
-    }
+    points(plot, &graph.dots, look, data);
     if let Some(now) = now {
         let point = Points::new("now", [now.time, now.value]).radius(6.0);
         plot.points(point.filled(false).color(current).allow_hover(false));
     }
 }
 
-/// A point to check has the same sign as on the video.
-fn sign(dot: &Dot) -> MarkerShape {
-    match dot {
-        Dot { to_check: true, .. } => MarkerShape::Up,
-        Dot { by_hand: true, .. } => MarkerShape::Square,
-        _ => MarkerShape::Circle,
-    }
-}
-
 /// Go to the point that was clicked, or along with a drag.
-fn point(ui: &Ui, session: &mut Session, graph: &Graph, plot: &PlotResponse<()>) {
+fn point(
+    ui: &Ui,
+    session: &mut Session,
+    graph: &Graph,
+    others: &[Others],
+    plot: &PlotResponse<()>,
+) {
     let response = &plot.response;
     let to_check = match session.to_check().len() {
         0 => String::new(),
         n => format!(", {n} to check"),
     };
+    let of = match session.has_several() {
+        true => format!(" of {}", session.chosen_object().name),
+        false => String::new(),
+    };
     let name = format!(
-        "Graph of {} against time, {} points{to_check}",
+        "Graph of {} against time, {} points{of}{to_check}",
         graph.label,
         graph.dots.len()
     );
@@ -266,6 +321,11 @@ fn point(ui: &Ui, session: &mut Session, graph: &Graph, plot: &PlotResponse<()>)
         return;
     }
     if let Some(at) = response.interact_pointer_pos() {
+        if response.clicked()
+            && let Some(place) = nearest_other(graph, others, &plot.transform, at)
+        {
+            session.choose_object(place);
+        }
         session.show_time(plot.transform.value_from_position(at).x);
     }
     if response.has_focus() {
@@ -274,6 +334,24 @@ fn point(ui: &Ui, session: &mut Session, graph: &Graph, plot: &PlotResponse<()>)
             session.step_by((by.x - by.y) as isize);
         }
     }
+}
+
+/// The object whose point was clicked, if that is not the chosen one.
+fn nearest_other(
+    graph: &Graph,
+    others: &[Others],
+    transform: &PlotTransform,
+    at: Pos2,
+) -> Option<usize> {
+    const NEAR: f32 = 10.0;
+    let away = |dots: &[Dot]| {
+        let places = dots.iter().map(|d| PlotPoint::new(d.time, d.value));
+        let away = places.map(|p| transform.position_from_point(&p).distance(at));
+        away.fold(f32::INFINITY, f32::min)
+    };
+    let others = others.iter().map(|other| (other.place, away(&other.dots)));
+    let (place, nearest) = others.min_by(|a, b| a.1.total_cmp(&b.1))?;
+    (nearest < NEAR && nearest < away(&graph.dots)).then_some(place)
 }
 
 /// Handles for the part of the motion that the curve is fitted to.

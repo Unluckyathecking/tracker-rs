@@ -1,5 +1,6 @@
 //! Under the graph: the best-fit curve, its numbers, and what to be wary of.
 
+use super::objects;
 use super::remarks::{Headline, say};
 use super::screen::Screen;
 use super::theme::{is_short, palette};
@@ -106,6 +107,7 @@ fn detail(ui: &mut Ui, session: &mut Session, remarks: &[Remark], room: f32, tol
 fn curves(ui: &mut Ui, session: &mut Session) {
     let chosen = session.curve_chosen().map(|f| f.model);
     let can = session.way().axis().is_some() && session.is_settled();
+    let is_narrow = objects::is_narrow(ui);
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = 5.0;
         ui.label("Best fit");
@@ -129,6 +131,9 @@ fn curves(ui: &mut Ui, session: &mut Session) {
                 }
             });
         });
+        if is_narrow {
+            objects::add_to_one(ui, session, false);
+        }
     });
 }
 

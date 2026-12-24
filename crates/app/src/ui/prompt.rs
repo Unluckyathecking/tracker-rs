@@ -1,5 +1,6 @@
 //! The strip that says what to do next, with the controls for it.
 
+use super::objects::short_name;
 use super::remarks::Headline;
 use super::screen::Screen;
 use super::theme::{is_short, palette};
@@ -112,8 +113,18 @@ fn say_in_a_line(ui: &mut Ui, (title, hint): (String, String), ink: Color32, wea
     }
 }
 
-/// What to do now, and a few words of help with it.
+/// What to do now, naming the object if there are several.
 fn words(session: &Session, screen: &Screen) -> (String, String) {
+    let (title, hint) = plain_words(session, screen);
+    if !session.has_several() {
+        return (title, hint);
+    }
+    let name = short_name(&session.chosen_object().name);
+    (title.replace("the object", &name), hint)
+}
+
+/// What to do now, and a few words of help with it.
+fn plain_words(session: &Session, screen: &Screen) -> (String, String) {
     let own = |title: &str, hint: &str| (title.to_owned(), hint.to_owned());
     if session.is_following() {
         let points = so_far(session.object().marks.len());
