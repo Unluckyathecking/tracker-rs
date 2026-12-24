@@ -182,7 +182,9 @@ class Run<T> {
     if (this.#failure) return;
     if (value) {
       const first = (this.#first ??= value.rank);
-      if (value.rank < first && !this.#stranded) {
+      // One with a number that is wanted can be decoded without them.
+      const wanted = this.#packets.number[value.rank]! >= this.#next;
+      if (value.rank < first && !wanted && !this.#stranded) {
         this.leftOut = true;
         return;
       }

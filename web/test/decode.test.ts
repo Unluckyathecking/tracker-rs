@@ -199,6 +199,15 @@ test("pictures that need others not read are left out, unless they are missed", 
   assert.equal(open, 0);
 });
 
+test("pictures before the first one stored are decoded if they are frames", async () => {
+  const early = clip(true);
+  // All but the one shown first.
+  const number = Int32Array.from({ length: 30 }, (_, place) => place - 1);
+  const decoding = new Decoding({ ...early, number, count: 29, from: () => early.from(0) }, 0, place);
+  for (const index of count(0, 29)) assert.deepEqual(await decoding.next(), { index, value: index + 1 });
+  assert.deepEqual(ways, ["no-preference"]);
+});
+
 test("a kind of video not supported is named", async () => {
   behaviour = { unsupported: true };
   await assert.rejects(new Decoding(clip(), 0, place).next(), /cannot play HEVC video, which many phones record\. Open it in the desktop version/);

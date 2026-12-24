@@ -8,6 +8,7 @@ import {
   EncodedAudioPacketSource,
   EncodedPacket,
   EncodedVideoPacketSource,
+  MkvOutputFormat,
   Mp4OutputFormat,
   Output,
   WebMOutputFormat,
@@ -126,6 +127,30 @@ test("a jump to a whole picture finds it behind a hidden one with its time", asy
   const given: [first: number, rank: number][] = [];
   for await (const { packet, rank } of packets.from(1)) given.push([packet.data[0]!, rank]);
   assert.deepEqual(given, [[0x10, 2], [0x11, 3]]);
+});
+
+test("HEVC pictures shown before the first are frames if marked as needing nothing else", async () => {
+  // The least a description can hold: version 1, and lengths of four bytes.
+  const description = new Uint8Array(23);
+  [description[0], description[21]] = [1, 3];
+  const target = new BufferTarget();
+  const output = new Output({ format: new MkvOutputFormat(), target });
+  const video = new EncodedVideoPacketSource("hevc");
+  output.addVideoTrack(video);
+  await output.start();
+  const decoderConfig = { codec: "hev1.1.6.L93.B0", codedWidth: 64, codedHeight: 48, description };
+  // A whole picture, one that needs others, two that do not, and an ordinary one. The
+  // third begins with a part that is not a picture.
+  const [note, end] = [[0, 0, 0, 2, 39 << 1, 1], [1, 0]];
+  const pictures = [[[], 21, 4], [[], 9, 1], [note, 7, 3], [[], 6, 2], [[], 1, 5]] as const;
+  for (const [before, kind, tenths] of pictures) {
+    const data = Uint8Array.from([...before, 0, 0, 0, 3, kind << 1, ...end]);
+    const type = kind === 21 ? "key" : "delta";
+    await video.add(new EncodedPacket(data, type, tenths / 10, 0.1), { decoderConfig });
+  }
+  await output.finalize();
+  const { packets } = await openFile(new File([target.buffer!], "clip.mkv"));
+  assert.deepEqual([...packets.number], [-1, 0, 1, 2, 3]);
 });
 
 test("a clip that says it is HDR is known to be", async () => {

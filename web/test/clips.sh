@@ -54,6 +54,13 @@ for kind in hevc h264; do
   mv "$kind-part-1.mkv" "$kind-after-cut.mkv"
   rm "$kind-part-0.mkv"
 done
+# HEVC may also have pictures shown before a whole one that need nothing before it.
+make even.nut hevc-sound.mp4 "${hevc[@]}" -pix_fmt yuv420p \
+  -x265-params log-level=error:keyint=48:min-keyint=48:scenecut=0:b-adapt=0:bframes=2:open-gop=0:radl=2
+ffmpeg -nostdin -loglevel error -i hevc-sound.mp4 -c copy \
+  -f segment -segment_times 0.7 hevc-sound-%d.mkv
+mv hevc-sound-1.mkv hevc-early.mkv
+rm hevc-sound-0.mkv hevc-sound.mp4
 # The end hidden by the edit list, after 1.234 seconds.
 python3 - h264.mp4 h264-trimmed.mp4 <<'END'
 import sys

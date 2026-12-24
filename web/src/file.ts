@@ -55,9 +55,10 @@ export async function openFile(file: File): Promise<Opened> {
 
   const resolution = await track.getTimeResolution();
   const listed = await list(track, resolution, codec);
+  const sound = codec === "hevc" ? await soundBeforeFirst(track, listed.ticks, config) : new Uint32Array();
   const format = await input.getFormat();
   const moov = format === MP4 || format === QTFF ? await readMoov(file) : undefined;
-  const timing = worded(() => new Timing(listed.ticks, resolution, listed.hidden, moov));
+  const timing = worded(() => new Timing(listed.ticks, resolution, listed.hidden, sound, moov));
   const pixel = await track.getPixelAspectRatio();
   const turns = (await track.getRotation()) / 90;
   const mirrored = await track.getFlip();
@@ -103,6 +104,41 @@ async function list(
     names: Float64Array.from(names),
     hidden: Uint32Array.from(hidden),
   };
+}
+
+/** The places of HEVC pictures that are shown before the first one stored, yet need nothing
+ * from before it. No other format here marks them. */
+async function soundBeforeFirst(
+  track: InputVideoTrack,
+  ticks: Float64Array,
+  { description }: VideoDecoderConfig,
+): Promise<Uint32Array> {
+  const sound: number[] = [];
+  if (!description) return Uint32Array.from(sound);
+  const bytes = ArrayBuffer.isView(description)
+    ? new Uint8Array(description.buffer, description.byteOffset, description.byteLength)
+    : new Uint8Array(description);
+  const lengthSize = (bytes[21]! & 3) + 1;
+  const sink = new EncodedPacketSink(track);
+  let packet = await sink.getFirstPacket();
+  // All those shown before it are stored right after it.
+  for (let at = 1; packet && ticks[at]! < ticks[0]!; at++) {
+    packet = await sink.getNextPacket(packet);
+    if (packet && isSound(packet.data, lengthSize)) sound.push(at);
+  }
+  return Uint32Array.from(sound);
+}
+
+/** Whether an HEVC packet holds a picture marked as decodable though shown early, which
+ * the standard calls RADL. Each part of it has its length, then its kind. */
+function isSound(data: Uint8Array, lengthSize: number): boolean {
+  for (let at = 0; at + lengthSize < data.length; ) {
+    const length = data.subarray(at, at + lengthSize).reduce((sum, byte) => sum * 256 + byte, 0);
+    const kind = (data[at + lengthSize]! >> 1) & 0x3f;
+    if (kind < 32) return kind === 6 || kind === 7;
+    at += lengthSize + length;
+  }
+  return false;
 }
 
 /** Whether a VP8 picture only helps to decode others. In its first byte, one bit says

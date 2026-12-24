@@ -13,18 +13,26 @@ pub struct Order {
 }
 
 /// Number the packets whose times are shown. Those at the places in `hidden` only help
-/// to decode others. `None` if there are none to number.
-pub fn order(base: Ratio, ticks: &[i64], hidden: &[u32], shown: &Shown) -> Option<Order> {
-    // Pictures shown before the first one stored need others that are not in the file.
+/// to decode others. Pictures shown before the first one stored need others that are not
+/// in the file, except at the places in `sound`. `None` if there are none to number.
+pub fn order(
+    base: Ratio,
+    ticks: &[i64],
+    hidden: &[u32],
+    sound: &[u32],
+    shown: &Shown,
+) -> Option<Order> {
     let first = *ticks.first()?;
-    let mut pictures = vec![true; ticks.len()];
-    for place in hidden {
-        *pictures.get_mut(*place as usize)? = false;
+    let mut pictures: Vec<bool> = ticks.iter().map(|tick| *tick >= first).collect();
+    for (places, picture) in [(sound, true), (hidden, false)] {
+        for place in places {
+            *pictures.get_mut(*place as usize)? = picture;
+        }
     }
     let mut seen: Vec<i64> = ticks
         .iter()
         .zip(&pictures)
-        .filter(|(t, picture)| **picture && shown.contains(t) && **t >= first)
+        .filter(|(t, picture)| **picture && shown.contains(t))
         .map(|(t, _)| *t)
         .collect();
     seen.sort_unstable();
@@ -70,35 +78,39 @@ mod tests {
     #[test]
     fn frames_are_numbered_in_the_order_shown() {
         // Stored as pictures that need others are, uneven, starting before zero.
-        let order = order(BASE, &[-2, 6, 1, 3, 11], &[], &ALL).unwrap();
+        let order = order(BASE, &[-2, 6, 1, 3, 11], &[], &[], &ALL).unwrap();
         assert_eq!(order.numbers, [0, 3, 1, 2, 4].map(Some));
         assert_eq!(order.times.count(), 5);
     }
 
     #[test]
     fn frames_cut_off_or_repeated_get_no_number() {
-        let made = order(BASE, &[-4, 0, -2, 2, 2, 4, 6], &[], &(0..6)).unwrap();
+        let made = order(BASE, &[-4, 0, -2, 2, 2, 4, 6], &[], &[], &(0..6)).unwrap();
         let numbers = [None, Some(0), None, Some(1), None, Some(2), None];
         assert_eq!(made.numbers, numbers);
-        assert_eq!(order(BASE, &[1, 2], &[], &(5..9)), None);
+        assert_eq!(order(BASE, &[1, 2], &[], &[], &(5..9)), None);
     }
 
     #[test]
     fn pictures_that_need_others_cut_off_the_file_get_no_number() {
-        let made = order(BASE, &[8, 6, 7, 11, 9, 10], &[], &ALL).unwrap();
+        let made = order(BASE, &[8, 6, 7, 11, 9, 10], &[], &[], &ALL).unwrap();
         let numbers = [Some(0), None, None, Some(3), Some(1), Some(2)];
         assert_eq!(made.numbers, numbers);
         assert_eq!(made.times.count(), 4);
+        // Unless the second of them needs nothing that is missing.
+        let made = order(BASE, &[8, 6, 7, 11, 9, 10], &[], &[2], &ALL).unwrap();
+        let numbers = [Some(1), None, Some(0), Some(4), Some(2), Some(3)];
+        assert_eq!(made.numbers, numbers);
     }
 
     #[test]
     fn hidden_pictures_get_no_number() {
         // The first has the time of the one after it, and the second its own.
-        let made = order(BASE, &[0, 2, 2, 4, 5, 6], &[1, 4], &ALL).unwrap();
+        let made = order(BASE, &[0, 2, 2, 4, 5, 6], &[1, 4], &[], &ALL).unwrap();
         let numbers = [Some(0), None, Some(1), Some(2), None, Some(3)];
         assert_eq!(made.numbers, numbers);
         assert_eq!(made.times.count(), 4);
-        assert_eq!(order(BASE, &[0, 2], &[0, 1], &ALL), None);
+        assert_eq!(order(BASE, &[0, 2], &[0, 1], &[], &ALL), None);
     }
 
     #[test]
