@@ -1,12 +1,15 @@
 //! Under the graph: the best-fit curve, its numbers, and what to be wary of.
 
+use super::remarks::{Headline, say};
 use super::screen::Screen;
-use super::theme::{is_short, palette};
+use super::theme::palette;
 use super::widgets::fits;
-use crate::model::{Kind, Session, curve_hint, curve_name, equation, main_parameter, parameters};
+use crate::model::{
+    Kind, Remark, Session, curve_hint, curve_name, equation, main_parameter, parameters,
+};
 use eframe::egui::{
-    Button, Color32, FontId, RichText, ScrollArea, Slider, TextStyle, Ui, Vec2,
-    containers::menu::MenuButton, vec2,
+    Button, Color32, FontId, RichText, ScrollArea, Slider, Ui, Vec2, containers::menu::MenuButton,
+    vec2,
 };
 use tracker_core::fit::{Fit, Model};
 use tracker_core::kinematics::{MAX_WINDOW, MIN_WINDOW};
@@ -23,73 +26,42 @@ const NAMED: f32 = 440.0;
 
 pub fn show(ui: &mut Ui, session: &mut Session, screen: &mut Screen, room: f32) {
     curves(ui, session);
-    let warnings = session.warnings();
+    let remarks = session.remarks();
     let open = screen.detail.unwrap_or(room > ROOMY);
-    let more = match warnings.len() {
-        n if n > 1 && !open => format!("and {} more", n - 1),
-        _ => String::new(),
+    // Unless the strip above the video has room for it.
+    let here = match &screen.headline {
+        Some(_) => None,
+        None => Headline::new(ui, &remarks, open),
     };
-    let told = warnings.first().map(|first| {
-        if is_short(ui) {
-            headline(ui, first, &more)
-        } else {
-            format!("{first} {more}").trim_end().to_owned()
-        }
-    });
-    let whole = |told: &String| {
-        warnings
-            .first()
-            .is_some_and(|first| told.starts_with(first))
-    };
-    let cut = !told.as_ref().is_none_or(whole);
+    let headline = screen.headline.as_ref().or(here.as_ref());
+    let cut = headline.is_some_and(|headline| headline.is_cut);
     ui.horizontal_wrapped(|ui| {
         main_number(ui, session);
-        if has_detail(session, &warnings, cut) {
+        if has_detail(session, &remarks, cut) {
             let button = Button::selectable(open, RichText::new("More detail").small());
             if ui.add(button.frame_when_inactive(true)).clicked() {
                 screen.detail = Some(!open);
             }
         }
     });
-    if let Some(told) = told {
-        warn(ui, &told);
+    if let Some(headline) = here {
+        headline.show(ui);
     }
     if open {
         let from = if cut { 0 } else { 1 };
-        let rest = warnings.get(from..).unwrap_or_default();
+        let rest = remarks.get(from..).unwrap_or_default();
         detail(ui, session, rest, room);
     }
 }
 
-/// The most serious warning always stays in sight, and so does how many more there
-/// are.
-fn warn(ui: &mut Ui, told: &str) {
-    let ink = palette(ui).on_alert;
-    ui.label(RichText::new(told).small().color(ink));
-}
-
-/// As many whole sentences of a warning as fit on one line, but at least the first, so
-/// that in a short window the graph keeps the rest.
-fn headline(ui: &Ui, warning: &str, more: &str) -> String {
-    let ends = warning.match_indices(". ").map(|(at, _)| at + 1);
-    let told: Vec<String> = ends
-        .chain([warning.len()])
-        .map(|end| format!("{} {more}", &warning[..end]).trim_end().to_owned())
-        .collect();
-    let font = TextStyle::Small.resolve(ui.style());
-    let fitting = |told: &&String| fits(ui, told, font.clone(), ui.available_width());
-    let longest = told.iter().rev().find(fitting);
-    longest.unwrap_or(&told[0]).clone()
-}
-
-fn has_detail(session: &Session, warnings: &[String], cut: bool) -> bool {
+fn has_detail(session: &Session, remarks: &[Remark], cut: bool) -> bool {
     let has_curve = matches!(session.fit(), Some((_, Ok(_))));
-    has_curve || session.kind() != Kind::Position || warnings.len() > 1 || cut
+    has_curve || session.kind() != Kind::Position || remarks.len() > 1 || cut
 }
 
 /// What explains the numbers. It scrolls if there is little room, so that the graph
 /// keeps the rest.
-fn detail(ui: &mut Ui, session: &mut Session, warnings: &[String], room: f32) {
+fn detail(ui: &mut Ui, session: &mut Session, remarks: &[Remark], room: f32) {
     let height = (0.45 * room - 34.0).max(30.0);
     // A deeper one would dim the only line that shows in a short window.
     ui.spacing_mut().scroll.fade.size = 6.0;
@@ -98,9 +70,8 @@ fn detail(ui: &mut Ui, session: &mut Session, warnings: &[String], room: f32) {
         .min_scrolled_height(height)
         .auto_shrink([false, true])
         .show(ui, |ui| {
-            for warning in warnings {
-                let ink = palette(ui).on_alert;
-                ui.label(RichText::new(warning).small().color(ink));
+            for remark in remarks {
+                say(ui, &remark.text, remark.is_warning);
             }
             if let Some((axis, Ok(fit))) = session.fit() {
                 other_numbers(ui, session, fit, axis);
@@ -157,6 +128,7 @@ fn main_number(ui: &mut Ui, session: &Session) {
     let Some((words, symbol, value)) = told.get(main_parameter(fit.model)) else {
         return;
     };
+    let value = unbroken(value);
     let words = if ui.available_width() > NAMED {
         format!("{words} {symbol} = {value}")
     } else {
@@ -164,7 +136,14 @@ fn main_number(ui: &mut Ui, session: &Session) {
     };
     swatch(ui, palette(ui).fit);
     let number = ui.label(RichText::new(words).size(17.0));
-    number.on_hover_text(what_counts(session));
+    number.on_hover_text(session.about_fit());
+}
+
+/// A line of text may end before an uncertainty, but not between a number and its unit.
+fn unbroken(value: &str) -> String {
+    let tied = value.replace(' ', "\u{a0}");
+    tied.replace("\u{a0}±\u{a0}", " ± ")
+        .replace(",\u{a0}", ", ")
 }
 
 fn other_numbers(ui: &mut Ui, session: &Session, fit: &Fit, axis: Axis) {
@@ -178,7 +157,7 @@ fn other_numbers(ui: &mut Ui, session: &Session, fit: &Fit, axis: Axis) {
             if i == main {
                 continue;
             }
-            let number = format!("{words} {symbol} = {value}");
+            let number = format!("{words} {symbol} = {}", unbroken(value));
             // A number must not be read without the rest of it.
             let left = ui.available_size_before_wrap().x;
             if ui.cursor().left() > start && !fits(ui, &number, font.clone(), left) {
@@ -199,15 +178,7 @@ fn other_numbers(ui: &mut Ui, session: &Session, fit: &Fit, axis: Axis) {
     if let Some(drawn) = drawn {
         ui.label(small(drawn.into()));
     }
-    ui.label(small(what_counts(session).into()));
-}
-
-fn what_counts(session: &Session) -> &'static str {
-    if session.project().calibration.scale_uncertainty() > 0.0 {
-        "± is the 95 % interval, from the points and from the length you marked."
-    } else {
-        "± is the 95 % interval, from the points."
-    }
+    ui.label(small(session.about_fit()));
 }
 
 /// Shows which line on the graph the numbers belong to.
@@ -234,49 +205,4 @@ fn smoothing(ui: &mut Ui, session: &mut Session) {
             session.settle();
         }
     });
-}
-
-#[cfg(test)]
-mod tests {
-    use super::{headline, warn};
-    use egui_kittest::Harness;
-    use egui_kittest::kittest::Queryable;
-
-    const SHORT: &str = "The object was clicked again once.";
-    const LONG: &str = "The scale is short in the picture, so every length could be out by 2.1 %.";
-
-    fn shown<'a>(warning: String, width: f32) -> Harness<'a> {
-        let all = [warning, "You left out 1 point.".into()];
-        let mut window = Harness::builder()
-            .with_size([width, 200.0])
-            .build_ui(move |ui| {
-                let told = headline(ui, &all[0], "and 1 more");
-                warn(ui, &told);
-            });
-        window.run();
-        window
-    }
-
-    fn height(window: &Harness<'_>, text: &str) -> f32 {
-        let rect = window.get_by_label(text).rect();
-        assert!(rect.right() <= 320.0, "{rect:?}");
-        rect.height()
-    }
-
-    #[test]
-    fn a_short_window_shows_whole_sentences_and_how_many_others_there_are() {
-        let warning = format!("{SHORT} Positions can jump by about a pixel there.");
-        let narrow = shown(warning.clone(), 240.0);
-        let one_line = height(&shown(SHORT.into(), 320.0), &format!("{SHORT} and 1 more"));
-        assert_eq!(height(&narrow, &format!("{SHORT} and 1 more")), one_line);
-        let wide = shown(warning.clone(), 800.0);
-        wide.get_by_label(&format!("{warning} and 1 more"));
-    }
-
-    #[test]
-    fn a_sentence_too_long_for_a_line_goes_on_below() {
-        let one_line = height(&shown(SHORT.into(), 320.0), &format!("{SHORT} and 1 more"));
-        let long = height(&shown(LONG.into(), 240.0), &format!("{LONG} and 1 more"));
-        assert!(long > 1.5 * one_line, "{long} and {one_line}");
-    }
 }
