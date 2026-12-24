@@ -41,7 +41,7 @@ impl Unit {
     /// number wins over this one.
     pub fn read(self, text: &str) -> Result<(f64, Self), String> {
         let text = text.trim();
-        let digits = text.trim_end_matches(|c: char| c.is_alphabetic() || c.is_whitespace());
+        let digits = without_unit(text);
         let unit = match text[digits.len()..].trim() {
             "" => self,
             typed => Self::from_symbol(&typed.to_lowercase()).ok_or(EXAMPLE)?,
@@ -66,6 +66,11 @@ impl Unit {
         let turned = format!("{length}e{}", into.places() - self.places());
         turned.parse().ok().filter(|length| SAVED.contains(length))
     }
+}
+
+/// The number in a length as it was typed.
+pub fn without_unit(text: &str) -> &str {
+    text.trim_end_matches(|c: char| c.is_alphabetic() || c.is_whitespace())
 }
 
 const EXAMPLE: &str = "Type a length above zero, such as 30 cm.";

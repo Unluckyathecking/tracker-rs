@@ -236,6 +236,29 @@ fn the_picture_stays_while_a_handle_is_held() {
     }
 }
 
+/// By its middle, and anywhere else on it.
+#[test]
+fn the_picture_stays_while_the_line_is_moved() {
+    for part in [0.5, 0.3] {
+        let (mut person, is_through) = waiting_for_a_picture();
+        person.drag_on_video(HERE, THERE);
+        let (from, by) = (HERE + (THERE - HERE) * part, Point::new(8.0, 5.0));
+        button(&mut person, from, true);
+        is_through.set(true);
+        person.window.step();
+        let to = person.on_screen(from + by);
+        person.window.event(Event::PointerMoved(to));
+        person.window.step();
+        assert!(!person.window.state().is_up_to_date(), "{part}");
+        button(&mut person, from + by, false);
+        person.look();
+        assert!(person.window.state().is_up_to_date(), "{part}");
+        let (a, b) = person.session().line().unwrap();
+        let is_right = a.distance(HERE + by) < 0.5 && b.distance(THERE + by) < 0.5;
+        assert!(is_right, "{a:?} to {b:?}, {part}");
+    }
+}
+
 /// Ways to click on the video.
 #[derive(Clone, Copy, Debug)]
 enum Click {
