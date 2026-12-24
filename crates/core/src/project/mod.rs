@@ -130,8 +130,8 @@ pub struct FitChoice {
     pub axis: Axis,
     pub model: Model,
     /// In seconds of the file from its first frame, so that moving the time origin
-    /// does not change which points are used. If none of those is in the part of the clip
-    /// that is used, the curve is fitted to all that are.
+    /// does not change which points are used. While none of those is in use, the curve is
+    /// fitted to all points that are.
     pub between: Option<(f64, f64)>,
 }
 

@@ -200,7 +200,8 @@ fn only_points_in_the_part_are_counted_and_the_others_stay() {
     let left = Vec::from_iter((0..30).chain(41..=LAST));
     let marks = &person.session().object().marks;
     assert_eq!(Vec::from_iter(marks.keys().copied()), left);
-    person.click("Mark by hand");
+    person.click("Done");
+    person.click("Add point");
     assert!(person.sees("30 points so far."));
 }
 
