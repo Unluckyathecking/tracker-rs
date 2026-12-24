@@ -58,13 +58,28 @@ impl Session {
     /// Draw a new line. The scale in use stays until a length is given.
     pub fn draw_line(&mut self, a: Point, b: Point) {
         self.asked = Distance::default();
+        self.draft_waits &= self.is_drafting();
         self.draft = Some((self.inside(a), self.inside(b)));
     }
 
     /// The new line is finished. Too short a one was a slip.
     pub fn finish_line(&mut self) {
-        if self.draft.is_some_and(|(a, b)| a.distance(b) < SHORTEST) {
+        let is_slip = self.draft.is_some_and(|(a, b)| a.distance(b) < SHORTEST);
+        if !is_slip {
+            self.draft_waits = self.is_drafting();
+        } else if self.draft_waits {
+            self.drop_line();
+        } else {
+            // What is in the box was typed for the line in use.
             self.draft = None;
+        }
+    }
+
+    /// Let go of a line that has no length yet. What is in the box may have been typed for
+    /// it, so the box goes back to the length of the line in use.
+    pub(super) fn drop_line(&mut self) {
+        if self.draft.take().is_some() {
+            self.prefill_length();
         }
     }
 

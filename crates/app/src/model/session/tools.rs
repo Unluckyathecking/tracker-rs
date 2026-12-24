@@ -35,7 +35,7 @@ impl Session {
     pub fn pick_up(&mut self, key: &'static str) {
         if self.is_settled() {
             self.pause();
-            self.draft = None;
+            self.drop_line();
             self.settle();
             self.tools.in_hand = Some(key);
         }
