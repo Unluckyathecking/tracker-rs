@@ -3,9 +3,11 @@
 mod axis;
 mod draw;
 mod fitted;
+mod picture;
 mod words;
 
 pub use draw::svg;
+pub use picture::png;
 
 use crate::table::{Table, TableError, Value};
 use thiserror::Error;
@@ -54,6 +56,14 @@ pub enum GraphError {
     BrokenLine,
     #[error("These numbers are too large or too small to draw.")]
     ImpossibleSize,
+    #[error("A picture can be from {} to {} pixels wide.", .0, .1)]
+    PictureSize(u32, u32),
+    #[error(
+        "The picture cannot show the character \"{0}\". Remove it, or save the graph as SVG instead."
+    )]
+    NoSuchLetter(char),
+    #[error("The picture could not be made: {0}")]
+    Picture(String),
 }
 
 struct Point {
