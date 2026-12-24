@@ -136,7 +136,7 @@ fn a_large_object() {
 #[test]
 fn a_flat_patch_cannot_be_followed() {
     let flat = Yuv::new(64, 64, vec![100; Yuv::byte_len(64, 64)]).unwrap();
-    let object = Object::under(&flat, Point::new(30.0, 30.0));
+    let object = Object::sized(&flat, Point::new(30.0, 30.0), 15.0);
     assert!(Tracker::new(&flat, object, 0.0).is_none());
 }
 

@@ -21,7 +21,8 @@ pub struct Target {
 /// are kept apart because only the first is known to lie on an outline.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Circle {
-    /// Found by the program, see [`Object::guess`], or chosen from those it offered.
+    /// Found by the program. Only for a [`Guess::Clear`] answer, or for one of the others
+    /// once the user has chosen it.
     Found(Object),
     /// Drawn by the user.
     Drawn { centre: Point, radius: f64 },
@@ -57,7 +58,7 @@ pub enum FollowError {
 
 fn unclear(choices: &[Object]) -> &'static str {
     if choices.len() == 1 {
-        "The place you clicked looks different from the rest of the outline around it. If that is the object, choose it. If not, give the size of the one you want."
+        "The place you clicked looks different from the rest of what is inside the outline around it. If that is the object, choose it. If not, give the size of the one you want."
     } else {
         "More than one object could be what you clicked. Choose the outline that fits it, or give its size."
     }
@@ -70,6 +71,8 @@ pub struct Follower {
     /// Size when clicked.
     radius: f64,
     run: u32,
+    /// Whether it was found in any picture after the click.
+    found: bool,
 }
 
 impl Follower {
@@ -127,19 +130,27 @@ impl Follower {
             tracker,
             radius: object.radius,
             run,
+            found: false,
         };
         Ok((follower, mark))
     }
 
     /// Look for the object in the next picture.
     pub fn step(&mut self, image: Yuv, time: f64) -> Result<Mark, Miss> {
-        self.tracker.step(image, time).map(|fix| Mark {
+        let fix = self.tracker.step(image, time)?;
+        self.found = true;
+        Ok(Mark {
             time,
             pixel: fix.centre,
             cov: fix.cov,
             radius: self.radius * fix.size,
             run: Some(self.run),
         })
+    }
+
+    /// Whether the object has been missed in every picture since the click.
+    pub fn led_nowhere(&self) -> bool {
+        !self.found && self.tracker.misses() > 0
     }
 
     /// Whether the object has been missing for so long that only a new click helps.
@@ -240,6 +251,12 @@ impl Run {
         self.follower.gave_up()
     }
 
+    /// Whether the object has been missed in every frame since the click. If so when the run
+    /// has ended, for whatever reason, see [`Project::take_back_click`].
+    pub fn led_nowhere(&self) -> bool {
+        self.follower.led_nowhere()
+    }
+
     fn step(&mut self, frame: Frame) -> Result<Step, VideoError> {
         let (index, time) = (frame.index, frame.time);
         let picture = frame.into_yuv().ok_or_else(ended)?;
@@ -278,16 +295,12 @@ impl Iterator for Run {
 pub const TAKEN_BACK: &str = "The object was lost straight after the click, so nothing was followed and the point there was removed.";
 
 impl Project {
-    /// For a run that has ended and missed its object. If it found nothing at all after the
-    /// click, take the clicked mark away: nothing shows that the right thing was found there,
-    /// so it must not count in a curve. Gives that mark, to show with [`TAKEN_BACK`].
+    /// Take the clicked mark away. Only for a run that has ended and [led
+    /// nowhere](Run::led_nowhere): nothing shows that the right thing was found there, so it
+    /// must not count in a curve. Gives that mark, to show with [`TAKEN_BACK`].
     pub fn take_back_click(&mut self, object: usize, clicked: usize) -> Option<Mark> {
         let marks = &mut self.objects[object].marks;
-        let mark = marks.get(&clicked).filter(|mark| mark.is_click())?;
-        let of_run = marks.values().filter(|other| other.run == mark.run);
-        if of_run.count() > 1 {
-            return None;
-        }
+        marks.get(&clicked).filter(|mark| mark.is_click())?;
         marks.remove(&clicked)
     }
 

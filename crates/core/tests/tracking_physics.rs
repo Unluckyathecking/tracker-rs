@@ -5,7 +5,7 @@ use tracker_core::fit::{Datum, Model, fit};
 use tracker_core::geom::{Measured, Point};
 use tracker_core::kinematics::{DEFAULT_WINDOW, Sample, differentiate};
 use tracker_core::synth::{Noise, Pose, Scene};
-use tracker_core::track::{Object, Tracker};
+use tracker_core::track::{Guess, Object, Tracker};
 use tracker_core::video::{Codec, Picture, Video, encode};
 
 const G: f64 = 9.81;
@@ -53,7 +53,16 @@ fn a_noisy_throw_gives_g() {
         ..Scene::default()
     };
     let first = scene.render(throw(0.0), 0);
-    let object = Object::under(&first, throw(0.0).centre + Point::new(4.0, -3.0));
+    let rough = throw(0.0).centre + Point::new(4.0, -3.0);
+    // The ball, if its marking is offered too.
+    let object = match Object::guess(&first, rough) {
+        Guess::Clear(object) => object,
+        Guess::Unclear(offered) => {
+            let larger = |a: &&Object, b: &&Object| a.radius.total_cmp(&b.radius);
+            *offered.iter().max_by(larger).unwrap()
+        }
+        other => panic!("{other:?}"),
+    };
     let mut tracker = Tracker::new(&first, object, 0.0).unwrap();
     let points: Vec<_> = (1..60)
         .map(|k| {

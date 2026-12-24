@@ -218,8 +218,9 @@ fn set_up(video: &Video, options: &Options) -> Result<Project> {
 fn unclear(choices: &[Object]) -> String {
     let ask = match choices {
         [_] => {
-            "The place given looks different from the rest of the outline around it. If this \
-             is the object, give its middle and radius. If not, give those of the one you want."
+            "The place given looks different from the rest of what is inside the outline \
+             around it. If this is the object, give its middle and radius. If not, give those \
+             of the one you want."
         }
         _ => {
             "More than one object could be at the place given. Give the middle and radius of \
@@ -263,15 +264,17 @@ fn follow(video: &Video, project: &mut Project, options: &Options) -> Result<Opt
     })?;
     let mut reached = start;
     let mut lost = None;
+    let mut damaged = None;
     for step in run.by_ref() {
         let step = match step {
             Ok(step) => step,
             Err(why) => {
                 let why = shown(&why.to_string());
-                return Ok(Some(format!(
+                damaged = Some(format!(
                     "The video could only be read as far as frame {reached}. {why}\n\
                      The results stop there. For the rest, copy the video again."
-                )));
+                ));
+                break;
             }
         };
         reached = step.frame;
@@ -285,19 +288,23 @@ fn follow(video: &Video, project: &mut Project, options: &Options) -> Result<Opt
         }
         project.record(0, &step);
     }
+    let led_nowhere = run.led_nowhere();
     match lost {
         Some(why) if run.gave_up() => {
             note(&format!("Stopped at frame {reached}. {why}"));
-            if project.take_back_click(0, start).is_some() {
-                note(TAKEN_BACK);
-            } else if let Some(ask) = project.check_before(0, reached) {
+            let ask = project.check_before(0, reached);
+            if let Some(ask) = ask.filter(|_| !led_nowhere) {
                 note(&ask.words);
             }
         }
-        _ if reached < end => note(&format!(
+        _ if reached < end && damaged.is_none() => note(&format!(
             "Note: The video has no pictures after frame {reached}, though it lists more."
         )),
         _ => {}
     }
-    Ok(None)
+    if led_nowhere {
+        project.take_back_click(0, start);
+        note(TAKEN_BACK);
+    }
+    Ok(damaged)
 }
