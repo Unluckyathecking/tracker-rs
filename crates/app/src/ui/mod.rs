@@ -15,6 +15,7 @@ mod remarks;
 mod results;
 mod screen;
 mod signs;
+mod speed;
 pub mod theme;
 mod timeline;
 mod toolbox;

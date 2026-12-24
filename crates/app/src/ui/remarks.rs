@@ -3,7 +3,7 @@
 use super::theme::{is_short, palette};
 use super::widgets::fits;
 use crate::model::Remark;
-use eframe::egui::{Color32, Label, RichText, TextStyle, Ui};
+use eframe::egui::{Color32, Label, Response, RichText, TextStyle, Ui};
 
 /// The most serious remark, or its beginning, and how many more there are.
 #[derive(Clone)]
@@ -40,9 +40,9 @@ impl Headline {
 }
 
 /// Warnings stand out, and explanations do not.
-pub fn say(ui: &mut Ui, text: &str, is_warning: bool) {
+pub fn say(ui: &mut Ui, text: &str, is_warning: bool) -> Response {
     let ink = ink(ui, is_warning);
-    ui.add(Label::new(RichText::new(text).small().color(ink)).wrap());
+    ui.add(Label::new(RichText::new(text).small().color(ink)).wrap())
 }
 
 fn ink(ui: &Ui, is_warning: bool) -> Color32 {
