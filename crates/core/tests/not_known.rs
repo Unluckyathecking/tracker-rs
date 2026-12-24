@@ -148,6 +148,10 @@ fn no_uncertainty_is_said_to_be_too_small_once_a_curve_misses() {
     assert_eq!(said(&all), [Doubt::Misses]);
     assert_eq!(said(&all[..2]), all[..2]);
     assert_eq!(all.map(Doubt::is_warning), [false, false, true]);
+    // The wrong object matters more than the wrong curve, and takes nothing from it.
+    let wrong = [Doubt::HardlyMoved, Doubt::Misses, Doubt::Linked];
+    assert_eq!(said(&wrong), wrong[..2]);
+    assert!(Doubt::HardlyMoved.is_warning());
 }
 
 /// Whatever is worked out from a fit goes the same way, such as g from its curve.
@@ -166,6 +170,8 @@ fn only_a_fit_that_misses_gives_no_uncertainties() {
         (vec![], false),
         (vec![Doubt::TooShort], false),
         (vec![Doubt::Linked], false),
+        // Something at rest has a speed of nothing, as well known as any other.
+        (vec![Doubt::HardlyMoved], false),
         (vec![Doubt::Misses], true),
         (vec![Doubt::TooShort, Doubt::Misses], true),
     ] {

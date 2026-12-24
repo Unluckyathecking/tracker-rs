@@ -299,12 +299,12 @@ impl Table {
         Self { coverage, ..self }
     }
 
-    /// What makes the curve doubtful that some of its numbers are from.
+    /// What makes its numbers doubtful, or the curve that some of them are from.
     pub fn doubts(&self) -> &[Doubt] {
         &self.doubts
     }
 
-    /// Say why a curve is doubtful. Whatever is made from the table prints it.
+    /// Say why a curve or the whole table is doubtful. Whatever is made from the table prints it.
     pub fn with_doubts(self, doubts: Vec<Doubt>) -> Self {
         Self { doubts, ..self }
     }

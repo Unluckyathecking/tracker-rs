@@ -8,6 +8,7 @@ mod readings;
 mod repeats;
 mod runs;
 mod show;
+mod still;
 mod table;
 mod zero;
 
@@ -103,6 +104,9 @@ pub struct Analysis {
     pub unit: String,
     /// Things the user should know before trusting the numbers, the most serious first.
     pub notes: Vec<String>,
+    /// What makes every number here doubtful, with or without a curve. Show the warnings among
+    /// them before anything else. They are the first in [`Fit::doubts`] too.
+    pub doubts: Vec<Doubt>,
     /// How far out every length may be together, as a fraction, from placing the
     /// scale. Infinite when marks along a ruler set it, as then no one fraction will do.
     pub scale_error: f64,
@@ -122,7 +126,9 @@ impl Project {
         let mapping = self.mapping()?;
         let used = runs::used(self, object, &mapping);
         let rows = runs::rows(self, object, &used.points, &mapping);
+        let is_still = still::hardly_moved(object, self.calibration.click_error());
         Ok(Analysis {
+            doubts: is_still.then_some(Doubt::HardlyMoved).into_iter().collect(),
             notes: notes::notes(self, object, &used, &rows),
             zero: ZeroError::new(self, object, &mapping, &rows),
             left_out: runs::left_out(self, object, &mapping),
@@ -230,6 +236,8 @@ impl Analysis {
         if runs.iter().flatten().all(|row| row.by_hand) {
             found.doubts.retain(|doubt| *doubt != Doubt::TooShort);
         }
+        let doubts = self.doubts.iter().copied().chain(found.doubts).collect();
+        found.doubts = doubts;
         // Every model starts with the height it is drawn at. The click of that run and
         // the zero move it up or down, however many points there are.
         let clicks = choice.along(self.zero.clicks(&runs[0][0])).sigma;

@@ -196,3 +196,68 @@ fn a_curve_through_places_to_check_says_so_beside_its_number() {
     }
     once_free(|| std::fs::remove_dir_all(&folder));
 }
+
+/// How high the graph must be, as a pixel on the screen of the laptop. Before the user goes
+/// on, the video and the reason for stopping need the room of a short window.
+fn least_height(size: Vec2, has_stopped: bool) -> f32 {
+    if has_stopped && size == LAPTOP_AT_200 {
+        150.0
+    } else {
+        250.0
+    }
+}
+
+/// A curve through what is behind the object looks as good as any other. That it may be the
+/// wrong thing matters more than the places to check, which are one click away.
+#[test]
+fn an_object_that_hardly_moved_is_told_before_anything_else() {
+    const WHY: &str = "This object hardly moved in the picture.";
+    const CHECK: &str = "The curve uses 5 places that have not been checked.";
+    let folder = new_folder("at rest");
+    let clip = clips::at_rest(&folder);
+    for size in [LAPTOP_AT_200, LAPTOP] {
+        let mut person = Person::at(size);
+        person.drop_file(&clip);
+        person.wait("the clip to open", |p| p.shows_video());
+        person.click("Skip");
+        person.click_on_video(demo::pixel(0.0));
+        person.wait("tracking to stop", |p| p.is_tracked());
+        person.session().trouble().expect("it is gone");
+        for button in [
+            None,
+            Some("Parabola"),
+            Some("Finish here"),
+            Some("Straight line"),
+        ] {
+            if let Some(button) = button {
+                person.click(button);
+            }
+            assert_eq!(count(&person, WHY), 1, "{button:?} at {size}");
+            let told = person.window.get_by_label_contains(WHY).rect();
+            let all = person.window.ctx.content_rect();
+            assert!(all.contains_rect(told), "{button:?} at {size}: {told:?}");
+            // In a short window a second line of it would come off the graph.
+            assert!(told.height() < 20.0 || size == LAPTOP, "{told:?}");
+            // The strip above the video asks for them until the user goes on.
+            let asks = person.sees("Check the last 5 places before this.");
+            let has_stopped = person.session().trouble().is_some();
+            assert_eq!(asks, has_stopped, "at {size}");
+            let height = LAPTOP.x / size.x * person.graph_height();
+            let least = least_height(size, has_stopped);
+            assert!(height >= least, "{height}, {button:?} at {size}");
+        }
+        assert!(person.session().trouble().is_none());
+        if size == LAPTOP_AT_200 {
+            assert_eq!(count(&person, CHECK), 0);
+            person.click("More detail");
+        }
+        // What was cut short above is there in full.
+        let whole = Doubt::HardlyMoved.to_string();
+        assert_eq!(count(&person, &whole), 1, "with the rest at {size}");
+        assert_eq!(count(&person, CHECK), 1, "with the rest at {size}");
+    }
+    once_free(|| std::fs::remove_dir_all(&folder));
+    let mut person = Person::at(LAPTOP);
+    graph_the_sample(&mut person);
+    assert_eq!(count(&person, WHY), 0);
+}
