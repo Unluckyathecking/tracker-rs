@@ -56,6 +56,11 @@ fn guard(text: &str) -> Result<(), ImportError> {
             } else if !tag.ends_with("/>") {
                 depth += 1;
             }
+            if declares_namespace(tag) {
+                return Err(refused(
+                    "Its XML is written in a way that Tracker's files never are.",
+                ));
+            }
             if depth > MAX_DEPTH {
                 return Err(refused("Its parts are inside each other too many times."));
             }
@@ -83,6 +88,27 @@ fn tag_length(text: &str) -> Result<usize, ImportError> {
         }
     }
     Err(damaged("One of its tags has no end, or is far too long."))
+}
+
+/// Whether a tag has an attribute for a namespace. No file seen has one, and the
+/// parser copies all those in force into each tag that adds another, so a small file
+/// could take up gigabytes.
+fn declares_namespace(tag: &str) -> bool {
+    let mut rest = tag;
+    loop {
+        let (names, value) = rest.split_at(rest.find(['"', '\'']).unwrap_or(rest.len()));
+        let mut names = names.split(|c: char| c.is_ascii_whitespace() || c == '=');
+        if names.any(|name| name == "xmlns" || name.starts_with("xmlns:")) {
+            return true;
+        }
+        let Some(quote) = value.chars().next() else {
+            return false;
+        };
+        let Some((_, next)) = value[1..].split_once(quote) else {
+            return false;
+        };
+        rest = next;
+    }
 }
 
 /// An `<object>`.
