@@ -1,6 +1,7 @@
 //! What the student has to know before trusting a number.
 
 use super::*;
+use tracker_core::fit::Doubt;
 
 /// How the core begins its sentence on what no uncertainty here covers.
 const LEFT_OUT: &str = "The uncertainty does not cover ";
@@ -65,5 +66,73 @@ fn plus_or_minus_is_explained_without_a_curve() {
         assert_eq!(count(&person, MEANS), 1, "at {size}");
         person.click("Parabola");
         assert_eq!(count(&person, MEANS), 1, "at {size}");
+    }
+}
+
+fn doubts(person: &Person<'_>) -> Vec<Doubt> {
+    let (_, fit) = person.session().fit().expect("a curve was chosen");
+    fit.as_ref().expect("it fits").doubts.clone()
+}
+
+/// The first sentence in sight, and the rest at most one click away.
+fn assert_doubted(person: &mut Person<'_>, why: &str, size: Vec2) {
+    assert_eq!(count(person, why), 1, "at {size}");
+    let told = person.window.get_by_label_contains(why).rect();
+    let all = person.window.ctx.content_rect();
+    assert!(all.contains_rect(told), "at {size}: {told:?}");
+    let height = LAPTOP.x / size.x * person.graph_height();
+    assert!(height >= 250.0, "{height} at {size}");
+    if size == LAPTOP_AT_200 {
+        person.click("More detail");
+    }
+    assert!(person.sees("Long stretches on one side of the curve may mean it is the wrong shape."));
+}
+
+/// Usual for a clip from school.
+#[test]
+fn too_few_points_to_trust_the_uncertainty_are_told() {
+    for size in [LAPTOP_AT_200, LAPTOP] {
+        let mut person = Person::at(size);
+        open_sample(&mut person);
+        person.drag_on_video(RULE.0, RULE.1);
+        person.type_text("1");
+        person.press(Key::Enter);
+        for _ in 0..30 {
+            person.press(Key::ArrowRight);
+        }
+        person.wait("its picture", |p| p.window.state().is_up_to_date());
+        let time = person.session().clip.time(30);
+        person.click_on_video(demo::pixel(time));
+        person.wait("tracking to end", |p| p.is_tracked());
+        person.click("Parabola");
+        assert_eq!(doubts(&person), [Doubt::TooShort]);
+        assert_doubted(
+            &mut person,
+            "because there are too few points to tell.",
+            size,
+        );
+    }
+}
+
+#[test]
+fn neighbours_that_miss_the_curve_together_are_told() {
+    for size in [LAPTOP_AT_200, LAPTOP] {
+        let mut person = Person::at(size);
+        graph_the_sample(&mut person);
+        person.click("Parabola");
+        let session = person.window.state_mut().desk.session_mut().unwrap();
+        for frame in 0..demo::FRAMES {
+            session.show(frame);
+            // As a lens that bends the picture could do. These points lie within a
+            // twentieth of a pixel of their neighbours' path, so a curve that missed
+            // them by a whole pixel would be wrong by far.
+            let bend = (std::f64::consts::TAU * frame as f64 / 15.0).sin();
+            session.nudge(Point::new(0.0, 0.25 * bend));
+            session.settle();
+        }
+        person.look();
+        assert_eq!(doubts(&person), [Doubt::Linked]);
+        let why = "because neighbouring points lie off the curve together.";
+        assert_doubted(&mut person, why, size);
     }
 }

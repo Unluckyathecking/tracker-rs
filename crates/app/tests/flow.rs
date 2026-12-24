@@ -66,6 +66,38 @@ fn a_clip_becomes_a_correct_graph_in_a_few_actions() {
     }
 }
 
+/// Choosing it is two of them, a button and a file. Dropping it is one.
+#[test]
+fn a_clip_of_ones_own_takes_as_few_actions() {
+    let folder = new_folder("own");
+    let video = folder.join("throw.mp4");
+    demo::write(&video).unwrap();
+    for is_dropped in [true, false] {
+        let mut person = Person::at(LAPTOP);
+        if is_dropped {
+            person.drop_file(&video);
+        } else {
+            person.click("Choose a video");
+            let question = person.question();
+            person.answer(question, &video);
+        }
+        person.wait("the clip to open", |p| p.shows_video());
+        person.drag_on_video(demo::ROD.0, demo::ROD.1);
+        person.type_text("1");
+        person.press(Key::Enter);
+        person.click_on_video(demo::pixel(0.0));
+        person.wait("tracking to end", |p| p.is_tracked());
+        assert_graph_is_right(&person);
+        assert!(person.did.len() <= MOST_ACTIONS, "{:#?}", person.did);
+        // The curve is one more, and only fits in with a dropped file. The click on the
+        // ball could accept the length too, but it may be meant to draw the line again.
+        person.click("Parabola");
+        let most = MOST_ACTIONS + usize::from(!is_dropped);
+        assert!(person.did.len() <= most, "{:#?}", person.did);
+    }
+    once_free(|| std::fs::remove_dir_all(&folder));
+}
+
 /// No mouse at all.
 #[test]
 fn the_keyboard_is_enough() {
