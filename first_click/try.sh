@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# try.sh PROGRAM: the second half's scripts, tried on a made-up film with a known answer.
+# try.sh PROGRAM: the scripts for the held-back films, tried on a made-up film with a known answer.
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd); work=$(mktemp -d)
 cp "$here"/*.py "$here"/count.sh "$work"
@@ -13,6 +13,7 @@ cat > "$work/second.json" <<'J'
  {"name": "bar", "line": "longer", "object": "bar", "place": "made up", "frames": {"5": [[360, 220], [520, 220], [520, 260], [360, 260]]}}]
 J
 echo '{"made": "no", "bar": "places"}' > "$work/second-public.json"
+echo 'Statement: "a made-up statement"' > "$work/second-statement.txt"
 bash "$work/count.sh" second "$work/clips" "$work/real" "$1" made-up
 /usr/bin/python3 - "$work" <<'P'
 import contextlib, io, json, sys
@@ -57,6 +58,7 @@ out = io.StringIO()
 with contextlib.redirect_stdout(out):
     count.leak(told)
 said = [row.split() for row in out.getvalue().splitlines()[3:6]]
+assert out.getvalue().splitlines()[1] == 'Statement: "a made-up statement"', out.getvalue()
 assert [" ".join(row[-9:]) for row in said] == ["4 of 5 1 of 2 1 of 2", "1 of 5 1 of 2 1 of 2", "0 of 5 0 of 2 0 of 5"], said
 print("the scripts agree with the made-up film")
 P

@@ -29,7 +29,7 @@ What a question costs, when the right outline is
   later   another of those shown: two.
   drawn   not shown at all: the student must draw it, or click again.
 
-Second half only. The outline is drawn by hand, and the middle is the middle of its area. An
+Held-back films only (called "second" in the commands). The outline is drawn by hand, and the middle is the middle of its area. An
 object more than 1.3 times as long as it is wide is counted on lines of its own, and only by
 whether the mark is on it: "right" and an outline that would do then mean no more than that.
 
@@ -43,12 +43,14 @@ Several outlines, also asked for before that count. Of the questions, how many o
 one outline. These are split by whether the click lies inside two or more of the offered
 circles, and in each part it says how often the first one was wrong, by the same limits.
 
-Second half: the films were fixed in two steps, second.json and later second-addition.json, both
+Held-back films: they were fixed in two steps, second.json and later second-addition.json, both
 before any program ran on them; nothing is added after that. Each set-up with balls has its own line,
 and they are never added up, so that one cannot hide the other.
 
-Names that were public. Some films of the second half stood on a list in a public branch before the
-count: by name only, or with the frames and roughly where the object is. second-public.json says which.
+Names that were public. Most of the held-back films stood on a list in a public branch before the count: by
+name only, or with the frames and roughly where the object is. second-public.json says which. So they are held
+back, and no more than that is claimed. Above the numbers stands how many, what the author of the rule states
+in their own words, and what a search of their work found (second-statement.txt).
 The main figures are given with and without all of these films, and the worse of the two is the one
 quoted, figure by figure: the smaller share right, the larger share silently wrong, the larger share of
 questions ("none" is among them). Shares are of the clicks in that line, and the counts and the number
@@ -220,8 +222,9 @@ def leak(truth):
     """The figures with and without films whose names were public, and the worse of the two."""
     known = {t["film"]: t["known"] for t in truth}
     n = Counter(known.values())
-    print(f"PUBLIC BEFORE THE COUNT: {len(known) - n['no']} of {len(known)} films were named in a public branch, {n['places']} of them with")
-    print(f"frames and rough places. {n['no']} film(s) were not. The rule's author says they saw the branch's name but never opened it.")
+    print(f"The name, the three frames and the rough position of the object were public for {n['places']} of the {len(known)} films, "
+          f"and the name alone for {n['name']}. The author of the rule states whether they looked at them.")
+    print((films.HERE / "second-statement.txt").read_text().strip())
     print(f"{'':42} {'with':>16} {'without':>16}   quoted")
     figures = (("right", ("right",), min), ("silently wrong", ("WRONG",), max), ("questions or nothing", ASKS, max))
     for long in sorted({t["long"] for t in truth}):
@@ -263,7 +266,7 @@ def table(half, notes, answers, commit):
     own = {t["film"] for t in truth}
     setups = {s: sorted({t["film"] for t in truth if t["setup"] == s}) for s in dict.fromkeys(t["setup"] for t in truth)}
     falling = {t["setup"] for t in truth if t["falling"]}
-    print(f"{half} half, program {commit}")
+    print(f"{'held-back films' if half == 'second' else 'first half'}, program {commit}")
     print(f"{len(own)} films in {len(setups)} set-ups; {len(falling)} set-up(s) with something falling or thrown")
     if half == "second":
         leak(truth)

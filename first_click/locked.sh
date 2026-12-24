@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# sealed.sh door KEYS                 make a key for this run only, and its open half to send out
-# sealed.sh wait KEYS NAME TO         wait for a list locked with that key, and unlock it into TO
-# sealed.sh pictures TO OUT           fetch the films that the list names, and make the pictures it asks for
+# locked.sh door KEYS                 make a key for this run only, and its open half to send out
+# locked.sh wait KEYS NAME TO         wait for a list locked with that key, and unlock it into TO
+# locked.sh pictures TO OUT           fetch the films that the list names, and make the pictures it asks for
 #
-# Films of the unseen half must not be named in public before they are counted, so the branch
+# The held-back films must not be named in public before they are counted, so the branch
 # only ever holds the locked list. The key stays on the runner and is gone when the run ends.
 # Everything that could name a film goes into OUT, which is locked before it is saved.
 set -euo pipefail

@@ -4,7 +4,7 @@
 
 Films from one room or set-up are always in the same half. `first` holds every film that
 was used while the rule for the size was being chosen, and all others from the same set-ups.
-`second` is counted once, when the rule is finished.
+`second` holds the held-back films, counted once, when the rule is finished.
 """
 import csv
 import json
@@ -43,9 +43,9 @@ E = [film("e-ball", "e.webm", "slow heavy ball", False)]
 
 
 def listed():
-    """The second half: films named, framed and outlined by hand before any program ran on them.
+    """The held-back films: named, framed and outlined by hand before any program ran on them.
 
-    The lists are added only for the one count of that half. Their films are fetched by second.sh.
+    The lists are added only for the one count of those films. Their films are fetched by second.sh.
     """
     lists = [HERE / name for name in ("second.json", "second-addition.json")]
     rows = [row for each in lists if each.exists() for row in json.loads(each.read_text())]
