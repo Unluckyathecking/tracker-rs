@@ -1,0 +1,252 @@
+//! Measure lengths and angles on a calibrated picture.
+//!
+//! Every reading carries two uncertainties: one from placing the tool, and one
+//! from placing the scale, which shifts every reading of a clip together. Neither
+//! covers a wrong real length for the scale, a bent lens left uncorrected, or
+//! axes placed badly.
+
+mod lines;
+
+pub use lines::Tape;
+
+use crate::calibration::{CLICK_SIGMA, Calibration, CalibrationError, Mapping, Scale};
+use crate::geom::{Cov2, Measured, Point};
+use nalgebra::{SMatrix, SVector};
+use std::collections::BTreeMap;
+use std::f64::consts::{PI, TAU};
+use thiserror::Error;
+
+/// A place in the picture and how well it is known, in pixels.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Place {
+    pub pixel: Point,
+    pub cov: Cov2,
+}
+
+impl Place {
+    /// A place put by hand.
+    pub fn click(pixel: Point) -> Self {
+        Self {
+            pixel,
+            cov: Cov2::round(CLICK_SIGMA),
+        }
+    }
+
+    /// A place found by following an object. Its own uncertainty is only how far
+    /// it may have strayed from the click that began the track, so the
+    /// uncertainty of that click is added.
+    pub fn tracked(pixel: Point, cov: Cov2) -> Self {
+        Self {
+            pixel,
+            cov: cov + Cov2::round(CLICK_SIGMA),
+        }
+    }
+}
+
+/// One corner or end of a tool: fixed in the picture, or riding on a tracked
+/// object whose place is known in some frames.
+#[derive(Clone, Copy, Debug)]
+pub enum End<'a> {
+    Fixed(Place),
+    Moving(&'a BTreeMap<usize, Place>),
+}
+
+impl End<'_> {
+    fn in_frame(&self, frame: usize) -> Option<Place> {
+        match self {
+            Self::Fixed(place) => Some(*place),
+            Self::Moving(places) => places.get(&frame).copied(),
+        }
+    }
+}
+
+/// Take a reading in each frame. `read` is given the ends in the order of `ends`.
+/// A frame where any is missing gives [`MeasureError::NotSeen`], never a guess.
+pub fn by_frame<T>(
+    ends: &[End],
+    frames: impl IntoIterator<Item = usize>,
+    read: impl Fn(&[Place]) -> Result<T, MeasureError>,
+) -> Vec<(usize, Result<T, MeasureError>)> {
+    let in_frame = |frame| {
+        let places: Option<Vec<Place>> = ends.iter().map(|end| end.in_frame(frame)).collect();
+        read(&places.ok_or(MeasureError::NotSeen)?)
+    };
+    frames.into_iter().map(|f| (f, in_frame(f))).collect()
+}
+
+/// A value and the two parts of its uncertainty. Each is scaled so that 1.96 of
+/// them make a 95 % interval.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Reading {
+    pub value: f64,
+    /// From placing the ends of the tool. In a series taken frame by frame, the
+    /// click on a fixed end, or the one that began a track, is shared by every
+    /// frame, so averaging the series does not remove it.
+    pub placing: f64,
+    /// From placing the scale. Shared by every reading on the clip.
+    pub scale: f64,
+}
+
+impl Reading {
+    /// The value with its whole uncertainty.
+    pub fn measured(self) -> Measured {
+        Measured::new(self.value, self.placing.hypot(self.scale))
+    }
+}
+
+#[derive(Clone, Copy, Debug, Error, PartialEq, Eq)]
+pub enum MeasureError {
+    #[error("The object was not found in this frame, so there is no reading.")]
+    NotSeen,
+    #[error("Part of the tool is outside the area that can be measured.")]
+    OutOfReach,
+    #[error("The ends are too close together to give a direction. Place them further apart.")]
+    TooClose,
+    #[error(transparent)]
+    Scale(#[from] CalibrationError),
+}
+
+/// Ends closer than this many standard uncertainties give no direction.
+const CLEAR: f64 = 3.0;
+
+/// How far a placing of the scale is moved to see its effect, in pixels.
+const NUDGE: f64 = 0.01;
+
+/// Takes measurements on a picture with one calibration.
+///
+/// Angles are in radians, anticlockwise as seen.
+#[derive(Clone, Debug)]
+pub struct Ruler {
+    mapping: Mapping,
+    /// The mapping with each number of the scale's placing nudged up and down.
+    nudged: Vec<[Mapping; 2]>,
+}
+
+impl Ruler {
+    pub fn new(calibration: &Calibration) -> Result<Self, CalibrationError> {
+        let clicks = match calibration.scale {
+            None => 0,
+            Some(Scale::Line { .. }) => 2,
+            Some(Scale::Rectangle { .. }) => 4,
+        };
+        Self::set_by(calibration.mapping()?, clicks, |click, by| {
+            Calibration {
+                scale: calibration.scale.map(|scale| shifted(scale, click, by)),
+                ..calibration.clone()
+            }
+            .mapping()
+        })
+    }
+
+    /// A ruler whose mapping was set by a number of clicks. `moved` gives the
+    /// mapping there would be with one of them moved.
+    fn set_by<E>(
+        mapping: Mapping,
+        clicks: usize,
+        moved: impl Fn(usize, Point) -> Result<Mapping, E>,
+    ) -> Result<Self, E> {
+        let mut nudged = Vec::new();
+        for click in 0..clicks {
+            for by in [Point::new(NUDGE, 0.0), Point::new(0.0, NUDGE)] {
+                nudged.push([moved(click, by)?, moved(click, by * -1.0)?]);
+            }
+        }
+        Ok(Self { mapping, nudged })
+    }
+
+    /// Covariance that placing the scale by hand gives to a set of values.
+    /// `values` must not jump, so angles are best given as changes.
+    fn scale_covariance<const N: usize>(
+        &self,
+        values: impl Fn(&Mapping) -> Result<[f64; N], MeasureError>,
+    ) -> Result<SMatrix<f64, N, N>, MeasureError> {
+        let mut cov = SMatrix::zeros();
+        for [up, down] in &self.nudged {
+            let change = SVector::from(values(up)?) - SVector::from(values(down)?);
+            let effect = change * (CLICK_SIGMA / (2.0 * NUDGE));
+            cov += effect * effect.transpose();
+        }
+        Ok(cov)
+    }
+}
+
+fn shifted(scale: Scale, corner: usize, by: Point) -> Scale {
+    match scale {
+        Scale::Line { a, b, length } => {
+            let (a, b) = if corner == 0 {
+                (a + by, b)
+            } else {
+                (a, b + by)
+            };
+            Scale::Line { a, b, length }
+        }
+        Scale::Rectangle {
+            mut corners,
+            width,
+            height,
+        } => {
+            corners[corner] = corners[corner] + by;
+            Scale::Rectangle {
+                corners,
+                width,
+                height,
+            }
+        }
+    }
+}
+
+/// Whether a pixel shows a part of the plane in front of the camera.
+///
+/// Past the horizon of a tilted plane the mapping still gives numbers, but for
+/// places behind the camera, and it turns the plane over there. Everywhere else
+/// a step right and a step down in the picture make a clockwise turn in the
+/// world too. A lens bent so far that it folds the picture shows in the same way.
+fn is_in_view(mapping: &Mapping, pixel: Point) -> bool {
+    const STEP: f64 = 0.01;
+    let change = |by: Point| mapping.to_world(pixel + by) - mapping.to_world(pixel - by);
+    let (right, down) = (change(Point::new(STEP, 0.0)), change(Point::new(0.0, STEP)));
+    right.x * down.y - right.y * down.x < 0.0
+}
+
+/// A place carried into world units.
+fn in_world(mapping: &Mapping, place: Place) -> Result<(Point, Cov2), MeasureError> {
+    // So near the horizon that a slip could cross it, a distance could be
+    // anything. This many standard uncertainties keep clear of that.
+    const MARGIN: f64 = 5.0;
+    let (x, y) = (MARGIN * place.cov.sigma_x(), MARGIN * place.cov.sigma_y());
+    let around = [(x, y), (x, -y), (-x, y), (-x, -y)];
+    if !around
+        .iter()
+        .all(|(x, y)| is_in_view(mapping, place.pixel + Point::new(*x, *y)))
+    {
+        return Err(MeasureError::OutOfReach);
+    }
+    // No place is known perfectly, even one a tracker calls exact.
+    const LEAST: f64 = 0.01;
+    let at = mapping.to_world(place.pixel);
+    let cov = mapping.covariance(place.pixel, place.cov + Cov2::round(LEAST));
+    if !at.is_finite() || !(cov.xx + cov.xy + cov.yy).is_finite() {
+        return Err(MeasureError::OutOfReach);
+    }
+    Ok((at, cov))
+}
+
+/// The same angle, from just above minus half a turn up to half a turn.
+fn wrapped(angle: f64) -> f64 {
+    PI - (PI - angle).rem_euclid(TAU)
+}
+
+/// Undo the jumps of a whole turn in a series of angles, by taking each to be the
+/// nearest turn to the one before. Only right if nothing turns more than half
+/// way round between neighbours.
+pub fn unwound(angles: &[f64]) -> Vec<f64> {
+    let mut last = None;
+    angles
+        .iter()
+        .map(|angle| {
+            let next = last.map_or(*angle, |l: f64| l + wrapped(angle - l));
+            last = Some(next);
+            next
+        })
+        .collect()
+}

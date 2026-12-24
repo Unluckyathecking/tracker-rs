@@ -10,6 +10,7 @@ pub mod fit;
 pub mod geom;
 pub mod image;
 pub mod kinematics;
+pub mod measure;
 pub mod sequence;
 pub mod synth;
 pub mod track;
