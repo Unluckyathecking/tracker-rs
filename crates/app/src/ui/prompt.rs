@@ -196,9 +196,10 @@ fn stopped(session: &Session, trouble: Trouble) -> (String, String) {
     } else {
         advice(trouble.why)
     };
+    let check = session.check_before().unwrap_or_default();
     (
         format!("Tracking stopped at {time}. {}", trouble.why),
-        hint.into(),
+        format!("{hint} {check}").trim_end().to_owned(),
     )
 }
 

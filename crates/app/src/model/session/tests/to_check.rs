@@ -39,3 +39,25 @@ fn an_arrow_key_shows_a_place_to_check_before_it_moves_it() {
     assert_ne!(s.object().marks[&19], at);
     assert!(!s.project().to_check(0).contains(&19));
 }
+
+/// Until then nobody knows whether the numbers of the curve are right.
+#[test]
+fn a_curve_through_places_to_check_says_so_before_anything_else() {
+    const WHY: &str = "The curve uses 5 places that have not been checked. ";
+    let mut s = lost();
+    let says = |s: &Session| s.warnings().iter().any(|w| w.starts_with(WHY));
+    let ask = "Check the last 5 places before this.";
+    assert_eq!(s.check_before().as_deref(), Some(ask));
+    assert!(!says(&s));
+    s.set_curve(Some(Model::Parabola));
+    assert!(matches!(s.fit(), Some((_, Ok(_)))));
+    assert!(s.warnings()[0].starts_with(WHY), "{:?}", s.warnings());
+
+    let places = s.project().to_check(0);
+    s.edit("checking", |p| p.confirm(0, &places));
+    assert!(!says(&s));
+    s.undo();
+    assert!(says(&s));
+    s.set_curve(None);
+    assert!(!says(&s));
+}
