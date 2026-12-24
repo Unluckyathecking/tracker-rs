@@ -44,46 +44,50 @@ fn speeds(link: f64) -> Vec<(String, Coverage)> {
     held
 }
 
-#[test]
-fn speeds_are_as_certain_as_they_say_when_errors_are_separate() {
-    for (name, coverage) in speeds(0.0) {
-        coverage.check(&name);
-    }
-}
-
 /// Known shortfalls, and not a pass: an interval should hold the truth 92 to 98 % of the
 /// time. Until that is mended these must at least get no worse than their floors, about
 /// 1 % below what each holds. At 92 % the test asks for its line to be taken out.
-const KNOWN_SHORTFALLS: [(&str, f64); 16] = [
-    ("speed mid-clip over 7 points, link 0.2", 0.875),
-    ("acceleration mid-clip over 7 points, link 0.2", 0.895),
-    ("speed at the end over 7 points, link 0.2", 0.885),
-    ("acceleration at the end over 7 points, link 0.2", 0.885),
-    ("speed mid-clip over 31 points, link 0.2", 0.84),
-    ("acceleration mid-clip over 31 points, link 0.2", 0.855),
-    ("speed at the end over 31 points, link 0.2", 0.86),
-    ("acceleration at the end over 31 points, link 0.2", 0.86),
-    ("speed mid-clip over 7 points, link 0.45", 0.73),
-    ("acceleration mid-clip over 7 points, link 0.45", 0.815),
-    ("speed at the end over 7 points, link 0.45", 0.80),
-    ("acceleration at the end over 7 points, link 0.45", 0.81),
-    ("speed mid-clip over 31 points, link 0.45", 0.62),
-    ("acceleration mid-clip over 31 points, link 0.45", 0.655),
-    ("speed at the end over 31 points, link 0.45", 0.655),
-    ("acceleration at the end over 31 points, link 0.45", 0.665),
+const KNOWN_SHORTFALLS: [(&str, f64); 1] = [("speed mid-clip over 7 points, link 0.45", 0.91)];
+
+/// Wider than needed, which is the safe side: these hold the truth more than 98 % of the
+/// time. What is stated also leaves room for links and bends that a track this short can't
+/// rule out. They may get no wider than their ceilings, up to half a per cent above what each
+/// holds. At 98 % the test asks for its line to be taken out.
+const WIDER_THAN_NEEDED: [(&str, f64); 9] = [
+    ("speed mid-clip over 31 points, link 0", 0.989),
+    ("acceleration mid-clip over 31 points, link 0", 0.995),
+    ("speed at the end over 31 points, link 0", 0.994),
+    ("acceleration at the end over 31 points, link 0", 0.997),
+    ("acceleration mid-clip over 31 points, link 0.2", 0.987),
+    ("speed at the end over 31 points, link 0.2", 0.986),
+    ("acceleration at the end over 31 points, link 0.2", 0.995),
+    ("acceleration at the end over 7 points, link 0.45", 0.987),
+    ("acceleration at the end over 31 points, link 0.45", 0.992),
 ];
 
 #[test]
-fn linked_errors_make_speeds_less_certain_than_they_say_by_no_more_than_is_known() {
+fn speeds_are_as_certain_as_they_say_but_for_what_is_known() {
     let mut floors = BTreeMap::from(KNOWN_SHORTFALLS);
-    for (name, coverage) in [0.2, 0.45].into_iter().flat_map(speeds) {
+    let mut ceilings = BTreeMap::from(WIDER_THAN_NEEDED);
+    let mut wrong = Vec::new();
+    for (name, coverage) in [0.0, 0.2, 0.45].into_iter().flat_map(speeds) {
         let share = coverage.share(&name);
-        if let Some(floor) = floors.remove(name.as_str()) {
+        let fits = if let Some(floor) = floors.remove(name.as_str()) {
             println!("KNOWN SHORTFALL: {name} holds {share:.3}, and should hold 0.92 to 0.98");
-            assert!((floor..0.92).contains(&share), "{name}: {share}");
+            (floor..0.92).contains(&share)
+        } else if let Some(ceiling) = ceilings.remove(name.as_str()) {
+            println!("WIDER THAN NEEDED: {name} holds {share:.3}, and should hold 0.92 to 0.98");
+            share > 0.98 && share <= ceiling
         } else {
-            assert!((0.92..=0.98).contains(&share), "{name}: {share}");
+            (0.92..=0.98).contains(&share)
+        };
+        if !fits {
+            wrong.push(format!("{name}: {share}"));
         }
     }
-    assert!(floors.is_empty(), "{floors:?}");
+    assert!(wrong.is_empty(), "{wrong:#?}");
+    assert!(
+        floors.is_empty() && ceilings.is_empty(),
+        "{floors:?} {ceilings:?}"
+    );
 }
