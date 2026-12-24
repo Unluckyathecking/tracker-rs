@@ -129,6 +129,32 @@ impl Model {
         }
     }
 
+    /// The right-hand side for something with a symbol of its own: a height `y` starts
+    /// at `y0`.
+    pub fn equation_for(self, symbol: &str) -> String {
+        self.starting(symbol, self.equation())
+    }
+
+    /// As [`Model::parameters`], named as in [`Model::equation_for`].
+    pub fn parameters_for(self, symbol: &str) -> Vec<(String, i32, i32)> {
+        let parameters = self.parameters().iter();
+        parameters
+            .map(|&(name, up, across)| (self.starting(symbol, name), up, across))
+            .collect()
+    }
+
+    /// `x0` stays where the new name would stand for two things, or for nothing.
+    fn starting(self, symbol: &str, text: &str) -> String {
+        let name = format!("{symbol}0");
+        let taken = |p: &(&str, i32, i32)| p.0 == name || p.0 == symbol;
+        let taken = self.parameters().iter().any(taken);
+        let is_symbol = !symbol.is_empty() && symbol.chars().all(char::is_alphanumeric);
+        match is_symbol && !taken {
+            true => text.replace("x0", &name),
+            false => text.to_owned(),
+        }
+    }
+
     /// Value of the curve for the parameters used inside the solver, which
     /// replace the period by angular frequency and the decay time by its rate.
     fn inner(self, p: &[f64], t: f64) -> f64 {

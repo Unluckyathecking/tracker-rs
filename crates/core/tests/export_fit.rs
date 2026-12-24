@@ -48,18 +48,18 @@ fn the_equation_holds_for_the_times_on_the_graph() {
         })
         .collect();
     let found = fit(Model::Parabola, &data).unwrap();
-    let best = BestFit::new(&found, &table, 0, 1, Decimal::Point).unwrap();
+    let best = BestFit::new(&found, &table, 0, 1, None, Decimal::Point).unwrap();
     assert_eq!(
         best.equation,
-        "y = x0 + v0 (t - 0.1 s) + a (t - 0.1 s)^2 / 2"
+        "y = y0 + v0 (t - 0.1 s) + a (t - 0.1 s)^2 / 2"
     );
 
     // Its speed at 0.1 s, not at zero.
-    let [x0, v0, a] = [0, 1, 2].map(|i| best.values[i].value.value());
+    let [y0, v0, a] = [0, 1, 2].map(|i| best.values[i].value.value());
     assert!((v0 - (4.9 - 0.981)).abs() < 1e-6, "{v0}");
     for t in [0.0, 0.1, 0.65, 1.1] {
         let since = t - 0.1;
-        let y = x0 + v0 * since + a * since * since / 2.0;
+        let y = y0 + v0 * since + a * since * since / 2.0;
         assert!((y - height(t)).abs() < 1e-6, "{t}: {y}");
     }
     assert_eq!(best.curve[0].0, 0.1);
@@ -69,11 +69,11 @@ fn the_equation_holds_for_the_times_on_the_graph() {
 
     let graph = Graph {
         y: 1,
-        best_fit: Some(BestFit::new(&found, &table, 0, 1, Decimal::Comma).unwrap()),
+        best_fit: Some(BestFit::new(&found, &table, 0, 1, None, Decimal::Comma).unwrap()),
         ..Graph::default()
     };
     let drawing = svg(&table, &graph, Decimal::Comma).unwrap();
-    assert!(drawing.contains("y = x₀ + v₀ (t − 0,1 s) + a (t − 0,1 s)² / 2"));
+    assert!(drawing.contains("y = y₀ + v₀ (t − 0,1 s) + a (t − 0,1 s)² / 2"));
     // Exact points leave no uncertainty worth printing.
     let speed = drawing.split_once("v₀ = ").unwrap().1;
     assert!(
@@ -85,11 +85,11 @@ fn the_equation_holds_for_the_times_on_the_graph() {
 #[test]
 fn every_curve_counts_from_its_first_point() {
     let cases = [
-        (Model::Line, 1.0 / 30.0, "x0 + v (t - 0.033333 s)"),
+        (Model::Line, 1.0 / 30.0, "y0 + v (t - 0.033333 s)"),
         (
             Model::Parabola,
             -0.5,
-            "x0 + v0 (t + 0.5 s) + a (t + 0.5 s)^2 / 2",
+            "y0 + v0 (t + 0.5 s) + a (t + 0.5 s)^2 / 2",
         ),
         (Model::Sine, 12.0, "c + A sin(2 pi (t - 12 s) / T + p)"),
         (
@@ -99,7 +99,7 @@ fn every_curve_counts_from_its_first_point() {
         ),
         (Model::Exponential, 250.0, "c + A exp(-k (t - 250 s))"),
         (Model::DampedSine, 0.0, Model::DampedSine.equation()),
-        (Model::Line, 1e-12, "x0 + v t"),
+        (Model::Line, 1e-12, "y0 + v t"),
     ];
     for (model, start, expected) in cases {
         let table = table(start, column("Position", "y", "m"));
@@ -108,7 +108,7 @@ fn every_curve_counts_from_its_first_point() {
             start,
             &[0.5, 2.0, 0.3, 0.7, 1.5][..model.parameters().len()],
         );
-        let best = BestFit::new(&found, &table, 0, 1, Decimal::Point).unwrap();
+        let best = BestFit::new(&found, &table, 0, 1, None, Decimal::Point).unwrap();
         assert_eq!(best.equation, format!("y = {expected}"));
         assert!(best.curve.iter().all(|&(t, y)| y == found.at(t)));
     }
@@ -128,7 +128,7 @@ fn the_shift_is_exact_enough_for_the_length_of_the_graph() {
             column("Position", "y", "m"),
         ]);
         let found = found(Model::Line, start, &[0.0, 1.0]);
-        let best = BestFit::new(&found, &table.unwrap(), 0, 1, Decimal::Point).unwrap();
+        let best = BestFit::new(&found, &table.unwrap(), 0, 1, None, Decimal::Point).unwrap();
         let shift = best.equation.split_once("t - ").unwrap().1;
         let shift: f64 = shift.strip_suffix(" s)").unwrap().parse().unwrap();
         assert!(
@@ -145,13 +145,13 @@ fn units_follow_from_the_columns() {
         let times = (0..20).map(|i| Value::new(f64::from(i), None));
         let table = Table::new(vec![Column::numbers("Time", "t", time, times), up]).unwrap();
         let found = found(model, 0.0, &vec![1.0; model.parameters().len()]);
-        let best = BestFit::new(&found, &table, 0, 1, Decimal::Point).unwrap();
+        let best = BestFit::new(&found, &table, 0, 1, None, Decimal::Point).unwrap();
         let units: Vec<String> = best.values.into_iter().map(|v| v.unit).collect();
         (best.equation, units.join(", "))
     };
     let (equation, found) = units(Model::Parabola, column("Height", "y", "m"), "s");
     assert_eq!(found, "m, m s⁻¹, m s⁻²");
-    assert_eq!(equation, "y = x0 + v0 t + a t^2 / 2");
+    assert_eq!(equation, "y = y0 + v0 t + a t^2 / 2");
     // Here `v` is already the slope of the line.
     let (equation, found) = units(Model::Line, column("Velocity", "v", "m/s"), "s");
     assert_eq!(found, "m/s, m s⁻²");
@@ -177,7 +177,7 @@ fn the_line_follows_every_swing() {
         Column::numbers("Position", "y", "m", heights),
     ]);
     let found = found(Model::Sine, 0.0, &[0.0, 1.0, 0.0, 0.9]);
-    let best = BestFit::new(&found, &table.unwrap(), 0, 1, Decimal::Point).unwrap();
+    let best = BestFit::new(&found, &table.unwrap(), 0, 1, None, Decimal::Point).unwrap();
     let widest = best.curve.windows(2).map(|p| p[1].0 - p[0].0);
     assert!(widest.fold(0.0, f64::max) <= 0.9 / 30.0);
 }
@@ -186,10 +186,10 @@ fn the_line_follows_every_swing() {
 fn a_fit_that_cannot_be_shown_is_an_error() {
     let table = table(0.0, column("Position", "y", "m"));
     let broken = found(Model::Line, 0.0, &[1.0, f64::NAN]);
-    let error = BestFit::new(&broken, &table, 0, 1, Decimal::Point).unwrap_err();
+    let error = BestFit::new(&broken, &table, 0, 1, None, Decimal::Point).unwrap_err();
     assert_eq!(error, GraphError::BrokenLine);
     let good = found(Model::Line, 0.0, &[1.0, 2.0]);
     let empty = (0..20).fold(table, |t, row| t.with_left_out(row, true).unwrap());
-    let error = BestFit::new(&good, &empty, 0, 1, Decimal::Point).unwrap_err();
+    let error = BestFit::new(&good, &empty, 0, 1, None, Decimal::Point).unwrap_err();
     assert_eq!(error, GraphError::NoPoints);
 }

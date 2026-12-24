@@ -1,0 +1,191 @@
+//! From marks to a graph and a spreadsheet, for motion that is known.
+
+use tracker_core::analysis::{Analysis, Quantity};
+use tracker_core::calibration::Scale;
+use tracker_core::export::{Graph, GraphError, csv, svg};
+use tracker_core::fit::{FitError, Model};
+use tracker_core::geom::Point;
+use tracker_core::project::{Axis, Clip, FitChoice, Mark, Project, TrackedObject};
+use tracker_core::table::Decimal;
+
+/// Frames a second in the file. It was filmed at four times that.
+const RATE: f64 = 30.0;
+const PIXELS_PER_METRE: f64 = 200.0;
+/// The frame of the bounce.
+const BOUNCE: usize = 20;
+
+/// Height in metres, real seconds after the bounce. It falls 0.1 m, then rises.
+fn height(t: f64) -> f64 {
+    let speed = if t < 0.0 { -1.4 } else { 1.1 };
+    speed * t - 9.81 * t * t / 2.0
+}
+
+fn real(frame: usize) -> f64 {
+    (frame as f64 - BOUNCE as f64) / (4.0 * RATE)
+}
+
+/// A ball that bounces, in slow motion. Time counts from the bounce, and the zero
+/// point is on the floor.
+fn bounce() -> Project {
+    let clip = Clip {
+        name: "bounce.mp4".into(),
+        width: 640,
+        height: 480,
+        frames: 60,
+        rate: RATE,
+    };
+    let mut project = Project::new(clip);
+    project.filmed_at = Some(4.0 * RATE);
+    project.time_origin = Some(BOUNCE as f64 / RATE);
+    project.calibration.origin = Some(Point::new(100.0, 400.0));
+    project.calibration.scale = Some(Scale::Line {
+        a: Point::new(0.0, 0.0),
+        b: Point::new(PIXELS_PER_METRE, 0.0),
+        length: 1.0,
+    });
+    project.calibration.unit = "m".into();
+    let mut ball = TrackedObject::new("Ball");
+    for frame in 0..45 {
+        let up = PIXELS_PER_METRE * height(real(frame));
+        let place = Point::new(100.0 + 3.0 * frame as f64, 400.0 - up);
+        ball.marks
+            .insert(frame, Mark::by_hand(frame as f64 / RATE, place, 5.0));
+    }
+    project.objects.push(ball);
+    project
+}
+
+/// The flight after the bounce, by the times of the file.
+const RISE: FitChoice = FitChoice {
+    axis: Axis::Y,
+    model: Model::Parabola,
+    between: Some((21.0 / RATE, 40.0 / RATE)),
+};
+
+fn analyse(project: &Project) -> Analysis {
+    project.analyse(&project.objects[0]).unwrap()
+}
+
+fn drawn(project: &Project, choice: FitChoice) -> Graph {
+    let graph = Graph::of_fit(&analyse(project), choice, Decimal::Point);
+    graph.unwrap().0
+}
+
+#[test]
+fn a_line_covers_only_the_part_that_was_fitted() {
+    let project = bounce();
+    let graph = drawn(&project, RISE);
+    let best = graph.best_fit.as_ref().unwrap();
+    let (first, last) = (best.curve[0], best.curve[best.curve.len() - 1]);
+    assert!((first.0 - real(21)).abs() < 1e-9, "{first:?}");
+    assert!((last.0 - real(40)).abs() < 1e-9, "{last:?}");
+    for (t, y) in &best.curve {
+        assert!((y - height(*t)).abs() < 1e-6, "{t}: {y}");
+    }
+    assert!((best.values[2].value.value() + 9.81).abs() < 1e-6);
+    // Through the fall as well it would reach this low and stretch the axis.
+    let lowest = best.curve.iter().map(|p| p.1).fold(0.0, f64::min);
+    assert!(lowest > -0.01, "{lowest}");
+    assert!(svg(&analyse(&project).table(), &graph, Decimal::Point).is_ok());
+    // Without a choice of part the line goes through every point.
+    let whole = drawn(
+        &project,
+        FitChoice {
+            between: None,
+            ..RISE
+        },
+    );
+    let curve = whole.best_fit.unwrap().curve;
+    assert!((curve[0].0 - real(0)).abs() < 1e-9);
+    assert!((curve[curve.len() - 1].0 - real(44)).abs() < 1e-9);
+}
+
+#[test]
+fn a_point_left_out_is_shown_but_not_used() {
+    let mut project = bounce();
+    let slipped = project.objects[0].marks.get_mut(&30).unwrap();
+    slipped.pixel = slipped.pixel + Point::new(0.0, 60.0);
+    project.objects[0].left_out = [30, 50].into();
+    let mut without = project.clone();
+    without.objects[0].marks.remove(&30);
+
+    let (analysis, expected) = (analyse(&project), analyse(&without));
+    assert_eq!(analysis.rows, expected.rows);
+    assert_eq!(analysis.fit(RISE), expected.fit(RISE));
+
+    let table = analysis.table();
+    assert_eq!((table.rows(), expected.table().rows()), (45, 44));
+    let marked: Vec<usize> = (0..45).filter(|&row| table.is_left_out(row)).collect();
+    assert_eq!(marked, [30]);
+    let value = |q: Quantity| table.columns()[q.column()].value(30);
+    let y = value(Quantity::Y).unwrap();
+    assert!((y.value() - (height(real(30)) - 60.0 / PIXELS_PER_METRE)).abs() < 1e-9);
+    assert_eq!(y.half(), None);
+    assert_eq!((value(Quantity::Vy), value(Quantity::Ay)), (None, None));
+    let time = table.columns()[Analysis::TIME_COLUMN].value(30).unwrap();
+    assert!((time.value() - real(30)).abs() < 1e-9);
+
+    let drawing = svg(&table, &drawn(&project, RISE), Decimal::Point).unwrap();
+    assert!(drawing.contains("Left out (1)"));
+    let text = csv(&table, Decimal::Point);
+    assert!(text.lines().next().unwrap().contains("left out"), "{text}");
+}
+
+#[test]
+fn a_point_outside_the_part_of_the_video_in_use_is_not_shown() {
+    let mut project = bounce();
+    project.objects[0].left_out = [2, 30].into();
+    project.range = Some(tracker_core::project::ClipRange {
+        start: 10,
+        end: 44,
+        step: std::num::NonZeroUsize::MIN,
+    });
+    let frames: Vec<usize> = analyse(&project).left_out.iter().map(|p| p.frame).collect();
+    assert_eq!(frames, [30]);
+}
+
+#[test]
+fn a_curve_has_the_same_names_wherever_it_is_shown() {
+    let project = bounce();
+    for (axis, symbol) in [(Axis::X, "x"), (Axis::Y, "y")] {
+        for model in [Model::Line, Model::Parabola] {
+            let choice = FitChoice {
+                axis,
+                model,
+                ..RISE
+            };
+            let best = drawn(&project, choice).best_fit.unwrap();
+            assert_eq!(best.equation, format!("{symbol} = {}", choice.equation()));
+            assert_eq!(best.values[0].symbol, format!("{symbol}0"));
+            let names = choice.parameters().into_iter().map(|(name, ..)| name);
+            assert!(names.eq(best.values.iter().map(|v| v.symbol.clone())));
+        }
+    }
+}
+
+#[test]
+fn a_name_never_stands_for_two_things() {
+    assert_eq!(Model::Parabola.equation_for("y"), "y0 + v0 t + a t^2 / 2");
+    // The start of a velocity `v` cannot be `v0`, as that is its slope.
+    for symbol in ["v", "", "two words"] {
+        assert_eq!(
+            Model::Parabola.equation_for(symbol),
+            Model::Parabola.equation()
+        );
+    }
+    assert_eq!(Model::Line.parameters_for("p")[0].0, "p0");
+    assert_eq!(
+        Model::DampedSine.equation_for("y"),
+        Model::DampedSine.equation()
+    );
+}
+
+#[test]
+fn too_few_points_is_said_in_words() {
+    let choice = FitChoice {
+        between: Some((21.0 / RATE, 22.0 / RATE)),
+        ..RISE
+    };
+    let error = Graph::of_fit(&analyse(&bounce()), choice, Decimal::Point).unwrap_err();
+    assert_eq!(error, GraphError::Fit(FitError::TooFewPoints(4)));
+}

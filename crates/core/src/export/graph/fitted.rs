@@ -1,8 +1,32 @@
 //! From the numbers a fit found to what a graph says about them.
 
 use super::{BestFit, FitValue, Graph, GraphError, points};
+use crate::analysis::Analysis;
 use crate::fit::{Fit, Model};
+use crate::project::FitChoice;
 use crate::table::{Column, Decimal, Table, Value, superscript, unit_text};
+
+impl Graph {
+    /// A curve through the results, for [`Analysis::table`]. With it come notes on
+    /// points that are off the curve, as from [`Analysis::fit_with_notes`].
+    pub fn of_fit(
+        analysis: &Analysis,
+        choice: FitChoice,
+        decimal: Decimal,
+    ) -> Result<(Self, Vec<String>), GraphError> {
+        let (fit, notes) = analysis.fit_with_notes(choice)?;
+        let (x, y) = (Analysis::TIME_COLUMN, choice.quantity().column());
+        let between = analysis.fitted_between(choice);
+        let best_fit = BestFit::new(&fit, &analysis.table(), x, y, between, decimal)?;
+        let graph = Self {
+            title: String::new(),
+            x,
+            y,
+            best_fit: Some(best_fit),
+        };
+        Ok((graph, notes))
+    }
+}
 
 impl BestFit {
     /// The line, equation and values of a fit of column `y` against column `x`,
@@ -10,12 +34,14 @@ impl BestFit {
     ///
     /// A fit counts time from its first point. The equation takes that away from
     /// `t`, as in `y = x0 + v (t - 0.1 s)`, so it holds for the times on the
-    /// graph.
+    /// graph. The line is drawn `between` two values of `x`, the first and last that
+    /// were fitted, or across every row in use if that is not given.
     pub fn new(
         fit: &Fit,
         table: &Table,
         x: usize,
         y: usize,
+        between: Option<(f64, f64)>,
         decimal: Decimal,
     ) -> Result<Self, GraphError> {
         let graph = Graph {
@@ -23,7 +49,10 @@ impl BestFit {
             y,
             ..Graph::default()
         };
-        let used = points(table, &graph)?.into_iter().filter(|p| !p.left_out);
+        let (from, to) = between.unwrap_or((f64::NEG_INFINITY, f64::INFINITY));
+        let used = points(table, &graph)?
+            .into_iter()
+            .filter(|p| !p.left_out && (from..=to).contains(&p.x.value()));
         let (low, high) = used
             .map(|p| p.x.value())
             .fold((f64::INFINITY, f64::NEG_INFINITY), |(low, high), x| {
@@ -34,11 +63,12 @@ impl BestFit {
         }
         let (across, up) = (table.column(x)?, table.column(y)?);
         let time = time_from(called(across, fit.model), fit, high - low, across, decimal);
-        let right = with_time(fit.model.equation(), &time);
-        let values = fit.model.parameters().iter().zip(&fit.parameters);
-        let values = values.map(|(&(symbol, ups, acrosses), &found)| {
+        let right = with_time(&fit.model.equation_for(up.symbol.trim()), &time);
+        let parameters = fit.model.parameters_for(up.symbol.trim()).into_iter();
+        let values = parameters.zip(&fit.parameters);
+        let values = values.map(|((symbol, ups, acrosses), &found)| {
             Some(FitValue {
-                symbol: symbol.into(),
+                symbol,
                 unit: parameter_unit(&up.unit, &across.unit, ups, acrosses),
                 value: Value::measured(found)?,
             })
