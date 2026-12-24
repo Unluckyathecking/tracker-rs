@@ -20,7 +20,7 @@ From opening a clip to a correct graph takes at most 6 user actions, and that nu
 - Fits to position: line, parabola, sine, damped sine, exponential, with parameter uncertainties. Gradient and area under the line.
 - Undo and redo, save and open, autosave, and a sample clip.
 - Export by copying for spreadsheets, as CSV or .xlsx, and the graph as PNG or SVG.
-- Desktop apps for Windows and macOS, and a browser version. The desktop installers bring a suitable ffmpeg, so nobody has to find one.
+- Desktop apps for Windows and macOS. The installers bring a suitable ffmpeg, so nobody has to find one.
 - The same work from a command line, and from Rust without a window.
 
 ## After version 1
@@ -34,6 +34,8 @@ The aim is to do everything Tracker can. [FEATURES.md](FEATURES.md) lists each p
 5. Video filters, then image sequences and webcam.
 6. Spectrum and line profiles, then spectroscopy.
 7. Tracker's own files, then the library, lesson pages and languages.
+
+A browser version is planned too. It comes after the desktop release, and has no number yet. It will not open to students until marking by hand works there.
 
 A feature is done when a test covers it and there is a picture of it in the real window.
 
