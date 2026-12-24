@@ -1,4 +1,7 @@
-//! Saying how fast a slow-motion clip was filmed.
+//! Saying how fast a slow-motion clip was filmed. The list is there once the step for the
+//! length is over.
+
+mod row;
 
 use super::*;
 use eframe::egui::{Event, PointerButton, Pos2, vec2};
@@ -36,6 +39,7 @@ fn a_speed_that_is_not_in_the_list_can_be_typed() {
     for (typed, speed) in [("240", 240.0), ("29.97", 29.97), ("29,97", 29.97)] {
         let mut person = Person::at(LAPTOP);
         open_sample(&mut person);
+        person.click("Skip");
         click_other(&mut person, "Slow motion?");
         type_slowly(&mut person, typed);
         assert_eq!(filmed_at(&person), None, "{typed} is not finished yet");
@@ -50,6 +54,7 @@ fn a_speed_can_be_typed_without_a_mouse() {
     for (typed, speed) in [("240", 240.0), ("29.97", 29.97)] {
         let mut person = Person::at(LAPTOP);
         open_sample(&mut person);
+        person.click("Skip");
         person.tab_to("Slow motion?");
         person.press(Key::Enter);
         person.tab_to("Other");
@@ -87,6 +92,7 @@ fn leaving_the_box_takes_the_speed_and_nothing_else() {
 fn escape_gives_up_what_was_typed() {
     let mut person = Person::at(LAPTOP);
     open_sample(&mut person);
+    person.click("Skip");
     click_other(&mut person, "Slow motion?");
     type_slowly(&mut person, "240");
     person.press(Key::Escape);
@@ -102,6 +108,7 @@ fn what_is_no_speed_is_refused_in_words() {
     for typed in ["fast", "24 30", "0"] {
         let mut person = Person::at(LAPTOP);
         open_sample(&mut person);
+        person.click("Skip");
         person.click("Slow motion?");
         person.click("120");
         assert!(!is_open(&person));
@@ -230,6 +237,7 @@ fn why_it_is_refused_fits_in_a_small_window() {
         for typed in ["fast", "1,000"] {
             let mut person = Person::at(size);
             open_sample(&mut person);
+            person.click("Skip");
             click_other(&mut person, "Slow motion?");
             type_slowly(&mut person, typed);
             person.press(Key::Enter);
@@ -251,6 +259,7 @@ fn why_it_is_refused_fits_in_a_small_window() {
 fn pressing_the_button_again_takes_the_speed() {
     let mut person = Person::at(LAPTOP);
     open_sample(&mut person);
+    person.click("Skip");
     click_other(&mut person, "Slow motion?");
     type_slowly(&mut person, "fast");
     press_button(&mut person, "Slow motion?");
@@ -271,13 +280,16 @@ fn what_was_typed_for_one_clip_is_not_used_for_the_next() {
     let next = clips::hidden(&folder);
     let mut person = Person::at(LAPTOP);
     open_sample(&mut person);
+    person.click("Skip");
     click_other(&mut person, "Slow motion?");
     type_slowly(&mut person, "240");
     person.drop_file(&next);
     person.wait("the next clip", |p| {
         p.shows_video() && p.window.state().desk.opened() == 2
     });
-    assert_eq!((filmed_at(&person), is_open(&person)), (None, false));
+    assert_eq!(filmed_at(&person), None);
+    person.click("Skip");
+    assert!(!is_open(&person));
     click_other(&mut person, "Slow motion?");
     click_away(&mut person);
     assert_eq!((filmed_at(&person), is_open(&person)), (None, false));
@@ -289,6 +301,7 @@ fn what_was_typed_for_one_clip_is_not_used_for_the_next() {
 fn a_comma_that_can_mean_two_things_is_asked_about() {
     let mut person = Person::at(LAPTOP);
     open_sample(&mut person);
+    person.click("Skip");
     click_other(&mut person, "Slow motion?");
     type_slowly(&mut person, "1,000");
     person.press(Key::Enter);
@@ -300,6 +313,7 @@ fn a_comma_that_can_mean_two_things_is_asked_about() {
 fn tab_leaves_the_list_and_shift_tab_stays_in_it() {
     let mut person = Person::at(LAPTOP);
     open_sample(&mut person);
+    person.click("Skip");
     for (held, stays) in [(Modifiers::SHIFT, true), (Modifiers::NONE, false)] {
         person.tab_to("Slow motion?");
         person.press(Key::Enter);
@@ -316,6 +330,7 @@ fn tab_leaves_the_list_and_shift_tab_stays_in_it() {
 fn both_clicks_in_one_frame_take_the_speed() {
     let mut person = Person::at(LAPTOP);
     open_sample(&mut person);
+    person.click("Skip");
     click_other(&mut person, "Slow motion?");
     type_slowly(&mut person, "240");
     let pos = pos2(0.5 * LAPTOP.x, 0.5 * LAPTOP.y);

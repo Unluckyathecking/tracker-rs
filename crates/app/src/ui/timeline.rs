@@ -19,7 +19,7 @@ const CLOCK: f32 = 80.0;
 /// With less than this, the tape is hard to drag along.
 const LEAST_TAPE: f32 = 150.0;
 
-pub fn show(ui: &mut Ui, session: &mut Session, screen: &Screen) {
+pub fn show(ui: &mut Ui, session: &mut Session, screen: &mut Screen) {
     let frame = Frame::new()
         .fill(palette(ui).panel)
         .inner_margin(Margin::symmetric(12, if is_short(ui) { 2 } else { 6 }));
@@ -32,7 +32,7 @@ pub fn show(ui: &mut Ui, session: &mut Session, screen: &Screen) {
                 buttons(ui, session);
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     ui.spacing_mut().item_spacing.x = 8.0;
-                    given(ui, session);
+                    given(ui, session, screen);
                     clock(ui, session, screen);
                     tape(ui, session, screen);
                 });
@@ -173,16 +173,22 @@ fn playhead(ui: &Ui, rect: Rect, x: f32) {
 }
 
 /// The speed of filming and the length, in fewer words where the tape needs the room.
-fn given(ui: &mut Ui, session: &mut Session) {
+fn given(ui: &mut Ui, session: &mut Session, screen: &mut Screen) {
+    let rest = CLOCK + ui.spacing().item_spacing.x + LEAST_TAPE;
+    // It is asked for once, before anything rests on it.
+    if session.step() == Step::Length && speed::beside_tape(ui, session, screen, rest) {
+        return;
+    }
     let (told, length) = (given::speed(session), given::length(session));
     let all: Vec<&Told> = length.iter().chain([&told]).collect();
-    let rest = CLOCK + ui.spacing().item_spacing.x + LEAST_TAPE;
     let is_short = given::is_tight(ui, &all, rest);
     if is_short {
         ui.spacing_mut().button_padding.x = 6.0;
     }
     let settled = session.is_settled();
-    ui.add_enabled_ui(settled, |ui| speed::button(ui, session, &told, is_short));
+    ui.add_enabled_ui(settled, |ui| {
+        speed::button(ui, session, screen, &told, is_short);
+    });
     if let Some(length) = &length {
         given::show_length(ui, session, length, is_short);
     }
