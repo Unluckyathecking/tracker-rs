@@ -55,13 +55,9 @@ jobs:
           mkdir "$NOTES" "$OUT" /tmp/names
           python3 -I "$HERE/real_clips/outlines.py" "$CLIPS" "$NOTES" > /dev/null
       # Free clips only from here on, so what is said about each may be shown.
-      - run: |
-          for n in slr-02 slr-03 slr-04 slr-07 slr-09 slr-10 phone-02 phone-03 phone-05 phone-07 phone-09 phone-10; do
-            printf 'a-%s\na-%s-sized\n' "$n" "$n"
-          done > /tmp/names/drops
-          echo b-pend-90-01 >> /tmp/names/drops
-          /tmp/plain "$CLIPS" "$OUT/found" /tmp/names/drops > "$OUT/told.txt"
-          python3 -I "$HERE/errors.py" "$NOTES" "$OUT"/found/a-*.csv | tee "$OUT/errors.txt"
+      - run: PYTHONPATH="$HERE" python3 "$HERE/strip.py" "$CLIPS" "$OUT" | tee "$OUT/strip.txt"
+        env:
+          PYTHONDONTWRITEBYTECODE: 1
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
