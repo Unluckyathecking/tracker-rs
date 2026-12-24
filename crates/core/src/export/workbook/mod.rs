@@ -172,6 +172,7 @@ fn write_origin(
 ) -> Result<(), WorkbookError> {
     sheet.set_name("About")?;
     let made_with = format!("Open Physics Tracker {}", env!("CARGO_PKG_VERSION"));
+    let uncertainty = table.about_uncertainties();
     let mut lines = vec![
         ("Made with", made_with.as_str()),
         ("Video", &origin.video),
@@ -179,13 +180,7 @@ fn write_origin(
         ("Frame rate", &origin.frame_rate),
         ("Smoothing", &origin.smoothing),
     ];
-    if table
-        .columns()
-        .iter()
-        .any(|c| c.uncertainty_heading().is_some())
-    {
-        let meaning = "Columns headed ± are half the width of a 95 % interval: the true value \
-                       should be within that distance about 95 times in 100.";
+    if let Some(meaning) = &uncertainty {
         lines.push(("Uncertainty", meaning));
     }
     if table.any_left_out() {

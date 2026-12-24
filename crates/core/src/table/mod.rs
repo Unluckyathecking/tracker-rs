@@ -44,6 +44,16 @@ pub enum Direction {
 pub struct Table {
     columns: Vec<Column>,
     left_out: Vec<bool>,
+    coverage: Coverage,
+}
+
+/// Which errors the uncertainties in a table include, and which they do not. Empty if
+/// there is nothing to say.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Coverage {
+    pub full: String,
+    /// One line, for where there is little room.
+    pub brief: String,
 }
 
 #[derive(Clone, Debug, Error, PartialEq, Eq)]
@@ -191,6 +201,7 @@ impl Table {
         Ok(Self {
             columns,
             left_out: vec![false; expected],
+            coverage: Coverage::default(),
         })
     }
 
@@ -226,6 +237,25 @@ impl Table {
         Ok(self)
     }
 
+    pub fn coverage(&self) -> &Coverage {
+        &self.coverage
+    }
+
+    /// What its columns of uncertainties mean, if it has any.
+    pub(crate) fn about_uncertainties(&self) -> Option<String> {
+        let mut columns = self.columns.iter();
+        columns.any(|c| c.uncertainty_heading().is_some()).then(|| {
+            let full = &self.coverage.full;
+            let start = "Each number in a column headed ± is half the width of a 95 % interval.";
+            format!("{start} {full}").trim_end().to_owned()
+        })
+    }
+
+    /// Say what the uncertainties cover. Whatever is made from the table prints it.
+    pub fn with_coverage(self, coverage: Coverage) -> Self {
+        Self { coverage, ..self }
+    }
+
     /// Only these columns, in this order.
     pub fn choose(&self, columns: &[usize]) -> Result<Self, TableError> {
         if columns.is_empty() {
@@ -236,6 +266,7 @@ impl Table {
         Ok(Self {
             columns: chosen?,
             left_out: self.left_out.clone(),
+            coverage: self.coverage.clone(),
         })
     }
 
@@ -255,6 +286,7 @@ impl Table {
         Ok(Self {
             columns: self.columns.iter().map(|c| c.picked(&rows)).collect(),
             left_out: rows.iter().map(|&r| self.left_out[r]).collect(),
+            coverage: self.coverage.clone(),
         })
     }
 }
