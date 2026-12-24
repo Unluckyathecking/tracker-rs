@@ -43,6 +43,13 @@ impl Line<'_> {
     }
 }
 
+/// In trials with ten marks by hand, 95 % intervals from a spreadsheet's kind of line through
+/// the speeds held less than half of the time.
+const SHARED_MARKS: &str = "Neighbouring speeds are worked out from some of the same marks, and \
+    so are neighbouring accelerations. A line fitted to them in a spreadsheet looks more certain \
+    than it is. For a gradient with a more reliable ±, fit a curve to the positions in Open \
+    Physics Tracker.";
+
 impl Analysis {
     /// The column of [`Analysis::table`] with real time, which curves use.
     pub const TIME_COLUMN: usize = 2;
@@ -66,7 +73,11 @@ impl Analysis {
         ];
         columns.extend(Quantity::ALL.map(|q| {
             let values = lines.iter().map(|line| line.value(self, q));
-            Column::numbers(q.name(), q.symbol(), &q.unit(&self.unit), values)
+            let column = Column::numbers(q.name(), q.symbol(), &q.unit(&self.unit), values);
+            match q {
+                Quantity::X | Quantity::Y => column,
+                _ => column.with_note(SHARED_MARKS),
+            }
         }));
         let by_hand = lines.iter().map(|line| line.by_hand());
         columns.push(Column::text("Placed by hand", by_hand));

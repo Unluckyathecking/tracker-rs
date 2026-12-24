@@ -19,9 +19,9 @@ pub fn clipboard(table: &Table, decimal: Decimal) -> String {
 /// set to those languages expect. The mark at the start tells Excel that the
 /// file is UTF-8; without it `±` and `²` come out as other characters.
 ///
-/// What makes a curve doubtful and what the uncertainties mean is in the first rows of a
-/// last column, so that every line has as many cells. A table without either has no such
-/// column.
+/// What makes a curve doubtful, what the uncertainties mean and the notes of columns are
+/// in the first rows of a last column, so that every line has as many cells. A table
+/// without any of them has no such column.
 pub fn csv(table: &Table, decimal: Decimal) -> String {
     let separator = match decimal {
         Decimal::Point => ",",
@@ -43,6 +43,7 @@ fn notes(table: &Table) -> Vec<String> {
     let about = about.filter(|_| !table.coverage().full.is_empty());
     let mut notes = warnings(table.doubts());
     notes.extend(about);
+    notes.extend(table.column_notes().into_iter().map(str::to_owned));
     notes.extend(explanations(table.doubts()));
     if notes.len() > table.rows() {
         notes = vec![notes.join(" ")];
