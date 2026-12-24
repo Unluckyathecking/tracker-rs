@@ -56,9 +56,9 @@ fn a_click_where_no_picture_was_does_not_count_for_one_that_comes_late() {
     person.wait("the clip to open", |p| p.shows_video());
     person.click("Skip");
     person.click("Mark by hand");
-    for _ in 0..MISSING {
+    for at in [HERE, THERE] {
         draw(&mut person);
-        click(&mut person, HERE);
+        click(&mut person, at);
     }
     draw(&mut person);
     assert_eq!(person.session().frame(), MISSING);

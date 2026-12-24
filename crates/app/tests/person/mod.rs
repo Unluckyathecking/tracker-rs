@@ -3,7 +3,7 @@
 pub mod sample;
 
 use eframe::egui::{
-    DroppedFile, Event, Key, Modifiers, PointerButton, Pos2, Role, UiBuilder, Vec2, pos2, vec2,
+    DroppedFile, Event, Key, Modifiers, PointerButton, Pos2, Rect, Role, UiBuilder, Vec2, vec2,
 };
 use egui_kittest::Harness;
 use egui_kittest::kittest::{AccessKitNode, NodeT, Queryable};
@@ -131,6 +131,8 @@ impl Person<'_> {
     pub fn click_on_video(&mut self, at: Point) {
         self.wait("the picture", |p| p.window.state().is_up_to_date());
         let at = self.on_screen(at);
+        let shows = self.canvas();
+        assert!(shows.contains(at), "{at:?} is not in {shows:?}");
         self.click_at(at);
     }
 
@@ -225,16 +227,16 @@ impl Person<'_> {
 
     /// Where a point of the video is on the screen.
     pub fn on_screen(&self, at: Point) -> Pos2 {
+        let window = self.window.state();
+        window.on_screen(at).expect("a picture is on show")
+    }
+
+    /// The part of the screen where the video shows.
+    pub fn canvas(&self) -> Rect {
         let video = self
             .window
             .get_by(|node| node.role() == Role::Canvas && starts(node, "Video"));
-        let (rect, clip) = (video.rect(), &self.session().clip);
-        let part = |at: f64, all: usize| at as f32 / all as f32;
-        let (x, y) = (part(at.x, clip.width), part(at.y, clip.height));
-        pos2(
-            rect.min.x + x * rect.width(),
-            rect.min.y + y * rect.height(),
-        )
+        video.rect()
     }
 
     fn press_at(&mut self, at: Pos2) {
