@@ -20,13 +20,21 @@ on:
     branches: [main]
     paths: *paths
   workflow_dispatch:
+  # package.yml ships what this builds, once it has passed.
+  workflow_call:
+    inputs:
+      fresh:
+        description: Build from source even if a kept build matches
+        type: boolean
+        default: false
 
 permissions:
   contents: read
 
 concurrency:
-  group: ffmpeg-${{ github.event_name }}-${{ github.ref }}
-  cancel-in-progress: true
+  # In a call these are the caller's, so that a call and a push do not cancel each other.
+  group: ffmpeg-${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ !inputs.fresh }}
 
 jobs:
   build:
@@ -47,6 +55,7 @@ jobs:
           persist-credentials: false
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         id: built
+        if: ${{ !inputs.fresh }}
         with:
           path: out
           key: ffmpeg-${{ matrix.target }}-${{ matrix.os }}-${{ hashFiles('packaging/ffmpeg/build.sh') }}
