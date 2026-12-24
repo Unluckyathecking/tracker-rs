@@ -128,6 +128,7 @@ fn main_number(ui: &mut Ui, session: &Session) {
     let Some((words, symbol, value)) = told.get(main_parameter(fit.model)) else {
         return;
     };
+    let value = unbroken(value);
     let words = if ui.available_width() > NAMED {
         format!("{words} {symbol} = {value}")
     } else {
@@ -136,6 +137,13 @@ fn main_number(ui: &mut Ui, session: &Session) {
     swatch(ui, palette(ui).fit);
     let number = ui.label(RichText::new(words).size(17.0));
     number.on_hover_text(session.about_fit());
+}
+
+/// A line of text may end before an uncertainty, but not between a number and its unit.
+fn unbroken(value: &str) -> String {
+    let tied = value.replace(' ', "\u{a0}");
+    tied.replace("\u{a0}±\u{a0}", " ± ")
+        .replace(",\u{a0}", ", ")
 }
 
 fn other_numbers(ui: &mut Ui, session: &Session, fit: &Fit, axis: Axis) {
@@ -149,7 +157,7 @@ fn other_numbers(ui: &mut Ui, session: &Session, fit: &Fit, axis: Axis) {
             if i == main {
                 continue;
             }
-            let number = format!("{words} {symbol} = {value}");
+            let number = format!("{words} {symbol} = {}", unbroken(value));
             // A number must not be read without the rest of it.
             let left = ui.available_size_before_wrap().x;
             if ui.cursor().left() > start && !fits(ui, &number, font.clone(), left) {
