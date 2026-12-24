@@ -3,6 +3,7 @@
 mod made;
 
 use made::{Clip, clip, convert, ready_made};
+use std::io::Write;
 use std::process::Command;
 use tracker_core::image::Yuv;
 use tracker_core::video::{Codec, Frame, Picture, Video, VideoError, encode, find_ffmpeg};
@@ -132,22 +133,27 @@ fn brightness_from_0_to_255_is_brought_to_16_to_235() {
     });
     let usual = clip("usual.mkv");
     encode(&usual.0, 30.0, Codec::Lossless, None, pictures).unwrap();
-    let colours = |file: &Clip| -> Vec<[u8; 3]> {
-        let frames = Video::open(&file.0).unwrap().frames(0, Picture::Yuv);
-        let image = |frame: Result<Frame, _>| frame.unwrap().into_yuv().unwrap();
-        let middle = |image: Yuv| [0, 1, 2].map(|p| image.plane(p).0[50]);
-        frames.unwrap().map(image).map(middle).collect()
-    };
     assert_eq!(colours(&usual), stored);
     let narrowed = |v: u8, size: f64, from: f64, to: f64| (f64::from(v) - from) * size / 255.0 + to;
     // Lossless, and unlike FFV1 able to hold the full range. Older versions of ffmpeg
-    // convert H.264 unasked, but VP9 only if told what it is.
-    let range = ["-vf", "setparams=range=pc", "-color_range", "pc"];
-    let codecs = [
-        ("full-h264.mkv", ["-c:v", "libx264", "-qp", "0"]),
-        ("full-vp9.webm", ["-c:v", "libvpx-vp9", "-lossless", "1"]),
+    // convert 8-bit H.264 unasked, but the others only if told what they are.
+    let plain = "setparams=range=pc";
+    let deep = "format=yuv420p10le,setparams=range=pc";
+    let h264 = ["-c:v", "libx264", "-qp", "0"];
+    let hevc = ["-c:v", "libx265", "-x265-params", "lossless=1"];
+    let vp9 = ["-c:v", "libvpx-vp9", "-lossless", "1"];
+    let clips = [
+        ("full-h264.mkv", plain, h264),
+        ("full-vp9.webm", plain, vp9),
+        ("deep-h264.mkv", deep, h264),
+        ("deep-hevc.mp4", deep, hevc),
+        ("deep-vp9.webm", deep, vp9),
     ];
-    for (name, codec) in codecs {
+    for (name, filters, codec) in clips {
+        if filters == deep && !can_make_10_bits(name, codec[1]) {
+            continue;
+        }
+        let range = ["-vf", filters, "-color_range", "pc"];
         let full = convert(&[], &usual.0, &[range, codec].concat(), name);
         for (seen, [y, u, v]) in colours(&full).into_iter().zip(stored) {
             let expected = [
@@ -161,6 +167,33 @@ fn brightness_from_0_to_255_is_brought_to_16_to_235() {
             }
         }
     }
+}
+
+/// The colour near the middle of each frame.
+fn colours(file: &Clip) -> Vec<[u8; 3]> {
+    let frames = Video::open(&file.0).unwrap().frames(0, Picture::Yuv);
+    let image = |frame: Result<Frame, _>| frame.unwrap().into_yuv().unwrap();
+    let middle = |image: Yuv| [0, 1, 2].map(|p| image.plane(p).0[50]);
+    frames.unwrap().map(image).map(middle).collect()
+}
+
+/// Whether a clip with ten bits a sample is there, or can be made. Says so if not.
+fn can_make_10_bits(name: &str, encoder: &str) -> bool {
+    let can = if let Some(folder) = ready_made() {
+        folder.join(name).exists()
+    } else {
+        let help = Command::new(find_ffmpeg().unwrap())
+            .args(["-hide_banner", "-h", &format!("encoder={encoder}")])
+            .output()
+            .unwrap();
+        String::from_utf8_lossy(&help.stdout).contains("yuv420p10le")
+    };
+    if !can {
+        // Unlike with `eprintln`, this is seen even when the test passes.
+        let mut log = std::io::stderr();
+        writeln!(log, "SKIPPED {name}: ffmpeg cannot make it").unwrap();
+    }
+    can
 }
 
 /// Change an MP4's track header to show the picture on its side, as phones do.
