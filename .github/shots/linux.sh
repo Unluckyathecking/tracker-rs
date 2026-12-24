@@ -86,5 +86,5 @@ if [ "${1:-}" = probe ]; then
   cat shots/size
   exit
 fi
-for plan in runs runs-dark runs-double; do replay "shots/$plan.plan"; done
+for plan in wrong wrong-double; do replay "shots/$plan.plan"; done
 exit $failed

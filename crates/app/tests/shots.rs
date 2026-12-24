@@ -98,9 +98,7 @@ fn plan(name: &'static str, look: &str, scale: f32) {
     plan.shot("2-rest");
     // The list went down in the real window only, so the tool is taken afresh.
     plan.person.press(Key::Escape);
-    if scale == 2.0 {
-        wrong_clip(&mut plan);
-    } else {
+    if scale == 1.0 {
         plan.next_after(&throw("third-throw.mp4", 0.985));
     }
     std::fs::write(shots().join(format!("{name}.plan")), plan.lines.join("\n") + "\n").unwrap();
@@ -119,25 +117,58 @@ impl Plan<'_> {
     }
 }
 
-/// A clip without points yet, with the tool in hand.
-fn wrong_clip(plan: &mut Plan<'_>) {
-    let clip = throw("wrong-clip.mp4", 1.0);
-    plan.take_tool();
-    plan.line(format!("answer {}", clip.display()));
-    plan.person.click("Another run like this");
-    let question = plan.person.question();
-    plan.person.answer(question, &clip);
-    plan.line("wait 3".into());
-    plan.person.click("Open without saving");
-    plan.person.wait("the next clip", |p| p.shows_video() && p.session().clip.name == "wrong-clip.mp4");
+impl Plan<'_> {
+    fn choose(&mut self, button: &str, clip: &Path) {
+        self.line(format!("answer {}", clip.display()));
+        self.person.click(button);
+        let question = self.person.question();
+        self.person.answer(question, clip);
+        self.line("wait 3".into());
+        self.person.click("Open without saving");
+        let name = clip.file_name().unwrap().to_string_lossy().into_owned();
+        self.person.wait("the next clip", |p| p.shows_video() && p.session().clip.name == name);
+        self.line("wait 6".into());
+    }
+}
+
+fn upright() -> PathBuf {
+    let path = shots().join("upright.mp4");
+    let scene = Scene { width: 480, height: 640, ..Scene::default() };
+    let pose = |k: usize| Pose { centre: tracker_core::geom::Point::new(240.0, 100.0 + 5.0 * k as f64), angle: 0.0 };
+    encode(&path, 60.0, Codec::Mpeg4 { quality: 3 }, None, (0..60).map(|k| scene.render(pose(k), k as u64))).unwrap();
+    path
+}
+
+fn wrong(name: &'static str, scale: f32) {
+    let size = std::fs::read_to_string(shots().join("size")).unwrap();
+    let size: Vec<f32> = size.split_whitespace().map(|n| n.parse().unwrap()).collect();
+    let mut plan = Plan {
+        name,
+        person: Person::at(vec2(size[0], size[1]) / scale),
+        lines: vec![format!("window {} {} {scale}", size[0], size[1])],
+        seen: 0,
+    };
+    graph_the_sample(&mut plan.person);
+    let open = plan.person.did.iter().position(|did| did.starts_with("drag")).unwrap();
+    plan.person.did.insert(open, "wait 6".into());
     plan.line("wait 6".into());
+    plan.person.click("Slow motion?");
+    plan.person.click("240");
+    plan.person.press(Key::Escape);
+    plan.person.click("Parabola");
     plan.take_tool();
-    plan.shot("7-wrong");
+    plan.shot("1-first");
+    plan.choose("Another run like this", &upright());
+    plan.shot("2-other-size");
+    plan.take_tool();
+    plan.shot("3-no-use");
+    plan.choose("Go on without this clip", &throw("second-throw.mp4", 1.02));
+    plan.shot("4-asked");
+    std::fs::write(shots().join(format!("{name}.plan")), plan.lines.join("\n") + "\n").unwrap();
 }
 
 #[test]
 fn plans() {
-    plan("runs", "Light", 1.0);
-    plan("runs-dark", "Dark", 1.0);
-    plan("runs-double", "Light", 2.0);
+    wrong("wrong", 1.0);
+    wrong("wrong-double", 2.0);
 }
