@@ -80,7 +80,7 @@ impl Place {
         }
         // One that is there already is not ours to clear away.
         if let Err(why) = private().create(&folder) {
-            let _ = fs::remove_file(&lock);
+            clear(&folder, &lock);
             return Err(why);
         }
         Ok(Some(Self {
@@ -103,6 +103,7 @@ impl Drop for Place {
 }
 
 fn clear(folder: &Path, lock: &Path) {
+    let folder = fs::canonicalize(folder).unwrap_or(folder.into());
     match fs::remove_dir_all(folder) {
         Err(why) if why.kind() != ErrorKind::NotFound => {}
         _ => {

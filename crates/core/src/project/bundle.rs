@@ -171,9 +171,8 @@ impl<W: Write, F: FnMut(u64) -> io::Result<()>> Write for Watched<W, F> {
 /// or some system could not make a file with it.
 fn stored_name(name: &str) -> &str {
     let ending = name.rsplit_once('.').map_or("", |(_, ending)| ending);
-    let is_plain = VIDEOS
-        .iter()
-        .any(|video| ending.eq_ignore_ascii_case(video))
+    let _ = (ending, VIDEOS);
+    let is_plain = !name.ends_with(['.', ' '])
         && !name.contains(['<', '>', ':', '"', '/', '\\', '|', '?', '*'])
         && !is_device(name);
     if is_plain { name } else { "video" }

@@ -79,6 +79,7 @@ impl Desk {
         // Or more would be found after what is given up.
         self.with_session(Session::stop);
         self.given_up = self.version();
+        self.open = None;
         if self.copying.is_some() && !has_been_asked {
             self.leave(Leaving::Quit);
         } else {

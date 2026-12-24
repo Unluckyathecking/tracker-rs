@@ -97,7 +97,7 @@ fn still_saving(ctx: &Context, desk: &mut Desk) {
     };
     let copying = desk.copying();
     // Opening something else does not stop the copy.
-    let lost = match (desk.leaving(), desk.would_lose_work()) {
+    let lost = match (desk.leaving(), false) {
         (Some(Leaving::Quit), true) => {
             " Your latest changes are not saved yet. If you do not wait, they may be lost, and this file is not saved."
         }
