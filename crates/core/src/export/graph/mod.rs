@@ -9,6 +9,8 @@ mod words;
 pub use draw::svg;
 pub use picture::{FONT_LICENCE, png};
 
+pub(super) use words::equation;
+
 use crate::table::{Table, TableError, Value};
 use thiserror::Error;
 
@@ -74,6 +76,21 @@ struct Point {
     x: Value,
     y: Value,
     left_out: bool,
+}
+
+/// Whether there is anything wrong with a graph before it is drawn.
+pub(super) fn check(table: &Table, graph: &Graph) -> Result<(), GraphError> {
+    points(table, graph)?;
+    curve(graph).map(|_| ())
+}
+
+/// Points along the line of best fit, if there is one.
+fn curve(graph: &Graph) -> Result<&[(f64, f64)], GraphError> {
+    let curve = graph.best_fit.as_ref().map_or(&[][..], |fit| &fit.curve);
+    match curve.iter().all(|(x, y)| x.is_finite() && y.is_finite()) {
+        true => Ok(curve),
+        false => Err(GraphError::BrokenLine),
+    }
 }
 
 /// Rows with a number in both columns.

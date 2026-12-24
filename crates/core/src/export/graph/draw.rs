@@ -2,7 +2,7 @@
 
 use super::axis::{Axis, Tick};
 use super::words::{equation, escaped, fitted, paragraph, width, wrapped};
-use super::{Graph, GraphError, Point, points};
+use super::{Graph, GraphError, Point, curve, points};
 use crate::table::{Column, Decimal, Table, superscript, with_unit};
 use std::fmt::Write;
 
@@ -40,10 +40,7 @@ pub(super) fn drawing(
     decimal: Decimal,
 ) -> Result<Drawing, GraphError> {
     let points = points(table, graph)?;
-    let curve = graph.best_fit.as_ref().map_or(&[][..], |fit| &fit.curve);
-    if curve.iter().any(|(x, y)| !(x.is_finite() && y.is_finite())) {
-        return Err(GraphError::BrokenLine);
-    }
+    let curve = curve(graph)?;
     let (x_column, y_column) = (table.column(graph.x)?, table.column(graph.y)?);
     let (low, high) = extent(points.iter().map(|p| p.y), curve.iter().map(|c| c.1));
     let y = Axis::new(low, high, decimal, |_| true).ok_or(GraphError::ImpossibleSize)?;
