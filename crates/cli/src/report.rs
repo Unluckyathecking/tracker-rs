@@ -1,0 +1,22 @@
+//! Results in words.
+
+use tracker_core::analysis::{Analysis, unit};
+use tracker_core::fit::FitError;
+use tracker_core::project::{Axis, FitChoice};
+use tracker_core::table::{Decimal, Value};
+
+/// A curve, and a line for each number in it with its 95 % interval.
+pub fn curve(analysis: &Analysis, choice: FitChoice) -> Result<String, FitError> {
+    let fit = analysis.fit(choice)?;
+    let axis = match choice.axis {
+        Axis::X => "x",
+        Axis::Y => "y",
+    };
+    let mut text = format!("{axis} = {}\n", choice.equation());
+    for ((name, length, time), value) in choice.parameters().iter().zip(&fit.parameters) {
+        let unit = unit(&analysis.unit, *length, *time);
+        let value = Value::measured(*value).ok_or(FitError::Undetermined)?;
+        text += &format!("  {name} = {} {unit}\n", value.rounded(Decimal::Point));
+    }
+    Ok(text)
+}
