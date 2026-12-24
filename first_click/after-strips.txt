@@ -1,0 +1,8 @@
+golf 7745 7800
+golf 7801 7876
+golf 8262 8330
+golf 8331 8425
+golf 10230 10300
+golf 10301 10395
+projectile 1 12
+projectile 6 17

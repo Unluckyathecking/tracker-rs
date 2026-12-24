@@ -1,0 +1,7 @@
+projectile 1 670 262 90
+projectile 2 676 262 90
+projectile 3 648 262 90
+projectile 9 465 265 90
+projectile 15 285 267 90
+projectile 16 253 267 90
+projectile 17 225 267 90
