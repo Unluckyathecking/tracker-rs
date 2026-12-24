@@ -5,6 +5,8 @@ use eframe::egui::Ui;
 use serde::{Deserialize, Serialize};
 use std::f64::consts::PI;
 use tracker_core::geom::Measured;
+use tracker_core::measure::Reading;
+use tracker_core::table::{Column, Value};
 
 const KEY: &str = "angle-unit";
 
@@ -34,6 +36,13 @@ impl AngleUnit {
         }
     }
 
+    pub fn symbol(self) -> &'static str {
+        match self {
+            Self::Degrees => "°",
+            Self::Radians => "rad",
+        }
+    }
+
     /// How many of it there are in half a turn.
     fn half_turn(self) -> f64 {
         match self {
@@ -59,6 +68,15 @@ impl AngleUnit {
             Self::Degrees => format!("{number}°"),
             Self::Radians => format!("{number} rad"),
         }
+    }
+
+    /// A column of angles in this unit.
+    pub fn column(self, name: &str, angles: &[Option<Reading>]) -> Column {
+        let value = |angle: &Option<Reading>| {
+            Value::measured(self.from_radians(angle.as_ref()?.measured()))
+        };
+        let values = angles.iter().map(value);
+        Column::numbers(name, "", self.symbol(), values)
     }
 }
 
@@ -93,5 +111,18 @@ mod tests {
         assert_eq!(AngleUnit::of(&session), AngleUnit::Radians);
         session.undo();
         assert_eq!(AngleUnit::of(&session), AngleUnit::Degrees);
+    }
+
+    #[test]
+    fn a_column_has_the_unit_in_its_heading() {
+        let angle = Reading {
+            value: PI / 2.0,
+            placing: 0.01,
+            scale: 0.0,
+        };
+        let column = AngleUnit::Degrees.column("Angle 1", &[Some(angle), None]);
+        assert_eq!(column.heading(), "Angle 1 / °");
+        assert!((column.value(0).unwrap().value() - 90.0).abs() < 1e-9);
+        assert!(column.value(1).is_none());
     }
 }
