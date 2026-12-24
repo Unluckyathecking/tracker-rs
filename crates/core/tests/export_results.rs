@@ -8,7 +8,7 @@ use tracker_core::calibration::Scale;
 use tracker_core::export::{BestFit, Graph, GraphError, Origin, clipboard, csv, png, svg, xlsx};
 use tracker_core::fit::{Doubt, FitError, Model};
 use tracker_core::geom::{Cov2, Point};
-use tracker_core::project::{Axis, Clip, FitChoice, Mark, Project, TrackedObject};
+use tracker_core::project::{Axis, Clip, FAST, FitChoice, Mark, Project, TrackedObject};
 use tracker_core::table::{Decimal, Direction, Table};
 
 /// Frames a second in the file. It was filmed at four times that.
@@ -418,6 +418,25 @@ fn places_to_check_are_warned_of_wherever_they_are_drawn_or_listed() {
         let end = "The uncertainty does not allow for that.";
         assert!(told.iter().all(|words| words.ends_with(end)), "{told:?}");
     }
+}
+
+/// The reason comes first, and stands above the graph and under the values.
+#[test]
+fn a_run_that_is_hard_to_follow_is_warned_of_wherever_it_is_drawn() {
+    let mut project = to_check(&[43, 44]);
+    project.objects[0].hard_to_follow = true;
+    let (table, graph) = (analyse(&project).table(), drawn(&project, RISE));
+    let warning = format!(
+        "Warning: {FAST} 2 places on this graph have not been checked, and the uncertainty does \
+         not allow for that."
+    );
+    let words = printed(&svg(&table, &graph, Decimal::Point).unwrap());
+    assert_eq!(words.matches(&warning).count(), 1, "{words}");
+    let file = xlsx(&table, &Origin::default(), Some(&graph)).unwrap();
+    let mut book: Xlsx<_> = calamine::open_workbook_from_rs(Cursor::new(file)).unwrap();
+    let sheet = book.worksheet_range("Graph").unwrap();
+    let cells = sheet.used_cells().map(|(_, _, cell)| cell.to_string());
+    assert_eq!(cells.filter(|cell| *cell == warning).count(), 2);
 }
 
 /// A picture is made from the drawing, so there the warning takes room.

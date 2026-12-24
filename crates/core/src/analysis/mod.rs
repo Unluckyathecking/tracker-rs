@@ -17,7 +17,7 @@ use crate::calibration::{CLICK_SIGMA, CalibrationError, Mapping};
 use crate::fit::{Curve, Datum, Doubt, Fit, FitError, fit_runs_from};
 use crate::geom::{Cov2, Measured, Point};
 use crate::kinematics::{State, Vector};
-use crate::project::{Axis, FitChoice, Mark, Project, TrackedObject, may_be_wrong};
+use crate::project::{Axis, FitChoice, Mark, Project, TrackedObject, not_checked};
 use marked::Marked;
 use std::collections::BTreeMap;
 use std::f64::consts::TAU;
@@ -75,6 +75,8 @@ pub struct Analysis {
     /// Used in its place then.
     marked: Marked,
     zero: ZeroError,
+    /// See [`TrackedObject::hard_to_follow`].
+    pub hard_to_follow: bool,
     /// One sentence on what no uncertainty here covers. Show it in sight beside any value
     /// that a scale changes, and not beside others, such as a period. Empty without a scale.
     pub not_covered: String,
@@ -97,6 +99,7 @@ impl Project {
                 .scale_uncertainty()
                 .unwrap_or(f64::INFINITY),
             marked: Marked::new(self, object)?,
+            hard_to_follow: object.hard_to_follow,
             not_covered: self.calibration.not_covered(),
         })
     }
@@ -237,8 +240,8 @@ impl Analysis {
             1 => "a place that has".to_owned(),
             n => format!("{n} places that have"),
         };
-        let wrong = may_be_wrong(count);
-        Some(format!("The curve uses {places} not been checked. {wrong}"))
+        let places = format!("The curve uses {places}");
+        Some(not_checked(&places, count, self.hard_to_follow))
     }
 
     /// The parameters of the same curve for each pair in [`Marked`].

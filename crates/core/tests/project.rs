@@ -69,6 +69,7 @@ fn full() -> Project {
     ball.missed = [12, 13].into();
     ball.left_out = [4].into();
     ball.to_check = [8, 10].into();
+    ball.hard_to_follow = true;
     ball.fit = Some(FitChoice {
         axis: Axis::Y,
         model: Model::Parabola,
@@ -125,7 +126,14 @@ fn a_file_without_the_optional_parts_still_opens() {
     }
     for object in top["objects"].as_array_mut().unwrap() {
         let object = object.as_object_mut().unwrap();
-        for name in ["mass", "missed", "left_out", "to_check", "fit"] {
+        for name in [
+            "mass",
+            "missed",
+            "left_out",
+            "to_check",
+            "hard_to_follow",
+            "fit",
+        ] {
             assert!(object.remove(name).is_some(), "{name}");
         }
     }
@@ -133,7 +141,7 @@ fn a_file_without_the_optional_parts_still_opens() {
     assert!(calibration.remove("origin").is_some());
     let project = read(&value).unwrap();
     assert_eq!(project.calibration.origin, None);
-    assert!(project.to_check(0).is_empty());
+    assert!(project.to_check(0).is_empty() && !project.objects[0].hard_to_follow);
     assert_eq!(project.objects[0].marks, full().objects[0].marks);
     assert_eq!((project.range, project.time_origin), (None, None));
 }

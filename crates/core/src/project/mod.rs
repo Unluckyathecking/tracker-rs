@@ -10,8 +10,8 @@ mod write;
 pub use check::quoted;
 pub use file::ProjectError;
 pub use room::Parts;
-pub(crate) use to_check::may_be_wrong;
-pub use to_check::{BEFORE_A_MISS, ToCheck};
+pub(crate) use to_check::not_checked;
+pub use to_check::{BEFORE_A_MISS, FAST, ToCheck};
 pub use write::write_whole;
 
 use crate::calibration::{CLICK_SIGMA, Calibration, CalibrationError, Mapping};
@@ -98,6 +98,10 @@ pub struct TrackedObject {
     /// place, or one put by hand, so ask [`Project::to_check`].
     #[serde(default)]
     pub to_check: BTreeSet<usize>,
+    /// It moves far for its size between frames, so whole runs are to check and not only
+    /// the places near where it was lost. Say [`FAST`] with them.
+    #[serde(default)]
+    pub hard_to_follow: bool,
     pub fit: Option<FitChoice>,
 }
 

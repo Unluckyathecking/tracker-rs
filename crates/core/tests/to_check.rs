@@ -1,13 +1,13 @@
 //! Places that following may have got wrong: which are marked, for how long, and what is said.
 
 use tracker_core::analysis::Analysis;
-use tracker_core::export::{clipboard, csv};
+use tracker_core::export::{Graph, clipboard, csv, svg};
 use tracker_core::fit::Model;
 use tracker_core::follow::{GIVE_UP, Step};
 use tracker_core::geom::{Cov2, Point};
 use tracker_core::image::Yuv;
 use tracker_core::project::{
-    Axis, BEFORE_A_MISS, Clip, ClipRange, FitChoice, Mark, Project, TrackedObject,
+    Axis, BEFORE_A_MISS, Clip, ClipRange, FAST, FitChoice, Mark, Project, TrackedObject,
 };
 use tracker_core::table::Decimal;
 use tracker_core::track::Miss;
@@ -337,4 +337,38 @@ fn every_table_marks_places_to_check_while_there_are_any() {
     let copied = clipboard(&analysis.table(), Decimal::Point);
     let about = analysis.about_uncertainties() + &analysis.csv() + &copied;
     assert!(!about.contains("may be wrong"), "{about}");
+}
+
+#[test]
+fn an_object_that_is_hard_to_follow_has_its_reason_beside_every_value() {
+    let mut project = followed(0, &".".repeat(FRAMES - 1));
+    let object = &mut project.objects[0];
+    object.hard_to_follow = true;
+    // Without a place to check there is nothing to say.
+    assert_eq!(warning(&project, curve(None)), None);
+    project.objects[0].to_check = (0..FRAMES).collect();
+    let count = FRAMES - 1;
+    assert_eq!(project.to_check(0).len(), count);
+    assert_eq!(
+        warning(&project, curve(None)),
+        Some(format!(
+            "{FAST} The curve uses {count} places that have not been checked, {UNSURE}"
+        ))
+    );
+    let analysis = analyse(&project);
+    let shown = format!(
+        "{FAST} Places that have not been checked say yes under \"Check this place\". The \
+         uncertainty does not allow for that."
+    );
+    assert!(analysis.about_uncertainties().ends_with(&shown));
+    for lines in written(&analysis) {
+        let told = lines.iter().filter(|line| line.last() == Some(&shown));
+        assert_eq!(told.count(), 1, "{lines:?}");
+    }
+    // It was never lost, so nothing may say so.
+    let table = analysis.table();
+    let graph = Graph::of_fit(&analysis, curve(None), Decimal::Point).unwrap();
+    let drawn = svg(&table, &graph, Decimal::Point).unwrap();
+    let all = drawn + &analysis.csv() + &analysis.about_uncertainties();
+    assert!(!all.contains("lost"), "{all}");
 }

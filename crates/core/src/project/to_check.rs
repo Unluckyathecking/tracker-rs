@@ -8,6 +8,10 @@ use super::{Mark, Project, TrackedObject};
 /// wrong ones were among these, but it has yet to be set on scenes that did not suggest it.
 pub const BEFORE_A_MISS: usize = 5;
 
+/// Why every place is to check where [`TrackedObject::hard_to_follow`] is set.
+pub const FAST: &str = "This object moves fast for its size, so it can be placed wrongly without a \
+                        sign. Check some places, or mark it by hand.";
+
 /// What to say where following lost the object.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ToCheck {
@@ -22,9 +26,21 @@ fn is_followed(mark: &Mark) -> bool {
 }
 
 /// `Some may be wrong`, for as many places as there are.
-pub(crate) fn may_be_wrong(count: usize) -> String {
+fn may_be_wrong(count: usize) -> String {
     let some = if count == 1 { "It" } else { "Some" };
     format!("{some} may be wrong, and the uncertainty does not allow for that.")
+}
+
+/// Says that places have not been checked, and why that matters. `places` is how a sentence
+/// about so many of them starts, up to `has` or `have`.
+pub(crate) fn not_checked(places: &str, count: usize, hard_to_follow: bool) -> String {
+    if hard_to_follow {
+        return format!(
+            "{FAST} {places} not been checked, and the uncertainty does not allow for that."
+        );
+    }
+    let wrong = may_be_wrong(count);
+    format!("{places} not been checked. {wrong}")
 }
 
 impl TrackedObject {
@@ -35,7 +51,7 @@ impl TrackedObject {
             .filter(|(_, mark)| mark.run.is_some())
             .take_while(|(_, mark)| !mark.is_click());
         let last: Vec<usize> = run.take(BEFORE_A_MISS).map(|(frame, _)| *frame).collect();
-        self.to_check.extend(last);
+        last.into_iter().for_each(|frame| self.doubt(frame));
     }
 
     /// What is found again after a miss may be something else, and so may all that follows.
@@ -50,8 +66,13 @@ impl TrackedObject {
                 !since.any(|(_, mark)| mark.is_click())
             });
         if is_after_miss {
-            self.to_check.insert(found);
+            self.doubt(found);
         }
+    }
+
+    /// Have the place in a frame checked.
+    pub(crate) fn doubt(&mut self, frame: usize) {
+        self.to_check.insert(frame);
     }
 
     /// Whether a place is still to be checked. Files can name frames without one.
