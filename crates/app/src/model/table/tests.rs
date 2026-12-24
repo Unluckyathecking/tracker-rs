@@ -48,9 +48,14 @@ fn column(view: &View, name: &str) -> usize {
     names(view).iter().position(|n| *n == name).unwrap()
 }
 
-fn cells(text: &str) -> Vec<Vec<&str>> {
-    text.lines()
-        .map(|line| line.split('\t').collect())
+/// As a spreadsheet reads what is pasted, where quotes hold a cell together.
+fn cells(text: &str) -> Vec<Vec<String>> {
+    let mut reader = csv::ReaderBuilder::new()
+        .delimiter(b'\t')
+        .has_headers(false)
+        .from_reader(text.as_bytes());
+    let rows = reader.records().map(|row| row.unwrap());
+    rows.map(|row| row.iter().map(Into::into).collect())
         .collect()
 }
 
@@ -118,11 +123,38 @@ fn a_heading_sorts_up_then_down_then_by_time_and_the_project_stays() {
 
 #[test]
 fn a_hidden_column_does_not_keep_the_rows_in_its_order() {
-    let session = session(0..10, &[]);
+    let mut session = session(0..10, &[]);
     let mut sheet = Sheet::default();
     sheet.sort(Some(("Position along x", Direction::Down)));
     sheet.show_column("Position along x", false);
     assert_eq!(frames(&sheet.view(&session)), (0..10).collect::<Vec<_>>());
+    assert_eq!(sheet.direction("Time"), Some(Direction::Up));
+    // Nor when the graph took the column away.
+    session.draw(Kind::Velocity, Way::Up);
+    sheet.view(&session);
+    sheet.turn("Velocity along y");
+    session.draw(Kind::Position, Way::Up);
+    assert_eq!(frames(&sheet.view(&session)), (0..10).collect::<Vec<_>>());
+    assert_eq!(sheet.direction("Time"), Some(Direction::Up));
+}
+
+#[test]
+fn the_notes_are_about_the_columns_on_show() {
+    let session = throw(0..10, |object| object.to_check.extend([6]));
+    let mut sheet = Sheet::default();
+    let shared = "Neighbouring speeds are worked out from some of the same marks";
+    let notes = |sheet: &mut Sheet| sheet.view(&session).notes.join(" ");
+    let first = notes(&mut sheet);
+    assert!(!first.contains(shared) && first.contains("95 %"), "{first}");
+    sheet.show_column("Velocity along y", true);
+    let with_speed = notes(&mut sheet);
+    assert!(with_speed.contains(shared), "{with_speed}");
+    // This is in sight without asking for more.
+    let view = sheet.view(&session);
+    assert!(!view.not_covered.is_empty() && !with_speed.contains(&view.not_covered));
+    // The window has no column with that name.
+    assert!(!first.contains(CHECK), "{first}");
+    assert!(first.contains("They say \"to check\" beside their time."));
 }
 
 #[test]
@@ -163,9 +195,10 @@ fn a_place_to_check_is_marked_and_copied_with_its_mark() {
     for style in [Style::Full, Style::AsShown] {
         let text = sheet.copy(&view, style).unwrap();
         let rows = cells(&text);
-        let at = rows[0].iter().position(|name| *name == CHECK).unwrap();
+        let at = rows[0].iter().position(|name| name == CHECK).unwrap();
         let marked: Vec<_> = (1..11).filter(|&row| rows[row][at] == "yes").collect();
         assert_eq!(marked, [4], "{style:?}");
+        assert_eq!(text.matches("may be wrong").count(), 1, "{style:?}");
     }
 }
 
@@ -208,7 +241,7 @@ fn the_whole_table_is_copied_with_every_digit_and_each_uncertainty() {
     let text = sheet.copy(&view, Style::Full).unwrap();
     let rows = cells(&text);
     let at = |name: &str| {
-        let place = rows[0].iter().position(|heading| *heading == name);
+        let place = rows[0].iter().position(|heading| heading == name);
         place.unwrap_or_else(|| panic!("{name} in {:?}", rows[0]))
     };
     assert_eq!(rows.len(), 8);
@@ -220,8 +253,35 @@ fn the_whole_table_is_copied_with_every_digit_and_each_uncertainty() {
     assert_eq!(cell("y / m"), up.value());
     assert_eq!(cell("± y / m (95 %)"), up.half().unwrap());
     assert_eq!(rows[3][at("left out")], "yes");
-    assert_eq!(rows[5][at("Just before this")], "3 frames without a point");
+    assert_eq!(
+        rows[5][at("Gap before this time")],
+        "3 frames without a point"
+    );
     assert!(rows[1][at("Notes")].contains("95 %"));
+
+    // Largest time first, so that row is the third.
+    sheet.turn("Time");
+    let view = sheet.view(&session);
+    let rows = cells(&sheet.copy(&view, Style::Full).unwrap());
+    let gap: Vec<_> = rows
+        .iter()
+        .map(|row| &row[at("Gap before this time")])
+        .collect();
+    assert_eq!(gap[3], "3 frames without a point");
+    assert_eq!(gap.iter().filter(|words| words.is_empty()).count(), 6);
+}
+
+#[test]
+fn a_gap_by_itself_is_nothing_to_copy() {
+    let session = session([0, 1, 2, 3, 7, 8, 9], &[]);
+    let mut sheet = Sheet::default();
+    let view = sheet.view(&session);
+    assert!(sheet.can_copy(&view));
+    sheet.select(Cell { line: 4, column: 0 });
+    sheet.extend(Cell { line: 4, column: 2 });
+    assert!(!sheet.can_copy(&view) && sheet.copy(&view, Style::Full).is_none());
+    sheet.extend(Cell { line: 5, column: 2 });
+    assert!(sheet.can_copy(&view));
 }
 
 #[test]
@@ -249,7 +309,7 @@ fn only_the_selected_cells_are_copied_in_the_order_on_show() {
     assert_eq!(rows[0], ["y / m", "Twice", "About the numbers"]);
     assert_eq!(rows[1][0], view.text(0, up, Decimal::Comma));
     assert!(rows[1][0].contains(',') && rows[1][0].contains(" ± "));
-    let twice: Vec<&str> = rows[1..].iter().map(|row| row[1]).collect();
+    let twice: Vec<&str> = rows[1..].iter().map(|row| row[1].as_str()).collect();
     assert_eq!(twice, ["18", "16", "14"]);
     assert!(rows[1][2].contains("95 %"), "{:?}", rows[1]);
 }
@@ -283,6 +343,7 @@ fn a_clip_without_points_has_an_empty_table() {
     let mut sheet = Sheet::default();
     let view = sheet.view(&session);
     sheet.select_all(&view);
-    assert!(view.lines.is_empty() && sheet.copy(&view, Style::Full).is_none());
+    assert!(view.lines.is_empty() && !sheet.can_copy(&view));
+    assert!(sheet.copy(&view, Style::Full).is_none());
     assert_eq!((view.frame(0), view.next_gap(0)), (None, None));
 }

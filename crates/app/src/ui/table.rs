@@ -6,6 +6,7 @@ mod keys;
 
 use super::remarks::{Headline, say};
 use super::screen::Screen;
+use super::theme::is_short;
 use crate::model::{Choice, Session, Sheet, Style, View, without_point};
 use eframe::egui::containers::menu::{MenuButton, MenuConfig};
 use eframe::egui::{
@@ -22,6 +23,8 @@ pub struct Pane {
     widths: Option<(Rc<View>, Vec<f32>)>,
     /// The frame that was last scrolled to.
     followed: Option<usize>,
+    /// The lines were put in another order, so show the first.
+    to_top: bool,
     /// Text on its way to the clipboard.
     pub to_copy: Option<String>,
 }
@@ -59,7 +62,7 @@ pub fn show(ui: &mut Ui, session: &mut Session, screen: &mut Screen) {
         .show_separator_line(false)
         .show(ui, |ui| {
             gaps(ui, session, &view);
-            notes(ui, session, screen, &view.about, room);
+            notes(ui, session, screen, &view, room);
         });
     CentralPanel::no_frame().show(ui, |ui| {
         if view.lines.is_empty() {
@@ -71,6 +74,8 @@ pub fn show(ui: &mut Ui, session: &mut Session, screen: &mut Screen) {
     });
     screen.table = pane;
 }
+
+const NO_POINTS: &str = "There are no points here to copy.";
 
 /// On one line even at 200 %.
 fn bar(ui: &mut Ui, pane: &mut Pane, view: &View) {
@@ -90,13 +95,17 @@ fn bar(ui: &mut Ui, pane: &mut Pane, view: &View) {
             false => "Copy table",
         };
         let hint = "Every digit, with each uncertainty in a column of its own.";
-        let button = ui.add_enabled(!view.lines.is_empty(), Button::new(face));
+        let can_copy = pane.sheet.can_copy(view);
+        let button = ui.add_enabled(can_copy, Button::new(face));
+        let button = button.on_disabled_hover_text(NO_POINTS);
         if button.on_hover_text(hint).clicked() {
             pane.copy(view, Style::Full);
         }
         MenuButton::new("More").config(stays).ui(ui, |ui| {
             let hint = "Rounded, with ± beside each number. This is for reading, not for sums.";
-            if ui.button("Copy as shown").on_hover_text(hint).clicked() {
+            let button = ui.add_enabled(can_copy, Button::new("Copy as shown"));
+            let button = button.on_disabled_hover_text(NO_POINTS);
+            if button.on_hover_text(hint).clicked() {
                 pane.copy(view, Style::AsShown);
                 ui.close();
             }
@@ -145,10 +154,11 @@ fn gaps(ui: &mut Ui, session: &mut Session, view: &View) {
 }
 
 /// What the uncertainties leave out always shows. The rest is one click away.
-fn notes(ui: &mut Ui, session: &Session, screen: &mut Screen, about: &str, room: f32) {
-    let not_covered = &session.analysis().not_covered;
-    if !not_covered.is_empty() {
-        say(ui, not_covered, false);
+fn notes(ui: &mut Ui, session: &Session, screen: &mut Screen, view: &View, room: f32) {
+    // A short window may have it under the video.
+    let is_there = is_short(ui) && session.left_out().is_some();
+    if !is_there && !view.lines.is_empty() && !view.not_covered.is_empty() {
+        say(ui, &view.not_covered, false);
     }
     let remarks = session.remarks();
     let open = screen.detail == Some(true);
@@ -175,6 +185,8 @@ fn notes(ui: &mut Ui, session: &Session, screen: &mut Screen, about: &str, room:
             for remark in &remarks {
                 say(ui, &remark.text, remark.is_warning);
             }
-            say(ui, about, false);
+            for note in &view.notes {
+                say(ui, note, false);
+            }
         });
 }

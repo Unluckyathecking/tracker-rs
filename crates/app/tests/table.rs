@@ -123,12 +123,42 @@ fn a_heading_sorts_the_lines_and_nothing_else() {
     };
     person.click("y / m");
     assert!(heights(&person).is_sorted());
+    // From far down, where the ball is highest, sorting leads to the first line.
+    person.tab_to("Table of ");
+    person.press(Key::End);
+    person.click("t / s");
+    let first = &rows(&person)[0].0;
+    let start = person.session().clock(0).replace(" s", ",");
+    assert!(first.starts_with(&format!("t / s: {start}")), "{first}");
+    person.click("y / m");
     person.click("y / m, smallest first");
     assert!(heights(&person).is_sorted_by(|a, b| a >= b));
     person.click("y / m, largest first");
     person.find("t / s, smallest first");
     person.find("y / m");
     assert_eq!(person.session().project(), &before);
+}
+
+/// At 200 % the window has it under the video.
+#[test]
+fn what_no_uncertainty_covers_stays_in_sight() {
+    let count = |person: &Person<'_>, text: &str| {
+        let found = person.window.query_all_by_label_contains(text);
+        found.map(|node| node.rect()).collect::<Vec<_>>()
+    };
+    for size in [LAPTOP_AT_200, LAPTOP] {
+        let mut person = Person::at(size);
+        open_table(&mut person);
+        for more in [false, true] {
+            if more {
+                person.click("More detail");
+            }
+            let told = count(&person, "The uncertainty does not cover ");
+            assert_eq!(told.len(), 1, "at {size}, more: {more}");
+            assert!(person.window.ctx.content_rect().contains_rect(told[0]));
+        }
+        assert_eq!(count(&person, "± gives a 95 % interval.").len(), 1);
+    }
 }
 
 #[test]
