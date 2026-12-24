@@ -53,8 +53,8 @@ impl TapeMeasure {
         let mut whole = all.to.unwrap_or_default().into_iter();
         let moved = Tape {
             number: tape.number,
-            from: first.to.or(whole.next()).unwrap_or(from),
-            to: second.to.or(whole.next()).unwrap_or(to),
+            from: first.to.or(whole.next()).unwrap_or(*from),
+            to: second.to.or(whole.next()).unwrap_or(*to),
         };
         if moved != *tape {
             self.problem = Tapes::change(session, moved).err();
