@@ -201,6 +201,19 @@ pub(crate) fn with_unit(symbol: &str, unit: &str) -> String {
     }
 }
 
+/// The notes of the columns that hold any number, each once.
+pub(crate) fn notes_of<'a>(columns: impl IntoIterator<Item = &'a Column>) -> Vec<&'a str> {
+    let mut notes = Vec::new();
+    for column in columns {
+        let is_used = (0..column.len()).any(|row| column.value(row).is_some());
+        let note = column.note.as_str();
+        if is_used && !note.is_empty() && !notes.contains(&note) {
+            notes.push(note);
+        }
+    }
+    notes
+}
+
 impl Table {
     pub fn new(columns: Vec<Column>) -> Result<Self, TableError> {
         let expected = columns.first().ok_or(TableError::NoColumns)?.len();
@@ -265,17 +278,9 @@ impl Table {
         })
     }
 
-    /// The notes of its columns that hold any number, each once.
-    pub(crate) fn column_notes(&self) -> Vec<&str> {
-        let mut notes = Vec::new();
-        for column in &self.columns {
-            let is_used = (0..column.len()).any(|row| column.value(row).is_some());
-            let note = column.note.as_str();
-            if is_used && !note.is_empty() && !notes.contains(&note) {
-                notes.push(note);
-            }
-        }
-        notes
+    /// What to say beside the table about its columns.
+    pub fn column_notes(&self) -> Vec<&str> {
+        notes_of(&self.columns)
     }
 
     /// Say what the uncertainties cover. Whatever is made from the table prints it.
