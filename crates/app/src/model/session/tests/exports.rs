@@ -89,6 +89,8 @@ fn a_workbook_is_in_the_unit_that_was_typed() {
         };
         let y = of(&format!("y / {unit}"));
         assert_eq!(data.len(), FRAMES + 1);
+        // Clicks are off by pixels, whatever lengths are in.
+        of("Own click error assumed / px");
         for (row, real) in data[1..].iter().zip(&in_metres.rows) {
             let (told, real) = (number(&row[y]), one * real.state.position.y.value);
             assert!((told - real).abs() < 1e-6 * one, "{told} {real} {unit}");
