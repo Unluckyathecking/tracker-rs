@@ -31,7 +31,18 @@ struct Strip<'a> {
 /// Stands where the size of an uncertainty would.
 const NOT_KNOWN: &str = "not known";
 
-/// Doubts that mean the values of a curve may be worth little.
+/// What to doubt about a graph: its object, whatever is drawn, and its curve if it has one.
+fn doubts_about(table: &Table, graph: &Graph) -> Vec<Doubt> {
+    let of_curve = graph.best_fit.as_ref().map_or(&[][..], |fit| &fit.doubts);
+    let of_object = table
+        .doubts()
+        .iter()
+        .filter(|doubt| doubt.is_about_object());
+    let of_object = of_object.filter(|doubt| !of_curve.contains(doubt));
+    of_object.chain(of_curve).copied().collect()
+}
+
+/// Doubts that mean the values may be worth little.
 fn warnings(doubts: &[Doubt]) -> Vec<String> {
     let serious = doubts.iter().filter(|doubt| doubt.is_warning());
     serious.map(|doubt| format!("Warning: {doubt}")).collect()

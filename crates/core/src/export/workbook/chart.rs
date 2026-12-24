@@ -3,7 +3,7 @@
 
 use super::{DATA, WorkbookError, column_number, heading_format, row_number, words_format};
 use crate::export::graph::{BestFit, Graph, check, equation, unchecked};
-use crate::export::{explanations, warnings};
+use crate::export::{doubts_about, explanations, warnings};
 use crate::table::{Table, Value, notes_of, unit_text};
 use rust_xlsxwriter::{
     Chart, ChartAxisLabelPosition, ChartErrorBars, ChartErrorBarsType, ChartFont, ChartFormat,
@@ -72,12 +72,12 @@ fn write_words(
     table: &Table,
     graph: &Graph,
 ) -> Result<RowNum, WorkbookError> {
-    let doubts = graph.best_fit.as_ref().map_or(&[][..], |fit| &fit.doubts);
+    let doubts = doubts_about(table, graph);
     let notes = notes_of([graph.x, graph.y].map(|column| &table.columns()[column]));
-    let mut words = warnings(doubts);
+    let mut words = warnings(&doubts);
     words.extend(unchecked(table, graph)?);
     words.extend(notes.into_iter().map(str::to_owned));
-    words.extend(explanations(doubts));
+    words.extend(explanations(&doubts));
     let format = Format::new().set_text_wrap().set_align(FormatAlign::Top);
     for (row, words) in words.iter().enumerate() {
         let row = row_number(row)?;
