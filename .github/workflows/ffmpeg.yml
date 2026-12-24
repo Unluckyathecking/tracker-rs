@@ -1,20 +1,31 @@
 name: ffmpeg
 
 on:
-  push:
-    paths:
+  # Only what the branch itself changes counts here. A push of a rebased branch would
+  # be compared with its old tip, and count all that is new on main.
+  pull_request:
+    paths: &paths
       - packaging/ffmpeg/**
       - .github/workflows/ffmpeg.yml
       # Code that starts to need a part of ffmpeg we left out should fail here.
       - crates/core/src/video/**
+      - crates/core/src/demo.rs
+      - crates/core/src/follow.rs
       - crates/core/tests/**
+      # What the tests are built with.
+      - crates/core/Cargo.toml
+      - Cargo.*
+      - rust-toolchain.toml
+  push:
+    branches: [main]
+    paths: *paths
   workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: ffmpeg-${{ github.ref }}
+  group: ffmpeg-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
