@@ -76,6 +76,43 @@ fn what_could_not_be_saved_is_refused_at_once() {
     }
 }
 
+/// A number that is not finite is written as `null`, which reads as no number.
+#[test]
+fn what_would_come_back_as_something_else_is_refused() {
+    #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+    struct Lamp {
+        on: bool,
+        angle: Option<f64>,
+        #[serde(skip)]
+        lit: bool,
+    }
+    let good = Lamp {
+        on: true,
+        angle: Some(0.5),
+        lit: false,
+    };
+    let mut project = project();
+    project.set_part(KEY, &good).unwrap();
+    for bad in [
+        Lamp {
+            angle: Some(f64::NAN),
+            ..good.clone()
+        },
+        Lamp {
+            angle: Some(f64::INFINITY),
+            ..good.clone()
+        },
+        Lamp {
+            lit: true,
+            ..good.clone()
+        },
+    ] {
+        let why = project.set_part(KEY, &bad).unwrap_err();
+        assert!(why.ends_with("nothing has changed."), "{why}");
+        assert_eq!(project.part(KEY), Ok(good.clone()));
+    }
+}
+
 #[test]
 fn a_part_that_its_tool_cannot_read_is_kept() {
     let part = json!({"from a": ["later", "version", 7, null, true]});
