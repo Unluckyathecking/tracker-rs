@@ -97,19 +97,20 @@ impl Session {
         self.tools.columns = columns.into_iter().filter(fits).collect();
     }
 
-    /// The table for a spreadsheet, with the columns of the tools at the end.
+    /// The table for a spreadsheet, with the columns of the tools after the others and
+    /// a note on what the uncertainties cover.
     pub fn table_text(&self) -> String {
-        let text = self.analysis().csv();
-        let Ok(added) = Table::new(self.tools.columns.clone()) else {
-            return text;
-        };
-        // It begins with a mark that tells Excel how to read `±`, which has to come
-        // first in the file.
-        let added = export::csv(&added, Decimal::Point);
-        let (mark, added) = added.split_at('\u{feff}'.len_utf8());
-        let lines = text.lines().zip(added.lines());
-        let lines = lines.map(|(line, more)| format!("{line},{more}\n"));
-        std::iter::once(mark.to_owned()).chain(lines).collect()
+        let analysis = self.analysis();
+        let rows = analysis.rows.len();
+        let mut columns = analysis.table().columns().to_vec();
+        let added = self.tools.columns.iter();
+        columns.extend(added.filter(|column| column.len() == rows).cloned());
+        let about = analysis.about_uncertainties();
+        let notes = (0..rows).map(|row| if row == 0 { about.as_str() } else { "" });
+        columns.push(Column::text("Notes", notes));
+        let table = Table::new(columns).expect("every column has an entry for each row");
+        // Units come from the project. This stops them from running as formulas.
+        export::csv(&table, Decimal::Point)
     }
 
     /// Do slow work in the background. It takes the place of any that is still going.
@@ -145,5 +146,123 @@ impl Session {
     /// What work has come to, once.
     pub fn take_answers(&mut self) -> Vec<(&'static str, Result<Answer, String>)> {
         std::mem::take(&mut self.tools.answers)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::model::testing::{opened, place};
+    use tracker_core::calibration::Scale;
+    use tracker_core::geom::Point;
+    use tracker_core::project::{Mark, TrackedObject};
+    use tracker_core::table::Value;
+
+    /// Five points, some of them left of the axes, and a column from a tool.
+    fn session(unit: &str) -> Session {
+        let mut opened = opened();
+        let (a, b) = (Point::new(50.0, 100.0), Point::new(50.0, 300.0));
+        // Without a scale, everything would be in pixels.
+        opened.project.calibration.scale = Some(Scale::Line { a, b, length: 2.0 });
+        opened.project.calibration.unit = unit.into();
+        let mut object = TrackedObject::new("Ball");
+        for frame in 0..5 {
+            let mark = Mark::by_hand(opened.clip.time(frame), place(frame), 12.0);
+            object.marks.insert(frame, mark);
+        }
+        opened.project.objects.push(object);
+        let mut session = Session::new(opened);
+        let lengths = (0..5).map(|k| Value::new(-1.5 - f64::from(k), Some(0.5)));
+        session.set_tool_columns(vec![Column::numbers("Tape 1", "", unit, lengths)]);
+        session
+    }
+
+    fn cells(text: &str, separator: u8) -> Vec<Vec<String>> {
+        let text = text.trim_start_matches('\u{feff}');
+        let mut reader = csv::ReaderBuilder::new()
+            .delimiter(separator)
+            .has_headers(false)
+            .flexible(true)
+            .from_reader(text.as_bytes());
+        let rows = reader.records().map(|row| row.unwrap());
+        rows.map(|row| row.iter().map(Into::into).collect())
+            .collect()
+    }
+
+    fn is_formula(cell: &str) -> bool {
+        let start = cell.trim_start_matches(|c: char| c == '"' || c.is_whitespace());
+        let is_number = start.trim_end_matches('"').parse::<f64>().is_ok();
+        start.starts_with(['=', '+', '-', '@']) && !is_number
+    }
+
+    /// The unit comes from the project, which may be from anybody.
+    #[test]
+    fn a_unit_cannot_put_a_formula_in_the_table() {
+        for unit in [
+            "m;=1+1;",
+            "m,=1+1,",
+            "m;\"=1+1\";",
+            "=1+1",
+            "+1+1",
+            "-1+1",
+            "@SUM(A1)",
+            "\"",
+            "\"=1+1",
+            "m\",=1+1",
+        ] {
+            let text = session(unit).table_text();
+            for separator in [b',', b';'] {
+                let rows = cells(&text, separator);
+                let bad: Vec<_> = rows.iter().flatten().filter(|c| is_formula(c)).collect();
+                assert!(bad.is_empty(), "{unit}: {bad:?}");
+            }
+            // Even by a program that takes no notice of quotation marks.
+            let pieces = text.lines().flat_map(|line| line.split([',', ';']));
+            let bad: Vec<_> = pieces.filter(|c| is_formula(c)).collect();
+            assert!(bad.is_empty(), "{unit}: {bad:?}");
+
+            let rows = cells(&text, b',');
+            assert!(!rows[0].concat().contains("px"), "{:?}", rows[0]);
+            let wide = rows[0].len();
+            assert!(rows.len() == 6 && rows.iter().all(|row| row.len() == wide));
+        }
+    }
+
+    #[test]
+    fn the_table_has_the_columns_of_tools_and_says_what_is_left_out() {
+        let session = session("m");
+        let rows = cells(&session.table_text(), b',');
+        let column = |name: &str| {
+            let at = rows[0].iter().position(|heading| heading == name);
+            let at = at.unwrap_or_else(|| panic!("{name} in {:?}", rows[0]));
+            rows[1..].iter().map(|row| row[at].as_str()).collect()
+        };
+        let lengths: Vec<&str> = column("Tape 1 / m");
+        assert_eq!(lengths, ["-1.5", "-2.5", "-3.5", "-4.5", "-5.5"]);
+        let halves: Vec<&str> = column("± Tape 1 / m (95 %)");
+        assert_eq!(halves, ["0.5"; 5]);
+        let notes: Vec<&str> = column("Notes");
+        assert_eq!(notes[0], session.analysis().about_uncertainties());
+        assert_eq!(notes[1..], [""; 4]);
+    }
+
+    /// A point that is left out must not move the lengths beside other times.
+    #[test]
+    fn the_columns_of_tools_stay_beside_their_frames() {
+        let mut session = session("m");
+        session.edit("", |project| {
+            project.objects[0].left_out.insert(2);
+        });
+        let used: Vec<usize> = session.analysis().rows.iter().map(|r| r.frame).collect();
+        assert_eq!(used, [0, 1, 3, 4]);
+        let frames = used.iter().map(|&frame| Value::new(frame as f64, None));
+        session.set_tool_columns(vec![Column::numbers("Seen in", "", "", frames)]);
+        let rows = cells(&session.table_text(), b',');
+        let at = |name: &str| rows[0].iter().position(|heading| heading == name).unwrap();
+        let (frame, seen) = (at("Frame"), at("Seen in"));
+        let beside = rows[1..].iter().filter(|row| !row[seen].is_empty());
+        let beside: Vec<_> = beside.map(|row| (&row[frame], &row[seen])).collect();
+        assert_eq!(beside.len(), 4);
+        assert!(beside.iter().all(|(a, b)| a == b), "{beside:?}");
     }
 }
