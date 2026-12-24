@@ -79,7 +79,12 @@ impl Stretch {
 }
 
 pub(super) fn powers<const N: usize>(u: f64) -> SVector<f64, N> {
-    SVector::from_fn(|k, _| u.powi(k as i32))
+    let mut power = 1.0;
+    SVector::from_fn(|_, _| {
+        let now = power;
+        power *= u;
+        now
+    })
 }
 
 /// Each point's share in the coefficients of the polynomial that fits them best, in
@@ -94,24 +99,19 @@ pub(super) fn shares<const N: usize>(
     }
     // Only their ratios matter, and squares of tiny lengths would be lost.
     let typical = points[0].sigma;
-    let rows: Vec<(SVector<f64, N>, f64)> = points
-        .iter()
-        .map(|p| {
-            (
-                powers((p.time - middle) / unit),
-                (typical / p.sigma).powi(2),
-            )
-        })
-        .collect();
-    let normal = rows
-        .iter()
-        .fold(SMatrix::<f64, N, N>::zeros(), |sum, (row, weight)| {
-            sum + row * row.transpose() * *weight
-        });
-    let inverse = normal.try_inverse()?;
-    Some(
-        rows.iter()
-            .map(|(row, weight)| inverse * row * *weight)
-            .collect(),
-    )
+    let mut sums = [0.0; 2 * POWERS - 1];
+    for p in points {
+        let u = (p.time - middle) / unit;
+        let mut term = (typical / p.sigma).powi(2);
+        for sum in &mut sums[..2 * N - 1] {
+            *sum += term;
+            term *= u;
+        }
+    }
+    let inverse = SMatrix::<f64, N, N>::from_fn(|i, j| sums[i + j]).try_inverse()?;
+    let share = |p: &Datum| {
+        let row = powers::<N>((p.time - middle) / unit);
+        inverse * row * (typical / p.sigma).powi(2)
+    };
+    Some(points.iter().map(share).collect())
 }

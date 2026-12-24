@@ -9,6 +9,7 @@ use super::{Datum, Errors, median, nearest_range};
 use crate::geom::small_sample_widening_between;
 use nalgebra::SMatrix;
 use std::ops::Range;
+use std::sync::LazyLock;
 use stretch::{POWERS, Stretch, cut, powers, shares, usual_half};
 
 mod stretch;
@@ -86,12 +87,11 @@ impl Noise {
         let count = good.iter().flatten().count() as f64;
         let own: f64 = good.iter().flatten().map(|s| s.own).sum();
         let together: f64 = good.iter().flatten().map(|s| s.together).sum();
-        let expected = Expected::new();
         let points: usize = runs.iter().map(Vec::len).sum();
-        let link = Some(expected.link(together / own))
+        let link = Some(EXPECTED.link(together / own))
             .filter(|link| *link > CLEAR_LINK / (points as f64).sqrt())
             .unwrap_or(0.0);
-        let left = expected.own(link);
+        let left = EXPECTED.own(link);
         Self {
             level: (own / (count * left)).sqrt().max(LEAST)
                 * small_sample_widening_between(spare_points(&good)),
@@ -140,6 +140,9 @@ struct Expected {
     /// Sum of the products of neighbours, by powers of the link.
     together: [f64; STRETCH],
 }
+
+/// The same for every track.
+static EXPECTED: LazyLock<Expected> = LazyLock::new(Expected::new);
 
 impl Expected {
     fn new() -> Self {
