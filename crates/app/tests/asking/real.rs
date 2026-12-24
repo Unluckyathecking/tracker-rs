@@ -199,6 +199,19 @@ fn so_they_do_with_a_clip_from_the_file_dialog() {
     }
 }
 
+#[test]
+fn the_window_comes_to_rest_with_a_graph_on_show() {
+    let folder = TempDir::new().unwrap();
+    let mut person = open(LAPTOP, board(&folder));
+    person.drag_on_video(rolled(0), rolled(0) + Point::new(0.0, BALL));
+    person.wait("tracking to end", |p| p.is_tracked());
+    assert_is_followed(&person);
+    assert!(person.graph_height() > 0.0);
+    assert!(!twice::never_rests(&mut person), "a graph");
+    person.click("Parabola");
+    assert!(!twice::never_rests(&mut person), "a graph with a curve");
+}
+
 /// The ball of this clip has a marking, and a click there can mean either.
 #[test]
 fn a_click_on_the_marking_of_a_ball_leads_to_a_graph() {

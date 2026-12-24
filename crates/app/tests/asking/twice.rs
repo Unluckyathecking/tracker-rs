@@ -242,3 +242,71 @@ fn a_question_that_comes_back_has_to_be_seen_again() {
     quick_click(&mut person, at);
     assert_eq!(held.followed().len(), 1);
 }
+
+/// Whether the next drawing is wanted at once, long after anything was done.
+pub fn never_rests(person: &mut Person<'_>) -> bool {
+    pass(person, 1.0);
+    let output = &person.window.output().viewport_output;
+    output
+        .values()
+        .any(|viewport| viewport.repaint_delay.is_zero())
+}
+
+/// Or a core would be busy for as long as the window is open.
+#[test]
+fn the_window_comes_to_rest_whatever_it_waits_for() {
+    let ball = || Guess::Clear(object(HERE, 30.0));
+    let mut busy = Vec::new();
+    let mut check = |person: &mut Person<'_>, when: &'static str| {
+        if never_rests(person) {
+            busy.push(when);
+        }
+    };
+
+    let mut person = Person::in_steps(STEP, LAPTOP, Box::new(Held::new()));
+    person.wait("the clip to open", |p| p.shows_video());
+    assert_eq!(aim(&person), Aim::Length);
+    check(&mut person, "setting the length");
+    let at = person.on_screen(HERE);
+    quick_click(&mut person, at);
+    assert!(person.sees("Click the other end"));
+    check(&mut person, "one end of the length");
+
+    let (mut person, held) = person_at(LAPTOP);
+    check(&mut person, "the object is wanted");
+    let at = rest(&mut person, HERE);
+    held.answer(ball());
+    check(&mut person, "a circle under the pointer");
+    let aside = person.on_screen(HERE + Point::new(0.0, 60.0));
+    move_to(&mut person, aside);
+    quick_click(&mut person, aside);
+    pass(&mut person, 0.2);
+    check(&mut person, "looking");
+    held.answer(ball());
+    pass(&mut person, 0.1);
+    assert_eq!(aim(&person), Aim::Outline);
+    check(&mut person, "a question");
+    move_to(&mut person, at);
+    quick_click(&mut person, at);
+    assert!(person.session().is_following());
+    check(&mut person, "tracking");
+
+    let (mut person, held) = person_at(LAPTOP);
+    let at = rest(&mut person, HERE);
+    quick_click(&mut person, at);
+    held.answer(Guess::Nothing);
+    pass(&mut person, 0.1);
+    assert_eq!(aim(&person), Aim::Circle);
+    check(&mut person, "a circle is wanted");
+    quick_click(&mut person, at);
+    check(&mut person, "the edge is wanted");
+
+    let (mut person, _) = person_at(LAPTOP);
+    person.click("Mark by hand");
+    check(&mut person, "marking by hand");
+    let at = person.on_screen(HERE);
+    quick_click(&mut person, at);
+    assert_eq!(person.session().object().marks.len(), 1);
+    check(&mut person, "the next frame by hand");
+    assert!(busy.is_empty(), "{busy:?}");
+}
