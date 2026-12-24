@@ -8,13 +8,13 @@ mod room;
 mod to_check;
 mod write;
 
-pub use check::quoted;
+pub use check::{LONGEST, quoted};
 pub use file::ProjectError;
 pub use recovery::{KEEP_WITHIN, LeftBehind, Recoverable, WorkingCopy, recoverable};
 pub use room::Parts;
 pub(crate) use to_check::may_be_wrong;
 pub use to_check::{BEFORE_A_MISS, ToCheck};
-pub use write::write_whole;
+pub use write::{flush, write_whole};
 
 use crate::calibration::{CLICK_SIGMA, Calibration, CalibrationError, Mapping};
 use crate::fit::Model;

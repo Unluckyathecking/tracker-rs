@@ -98,7 +98,8 @@ fn keep_permissions(file: &File, old: Option<&Metadata>) -> io::Result<()> {
 
 /// Wait until the bytes are on the disk. Otherwise the new name could be there
 /// before them, and a power cut would leave an empty file in place of the old one.
-fn flush(file: &File) -> io::Result<()> {
+/// A disk that cannot be told to do this is no reason to stop.
+pub fn flush(file: &File) -> io::Result<()> {
     match file.sync_all() {
         Err(why) if is_not_offered(&why) => Ok(()),
         done => done,
