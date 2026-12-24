@@ -19,6 +19,9 @@ use eframe::egui::{
 pub const TITLE: f32 = 16.5;
 pub const HINT: f32 = 13.0;
 
+/// The width of all that belongs to the box for the length.
+const LENGTH_BOX: f32 = 386.0;
+
 pub fn show(ui: &mut Ui, desk: &mut Desk, screen: &mut Screen, tools: &Toolbox) {
     let p = palette(ui);
     let of_tool = desk.session().and_then(|session| tools.words(session));
@@ -65,7 +68,10 @@ pub fn show(ui: &mut Ui, desk: &mut Desk, screen: &mut Screen, tools: &Toolbox) 
             && screen.first_end.is_none()
         {
             ui.horizontal(|ui| {
-                ui.vertical(|ui| say(ui, words(session, screen), p.ink, p.weak));
+                ui.vertical(|ui| {
+                    ui.set_max_width(ui.available_width() - LENGTH_BOX);
+                    say(ui, words(session, screen), p.ink, p.weak);
+                });
                 ui.add_space(16.0);
                 length(ui, session, screen);
             });
@@ -179,12 +185,16 @@ fn plain_words(session: &Session, screen: &Screen) -> (String, String) {
         (Aim::Length, _) if screen.first_end.is_some() => {
             own("Click the other end.", "Or drag from one end to the other.")
         }
+        (Aim::Length, _) if session.drops_marks() => own(
+            "How long is it really?",
+            "The marks on the old line go with it. They no longer correct the picture.",
+        ),
         (Aim::Length, _) if session.is_drafting() => {
             own("How long is it really?", "Type the length and press Enter.")
         }
         (Aim::Length, _) if session.line().is_some() => own(
             "How long is it really?",
-            "Drag the ends of the line to move them.",
+            "To draw a new line, start away from this one.",
         ),
         (Aim::Length, _) if session.clip.sample => own(
             "Drag along the 1 m rule, from one end to the other.",
