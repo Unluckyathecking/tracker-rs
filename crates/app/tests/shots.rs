@@ -73,6 +73,27 @@ impl Plan<'_> {
         self.seen = self.person.did.len();
     }
 
+    /// Once its circle is on show.
+    fn rest_and_click(&mut self, at: Point) {
+        let place = self.person.on_screen(at);
+        self.line(format!("hover {} {}", place.x, place.y));
+        self.wait(2.0);
+        if self.person.click_the_circle_at(at) {
+            let yes = self.person.did.pop().unwrap();
+            self.wait(2.0);
+            self.person.did.push(yes);
+        }
+    }
+
+    /// Too soon for a circle, so that the program asks.
+    fn click_and_say_yes(&mut self, at: Point) {
+        self.person.click_on_video(at);
+        self.person.wait("a question", |p| p.session().is_asking());
+        self.wait(2.0);
+        self.shot("2-question");
+        self.person.click_on_video(at);
+    }
+
     fn look(&mut self, look: &str) {
         self.person.click("Menu");
         self.person.click(look);
@@ -116,12 +137,12 @@ fn plans_to_check() {
             .drag_on_video(Point::new(100.0, 420.0), Point::new(400.0, 420.0));
         plan.person.type_text("1");
         plan.person.press(Key::Enter);
-        plan.person.click_on_video(places(0.0)[0]);
+        plan.rest_and_click(places(0.0)[0]);
         plan.person.wait("following", |p| p.is_tracked());
         plan.wait(5.0);
         plan.person.click("Add another object");
         plan.wait(1.0);
-        plan.person.click_on_video(places(0.0)[1]);
+        plan.click_and_say_yes(places(0.0)[1]);
         plan.person.wait("following", |p| p.session().is_settled());
         plan.wait(5.0);
         plan.shot("1-stopped");
@@ -157,14 +178,14 @@ fn plans() {
             .drag_on_video(Point::new(100.0, 420.0), Point::new(400.0, 420.0));
         plan.person.type_text("1");
         plan.person.press(Key::Enter);
-        plan.person.click_on_video(places(0.0)[0]);
+        plan.rest_and_click(places(0.0)[0]);
         plan.person.wait("following", |p| p.is_tracked());
         plan.wait(5.0);
         plan.shot("1-one");
         plan.person.click("Add another object");
         plan.wait(1.0);
         plan.shot("2-asked");
-        plan.person.click_on_video(places(0.0)[1]);
+        plan.click_and_say_yes(places(0.0)[1]);
         plan.person.wait("following", |p| p.is_tracked());
         plan.wait(5.0);
         plan.shot("3-both");

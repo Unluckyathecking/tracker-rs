@@ -53,6 +53,7 @@ replay() {
   tail -n +2 "$1" | while read -r verb a b c d; do
     [ "$verb" = burst ] || sleep 0.4
     case $verb in
+      hover) move "$a" "$b" ;;
       click) move "$a" "$b"; xdotool mousedown 1; sleep 0.1; xdotool mouseup 1 ;;
       drag)
         move "$a" "$b"; xdotool mousedown 1; sleep 0.2
