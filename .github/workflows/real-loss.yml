@@ -19,7 +19,7 @@ jobs:
     env:
       BEFORE: d65fd188e029769d3b9cd92bee1327b7a7cf047a
       FIRST: e0437193d53df1f79c6bc3a62744d192cc9f8bc3
-      FINAL: f7c71a27980d893c12bb9e68228c84a12c8d411a
+      FINAL: 138343cdb51ec37b7f811fd7d72078d9e23309a0
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -41,7 +41,7 @@ jobs:
       - run: |
           file=crates/core/src/track/kernel.rs
           cd /tmp/FINAL
-          for name in before first old_mean_new_blank new_mean_old_blank; do
+          for name in before first old_mean_new_blank new_mean_old_blank single_both; do
             cp "/tmp/mix/$name.rs" "$file"
             cargo test --locked -p tracker-core --lib track::kernel 2>&1 | grep -E '^test |^error|^[0-9.]+$|^noise|^wall|^ball|result' | sed "s/^/LAB $name: /"
           done
@@ -65,10 +65,10 @@ jobs:
           }
           build BEFORE before
           build FINAL final
-          cp /tmp/mix/wide.rs "/tmp/FINAL/$file"
-          build FINAL wide
+          cp /tmp/mix/single_both.rs "/tmp/FINAL/$file"
+          build FINAL single_both
           for turn in 1 2 3 4 5 6 7; do
-            for name in before final wide; do "/tmp/time-$name" | sed "s/^/$name /"; done
+            for name in before final single_both; do "/tmp/time-$name" | sed "s/^/$name /"; done
           done > /tmp/times
           python3 -I - <<'EOF'
           import collections, statistics
