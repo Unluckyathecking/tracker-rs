@@ -31,6 +31,10 @@ pub enum WorkbookError {
     Graph(#[from] GraphError),
     #[error("This table has more rows than a spreadsheet can hold, which is about a million.")]
     TooLong,
+    #[error(
+        "This table has more columns than a spreadsheet can hold, which is 16384. Uncertainties take a column of their own."
+    )]
+    TooWide,
     #[error("A note is longer than a spreadsheet cell can hold, which is 32767 characters.")]
     LongText,
     #[error("The spreadsheet could not be made: {0}")]
@@ -40,7 +44,6 @@ pub enum WorkbookError {
 impl From<XlsxError> for WorkbookError {
     fn from(error: XlsxError) -> Self {
         match error {
-            XlsxError::RowColumnLimitError => Self::TooLong,
             XlsxError::MaxStringLengthExceeded => Self::LongText,
             other => Self::Other(other.to_string()),
         }
@@ -54,16 +57,25 @@ pub fn xlsx(
     origin: &Origin,
     graph: Option<&Graph>,
 ) -> Result<Vec<u8>, WorkbookError> {
-    let mut book = Workbook::new();
     let strips = strips(table);
+    // The rows of the table go under a row of headings.
+    if table.rows() >= MOST_ROWS {
+        return Err(WorkbookError::TooLong);
+    }
+    if strips.len() > MOST_COLUMNS {
+        return Err(WorkbookError::TooWide);
+    }
+    let mut book = Workbook::new();
     write_data(book.add_worksheet(), table, &strips)?;
     if let Some(graph) = graph {
         chart::write(book.add_worksheet(), table, graph)?;
     }
-    write_origin(book.add_worksheet(), table, origin)?;
+    write_origin(book.add_worksheet(), table, origin, graph)?;
     Ok(book.save_to_buffer()?)
 }
 
+const MOST_ROWS: usize = 1_048_576;
+const MOST_COLUMNS: usize = 16_384;
 const DATA: &str = "Data";
 const FADED: u32 = 0x80_80_80;
 
@@ -72,7 +84,7 @@ fn row_number(row: usize) -> Result<RowNum, WorkbookError> {
 }
 
 fn column_number(column: usize) -> Result<ColNum, WorkbookError> {
-    ColNum::try_from(column).map_err(|_| WorkbookError::Other("too many columns".into()))
+    ColNum::try_from(column).map_err(|_| WorkbookError::TooWide)
 }
 
 fn heading_format() -> Format {
@@ -156,6 +168,7 @@ fn write_origin(
     sheet: &mut Worksheet,
     table: &Table,
     origin: &Origin,
+    graph: Option<&Graph>,
 ) -> Result<(), WorkbookError> {
     sheet.set_name("About")?;
     let made_with = format!("Open Physics Tracker {}", env!("CARGO_PKG_VERSION"));
@@ -176,8 +189,13 @@ fn write_origin(
         lines.push(("Uncertainty", meaning));
     }
     if table.any_left_out() {
-        let meaning = "Rows marked yes under \"left out\" are not used in the graph or the fit.";
+        let meaning = "Rows marked yes under \"left out\" were not used in any fit.";
         lines.push(("Left out", meaning));
+    }
+    if graph.is_some_and(|graph| graph.best_fit.is_some()) {
+        let meaning = "Changing a row, or its \"left out\" mark, moves its point on the graph, but \
+                       the best-fit line and its values stay as they were when this file was made.";
+        lines.push(("Best fit", meaning));
     }
     lines.extend(origin.notes.iter().map(|note| ("Note", note.as_str())));
     let plain = Format::new().set_text_wrap().set_align(FormatAlign::Top);
