@@ -220,7 +220,7 @@ fn an_object_that_hardly_moved_is_told_before_anything_else() {
         person.drop_file(&clip);
         person.wait("the clip to open", |p| p.shows_video());
         person.click("Skip");
-        person.click_on_video(demo::pixel(0.0));
+        person.click_the_circle_at(demo::pixel(0.0));
         person.wait("tracking to stop", |p| p.is_tracked());
         person.session().trouble().expect("it is gone");
         for button in [
