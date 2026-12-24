@@ -3,6 +3,7 @@
 use super::asking::{Pointing, is_covered};
 use super::remarks::Headline;
 use super::shown::Shown;
+use super::speed::Other;
 use super::touch::Drag;
 use crate::model::{Aim, Pictures, Session, for_screen};
 use eframe::egui::{
@@ -46,6 +47,8 @@ pub struct Screen {
     pub wants_length: bool,
     /// The box for the length has just been gone to, so typing replaces what it says.
     pub replaces_length: bool,
+    /// What is typed for the filming speed beside the tape, until it is taken.
+    pub speed: Option<Other>,
     /// Whether to show everything about the results, if the user has said so.
     pub detail: Option<bool>,
     /// What the strip above the video says of the results, if it does.
