@@ -41,10 +41,10 @@ pub enum Request {
 impl Request {
     /// Whether it asks for a file to write what is open now.
     pub fn is_to_save(self) -> bool {
-        matches!(
-            self,
-            Self::AskWhereToSave | Self::AskWhereToSaveCopy | Self::AskWhereToPutTable
-        )
+        match self {
+            Self::AskWhereToSave | Self::AskWhereToSaveCopy | Self::AskWhereToPutTable => true,
+            Self::AskWhatToOpen | Self::AskForVideo | Self::Quit => false,
+        }
     }
 }
 
@@ -444,7 +444,10 @@ impl Desk {
                 let asked = self.requests.len();
                 self.requests.retain(|request| !request.is_to_save());
                 if self.requests.len() < asked {
-                    self.refuse_to_save("Not saved: another clip has been opened since.".into());
+                    // Nor is there anything left to ask about the clip before.
+                    self.stay();
+                    let why = "Not saved: another clip has been opened since.";
+                    self.problem = Some(why.into());
                 }
                 self.let_go();
                 self.opened += 1;
@@ -833,6 +836,31 @@ mod tests {
             let why = desk.problem.take().expect("it is said");
             assert!(why.starts_with("Not saved"), "{why}");
         }
+    }
+
+    #[test]
+    fn a_question_about_one_clip_is_not_asked_of_the_next() {
+        let (mut desk, mut engine) = desk_with_clip();
+        change(&mut desk);
+        desk.open_file("other.mp4".into());
+        desk.leave_without_saving();
+        // Closing the window while the other clip is on its way, and saving after all.
+        desk.quit();
+        assert_eq!(desk.leaving(), Some(&Leaving::Quit));
+        desk.save_and_leave();
+        engine.news.push_back(News::Opened(Box::new(opened())));
+        desk.exchange(&mut engine, &mut Pictures::default());
+        assert_eq!(desk.leaving(), None, "the new clip has no unsaved work");
+        assert!(desk.take_requests().is_empty());
+        let why = desk.problem.as_deref().expect("it is said");
+        assert!(why.starts_with("Not saved"), "{why}");
+        // Nor does saving something later close the window.
+        change(&mut desk);
+        desk.save_to("new.motion".into());
+        desk.exchange(&mut engine, &mut Pictures::default());
+        save_done(&mut engine);
+        desk.exchange(&mut engine, &mut Pictures::default());
+        assert!(desk.take_requests().is_empty());
     }
 
     #[test]
