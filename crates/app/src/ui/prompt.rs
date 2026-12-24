@@ -41,7 +41,9 @@ pub fn show(ui: &mut Ui, desk: &mut Desk, screen: &mut Screen) {
             });
             return;
         }
-        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+        // Not all the height there is, or the strip would stay as high as it ever was.
+        let room = vec2(ui.available_width(), height);
+        ui.allocate_ui_with_layout(room, Layout::right_to_left(Align::Center), |ui| {
             let words = if let Some(problem) = &desk.problem {
                 let problem = problem.clone();
                 if main_button(ui, "OK").clicked() {
