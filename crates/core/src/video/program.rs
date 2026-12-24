@@ -1,5 +1,6 @@
 //! Finding and starting ffmpeg.
 
+use super::run::{Running, Stop, everything};
 use super::{MAX_PIXELS, VideoError};
 use std::env;
 use std::ffi::OsStr;
@@ -77,18 +78,26 @@ pub fn command() -> Result<Command, VideoError> {
 
 /// Have each frame passed on once, whatever its time. ffmpeg 5.1 renamed the
 /// option for this, and 9.0 dropped the old name.
-pub fn every_frame_once(command: &mut Command) {
+pub fn every_frame_once(command: &mut Command, stop: &Stop) -> Result<(), VideoError> {
     static RENAMED: OnceLock<bool> = OnceLock::new();
-    let renamed = RENAMED.get_or_init(|| {
-        self::command()
-            .and_then(|mut c| Ok(c.args(["-hide_banner", "-h", "long"]).output()?))
-            // If it will not even start, running it for real will tell the user why.
-            .map_or(true, |help| {
-                String::from_utf8_lossy(&help.stdout).contains("-fps_mode")
-            })
-    });
-    let option = if *renamed { "-fps_mode" } else { "-vsync" };
+    let renamed = match RENAMED.get() {
+        Some(renamed) => *renamed,
+        None => {
+            let help = self::command()
+                .and_then(|mut c| Running::start(c.args(["-h", "long"]), stop, everything))
+                .and_then(Running::finish);
+            let renamed = match help {
+                Ok(help) => String::from_utf8_lossy(&help.stdout).contains("-fps_mode"),
+                Err(VideoError::Cancelled) => return Err(VideoError::Cancelled),
+                // If it will not even start, running it for real will tell the user why.
+                Err(_) => true,
+            };
+            *RENAMED.get_or_init(|| renamed)
+        }
+    };
+    let option = if renamed { "-fps_mode" } else { "-vsync" };
     command.args([option, "passthrough"]);
+    Ok(())
 }
 
 #[cfg(test)]
