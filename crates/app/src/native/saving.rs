@@ -73,3 +73,26 @@ fn not_written(why: &io::Error) -> News {
         "The file could not be saved. If it is open in another program, close it there and try again. ({why})"
     ))
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::model::testing::project;
+
+    /// As when a virus scanner or a copying program holds it for a moment. Nobody
+    /// knows then whether it was changed. A folder cannot be read on any system.
+    #[test]
+    fn a_file_that_cannot_be_read_now_is_not_said_to_have_changed() {
+        let folder = tempfile::tempdir().unwrap();
+        let version = Version {
+            clip: 1,
+            revision: 1,
+        };
+        let to = folder.path().to_owned();
+        let news = save(&project(), to, version, false, &LastSeen::default());
+        assert!(
+            matches!(&news, News::Failed(why) if why.contains("try again")),
+            "{news:?}"
+        );
+    }
+}
