@@ -2,16 +2,16 @@
 
 use super::screen::Screen;
 use super::theme::{is_short, palette};
-use super::widgets::{main_button, main_button_if};
+use super::widgets::{fits, main_button, main_button_if};
 use crate::model::{Aim, Desk, Session, Step, Tool, Trouble, Unit, advice};
 use eframe::egui::{
-    Align, Button, Color32, ComboBox, DragValue, Frame, Key, Label, Layout, Margin, Panel,
+    Align, Button, Color32, ComboBox, DragValue, FontId, Frame, Key, Layout, Margin, Panel,
     RichText, Stroke, StrokeKind, TextEdit, Ui, vec2,
 };
 
 pub fn show(ui: &mut Ui, desk: &mut Desk, screen: &mut Screen) {
     let p = palette(ui);
-    let alert = desk.problem.is_some() || desk.session().is_some_and(is_alert);
+    let alert = desk.problem.is_some() || desk.session().is_some_and(Session::has_stopped);
     let fill = if alert { p.alert } else { p.card };
     let short = is_short(ui);
     let waits = desk.session().is_some_and(|s| s.aim() == Aim::Nothing);
@@ -79,13 +79,10 @@ fn say(ui: &mut Ui, (title, hint): (String, String), ink: Color32, weak: Color32
 
 fn say_in_a_line(ui: &mut Ui, (title, hint): (String, String), ink: Color32, weak: Color32) {
     ui.label(RichText::new(title).size(15.0).color(ink));
-    // What does not fit shows when it is pointed at.
-    let hint = RichText::new(hint).size(13.0).color(weak);
-    ui.add(Label::new(hint).truncate());
-}
-
-fn is_alert(session: &Session) -> bool {
-    session.tool().is_none() && session.step() == Step::Graph && session.trouble().is_some()
+    // Half a sentence would only puzzle, and the graph is clear without it.
+    if fits(ui, &hint, FontId::proportional(13.0), ui.available_width()) {
+        ui.label(RichText::new(hint).size(13.0).color(weak));
+    }
 }
 
 /// What to do now, and a few words of help with it.
@@ -179,7 +176,7 @@ fn controls(ui: &mut Ui, session: &mut Session) {
                 session.skip_length();
             }
         }
-        Aim::Object(_) if is_alert(session) => {
+        Aim::Object(_) if session.has_stopped() => {
             if ui.button("Finish here").clicked() {
                 session.finish();
             }

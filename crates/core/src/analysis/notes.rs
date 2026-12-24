@@ -125,10 +125,13 @@ fn lost_at_end(project: &Project, object: &TrackedObject, rows: &[Row]) -> Optio
 fn restarted(rows: &[Row]) -> Option<String> {
     let runs: BTreeSet<u32> = rows.iter().filter_map(|row| row.run).collect();
     (runs.len() > 1).then(|| {
+        let times = match runs.len() - 1 {
+            1 => "once".into(),
+            n => counted(n, "time"),
+        };
         format!(
-            "The object was clicked again {}. Positions can jump by about a pixel there. \
-             Speeds, accelerations and curves allow for it.",
-            counted(runs.len() - 1, "time")
+            "The object was clicked again {times}. Positions can jump by about a pixel there. \
+             Speeds, accelerations and curves allow for it."
         )
     })
 }

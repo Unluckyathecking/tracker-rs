@@ -2,10 +2,11 @@
 
 use super::screen::Screen;
 use super::theme::{is_short, palette};
+use super::widgets::fits;
 use crate::model::{Kind, Session, curve_hint, curve_name, equation, main_parameter, parameters};
 use eframe::egui::{
-    Align, Button, Color32, FontId, Label, Layout, RichText, ScrollArea, Slider, TextStyle, Ui,
-    Vec2, containers::menu::MenuButton, vec2,
+    Button, Color32, FontId, RichText, ScrollArea, Slider, TextStyle, Ui, Vec2,
+    containers::menu::MenuButton, vec2,
 };
 use tracker_core::fit::{Fit, Model};
 use tracker_core::kinematics::{MAX_WINDOW, MIN_WINDOW};
@@ -23,11 +24,24 @@ const NAMED: f32 = 440.0;
 pub fn show(ui: &mut Ui, session: &mut Session, screen: &mut Screen, room: f32) {
     curves(ui, session);
     let warnings = session.warnings();
-    let short = is_short(ui);
-    let small = TextStyle::Small.resolve(ui.style());
-    let first = warnings.first().filter(|_| short);
-    let cut = first.is_some_and(|w| !fits(ui, w, small, ui.available_width()));
     let open = screen.detail.unwrap_or(room > ROOMY);
+    let more = match warnings.len() {
+        n if n > 1 && !open => format!("and {} more", n - 1),
+        _ => String::new(),
+    };
+    let told = warnings.first().map(|first| {
+        if is_short(ui) {
+            headline(ui, first, &more)
+        } else {
+            format!("{first} {more}").trim_end().to_owned()
+        }
+    });
+    let whole = |told: &String| {
+        warnings
+            .first()
+            .is_some_and(|first| told.starts_with(first))
+    };
+    let cut = !told.as_ref().is_none_or(whole);
     ui.horizontal_wrapped(|ui| {
         main_number(ui, session);
         if has_detail(session, &warnings, cut) {
@@ -37,52 +51,40 @@ pub fn show(ui: &mut Ui, session: &mut Session, screen: &mut Screen, room: f32) 
             }
         }
     });
-    warn(ui, &warnings, open, short);
+    if let Some(told) = told {
+        warn(ui, &told);
+    }
     if open {
-        let told = if cut { 0 } else { 1 };
-        let rest = warnings.get(told..).unwrap_or_default();
+        let from = if cut { 0 } else { 1 };
+        let rest = warnings.get(from..).unwrap_or_default();
         detail(ui, session, rest, room);
     }
 }
 
 /// The most serious warning always stays in sight, and so does how many more there
-/// are. In a short window it gets one line, so that the graph keeps the rest.
-fn warn(ui: &mut Ui, warnings: &[String], open: bool, short: bool) {
-    let Some(first) = warnings.first() else {
-        return;
-    };
+/// are.
+fn warn(ui: &mut Ui, told: &str) {
     let ink = palette(ui).on_alert;
-    let small = |text: String| RichText::new(text).small().color(ink);
-    let more = match warnings.len() - 1 {
-        n if n > 0 && !open => format!("and {n} more"),
-        _ => String::new(),
-    };
-    if !short {
-        ui.label(small(format!("{first} {more}").trim_end().into()));
-        return;
-    }
-    let line = vec2(ui.available_width(), 16.0);
-    ui.allocate_ui_with_layout(line, Layout::right_to_left(Align::Center), |ui| {
-        if !more.is_empty() {
-            ui.label(small(more));
-        }
-        ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
-            // What does not fit shows when it is pointed at.
-            ui.add(Label::new(small(first.clone())).truncate());
-        });
-    });
+    ui.label(RichText::new(told).small().color(ink));
+}
+
+/// As many whole sentences of a warning as fit on one line, but at least the first, so
+/// that in a short window the graph keeps the rest.
+fn headline(ui: &Ui, warning: &str, more: &str) -> String {
+    let ends = warning.match_indices(". ").map(|(at, _)| at + 1);
+    let told: Vec<String> = ends
+        .chain([warning.len()])
+        .map(|end| format!("{} {more}", &warning[..end]).trim_end().to_owned())
+        .collect();
+    let font = TextStyle::Small.resolve(ui.style());
+    let fitting = |told: &&String| fits(ui, told, font.clone(), ui.available_width());
+    let longest = told.iter().rev().find(fitting);
+    longest.unwrap_or(&told[0]).clone()
 }
 
 fn has_detail(session: &Session, warnings: &[String], cut: bool) -> bool {
     let has_curve = matches!(session.fit(), Some((_, Ok(_))));
     has_curve || session.kind() != Kind::Position || warnings.len() > 1 || cut
-}
-
-fn fits(ui: &Ui, text: &str, font: FontId, width: f32) -> bool {
-    let line = ui
-        .painter()
-        .layout_no_wrap(text.into(), font, Color32::PLACEHOLDER);
-    line.size().x <= width
 }
 
 /// What explains the numbers. It scrolls if there is little room, so that the graph
@@ -226,22 +228,45 @@ fn smoothing(ui: &mut Ui, session: &mut Session) {
 
 #[cfg(test)]
 mod tests {
-    use super::warn;
+    use super::{headline, warn};
     use egui_kittest::Harness;
     use egui_kittest::kittest::Queryable;
 
-    #[test]
-    fn a_long_warning_keeps_to_its_line_and_the_number_of_others_is_seen() {
-        let long = "The scale is short in the picture, so every length could be out by 2.1 %.";
-        let all = [long, "You left out 1 point.", "3 frames are missing."].map(String::from);
-        let width = 300.0;
+    const SHORT: &str = "The object was clicked again once.";
+    const LONG: &str = "The scale is short in the picture, so every length could be out by 2.1 %.";
+
+    fn shown<'a>(warning: String, width: f32) -> Harness<'a> {
+        let all = [warning, "You left out 1 point.".into()];
         let mut window = Harness::builder()
             .with_size([width, 200.0])
-            .build_ui(|ui| warn(ui, &all, false, true));
+            .build_ui(move |ui| {
+                let told = headline(ui, &all[0], "and 1 more");
+                warn(ui, &told);
+            });
         window.run();
-        let (first, more) = (window.get_by_label(long), window.get_by_label("and 2 more"));
-        assert!(first.rect().height() < 20.0, "{:?}", first.rect());
-        assert!(first.rect().right() <= more.rect().left());
-        assert!(more.rect().right() <= width);
+        window
+    }
+
+    fn height(window: &Harness<'_>, text: &str) -> f32 {
+        let rect = window.get_by_label(text).rect();
+        assert!(rect.right() <= 320.0, "{rect:?}");
+        rect.height()
+    }
+
+    #[test]
+    fn a_short_window_shows_whole_sentences_and_how_many_others_there_are() {
+        let warning = format!("{SHORT} Positions can jump by about a pixel there.");
+        let narrow = shown(warning.clone(), 240.0);
+        let one_line = height(&shown(SHORT.into(), 320.0), &format!("{SHORT} and 1 more"));
+        assert_eq!(height(&narrow, &format!("{SHORT} and 1 more")), one_line);
+        let wide = shown(warning.clone(), 800.0);
+        wide.get_by_label(&format!("{warning} and 1 more"));
+    }
+
+    #[test]
+    fn a_sentence_too_long_for_a_line_goes_on_below() {
+        let one_line = height(&shown(SHORT.into(), 320.0), &format!("{SHORT} and 1 more"));
+        let long = height(&shown(LONG.into(), 240.0), &format!("{LONG} and 1 more"));
+        assert!(long > 1.5 * one_line, "{long} and {one_line}");
     }
 }

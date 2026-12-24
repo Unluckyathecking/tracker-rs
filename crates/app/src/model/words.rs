@@ -107,8 +107,9 @@ pub fn main_parameter(model: Model) -> usize {
     }
 }
 
-/// Units for lengths too small or large for plain digits, in metres.
-const LENGTHS: [(&str, f64); 4] = [("km", 1e3), ("m", 1.0), ("mm", 1e-3), ("µm", 1e-6)];
+/// Units for lengths too small or large for plain digits, in metres. Nobody films
+/// anything that calls for a smaller one.
+const LENGTHS: [(&str, f64); 3] = [("km", 1e3), ("m", 1.0), ("mm", 1e-3)];
 
 /// A value with its 95 % interval and unit. A length that would need a power of ten
 /// is told in another unit if that helps.
@@ -121,7 +122,7 @@ pub fn told(value: Measured, unit: &str) -> String {
     other.filter(|other| !other.contains('×')).unwrap_or(text)
 }
 
-/// The largest unit that does not make the number tiny.
+/// The largest unit that does not make the number tiny, or else the smallest.
 fn in_other_unit(value: Measured, unit: &str) -> Option<(Measured, String)> {
     let (length, rest) = unit.split_at(unit.find(' ').unwrap_or(unit.len()));
     let metres = match length {
@@ -129,7 +130,8 @@ fn in_other_unit(value: Measured, unit: &str) -> Option<(Measured, String)> {
         _ => LENGTHS.iter().find(|(name, _)| *name == length)?.1,
     };
     let size = value.value.abs().max(1.96 * value.sigma) * metres;
-    let (name, one) = LENGTHS.iter().find(|(_, one)| size >= 0.1 * one)?;
+    let suits = LENGTHS.iter().find(|(_, one)| size >= 0.1 * one);
+    let (name, one) = suits.or(LENGTHS.last())?;
     let times = metres / one;
     let value = Measured::new(value.value * times, value.sigma * times);
     Some((value, format!("{name}{rest}")))
