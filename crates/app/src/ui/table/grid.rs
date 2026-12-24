@@ -1,12 +1,12 @@
 //! The lines of the table, and what the pointer and the keys do there.
 
-use super::{Pane, head};
-use crate::model::{Cell, Line, Session, Style, View};
+use super::{Pane, head, keys};
+use crate::model::{Cell, Line, Session, View};
 use crate::ui::theme::{is_short, palette};
 use eframe::egui::text::{LayoutJob, TextWrapping};
 use eframe::egui::{
-    Color32, Event, EventFilter, FontId, Galley, Id, Key, Modifiers, Pos2, Rangef, Rect, Response,
-    Role, ScrollArea, Sense, Stroke, StrokeKind, Ui, WidgetInfo, pos2, vec2,
+    Color32, FontId, Galley, Id, Painter, Pos2, Rangef, Rect, Response, Role, ScrollArea, Sense,
+    Stroke, StrokeKind, Ui, WidgetInfo, pos2, vec2,
 };
 use std::sync::Arc;
 use tracker_core::table::Decimal;
@@ -52,7 +52,12 @@ impl Places<'_> {
         Rangef::new(top, top + self.row)
     }
 
-    fn cell(&self, cell: Cell) -> Rect {
+    /// How many lines to go on at once.
+    pub fn page(&self) -> isize {
+        (self.seen.height() / self.row).max(2.0) as isize - 1
+    }
+
+    pub fn cell(&self, cell: Cell) -> Rect {
         Rect::from_x_y_ranges(self.across(cell.column), self.down(cell.line))
     }
 
@@ -147,7 +152,7 @@ pub fn show(
         };
         let table = body(ui, id, pane, view, &places, now);
         point(ui, &table, session, pane, view, &places);
-        keys(ui, &table, session, pane, view, &places, now);
+        keys::act(ui, &table, session, pane, view, &places, now);
         follow(ui, session, pane, view, &places);
         explain(ui, table, view, &places);
         places
@@ -219,41 +224,34 @@ fn paint_line(
     is_now: bool,
 ) {
     let p = palette(ui);
-    let painter = ui
-        .painter()
-        .with_clip_rect(places.seen.intersect(ui.clip_rect()));
-    let selection = pane.sheet.selection();
-    let row = match view.lines[line] {
-        Line::Row(row) => Some(row),
-        Line::Gap(_) => None,
+    let ground = match view.lines[line] {
+        Line::Row(_) => p.panel,
+        Line::Gap(_) => p.alert,
     };
-    let left_out = row.is_some_and(|row| view.table.is_left_out(row));
-    let ink = if left_out { p.weak } else { p.ink };
+    let clip = places.seen.intersect(ui.clip_rect());
+    let painter = ui.painter().with_clip_rect(clip);
     // Time comes last, as the others go behind it.
     for column in (0..places.columns()).rev() {
-        let cell = places.cell(Cell { line, column });
+        let at = Cell { line, column };
+        let cell = places.cell(at);
         if !cell.intersects(places.seen) {
             continue;
         }
-        painter.rect_filled(cell, 0.0, p.panel);
+        painter.rect_filled(cell, 0.0, ground);
         if is_now {
             painter.rect_filled(cell, 0.0, p.now.gamma_multiply(0.28));
         }
-        let is_in =
-            |s: crate::model::Selection| s.lines().contains(&line) && s.columns().contains(&column);
-        if selection.is_some_and(is_in) {
+        if pane.sheet.selection().is_some_and(|all| all.has(at)) {
             painter.rect_filled(cell, 0.0, p.accent.gamma_multiply(0.25));
         }
-        if let Some(row) = row {
-            let text = one_line(ui, words(view, row, column), cell.width() - PAD, FONT, ink);
-            let at = pos2(cell.left() + PAD, cell.center().y - 0.5 * text.size().y);
-            painter.galley(at, text, ink);
+        if let Line::Row(row) = view.lines[line] {
+            let left_out = view.table.is_left_out(row);
+            let ink = if left_out { p.weak } else { p.ink };
+            write(ui, &painter, cell, words(view, row, column), ink);
         }
     }
-    if row.is_none() {
-        let text = one_line(ui, view.words(line), rect.width() - PAD, FONT, p.on_alert);
-        let at = pos2(rect.left() + PAD, rect.center().y - 0.5 * text.size().y);
-        painter.galley(at, text, p.on_alert);
+    if let Line::Gap(_) = view.lines[line] {
+        write(ui, &painter, rect, view.words(line), p.on_alert);
     }
     painter.hline(rect.x_range(), rect.bottom(), Stroke::new(1.0, p.line));
     if is_now {
@@ -263,7 +261,13 @@ fn paint_line(
     }
 }
 
-fn go_to(session: &mut Session, view: &View, line: usize) {
+fn write(ui: &Ui, painter: &Painter, cell: Rect, text: String, ink: Color32) {
+    let text = one_line(ui, text, cell.width() - PAD, FONT, ink);
+    let at = pos2(cell.left() + PAD, cell.center().y - 0.5 * text.size().y);
+    painter.galley(at, text, ink);
+}
+
+pub fn go_to(session: &mut Session, view: &View, line: usize) {
     if session.is_settled()
         && let Some(frame) = view.frame(line)
     {
@@ -308,90 +312,6 @@ fn point(
             go_to(session, view, cell.line);
         }
     }
-}
-
-fn keys(
-    ui: &Ui,
-    table: &Response,
-    session: &mut Session,
-    pane: &mut Pane,
-    view: &View,
-    places: &Places<'_>,
-    now: Option<usize>,
-) {
-    if !table.has_focus() || ui.memory(|m| m.top_modal_layer().is_some()) {
-        return;
-    }
-    // Escape first puts a tool away, then selects nothing, then leaves the table.
-    let clears = pane.sheet.selection().is_some() && session.in_hand().is_none();
-    let filter = EventFilter {
-        horizontal_arrows: true,
-        vertical_arrows: true,
-        escape: clears,
-        ..Default::default()
-    };
-    ui.memory_mut(|m| m.set_focus_lock_filter(table.id, filter));
-    let pressed = |held, key| ui.input_mut(|i| i.consume_key(held, key));
-    if clears && pressed(Modifiers::NONE, Key::Escape) {
-        pane.sheet.select_none();
-    }
-    if pressed(Modifiers::COMMAND, Key::A) {
-        pane.sheet.select_all(view);
-    }
-    if ui.input(|i| i.events.contains(&Event::Copy)) {
-        pane.copy(view, Style::Full);
-    }
-    let start = Cell {
-        line: now.unwrap_or(0),
-        column: 0,
-    };
-    let from = pane
-        .sheet
-        .selection()
-        .map_or(start, |selection| selection.to);
-    let page = (places.seen.height() / places.row).max(2.0) as isize - 1;
-    let Some((to, extend)) = moved(ui, from, view.last(), page) else {
-        return;
-    };
-    if extend {
-        pane.sheet.extend(to);
-    } else {
-        pane.sheet.select(to);
-        go_to(session, view, to.line);
-    }
-    // Time covers what is behind it.
-    let mut cell = places.cell(to);
-    if to.column > 0 {
-        cell.min.x -= places.across(0).span();
-    }
-    ui.scroll_to_rect(cell, None);
-}
-
-/// Where the keys go from a cell, and whether Shift was held.
-fn moved(ui: &Ui, from: Cell, last: Cell, page: isize) -> Option<(Cell, bool)> {
-    let end = isize::MAX;
-    let keys = [
-        (Key::ArrowUp, -1, 0),
-        (Key::ArrowDown, 1, 0),
-        (Key::ArrowLeft, 0, -1),
-        (Key::ArrowRight, 0, 1),
-        (Key::PageUp, -page, 0),
-        (Key::PageDown, page, 0),
-        (Key::Home, -end, 0),
-        (Key::End, end, 0),
-    ];
-    let mut to = None;
-    for (key, lines, columns) in keys {
-        for held in [Modifiers::SHIFT, Modifiers::NONE] {
-            for _ in 0..ui.input_mut(|i| i.count_and_consume_key(held, key)) {
-                let at = to.map_or(from, |(cell, _)| cell);
-                let line = at.line.saturating_add_signed(lines).min(last.line);
-                let column = at.column.saturating_add_signed(columns).min(last.column);
-                to = Some((Cell { line, column }, held == Modifiers::SHIFT));
-            }
-        }
-    }
-    to
 }
 
 /// Keep the line of the frame on show in sight when it changes.

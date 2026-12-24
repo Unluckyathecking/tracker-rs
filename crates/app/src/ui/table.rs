@@ -2,6 +2,7 @@
 
 mod grid;
 mod head;
+mod keys;
 
 use super::remarks::{Headline, say};
 use super::screen::Screen;
