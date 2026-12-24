@@ -1,6 +1,6 @@
 //! Which marks are used, and how certain each one is.
 
-use super::{Row, click_error};
+use super::{LeftOut, Row, click_error};
 use crate::calibration::{CLICK_SIGMA, Mapping};
 use crate::geom::Cov2;
 use crate::kinematics::{Sample, differentiate_runs, is_usable};
@@ -32,6 +32,28 @@ pub(super) struct Point {
 /// Whether the user wants a frame.
 pub(super) fn is_wanted(project: &Project, object: &TrackedObject, frame: usize) -> bool {
     project.range.is_none_or(|range| range.uses(frame)) && !object.left_out.contains(&frame)
+}
+
+/// The marks the user left out of the part of the video that is used.
+pub(super) fn left_out(
+    project: &Project,
+    object: &TrackedObject,
+    mapping: &Mapping,
+) -> Vec<LeftOut> {
+    let zero = project.zero();
+    let marks = object.marks.iter().filter(|(frame, _)| {
+        project.range.is_none_or(|range| range.uses(**frame)) && object.left_out.contains(frame)
+    });
+    let shown = marks.map(|(frame, mark)| LeftOut {
+        frame: *frame,
+        video_time: mark.time,
+        time: (mark.time - zero.time) * project.time_scale(),
+        place: mapping.to_world(mark.pixel),
+        by_hand: mark.run.is_none(),
+    });
+    shown
+        .filter(|point| (point.time + point.place.x + point.place.y).is_finite())
+        .collect()
 }
 
 /// The marks to use, in order of time.

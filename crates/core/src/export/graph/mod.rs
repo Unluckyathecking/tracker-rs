@@ -11,6 +11,7 @@ pub use picture::{FONT_LICENCE, png};
 
 pub(super) use words::equation;
 
+use crate::fit::FitError;
 use crate::table::{Table, TableError, Value};
 use thiserror::Error;
 
@@ -50,6 +51,8 @@ pub struct FitValue {
 pub enum GraphError {
     #[error(transparent)]
     Table(#[from] TableError),
+    #[error(transparent)]
+    Fit(#[from] FitError),
     #[error("\"{0}\" holds words, so it cannot be drawn. Choose a column of numbers.")]
     NotNumbers(String),
     #[error("There is nothing to draw: no row has a number in both columns.")]

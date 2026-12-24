@@ -1,10 +1,9 @@
 //! Quantities, units and numbers as text.
 
-use super::{Analysis, Row};
+use super::Analysis;
 use crate::geom::Measured;
 use crate::kinematics::State;
 use crate::project::FitChoice;
-use crate::table::{Column, Table, Value};
 
 /// Something that can be drawn against time.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -97,31 +96,6 @@ pub fn unit(length: &str, lengths: i32, seconds: i32) -> String {
 }
 
 impl Analysis {
-    /// Every row with its whole uncertainties. Show [`Analysis::about_uncertainties`]
-    /// with it.
-    pub fn table(&self) -> Table {
-        let plain =
-            |of: fn(&Row) -> f64| self.rows.iter().map(move |row| Value::new(of(row), None));
-        let mut columns = vec![
-            Column::numbers("Frame", "", "", plain(|row| row.frame as f64)),
-            Column::numbers("Video time", "", "s", plain(|row| row.video_time)),
-            Column::numbers("Time", "t", "s", plain(|row| row.state.time)),
-        ];
-        columns.extend(Quantity::ALL.map(|q| {
-            let values = self
-                .rows
-                .iter()
-                .map(|row| Value::measured(self.value(row, q)?));
-            Column::numbers(q.name(), q.symbol(), &q.unit(&self.unit), values)
-        }));
-        let by_hand = self
-            .rows
-            .iter()
-            .map(|row| if row.by_hand { "yes" } else { "no" });
-        columns.push(Column::text("Placed by hand", by_hand));
-        Table::new(columns).expect("every column has an entry for each row")
-    }
-
     /// What the uncertainties in [`Analysis::table`] stand for.
     pub fn about_uncertainties(&self) -> String {
         format!("± gives a 95 % interval.{}", self.about_table())
