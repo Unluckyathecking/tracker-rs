@@ -2,6 +2,7 @@
 
 idle.py COMMAND...   keeps pictures in shots/idle/
 """
+import os
 import subprocess
 import sys
 import time
@@ -13,6 +14,8 @@ from person import MAC, SAVED, see, settle, start, wait_for
 from sight import Sight
 
 SECONDS = 8
+# A package from before the program asked about circles.
+BEFORE = "BEFORE" in os.environ
 pid = None
 
 
@@ -57,6 +60,34 @@ def quick_click(x, y):
     time.sleep(1)
 
 
+def ask_first():
+    x, y = wait_for("ball", Sight.ball)
+    place = round(x) + 5, round(y) - 4
+    quick_click(*place)
+    settle()
+    if count():
+        sys.exit("It tracked without a question")
+    measure("a question open")
+    hands.click(*place)
+    settle()
+
+
+def curve_button(sight):
+    """The button for a parabola: a white piece as high as a button, left of its word."""
+    left, right, _ = sight.header()
+    x = (left + right) // 2 + 172
+    first, found = None, None
+    # The graph above it is white as well, so the lowest piece is the one.
+    for y in range(sight.height // 2, sight.height):
+        if min(sight.at(x, y)) > 250:
+            first = y if first is None else first
+        elif first is not None:
+            if 18 <= y - first <= 34:
+                found = x, (first + y) // 2
+            first = None
+    return found
+
+
 def main(command):
     global pid
     program = start(command)
@@ -69,23 +100,27 @@ def main(command):
     hands.drag((round(x), round(low)), (round(x), round(high)))
     measure("typing the length")
     hands.text("1")
+    measure("a length typed")
+    # A click where nothing is takes the cursor out of the box.
+    left, right, top = person.look().header()
+    hands.click((left + right) // 2, top + 20)
+    measure("a length typed and no cursor")
+    hands.click(left + 257, top + 66)
+    hands.key("a", "main")
+    hands.text("1")
     hands.key("enter")
     settle()
     measure("before a click on the ball")
-    x, y = wait_for("ball", Sight.ball)
-    place = round(x) + 5, round(y) - 4
-    quick_click(*place)
-    settle()
-    if count():
-        sys.exit("It tracked without a question")
-    measure("a question open")
-    hands.click(*place)
-    settle()
+    if BEFORE:
+        person.follow_ball()
+    else:
+        ask_first()
     if count() != 60:
         see("not-tracked")
         sys.exit(f"{count()} points after the answer")
     measure("a graph on show")
-    person.parabola()
+    hands.click(*wait_for("curve", curve_button))
+    settle()
     measure("a graph with a curve")
     left, right, top = person.look().header()
     measure("the mouse moving", lambda: move_about((left + right) // 2, top + 200))
@@ -96,6 +131,8 @@ def main(command):
 
 
 if __name__ == "__main__":
+    if BEFORE:
+        person.SHOTS = person.SHOTS.with_name("idle-before")
     person.SHOTS.mkdir(parents=True, exist_ok=True)
     SAVED.mkdir(exist_ok=True)
     try:
