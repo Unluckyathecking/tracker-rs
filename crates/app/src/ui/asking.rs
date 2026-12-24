@@ -47,6 +47,8 @@ pub struct Pointing {
     question: Option<(u64, Shown)>,
     /// How long the middle of a circle has been on show, while its edge is being chosen.
     middle: Shown,
+    /// How long the circle has gone from that middle to the cross, not to the pointer.
+    to_cross: Shown,
     /// The enlarged picture of the circle on show.
     lens: Option<Lens>,
 }
@@ -134,7 +136,7 @@ pub fn point(
         && !by_pointer
         && let Some(at) = screen.cross
         && screen.pointing.may_answer(session)
-        && !is_early(screen)
+        && (screen.first_end.is_none() || screen.pointing.to_cross.is_seen())
         && (session.aim() != Aim::Outline || session.is_chosen())
     {
         match meant(session, at) {
@@ -425,10 +427,16 @@ fn count_time(ctx: &Context, session: &Session, screen: &mut Screen) {
     } else {
         pointing.question = None;
     }
-    if is_clear && aim == Aim::Circle && screen.first_end.is_some() {
+    let has_middle = is_clear && aim == Aim::Circle && screen.first_end.is_some();
+    if has_middle {
         pointing.middle.draw(ctx, SEEN);
     } else {
         pointing.middle = Shown::default();
+    }
+    if has_middle && screen.cross.is_some() {
+        pointing.to_cross.draw(ctx, SEEN);
+    } else {
+        pointing.to_cross = Shown::default();
     }
     if let Some(rest) = &mut pointing.rest {
         if is_clear && session.found_here().is_some() {

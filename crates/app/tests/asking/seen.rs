@@ -2,7 +2,6 @@
 
 use super::*;
 use eframe::egui::{Color32, Rect, Role, Shape};
-use egui_kittest::kittest::AccessKitNode;
 
 fn shapes(person: &Person<'_>) -> Vec<Shape> {
     fn open(shape: &Shape, all: &mut Vec<Shape>) {

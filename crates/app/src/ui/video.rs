@@ -100,7 +100,7 @@ fn canvas(ui: &Ui, session: &Session, view: View, takes_clicks: bool) -> Respons
             "Video. Which circle is the object? Choose with the arrow keys, then Enter tracks it. If it is none of them, the button Draw it lets you draw one"
         }
         Aim::Outline if session.has_other_outlines() => {
-            "Video. Enter tracks what the circle holds, arrow keys show another. If it is none of them, the button Draw it lets you draw one"
+            "Video. Is this the object? Enter tracks what the circle holds, arrow keys show another. If it is none of them, the button Draw it lets you draw one"
         }
         Aim::Outline => {
             "Video. Is this the object? Enter tracks what the circle holds. If it is another, the button Draw it lets you draw a circle"
