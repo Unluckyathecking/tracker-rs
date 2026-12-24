@@ -1,0 +1,37 @@
+//! What only a program on a computer can do: run ffmpeg, use threads and files.
+
+mod engine;
+mod in_use;
+mod open;
+mod orders;
+mod reader;
+mod sample;
+mod tell;
+
+pub use engine::Native;
+pub use tell::Wake;
+
+use std::io;
+use std::panic::{AssertUnwindSafe, catch_unwind};
+use std::thread;
+
+/// What to say if a thread fails in a way nobody thought of.
+const BROKEN: &str = "Something went wrong inside the program. Save your work, then try again.";
+
+/// What to say if the computer cannot start another thread.
+const NO_ROOM: &str =
+    "The computer has no room to do this now. Close some other programs, then try again.";
+
+/// Starts some work on a thread of its own. Fails if the computer has no room for
+/// one.
+type Start = fn(Box<dyn FnOnce() + Send>) -> io::Result<()>;
+
+fn start_thread(work: Box<dyn FnOnce() + Send>) -> io::Result<()> {
+    thread::Builder::new().spawn(work).map(drop)
+}
+
+/// Do some work, and carry on if it panics. The window waits for an answer to every
+/// job, so a thread must never end without one. Gives `None` after a panic.
+fn guarded<T>(work: impl FnOnce() -> T) -> Option<T> {
+    catch_unwind(AssertUnwindSafe(work)).ok()
+}
