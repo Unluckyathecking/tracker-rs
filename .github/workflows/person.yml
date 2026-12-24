@@ -20,32 +20,65 @@ env:
   RUN: 51620188629
 
 jobs:
-  linux:
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
+  try:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { system: linux, os: ubuntu-latest }
+          - { system: windows, os: windows-latest }
+          - { system: macos, os: macos-latest }
+    name: ${{ matrix.system }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    env:
+      PYTHONPATH: modules
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          pattern: "{programs-linux,ffmpeg-linux,notices,icons}"
-          path: parts
+          name: unsigned-${{ matrix.system }}
+          path: download
           run-id: ${{ env.RUN }}
           github-token: ${{ github.token }}
-      # As package.yml packs them, without waiting for its other jobs.
-      - run: packaging/pack.sh linux parts download
       - run: |
+          python3 -m pip install --quiet --only-binary :all: --target modules pillow==13.0.0 ${{ matrix.system != 'linux' && 'pynput==1.8.2' || '' }}
+      - if: matrix.system == 'linux'
+        timeout-minutes: 8
+        run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends xvfb xauth libgl1-mesa-dri libglx-mesa0 libegl1 \
             libxkbcommon-x11-0 xdotool openbox zenity
-          python3 -m pip install --quiet --only-binary :all: --target modules pillow==13.0.0
-          mkdir unpacked shots && tar -C unpacked -xzf download/*.tar.gz
-      - run: |
+          mkdir unpacked && tar -C unpacked -xzf download/*.tar.gz
           xvfb-run -a -s "-screen 0 1366x768x24" bash -c \
             '(openbox &) ; sleep 2; python3 lab/person.py unpacked/*/"Open Physics Tracker"'
+      # As package.yml does, because a runner has no graphics driver.
+      - if: matrix.system == 'windows'
         env:
-          PYTHONPATH: modules
+          MESA: mesa3d-26.3.2-release-msvc.7z
+          MESA_SHA256: c84f03ab5732298821e9d72c9d459f5301a1f1a98ce9a195f0e5fabfc8056d08
+        run: |
+          curl -sSfLO "https://github.com/pal1000/mesa-dist-win/releases/download/26.3.2/$MESA"
+          echo "$MESA_SHA256 *$MESA" | sha256sum --check
+          7z x -bso0 -omesa "$MESA"
+          MSYS2_ARG_CONV_EXCL='*' cmd /c 'mesa\systemwidedeploy.cmd 1'
+      - if: matrix.system == 'windows'
+        run: |
+          7z x -bso0 -ounpacked download/*-portable*.zip
+          python3 lab/person.py "unpacked/Open Physics Tracker/Open Physics Tracker.exe"
+      - if: matrix.system == 'macos'
+        run: |
+          hdiutil attach -nobrowse -readonly -mountpoint "$PWD/mounted" download/*.dmg
+          cp -R "mounted/Open Physics Tracker.app" /Applications/
+          hdiutil detach mounted
+          python3 lab/person.py open -W "/Applications/Open Physics Tracker.app"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
-        with: { name: shots-linux, path: "shots\nsaved", overwrite: true }
+        with:
+          name: shots-${{ matrix.system }}
+          path: |
+            shots
+            saved
+          overwrite: true
