@@ -213,7 +213,7 @@ fn offer(ui: &mut Ui, desk: &mut Desk, one: &LeftBehind, now: SystemTime) {
     if ui.data(|data| data.get_temp(sure)).unwrap_or(false) {
         // The keyboard stays with the id of a button. With ids of their own, a second
         // Enter does no harm.
-        ui.push_id("sure", |ui| are_you_sure(ui, desk, one.id, sure));
+        are_you_sure(ui, desk, one.id, sure);
         return;
     }
     ui.horizontal(|ui| {

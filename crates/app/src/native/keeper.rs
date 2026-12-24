@@ -96,7 +96,7 @@ impl Keeper {
     pub fn follow(&mut self, desk: &mut Desk) {
         // First, as another clip has taken the place of theirs.
         for (version, project) in desk.unsure() {
-            if !self.unsure.contains(&version) {
+            if false && !self.unsure.contains(&version) {
                 self.unsure.push(version);
                 self.send(Order::LetGo(version, Box::new(project.clone())));
             }
