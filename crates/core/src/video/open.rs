@@ -1,7 +1,7 @@
 //! Opening a file with ffmpeg: its size and the time of every frame.
 
 use super::decode::Ffmpeg;
-use super::log::{FrameInfo, Line, parse, ratio};
+use super::log::{FrameInfo, Line, parse, ratio, says_full_range};
 use super::run::{Output, Pipe, Running, Stop, everything};
 use super::{Ratio, Times, Video, VideoError, program, shown_size};
 use std::collections::HashSet;
@@ -24,7 +24,7 @@ impl Video {
         if !stop.unless_stopped(move || file.is_file())? {
             return Err(VideoError::NoFile(path.display().to_string()));
         }
-        let first = first_frame(path, stop)?;
+        let (first, full_range) = first_frame(path, stop)?;
         let size = shown_size(first.width, first.height, first.pixel_shape)?;
         // Times the file does not state are worked out by decoding from the start,
         // and decoding from anywhere else could give others.
@@ -36,6 +36,7 @@ impl Video {
             .ok_or_else(|| VideoError::Unreadable("It holds no frames.".into()))?;
         let source = Ffmpeg {
             stretched: size.0 != first.width,
+            full_range,
             can_seek: stated,
         };
         Ok(Self::new(path.to_owned(), size, times, Arc::new(source)))
@@ -260,15 +261,17 @@ fn format(log: &str) -> Option<&str> {
     Some(input.split_once(", from ")?.0)
 }
 
-fn first_frame(path: &Path, stop: &Stop) -> Result<FrameInfo, VideoError> {
+/// The first frame, and whether its brightness runs from 0 to 255.
+fn first_frame(path: &Path, stop: &Stop) -> Result<(FrameInfo, bool), VideoError> {
     let mut command = reading(path, "info")?;
     command
         .args(["-vf", "showinfo=checksum=0", "-frames:v", "1"])
         .args(["-f", "null", "-"]);
     let text = run(&mut command, stop)?.stderr;
+    let full_range = text.lines().any(says_full_range);
     text.lines()
         .find_map(|l| match parse(l)? {
-            Line::Frame(info) => Some(info),
+            Line::Frame(info) => Some((info, full_range)),
             Line::TimeBase(_) => None,
         })
         .ok_or_else(|| VideoError::Unreadable(last_line(&text)))
