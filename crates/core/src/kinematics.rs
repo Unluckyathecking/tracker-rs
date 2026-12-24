@@ -3,6 +3,10 @@
 use crate::geom::{Cov2, Measured, Point, small_sample_widening_between};
 use nalgebra::{Matrix3, Vector3};
 use serde::{Deserialize, Serialize};
+use spread::{Bends, Noise};
+use std::ops::Range;
+
+mod spread;
 
 pub const MIN_WINDOW: usize = 3;
 pub const MAX_WINDOW: usize = 31;
@@ -57,6 +61,20 @@ pub struct State {
 /// left out of the result. The stated uncertainties of
 /// the positions set their relative weights; the overall noise level comes from
 /// the scatter about the fits when there are enough points to judge it.
+///
+/// The uncertainties of speed and acceleration also allow for errors that go together
+/// in neighbouring frames, and for motion that bends more than the window can follow.
+/// They are still too small where the points don't show what happened, as these trials of
+/// 95 % intervals found:
+/// - Within half a window of a bounce or a knock, no smooth curve is right. They held the
+///   speed 33 to 43 % of the time and the acceleration 14 to 25 %.
+/// - Quick changes that aren't as sharp: a cart let go at 30 frames a second (78 and
+///   55 %), a ball caught over 0.1 s (54 and 17 %), a spring that takes 0.2 s for each
+///   swing, or a picture that the video shows twice.
+/// - Fewer than 30 points whose errors go together: 79 and 84 % for 20 points with a link
+///   of 0.45 between neighbours.
+/// - Fewer than ten points, also between two gaps, or fewer than twelve to a swing in a
+///   short run, don't show enough of a bend.
 pub fn differentiate(samples: &[Sample], window: usize) -> Vec<State> {
     differentiate_runs(&[samples], window).concat()
 }
@@ -68,13 +86,31 @@ pub fn differentiate(samples: &[Sample], window: usize) -> Vec<State> {
 ///
 /// Gives the states of each run in turn.
 pub fn differentiate_runs<R: AsRef<[Sample]>>(runs: &[R], window: usize) -> Vec<Vec<State>> {
+    states(runs, window, Errors::All)
+}
+
+/// As [`differentiate`], but the uncertainties of speed and acceleration are only for the
+/// scatter of the points. What smoothing hides is not random, so it must not be taken for
+/// noise.
+pub(crate) fn differentiate_with_scatter(samples: &[Sample], window: usize) -> Vec<State> {
+    states(&[samples], window, Errors::Scatter).concat()
+}
+
+/// Which errors the uncertainties of speeds and accelerations are for.
+#[derive(Clone, Copy, PartialEq)]
+enum Errors {
+    All,
+    Scatter,
+}
+
+fn states<R: AsRef<[Sample]>>(runs: &[R], window: usize, errors: Errors) -> Vec<Vec<State>> {
     let window = window.clamp(MIN_WINDOW, MAX_WINDOW);
     let runs: Vec<Vec<Sample>> = runs
         .iter()
         .map(|run| run.as_ref().iter().copied().filter(is_usable).collect())
         .collect();
-    let xs = along_axis(&runs, window, |s| (s.position.x, s.cov.sigma_x()));
-    let ys = along_axis(&runs, window, |s| (s.position.y, s.cov.sigma_y()));
+    let xs = along_axis(&runs, window, errors, |s| (s.position.x, s.cov.sigma_x()));
+    let ys = along_axis(&runs, window, errors, |s| (s.position.y, s.cov.sigma_y()));
     let pair = |x: Option<Measured>, y: Option<Measured>| Some(Vector { x: x?, y: y? });
     let state = |(s, (x, y)): (&Sample, (&Derivatives, &Derivatives))| State {
         time: s.time,
@@ -108,7 +144,7 @@ struct Datum {
 
 struct Quadratic {
     /// Value, slope and second derivative at the asked time.
-    derivatives: [Measured; 3],
+    derivatives: [f64; 3],
     chi2: f64,
 }
 
@@ -118,6 +154,7 @@ type Derivatives = [Option<Measured>; 3];
 fn along_axis(
     runs: &[Vec<Sample>],
     window: usize,
+    errors: Errors,
     value: impl Fn(&Sample) -> (f64, f64),
 ) -> Vec<Vec<Derivatives>> {
     let least = least_sigma(runs.iter().flatten().map(&value));
@@ -136,8 +173,16 @@ fn along_axis(
         })
         .collect();
     let noise = noise_factor(&runs);
+    let spread = match errors {
+        Errors::All => Noise::judge(&runs, noise),
+        // Stretches would take a tight turn for noise.
+        Errors::Scatter => Noise::separate(&runs, noise),
+    };
     runs.iter()
-        .map(|points| derivatives(points, window, noise))
+        .map(|points| {
+            let bends = Bends::new(points, window, &spread, errors);
+            derivatives(points, window, noise, &bends)
+        })
         .collect()
 }
 
@@ -157,18 +202,17 @@ fn least_sigma(points: impl Iterator<Item = (f64, f64)>) -> f64 {
     }
 }
 
-fn derivatives(points: &[Datum], window: usize, noise: f64) -> Vec<Derivatives> {
+fn derivatives(points: &[Datum], window: usize, noise: f64, bends: &Bends) -> Vec<Derivatives> {
     (0..points.len())
         .map(|i| {
             let here = Measured::new(points[i].value, points[i].sigma * noise);
             let fit = quadratic(nearest(points, i, window), points[i].time);
-            let scaled = |k: usize| {
-                fit.as_ref().map(|f| {
-                    let d = f.derivatives[k];
-                    Measured::new(d.value, d.sigma * noise)
-                })
+            let sigmas = bends.sigmas(i);
+            let smoothed = |k: usize| {
+                let (fit, sigmas) = (fit.as_ref()?, sigmas?);
+                Some(Measured::new(fit.derivatives[k], sigmas[k - 1]))
             };
-            [Some(here), scaled(1), scaled(2)]
+            [Some(here), smoothed(1), smoothed(2)]
         })
         .collect()
 }
@@ -176,6 +220,10 @@ fn derivatives(points: &[Datum], window: usize, noise: f64) -> Vec<Derivatives> 
 /// The `window` samples closest in time to sample `i`, which need not lie evenly
 /// about it beside a gap or at the ends.
 fn nearest(points: &[Datum], i: usize, window: usize) -> &[Datum] {
+    &points[nearest_range(points, i, window)]
+}
+
+fn nearest_range(points: &[Datum], i: usize, window: usize) -> Range<usize> {
     let (mut lo, mut hi) = (i, i + 1);
     let away = |k: usize| (points[k].time - points[i].time).abs();
     while hi - lo < window.min(points.len()) {
@@ -185,7 +233,7 @@ fn nearest(points: &[Datum], i: usize, window: usize) -> &[Datum] {
             hi += 1;
         }
     }
-    &points[lo..hi]
+    lo..hi
 }
 
 /// How much larger the real scatter is than the stated uncertainties.
@@ -259,10 +307,7 @@ fn quadratic(points: &[Datum], at: f64) -> Option<Quadratic> {
     let to_real = [1.0, 1.0 / unit, 2.0 / (unit * unit)];
     let derivatives = [0, 1, 2].map(|k| {
         let offset = if k == 0 { base } else { 0.0 };
-        Measured::new(
-            offset + c[k] * to_real[k],
-            cov[(k, k)].max(0.0).sqrt() * to_real[k],
-        )
+        offset + c[k] * to_real[k]
     });
     Some(Quadratic { derivatives, chi2 })
 }

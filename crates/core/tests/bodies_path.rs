@@ -127,6 +127,33 @@ fn noise_does_not_lengthen_a_path() {
     }
 }
 
+/// Smoothing flattens these by much more than noise moves them, but that isn't noise, and
+/// must not be taken off the length.
+#[test]
+fn quick_circles_keep_their_length() {
+    const RUNS: u32 = 300;
+    let paths: [(&str, Place); 2] = [
+        ("0.8 s", |t| Point::new(0.25, 0.0).rotated(TAU * t / 0.8)),
+        ("0.4 s", |t| Point::new(0.25, 0.0).rotated(TAU * t / 0.4)),
+    ];
+    for (name, place) in paths {
+        let mut rng = Noise::new(7);
+        let expected = truth(place, 2.0);
+        let (mut inside, mut sum, mut noted) = (0, 0.0, 0);
+        for _ in 0..RUNS {
+            let path = length(film(61, 0.004, &mut rng, place));
+            let found = end(&path);
+            sum += found.value;
+            inside += u32::from((found.value - expected).abs() < 1.96 * found.sigma);
+            noted += u32::from(!path.notes.is_empty());
+        }
+        let change = 100.0 * (sum / f64::from(RUNS) / expected - 1.0);
+        let held = 100.0 * f64::from(inside) / f64::from(RUNS);
+        println!("PASSMARK circle of {name}: {change:+.2} %, {held:.1} % held, {noted} noted");
+        assert!(change.abs() < 0.5 && noted == 0, "{name} {change} {noted}");
+    }
+}
+
 #[test]
 fn a_still_object_goes_nowhere() {
     let still = |_| Point::new(0.2, 0.7);
