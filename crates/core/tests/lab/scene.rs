@@ -34,6 +34,14 @@ pub enum Ball {
     Light,
 }
 
+/// What the ball is in front of.
+#[derive(Clone, Copy, Debug)]
+pub enum Behind {
+    Board,
+    /// A corner without shadows, wires or anything else.
+    Wall,
+}
+
 pub struct Lab {
     pub image: Yuv,
     pub ball: Point,
@@ -57,7 +65,7 @@ fn dim([grey, blue, red]: Colour, light: f64) -> Colour {
 }
 
 /// Another laboratory for each seed.
-pub fn lab(seed: u64, radius: f64, ball: Ball) -> Lab {
+pub fn lab(seed: u64, radius: f64, ball: Ball, behind: Behind) -> Lab {
     let mut random = Noise::new(seed);
     let mut some = |least: f64, most: f64| least + (most - least) * random.uniform();
     let middle = Point::new(some(460.0, 500.0), some(320.0, 380.0));
@@ -76,7 +84,10 @@ pub fn lab(seed: u64, radius: f64, ball: Ball) -> Lab {
     bench.scale(place.x - radius - gap);
     bench.tape();
     bench.rail();
-    let at = bench.on(place.x, place.y);
+    let at = match behind {
+        Behind::Board => bench.on(place.x, place.y),
+        Behind::Wall => Point::new(70.0, 660.0),
+    };
     bench.ball(at, radius, ball);
     let light = |p: Point| {
         let (x, y) = (p.x / WIDTH as f64 - 0.5, p.y / HEIGHT as f64 - 0.5);

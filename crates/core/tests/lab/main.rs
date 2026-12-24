@@ -1,10 +1,13 @@
 //! One click on a ball in a busy laboratory. What is behind it has edges that are
 //! longer and stronger than the ball's own, as in a film of a real experiment.
+//!
+//! In one way that film is harder. A dark ball of 20 px, clicked in its middle, was
+//! missed there by a program that finds it in all of these laboratories.
 
 mod paint;
 mod scene;
 
-use scene::{Ball, lab};
+use scene::{Ball, Behind, lab};
 use tracker_core::geom::Point;
 use tracker_core::image::Yuv;
 use tracker_core::track::Object;
@@ -36,7 +39,7 @@ fn check(radius: f64) {
         .into_iter()
         .flat_map(|ball| (1..=4).map(move |seed| (ball, seed)))
     {
-        let lab = lab(seed, radius, ball);
+        let lab = lab(seed, radius, ball, Behind::Board);
         for (name, places) in CLICKS {
             for (x, y) in places {
                 let click = lab.ball + Point::new(*x, *y) * radius;
@@ -70,4 +73,30 @@ fn a_click_on_a_ball_never_marks_the_background_without_a_word() {
 #[test]
 fn a_click_on_a_large_ball_never_marks_the_background_without_a_word() {
     check(60.0);
+}
+
+/// Nobody who sees these pictures would have a doubt, so a question would only be in
+/// the way.
+#[test]
+fn a_ball_that_stands_out_is_found_without_a_question() {
+    let mut missed = Vec::new();
+    for (radius, behind) in [(60.0, Behind::Board), (20.0, Behind::Wall)] {
+        for (ball, seed) in [Ball::Dark, Ball::Light]
+            .into_iter()
+            .flat_map(|ball| (1..=4).map(move |seed| (ball, seed)))
+        {
+            let lab = lab(seed, radius, ball, behind);
+            let (_, places) = CLICKS[0];
+            for (x, y) in places {
+                let object = found(&lab.image, lab.ball + Point::new(*x, *y) * radius);
+                if !object.is_some_and(|object| is_ball(&object, lab.ball, radius)) {
+                    missed.push(format!(
+                        "{ball:?} ball of {radius} px on the {behind:?} in lab {seed}: {object:?}"
+                    ));
+                }
+            }
+        }
+    }
+    let count = missed.len();
+    assert!(count == 0, "{count} missed:\n{}", missed.join("\n"));
 }
