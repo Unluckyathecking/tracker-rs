@@ -134,6 +134,34 @@ fn a_clip_is_no_run_until_it_is_followed_and_says_if_the_object_was_lost() {
     assert!(!run.doubts.is_empty());
 }
 
+/// Which of them is chosen changes with a click, or when the project is opened again.
+#[test]
+fn a_clip_with_several_objects_is_no_run_and_says_what_to_do() {
+    let mut session = after(1);
+    session.add_object();
+    // The second has no points yet, and then as many as the first.
+    let without = Run::now(&session).unwrap_err();
+    let mut opened = throw(Some(2.0), Model::Parabola);
+    let mut second = opened.project.objects[0].clone();
+    second.name = "Trolley".into();
+    opened.project.objects.push(second);
+    let mut both = Session::new(opened);
+    for place in [0, 1] {
+        both.choose_object(place);
+        let why = Run::now(&both).unwrap_err();
+        assert!(why.starts_with("This clip has several objects"), "{why}");
+        assert_eq!(why, without);
+    }
+    both.remove_object(0);
+    assert_eq!(Run::now(&both).unwrap().object, "Trolley");
+    both.undo();
+    assert!(Run::now(&both).is_err());
+    // The runs before it are still there.
+    assert_eq!(counted(&list(&session)), [0]);
+    session.undo();
+    assert_eq!(counted(&list(&session)), [0, 1]);
+}
+
 /// The clip that is open can still be changed, and the average has to follow.
 #[test]
 fn the_open_clip_is_never_out_of_date() {

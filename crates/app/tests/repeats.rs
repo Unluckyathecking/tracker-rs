@@ -138,6 +138,30 @@ fn the_next_clip_needs_only_a_look_at_the_line_and_a_click() {
     std::fs::remove_dir_all(&folder).unwrap();
 }
 
+/// The tool must not take one of them without a word.
+#[test]
+fn a_clip_with_a_second_object_says_that_it_is_no_run_yet() {
+    for size in [LAPTOP_AT_200, LAPTOP] {
+        let mut person = Person::at(size);
+        first_run(&mut person);
+        assert!(person.sees("Object in "), "at {size}");
+        person.press(Key::Escape);
+        person.click("Add another object");
+        person.click_the_circle_at(demo::pixel(0.0));
+        person.wait("tracking to end", |p| p.is_tracked());
+        take_tool(&mut person);
+        assert!(person.sees("This clip has several objects"), "at {size}");
+        assert!(!person.sees("An average needs"), "at {size}");
+
+        person.press(Key::Escape);
+        person.click("Change Object B");
+        person.click("Remove object");
+        take_tool(&mut person);
+        assert!(person.sees("Object A in "), "at {size}");
+        assert!(person.sees("An average needs two runs or more."));
+    }
+}
+
 /// A straight line through a fall. The panel has no ± anywhere then.
 #[test]
 fn an_average_of_curves_that_miss_their_points_has_no_plus_or_minus() {

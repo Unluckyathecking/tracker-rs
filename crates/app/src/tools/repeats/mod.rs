@@ -130,7 +130,7 @@ impl RepeatRuns {
                 ui.label(run.value(place));
             });
             let small = |text: String| RichText::new(text).size(13.0);
-            ui.label(small(run.clip.clone()).color(p.weak));
+            ui.label(small(format!("{} in {}", run.object, run.clip)).color(p.weak));
             if run.left_out {
                 ui.label(small("Left out of the average.".into()));
             } else if let Some(why) = unlike {

@@ -36,6 +36,8 @@ pub struct Number {
 #[serde(deny_unknown_fields)]
 pub struct Run {
     pub clip: String,
+    /// The name of what was followed.
+    pub object: String,
     pub axis: Axis,
     pub model: Model,
     pub unit: String,
@@ -74,6 +76,10 @@ pub struct Listed {
 
 /// The curve of the clip that is open, or what to do before it can count as a run.
 fn curve(session: &Session) -> Result<(FitChoice, &Fit), String> {
+    // Another one is chosen with a click, and the average would change to that without a word.
+    if session.has_several() {
+        return Err("This clip has several objects, and only a clip with one object can be a run yet. Press Done, then remove the others with the … button beside each name. Undo brings them back.".into());
+    }
     if !session.is_done(Step::Object) {
         return Err("This clip has no points yet. Press Done, then follow the object.".into());
     }
@@ -110,6 +116,7 @@ impl Run {
         });
         let run = Self {
             clip: session.project().clip.name.clone(),
+            object: session.chosen_object().name.clone(),
             axis: choice.axis,
             model: choice.model,
             unit: analysis.unit.clone(),

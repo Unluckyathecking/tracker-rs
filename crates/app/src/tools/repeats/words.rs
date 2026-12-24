@@ -132,6 +132,13 @@ pub fn warnings(list: &[Listed]) -> Vec<String> {
             all_of(names)
         ));
     }
+    let objects: Vec<&str> = runs().map(|(_, run)| run.object.as_str()).collect();
+    if objects.windows(2).any(|two| two[0] != two[1]) {
+        warnings.push(
+            "The object does not have the same name in every run. Check that it is the same one."
+                .into(),
+        );
+    }
     let speeds: Vec<Option<f64>> = runs().map(|(_, run)| run.filmed_at).collect();
     if speeds.windows(2).any(|two| two[0] != two[1]) {
         warnings.push(
@@ -202,6 +209,7 @@ mod tests {
         Listed {
             run: Run {
                 clip: clip.into(),
+                object: "Ball".into(),
                 axis: Axis::X,
                 model: Model::Line,
                 unit: "m".into(),
@@ -296,6 +304,7 @@ mod tests {
         };
         assert!(changed(|run| run.clip = "a".into()).starts_with("Run 1 and Run 2 have videos"));
         assert!(changed(|run| run.doubts = vec![Doubt::Misses]).contains("in Run 2, so"));
+        assert!(changed(|run| run.object = "Trolley".into()).contains("the same name"));
         assert!(changed(|run| run.filmed_at = Some(240.0)).contains("slow motion"));
         assert!(changed(|run| run.in_part = true).contains("a part of the motion"));
         assert_eq!(
