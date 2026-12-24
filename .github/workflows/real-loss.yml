@@ -1,6 +1,6 @@
 name: Real loss
 
-# Runs the blank wall test without the fix and with it. Not for merging.
+# Compares fixed versions of one file, each named by its full hash. Not for merging.
 on:
   push:
     branches: [real-loss]
@@ -9,32 +9,73 @@ permissions:
   contents: read
 
 concurrency:
-  group: real-loss
+  group: real-loss-pinned
   cancel-in-progress: true
 
 jobs:
   look:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
+    env:
+      BEFORE: d65fd188e029769d3b9cd92bee1327b7a7cf047a
+      FIRST: e0437193d53df1f79c6bc3a62744d192cc9f8bc3
+      FINAL: f7c71a27980d893c12bb9e68228c84a12c8d411a
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: flat-wall
           fetch-depth: 0
           persist-credentials: false
       - run: rustup show active-toolchain || rustup toolchain install
       - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
         timeout-minutes: 8
       - run: |
+          set -o pipefail
           file=crates/core/src/track/kernel.rs
-          show() { grep -E '^test |panicked|^[0-9.]+$|^wall|^ball|result|^error|^warning' | sed "s/^/$1 /"; }
-          cp "$file" /tmp/new.rs
-          # The new tests on the code before the last commit.
-          { git show "HEAD~1:$file" | sed '/^#\[cfg(test)\]/,$d'; sed -n '/^#\[cfg(test)\]/,$p' /tmp/new.rs; } > "$file"
-          git diff --stat
-          cargo test --locked -p tracker-core --lib track::kernel 2>&1 | show BEFORE
+          mkdir /tmp/mix
+          for name in BEFORE FIRST FINAL; do
+            git worktree add --quiet --detach "/tmp/$name" "${!name}"
+            echo "LAB $name is $(git -C "/tmp/$name" rev-parse HEAD)"
+          done
+          python3 -I lab/variants.py /tmp/BEFORE/$file /tmp/FIRST/$file /tmp/FINAL/$file /tmp/mix
+      # Which change each new test needs. These are expected to fail.
+      - run: |
+          file=crates/core/src/track/kernel.rs
+          cd /tmp/FINAL
+          for name in before first old_mean_new_blank new_mean_old_blank; do
+            cp "/tmp/mix/$name.rs" "$file"
+            cargo test --locked -p tracker-core --lib track::kernel 2>&1 | grep -E '^test |^error|^[0-9.]+$|^noise|^wall|^ball|result' | sed "s/^/LAB $name: /"
+          done
           git checkout -q -- "$file"
-          git status --short
-          cargo test --locked -p tracker-core --lib 2>&1 | show AFTER
-          cargo test --locked -p tracker-core --test follow --test tracking --test tracking_objects --test tracking_physics --test tracking_twins 2>&1 | show AFTER
-          cargo clippy --locked -p tracker-core --all-targets -- -D warnings 2>&1 | tail -2 | sed 's/^/AFTER /'
+          echo "LAB clean: [$(git status --short)] at $(git rev-parse HEAD)"
+      - run: |
+          cd /tmp/FINAL
+          show() { grep -E '^test .*FAILED|panicked|result|^error|^warning' | sed "s/^/LAB final: /"; }
+          cargo test --locked -p tracker-core --lib 2>&1 | show
+          cargo test --locked -p tracker-core --test follow --test tracking --test tracking_objects --test tracking_physics --test tracking_twins 2>&1 | show
+          cargo clippy --locked -p tracker-core --all-targets -- -D warnings 2>&1 | tail -2 | sed 's/^/LAB final: /'
+          cargo fmt --all -- --check && echo "LAB final: formatted"
+      # Time for one picture, the versions taking turns on this machine.
+      - run: |
+          file=crates/core/src/track/kernel.rs
+          build() {
+            mkdir -p "/tmp/$1/crates/core/examples"
+            cp lab/timing.rs "/tmp/$1/crates/core/examples/timing.rs"
+            (cd "/tmp/$1" && cargo build --release --locked --quiet -p tracker-core --example timing)
+            cp "/tmp/$1/target/release/examples/timing" "/tmp/time-$2"
+          }
+          build BEFORE before
+          build FINAL final
+          cp /tmp/mix/wide.rs "/tmp/FINAL/$file"
+          build FINAL wide
+          for turn in 1 2 3 4 5 6 7; do
+            for name in before final wide; do "/tmp/time-$name" | sed "s/^/$name /"; done
+          done > /tmp/times
+          python3 -I - <<'EOF'
+          import collections, statistics
+          times = collections.defaultdict(list); found = collections.defaultdict(set)
+          for line in open("/tmp/times"):
+              name, radius, ms, n = line.split()
+              times[radius, name].append(float(ms)); found[radius, name].add(n)
+          for (radius, name), t in times.items():
+              print(f"LAB time, radius {radius}, {name}: middle {statistics.median(t):.3f} ms, least {min(t):.3f}, most {max(t):.3f}, {len(t)} runs, found {sorted(found[radius, name])} of 24")
+          EOF
