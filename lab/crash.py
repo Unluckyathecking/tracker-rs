@@ -65,24 +65,25 @@ def work(command):
     """Follow the ball without setting a length."""
     program = person.start(command)
     header = person.look().header()
-    rule = person.open_sample()
+    person.open_sample()
     hands.click(header[1] - 39, header[2] + 68)
     settle()
     see("skipped")
     person.follow_ball()
-    return program, header, rule
+    return program, header
 
 
-def draw_tape(rule):
-    x, low, high = rule
-    scale = (low - high) / 260
-    ends = [(round(x + (a - 31) * scale), round(low + (b - 430) * scale)) for a, b in TAPE]
+def draw_tape():
     hands.key("t", "main")
     time.sleep(1)
     hands.text("tape")
     see("tools")
     hands.key("enter")
     settle()
+    # The picture has moved, as there is a graph beside it now.
+    x, low, high = wait_for("rule", Sight.rule)
+    scale = (low - high) / 260
+    ends = [(round(x + (a - 31) * scale), round(low + (b - 430) * scale)) for a, b in TAPE]
     hands.drag(*ends)
     settle()
     see("tape")
@@ -103,9 +104,9 @@ def tape_of(copy):
 
 def killed(command):
     """Killed with unsaved work. All of it must come back."""
-    program, _, rule = work(command)
+    program, _ = work(command)
     expect([60], "after following")
-    draw_tape(rule)
+    draw_tape()
     (before,) = expect([60], "after drawing a tape")
     tape = tape_of(before)
     kill(program)
@@ -139,7 +140,7 @@ def close_without_saving(program):
 
 def close_while_saving(command):
     """Closed as soon as the file dialog is answered."""
-    program, header, _ = work(command)
+    program, header = work(command)
     expect([60], "after following")
     file = SAVED / "closed.motion"
     hands.key("s", "main")
