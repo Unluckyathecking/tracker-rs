@@ -105,10 +105,9 @@ pub fn run(options: &Options) -> Result<()> {
     let analysing = Instant::now();
     let analysis = project.analyse(&project.objects[0])?;
     let analysed = Instant::now();
-    for text in &analysis.notes {
-        note(&format!("Note: {text}"));
-    }
+    report::notes(&analysis.notes);
     if let Some(path) = &options.csv {
+        report::notes(&[analysis.about_uncertainties()]);
         match write_new(path, analysis.csv().as_bytes()) {
             Ok(()) => note(&format!("Wrote {}", name(path))),
             Err(why) => {
@@ -124,7 +123,10 @@ pub fn run(options: &Options) -> Result<()> {
     }
     let mut results = format!("{} positions.\n", analysis.rows.len());
     match options.fit.map(|choice| report::curve(&analysis, choice)) {
-        Some(Ok(curve)) => results += &curve,
+        Some(Ok((curve, notes))) => {
+            report::notes(&notes);
+            results += &curve;
+        }
         Some(Err(why)) => problems.push(format!("The curve does not fit. {why}")),
         None => {}
     }

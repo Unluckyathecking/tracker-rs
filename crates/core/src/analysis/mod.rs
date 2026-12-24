@@ -41,6 +41,8 @@ pub struct Analysis {
     /// How far out every length may be together, as a fraction, from placing the
     /// scale.
     pub scale_error: f64,
+    /// The uncertainties of positions leave out the error of a mark.
+    pub leaves_out_a_mark: bool,
 }
 
 impl Project {
@@ -51,12 +53,17 @@ impl Project {
         let rows = runs::rows(self, &used.points, &mapping);
         Ok(Analysis {
             notes: notes::notes(self, object, &used, &rows),
+            leaves_out_a_mark: runs::leaves_out_a_mark(self, object, &rows),
             rows,
             unit: self.calibration.unit().to_owned(),
             scale_error: self.calibration.scale_uncertainty(),
         })
     }
 }
+
+/// Standard errors that chance hardly ever reaches. For two clicks these are about
+/// two pixels.
+const UNLIKELY: f64 = 3.0;
 
 /// The error of `clicks` clicks at a place, in real units.
 fn click_error(mapping: &Mapping, at: crate::geom::Point, clicks: f64) -> Vector {
@@ -82,24 +89,19 @@ impl Analysis {
     }
 
     /// A curve through one axis. Its `t` counts from the project's time origin, as
-    /// in the table. Uncertainties include the clicks and the scale.
+    /// in the table. Uncertainties include the clicks and the scale. Show
+    /// [`Analysis::about_fit`] with it.
     pub fn fit(&self, choice: FitChoice) -> Result<Fit, FitError> {
-        let (from, to) = choice.between.unwrap_or((f64::NEG_INFINITY, f64::INFINITY));
-        let along = |v: Vector| match choice.axis {
-            Axis::X => v.x,
-            Axis::Y => v.y,
-        };
-        let mut runs: BTreeMap<Option<u32>, Vec<&Row>> = BTreeMap::new();
-        for row in &self.rows {
-            if (from..=to).contains(&row.video_time) {
-                runs.entry(row.run).or_default().push(row);
-            }
-        }
-        // The curve goes through the run that says most about where it is.
-        let mut runs: Vec<Vec<&Row>> = runs.into_values().collect();
-        runs.sort_by_key(|run| std::cmp::Reverse(run.len()));
+        self.fit_with_notes(choice).map(|(fit, _)| fit)
+    }
+
+    /// As [`Analysis::fit`], with a note on each run of points that lies further from
+    /// the curve than its clicks explain. Runs are only compared with each other. A
+    /// single run gets no note, even if the curve has quite the wrong shape for it.
+    pub fn fit_with_notes(&self, choice: FitChoice) -> Result<(Fit, Vec<String>), FitError> {
+        let runs = self.runs(choice);
         let datum = |row: &&Row| {
-            let m = along(row.state.position);
+            let m = choice.along(row.state.position);
             Datum {
                 time: row.state.time,
                 value: m.value,
@@ -113,17 +115,54 @@ impl Analysis {
         let found = fit_runs(choice.model, &data, 0.0)?;
         // Every model starts with the height it is drawn at, which that run's click
         // moves up or down.
-        let click = along(runs[0][0].click).sigma;
+        let click = choice.along(runs[0][0].click).sigma;
         let parameters = found.parameters.iter().zip(choice.model.parameters());
         let parameters = parameters.enumerate().map(|(k, (p, (_, lengths, _)))| {
             let click = if k == 0 { click } else { 0.0 };
             let placed = Measured::new(p.value, p.sigma.hypot(click));
             with_scale(placed, self.scale_error, *lengths)
         });
-        Ok(Fit {
-            parameters: parameters.collect(),
-            ..found
-        })
+        let parameters = parameters.collect();
+        let notes = self.off_the_curve(choice, &runs, &found.offsets);
+        Ok((
+            Fit {
+                parameters,
+                ..found
+            },
+            notes,
+        ))
+    }
+
+    /// The rows that a curve is drawn through, by run. It goes through the first, the
+    /// run that says most about where it is.
+    fn runs(&self, choice: FitChoice) -> Vec<Vec<&Row>> {
+        let (from, to) = choice.between.unwrap_or((f64::NEG_INFINITY, f64::INFINITY));
+        let mut runs: BTreeMap<Option<u32>, Vec<&Row>> = BTreeMap::new();
+        for row in &self.rows {
+            if (from..=to).contains(&row.video_time) {
+                runs.entry(row.run).or_default().push(row);
+            }
+        }
+        let mut runs: Vec<Vec<&Row>> = runs.into_values().collect();
+        runs.sort_by_key(|run| std::cmp::Reverse(run.len()));
+        runs
+    }
+
+    fn off_the_curve(
+        &self,
+        choice: FitChoice,
+        runs: &[Vec<&Row>],
+        offsets: &[Option<Measured>],
+    ) -> Vec<String> {
+        let click = |run: &[&Row]| choice.along(run[0].click).sigma;
+        let told = |(run, offset): (&Vec<&Row>, &Option<Measured>)| {
+            let offset = (*offset)?;
+            // One of the two may be the click that places are measured from.
+            let clicks = click(run).max(click(&runs[0]));
+            let far = offset.value.abs() > UNLIKELY * offset.sigma.hypot(clicks);
+            far.then(|| notes::off_the_curve(run, offset, &self.unit))
+        };
+        runs.iter().zip(offsets).filter_map(told).collect()
     }
 }
 
@@ -135,6 +174,13 @@ fn with_scale(m: Measured, scale_error: f64, lengths: i32) -> Measured {
 }
 
 impl FitChoice {
+    fn along(self, v: Vector) -> Measured {
+        match self.axis {
+            Axis::X => v.x,
+            Axis::Y => v.y,
+        }
+    }
+
     /// The curve as a formula for its own axis.
     pub fn equation(self) -> String {
         self.named(self.model.equation())

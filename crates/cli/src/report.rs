@@ -1,13 +1,15 @@
 //! Results in words.
 
+use crate::output::note;
 use tracker_core::analysis::{Analysis, unit};
 use tracker_core::fit::FitError;
 use tracker_core::project::{Axis, FitChoice};
 use tracker_core::table::{Decimal, Value};
 
-/// A curve, and a line for each number in it with its 95 % interval.
-pub fn curve(analysis: &Analysis, choice: FitChoice) -> Result<String, FitError> {
-    let fit = analysis.fit(choice)?;
+/// A curve, and a line for each number in it with its 95 % interval. Then notes on both.
+pub fn curve(analysis: &Analysis, choice: FitChoice) -> Result<(String, Vec<String>), FitError> {
+    let (fit, mut notes) = analysis.fit_with_notes(choice)?;
+    notes.push(analysis.about_fit(choice));
     let axis = match choice.axis {
         Axis::X => "x",
         Axis::Y => "y",
@@ -18,5 +20,11 @@ pub fn curve(analysis: &Analysis, choice: FitChoice) -> Result<String, FitError>
         let value = Value::measured(*value).ok_or(FitError::Undetermined)?;
         text += &format!("  {name} = {} {unit}\n", value.rounded(Decimal::Point));
     }
-    Ok(text)
+    Ok((text, notes))
+}
+
+pub fn notes(notes: &[String]) {
+    for text in notes {
+        note(&format!("Note: {text}"));
+    }
 }

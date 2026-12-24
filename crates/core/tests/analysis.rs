@@ -5,6 +5,7 @@ use tracker_core::calibration::Scale;
 use tracker_core::fit::Model;
 use tracker_core::geom::{Cov2, Point};
 use tracker_core::project::{Axis, Clip, ClipRange, FitChoice, Mark, Project, TrackedObject};
+use tracker_core::table::Cells;
 
 /// A mark every thirtieth of a second, 10 pixels further right each time.
 fn mark(frame: usize) -> Mark {
@@ -60,6 +61,117 @@ const ALONG: FitChoice = FitChoice {
 };
 
 #[test]
+fn the_table_has_every_quantity_with_its_whole_uncertainty() {
+    let mut marks: Vec<(usize, Mark)> = (0..20).map(|k| (k, tracked(k, 0))).collect();
+    marks[4].1 = mark(4);
+    let analysis = analyse(&scaled(project(marks), 40.0));
+    let table = analysis.table();
+    let headings: Vec<String> = table.columns().iter().map(|c| c.heading()).collect();
+    assert_eq!(headings[..4], ["Frame", "Video time / s", "t / s", "x / m"]);
+    assert_eq!(headings[9..], ["ay / m s⁻²", "a / m s⁻²", "Placed by hand"]);
+    assert_eq!((headings.len(), table.rows()), (12, 20));
+    let cell = |column: usize, row: usize| table.column(column).unwrap().value(row).unwrap();
+    // No uncertainty is made up for what has none.
+    assert_eq!((cell(0, 12).value(), cell(0, 12).half()), (12.0, None));
+    assert_eq!((cell(2, 12).value(), cell(2, 12).half()), (0.4, None));
+    for (k, q) in Quantity::ALL.into_iter().enumerate() {
+        let expected = analysis.value(&analysis.rows[12], q).unwrap();
+        let found = cell(3 + k, 12);
+        assert_eq!(found.value(), expected.value);
+        assert_eq!(found.half(), Some(1.96 * expected.sigma));
+    }
+    let Cells::Text(by_hand) = &table.column(11).unwrap().cells else {
+        panic!("not text");
+    };
+    assert_eq!((by_hand[3].as_str(), by_hand[4].as_str()), ("no", "yes"));
+}
+
+#[test]
+fn a_table_without_marks_or_speeds_says_so_with_empty_places() {
+    assert_eq!(analyse(&project([])).table().rows(), 0);
+    let table = analyse(&project((0..2).map(|k| (k, mark(k))))).table();
+    let filled = |column: usize| table.column(column).unwrap().value(1).is_some();
+    assert!(filled(3) && filled(4) && !(5..11).any(filled));
+}
+
+#[test]
+fn what_an_uncertainty_covers_is_said_beside_the_table_and_the_curve() {
+    let marks = || (0..5).map(|k| (k, mark(k)));
+    let swing = FitChoice {
+        axis: Axis::Y,
+        model: Model::Sine,
+        between: None,
+    };
+    let table = "For lengths, speeds and accelerations it includes the error of placing the \
+                 scale, which shifts them all together.";
+    let curve = "For c and A it includes the error of placing the scale, which shifts them all \
+                 together. The scale cannot change p or T, so its error is not in them.";
+    let end = "Times are taken as exact. Any error in the length given for the scale, where the \
+               zero point was put or how the axes were turned is not included.";
+    let less = " Positions are less certain than stated, as the error of a mark, which shifts them \
+                all together, is left out.";
+    let mut clip = scaled(project(marks()), 40.0);
+    // Zero is the first mark, unless the user put it somewhere.
+    for (origin, more) in [(None, less), (Some(Point::new(3.0, 4.0)), "")] {
+        clip.calibration.origin = origin;
+        let analysis = analyse(&clip);
+        let about = |what: &str| format!("± gives a 95 % interval. {what} {end}{more}");
+        assert_eq!(analysis.about_uncertainties(), about(table));
+        assert_eq!(analysis.about_fit(swing), about(curve));
+    }
+    // Without a scale it has no error to speak of.
+    let unscaled = analyse(&project(marks()));
+    assert!(!unscaled.about_uncertainties().contains("scale"));
+    assert!(!unscaled.about_fit(swing).contains("scale"));
+}
+
+/// A place for each model, in pixels, with every parameter well settled by it.
+fn curved(model: Model, t: f64) -> f64 {
+    match model {
+        Model::Line => 50.0 + 90.0 * t,
+        Model::Parabola => 50.0 + 90.0 * t + 60.0 * t * t,
+        Model::Sine => 300.0 + 80.0 * (5.0 * t + 0.5).sin(),
+        Model::DampedSine => 300.0 + 80.0 * (-0.4 * t).exp() * (5.0 * t + 0.5).sin(),
+        Model::Exponential => 300.0 - 200.0 * (-1.5 * t).exp(),
+    }
+}
+
+#[test]
+fn the_scale_is_said_to_matter_for_just_what_it_changes() {
+    for model in Model::ALL {
+        let marks = (0..60).map(|k| {
+            let place = Point::new(curved(model, k as f64 / 30.0), 100.0);
+            let mark = Mark {
+                pixel: place,
+                ..tracked(k, 0)
+            };
+            (k, mark)
+        });
+        let choice = FitChoice { model, ..ALONG };
+        let short = scaled(project(marks), 40.0);
+        let mut long = short.clone();
+        let Some(Scale::Line { length, .. }) = &mut long.calibration.scale else {
+            panic!("no scale");
+        };
+        *length *= 1.1;
+        let (short, long) = (analyse(&short), analyse(&long));
+        let about = short.about_fit(choice);
+        let (with, without) = about.split_once("The scale cannot").unwrap_or((&about, ""));
+        let values = |a: &Analysis| a.fit(choice).unwrap().parameters;
+        let names = choice.parameters().into_iter().map(|(name, ..)| name);
+        for (name, (a, b)) in names.zip(values(&short).iter().zip(values(&long))) {
+            let changes = (b.value / a.value - 1.0).abs() > 0.05;
+            let is_in = |text: &str| text.split([' ', ',']).any(|word| word == name);
+            assert_eq!(
+                (is_in(with), is_in(without)),
+                (changes, !changes),
+                "{name}: {about}"
+            );
+        }
+    }
+}
+
+#[test]
 fn a_table_has_a_line_for_each_mark() {
     let mut project = scaled(project((0..2).map(|k| (k, mark(k)))), 100.0);
     project.calibration.unit = "a,\"b".into();
@@ -70,7 +182,30 @@ fn a_table_has_a_line_for_each_mark() {
     assert!(lines[0].starts_with(start), "{}", lines[0]);
     // Two points give a position but no speed.
     assert!(lines[2].starts_with("1,0.03333333333333333,0.03333333333333333,0.1,"));
-    assert!(lines[2].ends_with(",,,,,,,,,,,,,yes"), "{}", lines[2]);
+    assert!(lines[2].ends_with(",,,,,,,,,,,,,yes,"), "{}", lines[2]);
+}
+
+#[test]
+fn a_table_says_what_its_uncertainties_cover() {
+    let analysis = analyse(&scaled(project((0..3).map(|k| (k, mark(k)))), 40.0));
+    let shown = analysis.about_uncertainties();
+    let covers = shown.strip_prefix("± gives a 95 % interval.").unwrap();
+    let about = format!("Each uncertainty is half the width of a 95 % interval.{covers}");
+    let csv = analysis.csv();
+    // Excel misreads other signs, as nothing says that the file is UTF-8.
+    assert!(csv.is_ascii(), "{csv}");
+    let lines: Vec<&str> = csv.lines().collect();
+    assert!(lines[0].ends_with(",placed by hand,notes"), "{}", lines[0]);
+    // In quotation marks for its commas. None of the signs that start a formula.
+    assert!(
+        lines[1].ends_with(&format!(",yes,\"{about}\"")),
+        "{}",
+        lines[1]
+    );
+    assert!(!about.starts_with(['=', '+', '-', '@', '\t']) && !about.contains('"'));
+    assert!(lines[2..].iter().all(|line| line.ends_with(",yes,")));
+    // Without rows there is nothing to say it about.
+    assert_eq!(analyse(&project([])).csv().lines().count(), 1);
 }
 
 #[test]
