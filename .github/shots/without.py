@@ -124,7 +124,7 @@ PIECES = [
     ("no unit written out", "crates/app/src/model/length.rs", '"centimetre" | "centimetres" | "centimeter" | "centimeters"', '"centimetre"'),
 ]
 
-TESTS = ["--lib", "--test", "length_line", "--test", "distance", "--test", "units", "--test", "tape", "--test", "flow", "--test", "command"]
+TESTS = ["--lib", "--test", "length_line", "--test", "distance", "--test", "still", "--test", "units", "--test", "tape", "--test", "flow", "--test", "command"]
 CRATES = ["-p", "tracker-core", "-p", "tracker-app", "-p", "tracker-cli"]
 
 
