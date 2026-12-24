@@ -3,6 +3,7 @@
 use super::*;
 use eframe::egui::{Color32, Event, PointerButton, Pos2, Rect, Shape};
 use egui_kittest::kittest::NodeT;
+use gap::MISSING;
 use graph::{graph_rect, shapes};
 use stuck::{BALL, START, click_the_ball, person_at_start};
 
@@ -20,7 +21,7 @@ fn see_picture(person: &mut Person<'_>) {
     person.wait("its picture", |p| p.window.state().is_up_to_date());
 }
 
-/// Look at each place, one after another, and say that it is right.
+/// There is no quicker way, as nobody can judge a place without looking at it.
 pub fn confirm_all(person: &mut Person<'_>) {
     person.click("Next place to check");
     for _ in person.session().to_check() {
@@ -60,7 +61,12 @@ fn one_click_keeps_moves_or_removes_a_place() {
         assert!(left(&person).0.is_empty(), "at {size}");
         let marks = &person.session().object().marks;
         assert!(marks[&LAST[1]].run.is_none() && !marks.contains_key(&LAST[2]));
-        assert!(person.window.query_by_label("All are right").is_none());
+        assert!(
+            person
+                .window
+                .query_by_label("Next place to check")
+                .is_none()
+        );
     }
 }
 
@@ -100,6 +106,14 @@ fn a_double_click_or_a_held_key_settles_one_place_only() {
     let ball = person.on_screen(BALL);
     person.double_click(ball);
     assert_eq!(left(&person), one_less, "moved, twice");
+
+    // The places before this one are not among those it speaks of.
+    let mut person = person_at_the_first_place();
+    person.click("Next place to check");
+    see_picture(&mut person);
+    let at = person.find("Remove these and mark by hand");
+    person.double_click(at);
+    assert_eq!(left(&person), (vec![LAST[0]], LAST[1]), "by hand, twice");
 }
 
 fn click_events(pos: Pos2) -> [Event; 2] {
@@ -277,6 +291,35 @@ fn an_arrow_key_moves_a_place_only_after_a_look() {
     }
 }
 
+/// Nobody can say where the object is in a picture that is not there.
+#[test]
+fn a_place_without_a_picture_can_only_be_passed() {
+    let places = [MISSING, MISSING + 1, MISSING + 2];
+    let mut person = person_at_start(LAPTOP, &[Ok(4)]);
+    for _ in MISSING..=START {
+        person.press(Key::ArrowLeft);
+    }
+    click_the_ball(&mut person);
+    person.click("Next place to check");
+    see_picture(&mut person);
+    assert_eq!(left(&person), (places.to_vec(), MISSING));
+    for name in [
+        "This is right",
+        "Move",
+        "Remove",
+        "Remove these and mark by hand",
+    ] {
+        let button = person.window.get_by_label(name);
+        assert!(button.accesskit_node().is_disabled(), "{name}");
+    }
+    let session = person.window.state_mut().desk.session_mut().unwrap();
+    session.use_tool(Some(Tool::Mark));
+    person.press(Key::ArrowDown);
+    assert_eq!(left(&person), (places.to_vec(), MISSING));
+    person.click("Next place to check");
+    assert_eq!(left(&person), (places.to_vec(), MISSING + 1));
+}
+
 #[test]
 fn a_place_can_be_chosen_from_the_list() {
     for size in [LAPTOP_AT_200, LAPTOP] {
@@ -301,9 +344,10 @@ fn the_keyboard_is_enough_to_check_places() {
     person.press(Key::Enter);
     assert_eq!(left(&person), (LAST[1..].to_vec(), LAST[1]));
     see_picture(&mut person);
-    person.tab_to("All are right");
+    person.tab_to("Remove these and mark by hand");
     person.press(Key::Enter);
-    assert!(left(&person).0.is_empty());
+    assert_eq!(left(&person), (vec![], LAST[1]));
+    assert!(!person.session().object().marks.contains_key(&LAST[2]));
 }
 
 /// The other buttons come and go in a short window.
@@ -339,6 +383,40 @@ fn the_keyboard_stays_on_the_place_chosen_in_the_list() {
     }
 }
 
+/// The object in the sample is never lost, but it moves fast.
+#[test]
+fn a_short_window_keeps_the_room_for_the_graph_until_the_bar_is_wanted() {
+    const NEXT: &str = "Next place to check";
+    let mut person = Person::at(LAPTOP_AT_200);
+    graph_the_sample(&mut person);
+    person.click("Parabola");
+    assert!(person.sees("Note: This object moved fast for its size, so some places may be wrong."));
+    assert!(person.window.query_by_label(NEXT).is_none());
+    let height = person.graph_height();
+    person.tab_to("Show the places to check");
+    person.press(Key::Enter);
+    person.click(NEXT);
+    assert_eq!(person.session().frame(), 1);
+    see_picture(&mut person);
+    person.click("This is right");
+    assert_eq!(person.session().to_check()[0], 2);
+    let frame = person.session().frame();
+    person.click("Show the places to check");
+    assert_eq!(person.session().frame(), frame);
+    assert!(person.window.query_by_label(NEXT).is_none());
+    assert_eq!(person.graph_height(), height);
+
+    let mut person = Person::at(LAPTOP);
+    graph_the_sample(&mut person);
+    person.find(NEXT);
+    assert!(
+        person
+            .window
+            .query_by_label("Show the places to check")
+            .is_none()
+    );
+}
+
 /// Nobody should have to save anything to learn that a result uses them.
 #[test]
 fn a_result_comes_with_the_warning_and_a_way_to_the_places() {
@@ -351,7 +429,7 @@ fn a_result_comes_with_the_warning_and_a_way_to_the_places() {
         assert!(person.sees(warning), "at {size}");
         person.click("Next place to check");
         assert_eq!(person.session().frame(), LAST[0], "at {size}");
-        person.click("All are right");
+        confirm_all(&mut person);
         assert!(!person.sees(warning), "at {size}");
     }
 }
@@ -394,8 +472,7 @@ fn places_to_check_have_a_sign_of_their_own_on_the_video_and_the_graph() {
         assert!(shapes(&person).iter().any(has_key), "at {size}");
         person.window.get_by_label_contains("4 points, 3 to check");
 
-        person.click("Next place to check");
-        person.click("All are right");
+        confirm_all(&mut person);
         let (video, graph) = (signs(&person, video), signs(&person, graph_rect(&person)));
         assert_eq!((video, graph), (0, 0));
         assert!(person.window.query_by_label_contains("to check").is_none());

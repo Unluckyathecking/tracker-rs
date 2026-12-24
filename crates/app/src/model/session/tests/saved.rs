@@ -7,6 +7,7 @@ use crate::model::Opened;
 use crate::model::testing::opened;
 use tracker_core::export::{Graph, Origin, clipboard, csv, svg, xlsx};
 use tracker_core::fit::Doubt;
+use tracker_core::project::FAST;
 use tracker_core::table::{Decimal, Table};
 
 const LOST: &str = "Some places near where the object was lost may be wrong.";
@@ -66,6 +67,21 @@ fn each_warning_is_saved_once_with_the_name_of_its_object() {
                 assert_eq!(text.matches(told).count(), 1, "{told} in {text}");
             }
         }
+    }
+}
+
+/// Nothing says that an object was lost if none was.
+#[test]
+fn an_object_that_only_moved_fast_is_told_by_its_name() {
+    let mut s = ball_and_wall("Object B", "Object A");
+    s.edit("", |p| {
+        p.objects[0].hard_to_follow = true;
+        p.objects[0].was_lost = false;
+    });
+    let named = format!("Object B: {FAST}");
+    for text in all_made_from(&s.table_to_save()) {
+        assert_eq!(text.matches(&named).count(), 1, "{text}");
+        assert!(!text.contains("object was lost"), "{text}");
     }
 }
 
