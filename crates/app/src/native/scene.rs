@@ -228,6 +228,15 @@ mod tests {
             if std::env::var_os("NEAR").is_none() {
                 continue;
             }
+            for (x, y) in [(1.0, 0.0), (-1.0, 0.5), (0.5, 1.0), (0.0, -1.0)] {
+                let which = match Object::guess(&image, at + Point::new(x, y)) {
+                    Guess::Clear(_) => 0,
+                    Guess::Unclear(_) => 1,
+                    Guess::Far(_) => 2,
+                    Guess::Nothing => 3,
+                };
+                off_centre[0][which] += 1;
+            }
             for (i, j) in (-2i32..=2).flat_map(|j| (-2i32..=2).map(move |i| (i, j))) {
                 let near = at + Point::new(f64::from(i), f64::from(j)) * 2.0;
                 let which = match Object::guess(&image, near) {
@@ -242,7 +251,7 @@ mod tests {
         println!("SUM drawn {:016x}", sum(&drawn_sums));
         println!("SUM decoded {:016x}", sum(&sums));
         println!(
-            "NEAR (clear, unclear, far, nothing) drawn {:?} coded {:?}",
+            "NEAR (clear, unclear, far, nothing) four places {:?} grid {:?}",
             off_centre[0], off_centre[1]
         );
     }

@@ -1,13 +1,17 @@
 name: Sample answers
 on:
   push:
-    branches: [sample-answers-new-lab]
+    branches: [cure-lab]
 permissions:
   contents: read
 jobs:
   answers:
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        cure: [false, true]
     env:
       RUST_BACKTRACE: 0
     steps:
@@ -22,6 +26,6 @@ jobs:
           shared-key: ubuntu-latest-test
           save-if: false
       - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg libwayland-dev
-      - run: git checkout -q d26464fc44f93fdebf9222ef1af66e59d0b954e7 && bash lab/answers.sh
-      - if: ${{ !cancelled() }}
-        run: git checkout -q $GITHUB_SHA && bash lab/answers.sh
+      - if: ${{ matrix.cure }}
+        run: python3 -I lab/soft.py && git diff
+      - run: bash lab/answers.sh
