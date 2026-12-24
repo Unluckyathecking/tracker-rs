@@ -555,3 +555,23 @@ fn nothing_reaches_the_edge(file: &[u8]) {
         assert!(!is_edge || pixel == [255; 4], "{x}, {y} of {width}");
     }
 }
+
+/// Writes the pictures to look at.
+#[test]
+fn pictures_of_the_warning() {
+    let folder = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join("pictures");
+    std::fs::create_dir_all(&folder).unwrap();
+    for (name, frames) in [
+        ("two", &[43, 44][..]),
+        ("one", &[44][..]),
+        ("none", &[][..]),
+    ] {
+        let project = to_check(frames);
+        let table = analyse(&project).table();
+        let graph = drawn(&project, RISE);
+        for width in [800, 1600] {
+            let file = png(&table, &graph, Decimal::Point, width).unwrap();
+            std::fs::write(folder.join(format!("{name}-{width}.png")), file).unwrap();
+        }
+    }
+}
