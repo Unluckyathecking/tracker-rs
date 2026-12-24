@@ -319,9 +319,29 @@ fn ask_to_check(project: &Project, stopped: Option<usize>) {
     }
     let count = project.to_check(0).len();
     if count > ask.map_or(0, |ask| ask.frames.len()) {
-        note(&format!(
-            "Warning: {count} places near where the object was lost have not been checked. \
-             Some may be wrong."
-        ));
+        note(&not_checked(count));
+    }
+}
+
+fn not_checked(count: usize) -> String {
+    if count == 1 {
+        return "Warning: 1 place near where the object was lost has not been checked. \
+                It may be wrong."
+            .into();
+    }
+    format!(
+        "Warning: {count} places near where the object was lost have not been checked. \
+         Some may be wrong."
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::not_checked;
+
+    #[test]
+    fn one_place_is_told_as_one() {
+        assert!(not_checked(1).contains("1 place near") && not_checked(1).contains(" has not "));
+        assert!(not_checked(2).contains("2 places near") && not_checked(2).contains(" have not "));
     }
 }

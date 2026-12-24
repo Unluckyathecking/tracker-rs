@@ -14,6 +14,8 @@ use egui_plot::{PlotPoint, PlotTransform};
 /// Room for the controls beside the list, and for each place in it.
 const CONTROLS: f32 = 640.0;
 const PLACE: f32 = 84.0;
+/// How many buttons the controls are.
+const BUTTONS: usize = 4;
 
 /// A hollow triangle, which no other point has, so that nobody needs to see its colour.
 pub fn sign(painter: &Painter, at: Pos2, radius: f32, stroke: Stroke) {
@@ -101,6 +103,8 @@ fn brief(ui: &mut Ui, session: &mut Session, places: &[usize], words: &str) {
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = 5.0;
         next(ui, session);
+        // Nor may it go from a place in the list to one of those buttons.
+        ui.skip_ahead_auto_ids(BUTTONS);
         list(ui, session, places);
         ui.vertical(|ui| say(ui, words, true));
     });

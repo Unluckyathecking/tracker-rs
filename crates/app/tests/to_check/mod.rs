@@ -2,6 +2,7 @@
 
 use super::*;
 use eframe::egui::{Color32, Event, PointerButton, Pos2, Rect, Shape};
+use egui_kittest::kittest::NodeT;
 use graph::{graph_rect, shapes};
 use stuck::{BALL, START, click_the_ball, person_at_start};
 
@@ -178,6 +179,59 @@ fn a_place_that_has_just_come_up_while_playing_has_not_been_seen() {
     assert!(!left(&person).0.contains(&at), "after a look");
 }
 
+/// The menu was in front of it, and the click that closes the menu says nothing about it.
+#[test]
+fn a_place_has_to_be_seen_again_after_a_menu() {
+    let mut person = person_at_the_first_place();
+    let (right, ball) = (person.find("This is right"), person.on_screen(BALL));
+    person.click("Menu");
+    let is_open = |p: &Person<'_>| p.window.query_by_label("Keyboard shortcuts").is_some();
+    assert!(is_open(&person));
+    for at in [ball, right] {
+        person.window.event(Event::PointerMoved(at));
+        for event in click_events(at) {
+            person.window.event(event);
+        }
+    }
+    person.window.step();
+    person.look();
+    assert!(!is_open(&person));
+    assert_eq!(left(&person), (LAST.to_vec(), LAST[0]));
+    person.click("This is right");
+    assert_eq!(left(&person).0, LAST[1..], "after a look");
+}
+
+/// It went down for the place before, though it is let go long after the next one came.
+#[test]
+fn a_button_held_while_the_next_place_comes_settles_nothing() {
+    let mut person = person_at_the_first_place();
+    let at = person.find("This is right");
+    person.window.event(Event::PointerMoved(at));
+    person.look();
+    // A press that lasts longer than 0.8 s is no click.
+    let step = |person: &mut Person<'_>| {
+        let time = person.window.ctx.input(|i| i.time);
+        person.window.input_mut().time = Some(time + 0.05);
+        person.window.step();
+        person.window.input_mut().time = None;
+    };
+    let ([down, up], [on, off]) = (click_events(at), key_events(Key::ArrowRight));
+    for event in [down, on, off] {
+        person.window.event(event);
+        step(&mut person);
+    }
+    assert_eq!(left(&person), (LAST.to_vec(), LAST[1]));
+    for _ in 0..10 {
+        step(&mut person);
+    }
+    person.window.event(up);
+    step(&mut person);
+    person.look();
+    assert_eq!(left(&person), (LAST.to_vec(), LAST[1]));
+    person.click("This is right");
+    assert_eq!(left(&person).0, [LAST[0], LAST[2]], "after a look");
+}
+
 /// Moving a place says that it is right. The first press of an arrow key shows the last one,
 /// and what comes from the same press, or right after it, comes before a look.
 #[test]
@@ -252,6 +306,25 @@ fn the_keyboard_stays_on_the_button_for_the_next_place() {
         assert_eq!(person.session().frame(), frame);
     }
     assert!(person.window.query_by_label("This is right").is_some());
+}
+
+/// The list is beside the button for the next place until one is chosen. Then others come
+/// between them.
+#[test]
+fn the_keyboard_stays_on_the_place_chosen_in_the_list() {
+    let mut person = person_who_lost_it(Vec2::new(1093.0, 614.0));
+    assert!(person.window.query_by_label("Remove").is_none());
+    person.tab_to("Place to check at");
+    for _ in 0..2 {
+        person.press(Key::Enter);
+        see_picture(&mut person);
+        assert_eq!(left(&person), (LAST.to_vec(), LAST[0]));
+        person.find("Remove");
+        let time = person.session().clock(LAST[0]);
+        let name = format!("Place to check at {time}");
+        let chosen = person.window.get_by_label(&name);
+        assert!(chosen.accesskit_node().is_focused());
+    }
 }
 
 /// Nobody should have to save anything to learn that a result uses them.

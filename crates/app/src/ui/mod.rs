@@ -154,7 +154,8 @@ impl Window {
             keys::act(ui.ctx(), &mut self.desk, dialog, tools, &self.screen);
         }
         asking::watch_keyboard(ui.ctx(), &mut self.screen, !asking);
-        let to_judge = self.desk.session().filter(|_| !asking);
+        let is_covered = asking || asking::is_covered(ui.ctx());
+        let to_judge = self.desk.session().filter(|_| !is_covered);
         let to_judge = to_judge.and_then(Session::place_to_judge);
         self.screen.watch_place(ui.ctx(), to_judge);
         self.tell_tools();

@@ -55,6 +55,13 @@ fn a_curve_leaves_room_for_the_graph_while_tracking_is_stopped() {
             // It is there to be clicked, and not cut off.
             person.find("More detail");
         }
+        // With a place to judge, there are more buttons below the graph.
+        person.click("Next place to check");
+        person.wait("its picture", |p| p.window.state().is_up_to_date());
+        person.find("This is right");
+        let height = LAPTOP.x / LAPTOP_AT_200.x * person.graph_height();
+        person::tell(&format!("GRAPH {height}, a place on show with {unit:?}"));
+        assert!(height >= 150.0, "{height}, a place on show with {unit:?}");
     }
     once_free(|| std::fs::remove_dir_all(&folder));
 }
