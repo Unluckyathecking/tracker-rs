@@ -1,6 +1,6 @@
 //! Following the object from one click.
 
-use super::{Session, Step, Tool};
+use super::{Aim, Session, Step, Tool};
 use crate::model::Job;
 use tracker_core::follow::{self, Target};
 use tracker_core::geom::Point;
@@ -11,6 +11,8 @@ use tracker_core::track::Miss;
 pub(super) struct Following {
     /// Whether the object has been found where it was clicked.
     begun: bool,
+    /// How many points there are if nothing more is found than the click.
+    points: usize,
     /// Where it was first missed, if it has not been found since.
     lost: Option<Trouble>,
 }
@@ -37,6 +39,12 @@ impl Session {
         self.trouble.is_some() && self.tool.is_none() && self.step == Step::Graph
     }
 
+    /// Whether another click is needed and the last one led no further. Marking by hand
+    /// then gets on faster.
+    pub fn is_stuck(&self) -> bool {
+        self.found_nothing && self.aim() == Aim::Object(Tool::Follow)
+    }
+
     /// Whether a run has been asked for and nothing has come of it yet.
     pub(super) fn is_starting(&self) -> bool {
         self.following.is_some_and(|following| !following.begun)
@@ -48,8 +56,12 @@ impl Session {
 
     pub(super) fn follow(&mut self, start: usize, target: Target) {
         self.pause();
+        self.found_nothing = false;
+        let marks = &self.object().marks;
+        let points = marks.len() + usize::from(!marks.contains_key(&start));
         self.following = Some(Following {
             begun: false,
+            points,
             lost: None,
         });
         self.show(start);
@@ -101,9 +113,17 @@ impl Session {
 
     /// Nothing more will come from this run.
     pub fn follow_ended(&mut self) {
-        if self.is_following() {
-            self.leave_run();
+        let Some(following) = self.following else {
+            return;
+        };
+        self.leave_run();
+        if following.begun {
+            let is_more = self.object().marks.len() > following.points;
+            self.found_nothing = self.trouble.is_some() && !is_more;
             self.show_trouble();
+        } else {
+            // The object is in the frame that was clicked, so stay there.
+            self.found_nothing = true;
         }
     }
 
@@ -160,6 +180,7 @@ impl Session {
             object.missed.retain(|f| *f < from);
         });
         self.trouble = None;
+        self.found_nothing = false;
         self.use_tool(Some(self.way_to_mark));
         if !self.is_done(Step::Object) {
             self.step = Step::Object;

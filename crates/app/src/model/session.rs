@@ -88,6 +88,8 @@ pub struct Session {
     playing: Option<f64>,
     following: Option<following::Following>,
     trouble: Option<Trouble>,
+    /// Whether the last click to track the object found nothing new.
+    found_nothing: bool,
     /// The outline while it is being resized.
     resizing: Option<f64>,
     /// A line drawn along something whose length is not yet given.
@@ -138,6 +140,7 @@ impl Session {
             playing: None,
             following: None,
             trouble: None,
+            found_nothing: false,
             resizing: None,
             draft: None,
             length_text: String::new(),
