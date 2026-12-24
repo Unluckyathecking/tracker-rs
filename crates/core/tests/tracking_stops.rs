@@ -570,11 +570,12 @@ fn falls(part: u64, big: bool) {
     }
 }
 
-fn good(part: u64) {
+fn good(part: u64, box_shaped: bool, seeds: std::ops::Range<u64>) {
+    BOX.with(|b| b.set(box_shaped));
     let kinds = [
         "sliding", "falling", "thrown", "swinging", "rolling", "released",
     ];
-    for seed in (9100..9200).filter(|n| n % 4 == part) {
+    for seed in seeds.filter(|n| n % 4 == part) {
         for (n, kind) in kinds.iter().enumerate() {
             for marked in [false, true] {
                 for (large, coloured) in
@@ -587,7 +588,8 @@ fn good(part: u64) {
                     };
                     let look = if marked { "marked" } else { "plain" };
                     let size = if large { "large" } else { "small" };
-                    let head = format!("good {kind} {look} {size} {coloured}|{seed}");
+                    let shape = if box_shaped { "box" } else { "ball" };
+                    let head = format!("good {shape}-{kind} {look} {size} {coloured}|{seed}");
                     // The true size is not known here, but the one given is close.
                     all_stretches(&head, &pictures, &truths, given, (given, 30.0), &|_| 0.0);
                 }
@@ -596,6 +598,7 @@ fn good(part: u64) {
     }
 }
 
+#[allow(dead_code)]
 fn sample() {
     let folder = std::env::temp_dir().join(format!("stops-{}", std::process::id()));
     std::fs::create_dir_all(&folder).unwrap();
@@ -642,10 +645,8 @@ fn lab() {
                 "falls" => falls(part, false),
                 "big" => falls(part, true),
                 _ => {
-                    good(part);
-                    if part == 0 {
-                        sample();
-                    }
+                    good(part, true, 11_000..11_300);
+                    good(part, false, 11_000..11_200);
                 }
             });
         }

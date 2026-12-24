@@ -12,7 +12,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        which: [falls, big, good]
+        which: [good, main]
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
@@ -29,60 +29,15 @@ jobs:
         env:
           WHICH: ${{ matrix.which }}
         run: |
+          if [ ${{ matrix.which }} = main ]; then
+            git fetch -q --depth 1 origin 6cf81d527c02f9f6847f51020eceeb90e67d7f91
+            rm -r crates/core/src
+            git checkout -q FETCH_HEAD -- crates/core/src
+          fi
           cargo test --release -p tracker-core --locked --test tracking_stops -- --nocapture > ${{ matrix.which }}.txt 2>&1
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
           name: stops-${{ matrix.which }}
-          path: "*.txt"
-          retention-days: 1
-  blocks:
-    runs-on: ubuntu-latest
-    timeout-minutes: 45
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - run: rustup show active-toolchain || rustup toolchain install
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          save-if: false
-      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
-        timeout-minutes: 8
-      - timeout-minutes: 38
-        run: |
-          FROM=11000 cargo test --release -p tracker-core --locked --test tracking_apart lab -- --nocapture > blocks.txt 2>&1
-          cargo test --release -p tracker-core --locked --test tracking_apart a_time -- --nocapture > with-time.txt 2>&1
-          NOCHECK=1 cargo test --release -p tracker-core --locked --test tracking_apart a_time -- --nocapture > without-time.txt 2>&1
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: always()
-        with:
-          name: blocks
-          path: "*.txt"
-          retention-days: 1
-  balls:
-    runs-on: ubuntu-latest
-    timeout-minutes: 45
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - run: rustup show active-toolchain || rustup toolchain install
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          save-if: false
-      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
-        timeout-minutes: 8
-      - timeout-minutes: 38
-        run: |
-          cargo test --release -p tracker-core --locked --test tracking_costs --no-run
-          for which in small-grey large-grey small-colour large-colour; do
-            LAB=$which FROM=11000 cargo test --release -p tracker-core --locked --test tracking_costs -- --nocapture > $which.txt 2>&1 &
-          done
-          wait
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: always()
-        with:
-          name: balls
           path: "*.txt"
           retention-days: 1
