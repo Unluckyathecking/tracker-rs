@@ -1,5 +1,7 @@
 //! Fit standard curves to a position against time.
 
+mod guess;
+
 use crate::geom::{Measured, small_sample_widening};
 use nalgebra::{DMatrix, DVector};
 use serde::{Deserialize, Serialize};
@@ -129,7 +131,7 @@ pub fn fit(model: Model, data: &[Datum]) -> Result<Fit, FitError> {
             ..*d
         })
         .collect();
-    let guess = first_guess(model, &data).ok_or(FitError::Undetermined)?;
+    let guess = guess::start(model, &data).ok_or(FitError::Undetermined)?;
     let best = refine(model, &data, guess);
     let (normal, _, chi2) = normal_equations(model, &data, &best);
     let cov = normal.try_inverse().ok_or(FitError::Undetermined)?;
@@ -174,74 +176,6 @@ fn tidy(model: Model, p: &mut [Measured]) {
     }
     if model == Model::DampedSine {
         p[4] = invert(p[4], 1.0);
-    }
-}
-
-/// Best linear mix of the given shapes, and its misfit.
-fn linear(data: &[Datum], shapes: &[&dyn Fn(f64) -> f64]) -> Option<(DVector<f64>, f64)> {
-    let a = DMatrix::from_fn(data.len(), shapes.len(), |i, j| {
-        shapes[j](data[i].time) / data[i].sigma
-    });
-    let b = DVector::from_fn(data.len(), |i, _| data[i].value / data[i].sigma);
-    let c = (a.transpose() * &a)
-        .cholesky()?
-        .solve(&(a.transpose() * &b));
-    let misfit = (&a * &c - b).norm_squared();
-    misfit.is_finite().then_some((c, misfit))
-}
-
-/// Only the frequency and decay rate are hard to guess, so try many of each and
-/// solve for the rest directly.
-fn first_guess(model: Model, data: &[Datum]) -> Option<DVector<f64>> {
-    let span = data.iter().map(|d| d.time).fold(0.0, f64::max);
-    if span <= 0.0 {
-        return None;
-    }
-    let one = |_: f64| 1.0;
-    let best = |tries: Vec<Option<(DVector<f64>, f64)>>| {
-        tries
-            .into_iter()
-            .flatten()
-            .min_by(|a, b| a.1.total_cmp(&b.1))
-            .map(|(p, _)| p)
-    };
-    let wave = |rates: &[f64]| {
-        // From a third of a turn in the whole clip up to three samples a turn.
-        // Half-turn steps are the widest that cannot miss a peak.
-        const MOST_TURNS: usize = 300;
-        let top = (data.len() / 3).clamp(1, MOST_TURNS);
-        let turns = std::iter::once(0.33).chain((1..=2 * top).map(|i| i as f64 / 2.0));
-        let tries = turns.flat_map(|n| {
-            let w = TAU * n / span;
-            rates.iter().map(move |rate| (w, *rate))
-        });
-        best(
-            tries
-                .map(|(w, k)| {
-                    let sin = move |t: f64| (-k * t).exp() * (w * t).sin();
-                    let cos = move |t: f64| (-k * t).exp() * (w * t).cos();
-                    let (c, misfit) = linear(data, &[&one, &sin, &cos])?;
-                    let p = vec![c[0], c[1].hypot(c[2]), c[2].atan2(c[1]), w, k];
-                    Some((DVector::from_vec(p), misfit))
-                })
-                .collect(),
-        )
-    };
-    match model {
-        Model::Line => linear(data, &[&one, &|t| t]).map(|(c, _)| c),
-        Model::Parabola => linear(data, &[&one, &|t| t, &|t| t * t / 2.0]).map(|(c, _)| c),
-        Model::Sine => wave(&[0.0]).map(|p| p.rows(0, 4).into_owned()),
-        Model::DampedSine => wave(&[0.1, 0.5, 1.0, 2.0, 4.0].map(|k| k / span)),
-        Model::Exponential => best(
-            (-20..=20)
-                .filter(|i| *i != 0)
-                .map(|i: i32| {
-                    let k = f64::from(i.signum()) * 0.1 * 1.3f64.powi(i.abs()) / span;
-                    let (c, misfit) = linear(data, &[&one, &move |t| (-k * t).exp()])?;
-                    Some((DVector::from_vec(vec![c[0], c[1], k]), misfit))
-                })
-                .collect(),
-        ),
     }
 }
 
@@ -377,11 +311,27 @@ mod tests {
             (0.8, 1800),
             (0.97, 1800),
             (0.51, 1800),
+            // Many turns, each seen about five times.
+            (0.16, 3600),
         ] {
             let mut rng = Noise::new(5);
             let points = data(n, 1e-4, &mut rng, |t| (TAU * t / period).sin());
             let found = fit(Model::Sine, &points).unwrap();
             assert!((found.parameters[3].value - period).abs() < 0.01 * period);
+        }
+    }
+
+    #[test]
+    fn a_long_gap_does_not_hide_the_period() {
+        let mut rng = Noise::new(8);
+        for (missing, period) in [(120, 0.987), (120, 0.71), (260, 1.13), (260, 0.64)] {
+            let mut points = data(80 + missing, 1e-3, &mut rng, |t| (TAU * t / period).sin());
+            points.drain(40..40 + missing);
+            let found = fit(Model::Sine, &points).unwrap().parameters[3];
+            assert!(
+                (found.value - period).abs() < 0.001 * period,
+                "{found:?} for {period}"
+            );
         }
     }
 

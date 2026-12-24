@@ -111,7 +111,11 @@ impl Add for Cov2 {
     }
 }
 
-/// A value and its standard uncertainty.
+/// A value and its uncertainty.
+///
+/// `sigma` is scaled so that `value` plus or minus 1.96 `sigma` is a 95 %
+/// interval. With plenty of points that is the standard uncertainty; with few it
+/// is wider, because the noise level is then itself uncertain.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Measured {
     pub value: f64,
