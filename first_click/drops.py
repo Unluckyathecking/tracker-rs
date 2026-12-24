@@ -1,6 +1,7 @@
 """Films of dropped objects, taken one by one from a large published archive.
 
     drops.py overview OUT      sheets with the first picture of every film, to choose set-ups by eye
+    drops.py strips OUT ID...  sixteen moments of each of these films, to see what falls and when
     drops.py fetch OUT ID...   the chosen films
 
 The films are PisaBench by C. Li and others, "PISA Experiments: Exploring Physics Post-Training for
@@ -11,6 +12,7 @@ on each part is tested when it is read. Nothing of it is kept here.
 
 import io
 import re
+import subprocess
 import sys
 import urllib.request
 import zipfile
@@ -97,12 +99,38 @@ def overview(archive, out):
     (out / "names.txt").write_text("".join(f"{n} {films[n].file_size}\n" for n in names))
 
 
+def strips(archive, out, wanted):
+    films = members(archive, "movie.mp4")
+    for name in wanted:
+        folder = films[name].filename.rsplit("/", 1)[0] + "/"
+        others = [i.filename[len(folder) :] for i in archive.infolist() if i.filename.startswith(folder)]
+        film = out / f"{name}.mp4"
+        film.write_bytes(archive.read(films[name]))
+        asked = "stream=width,height,avg_frame_rate,nb_read_packets"
+        facts = run("ffprobe", "-v", "error", "-select_streams", "v:0", "-count_packets", "-show_entries", asked,
+                    "-of", "csv=p=0", film).decode().strip()
+        frames = int(facts.split(",")[-1])
+        chosen = sorted({round(k * (frames - 1) / 15) for k in range(16)})
+        pick = "+".join(f"eq(n\\,{f})" for f in chosen)
+        run("ffmpeg", "-v", "error", "-nostdin", "-i", film, "-vf",
+            f"select={pick},scale={SIDE}:-2,tile=8x2", "-frames:v", "1", out / f"{name}.png")
+        film.unlink()
+        with (out / "facts.txt").open("a") as notes:
+            print(name, facts, chosen, [o for o in others if not o.endswith(".jpg")], file=notes)
+
+
+def run(*command):
+    return subprocess.run([str(part) for part in command], check=True, capture_output=True, timeout=300).stdout
+
+
 def main(what, out, *wanted):
     out = Path(out)
     out.mkdir(parents=True, exist_ok=True)
     with zipfile.ZipFile(io.BufferedReader(Remote(), 1 << 16)) as archive:
         if what == "overview":
             return overview(archive, out)
+        if what == "strips":
+            return strips(archive, out, wanted)
         films = members(archive, "movie.mp4")
         for name in wanted:
             (out / f"drop-{name}.mp4").write_bytes(archive.read(films[name]))
