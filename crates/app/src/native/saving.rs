@@ -21,13 +21,15 @@ impl LastSeen {
     }
 
     /// Whether saving here loses nothing. Compares what is in the file, as its time
-    /// can change by itself, or stay when it should not.
-    fn is_unchanged(&self, file: &Path) -> bool {
+    /// can change by itself, or stay when it should not. Not even that can be told
+    /// while something else keeps the file from being read.
+    fn is_unchanged(&self, file: &Path) -> io::Result<bool> {
         match Project::open(file) {
-            Ok(now) => self.projects().get(file) == Some(&now),
-            Err(ProjectError::Io(why)) => why.kind() == io::ErrorKind::NotFound,
+            Ok(now) => Ok(self.projects().get(file) == Some(&now)),
+            Err(ProjectError::Io(why)) if why.kind() == io::ErrorKind::NotFound => Ok(true),
+            Err(ProjectError::Io(why)) => Err(why),
             // It is no longer one of our projects.
-            Err(_) => false,
+            Err(_) => Ok(false),
         }
     }
 }
@@ -48,8 +50,15 @@ pub fn save(
         Ok(bytes) => bytes,
         Err(why) => return News::Failed(why.to_string()),
     };
-    if !replace && !seen.is_unchanged(&to) {
-        return News::ChangedElsewhere { to, version };
+    let may_write = if replace {
+        Ok(true)
+    } else {
+        seen.is_unchanged(&to)
+    };
+    match may_write {
+        Ok(true) => {}
+        Ok(false) => return News::ChangedElsewhere { to, version },
+        Err(why) => return not_written(&why),
     }
     if let Err(why) = write_whole(&to, &bytes) {
         return not_written(&why);
