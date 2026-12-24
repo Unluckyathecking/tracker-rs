@@ -16,7 +16,7 @@ const COMMON: [Model; 2] = [Model::Line, Model::Parabola];
 /// scroll, and the graph keeps the rest.
 fn share(room: f32) -> f32 {
     if room < 220.0 {
-        26.0
+        30.0
     } else {
         0.45 * room - 34.0
     }
@@ -25,20 +25,22 @@ fn share(room: f32) -> f32 {
 pub fn show(ui: &mut Ui, session: &mut Session, room: f32) {
     curves(ui, session);
     let height = share(room);
+    // A deeper one would dim the only line that shows in a short window.
+    ui.spacing_mut().scroll.fade.size = 6.0;
     ScrollArea::vertical()
         .max_height(height)
         .min_scrolled_height(height)
         .auto_shrink([false, true])
         .show(ui, |ui| {
-            if session.kind() != Kind::Position {
-                smoothing(ui, session);
-            }
             match session.fit() {
                 Some((axis, Ok(fit))) => numbers(ui, session, fit, axis),
                 Some((_, Err(why))) => {
                     ui.label(why);
                 }
                 None => {}
+            }
+            if session.kind() != Kind::Position {
+                smoothing(ui, session);
             }
             for note in &session.analysis().notes {
                 ui.label(RichText::new(format!("Note: {note}")).small().weak());

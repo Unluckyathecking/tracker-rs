@@ -22,7 +22,9 @@ pub fn show(ui: &mut Ui, session: &mut Session, screen: &mut Screen) {
     let response = canvas(ui, session, view);
     let target = point(ui, &response, session, screen, view);
     overlay::show(ui, session, screen, view);
-    if let Some(target) = target {
+    // Tracking finds the middle by itself, and the loupe would hide what to click.
+    let exact = session.aim() != Aim::Follow || screen.cross.is_some();
+    if let Some(target) = target.filter(|_| exact) {
         overlay::loupe(ui, screen, view, target);
     }
 }

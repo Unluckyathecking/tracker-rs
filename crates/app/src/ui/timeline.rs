@@ -181,7 +181,8 @@ fn slow_motion(ui: &mut Ui, session: &mut Session) {
 fn speeds(ui: &mut Ui, session: &mut Session, filmed_at: Option<f64>) {
     ui.set_max_width(250.0);
     let why = "If the clip plays in slow motion, times are too long. Say how many frames a second it was filmed at.";
-    ui.add(Label::new(why).halign(Align::Min));
+    // Outside the menu's own layout, which stretches the lines.
+    ui.vertical(|ui| ui.label(why));
     ui.spacing_mut().button_padding = vec2(8.0, 4.0);
     let plain = ui.selectable_label(filmed_at.is_none(), "Not slow motion");
     if plain.clicked() {

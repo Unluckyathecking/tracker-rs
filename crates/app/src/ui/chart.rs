@@ -11,7 +11,7 @@ use eframe::egui::{
 };
 use egui_plot::{
     AxisHints, FilledArea, Line, MarkerShape, Plot, PlotPoint, PlotPoints, PlotResponse,
-    PlotTransform, PlotUi, Points, VLine,
+    PlotTransform, PlotUi, Points, VLine, uniform_grid_spacer,
 };
 use tracker_core::geom::Measured;
 
@@ -105,6 +105,8 @@ fn plot(ui: &mut Ui, graph: &Graph, now: Option<Dot>) -> PlotResponse<()> {
     Plot::new("graph")
         .custom_x_axes(vec![time])
         .custom_y_axes(vec![value])
+        .x_grid_spacer(uniform_grid_spacer(|grid| steps(4.5 * grid.base_step_size)))
+        .y_grid_spacer(uniform_grid_spacer(|grid| steps(2.5 * grid.base_step_size)))
         .grid_color(p.line)
         .grid_fade(0.6)
         .allow_zoom(false)
@@ -117,6 +119,17 @@ fn plot(ui: &mut Ui, graph: &Graph, now: Option<Dot>) -> PlotResponse<()> {
         .set_margin_fraction(vec2(0.04, 0.09))
         .label_formatter(|_| None)
         .show(ui, |plot| draw(plot, graph, now, p.data, p.fit, p.now))
+}
+
+/// Round steps between the lines, at least this far apart, so that each has room
+/// for its number.
+fn steps(least: f64) -> [f64; 3] {
+    let least = least.max(1e-12);
+    let ten = 10f64.powf(least.log10().floor());
+    let round = [1.0, 2.0, 5.0, 10.0].map(|by| by * ten);
+    let step = round.into_iter().find(|step| *step >= least);
+    let step = step.unwrap_or(10.0 * ten);
+    [step, 10.0 * step, 100.0 * step]
 }
 
 fn draw(
@@ -227,4 +240,18 @@ fn finish(session: &mut Session, handle: Handle) {
     handle
         .response
         .on_hover_text("Drag to fit only part of the motion.");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::steps;
+
+    #[test]
+    fn lines_are_a_round_step_apart() {
+        for (least, step) in [(0.03, 0.05), (1.0, 1.0), (1.2, 2.0), (70.0, 100.0)] {
+            let [first, second, _] = steps(least);
+            assert!((first / step - 1.0).abs() < 1e-9, "{least}: {first}");
+            assert!((second / step - 10.0).abs() < 1e-9);
+        }
+    }
 }
