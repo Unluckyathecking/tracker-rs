@@ -47,6 +47,28 @@ pub struct Row {
     click: Vector,
 }
 
+impl Row {
+    /// The same place, with the error of its click as its own.
+    fn alone(&self) -> Self {
+        let with_click =
+            |own: Measured, click: Measured| Measured::new(own.value, own.sigma.hypot(click.sigma));
+        let Vector { x, y } = self.state.position;
+        let position = Vector {
+            x: with_click(x, self.click.x),
+            y: with_click(y, self.click.y),
+        };
+        Self {
+            state: State {
+                position,
+                ..self.state
+            },
+            run: None,
+            click: Vector::default(),
+            ..*self
+        }
+    }
+}
+
 /// A place that the user left out. It is shown, but nothing is worked out from it.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct LeftOut {
@@ -178,7 +200,7 @@ impl Analysis {
     /// single run gets no note, even if the curve has quite the wrong shape for it.
     pub fn fit_with_notes(&self, choice: FitChoice) -> Result<(Fit, Vec<String>), FitError> {
         let runs = self.runs(choice);
-        let is_zero = |row: &&Row| self.zero.frame == Some(row.frame);
+        let is_zero = |row: &Row| self.zero.frame == Some(row.frame);
         let zero = runs.first().and_then(|run| run.iter().position(is_zero));
         let (mut found, curve) = fit_runs_from(choice.model, &data(choice, &runs), 0.0, zero)?;
         // Separate clicks don't share errors, so few of them hide none. A link that was
@@ -188,7 +210,7 @@ impl Analysis {
         }
         // Every model starts with the height it is drawn at. The click of that run and
         // the zero move it up or down, however many points there are.
-        let clicks = choice.along(self.zero.clicks(runs[0][0])).sigma;
+        let clicks = choice.along(self.zero.clicks(&runs[0][0])).sigma;
         let shift = match zero {
             Some(_) => clicks,
             None => clicks.hypot(choice.along(self.zero.scatter).sigma),
@@ -261,22 +283,31 @@ impl Analysis {
 
     /// The rows that a curve is drawn through, by run. It goes through the first, the
     /// run that says most about where it is.
-    fn runs(&self, choice: FitChoice) -> Vec<Vec<&Row>> {
+    fn runs(&self, choice: FitChoice) -> Vec<Vec<Row>> {
         let (from, to) = choice.between.unwrap_or((f64::NEG_INFINITY, f64::INFINITY));
-        let mut runs: BTreeMap<Option<u32>, Vec<&Row>> = BTreeMap::new();
-        for row in &self.rows {
-            if (from..=to).contains(&row.video_time) {
-                runs.entry(row.run).or_default().push(row);
-            }
+        let is_in = |row: &&Row| (from..=to).contains(&row.video_time);
+        let mut sizes: BTreeMap<Option<u32>, usize> = BTreeMap::new();
+        for row in self.rows.iter().filter(is_in) {
+            *sizes.entry(row.run).or_default() += 1;
         }
-        let mut runs: Vec<Vec<&Row>> = runs.into_values().collect();
+        let mut runs: BTreeMap<Option<u32>, Vec<Row>> = BTreeMap::new();
+        for row in self.rows.iter().filter(is_in) {
+            // The only place of its run in this part shares its click with no other here.
+            let row = if sizes[&row.run] == 1 {
+                row.alone()
+            } else {
+                *row
+            };
+            runs.entry(row.run).or_default().push(row);
+        }
+        let mut runs: Vec<Vec<Row>> = runs.into_values().collect();
         runs.sort_by_key(|run| std::cmp::Reverse(run.len()));
         runs
     }
 
-    fn off_the_curve(&self, choice: FitChoice, runs: &[Vec<&Row>], found: &Fit) -> Vec<String> {
-        let click = |run: &[&Row]| choice.along(run[0].click).sigma;
-        let told = |(run, offset): (&Vec<&Row>, &Option<Measured>)| {
+    fn off_the_curve(&self, choice: FitChoice, runs: &[Vec<Row>], found: &Fit) -> Vec<String> {
+        let click = |run: &[Row]| choice.along(run[0].click).sigma;
+        let told = |(run, offset): (&Vec<Row>, &Option<Measured>)| {
             let offset = (*offset)?;
             let clicks = click(run).hypot(click(&runs[0]));
             let far = offset.value.abs() > UNLIKELY * offset.sigma.hypot(clicks);
@@ -287,8 +318,8 @@ impl Analysis {
     }
 }
 
-fn data(choice: FitChoice, runs: &[Vec<&Row>]) -> Vec<Vec<Datum>> {
-    let datum = |row: &&Row| {
+fn data(choice: FitChoice, runs: &[Vec<Row>]) -> Vec<Vec<Datum>> {
+    let datum = |row: &Row| {
         let m = choice.along(row.state.position);
         Datum {
             time: row.state.time,
