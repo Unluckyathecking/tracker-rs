@@ -52,6 +52,24 @@ fn what_no_uncertainty_covers_stays_in_sight() {
     }
 }
 
+/// The graph gives way to explanations only if somebody wants them.
+#[test]
+fn explanations_get_more_room_when_they_are_asked_for() {
+    let mut person = Person::at(Vec2::new(1200.0, 720.0));
+    graph_the_sample(&mut person);
+    person.click("Parabola");
+    draw(&mut person, Kind::Velocity);
+    let by_itself = person.graph_height();
+    // Closed, and opened again.
+    person.click("More detail");
+    person.click("More detail");
+    let asked_for = person.graph_height();
+    assert!(
+        by_itself >= 250.0 && by_itself - asked_for > 30.0,
+        "{by_itself} {asked_for}"
+    );
+}
+
 /// The readout above the graph and the band around its points have one too.
 #[test]
 fn plus_or_minus_is_explained_without_a_curve() {
