@@ -94,10 +94,18 @@ fn still_saving(ctx: &Context, desk: &mut Desk) {
         Some(Leaving::Quit) => ("The window closes", "Close without waiting"),
         _ => ("The other one opens", "Open without waiting"),
     };
+    // Nobody keeps a copy of a table.
+    let rest = match (desk.is_saving_work(), desk.keeps_copies) {
+        (false, _) => "",
+        (true, true) => {
+            " Work that was not saved is then offered the next time the program starts."
+        }
+        (true, false) => " Work that was not saved is then lost.",
+    };
     let response = modal(ctx, |ui| {
         ui.heading("Still saving");
         ui.label(format!(
-            "{then} as soon as your file is written. If you do not wait, the file may be missing or out of date. Work that was not saved is then offered the next time the program starts."
+            "{then} as soon as your file is written. If you do not wait, the file may be missing or out of date.{rest}"
         ));
         ui.add_space(8.0);
         ui.horizontal_wrapped(|ui| {
@@ -184,7 +192,7 @@ fn left_behind(ctx: &Context, desk: &mut Desk) {
         if let Some(why) = refused {
             ui.label(RichText::new(why).color(palette(ui).on_alert));
         }
-        ui.label("The program stopped before this was saved.");
+        ui.label("This may not have been saved.");
         let room = (ui.ctx().content_rect().height() - 230.0).max(80.0);
         ScrollArea::vertical().max_height(room).show(ui, |ui| {
             for one in &offered {
