@@ -6,8 +6,8 @@ use super::remarks::say;
 use super::theme::palette;
 use crate::model::Session;
 use eframe::egui::{
-    Area, Context, Id, Key, Modifiers, Order, Popup, PopupCloseBehavior, Response, Sense, Stroke,
-    TextEdit, Ui,
+    Area, Context, Event, Id, Key, Modifiers, Order, PointerButton, Popup, PopupCloseBehavior,
+    Response, Sense, Stroke, TextEdit, Ui,
     accesskit::Live,
     containers::menu::{MenuButton, MenuConfig},
     vec2,
@@ -18,6 +18,7 @@ const SPEEDS: [f64; 4] = [120.0, 240.0, 480.0, 960.0];
 
 const NOT_A_SPEED: &str =
     "This is not a speed, so nothing was set. Type one number from 1 to 100000, such as 240.";
+const TWO_MEANINGS: &str = "A comma before three digits can mean two things, so nothing was set. Use a point for the decimals, as in 29.97.";
 
 /// The box for a speed that is not in the list, while the list is open.
 #[derive(Clone)]
@@ -25,7 +26,8 @@ struct Other {
     /// What was in it at first, which is nobody's choice.
     before: String,
     text: String,
-    is_refused: bool,
+    /// Why it could not be used.
+    refused: Option<&'static str>,
     wants_keyboard: bool,
     /// Whether the next key replaces all of it.
     is_replaced: bool,
@@ -39,7 +41,7 @@ impl Other {
         Self {
             text: before.clone(),
             before,
-            is_refused: false,
+            refused: None,
             wants_keyboard: false,
             is_replaced: false,
         }
@@ -54,26 +56,35 @@ impl Other {
         if !self.is_typed() {
             return true;
         }
-        let rate = speed(&self.text);
-        if rate.is_some() {
-            session.set_filmed_at(rate);
-            session.settle();
+        match speed(&self.text) {
+            Ok(rate) => {
+                session.set_filmed_at(Some(rate));
+                session.settle();
+                self.refused = None;
+            }
+            Err(why) => self.refused = Some(why),
         }
-        self.is_refused = rate.is_none();
-        self.wants_keyboard = self.is_refused;
-        !self.is_refused
+        self.wants_keyboard = self.refused.is_some();
+        !self.wants_keyboard
     }
 
     /// As [`Self::take`] does, but whoever leaves again has read why it was refused.
     fn leave(&mut self, session: &mut Session) -> bool {
-        let is_told = self.is_refused;
+        let is_told = self.refused.is_some();
         self.take(session) || is_told
     }
 }
 
-fn speed(text: &str) -> Option<f64> {
-    let rate: f64 = text.trim().parse().ok()?;
-    (1.0..=100_000.0).contains(&rate).then_some(rate)
+/// A decimal comma does as well as a point, but "1,000" may be a thousand.
+fn speed(text: &str) -> Result<f64, &'static str> {
+    let text = text.trim();
+    let after = text.split_once(',').map(|(_, after)| after);
+    if after.is_some_and(|after| after.len() == 3 && after.parse::<u32>().is_ok()) {
+        return Err(TWO_MEANINGS);
+    }
+    let rate: f64 = text.replace(',', ".").parse().map_err(|_| NOT_A_SPEED)?;
+    let is_sensible = (1.0..=100_000.0).contains(&rate);
+    is_sensible.then_some(rate).ok_or(NOT_A_SPEED)
 }
 
 pub fn button(ui: &mut Ui, session: &mut Session, told: &Told, is_short: bool) {
@@ -90,7 +101,7 @@ pub fn button(ui: &mut Ui, session: &mut Session, told: &Told, is_short: bool) {
     match keep_to_the_list(ui.ctx(), is_open) {
         Some(Outside::Click) if other.leave(session) => Popup::close_id(ui.ctx(), popup),
         // The click has taken the keyboard away from the box.
-        Some(_) => other.wants_keyboard |= other.is_refused,
+        Some(_) => other.wants_keyboard |= other.refused.is_some(),
         None => {}
     }
     // The button closes it too, without the mouse.
@@ -154,12 +165,31 @@ fn keep_to_the_list(ctx: &Context, is_open: bool) -> Option<Outside> {
     }
     let click = cover(ctx);
     if !is_open || !click.clicked() {
-        None
-    } else if click.double_clicked() || click.triple_clicked() {
-        Some(Outside::Again)
-    } else {
-        Some(Outside::Click)
+        return None;
     }
+    let count = match (click.triple_clicked(), click.double_clicked()) {
+        (true, _) => 3,
+        (_, true) => 2,
+        _ => 1,
+    };
+    // On a slow computer both clicks can come in one frame, and are new then.
+    let is_new = ctx.input(|i| i.events.iter().filter(|e| is_release(e)).count()) >= count;
+    Some(if is_new {
+        Outside::Click
+    } else {
+        Outside::Again
+    })
+}
+
+fn is_release(event: &Event) -> bool {
+    matches!(
+        event,
+        Event::PointerButton {
+            pressed: false,
+            button: PointerButton::Primary,
+            ..
+        }
+    )
 }
 
 /// Over everything but the list.
@@ -204,9 +234,9 @@ fn speeds(ui: &mut Ui, session: &mut Session, other: &mut Other) {
     if another(ui, other) && other.take(session) {
         ui.close();
     }
-    if other.is_refused {
+    if let Some(why) = other.refused {
         ui.vertical(|ui| {
-            let why = say(ui, NOT_A_SPEED, true);
+            let why = say(ui, why, true);
             // A screen reader reads it out.
             ui.ctx()
                 .accesskit_node_builder(why.id, |node| node.set_live(Live::Assertive));
@@ -240,10 +270,14 @@ fn another(ui: &mut Ui, other: &mut Other) -> bool {
         other.is_replaced = ui.input(|i| i.pointer.any_down());
     }
     if field.changed() {
-        other.is_refused = false;
+        other.refused = None;
     }
-    let (enter, tab) = ui.input(|i| (i.key_pressed(Key::Enter), i.key_pressed(Key::Tab)));
-    field.lost_focus() && (enter || (tab && other.is_typed()))
+    let (enter, tab, shift) = ui.input(|i| {
+        let pressed = |key| i.key_pressed(key);
+        (pressed(Key::Enter), pressed(Key::Tab), i.modifiers.shift)
+    });
+    // It is the last in the list, so Tab leaves that too.
+    field.lost_focus() && (enter || (tab && (other.is_typed() || !shift)))
 }
 
 #[cfg(test)]
@@ -252,13 +286,23 @@ mod tests {
 
     #[test]
     fn a_speed_is_one_number() {
-        for (text, rate) in [("240", 240.0), (" 29.97 ", 29.97), ("1", 1.0)] {
-            assert_eq!(speed(text), Some(rate));
+        for (text, rate) in [
+            ("240", 240.0),
+            (" 29.97 ", 29.97),
+            ("29,97", 29.97),
+            ("239,8", 239.8),
+            ("59,9401", 59.9401),
+            ("1", 1.0),
+        ] {
+            assert_eq!(speed(text), Ok(rate));
+        }
+        for text in ["1,000", "29,970", "240,000", " 1,000 "] {
+            assert_eq!(speed(text), Err(TWO_MEANINGS), "{text}");
         }
         for text in [
-            "", "fast", "24 30", "1 000", "29,97", "0", "-240", "inf", "NaN",
+            "", "fast", "24 30", "1 000", "1,000.5", "1,2,3", "0", "-240", "inf", "NaN",
         ] {
-            assert_eq!(speed(text), None, "{text}");
+            assert_eq!(speed(text), Err(NOT_A_SPEED), "{text}");
         }
     }
 }
