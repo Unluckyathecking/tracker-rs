@@ -77,6 +77,16 @@ impl Session {
         note.map(String::as_str)
     }
 
+    /// What to do about curves through places of the others that only moved fast.
+    pub(super) fn advice_on_others(&self) -> impl Iterator<Item = String> {
+        let others = self.worked.others.iter();
+        let others = others.filter(|other| other.analysis.reason.is_advice());
+        others.filter_map(|other| {
+            let name = &self.worked.objects[other.place].name;
+            Some(format!("{name}: {}", other.unchecked.as_ref()?))
+        })
+    }
+
     /// What to be wary of in the objects that are not chosen. Only what is about the scale or
     /// the video is the same for all, and told once.
     pub(super) fn notes_on_others(&self) -> Vec<String> {
@@ -90,7 +100,9 @@ impl Session {
                 .iter()
                 .filter(|doubt| doubt.is_warning());
             each.extend(doubts.map(|doubt| format!("{name}: {doubt}")));
-            let notes = other.unchecked.iter().chain(&other.analysis.notes);
+            let unchecked = other.unchecked.iter();
+            let unchecked = unchecked.filter(|_| !other.analysis.reason.is_advice());
+            let notes = unchecked.chain(&other.analysis.notes);
             let new = notes.filter(|note| !told.contains(note) && !note.contains(ELSEWHERE));
             each.extend(new.map(|note| format!("{name}: {note}")));
         }

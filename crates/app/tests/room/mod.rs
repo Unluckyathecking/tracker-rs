@@ -51,7 +51,7 @@ fn a_curve_leaves_room_for_the_graph_while_tracking_is_stopped() {
             let is_right = curve == "Parabola";
             let is_known = !person.sees("uncertainty\u{a0}not\u{a0}known");
             assert_eq!(is_known, is_right, "{curve} with {unit:?}");
-            assert!(person.sees("The curve uses 5 unchecked places."));
+            assert!(person.sees("The object was lost, and it moved fast for its size"));
             // It is there to be clicked, and not cut off.
             person.find("More detail");
         }
