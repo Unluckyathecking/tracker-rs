@@ -28,6 +28,19 @@ impl Pose {
     pub fn place(&self, offset: Point) -> Point {
         self.centre + offset.rotated(self.angle) * self.size
     }
+
+    /// The uncertainty of a point fixed to the object, as it is in the picture.
+    pub fn carry(&self, cov: Cov2) -> Cov2 {
+        let (sin, cos) = self.angle.sin_cos();
+        cov.through([[cos, -sin], [sin, cos]].map(|row| row.map(|v| v * self.size)))
+    }
+
+    /// Furthest that anything within `radius` moves on going to another pose.
+    pub fn change(&self, other: &Self, radius: f64) -> f64 {
+        let turned = (other.angle - self.angle).abs() * self.size;
+        let grown = (other.size - self.size).abs();
+        self.centre.distance(other.centre) + radius * (turned + grown)
+    }
 }
 
 /// Coarsest level: the radius still covers this many pixels.

@@ -178,7 +178,7 @@ impl Pattern {
                 from,
                 &self.explain(&self.sample(crop, last), &self.all),
             )?;
-            if pose.centre.distance(last.centre) < 10.0 * SETTLED {
+            if last.change(&pose, self.radius) < 10.0 * SETTLED {
                 break;
             }
         }
@@ -189,7 +189,7 @@ impl Pattern {
             let last = pose;
             let seen = self.sample(crop, last);
             pose = self.improve(last, from, &self.explain(&seen, &trust))?;
-            if pose.centre.distance(last.centre) < SETTLED {
+            if last.change(&pose, self.radius) < SETTLED {
                 break;
             }
             trust = self.judge_samples(&seen, &trust)?;
@@ -298,12 +298,10 @@ impl Pattern {
         let both = sum(&|k| self.columns[k][CONTRAST] * (seen[k] - mean));
         let (left, gain) = self.misfit(&seen, trust);
         let cov = self.position_cov(&left, gain, trust);
-        let (sin, cos) = pose.angle.sin_cos();
-        let turned = cov.through([[cos, -sin], [sin, cos]].map(|r| r.map(|v| v * pose.size)));
         Match {
             pose,
             score: both / (own * theirs).sqrt().max(f64::MIN_POSITIVE),
-            cov: turned,
+            cov: pose.carry(cov),
         }
     }
 

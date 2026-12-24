@@ -6,6 +6,7 @@
 mod crop;
 mod find;
 mod kernel;
+mod look;
 mod pattern;
 mod view;
 
@@ -14,8 +15,9 @@ pub use find::{MAX_RADIUS, MIN_RADIUS, Object};
 use crate::geom::{Cov2, Point};
 use crate::image::Yuv;
 use crop::{Crop, Region};
+use look::{Look, Sight, TOO_CLOSE};
 use std::fmt;
-use view::{Match, Pose, View};
+use view::Pose;
 
 /// Where the object was found.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -80,9 +82,6 @@ const CHANGING: f64 = 0.95;
 /// may have been learnt.
 const STILL_THE_OBJECT: f64 = 0.6;
 
-/// Two places closer in score than this cannot be told apart.
-const TOO_CLOSE: f64 = 0.03;
-
 /// Fastest change of size believed, as a fraction per picture. Something hiding
 /// part of the object can look like a faster one.
 const RESIZING: f64 = 0.05;
@@ -90,94 +89,13 @@ const RESIZING: f64 = 0.05;
 /// Worst standard uncertainty accepted, in pixels.
 const MAX_SIGMA: f64 = 1.0;
 
-/// A view, and how the followed point sits in it.
-struct Look {
-    view: View,
-    /// From the middle of the view to the point.
-    offset: Point,
-    angle: f64,
-    size: f64,
-    cov: Cov2,
-}
-
-impl Look {
-    fn take(image: &Yuv, object: &Object, fix: &Fix) -> Option<Self> {
-        let radius = object.radius * fix.size;
-        let view = View::new(image, object.plane, fix.centre, radius)?;
-        Some(Self {
-            offset: fix.centre - view.middle(),
-            view,
-            angle: fix.angle,
-            size: fix.size,
-            cov: fix.cov,
-        })
-    }
-
-    /// How the view would be posed with the object as given.
-    fn posed(&self, object: Pose) -> Pose {
-        let (angle, size) = (object.angle - self.angle, object.size / self.size);
-        Pose {
-            centre: object.centre - self.offset.rotated(angle) * size,
-            angle,
-            size,
-        }
-    }
-
-    fn read(&self, found: Match) -> Fix {
-        Fix {
-            centre: found.pose.place(self.offset),
-            cov: found.cov + self.cov,
-            score: found.score,
-            angle: self.angle + found.pose.angle,
-            size: self.size * found.pose.size,
-        }
-    }
-
-    /// Good matches near where the object should be, in no order.
-    fn matches(&self, crops: &[Crop], near: Pose, reach: f64) -> Vec<Fix> {
-        // Correlation on coarse pixels is only a guide, so refine any close rival.
-        const RIVAL: f64 = 0.2;
-        let from = self.posed(near);
-        let candidates = self.view.search(crops, from, reach);
-        let best = candidates.first().map_or(0.0, |c| c.score);
-        candidates
-            .iter()
-            .filter(|c| c.score > best - RIVAL)
-            .filter_map(|c| {
-                let centre = c.centre;
-                self.view.refine(crops, Pose { centre, ..from })
-            })
-            .map(|m| self.read(m))
-            .collect()
-    }
-
-    /// The best match, preferring near to far, unless another is as good.
-    fn find(&self, crops: &[Crop], near: Pose, reach: f64) -> Result<Fix, Miss> {
-        const FAR_COST: f64 = 0.1;
-        let worth = |f: &Fix| {
-            let far = (f.centre.distance(near.centre) / reach).min(1.0);
-            f.score - FAR_COST * far * far
-        };
-        let mut fixes = self.matches(crops, near, reach);
-        fixes.sort_by(|a, b| worth(b).total_cmp(&worth(a)));
-        let first = *fixes.first().ok_or(Miss::Unlike)?;
-        let apart = 0.5 * self.view.radius();
-        let rival = fixes
-            .iter()
-            .find(|f| f.centre.distance(first.centre) > apart);
-        match rival {
-            Some(r) if worth(&first) - worth(r) < TOO_CLOSE && r.score > ALIKE => {
-                Err(Miss::Ambiguous)
-            }
-            _ => Ok(first),
-        }
-    }
-}
-
-/// A find, and the view that made it.
-struct Sight<'a> {
-    fix: Fix,
-    by: &'a Look,
+/// How far a place is from where something may have got to since it was seen at
+/// `from`: anywhere between staying put and moving as the followed object did. An
+/// object struck by its twin gives it part of that movement.
+fn off_path(place: Point, from: Point, path: Point) -> f64 {
+    let d = place - from;
+    let share = (d.x * path.x + d.y * path.y) / path.length().powi(2).max(f64::MIN_POSITIVE);
+    d.distance(path * share.clamp(0.0, 1.0))
 }
 
 /// The object's last known state.
@@ -255,11 +173,11 @@ impl Tracker {
             if surprise(&sight) > radius + 0.5 * moved {
                 return Err(Miss::Ambiguous);
             }
-            return self.unless_twin(sight, expected);
+            return self.unless_twin(image, sight, expected);
         }
         match self.look(image, expected, near, ALIKE) {
             Ok(sight) if surprise(&sight) <= 0.5 * radius => Ok(sight.fix),
-            Ok(sight) => self.unless_twin(sight, expected),
+            Ok(sight) => self.unless_twin(image, sight, expected),
             Err(Miss::Unlike) => {
                 let far = match self.known.rates {
                     Some(_) => 4.0 * radius + 3.0 * moved,
@@ -267,7 +185,7 @@ impl Tracker {
                     None => 8.0 * radius,
                 };
                 let sight = self.look(image, expected, far, VERY_ALIKE)?;
-                self.unless_twin(sight, expected)
+                self.unless_twin(image, sight, expected)
             }
             Err(why) => Err(why),
         }
@@ -275,14 +193,18 @@ impl Tracker {
 
     /// Doubt a surprising find if it could be something else that looked like the
     /// object and was already there when the object was last seen.
-    fn unless_twin(&self, Sight { fix, by }: Sight, expected: Pose) -> Result<Fix, Miss> {
+    fn unless_twin(
+        &self,
+        image: &Yuv,
+        Sight { fix, by }: Sight,
+        expected: Pose,
+    ) -> Result<Fix, Miss> {
         const ALMOST_AS_GOOD: f64 = 0.1;
         let known = self.known.pose;
         let radius = self.object.radius * known.size;
-        let moved = expected.centre - known.centre;
-        // The twin may have stayed put or moved along with the object, and may be
-        // turned another way.
-        let before = [fix.centre, fix.centre - moved].map(|centre| Pose {
+        let path = expected.centre - known.centre;
+        // A twin may be turned another way, so look for it as it was found too.
+        let before = [fix.centre, fix.centre - path].map(|centre| Pose {
             centre,
             ..fix.pose()
         });
@@ -296,13 +218,36 @@ impl Tracker {
             .chain(by.matches(&crops, known, reach));
         // Our own prediction must explain the find clearly better than a twin.
         let surprise = fix.centre.distance(expected.centre);
-        let twin = alike.into_iter().any(|f| {
-            let off = |p: Point| fix.centre.distance(p);
-            f.centre.distance(known.centre) > radius
-                && f.score > fix.score - ALMOST_AS_GOOD
-                && off(f.centre).min(off(f.centre + moved)) < 2.0 * surprise
-        });
-        if twin { Err(Miss::Ambiguous) } else { Ok(fix) }
+        let doubtful = alike
+            .into_iter()
+            .filter(|twin| away(&twin.pose()) > radius)
+            .filter(|twin| twin.score > fix.score - ALMOST_AS_GOOD)
+            .filter(|twin| off_path(fix.centre, twin.centre, path) < 2.0 * surprise)
+            .any(|twin| self.misses > 0 || !self.seen_elsewhere(image, by, &twin, &fix, path));
+        if doubtful {
+            Err(Miss::Ambiguous)
+        } else {
+            Ok(fix)
+        }
+    }
+
+    /// Whether something in this picture other than the find accounts for the twin
+    /// better, as when two equal balls collide in full view.
+    fn seen_elsewhere(&self, image: &Yuv, by: &Look, twin: &Fix, fix: &Fix, path: Point) -> bool {
+        let radius = self.object.radius * self.known.pose.size;
+        let near = Pose {
+            centre: twin.centre + path * 0.5,
+            ..twin.pose()
+        };
+        let reach = 2.0 * radius + 0.5 * path.length();
+        let off = |place: Point| off_path(place, twin.centre, path);
+        by.matches(&self.crops(image, near.centre, reach), near, reach)
+            .iter()
+            .any(|other| {
+                other.centre.distance(fix.centre) > radius
+                    && other.score > VERY_ALIKE
+                    && off(other.centre) < off(fix.centre)
+            })
     }
 
     fn expected(&self, time: f64) -> Pose {

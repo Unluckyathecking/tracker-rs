@@ -61,7 +61,7 @@ The test object is a disc of radius 12 to 20 px with a marking, contrast at leas
 | Position error after lossy compression (MPEG-4, quality 3) | RMS at most 0.15 px |
 | `g` from a rendered 1 s throw, uneven timing, noise of 5 grey levels | within 0.5 % |
 | Stated 95 % intervals for distance moved, speed and acceleration, tracked throws, at least 200 scenes | hold the truth 90 to 98 % of the time |
-| Object hidden beside an identical one | never swapped |
+| Object hidden beside an identical one, or colliding with it | never swapped |
 | Object fully hidden for 5 or more frames, or leaving the frame, 50 random scenes | no confident point more than 3 px wrong |
 | The same scenes with nothing in the way | flagged in at most 2 of 50 |
 | Open to CSV as a scripted UI test | at most 8 user actions |
