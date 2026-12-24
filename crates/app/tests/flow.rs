@@ -440,7 +440,8 @@ fn losing_the_object_stops_and_one_click_carries_on() {
     person.click_at(pos2(x, tape.center().y));
     assert_eq!(person.session().frame(), seen);
     person.wait("its picture", |p| p.window.state().is_up_to_date());
-    person.click_the_circle_at(demo::pixel(seen as f64 / 60.0));
+    let has_asked = person.click_the_circle_at(demo::pixel(seen as f64 / 60.0));
+    assert!(!has_asked, "it took another click");
     person.wait("tracking to end", |p| p.is_tracked());
     assert_eq!(person.session().trouble(), None);
     let marks = &person.session().object().marks;

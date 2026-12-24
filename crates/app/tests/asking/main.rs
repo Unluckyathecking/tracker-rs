@@ -82,6 +82,10 @@ fn quick_click(person: &mut Person<'_>, at: Pos2) {
 /// A finger is nowhere before it comes down, and again once it is lifted.
 fn tap(person: &mut Person<'_>, at: Point) {
     let at = person.on_screen(at);
+    tap_at(person, at);
+}
+
+fn tap_at(person: &mut Person<'_>, at: Pos2) {
     let down = Event::PointerButton {
         pos: at,
         button: PointerButton::Primary,
@@ -126,7 +130,7 @@ fn show_circle(person: &mut Person<'_>, held: &Held, seconds: f32) -> (Pos2, Cir
 fn a_click_follows_exactly_the_circle_that_was_on_show() {
     for size in [LAPTOP_AT_200, LAPTOP] {
         let (mut person, held) = person_at(size);
-        let (at, shown) = show_circle(&mut person, &held, 0.4);
+        let (at, shown) = show_circle(&mut person, &held, 0.6);
         assert!(held.looks()[0].distance(HERE) < 0.01, "at {size}");
         // No hand is quite still.
         quick_click(&mut person, at + Vec2::new(2.0, 1.0));
@@ -166,7 +170,7 @@ fn the_video_stays_where_it_is_until_the_yes() {
 #[test]
 fn a_circle_that_has_only_just_come_is_shown_before_it_is_followed() {
     let (mut person, held) = person_at(LAPTOP);
-    let (at, shown) = show_circle(&mut person, &held, 0.1);
+    let (at, shown) = show_circle(&mut person, &held, 0.35);
     quick_click(&mut person, at);
     assert!(held.followed().is_empty());
     assert_eq!(aim(&person), Aim::Outline);
@@ -321,6 +325,26 @@ fn the_keyboard_says_yes_to_a_circle_that_is_far_off() {
     pass(&mut person, 0.6);
     person.press(Key::Enter);
     assert_eq!(held.followed(), [Circle::Found(far)]);
+}
+
+/// Whoever clicked can answer with the keyboard. It means the place that was clicked, or
+/// Enter would ask about another.
+#[test]
+fn enter_on_the_video_answers_what_was_asked_with_the_mouse() {
+    let ball = object(HERE, 20.0);
+    for guess in [Guess::Unclear(vec![ball]), Guess::Far(ball)] {
+        let (mut person, held) = person_at(LAPTOP);
+        let at = person.on_screen(HERE);
+        move_to(&mut person, at);
+        quick_click(&mut person, at);
+        held.answer(guess);
+        pass(&mut person, 0.6);
+        person.tab_to("Video. ");
+        assert!(person.sees("If so, press Enter. If not, choose Draw it."));
+        person.press(Key::Enter);
+        assert_eq!(held.followed(), [Circle::Found(ball)]);
+        assert_eq!(held.looks().len(), 1);
+    }
 }
 
 /// The likeliest is on show already, so a click on it costs one action. Enter is pressed
@@ -484,7 +508,7 @@ fn nothing_is_tracked_while_a_slow_look_goes_on() {
 #[test]
 fn a_circle_goes_when_the_pointer_leaves_it() {
     let (mut person, held) = person_at(LAPTOP);
-    let (at, _) = show_circle(&mut person, &held, 0.4);
+    let (at, _) = show_circle(&mut person, &held, 0.6);
     let elsewhere = at + Vec2::new(40.0, 0.0);
     move_to(&mut person, elsewhere);
     assert_eq!(person.session().found_here(), None);
@@ -515,7 +539,7 @@ fn a_look_that_is_wanted_begins_by_itself() {
 #[test]
 fn a_circle_of_one_frame_is_never_followed_in_another() {
     let (mut person, held) = person_at(LAPTOP);
-    let (at, _) = show_circle(&mut person, &held, 0.4);
+    let (at, _) = show_circle(&mut person, &held, 0.6);
     button(&mut person, at, true);
     person.press(Key::ArrowRight);
     assert_eq!(person.session().frame(), 1);
@@ -544,6 +568,12 @@ fn drag(person: &mut Person<'_>, from: Pos2, to: Pos2) {
         pass(person, 0.05);
     }
     button(person, to, false);
+}
+
+/// So many points on the screen, in pixels of the video.
+fn in_pixels(person: &Person<'_>, points: f64) -> f64 {
+    let pixel = person.on_screen(Point::new(1.0, 0.0)).x - person.on_screen(Point::default()).x;
+    points / f64::from(pixel)
 }
 
 fn assert_drawn(held: &Held, middle: Point, by: f64) {
@@ -641,8 +671,7 @@ fn a_very_short_drag_is_not_a_yes() {
         // Now that a circle is asked for, the same drag is enough.
         pass(&mut person, 0.6);
         drag(&mut person, at, to);
-        let scale = person.on_screen(Point::new(1.0, 0.0)).x - person.on_screen(Point::default()).x;
-        assert_drawn(&held, HERE, 4.0 / f64::from(scale));
+        assert_drawn(&held, HERE, in_pixels(&person, 4.0));
     }
 }
 
@@ -660,6 +689,7 @@ fn a_circle_is_drawn_with_two_clicks_or_the_keyboard() {
     // The second half of a double click is no edge.
     quick_click(&mut person, at);
     assert!(held.followed().is_empty());
+    pass(&mut person, 0.6);
     let edge = person.on_screen(HERE + Point::new(25.0, 0.0));
     move_to(&mut person, edge);
     quick_click(&mut person, edge);
@@ -670,6 +700,7 @@ fn a_circle_is_drawn_with_two_clicks_or_the_keyboard() {
     key(&mut person, Key::Enter, false);
     pass(&mut person, 0.6);
     person.press(Key::Enter);
+    pass(&mut person, 0.6);
     person.press_with(Modifiers::SHIFT, Key::ArrowDown);
     person.press(Key::Enter);
     assert_drawn(&held, Point::new(160.0, 120.0), 10.0);

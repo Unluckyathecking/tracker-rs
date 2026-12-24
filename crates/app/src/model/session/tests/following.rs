@@ -158,6 +158,15 @@ fn undo_before_anything_was_found_only_stops_the_run() {
     assert_eq!(s.aim(), Aim::Object(Tool::Follow));
 }
 
+#[test]
+fn redo_with_nothing_to_redo_stops_nothing() {
+    let mut s = session();
+    s.skip_length();
+    follow(&mut s, 0, 10);
+    s.redo();
+    assert!(s.is_following() && !s.take_jobs().contains(&Job::StopFollowing));
+}
+
 /// Click in frame `start` and find the object only up to `end`.
 fn follow_and_lose(s: &mut Session, start: usize, end: usize) {
     follow(s, start, end);
@@ -179,9 +188,17 @@ fn a_click_that_adds_no_more_points_is_known() {
     assert_eq!((s.frame(), frames(&s).len()), (22, 22));
 
     // The same places again are nothing new.
-    let mut s = lost();
-    follow_and_lose(&mut s, 10, 20);
-    assert!(s.is_stuck());
+    let stuck = || {
+        let mut s = lost();
+        follow_and_lose(&mut s, 10, 20);
+        assert!(s.is_stuck());
+        s
+    };
+    let mut s = stuck();
+    s.undo();
+    assert!(!s.is_stuck());
+
+    let mut s = stuck();
     s.use_tool(Some(Tool::Mark));
     assert!(!s.is_stuck());
     s.click(20, place(20));

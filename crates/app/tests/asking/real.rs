@@ -18,6 +18,11 @@ const MOST_ACTIONS: usize = 6;
 /// It has to be gone before a release.
 const MOST_ACTIONS_WITH_A_DIALOG_AND_A_QUESTION: usize = 7;
 
+/// The other one, for a clip chosen through the file dialog when the first click finds
+/// nothing: again the dialog takes one more, and so does the drag. It has to be gone before
+/// a release too.
+const MOST_ACTIONS_WITH_A_DIALOG_AND_NOTHING_FOUND: usize = 7;
+
 const FRAMES: usize = 24;
 const BALL: f64 = 18.0;
 const BOARD: Point = Point { x: 320.0, y: 240.0 };
@@ -147,36 +152,64 @@ fn one_drag_is_enough_when_the_program_is_not_sure() {
     }
 }
 
+/// Half the size of a block that slides.
+const HALF: Point = Point { x: 45.0, y: 9.0 };
+
+fn block(folder: &TempDir) -> PathBuf {
+    write(folder, |frame| {
+        picture(|p| {
+            let off = p - rolled(frame);
+            let is_here = off.x.abs() < HALF.x && off.y.abs() < HALF.y;
+            if is_here { 250 } else { 100 }
+        })
+    })
+}
+
 /// No circle fits a long block, so a click on it finds nothing.
+fn graph_the_block(size: Vec2, is_dropped: bool, way: &str, most: usize) {
+    let folder = TempDir::new().unwrap();
+    let mut person = open_by(size, block(&folder), is_dropped);
+    person.click_on_video(rolled(0));
+    person.wait("an answer", |p| p.session().is_asking());
+    let offered = person.session().offered();
+    assert_eq!(offered, None, "or this counts something else");
+    assert!(person.sees("No clear edge found here."), "at {size}");
+    person.drag_on_video(rolled(0), rolled(0) + Point::new(HALF.x, 0.0));
+    person.wait("tracking to end", |p| p.is_tracked());
+    assert_is_followed(&person);
+    let what = format!("{way}, nothing found, then a drag");
+    person.tell_actions(&format!("{what}, to graph"), true);
+    assert_eq!(person.did.len(), most, "{:#?}", person.did);
+    person.click("Parabola");
+    person.tell_actions(&format!("{what}, to curve"), true);
+}
+
 #[test]
 fn a_click_that_finds_nothing_and_one_drag_lead_to_a_graph() {
-    let half = Point::new(45.0, 9.0);
     for size in [LAPTOP_AT_200, LAPTOP] {
-        let folder = TempDir::new().unwrap();
-        let clip = write(&folder, |frame| {
-            picture(|p| {
-                let off = p - rolled(frame);
-                let is_here = off.x.abs() < half.x && off.y.abs() < half.y;
-                if is_here { 250 } else { 100 }
-            })
-        });
-        let mut person = open(size, clip);
-        person.click_on_video(rolled(0));
-        person.wait("an answer", |p| p.session().is_asking());
-        assert_eq!(
-            person.session().offered(),
-            None,
-            "or this counts something else"
-        );
-        assert!(person.sees("No clear edge found here."), "at {size}");
-        person.drag_on_video(rolled(0), rolled(0) + Point::new(half.x, 0.0));
-        person.wait("tracking to end", |p| p.is_tracked());
-        assert_is_followed(&person);
-        person.tell_actions("dropped clip, nothing found, then a drag, to graph", true);
-        assert_eq!(person.did.len(), MOST_ACTIONS, "{:#?}", person.did);
-        person.click("Parabola");
-        person.tell_actions("dropped clip, nothing found, then a drag, to curve", true);
+        graph_the_block(size, true, "dropped clip", MOST_ACTIONS);
     }
+}
+
+#[test]
+fn so_they_do_with_a_clip_from_the_file_dialog() {
+    for size in [LAPTOP_AT_200, LAPTOP] {
+        let most = MOST_ACTIONS_WITH_A_DIALOG_AND_NOTHING_FOUND;
+        graph_the_block(size, false, "file dialog", most);
+    }
+}
+
+#[test]
+fn the_window_comes_to_rest_with_a_graph_on_show() {
+    let folder = TempDir::new().unwrap();
+    let mut person = open(LAPTOP, board(&folder));
+    person.drag_on_video(rolled(0), rolled(0) + Point::new(0.0, BALL));
+    person.wait("tracking to end", |p| p.is_tracked());
+    assert_is_followed(&person);
+    assert!(person.graph_height() > 0.0);
+    assert!(!twice::never_rests(&mut person), "a graph");
+    person.click("Parabola");
+    assert!(!twice::never_rests(&mut person), "a graph with a curve");
 }
 
 /// The ball of this clip has a marking, and a click there can mean either.

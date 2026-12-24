@@ -173,7 +173,10 @@ pub fn move_cross(ui: &Ui, response: &Response, session: &Session, screen: &mut 
     let (w, h) = (session.clip.width as f64, session.clip.height as f64);
     let by_keyboard = !ui.input(|i| i.pointer.any_down() || i.pointer.any_released());
     if by_keyboard {
-        let at = screen.cross.unwrap_or(Point::new(w / 2.0, h / 2.0));
+        // What is asked is about the place that was clicked, so Enter means that one.
+        let asked = session.asked_at().filter(|_| session.is_asking());
+        let start = asked.unwrap_or(Point::new(w / 2.0, h / 2.0));
+        let at = screen.cross.unwrap_or(start);
         // Unless there are other circles to go through with them.
         let is_free = !session.has_other_outlines();
         let by = is_free.then(|| arrows(ui)).flatten().unwrap_or_default();
