@@ -3,11 +3,13 @@
 mod check;
 mod file;
 mod parts;
+mod room;
 mod to_check;
 mod write;
 
 pub use check::quoted;
 pub use file::ProjectError;
+pub use room::Parts;
 pub(crate) use to_check::may_be_wrong;
 pub use to_check::{BEFORE_A_MISS, ToCheck};
 pub use write::write_whole;
@@ -45,8 +47,8 @@ pub struct Project {
     pub window: usize,
     pub objects: Vec<TrackedObject>,
     /// What each tool keeps, by its key.
-    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    pub tools: BTreeMap<String, serde_json::Value>,
+    #[serde(default, with = "room", skip_serializing_if = "Parts::is_empty")]
+    pub tools: Parts,
 }
 
 /// What identifies the video. Only its name is kept, so a project that is passed
