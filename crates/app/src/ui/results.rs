@@ -43,6 +43,7 @@ pub fn show(ui: &mut Ui, session: &mut Session, screen: &mut Screen, room: f32) 
                 screen.detail = Some(!open);
             }
         }
+        super::gaps::button(ui, session);
     });
     if let Some(headline) = here {
         headline.show(ui);

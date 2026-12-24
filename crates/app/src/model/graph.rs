@@ -107,6 +107,10 @@ pub struct Dot {
 #[derive(Clone, Debug, PartialEq)]
 pub struct Graph {
     pub dots: Vec<Dot>,
+    /// Where the object may have been in gaps. They are no measurements.
+    pub estimates: Vec<Dot>,
+    /// Times of the points before and after each gap.
+    pub gaps: Vec<(f64, f64)>,
     /// Points along the best-fit curve, where there is one for this quantity.
     pub curve: Vec<[f64; 2]>,
     pub symbol: &'static str,
@@ -169,8 +173,20 @@ impl Session {
                 })
             })
             .collect();
+        let estimates = self.estimates().filter_map(|estimate| {
+            let Measured { value, sigma } = analysis.estimated(estimate, quantity)?;
+            Some(Dot {
+                frame: estimate.frame,
+                time: estimate.time(),
+                value,
+                sigma,
+                by_hand: false,
+            })
+        });
         Graph {
             dots,
+            estimates: estimates.collect(),
+            gaps: self.gap_times(),
             curve: self.curve(),
             symbol: quantity.symbol(),
             unit: tidy_unit(&quantity.unit(&analysis.unit)),

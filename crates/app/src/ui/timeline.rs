@@ -121,6 +121,7 @@ fn paint(ui: &Ui, session: &Session, rect: Rect, focused: bool, x: impl Fn(usize
         Stroke::new(1.0, p.line)
     };
     painter.rect(rect, 3.0, p.tape, edge, StrokeKind::Inside);
+    super::gaps::on_tape(ui, session, rect, &x);
     let y = rect.center().y;
     let spacing = x(1) - x(0);
     let radius = (0.4 * spacing).clamp(0.8, 2.6);
