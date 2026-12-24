@@ -1,8 +1,10 @@
 //! Advice on made-up clips: quiet when all is well, and right when it is not.
 
 mod clips;
+mod later;
 mod mistakes;
 mod quiet;
+mod tracked;
 
 use std::collections::BTreeMap;
 use tracker_core::advice::{Fix, Note, advise};
@@ -16,19 +18,20 @@ const CLIPS: usize = 100;
 const SEED: u64 = 40;
 
 /// Words beside the numbers that a note may give.
-const MEASURED: [&str; 1] = [" wide."];
+const MEASURED: [&str; 4] = [" wide.", "at frame ", "after frame ", "too few"];
 
 fn notes(project: &Project) -> Vec<Note> {
     let object = &project.objects[0];
     let found = advise(project, object, &project.analyse(object).unwrap());
     for note in &found {
-        gives_nothing_away(&note.text);
+        gives_nothing_away(note);
     }
     found
 }
 
 /// A note may say what to check, but never what should come out.
-fn gives_nothing_away(text: &str) {
+fn gives_nothing_away(note: &Note) {
+    let text = &note.text;
     let answers = [
         "free fall",
         "gravity",
@@ -46,6 +49,10 @@ fn gives_nothing_away(text: &str) {
     let measured = MEASURED.iter().any(|words| text.contains(words));
     let number = text.contains(|c: char| c.is_ascii_digit());
     assert!(!number || measured, "a number in {text:?}");
+    // Nor which curve to try, though it may name one that has too few points.
+    let curves = ["line", "parabola", "sine", "exponential"];
+    let named = curves.iter().any(|curve| text.contains(curve));
+    assert!(!named || text.contains("too few"), "{text:?}");
 }
 
 fn kind(fix: Fix) -> &'static str {
@@ -53,6 +60,11 @@ fn kind(fix: Fix) -> &'static str {
         Fix::CheckScale => "check scale",
         Fix::CheckFilmedAt => "check filmed at",
         Fix::CheckAxes => "check axes",
+        Fix::Look => "look",
+        Fix::Click(_) => "click",
+        Fix::EndAt(_) => "end at",
+        Fix::FitAll => "fit all",
+        Fix::FilmAgain => "film again",
     }
 }
 

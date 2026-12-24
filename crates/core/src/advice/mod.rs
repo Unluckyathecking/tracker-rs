@@ -10,10 +10,14 @@
 //!
 //! So no advice does not mean no problem, and must never be shown as if it did. The
 //! mistakes looked for are missed at times too. On made-up clips, lengths 100 times too
-//! long went unnoticed in 18 % of those in which nothing falls.
+//! long went unnoticed in 18 % of those in which nothing falls, and a shaking camera in
+//! 26 % of those with rough clicks or a poor lens.
 
+mod curve;
+mod ending;
 mod fall;
 mod motion;
+mod shake;
 mod size;
 
 use crate::analysis::Analysis;
@@ -39,6 +43,21 @@ pub enum Fix {
     CheckFilmedAt,
     /// The tilt of the axes.
     CheckAxes,
+    /// The video, at the frame that shows it.
+    Look,
+    /// Go to this frame and click the object.
+    Click(usize),
+    /// Use no frame after this one.
+    EndAt(usize),
+    /// Fit all the points and not only a part.
+    FitAll,
+    /// Only a new video helps.
+    FilmAgain,
+}
+
+/// Whether the user wants a frame.
+fn is_wanted(project: &Project, object: &TrackedObject, frame: usize) -> bool {
+    project.range.is_none_or(|range| range.uses(frame)) && !object.left_out.contains(&frame)
 }
 
 /// Notes on one object of a project, the most important first. `analysis` is what
@@ -50,7 +69,10 @@ pub fn advise(project: &Project, object: &TrackedObject, analysis: &Analysis) ->
     let speed = motion.and_then(|m| fall::wrong_size(project, m));
     [
         speed.or_else(|| motion.and_then(|m| size::note(analysis, m))),
+        shake::note(project, object),
+        curve::note(project, object, analysis),
         motion.and_then(|m| fall::tilted(project, m)),
+        ending::note(project, object, analysis),
     ]
     .into_iter()
     .flatten()

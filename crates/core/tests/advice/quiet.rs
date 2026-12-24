@@ -107,6 +107,32 @@ fn unusual_but_right_clips_are_mostly_left_alone() {
     assert!(pulley * 100 <= 12 * CLIPS, "{pulley}");
 }
 
+/// Paper cases reach a steady speed, which is for the student to find. A note may ask
+/// what happened, and no more.
+#[test]
+fn a_falling_paper_case_with_a_parabola_is_only_asked_about() {
+    let mut rng = Noise::new(SEED);
+    let (mut looks, mut others) = (0, 0);
+    for _ in 0..CLIPS {
+        let mut practical = clips::drop(&mut rng, G, 1.5);
+        while practical.fit.is_none() {
+            practical = clips::drop(&mut rng, G, 1.5);
+        }
+        let camera = camera(&mut rng);
+        let mut project = film(&mut rng, &practical, camera);
+        let mut found = notes(&project);
+        project.objects[0].fit = Some(clips::fitted(Axis::Y, Model::Parabola));
+        found.extend(notes(&project));
+        for note in found {
+            let asks = note.text.ends_with("Did the motion change?");
+            looks += usize::from(asks);
+            others += usize::from(!asks);
+        }
+    }
+    println!("ADVICE paper cases with a parabola: asked in {looks}, other notes {others}");
+    assert!(others * 100 <= 6 * CLIPS, "{others}");
+}
+
 /// Something that moves for a second and a half at most under a steady acceleration,
 /// filmed at 30 frames a second. The one note that most of the clips have.
 fn asked(speed: Point, acceleration: Point) -> Note {
