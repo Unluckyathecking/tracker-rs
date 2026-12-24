@@ -138,7 +138,7 @@ impl Pictures {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::model::testing::session;
+    use crate::model::testing::{circle, session};
     use tracker_core::geom::Point;
 
     /// A clip of 100 frames.
@@ -250,7 +250,7 @@ mod tests {
         let mut session = session();
         assert!(pictures.next(&session).is_some());
         session.skip_length();
-        session.click(0, Point::new(100.0, 300.0));
+        session.track(0, circle(Point::new(100.0, 300.0)));
         assert!(pictures.next(&session).is_none());
         session.follow_ended();
         // What was asked for before never came.

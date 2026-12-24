@@ -31,6 +31,13 @@ pub fn outlined(painter: &Painter, ends: [Pos2; 2], width: f32, colour: Color32)
     painter.line_segment(ends, Stroke::new(width, colour));
 }
 
+/// A circle of the same kind, by its middle and radius.
+pub fn ring(painter: &Painter, (middle, radius): (Pos2, f32), width: f32, colour: Color32) {
+    let edge = Stroke::new(width + 2.0, Color32::from_black_alpha(170));
+    painter.circle_stroke(middle, radius, edge);
+    painter.circle_stroke(middle, radius, Stroke::new(width, colour));
+}
+
 /// Text on a dark plate, kept inside the picture.
 pub fn plate(painter: &Painter, inside: Rect, at: Pos2, text: &str) {
     let font = FontId::proportional(13.5);
@@ -134,7 +141,7 @@ fn points(ui: &Ui, session: &Session, screen: &Screen, view: View) {
     crosshair(&painter, at, 5.0);
 }
 
-fn crosshair(painter: &Painter, at: Pos2, reach: f32) {
+pub fn crosshair(painter: &Painter, at: Pos2, reach: f32) {
     let across = [at - vec2(reach, 0.0), at + vec2(reach, 0.0)];
     let down = [at - vec2(0.0, reach), at + vec2(0.0, reach)];
     outlined(painter, across, 1.0, Color32::WHITE);
@@ -227,8 +234,8 @@ fn snap(to: Vec2) -> Vec2 {
     )
 }
 
-/// An enlarged look at the place aimed at, off to one side of it.
-pub fn loupe(ui: &Ui, screen: &Screen, view: View, target: Point) {
+/// An enlarged look at the place aimed at, or at a circle there, off to one side of it.
+pub fn loupe(ui: &Ui, screen: &Screen, view: View, target: Point, radius: Option<f64>) {
     const ENLARGE: f32 = 5.0;
     let Some((texture, covers)) = screen.picture() else {
         return;
@@ -246,7 +253,9 @@ pub fn loupe(ui: &Ui, screen: &Screen, view: View, target: Point) {
     let x = beside(at.x, room.right()).max(room.left());
     let y = beside(at.y, room.bottom()).max(room.top());
     let rect = Rect::from_min_size(pos2(x, y), Vec2::splat(size));
-    let across = size / (view.scale * ENLARGE).max(3.0);
+    let usual = size / (view.scale * ENLARGE).max(3.0);
+    // With some of what is around the circle.
+    let across = radius.map_or(usual, |radius| usual.max(4.0 * radius as f32));
     let painter = ui.painter();
     painter.rect_filled(rect.expand(2.0), 4.0, Color32::BLACK);
     painter.image(
@@ -257,5 +266,10 @@ pub fn loupe(ui: &Ui, screen: &Screen, view: View, target: Point) {
     );
     let edge = Stroke::new(2.0, Color32::WHITE);
     painter.rect_stroke(rect.expand(1.0), 4.0, edge, StrokeKind::Outside);
-    crosshair(painter, rect.center(), 10.0);
+    if let Some(radius) = radius {
+        let radius = radius as f32 * size / across;
+        ring(painter, (rect.center(), radius), 2.0, palette(ui).now);
+    } else {
+        crosshair(painter, rect.center(), 10.0);
+    }
 }

@@ -3,10 +3,11 @@
 use super::*;
 use gap::Gap;
 use tracker_app::model::{Engine, Job, News};
-use tracker_core::follow;
+use tracker_core::follow::{self, Circle, TAKEN_BACK};
 use tracker_core::geom::Cov2;
 use tracker_core::image::Yuv;
 use tracker_core::project::Mark;
+use tracker_core::track::{Guess, Object};
 
 /// The gap in the clip is before this frame.
 const START: usize = gap::MISSING + 1;
@@ -32,9 +33,19 @@ impl Stuck {
 
 impl Engine for Stuck {
     fn start(&mut self, job: Job) {
-        let Job::Follow { start, target, run } = job else {
-            return self.clip.start(job);
+        let (start, circle, run) = match job {
+            Job::Look { request, at, .. } => {
+                let guess = Guess::Clear(Object {
+                    centre: at,
+                    radius: 5.0,
+                    plane: 0,
+                });
+                return self.news.push(News::Looked { request, guess });
+            }
+            Job::Follow { start, circle, run } => (start, circle, run),
+            other => return self.clip.start(other),
         };
+        let (Circle::Found(Object { centre, .. }) | Circle::Drawn { centre, .. }) = circle;
         let found = match self.answers.pop().expect("no more clicks") {
             Ok(found) => found,
             Err(why) => return self.news.push(News::FollowingFailed(why.into())),
@@ -42,7 +53,7 @@ impl Engine for Stuck {
         let mark = |frame| Mark {
             cov: Cov2::round(if frame == start { 0.0 } else { 0.02 }),
             run: Some(run),
-            ..Mark::by_hand(frame as f64 / 25.0, target.at, 5.0)
+            ..Mark::by_hand(frame as f64 / 25.0, centre, 5.0)
         };
         let step = |frame| {
             News::Step(follow::Step {
@@ -79,7 +90,7 @@ fn person_at_start<'a>(size: Vec2, answers: &[Result<usize, &'static str>]) -> P
 
 fn click_the_ball(person: &mut Person<'_>) {
     person.wait("its picture", |p| p.window.state().is_up_to_date());
-    person.click_on_video(BALL);
+    person.click_the_circle_at(BALL);
     person.wait("tracking to end", |p| p.session().is_settled());
 }
 
@@ -92,32 +103,88 @@ fn frames(person: &Person<'_>) -> Vec<usize> {
     person.session().object().marks.keys().copied().collect()
 }
 
+fn assert_lost_at_once(person: &Person<'_>, so_far: &[usize]) {
+    assert_eq!(frames(person), so_far);
+    assert_eq!(person.session().frame(), START + 3);
+    assert!(person.sees("Mark the object by hand in each frame instead."));
+    assert!(person.sees(TAKEN_BACK));
+    assert!(is_main(person, "Mark by hand"));
+}
+
+/// Nothing is kept of a click that leads nowhere, until the user says that it was right.
 #[test]
 fn marking_by_hand_comes_first_after_a_click_that_finds_no_more() {
     for size in [LAPTOP_AT_200, LAPTOP] {
-        let mut person = person_at_start(size, &[Ok(3), Ok(1)]);
+        let mut person = person_at_start(size, &[Ok(3), Ok(1), Ok(1)]);
         click_the_ball(&mut person);
         assert_eq!(person.session().frame(), START + 3);
         assert!(!is_main(&person, "Mark by hand"), "at {size}");
-        assert!(!person.sees("That click found no more points."));
+        let so_far: Vec<usize> = (START..START + 3).collect();
+        assert_eq!(frames(&person), so_far);
 
         click_the_ball(&mut person);
-        assert!(person.sees("Tracking stopped at"), "at {size}");
-        assert!(person.sees("That click found no more points."), "at {size}");
-        assert!(is_main(&person, "Mark by hand"), "at {size}");
-        for name in ["Track it", "Finish here"] {
-            person.find(name);
-        }
-        let so_far: Vec<usize> = (START..START + 4).collect();
-        assert_eq!(frames(&person), so_far);
+        assert_lost_at_once(&person, &so_far);
+        // A circle can still be drawn.
+        person.wait("its picture", |p| p.window.state().is_up_to_date());
+        person.drag_on_video(BALL, BALL + Point::new(6.0, 0.0));
+        person.wait("tracking to end", |p| p.session().is_settled());
+        assert_lost_at_once(&person, &so_far);
 
         person.click("Mark by hand");
         assert_eq!(person.session().aim(), Aim::Object(Tool::Mark));
         assert_eq!(person.session().frame(), START + 4);
-        assert_eq!(frames(&person), so_far);
-        person.wait("its picture", |p| p.window.state().is_up_to_date());
-        person.click_on_video(BALL);
         assert_eq!(frames(&person).len(), so_far.len() + 1);
+        let mark = person.session().object().marks[&(START + 3)];
+        assert!(mark.run.is_none() && mark.pixel.distance(BALL) < 0.5);
+    }
+}
+
+/// In pixels a second, each second.
+const FALL: f64 = 1000.0;
+
+fn falling(person: &Person<'_>) -> Point {
+    let clip = &person.session().clip;
+    let t = clip.time(person.session().frame()) - clip.time(START);
+    Point::new(30.0, 6.0 + FALL / 2.0 * t * t)
+}
+
+fn click_the_fall(person: &mut Person<'_>, beside: f64) {
+    person.wait("its picture", |p| p.window.state().is_up_to_date());
+    let at = falling(person) + Point::new(beside, 0.0);
+    person.click_on_video(at);
+}
+
+/// A small, fast ball. The first click is as good as any other.
+#[test]
+fn a_fall_that_cannot_be_followed_is_marked_with_one_click_a_frame() {
+    for is_right in [true, false] {
+        let mut person = person_at_start(LAPTOP, &[Ok(1)]);
+        person.wait("its picture", |p| p.window.state().is_up_to_date());
+        let beside = if is_right { 0.0 } else { 25.0 };
+        let at = falling(&person) + Point::new(beside, 0.0);
+        person.click_the_circle_at(at);
+        person.wait("tracking to end", |p| p.session().is_settled());
+        for _ in 0..20 {
+            person.window.step();
+        }
+        assert!(frames(&person).is_empty());
+
+        if is_right {
+            person.click("Mark by hand");
+        } else {
+            click_the_fall(&mut person, 0.0);
+        }
+        for frame in START + 1..gap::FRAMES {
+            assert_eq!(person.session().frame(), frame);
+            click_the_fall(&mut person, 0.0);
+        }
+        assert_eq!(frames(&person), Vec::from_iter(START..gap::FRAMES));
+        let marks = &person.session().object().marks;
+        assert!(marks.values().all(|m| (m.pixel.x - 30.0).abs() < 0.5));
+        person.click("Parabola");
+        let (_, fit) = person.session().fit().expect("a curve was chosen");
+        let found = fit.as_ref().expect("it fits").parameters[2].value;
+        assert!((found.abs() / FALL - 1.0).abs() < 0.05, "{found}");
     }
 }
 
@@ -143,14 +210,13 @@ fn marking_by_hand_comes_first_after_a_click_that_is_refused() {
 /// The user has moved on to where the object can be seen again.
 #[test]
 fn a_refused_click_leaves_its_frame_in_sight() {
-    let mut person = person_at_start(LAPTOP, &[Ok(1), Err("Nothing stands out there.")]);
+    let mut person = person_at_start(LAPTOP, &[Ok(2), Err("Nothing stands out there.")]);
     click_the_ball(&mut person);
-    person.press(Key::ArrowRight);
     person.press(Key::ArrowRight);
     let frame = person.session().frame();
     assert_eq!(frame, START + 3);
     click_the_ball(&mut person);
     person.click("Mark by hand");
     assert_eq!(person.session().frame(), frame);
-    assert_eq!(frames(&person), [START]);
+    assert_eq!(frames(&person), [START, START + 1]);
 }

@@ -2,7 +2,7 @@
 
 use super::tell::Teller;
 use std::sync::{Condvar, Mutex, MutexGuard, PoisonError};
-use tracker_core::follow::Target;
+use tracker_core::follow::Circle;
 
 /// Pictures still to deliver.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -14,7 +14,7 @@ pub struct Show {
 
 pub struct Follow {
     pub start: usize,
-    pub target: Target,
+    pub circle: Circle,
     pub run: u32,
     pub tell: Teller,
 }
@@ -127,9 +127,9 @@ mod tests {
     fn follow(turn: &Turn) -> Follow {
         Follow {
             start: 0,
-            target: Target {
-                at: Point::new(1.0, 1.0),
-                radius: None,
+            circle: Circle::Drawn {
+                centre: Point::new(1.0, 1.0),
+                radius: 5.0,
             },
             run: 0,
             tell: Teller::new(turn.next(), channel().0, Arc::new(|| {})),

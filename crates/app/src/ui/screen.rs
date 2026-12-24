@@ -1,5 +1,6 @@
 //! The picture on show.
 
+use super::asking::Pointing;
 use super::remarks::Headline;
 use super::touch::Drag;
 use crate::model::{Pictures, Session, for_screen};
@@ -23,6 +24,8 @@ pub struct Screen {
     /// The button is down on the video or on a handle there. The picture stays until it
     /// is let go, or the pointer would mean something in another one.
     pub is_held: bool,
+    /// What the pointer is doing to say what to track.
+    pub pointing: Pointing,
     /// What is being dragged with a tool from the list.
     pub drag: Option<Drag>,
     /// The length has just been drawn and needs a number.

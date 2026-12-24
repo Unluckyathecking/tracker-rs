@@ -1,11 +1,11 @@
 //! Stand-ins for tests, so that they need no video.
 
 use super::{Clip, Opened, Session};
-use tracker_core::follow;
+use tracker_core::follow::{self, Circle};
 use tracker_core::geom::{Cov2, Point};
 use tracker_core::image::Yuv;
 use tracker_core::project::{self, Mark, Project};
-use tracker_core::track::Miss;
+use tracker_core::track::{Miss, Object};
 
 pub const FRAMES: usize = 60;
 pub const RATE: f64 = 60.0;
@@ -44,6 +44,19 @@ pub fn place(frame: usize) -> Point {
     let t = frame as f64 / RATE;
     let height = 5.0 * t - 0.5 * 9.81 * t * t;
     Point::new(100.0 + 150.0 * t, 300.0 - 100.0 * height)
+}
+
+/// What the program found where the user points.
+pub fn circle(centre: Point) -> Circle {
+    Circle::Found(object(centre, 12.0))
+}
+
+pub fn object(centre: Point, radius: f64) -> Object {
+    Object {
+        centre,
+        radius,
+        plane: 0,
+    }
 }
 
 /// A mark followed from a click in frame `start`.

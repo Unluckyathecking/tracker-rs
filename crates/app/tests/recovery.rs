@@ -315,7 +315,7 @@ fn tracking_survives_a_program_killed_in_the_middle_of_it() {
         let folder = PathBuf::from(folder);
         let mut program = Program::start(copies_in(&folder));
         program.open(&folder.join("throw.mp4"));
-        program.person.click_on_video(demo::pixel(0.0));
+        program.person.click_the_circle_at(demo::pixel(0.0));
         return go_on(&mut program);
     }
     let _alone = alone();

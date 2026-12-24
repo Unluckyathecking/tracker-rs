@@ -18,6 +18,7 @@ impl Session {
     pub(super) fn mark(&mut self, frame: usize, at: Point) {
         self.pause();
         self.halt();
+        self.stop_asking();
         if frame != self.nearest_used(frame) {
             // A mark in a frame that is not used would not reach the graph.
             self.show(self.nearest_used(frame));
@@ -31,6 +32,17 @@ impl Session {
         self.marking = true;
         self.step = Step::Graph;
         self.move_on_from(frame);
+    }
+
+    /// Mark by hand from here on. The circle that lost the object at once was on show and
+    /// chosen, so its middle is a place put by hand, and no click is lost.
+    pub fn mark_by_hand(&mut self) {
+        let lost = self.circle().filter(|_| self.was_lost_at_once());
+        let frame = self.frame;
+        self.use_tool(Some(Tool::Mark));
+        if let Some((middle, _)) = lost {
+            self.mark(frame, middle);
+        }
     }
 
     fn edit_mark(&mut self, frame: usize, at: Point) {

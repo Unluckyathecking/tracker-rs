@@ -1,5 +1,6 @@
 //! The strip that says what to do next, with the controls for it.
 
+use super::question;
 use super::remarks::Headline;
 use super::screen::Screen;
 use super::theme::{is_short, palette};
@@ -26,7 +27,8 @@ pub fn show(ui: &mut Ui, desk: &mut Desk, screen: &mut Screen, tools: &Toolbox) 
     let warns = remarks.first().is_some_and(|first| first.is_warning);
     let has_stopped = |s: &Session| s.has_stopped() && s.in_hand().is_none();
     let stopped = desk.session().is_some_and(has_stopped);
-    let alert = desk.problem.is_some() || stopped || warns;
+    let lost = desk.session().is_some_and(Session::was_lost_at_once);
+    let alert = desk.problem.is_some() || stopped || warns || lost;
     screen.headline = None;
     let fill = if alert { p.alert } else { p.card };
     let (margin, height) = match (in_a_line, short) {
@@ -145,6 +147,10 @@ fn words(session: &Session, screen: &Screen) -> (String, String) {
             "This frame has no picture.",
             "Go on to the next one. The graph does not need every frame.",
         ),
+        (Aim::Outline | Aim::Circle, _) => question::words(session, screen),
+        (Aim::Object(Tool::Follow), _) if session.is_looking() => {
+            own("Looking at what you clicked.", "")
+        }
         (Aim::Object(_), Some(trouble)) if session.tool().is_none() => stopped(session, trouble),
         (Aim::Object(Tool::Mark), _) => marking(session),
         (Aim::Object(Tool::Follow), _) if session.is_stuck() => {
@@ -156,7 +162,7 @@ fn words(session: &Session, screen: &Screen) -> (String, String) {
         ),
         (Aim::Object(Tool::Follow), _) => own(
             "Click the object to track it.",
-            "To start later in the clip, first move along the tape below.",
+            "Wrong circle? Drag from the object's middle to its edge.",
         ),
         (Aim::Nothing | Aim::InHand, _) => {
             own("Here is your graph.", "Click a point to see that moment.")
@@ -220,6 +226,7 @@ fn controls(ui: &mut Ui, session: &mut Session) {
                 session.skip_length();
             }
         }
+        Aim::Outline | Aim::Circle => question::controls(ui, session),
         Aim::Object(_) if session.has_stopped() => {
             if ui.button("Finish here").clicked() {
                 session.finish();
@@ -261,20 +268,20 @@ fn controls(ui: &mut Ui, session: &mut Session) {
 
 /// The two ways to say where the object is. The one chosen lasts until the other is.
 /// Laid out from the right.
-fn ways(ui: &mut Ui, session: &mut Session) {
+pub fn ways(ui: &mut Ui, session: &mut Session) {
     by_hand(ui, session);
     let chosen = session.aim() == Aim::Object(Tool::Follow);
     let button = Button::selectable(chosen, "Track it").frame_when_inactive(true);
-    let hint = "Click the object once, and it is followed through the clip.";
+    let hint = "Click the object once, and it is followed through the clip. To start later in the clip, first move along the tape below.";
     if ui.add(button).on_hover_text(hint).clicked() {
         session.use_tool(Some(Tool::Follow));
     }
 }
 
 /// The obvious next thing once tracking gets no further. Returns whether it was chosen.
-fn by_hand(ui: &mut Ui, session: &mut Session) -> bool {
+pub fn by_hand(ui: &mut Ui, session: &mut Session) -> bool {
     let name = "Mark by hand";
-    let button = if session.is_stuck() {
+    let button = if session.is_stuck() || session.was_lost_at_once() {
         main_button(ui, name)
     } else {
         let chosen = session.aim() == Aim::Object(Tool::Mark);
@@ -283,7 +290,7 @@ fn by_hand(ui: &mut Ui, session: &mut Session) -> bool {
     let hint = "Click the object in one frame after another. This works on any clip.";
     let clicked = button.on_hover_text(hint).clicked();
     if clicked {
-        session.use_tool(Some(Tool::Mark));
+        session.mark_by_hand();
     }
     clicked
 }

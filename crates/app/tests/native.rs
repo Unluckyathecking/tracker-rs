@@ -9,9 +9,11 @@ use tempfile::TempDir;
 use tracker_app::model::{Engine, Job, News, NoVideo, Opened, Picture, Version};
 use tracker_app::native::Native;
 use tracker_core::demo;
-use tracker_core::follow::Target;
+use tracker_core::follow::Circle;
 use tracker_core::image::Yuv;
 use tracker_core::project::Project;
+use tracker_core::synth::Scene;
+use tracker_core::track::Guess;
 use tracker_core::video::{Codec, encode};
 
 const VERSION: Version = Version {
@@ -125,9 +127,9 @@ fn frames(pictures: &[Picture]) -> Vec<usize> {
 fn follow_ball(start: usize) -> Job {
     Job::Follow {
         start,
-        target: Target {
-            at: demo::pixel(demo::time(start)),
-            radius: None,
+        circle: Circle::Drawn {
+            centre: demo::pixel(demo::time(start)),
+            radius: Scene::default().radius,
         },
         run: 0,
     }
@@ -213,6 +215,31 @@ fn a_request_interrupted_by_following_is_finished_afterwards() {
     let told = bench.until(|news| is_shown(news, 1));
     assert!(!told.iter().any(|news| matches!(news, News::Step(_))));
     assert_eq!(frames(&pictures(told)), Vec::from_iter(0..=40));
+}
+
+/// Whatever else is being done, and also when there is nothing to find.
+#[test]
+fn every_look_at_a_picture_is_answered() {
+    let mut bench = Bench::new();
+    bench.open_clip();
+    let shown = bench.show(1, 0, 0);
+    bench.native.start(follow_ball(0));
+    let looks = [shown[0].image.clone(), flat(100)];
+    for (request, picture) in (1..).zip(looks) {
+        let at = demo::pixel(0.0);
+        let is_blank = picture.width == 64;
+        bench.native.start(Job::Look {
+            request,
+            picture,
+            at,
+        });
+        let told = bench.until(|news| matches!(news, News::Looked { .. }));
+        let Some(News::Looked { request: of, guess }) = told.last() else {
+            panic!("{told:?}");
+        };
+        assert_eq!(*of, request);
+        assert_eq!(*guess == Guess::Nothing, is_blank, "{guess:?}");
+    }
 }
 
 #[test]
