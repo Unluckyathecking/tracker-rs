@@ -82,6 +82,14 @@ fn a_regular_step_is_not_a_gap() {
         }]
     );
     assert!(s.notes()[0].contains("steps of 10"));
+    // Deleting alternate pictures looks the same, and would double every speed.
+    let s = Sequence::new(&["1.png", "3.png", "5.png"], 30.0).unwrap();
+    assert_eq!(
+        s.notes(),
+        [
+            "The numbers go up in steps of 2, and each step is taken as one picture. If the pictures between were taken and then removed, speeds will come out 2 times too high. To put that right, divide the pictures per second by 2."
+        ]
+    );
 }
 
 #[test]

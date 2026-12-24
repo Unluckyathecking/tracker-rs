@@ -59,7 +59,8 @@ pub enum SequenceError {
 impl Sequence {
     /// Put pictures in order from their file names, given in any order and without
     /// folders. `rate` is how many were taken each second, counting any that are
-    /// missing.
+    /// missing. If all the numbers are even steps apart, one step counts as one
+    /// picture, and [`Sequence::notes`] says so.
     pub fn new<S: AsRef<str>>(names: &[S], rate: f64) -> Result<Self, SequenceError> {
         let mut names: Vec<String> = names.iter().map(|n| n.as_ref().to_owned()).collect();
         if names.is_empty() {
@@ -116,7 +117,7 @@ impl Sequence {
         let mut notes = Vec::new();
         if self.step > 1 {
             notes.push(format!(
-                "The numbers go up in steps of {}. Each step is taken as one picture.",
+                "The numbers go up in steps of {0}, and each step is taken as one picture. If the pictures between were taken and then removed, speeds will come out {0} times too high. To put that right, divide the pictures per second by {0}.",
                 self.step
             ));
         }
