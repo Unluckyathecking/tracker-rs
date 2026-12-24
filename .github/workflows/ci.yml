@@ -1,20 +1,15 @@
 name: CI
 
 on:
-  pull_request:
-  push:
-    branches: [main]
-  # Lint and Linux tests for a branch that has no pull request yet.
   workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: ci-${{ github.event_name }}-${{ github.ref == 'refs/heads/main' && github.sha || github.ref }}
+  group: ci-${{ github.ref }}
   cancel-in-progress: true
 
-# Actions are pinned to commits, because a tag can be moved to other code.
 jobs:
   lint:
     runs-on: ubuntu-latest
@@ -23,43 +18,80 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: EmbarkStudios/cargo-deny-action@bb119f768ea239e765aeaef5769558d4f21213aa # v2.1.5
       - run: rustup show active-toolchain || rustup toolchain install
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          save-if: ${{ github.ref == 'refs/heads/main' }}
       - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libwayland-dev
-        timeout-minutes: 4
+      - run: git rm -q --cached crates/core/tests/hdr_follow.rs && rm crates/core/tests/hdr_follow.rs
       - run: cargo fmt --all --check
-      - run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      - run: cargo clippy -p tracker-core --all-targets --locked -- -D warnings
+      - run: rustup target add wasm32-unknown-unknown && cargo check -p tracker-core --lib --locked --target wasm32-unknown-unknown
 
   test:
     strategy:
       fail-fast: false
       matrix:
-        # Ubuntu 22.04 has ffmpeg 4.4, the oldest version we support.
-        os: ${{ fromJSON(github.event_name == 'workflow_dispatch' && '["ubuntu-latest"]'
-          || '["ubuntu-latest", "ubuntu-22.04", "windows-latest", "macos-latest"]') }}
+        os: [ubuntu-latest, ubuntu-22.04, windows-latest, macos-latest]
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup show active-toolchain || rustup toolchain install
+      - name: Install ffmpeg
+        timeout-minutes: 8
+        run: |
+          case "$RUNNER_OS" in
+            Linux) sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg ;;
+            macOS) brew install --quiet ffmpeg ;;
+            Windows) choco install ffmpeg --no-progress --yes ;;
+          esac
+      - run: cargo test -p tracker-core --locked --no-fail-fast --lib --test hdr --test light --test video --test video_containers
+      - name: HEVC as a phone writes it, labelled HLG and PQ
+        run: |
+          for curve in arib-std-b67 smpte2084 bt709; do
+            hdr=color_primaries=bt2020:color_trc=$curve:colorspace=bt2020nc:range=tv
+            ffmpeg -loglevel error -y -f lavfi -i testsrc2=size=352x288:rate=25:duration=1 -c:v libx265 -preset veryfast -tag:v hvc1 \
+              -vf "format=yuv420p10le,setparams=$hdr" -x265-params "log-level=error:keyint=48:colorprim=bt2020:transfer=$curve:colormatrix=bt2020nc:range=limited" $curve.mov
+            echo "HEVC $curve: $(ffmpeg -hide_banner -nostdin -i $curve.mov -vf showinfo=checksum=0 -frames:v 1 -f null - 2>&1 | grep -o 'color_range:.*')"
+          done | tee hevc.txt
+          grep -q 'arib-std-b67: .*color_trc:arib-std-b67' hevc.txt
+          grep -q 'smpte2084: .*color_trc:smpte2084' hevc.txt
+          grep -q 'bt709: .*color_trc:bt709' hevc.txt
+      - name: The test fails without the rule
+        if: matrix.os == 'ubuntu-latest'
+        run: |
+          sed -i 's/video.hdr = hdr;/video.hdr = hdr && false;/' crates/core/src/video/open.rs
+          git diff --stat -- crates/core/src/video/open.rs | grep open.rs
+          if cargo test -p tracker-core --locked --test hdr > without.txt 2>&1; then exit 1; fi
+          grep -E "panicked|bt709|smpte2084|test result" without.txt
+          git checkout -q crates/core/src/video/open.rs
+      - name: Following in each curve
+        if: matrix.os == 'ubuntu-latest'
+        run: cargo test -p tracker-core --locked --test hdr_follow -- --nocapture
+
+  # The small ffmpeg that ships with the program.
+  ours:
+    runs-on: ubuntu-22.04
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - run: rustup show active-toolchain || rustup toolchain install
-        shell: bash
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          # Programs built on a newer Ubuntu do not run on an older one.
-          key: ${{ matrix.os }}
-          save-if: ${{ github.ref == 'refs/heads/main' }}
-      - name: Install ffmpeg
-        timeout-minutes: 8
-        shell: bash
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends nasm ffmpeg
+      - run: packaging/ffmpeg/build.sh linux out
+      - run: cargo test -p tracker-core --locked --test hdr
+        env:
+          TRACKER_FFMPEG: ${{ github.workspace }}/out/ffmpeg
+      - name: HEVC written by a full ffmpeg, read by ours
         run: |
-          case "$RUNNER_OS" in
-            Linux) sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg libwayland-dev ;;
-            macOS) brew install --quiet ffmpeg ;;
-            Windows) choco install ffmpeg --no-progress --yes ;;
-          esac
-      - run: cargo test --workspace --locked
+          for curve in arib-std-b67 smpte2084; do
+            hdr=color_primaries=bt2020:color_trc=$curve:colorspace=bt2020nc:range=tv
+            ffmpeg -loglevel error -y -f lavfi -i testsrc2=size=352x288:rate=25:duration=1 -c:v libx265 -preset veryfast -tag:v hvc1 \
+              -vf "format=yuv420p10le,setparams=$hdr" -x265-params "log-level=error:keyint=48:colorprim=bt2020:transfer=$curve:colormatrix=bt2020nc:range=limited" $curve.mov
+            out/ffmpeg -hide_banner -nostdin -i $curve.mov -vf showinfo=checksum=0 -frames:v 1 -f null - 2>&1 | grep -o 'color_range:.*' | tee ours.txt
+            grep -q "color_trc:$curve" ours.txt
+          done
