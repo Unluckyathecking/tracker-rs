@@ -31,6 +31,7 @@ pub fn opened() -> Opened {
         },
         project: project(),
         file: None,
+        recovered: None,
     }
 }
 

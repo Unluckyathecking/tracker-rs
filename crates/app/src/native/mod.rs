@@ -3,6 +3,8 @@
 mod engine;
 mod files;
 mod in_use;
+mod keeper;
+mod keeping;
 mod open;
 mod orders;
 mod quit;
@@ -15,6 +17,7 @@ mod tell;
 
 pub use engine::Native;
 pub use files::Question;
+pub use keeper::Keeper;
 pub use scene::RULE;
 pub use shell::Shell;
 pub use tell::Wake;
