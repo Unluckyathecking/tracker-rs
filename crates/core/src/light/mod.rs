@@ -6,13 +6,20 @@
 //! do not treat them as amounts of light.
 
 mod colour;
+mod lamps;
 mod likeness;
 mod peaks;
 mod profile;
 mod region;
 mod tops;
+mod wavelength;
 
 pub use colour::{Encoding, Light, Matrix, Range};
+pub use lamps::{LAMP_LINES, LAMP_SOURCE, LampLine};
 pub use peaks::{Channel, Peak, Peaks, peaks};
 pub use profile::{Line, LineError, Profile, ProfilePoint, profile};
 pub use region::{Reading, Region, RegionError, brightness};
+pub use wavelength::{
+    CAMERA_LIMIT, LightSpectrum, Mark, ScaleError, SpectrumPoint, Wavelength, WavelengthScale,
+    light_spectrum,
+};
