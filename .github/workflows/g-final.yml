@@ -1,18 +1,18 @@
 name: Final count
 on:
   push:
-    branches: [g-final-lab]
+    branches: [g-asks-lab]
 permissions:
   contents: read
 concurrency:
-  group: g-final-lab
+  group: g-asks-lab
   cancel-in-progress: true
 jobs:
   falls:
     strategy:
       fail-fast: false
       matrix:
-        seeds: [old]
+        seeds: [old, new]
         hand: ["", "1.25"]
     runs-on: ubuntu-latest
     timeout-minutes: 45
