@@ -1,0 +1,39 @@
+name: Smear
+on:
+  push:
+    branches: [smear-lab]
+permissions:
+  contents: read
+concurrency:
+  group: smear-lab
+  cancel-in-progress: true
+jobs:
+  lab:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup show active-toolchain || rustup toolchain install
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          save-if: false
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
+        timeout-minutes: 8
+      - run: |
+          cargo test --release -p tracker-core --locked --no-run --test tracking_smear
+          for part in 0 1 2 3; do
+            PART=$part cargo test --release -p tracker-core --locked --test tracking_smear lab -- --nocapture > falls-$part.txt 2>&1 &
+          done
+          wait
+          for how in now plain first truth; do
+            HOW=$how cargo test --release -p tracker-core --locked --test tracking_smear drifts -- --nocapture > drift-$how.txt 2>&1
+          done
+          tail -n 2 *.txt
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: smear
+          path: "*.txt"
+          retention-days: 1

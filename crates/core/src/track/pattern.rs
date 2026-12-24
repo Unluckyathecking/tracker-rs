@@ -185,7 +185,14 @@ impl Pattern {
         // Scenery behind the rim, glints and anything in front do not move with
         // the object. Now that it nearly fits, give them less say.
         let mut trust = self.judge_samples(&self.sample(crop, pose), &self.all)?;
+        let mut steps = 0.0;
+        if super::lab::SWITCHES.get().no_careful {
+            let mut found = self.report(crop, pose, &self.all);
+            found.said.steps = -1.0;
+            return Some(found);
+        }
         for _ in 0..CAREFUL_STEPS {
+            steps += 1.0;
             let last = pose;
             let seen = self.sample(crop, last);
             pose = self.improve(last, from, &self.explain(&seen, &trust))?;
@@ -194,7 +201,13 @@ impl Pattern {
             }
             trust = self.judge_samples(&seen, &trust)?;
         }
-        Some(self.report(crop, pose, &trust))
+        let mut found = self.report(crop, pose, &trust);
+        found.said.steps = steps;
+        Some(found)
+    }
+
+    pub fn likeness(&self, crop: &Crop, pose: Pose) -> f64 {
+        self.report(crop, pose, &self.all).score
     }
 
     /// The pose after one least-squares step, unless it has run away.
@@ -298,11 +311,45 @@ impl Pattern {
         let both = sum(&|k| self.columns[k][CONTRAST] * (seen[k] - mean));
         let (left, gain) = self.misfit(&seen, trust);
         let cov = self.position_cov(&left, gain, trust);
+        let said = super::lab::Said {
+            own: cov.sigma_max(),
+            sectors: [4, 8, 16].map(|n| self.by_sector(&left, gain, trust, n).sigma_max()),
+            gain,
+            misfit: (sum(&|k| left[k].powi(2)) / own.max(1e-9)).sqrt(),
+            steps: 0.0,
+        };
         Match {
             pose,
             score: both / (own * theirs).sqrt().max(f64::MIN_POSITIVE),
             cov: pose.carry(cov),
+            said,
         }
+    }
+
+    fn by_sector(&self, misfit: &[f32], gain: f64, trust: &Trust, count: usize) -> Cov2 {
+        let row = |k: usize| -> [f32; UNKNOWNS] {
+            std::array::from_fn(|c| (trust.solve[(k, c)] / gain) as f32)
+        };
+        let (rx, ry) = (row(SHIFT_X), row(SHIFT_Y));
+        let dot = |r: &[f32; UNKNOWNS], c: &[f32; UNKNOWNS]| -> f32 {
+            r.iter().zip(c).map(|(a, b)| a * b).sum()
+        };
+        let mut sums = vec![[0.0f64; 2]; count];
+        for (k, (e, w)) in misfit.iter().zip(&trust.weights).enumerate() {
+            let o = self.offsets[k];
+            // Sectors centred on the axes.
+            let turn = o.y.atan2(o.x) / std::f64::consts::TAU * count as f64;
+            let n = turn.round().rem_euclid(count as f64) as usize % count;
+            sums[n][0] += f64::from(e * w * dot(&rx, &self.columns[k]));
+            sums[n][1] += f64::from(e * w * dot(&ry, &self.columns[k]));
+        }
+        sums.iter().fold(Cov2::default(), |cov, [x, y]| {
+            cov + Cov2 {
+                xx: x * x,
+                xy: x * y,
+                yy: y * y,
+            }
+        })
     }
 
     /// How far the misfit at each pixel pushes the position, summed allowing for

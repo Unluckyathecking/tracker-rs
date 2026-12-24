@@ -60,6 +60,7 @@ pub struct Match {
     /// Correlation of the two looks, 1 for identical up to light and contrast.
     pub score: f64,
     pub cov: Cov2,
+    pub said: super::lab::Said,
 }
 
 impl View {
@@ -126,6 +127,10 @@ impl View {
         }
         found.sort_by(|a, b| b.score.total_cmp(&a.score));
         found
+    }
+
+    pub fn likeness(&self, crops: &[Crop], pose: Pose) -> Option<f64> {
+        Some(self.pattern.likeness(crops.get(self.fine)?, pose))
     }
 
     /// The exact match close to a candidate.

@@ -49,6 +49,7 @@ impl Look {
             score: found.score,
             angle: self.angle + found.pose.angle,
             size: self.size * found.pose.size,
+            said: found.said,
         }
     }
 
@@ -63,7 +64,10 @@ impl Look {
             .iter()
             .filter(|c| c.score > best - RIVAL)
             .filter_map(|c| {
-                let centre = c.centre;
+                let centre = match super::lab::SWITCHES.get().truth {
+                    Some(t) => self.posed(Pose { centre: t, ..near }).centre,
+                    None => c.centre,
+                };
                 self.view.refine(crops, Pose { centre, ..from })
             })
             .map(|m| self.read(m))
@@ -73,6 +77,7 @@ impl Look {
     /// The best match, preferring near to far, unless another is as good.
     pub fn find(&self, crops: &[Crop], near: Pose, reach: f64) -> Result<Fix, Miss> {
         const FAR_COST: f64 = 0.1;
+        super::lab::FIND.set((0.0, 0.0));
         let worth = |f: &Fix| {
             let far = (f.centre.distance(near.centre) / reach).min(1.0);
             f.score - FAR_COST * far * far
@@ -84,6 +89,7 @@ impl Look {
         let rival = fixes
             .iter()
             .find(|f| f.centre.distance(first.centre) > apart);
+        super::lab::FIND.set((first.score, rival.map_or(0.0, |r| r.score)));
         match rival {
             Some(r) if worth(&first) - worth(r) < TOO_CLOSE && r.score > ALIKE => Err(Miss::Tied),
             _ => Ok(first),

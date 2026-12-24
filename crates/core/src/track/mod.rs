@@ -7,6 +7,7 @@ mod apart;
 mod crop;
 mod find;
 mod kernel;
+pub mod lab;
 mod look;
 mod outline;
 mod pattern;
@@ -38,6 +39,7 @@ pub struct Fix {
     pub angle: f64,
     /// Size compared with the click.
     pub size: f64,
+    pub said: lab::Said,
 }
 
 impl Fix {
@@ -152,6 +154,7 @@ impl Tracker {
             score: 1.0,
             angle: 0.0,
             size: 1.0,
+            said: lab::Said::default(),
         };
         Some(Self {
             object,
@@ -171,6 +174,20 @@ impl Tracker {
     }
 
     /// Pictures since the object was last found.
+    /// How like itself the clicked view is when moved by a share of its radius, in the
+    /// direction where that shows least.
+    pub fn alike_moved(&self, share: f64) -> f64 {
+        let crops = self.crops(&self.last, self.object.centre, self.object.radius);
+        let view = &self.anchor.view;
+        (0..32)
+            .filter_map(|k| {
+                let away = Point::new(share * self.object.radius, 0.0)
+                    .rotated(std::f64::consts::TAU * f64::from(k) / 32.0);
+                view.likeness(&crops, Pose::at(view.middle() + away))
+            })
+            .fold(-1.0, f64::max)
+    }
+
     pub fn misses(&self) -> usize {
         self.misses
     }
@@ -346,6 +363,11 @@ impl Tracker {
     ) -> Result<Sight<'_>, Miss> {
         let crops = self.crops(image, expected.centre, reach);
         let first = self.anchor.find(&crops, expected, reach);
+        let mut search = lab::Search {
+            anchor: lab::FIND.get(),
+            ..Default::default()
+        };
+        lab::SEARCH.set(search);
         let by_anchor = first.map(|fix| Sight {
             fix,
             by: &self.anchor,
@@ -363,6 +385,9 @@ impl Tracker {
             _ => by_anchor?,
         };
         let fix = sight.fix;
+        search.by_recent = !std::ptr::eq(sight.by, &self.anchor);
+        search.recent = lab::FIND.get();
+        lab::SEARCH.set(search);
         let pose = fix.pose();
         let pictures = (self.misses + 1) as f64;
         let resized = (fix.size / expected.size).ln().abs() > (RESIZING * pictures).min(0.25);
@@ -402,6 +427,7 @@ impl Tracker {
     fn accept(&mut self, image: Yuv, time: f64, fix: &Fix) {
         let pose = fix.pose();
         let elapsed = time - self.known.time;
+        lab::LAST.set((fix.said, fix.score));
         // Less than zero when following backwards.
         let rates = (elapsed != 0.0).then(|| {
             let moved = pose.centre - self.known.pose.centre;
@@ -414,7 +440,7 @@ impl Tracker {
             rates: rates.or(self.known.rates),
         };
         self.misses = 0;
-        if (VERY_ALIKE..CHANGING).contains(&fix.score) {
+        if (VERY_ALIKE..CHANGING).contains(&fix.score) && !lab::SWITCHES.get().no_renew {
             self.recent = Look::take(&image, &self.object, fix).or(self.recent.take());
         }
         self.last = image;

@@ -97,6 +97,10 @@ impl Follower {
         Ok((follower, mark))
     }
 
+    pub fn alike_moved(&self, share: f64) -> f64 {
+        self.tracker.alike_moved(share)
+    }
+
     /// Look for the object in the next picture.
     pub fn step(&mut self, image: Yuv, time: f64) -> Result<Mark, Miss> {
         self.tracker.step(image, time).map(|fix| Mark {
