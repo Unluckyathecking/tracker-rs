@@ -7,6 +7,7 @@ mod person;
 mod saving;
 mod steps;
 mod stuck;
+mod trust;
 mod writing;
 
 use clips::phone;
@@ -355,8 +356,9 @@ fn more_detail_says_nothing_twice_and_keeps_each_number_on_one_line() {
         person.click_on_video(demo::pixel(0.0));
         person.wait("tracking to end", |p| p.is_tracked());
         let window = &person.window;
-        let more = window.query_by_label("More detail");
-        assert!(more.is_none(), "at {size} there is nothing more to say");
+        // What ± stands for is the only thing there is to say.
+        assert_eq!(person.sees("± gives a 95 % interval."), size == LAPTOP);
+        window.get_by_label("More detail");
         // There is no room for all of it beside the buttons in the smaller window.
         let hint = window.query_by_label("Click a point to see that moment.");
         assert_eq!(hint.is_some(), size == LAPTOP, "at {size}");
