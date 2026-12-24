@@ -305,6 +305,34 @@ fn more_cases() -> Vec<Case> {
     cases
 }
 
+/// Balls without marks on them, which most real ones are.
+fn plain_cases() -> Vec<Case> {
+    let mut cases = Vec::new();
+    for codec in [
+        ("exact", EXACT),
+        ("phone", PHONE),
+        ("low", LOW),
+        ("hevc", HEVC),
+    ] {
+        for texture in [0.0, 12.0] {
+            for radius in [6.0, 12.0, 24.0] {
+                for speed in [0.5, 3.0, 12.0] {
+                    cases.push(Case {
+                        codec,
+                        texture,
+                        radius,
+                        speed,
+                        spin: 0.0,
+                        marked: false,
+                        ..BASE
+                    });
+                }
+            }
+        }
+    }
+    cases
+}
+
 /// Every clip, over all the processors, printed in order.
 fn made(cases: &[Case]) {
     let total = cases.len() * REPEATS;
@@ -338,6 +366,7 @@ fn main() {
     match args[..] {
         ["made"] => made(&cases()),
         ["made", "more"] => made(&more_cases()),
+        ["made", "plain"] => made(&plain_cases()),
         ["follow", file, frame, x, y, radius, end] => {
             let number = |text: &str| text.parse::<f64>().expect("a number");
             let target = Target {
