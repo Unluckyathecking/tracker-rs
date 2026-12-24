@@ -127,7 +127,9 @@ impl Person<'_> {
         self.look();
     }
 
+    /// Click once the picture asked for can be seen.
     pub fn click_on_video(&mut self, at: Point) {
+        self.wait("the picture", |p| p.window.state().is_up_to_date());
         let at = self.on_screen(at);
         self.click_at(at);
     }

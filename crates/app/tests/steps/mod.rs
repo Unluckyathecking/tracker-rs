@@ -52,6 +52,7 @@ fn the_axes_tilt_with_a_drag() {
         person.find("Direction of the axes"),
     );
     let tilted = zero + Vec2::angled(-0.3) * zero.distance(arrow);
+    person.wait("the picture", |p| p.window.state().is_up_to_date());
     person.drag(arrow, tilted);
     let angle = person.session().project().calibration.angle;
     assert!((angle - 0.3).abs() < 0.01, "{angle}");

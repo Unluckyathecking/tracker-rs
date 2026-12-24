@@ -3,7 +3,7 @@
 use super::screen::Screen;
 use super::theme::palette;
 use super::view::View;
-use super::widgets::handle;
+use super::widgets::{Handle, handle};
 use crate::model::{Aim, End, Session, Step, Tool};
 use eframe::egui::{
     Align2, Color32, FontId, Painter, Pos2, Rect, Stroke, StrokeKind, Ui, Vec2, pos2, vec2,
@@ -11,11 +11,11 @@ use eframe::egui::{
 use tracker_core::calibration::Scale;
 use tracker_core::geom::Point;
 
-pub fn show(ui: &Ui, session: &mut Session, screen: &Screen, view: View) {
+pub fn show(ui: &Ui, session: &mut Session, screen: &mut Screen, view: View) {
     line(ui, session, screen, view);
     points(ui, session, screen, view);
     if session.step() == Step::Graph {
-        axes(ui, session, view);
+        axes(ui, session, screen, view);
     }
     if let Some(cross) = screen.cross {
         crosshair(ui.painter(), view.to_screen(cross), 14.0);
@@ -50,7 +50,7 @@ pub fn plate(painter: &Painter, inside: Rect, at: Pos2, text: &str) {
     painter.galley(min + vec2(6.0, 3.0), text, Color32::WHITE);
 }
 
-fn line(ui: &Ui, session: &mut Session, screen: &Screen, view: View) {
+fn line(ui: &Ui, session: &mut Session, screen: &mut Screen, view: View) {
     let Some((a, b)) = session.line() else {
         return;
     };
@@ -75,7 +75,7 @@ fn line(ui: &Ui, session: &mut Session, screen: &Screen, view: View) {
     }
     // The end being chosen is under the pointer, and a handle would take the click.
     if active && screen.first_end.is_none() {
-        ends(ui, session, view);
+        ends(ui, session, screen, view);
     }
 }
 
@@ -87,7 +87,21 @@ fn known_length(session: &Session) -> String {
     }
 }
 
-fn ends(ui: &Ui, session: &mut Session, view: View) {
+/// How far to move something, unless it was taken hold of before the picture under it
+/// could be seen.
+fn moved(ui: &Ui, handle: &Handle, session: &mut Session, screen: &mut Screen) -> Option<Vec2> {
+    let by = handle.moved?;
+    let sight = &mut screen.sight;
+    let on = if handle.response.dragged() {
+        sight.moves(ui.ctx(), session)
+    } else {
+        let act = sight.act(session);
+        sight.allows(ui.ctx(), session, act)
+    };
+    on.map(|_| by)
+}
+
+fn ends(ui: &Ui, session: &mut Session, screen: &mut Screen, view: View) {
     for (end, name) in [
         (End::First, "First end of the line"),
         (End::Second, "Second end of the line"),
@@ -98,7 +112,7 @@ fn ends(ui: &Ui, session: &mut Session, view: View) {
         let at = view.to_screen(if end == End::First { a } else { b });
         let handle = handle(ui, at, name, view.scale);
         handle.paint(ui, at, palette(ui).now);
-        if let Some(by) = handle.moved {
+        if let Some(by) = moved(ui, &handle, session, screen) {
             session.move_end(end, view.to_video(at + by));
         }
         if handle.is_let_go() {
@@ -143,7 +157,7 @@ fn crosshair(painter: &Painter, at: Pos2, reach: f32) {
 /// Length of the arrows, in points.
 const ARROW: f32 = 58.0;
 
-fn axes(ui: &Ui, session: &mut Session, view: View) {
+fn axes(ui: &Ui, session: &mut Session, screen: &mut Screen, view: View) {
     let project = session.project();
     let origin = view.to_screen(project.zero().place);
     let angle = project.calibration.angle as f32;
@@ -160,8 +174,8 @@ fn axes(ui: &Ui, session: &mut Session, view: View) {
     }
     // Moving them would get in the way of a click that means something else.
     if session.is_settled() && session.aim() == Aim::Nothing {
-        turn(ui, session, origin, along);
-        zero(ui, session, view, origin);
+        turn(ui, session, screen, origin, along);
+        zero(ui, session, screen, view, origin);
     }
 }
 
@@ -174,11 +188,11 @@ fn arrow(painter: &Painter, from: Pos2, reach: Vec2) {
     }
 }
 
-fn zero(ui: &Ui, session: &mut Session, view: View, at: Pos2) {
+fn zero(ui: &Ui, session: &mut Session, screen: &mut Screen, view: View, at: Pos2) {
     let name = "Zero point";
     let handle = handle(ui, at, name, view.scale);
     handle.paint(ui, at, palette(ui).accent);
-    if let Some(by) = handle.moved {
+    if let Some(by) = moved(ui, &handle, session, screen) {
         session.move_zero(view.to_video(at + by));
     }
     if handle.is_let_go() {
@@ -189,14 +203,14 @@ fn zero(ui: &Ui, session: &mut Session, view: View, at: Pos2) {
         .on_hover_text("Zero. Drag it to measure from somewhere else.");
 }
 
-fn turn(ui: &Ui, session: &mut Session, origin: Pos2, along: Vec2) {
+fn turn(ui: &Ui, session: &mut Session, screen: &mut Screen, origin: Pos2, along: Vec2) {
     let at = origin + along * ARROW;
     let name = "Direction of the axes";
     let handle = handle(ui, at, name, 1.0);
     if handle.is_lit() {
         handle.paint(ui, at, palette(ui).accent);
     }
-    if let Some(by) = handle.moved {
+    if let Some(by) = moved(ui, &handle, session, screen) {
         let to = if handle.response.dragged() {
             let pointer = handle.response.interact_pointer_pos();
             snap(pointer.unwrap_or(at) - origin)

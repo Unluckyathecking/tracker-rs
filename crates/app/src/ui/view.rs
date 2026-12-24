@@ -4,7 +4,7 @@ use crate::model::Clip;
 use eframe::egui::{Pos2, Rect, Vec2, pos2, vec2};
 use tracker_core::geom::Point;
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct View {
     pub rect: Rect,
     /// Points on the screen for each pixel of the video.

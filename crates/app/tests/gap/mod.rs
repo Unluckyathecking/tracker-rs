@@ -3,7 +3,7 @@
 use std::collections::VecDeque;
 use tracker_app::model::{Clip, Engine, Job, News, Opened, Picture};
 use tracker_core::image::Yuv;
-use tracker_core::project::{self, Project};
+use tracker_core::project::{self, ClipRange, Project};
 
 pub const FRAMES: usize = 10;
 pub const MISSING: usize = 2;
@@ -15,11 +15,20 @@ pub struct Gap(VecDeque<News>);
 
 impl Gap {
     pub fn new() -> Self {
-        Self::at_rate(RATE)
+        Self::open(RATE, None)
     }
 
     /// A clip that says it plays this many frames a second.
     pub fn at_rate(rate: f64) -> Self {
+        Self::open(rate, None)
+    }
+
+    /// With some frames left out of the project.
+    pub fn using(range: ClipRange) -> Self {
+        Self::open(RATE, Some(range))
+    }
+
+    fn open(rate: f64, range: Option<ClipRange>) -> Self {
         let (name, (width, height)) = (String::from("damaged.mp4"), SIZE);
         let clip = Clip {
             name: name.clone(),
@@ -28,13 +37,14 @@ impl Gap {
             times: (0..FRAMES).map(|frame| frame as f64 / RATE).collect(),
             sample: false,
         };
-        let project = Project::new(project::Clip {
+        let mut project = Project::new(project::Clip {
             name,
             width,
             height,
             frames: FRAMES,
             rate,
         });
+        project.range = range;
         let opened = Opened {
             clip,
             project,
