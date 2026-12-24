@@ -279,6 +279,29 @@ fn what_is_left_over_is_drawn_about_a_level_line() {
 }
 
 #[test]
+fn what_the_uncertainty_of_a_distance_is_goes_wherever_distances_do() {
+    let project = bounce();
+    let analysis = analyse(&project);
+    let table = analysis.table_with_fit(RISE, &analysis.fit(RISE).unwrap());
+    let graph = Graph::of_left_over(&table).unwrap();
+    let words = "For distances from the curve, ± is only what differs from point to point.";
+    let told = |table: &Table, graph: &Graph| {
+        let page = page(table, None).into_iter().map(|line| line.1);
+        [
+            csv(table, Decimal::Point),
+            clipboard(table, Decimal::Point),
+            page.collect::<Vec<_>>().join("\n"),
+            printed(&svg(table, graph, Decimal::Point).unwrap()),
+        ]
+        .map(|text| text.matches(words).count())
+    };
+    assert_eq!(told(&table, &graph), [1; 4]);
+    // The heights have more in theirs.
+    assert_eq!(told(&table, &drawn(&project, RISE)), [1, 1, 1, 0]);
+    assert_eq!(told(&analysis.table(), &drawn(&project, RISE)), [0; 4]);
+}
+
+#[test]
 fn what_the_scale_leaves_uncertain_is_said_wherever_uncertainties_are() {
     let scaled = bounce();
     let mut unscaled = scaled.clone();
@@ -312,7 +335,7 @@ fn what_the_scale_leaves_uncertain_is_said_wherever_uncertainties_are() {
             ..Graph::default()
         };
         let drawing = svg(&table, &bare, Decimal::Point).unwrap();
-        assert!(!drawing.contains("covered"));
+        assert!(!printed(&drawing).contains("does not cover"));
     }
 }
 

@@ -1,0 +1,67 @@
+name: Results on scale lab
+on:
+  push:
+    branches: [results-on-scale]
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup show active-toolchain || rustup toolchain install
+      - name: A real workbook
+        run: |
+          mkdir -p out
+          cat >> crates/core/tests/export_results.rs <<'RUST'
+          #[test]
+          fn save_books() {
+              let project = bounce();
+              let analysis = analyse(&project);
+              let mut fit = analysis.fit(RISE).unwrap();
+              fit.doubts = vec![Doubt::Misses, Doubt::TooShort];
+              let table = analysis.table_with_fit(RISE, &fit);
+              let speeds = Graph { x: Analysis::TIME_COLUMN, y: Quantity::Vy.column(), ..Graph::default() };
+              let left = Graph::of_left_over(&table).unwrap();
+              let mut fitted = drawn(&project, RISE);
+              fitted.best_fit.as_mut().unwrap().doubts = fit.doubts.clone();
+              for (name, graph) in [("speeds", &speeds), ("left", &left), ("fitted", &fitted)] {
+                  std::fs::write(format!("../../out/{name}.xlsx"), xlsx(&table, &Origin::default(), Some(graph)).unwrap()).unwrap();
+              }
+          }
+          RUST
+          cargo test -p tracker-core --locked --test export_results save_books 2>&1 | grep -E "^error|^test |panicked|-->" -A4
+          git checkout -q crates; ls -l out
+      - name: Each test without its fix
+        run: |
+          core=crates/core/src
+          variant() {
+            echo "VARIANT $1"; git diff --stat | tail -1
+            cargo test -p tracker-core --locked --test export_results --test export_xlsx --no-fail-fast 2>&1 | grep -E "^error|^test .*FAILED|panicked" -A1 || echo "all passed"
+            git checkout -q crates
+          }
+          variant "none"
+          sed -i 's/column.with_note(OWN_ERROR)/column/' $core/analysis/left_over.rs; variant "no note on distances"
+          sed -i 's/let top = write_words(sheet, table, graph)?;/let top = 0;/' $core/export/workbook/chart.rs; variant "no words"
+          sed -i 's/div_ceil(LINE_LENGTH)/div_ceil(1000)/' $core/export/workbook/chart.rs; variant "rows too low"
+          sed -i 's/insert_chart(top, 0/insert_chart(0, 0/' $core/export/workbook/chart.rs; variant "graph over the words"
+          sed -i 's/    if bars || fitted/    if true || bars || fitted/' $core/export/graph/draw.rs; variant "said without any uncertainty"
+      - name: Pictures of the pages
+        if: always()
+        timeout-minutes: 8
+        run: |
+          sudo timeout 90 apt-get update || true
+          sudo timeout 240 apt-get install -y --no-install-recommends libreoffice-calc poppler-utils fonts-crosextra-carlito || true
+          cd out
+          for f in *.xlsx; do timeout 60 soffice --headless --convert-to pdf "$f" >/dev/null 2>&1; pdftoppm -r 70 -png "${f%.xlsx}.pdf" "${f%.xlsx}"; done
+          ls -l
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: files
+          path: out
+      - if: always()
+        run: exit 1 # so that the log is kept
