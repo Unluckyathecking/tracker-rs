@@ -354,7 +354,7 @@ mod tests {
     fn under(image: &Yuv, click: Point) -> Object {
         const ABOUT: f64 = 1.4;
         const MANY: f64 = 4.0;
-        let rivals = rivals(outlines(image, click));
+        let rivals = View::new(image, click).rivals();
         let clearest = rivals.first().map_or(0.0, |r| r.clarity);
         let mut objects: Vec<Object> = rivals
             .iter()

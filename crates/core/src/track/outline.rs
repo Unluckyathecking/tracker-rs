@@ -36,11 +36,13 @@ pub enum Clicked {
     On(Point),
     /// The click missed it, by no more than this many pixels or this share of its radius.
     Beside(Point, f64, f64),
+    /// Wherever its edge is.
+    Anywhere(Point),
 }
 
 impl Clicked {
     fn at(self) -> Point {
-        let (Self::On(click) | Self::Beside(click, ..)) = self;
+        let (Self::On(click) | Self::Beside(click, ..) | Self::Anywhere(click)) = self;
         click
     }
 
@@ -49,6 +51,7 @@ impl Clicked {
         match self {
             Self::On(_) => HOLDS * radius,
             Self::Beside(_, most, share) => radius + most.min(share * radius),
+            Self::Anywhere(_) => f64::INFINITY,
         }
     }
 
@@ -58,6 +61,7 @@ impl Clicked {
         match self {
             Self::On(_) => is_on,
             Self::Beside(..) => !is_on && away <= self.reach(radius),
+            Self::Anywhere(_) => true,
         }
     }
 }
@@ -183,6 +187,14 @@ impl Outline {
         Self::at(crop, centre, radius, USUAL, 0.0)
     }
 
+    /// Whether it is still where it can have been clicked when it is free to move. A circle
+    /// kept there by force follows the edge of something else, such as a spot beside the
+    /// click.
+    fn stays(self, crop: &Crop, click: Clicked) -> bool {
+        self.settled(crop, Clicked::Anywhere(click.at()))
+            .is_some_and(|free| click.allows(free.centre, free.radius))
+    }
+
     /// Fit it to the edge in every direction. The spare ones could be on something
     /// else, and any circle within the gap of an edge sees all of the step, so count
     /// them all and look ever closer. No direction counts for more than the edge as a
@@ -279,7 +291,7 @@ pub fn closed(crop: &Crop, click: Clicked, biggest: f64, faint: f64) -> Vec<Outl
         .filter_map(|radius| best_of_size(crop, click, radius)?.settled(crop, click))
         .filter(|o| o.edge >= faint)
         .filter_map(|o| o.fitted(crop, click))
-        .filter(|o| o.edge >= faint)
+        .filter(|o| o.edge >= faint && o.stays(crop, click))
         .collect()
 }
 

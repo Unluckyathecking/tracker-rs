@@ -271,6 +271,24 @@ fn a_click_beside_a_highlight_is_no_question() {
     );
 }
 
+/// Neither is a painted spot that the click has missed.
+#[test]
+fn a_click_beside_a_small_spot_is_no_question() {
+    for side in [0.0, 1.0, 2.5, 4.0] {
+        let way = Point::new(1.0, 0.0).rotated(side);
+        for off in [0.0, 1.0] {
+            let found = guess(
+                vec![disc(BALL, 14.0, 210.0), disc(BALL + way * 6.3, 3.9, 60.0)],
+                way * off,
+            );
+            assert!(
+                matches!(&found, Guess::Clear(o) if is(o, BALL, 14.0)),
+                "{side}, {off}: {found:?}"
+            );
+        }
+    }
+}
+
 /// The other way about: the ball is by far the clearest thing.
 #[test]
 fn a_clear_ball_before_a_faint_board_is_a_question() {
@@ -501,4 +519,48 @@ fn a_ball_in_clutter_is_found_or_asked_about() {
     println!("PASSMARK a click in clutter, {SCENES} scenes: {tally:?}");
     assert_eq!((tally.wrong, tally.nothing), (0, 0));
     assert!(tally.right > 9 * SCENES as usize / 10);
+}
+
+/// Only to be read: the least contrast of a blurred ball at which it asks, and the most at
+/// which it still says nothing.
+#[test]
+fn told_contrast() {
+    for board in [17.0, 20.0, 30.0, 60.0] {
+        for (radius, smear) in [
+            (4.0, 0.0),
+            (4.0, 10.0),
+            (6.0, 8.0),
+            (6.0, 14.0),
+            (8.0, 10.0),
+            (8.0, 20.0),
+        ] {
+            for off in [0.0, 0.3, 0.45] {
+                let mut silent = Vec::new();
+                for contrast in [10.0, 15.0, 20.0, 25.0, 30.0, 40.0, 50.0, 70.0] {
+                    for (seed, side) in [(5, 0.0), (6, 1.6), (7, 3.0)] {
+                        let at = BALL + Point::new(off * board, 0.0).rotated(side);
+                        let moments: Vec<[Layer; 3]> = (0..15)
+                            .map(|k| {
+                                let along =
+                                    Point::new(smear * ((f64::from(k) + 0.5) / 15.0 - 0.5), 0.0);
+                                [
+                                    slab(BALL, (999.0, 999.0), 0.0, 90.0),
+                                    disc(at, board, 200.0),
+                                    disc(BALL + along, radius, 200.0 - contrast),
+                                ]
+                            })
+                            .collect();
+                        let moments: Vec<&[Layer]> = moments.iter().map(|m| &m[..]).collect();
+                        let found = Object::outlined(&paint_moving(&moments, 2.0, seed), BALL);
+                        if matches!(found, Guess::Clear(_)) {
+                            silent.push(contrast);
+                        }
+                    }
+                }
+                println!(
+                    "CONTRAST disc {board} ball {radius} smear {smear} off {off}: silent at {silent:?}"
+                );
+            }
+        }
+    }
 }
