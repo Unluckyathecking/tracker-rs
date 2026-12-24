@@ -12,6 +12,7 @@ pub use value::{Decimal, Value};
 pub(crate) use unit::superscript;
 pub(crate) use value::scaled;
 
+use crate::fit::Doubt;
 use std::cmp::Ordering;
 use thiserror::Error;
 
@@ -45,6 +46,7 @@ pub struct Table {
     columns: Vec<Column>,
     left_out: Vec<bool>,
     coverage: Coverage,
+    doubts: Vec<Doubt>,
 }
 
 /// Which errors the uncertainties in a table include, and which they do not. Empty if
@@ -202,6 +204,7 @@ impl Table {
             columns,
             left_out: vec![false; expected],
             coverage: Coverage::default(),
+            doubts: Vec::new(),
         })
     }
 
@@ -256,6 +259,29 @@ impl Table {
         Self { coverage, ..self }
     }
 
+    /// What makes the curve doubtful that some of its numbers are from.
+    pub fn doubts(&self) -> &[Doubt] {
+        &self.doubts
+    }
+
+    /// Say why a curve is doubtful. Whatever is made from the table prints it.
+    pub fn with_doubts(self, doubts: Vec<Doubt>) -> Self {
+        Self { doubts, ..self }
+    }
+
+    /// One more column, after the others.
+    pub fn with_column(mut self, column: Column) -> Result<Self, TableError> {
+        if column.len() != self.rows() {
+            return Err(TableError::Uneven {
+                name: column.name.clone(),
+                found: column.len(),
+                expected: self.rows(),
+            });
+        }
+        self.columns.push(column);
+        Ok(self)
+    }
+
     /// Only these columns, in this order.
     pub fn choose(&self, columns: &[usize]) -> Result<Self, TableError> {
         if columns.is_empty() {
@@ -267,6 +293,7 @@ impl Table {
             columns: chosen?,
             left_out: self.left_out.clone(),
             coverage: self.coverage.clone(),
+            doubts: self.doubts.clone(),
         })
     }
 
@@ -287,6 +314,7 @@ impl Table {
             columns: self.columns.iter().map(|c| c.picked(&rows)).collect(),
             left_out: rows.iter().map(|&r| self.left_out[r]).collect(),
             coverage: self.coverage.clone(),
+            doubts: self.doubts.clone(),
         })
     }
 }

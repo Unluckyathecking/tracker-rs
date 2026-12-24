@@ -30,6 +30,7 @@ fn graph() -> Graph {
                 value: Value::new(1.234567, Some(0.012)).unwrap(),
             }],
             curve: vec![(0.0, 1.25), (0.5, 2.5), (1.0, 1.0 / 3.0)],
+            doubts: Vec::new(),
         }),
     }
 }

@@ -2,7 +2,7 @@
 
 mod chart;
 
-use super::{Field, Graph, GraphError, Strip, strips};
+use super::{Field, Graph, GraphError, Strip, explanations, strips, warnings};
 use crate::table::Table;
 use rust_xlsxwriter::{
     Format, FormatAlign, FormatBorder, Workbook, Worksheet, XlsxError, worksheet::ColNum,
@@ -173,6 +173,12 @@ fn write_origin(
     sheet.set_name("About")?;
     let made_with = format!("Open Physics Tracker {}", env!("CARGO_PKG_VERSION"));
     let uncertainty = table.about_uncertainties();
+    // The table and the graph may be from the same fit.
+    let mut doubts = table.doubts().to_vec();
+    if let Some(fit) = graph.and_then(|graph| graph.best_fit.as_ref()) {
+        doubts.extend(fit.doubts.iter().filter(|d| !table.doubts().contains(d)));
+    }
+    let (warned, explained) = (warnings(&doubts), explanations(&doubts));
     let mut lines = vec![
         ("Made with", made_with.as_str()),
         ("Video", &origin.video),
@@ -180,9 +186,11 @@ fn write_origin(
         ("Frame rate", &origin.frame_rate),
         ("Smoothing", &origin.smoothing),
     ];
+    lines.extend(warned.iter().map(|words| ("Best fit", words.as_str())));
     if let Some(meaning) = &uncertainty {
         lines.push(("Uncertainty", meaning));
     }
+    lines.extend(explained.iter().map(|words| ("Best fit", words.as_str())));
     if table.any_left_out() {
         let meaning = "Rows marked yes under \"left out\" were not used in any fit.";
         lines.push(("Left out", meaning));
