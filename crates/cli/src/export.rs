@@ -36,11 +36,13 @@ pub fn run(options: &Options) -> Result<()> {
         "There are no positions to use for {}. Track it first.",
         quoted(&object.name)
     );
-    for text in &analysis.notes {
-        note(&format!("Note: {text}"));
-    }
+    report::notes(&analysis.notes);
+    report::notes(&[analysis.about_uncertainties()]);
     let curve = match object.fit.map(|choice| report::curve(&analysis, choice)) {
-        Some(Ok(curve)) => curve,
+        Some(Ok((curve, notes))) => {
+            report::notes(&notes);
+            curve
+        }
         Some(Err(why)) => {
             note(&format!("Note: The curve does not fit. {why}"));
             String::new()

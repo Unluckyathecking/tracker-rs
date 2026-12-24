@@ -162,3 +162,20 @@ pub(super) fn rows(project: &Project, points: &[Point], mapping: &Mapping) -> Ve
     rows.sort_by_key(|row| row.frame);
     rows
 }
+
+/// Whether the uncertainties of places leave out the error of a mark. They are measured
+/// from the click of the first run, which is right if zero is that click. Any other zero
+/// is as far from them as that click was out, or, if it is a tracked mark of that run,
+/// has scatter of its own. Places put by hand hold their own errors, so of those only a
+/// zero that is one of them is left out.
+pub(super) fn leaves_out_a_mark(project: &Project, object: &TrackedObject, rows: &[Row]) -> bool {
+    let is_placed = project.calibration.origin.is_some();
+    let zero = project.zero().place;
+    match rows.iter().find_map(|row| row.run) {
+        Some(run) => {
+            let mut marks = object.marks.values();
+            is_placed || !marks.any(|m| m.is_click() && m.run == Some(run) && m.pixel == zero)
+        }
+        None => !is_placed && !rows.is_empty(),
+    }
+}
