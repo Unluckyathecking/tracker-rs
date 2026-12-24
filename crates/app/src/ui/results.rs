@@ -25,6 +25,7 @@ const ROOMY: f32 = 480.0;
 const NAMED: f32 = 440.0;
 
 pub fn show(ui: &mut Ui, session: &mut Session, screen: &mut Screen, room: f32) {
+    let top = ui.cursor().top();
     curves(ui, session);
     let remarks = session.remarks();
     let open = screen.detail.unwrap_or(room > ROOMY);
@@ -53,7 +54,11 @@ pub fn show(ui: &mut Ui, session: &mut Session, screen: &mut Screen, room: f32) 
     if open {
         let from = if cut { 0 } else { 1 };
         let rest = remarks.get(from..).unwrap_or_default();
-        detail(ui, session, rest, room);
+        // Two rows are always there: the curves, and the main number.
+        let spacing = ui.spacing();
+        let rows = 2.0 * (spacing.interact_size.y + spacing.item_spacing.y);
+        let told = (ui.cursor().top() - top - rows).max(0.0);
+        detail(ui, session, rest, room, told);
     }
 }
 
@@ -71,9 +76,10 @@ fn has_detail(session: &Session, remarks: &[Remark], cut: bool) -> bool {
 }
 
 /// What explains the numbers. It scrolls if there is little room, so that the graph
-/// keeps the rest.
-fn detail(ui: &mut Ui, session: &mut Session, remarks: &[Remark], room: f32) {
-    let height = (0.45 * room - 34.0).max(30.0);
+/// keeps the rest. What had to be `told` above it takes its height from here, as the
+/// graph cannot scroll.
+fn detail(ui: &mut Ui, session: &mut Session, remarks: &[Remark], room: f32, told: f32) {
+    let height = (0.45 * room - 34.0 - told).max(30.0);
     // A deeper one would dim the only line that shows in a short window.
     ui.spacing_mut().scroll.fade.size = 6.0;
     ScrollArea::vertical()
