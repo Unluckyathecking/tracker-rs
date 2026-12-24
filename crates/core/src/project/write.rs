@@ -1,10 +1,11 @@
 //! Writing a file so that it is either whole or not there.
 
 use std::collections::hash_map::RandomState;
-use std::fs::{self, File, Metadata, OpenOptions};
+use std::fs::{self, DirEntry, File, Metadata, OpenOptions};
 use std::hash::{BuildHasher, Hasher};
 use std::io::{self, ErrorKind, Write};
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 /// Replace a file in one go, so that a failure part way leaves the old one.
 ///
@@ -15,7 +16,10 @@ pub fn write_whole(path: &Path, bytes: &[u8]) -> io::Result<()> {
     replace(path, |file| file.write_all(bytes))
 }
 
-fn replace(path: &Path, fill: impl FnOnce(&mut File) -> io::Result<()>) -> io::Result<()> {
+pub(super) fn replace(
+    path: &Path,
+    fill: impl FnOnce(&mut File) -> io::Result<()>,
+) -> io::Result<()> {
     let old = match fs::symlink_metadata(path) {
         Err(why) if why.kind() == ErrorKind::NotFound => None,
         // The permissions of a link say nothing.
@@ -53,6 +57,32 @@ fn names() -> impl Iterator<Item = String> {
     std::iter::repeat_with(move || format!("tracker-{:016x}.part", any())).take(TRIES)
 }
 
+/// Remove what a crash left beside `path` while something was being written there. A
+/// file that changed in the last day may still be in use by another window.
+pub(super) fn clear_old_parts(path: &Path) {
+    const DAY: Duration = Duration::from_secs(24 * 60 * 60);
+    // A path without a folder means the current one.
+    let folder = path.with_file_name(".");
+    let is_old = |entry: &DirEntry| {
+        let found = entry.metadata().ok().filter(Metadata::is_file);
+        let age = found.and_then(|found| found.modified().ok()?.elapsed().ok());
+        age.is_some_and(|age| age > DAY)
+    };
+    for entry in fs::read_dir(folder).into_iter().flatten().flatten() {
+        if entry.file_name().to_str().is_some_and(is_part) && is_old(&entry) {
+            let _ = fs::remove_file(entry.path());
+        }
+    }
+}
+
+/// Whether a file has one of our [`names`].
+fn is_part(name: &str) -> bool {
+    let number = name
+        .strip_prefix("tracker-")
+        .and_then(|rest| rest.strip_suffix(".part"));
+    number.is_some_and(|n| n.len() == 16 && n.bytes().all(|b| b.is_ascii_hexdigit()))
+}
+
 /// Make a file in the same folder as `path`, under the first name that is free. A
 /// link counts as taken, wherever it leads.
 fn create_beside(
@@ -61,7 +91,7 @@ fn create_beside(
     old: Option<&Metadata>,
 ) -> io::Result<(File, PathBuf)> {
     let mut options = OpenOptions::new();
-    options.write(true).create_new(true);
+    options.read(true).write(true).create_new(true);
     #[cfg(unix)]
     if let Some(old) = old {
         // Nobody may open it who could not open the old one, even for a moment.
@@ -94,7 +124,7 @@ fn keep_permissions(file: &File, old: Option<&Metadata>) -> io::Result<()> {
 
 /// Wait until the bytes are on the disk. Otherwise the new name could be there
 /// before them, and a power cut would leave an empty file in place of the old one.
-fn flush(file: &File) -> io::Result<()> {
+pub(super) fn flush(file: &File) -> io::Result<()> {
     match file.sync_all() {
         Err(why) if is_not_offered(&why) => Ok(()),
         done => done,
@@ -218,6 +248,7 @@ mod tests {
     fn no_two_unfinished_files_share_a_name() {
         let (a, b): (Vec<_>, Vec<_>) = (names().collect(), names().collect());
         assert!(a.iter().all(|name| !b.contains(name)));
+        assert!(a.iter().all(|name| is_part(name)));
         assert_ne!(a[0], a[1]);
     }
 

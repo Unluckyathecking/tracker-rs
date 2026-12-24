@@ -15,6 +15,7 @@ serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
 unicode-properties.workspace = true
+zip.workspace = true
 
 # In a browser the clock, which dates the file, has to come from JavaScript.
 [target.'cfg(all(target_arch = "wasm32", target_os = "unknown"))'.dependencies]
@@ -25,7 +26,6 @@ calamine.workspace = true
 csv.workspace = true
 png.workspace = true
 roxmltree.workspace = true
-zip.workspace = true
 
 # It takes the place of ffmpeg, so it has to read its own arguments.
 [[test]]

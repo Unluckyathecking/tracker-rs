@@ -1,5 +1,7 @@
 //! Everything a user has set and measured for one video.
 
+#[cfg(not(target_arch = "wasm32"))]
+mod bundle;
 mod check;
 mod file;
 mod parts;
@@ -7,6 +9,8 @@ mod room;
 mod to_check;
 mod write;
 
+#[cfg(not(target_arch = "wasm32"))]
+pub use bundle::{Bundle, BundleError, Watch, is_bundle, save_bundle};
 pub use check::quoted;
 pub use file::ProjectError;
 pub use room::Parts;
