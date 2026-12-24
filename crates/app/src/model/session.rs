@@ -346,8 +346,9 @@ impl Session {
                 self.object().name
             )
         });
-        // The strip above the video says this until the user goes on.
-        let told = self.has_stopped();
+        // The strip above the video says this until the user goes on, but not while it
+        // has the words of a tool.
+        let told = self.has_stopped() && self.in_hand().is_none();
         let notes = self.analysis().notes.iter();
         let notes = notes.filter(|note| !(told && note.starts_with(LOST)));
         let of_curve = match self.fit() {
