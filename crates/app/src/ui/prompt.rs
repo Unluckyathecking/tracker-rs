@@ -19,9 +19,11 @@ pub fn show(ui: &mut Ui, desk: &mut Desk, screen: &mut Screen, tools: &Toolbox) 
     let waits = desk.session().is_some_and(|s| s.aim() == Aim::Nothing);
     // Nothing has to be done now, so the words can stand back.
     let in_a_line = short && waits && desk.problem.is_none();
+    // Something that did not count is said first.
+    let has_room = in_a_line && !screen.sight.has_refused();
     let settled = desk
         .session()
-        .filter(|session| in_a_line && session.is_settled());
+        .filter(|session| has_room && session.is_settled());
     let remarks = settled.map_or(Vec::new(), Session::remarks);
     let warns = remarks.first().is_some_and(|first| first.is_warning);
     let has_stopped = |s: &Session| s.has_stopped() && s.in_hand().is_none();
@@ -67,7 +69,9 @@ pub fn show(ui: &mut Ui, desk: &mut Desk, screen: &mut Screen, tools: &Toolbox) 
                 if is_seen {
                     desk.problem = None;
                 }
-                (problem, String::new())
+                let refusal = desk.session().and_then(|s| screen.sight.refusal(s));
+                let hint = refusal.map(|(title, hint)| format!("{title} {hint}"));
+                (problem, hint.unwrap_or_default())
             } else if let Some(session) = desk.session_mut() {
                 controls(ui, session);
                 of_tool.unwrap_or_else(|| words(session, screen))
