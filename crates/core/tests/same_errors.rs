@@ -119,9 +119,7 @@ fn a_workbook_has_the_same_errors() {
     check_table(&lines.join("\n"), '\t', &analysis);
 
     let sheet = book.worksheet_range("Graph").unwrap();
-    let below = sheet
-        .rows()
-        .skip_while(|row| row[2].to_string() != "± (95 %)");
+    let below = sheet.rows().skip_while(|row| row[2] != "± (95 %)");
     let number = |cell: &Data| cell.to_string().parse::<f64>().unwrap();
     let written = below.skip(1).take(curve.len());
     let written = written.map(|row| Value::new(number(&row[1]), Some(number(&row[2]))).unwrap());
