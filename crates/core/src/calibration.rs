@@ -37,8 +37,9 @@ pub struct Calibration {
     pub lens: Lens,
     /// Without a scale, lengths are in pixels.
     pub scale: Option<Scale>,
-    /// Where the axes cross, in pixels.
-    pub origin: Point,
+    /// Where the axes cross, in pixels, if the user has placed them. Otherwise
+    /// [`Project::zero`](crate::project::Project::zero) says.
+    pub origin: Option<Point>,
     /// Anticlockwise tilt of the x axis, in radians.
     pub angle: f64,
     pub unit: String,
@@ -127,12 +128,12 @@ fn crookedness(points: &[Point]) -> f64 {
 }
 
 impl Calibration {
-    /// Pixels, y up, origin at the bottom left.
+    /// Pixels, y up.
     pub fn pixels(width: usize, height: usize) -> Self {
         Self {
             lens: Lens::perfect(width, height),
             scale: None,
-            origin: Point::new(0.0, height as f64),
+            origin: None,
             angle: 0.0,
             unit: "m".into(),
         }
@@ -146,7 +147,9 @@ impl Calibration {
         }
     }
 
-    pub fn mapping(&self) -> Result<Mapping, CalibrationError> {
+    /// `origin` is where the axes cross, which can depend on more than what is here.
+    /// So ask [`Project::mapping`](crate::project::Project::mapping).
+    pub(crate) fn mapping(&self, origin: Point) -> Result<Mapping, CalibrationError> {
         let plane = match self.scale {
             None => scaling(1.0),
             Some(Scale::Line { a, b, length }) => {
@@ -171,7 +174,7 @@ impl Calibration {
             }
         };
         let back = plane.try_inverse().ok_or(CalibrationError::BadRectangle)?;
-        let origin = apply(&plane, self.lens.straighten(self.origin));
+        let origin = apply(&plane, self.lens.straighten(origin));
         Ok(Mapping {
             lens: self.lens,
             plane,
@@ -289,10 +292,9 @@ mod tests {
                 b: Point::new(100.0, 300.0),
                 length: 2.0,
             }),
-            origin: Point::new(100.0, 300.0),
             ..Calibration::pixels(640, 480)
         };
-        let m = cal.mapping().unwrap();
+        let m = cal.mapping(Point::new(100.0, 300.0)).unwrap();
         close(
             m.to_world(Point::new(200.0, 100.0)),
             Point::new(1.0, 2.0),
@@ -306,14 +308,13 @@ mod tests {
     #[test]
     fn tilted_axes_follow_a_slope() {
         let cal = Calibration {
-            origin: Point::new(0.0, 0.0),
             angle: 30f64.to_radians(),
             ..Calibration::pixels(640, 480)
         };
         // 100 px along a line rising at 30 degrees lies on the x axis.
         let up_slope = Point::new(100.0 * 30f64.to_radians().cos(), -50.0);
         close(
-            cal.mapping().unwrap().to_world(up_slope),
+            cal.mapping(Point::default()).unwrap().to_world(up_slope),
             Point::new(100.0, 0.0),
             1e-9,
         );
@@ -332,10 +333,9 @@ mod tests {
                 width: 1.0,
                 height: 0.8,
             }),
-            origin: see(0.0, 0.0),
             ..Calibration::pixels(640, 480)
         };
-        let m = cal.mapping().unwrap();
+        let m = cal.mapping(see(0.0, 0.0)).unwrap();
         for (x, y) in [(0.3, 0.5), (-0.4, 1.1), (1.2, -0.2)] {
             close(m.to_world(see(x, y)), Point::new(x, y), 1e-9);
             close(m.to_pixel(Point::new(x, y)), see(x, y), 1e-6);
@@ -379,7 +379,7 @@ mod tests {
             ..Calibration::pixels(640, 480)
         };
         let p = Point::new(5.0, 5.0);
-        let line = |b, length| with(Scale::Line { a: p, b, length }).mapping();
+        let line = |b, length| with(Scale::Line { a: p, b, length }).mapping(p);
         assert_eq!(line(p, 1.0), Err(CalibrationError::NoLine));
         assert_eq!(
             line(Point::new(9.0, 5.0), 0.0),
@@ -395,7 +395,7 @@ mod tests {
                 width: 1.0,
                 height: 1.0,
             })
-            .mapping()
+            .mapping(p)
         };
         let at = |x, y| Point::new(x, y);
         // Crossed, collinear and clockwise corners.

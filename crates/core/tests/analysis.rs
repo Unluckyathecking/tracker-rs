@@ -139,7 +139,7 @@ fn a_period_does_not_depend_on_the_scale() {
 }
 
 #[test]
-fn time_and_the_chosen_part_stay_put_when_the_first_mark_goes() {
+fn the_chosen_part_stays_put_when_the_first_mark_goes() {
     let mut project = project((10..40).map(|k| (k, tracked(k, 0))));
     let choice = FitChoice {
         between: Some((0.49, 0.91)),
@@ -150,17 +150,23 @@ fn time_and_the_chosen_part_stay_put_when_the_first_mark_goes() {
     let line = before.fit(choice).unwrap();
     // The curve's `t` is the one in the table.
     assert_eq!(line.start, 0.0);
-    assert!((line.at(before.rows[9].state.time) - 190.0).abs() < 1e-6);
+    assert!((line.at(before.rows[9].state.time) - 90.0).abs() < 1e-6);
     project.objects[0].marks.remove(&10);
     let after = analyse(&project);
     assert_eq!(after.rows.len(), before.rows.len() - 1);
+    // Time and place now count from the next mark, a frame and 10 pixels on.
     for (a, b) in after.rows.iter().zip(&before.rows[1..]) {
-        assert_eq!((a.frame, a.state.time), (b.frame, b.state.time));
+        assert_eq!((a.frame, a.video_time), (b.frame, b.video_time));
+        assert!((b.state.time - a.state.time - 1.0 / 30.0).abs() < 1e-12);
     }
-    let same = after.fit(choice).unwrap();
-    for (p, q) in same.parameters.iter().zip(&line.parameters) {
-        assert!((p.value - q.value).abs() < 1e-6, "{p:?} {q:?}");
+    // The same points are used, so the line is the same but for where it counts from.
+    let moved = after.fit(choice).unwrap();
+    for t in [0.0, 0.2, 0.7] {
+        assert!((moved.at(t) + 10.0 - line.at(t + 1.0 / 30.0)).abs() < 1e-6);
     }
+    let (new, old) = (moved.parameters[1], line.parameters[1]);
+    assert!((new.value - old.value).abs() < 1e-6);
+    assert!((new.sigma - old.sigma).abs() < 1e-9);
 }
 
 #[test]

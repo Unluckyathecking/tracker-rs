@@ -180,7 +180,7 @@ fn tracking_again_clears_old_tracking_ahead_but_nothing_put_by_hand() {
     ];
     assert_eq!(runs, expected);
     assert_eq!(object.marks[&5], by_hand(5));
-    assert_eq!(project.time_origin, 0.0);
+    assert_eq!(project.zero().time, 0.0);
     assert_eq!(object.missed, [7, 10, 13].into());
 }
 

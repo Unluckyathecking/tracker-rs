@@ -7,7 +7,7 @@ mod write;
 pub use file::ProjectError;
 pub use write::write_whole;
 
-use crate::calibration::{CLICK_SIGMA, Calibration};
+use crate::calibration::{CLICK_SIGMA, Calibration, CalibrationError, Mapping};
 use crate::fit::Model;
 use crate::geom::{Cov2, Measured, Point};
 use crate::kinematics::DEFAULT_WINDOW;
@@ -30,9 +30,9 @@ pub struct Project {
     /// Which frames are used. Without it, all of them.
     pub range: Option<ClipRange>,
     /// Where `t` is zero for every object, in seconds of the file from its first
-    /// frame. It stays put when marks are added or removed later.
+    /// frame, if the user has chosen that. Otherwise [`Project::zero`] says.
     #[serde(default)]
-    pub time_origin: f64,
+    pub time_origin: Option<f64>,
     pub calibration: Calibration,
     /// How many points each speed and acceleration is worked out from.
     pub window: usize,
@@ -57,6 +57,15 @@ pub struct ClipRange {
     pub start: usize,
     pub end: usize,
     pub step: NonZeroUsize,
+}
+
+/// Where time and the axes count from.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Zero {
+    /// In seconds of the file from its first frame.
+    pub time: f64,
+    /// In pixels.
+    pub place: Point,
 }
 
 /// One thing being measured.
@@ -203,7 +212,7 @@ impl Project {
             clip,
             filmed_at: None,
             range: None,
-            time_origin: 0.0,
+            time_origin: None,
             window: DEFAULT_WINDOW,
             objects: Vec::new(),
         }
@@ -217,12 +226,36 @@ impl Project {
         }
     }
 
-    /// Mark an object, given by its place in `objects`. The first mark in a project
-    /// also sets where time counts from.
-    pub fn put(&mut self, object: usize, frame: usize, mark: Mark) {
-        if self.objects.iter().all(|o| o.marks.is_empty()) {
-            self.time_origin = mark.time;
+    /// The zero in use. That is the earliest mark of any object in the part of the
+    /// video that is used, so that a throw starts from nothing, except for what the
+    /// user has placed. It is worked out each time, so it cannot depend on the order
+    /// in which marks were made.
+    ///
+    /// A mark that is left out still counts, or leaving out one point would change
+    /// the numbers of all the others. Of objects marked in the same frame the first
+    /// in the list counts. Without any marks it is the start of the video and the
+    /// bottom left corner.
+    pub fn zero(&self) -> Zero {
+        let is_used = |frame: usize| self.range.is_none_or(|range| range.uses(frame));
+        let objects = self.objects.iter();
+        let firsts = objects.filter_map(|o| o.marks.iter().find(|(f, _)| is_used(**f)));
+        let first = firsts
+            .min_by_key(|(frame, _)| **frame)
+            .map(|(_, mark)| mark);
+        let corner = Point::new(0.0, self.clip.height as f64);
+        Zero {
+            time: (self.time_origin).unwrap_or(first.map_or(0.0, |mark| mark.time)),
+            place: (self.calibration.origin).unwrap_or(first.map_or(corner, |mark| mark.pixel)),
         }
+    }
+
+    /// From pixels to real units, counting from [`Project::zero`].
+    pub fn mapping(&self) -> Result<Mapping, CalibrationError> {
+        self.calibration.mapping(self.zero().place)
+    }
+
+    /// Mark an object, given by its place in `objects`.
+    pub fn put(&mut self, object: usize, frame: usize, mark: Mark) {
         let object = &mut self.objects[object];
         object.missed.remove(&frame);
         object.marks.insert(frame, mark);
@@ -255,21 +288,29 @@ mod tests {
     }
 
     #[test]
-    fn time_counts_from_the_first_mark_ever_made_whatever_happens_to_it() {
+    fn zero_is_the_earliest_mark_whatever_order_they_were_made_in() {
         let mut project = project();
-        project.put(1, 30, mark(1.0, None));
-        project.put(0, 15, mark(0.5, None));
-        project.put(1, 0, mark(0.0, None));
-        assert_eq!(project.time_origin, 1.0);
-        project.objects[1].marks.remove(&30);
-        project.put(1, 60, mark(2.0, None));
-        assert_eq!(project.time_origin, 1.0);
-        // Starting over is a new first mark.
-        for object in &mut project.objects {
-            object.marks.clear();
-        }
-        project.put(0, 60, mark(2.0, None));
-        assert_eq!(project.time_origin, 2.0);
+        let at = |time: f64, x: f64| Mark {
+            pixel: Point::new(x, 10.0),
+            ..mark(time, None)
+        };
+        let zero = |time: f64, x: f64, y: f64| Zero {
+            time,
+            place: Point::new(x, y),
+        };
+        assert_eq!(project.zero(), zero(0.0, 0.0, 480.0));
+        project.put(1, 30, at(1.0, 1.0));
+        assert_eq!(project.zero(), zero(1.0, 1.0, 10.0));
+        project.put(0, 15, at(0.5, 2.0));
+        assert_eq!(project.zero(), zero(0.5, 2.0, 10.0));
+        project.put(1, 15, at(0.5, 3.0));
+        assert_eq!(project.zero(), zero(0.5, 2.0, 10.0));
+        project.objects[0].marks.clear();
+        assert_eq!(project.zero(), zero(0.5, 3.0, 10.0));
+        project.calibration.origin = Some(Point::new(7.0, 8.0));
+        assert_eq!(project.zero(), zero(0.5, 7.0, 8.0));
+        project.time_origin = Some(2.0);
+        assert_eq!(project.zero(), zero(2.0, 7.0, 8.0));
     }
 
     #[test]

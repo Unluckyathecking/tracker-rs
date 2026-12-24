@@ -48,9 +48,11 @@ fn full() -> Project {
             end: 40,
             step: NonZeroUsize::new(2).unwrap(),
         }),
+        time_origin: Some(0.1),
         objects: vec![TrackedObject::new("Ball"), TrackedObject::new("Trolley")],
         ..Project::new(clip())
     };
+    project.calibration.origin = Some(Point::new(100.5, 400.0 / 3.0));
     for k in 2..12 {
         // Numbers with no short decimal form, which must come back exactly.
         let place = Point::new(100.0 + k as f64 / 3.0, 200.0 / k as f64);
@@ -128,7 +130,7 @@ fn a_file_without_the_optional_parts_still_opens() {
     }
     let project = read(&value).unwrap();
     assert_eq!(project.objects[0].marks, full().objects[0].marks);
-    assert_eq!((project.range, project.time_origin), (None, 0.0));
+    assert_eq!((project.range, project.time_origin), (None, None));
 }
 
 #[test]

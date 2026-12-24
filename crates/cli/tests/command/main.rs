@@ -146,9 +146,9 @@ fn from_sample_clip_to_g_and_a_table() {
     for (frame, line) in table.lines().skip(1).enumerate() {
         let cells: Vec<&str> = line.split(',').collect();
         let cell = |n: usize| cells[n].parse::<f64>().unwrap();
-        let (moved, start) = (demo::place(demo::time(frame)), demo::pixel(0.0));
-        let from_corner = Point::new(start.x / 260.0, (480.0 - start.y) / 260.0);
-        let off = Point::new(cell(3), cell(5)).distance(moved + from_corner);
+        // Counted from where it was in the first frame.
+        let moved = demo::place(demo::time(frame));
+        let off = Point::new(cell(3), cell(5)).distance(moved);
         // A pixel is 0.004 m.
         assert!(off < 0.006, "frame {frame} is {off} m out");
     }
@@ -291,14 +291,15 @@ fn a_project_with_several_objects_needs_a_choice() {
         let first = table.lines().nth(1).unwrap().to_owned();
         first.split(',').nth(5).unwrap().to_owned()
     };
-    assert_eq!(height("two", "--object", "Red"), "480");
-    assert_eq!(height("two", "--object", "Blue"), "380");
-    assert_eq!(height("two", "--object-number", "2"), "380");
+    // Both count from the first of them.
+    assert_eq!(height("two", "--object", "Red"), "0");
+    assert_eq!(height("two", "--object", "Blue"), "-100");
+    assert_eq!(height("two", "--object-number", "2"), "-100");
 
     folder.save("same", &made_up(&["Bob's", "Bob's"]));
     let said = folder.fails(1, &["export", "same", "--object", "Bob's"]);
     assert!(said.contains("\n  2  \"Bob's\""), "{said}");
-    assert_eq!(height("same", "--object-number", "2"), "380");
+    assert_eq!(height("same", "--object-number", "2"), "-100");
     folder.save("none", &made_up(&[]));
     assert!(folder.fails(1, &["export", "none"]).contains("no objects"));
     let mut empty = made_up(&["Red"]);

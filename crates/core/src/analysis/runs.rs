@@ -42,11 +42,12 @@ pub(super) fn used(project: &Project, object: &TrackedObject, mapping: &Mapping)
         .filter(|(frame, _)| is_wanted(project, object, **frame))
         .map(|(frame, mark)| (*frame, *mark))
         .collect();
+    let zero = project.zero();
     let mut latest = f64::NEG_INFINITY;
     let mut points = Vec::new();
     for (frame, (mark, run)) in wanted.iter().map(|(f, _)| *f).zip(own_errors(&wanted)) {
         let sample = Sample {
-            time: (mark.time - project.time_origin) * project.time_scale(),
+            time: (mark.time - zero.time) * project.time_scale(),
             position: mapping.to_world(mark.pixel),
             cov: mapping.covariance(mark.pixel, mark.cov),
         };
