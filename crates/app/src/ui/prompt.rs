@@ -19,6 +19,9 @@ pub fn show(ui: &mut Ui, desk: &mut Desk, screen: &mut Screen, tools: &Toolbox) 
     let waits = desk.session().is_some_and(|s| s.aim() == Aim::Nothing);
     // Nothing has to be done now, so the words can stand back.
     let in_a_line = short && waits && desk.problem.is_none();
+    // Marking has the most buttons, and needs the video as large as it can be.
+    let marks = |s: &Session| s.aim() == Aim::Object(Tool::Mark) && s.trouble().is_none();
+    let is_tight = short && desk.problem.is_none() && desk.session().is_some_and(marks);
     let settled = desk
         .session()
         .filter(|session| in_a_line && session.is_settled());
@@ -69,7 +72,7 @@ pub fn show(ui: &mut Ui, desk: &mut Desk, screen: &mut Screen, tools: &Toolbox) 
                 }
                 (problem, String::new())
             } else if let Some(session) = desk.session_mut() {
-                controls(ui, session);
+                controls(ui, session, screen);
                 of_tool.unwrap_or_else(|| words(session, screen))
             } else {
                 return;
@@ -90,6 +93,7 @@ pub fn show(ui: &mut Ui, desk: &mut Desk, screen: &mut Screen, tools: &Toolbox) 
                 ui.with_layout(side, |ui| say_in_a_line(ui, words, ink, weak));
             } else {
                 let side = Layout::top_down(Align::Min);
+                let say = if is_tight { say_in_a_line } else { say };
                 ui.with_layout(side, |ui| say(ui, words, ink, weak));
             }
         });
@@ -158,6 +162,10 @@ fn words(session: &Session, screen: &Screen) -> (String, String) {
             "Click the object to track it.",
             "To start later in the clip, first move along the tape below.",
         ),
+        (Aim::Nothing, _) if screen.grab.is_picked => own(
+            "This point can be moved.",
+            "Drag it, or use the arrow keys. Click beside it when you are done.",
+        ),
         (Aim::Nothing | Aim::InHand, _) => {
             own("Here is your graph.", "Click a point to see that moment.")
         }
@@ -203,7 +211,7 @@ fn stopped(session: &Session, trouble: Trouble) -> (String, String) {
 }
 
 /// Laid out from the right.
-fn controls(ui: &mut Ui, session: &mut Session) {
+fn controls(ui: &mut Ui, session: &mut Session, screen: &Screen) {
     if session.is_following() {
         if ui.button("Stop").clicked() {
             session.stop();
@@ -244,7 +252,7 @@ fn controls(ui: &mut Ui, session: &mut Session) {
             }
             match way {
                 _ if stuck => ways(ui, session),
-                Tool::Mark if session.is_done(Step::Object) => pace(ui, session),
+                Tool::Mark if session.is_done(Step::Object) => pace(ui, session, screen),
                 _ if session.is_done(Step::Object) => {}
                 _ => ways(ui, session),
             }
@@ -288,7 +296,7 @@ fn by_hand(ui: &mut Ui, session: &mut Session) -> bool {
 }
 
 /// How marking by hand goes on. Laid out from the right.
-fn pace(ui: &mut Ui, session: &mut Session) {
+fn pace(ui: &mut Ui, session: &mut Session, screen: &Screen) {
     let has_point = session.object().marks.contains_key(&session.frame());
     let (name, hint) = if has_point {
         ("Go on", "Leave the point as it is.")
@@ -300,6 +308,14 @@ fn pace(ui: &mut Ui, session: &mut Session) {
     };
     if ui.button(name).on_hover_text(hint).clicked() {
         session.skip();
+    }
+    // It stays there greyed out, or the video would change its size from frame to frame.
+    let can_stay = session.place_before().is_some() && screen.has_picture(session.frame());
+    let same = ui
+        .add_enabled(can_stay, Button::new("Not moved"))
+        .on_hover_text("Put the point where the last one is. The S key does this too.");
+    if same.clicked() {
+        session.stay();
     }
     let mut every = session.every();
     let last = session.clip.last().max(1);

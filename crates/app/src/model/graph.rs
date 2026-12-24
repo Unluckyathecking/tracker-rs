@@ -1,7 +1,7 @@
 //! What the graph shows, ready to draw.
 
 use super::Session;
-use super::words::tidy_unit;
+use super::words::{tidy_unit, told};
 use tracker_core::analysis::{Quantity, Row};
 use tracker_core::fit::Fit;
 use tracker_core::geom::Measured;
@@ -176,6 +176,21 @@ impl Session {
             unit: tidy_unit(&quantity.unit(&analysis.unit)),
             label: label(quantity, &analysis.unit),
         }
+    }
+
+    /// What was measured at the point in a frame, with one thing on each line.
+    pub fn about_point(&self, frame: usize) -> String {
+        let analysis = self.analysis();
+        let row = analysis.rows.iter().find(|row| row.frame == frame);
+        let measured = |quantity: Quantity| {
+            let value = analysis.value(row?, quantity)?;
+            let unit = tidy_unit(&quantity.unit(&analysis.unit));
+            Some(format!("{} = {}", quantity.symbol(), told(value, &unit)))
+        };
+        let time = format!("t = {}", self.clock(frame));
+        let rest = [Quantity::X, Quantity::Y, Quantity::Speed];
+        let all = std::iter::once(time).chain(rest.into_iter().filter_map(measured));
+        all.collect::<Vec<_>>().join("\n")
     }
 
     /// The best-fit curve, or its slope on a velocity graph, over the stretch that

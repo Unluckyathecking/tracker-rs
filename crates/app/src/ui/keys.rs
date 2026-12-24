@@ -1,6 +1,7 @@
 //! Keys that work wherever the keyboard is, except in a text box.
 
 use super::dialogs::Dialog;
+use super::grab;
 use super::screen::Screen;
 use super::toolbox::Toolbox;
 use crate::model::{Aim, Desk, Request, Session, Step, Tool};
@@ -69,7 +70,7 @@ pub fn act(
         session.use_tool(None);
     }
     // These also mean something to whatever has the keyboard.
-    if !ctx.egui_wants_keyboard_input() {
+    if !ctx.egui_wants_keyboard_input() || grab::is_picked(ctx) {
         if session.aim() == Aim::Object(Tool::Mark) && session.is_done(Step::Object) {
             mend(ctx, session, screen);
         }
@@ -97,6 +98,9 @@ fn mend(ctx: &Context, session: &mut Session, screen: &mut Screen) {
     }
     if count(Modifiers::NONE, Key::Backspace) > 0.0 {
         session.back();
+    }
+    if count(Modifiers::NONE, Key::S) > 0.0 && screen.has_picture(session.frame()) {
+        session.stay();
     }
     if count(Modifiers::NONE, Key::Enter) > 0.0 {
         session.skip();

@@ -1,5 +1,6 @@
 //! The picture on show.
 
+use super::grab::Grab;
 use super::remarks::Headline;
 use super::touch::Drag;
 use super::zoom::Zoom;
@@ -16,6 +17,7 @@ pub struct Screen {
     /// Whether the clip has no picture for the frame on show.
     blank: bool,
     pub zoom: Zoom,
+    pub grab: Grab,
     /// Where the keyboard points on the video, in its pixels.
     pub cross: Option<Point>,
     /// The first end of a line, while the second is being chosen.
@@ -48,6 +50,12 @@ impl Screen {
     pub fn picture(&self) -> Option<(TextureId, Vec2)> {
         let texture = self.texture.as_ref().filter(|_| !self.blank)?;
         Some((texture.id(), self.covers))
+    }
+
+    /// Whether the picture of this frame can be seen. Without it nobody can say where
+    /// the object is.
+    pub fn has_picture(&self, frame: usize) -> bool {
+        self.is_ready(frame) && !self.blank
     }
 
     pub fn is_ready(&self, frame: usize) -> bool {

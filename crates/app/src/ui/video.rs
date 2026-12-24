@@ -4,7 +4,7 @@ use super::screen::Screen;
 use super::toolbox::Toolbox;
 use super::view::View;
 use super::widgets::{arrows, keep_arrows};
-use super::{overlay, touch, zoom};
+use super::{grab, overlay, touch, zoom};
 use crate::model::{Aim, Session, Tool};
 use eframe::egui::{
     Align2, Color32, CursorIcon, FontId, Id, PointerButton, Rect, Response, Role, Sense, Ui,
@@ -63,7 +63,7 @@ fn work(ui: &mut Ui, session: &mut Session, screen: &mut Screen, view: View, too
         screen.drag = None;
         point(ui, &response, session, screen, view)
     };
-    overlay::show(ui, session, screen, view);
+    let target = target.or(grab_and_draw(ui, &response, session, screen, view));
     tools.paint(ui, view, session, screen, target.filter(|_| in_hand));
     if screen.is_blank() {
         say_blank(ui, view);
@@ -73,6 +73,32 @@ fn work(ui: &mut Ui, session: &mut Session, screen: &mut Screen, view: View, too
     if let Some(target) = target.filter(|_| exact && view.scale < PLAIN) {
         overlay::loupe(ui, screen, view, target);
     }
+}
+
+/// Draw what is on the video, and let the points on it be taken hold of. Whatever comes
+/// later gets the click, so that is the handle for zero until a point has been chosen.
+fn grab_and_draw(
+    ui: &Ui,
+    video: &Response,
+    session: &mut Session,
+    screen: &mut Screen,
+    view: View,
+) -> Option<Point> {
+    if session.aim() != Aim::Nothing {
+        screen.grab.is_picked = false;
+        overlay::show(ui, session, screen, view);
+        return None;
+    }
+    let held = if screen.grab.is_on_top {
+        overlay::show(ui, session, screen, view);
+        grab::act(ui, video, session, screen, view)
+    } else {
+        let held = grab::act(ui, video, session, screen, view);
+        overlay::show(ui, session, screen, view);
+        held
+    };
+    grab::paint(ui, video, session, screen, view);
+    held
 }
 
 /// With pixels this large, in points, the loupe would only hide some of them.
@@ -118,7 +144,14 @@ fn point(
     view: View,
 ) -> Option<Point> {
     let aim = session.aim();
-    // Drawing a line is the only drag that means something else here.
+    // A click here marks, so the point is dragged by the picture under it.
+    if aim == Aim::Object(Tool::Mark)
+        && let Some(held) = grab::pull(response, session, screen, view)
+    {
+        screen.cross = None;
+        return Some(held);
+    }
+    // Drawing a line is the only other drag that means something here.
     if aim != Aim::Length && response.dragged_by(PointerButton::Primary) {
         screen.zoom.pan(response.drag_delta(), view);
     }

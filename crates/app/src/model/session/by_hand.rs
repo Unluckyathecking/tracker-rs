@@ -67,12 +67,39 @@ impl Session {
         let Some((frame, mark)) = last.map(|(frame, mark)| (*frame, *mark)) else {
             return;
         };
-        self.pause();
         self.show(frame);
-        let (object, to) = (self.object, self.inside(mark.pixel + by));
+        self.move_point(mark.pixel + by);
+    }
+
+    /// Put the mark in the frame asked for somewhere else. It is the user's own from
+    /// then on. Call [`Session::settle`] after a drag.
+    pub fn move_point(&mut self, to: Point) {
+        let (object, frame, to) = (self.object, self.frame, self.inside(to));
+        let mark = self.object().marks.get(&frame).copied();
+        let Some(mark) = mark.filter(|_| self.is_settled()) else {
+            return;
+        };
+        self.pause();
+        // Undoing this should not pick up a tool that was not in use.
+        self.marking &= self.tool.is_some();
         self.adjust(MOVE, |p| {
             p.put(object, frame, Mark::by_hand(mark.time, to, mark.radius));
         });
+    }
+
+    /// The mark before this frame, if this one has none of its own yet.
+    pub fn place_before(&self) -> Option<Point> {
+        let marks = &self.object().marks;
+        let before = marks.range(..self.frame).next_back();
+        let is_free = !marks.contains_key(&self.frame);
+        before.filter(|_| is_free).map(|(_, mark)| mark.pixel)
+    }
+
+    /// Mark the same place as before, for an object that has not moved.
+    pub fn stay(&mut self) {
+        if let Some(at) = self.place_before() {
+            self.mark(self.frame, at);
+        }
     }
 
     /// Take away the mark in the frame asked for.

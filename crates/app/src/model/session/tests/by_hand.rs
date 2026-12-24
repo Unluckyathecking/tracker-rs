@@ -390,3 +390,86 @@ fn small_moves_before_and_after_playing_are_undone_apart() {
     assert_ne!(s.object().marks[&0].pixel, place(0));
     assert_eq!(s.object().marks[&2].pixel, place(2));
 }
+
+#[test]
+fn a_point_moved_directly_is_the_users_own_and_one_step_to_undo() {
+    let mut s = finished();
+    let before = s.object().marks[&10];
+    assert!(before.run.is_some());
+    s.show(10);
+    for by in [1.0, 2.0, 3.0] {
+        s.move_point(before.pixel + Point::new(by, -by));
+    }
+    s.settle();
+    let after = s.object().marks[&10];
+    let own = Mark::by_hand(before.time, before.pixel + Point::new(3.0, -3.0), 12.0);
+    assert_eq!(after, own);
+    let certain = |s: &Session| {
+        let rows = &s.analysis().rows;
+        rows.iter()
+            .find(|r| r.frame == 10)
+            .unwrap()
+            .state
+            .position
+            .x
+            .sigma
+    };
+    let by_hand = certain(&s);
+    // Never off the picture, and nothing where there is no point.
+    s.move_point(Point::new(-50.0, 1e9));
+    assert_eq!(s.object().marks[&10].pixel, Point::new(0.0, 480.0));
+    s.settle();
+    s.undo();
+    s.undo();
+    assert_eq!((s.object().marks[&10], s.aim()), (before, Aim::Nothing));
+    assert!(
+        by_hand > 3.0 * certain(&s),
+        "it is less certain than tracking"
+    );
+}
+
+#[test]
+fn undoing_a_direct_move_picks_up_no_tool() {
+    let mut s = by_hand();
+    for frame in (0..FRAMES).step_by(2) {
+        s.click(frame, place(frame));
+    }
+    assert_eq!(s.aim(), Aim::Nothing);
+    s.move_point(Point::new(5.0, 5.0));
+    s.undo();
+    assert_eq!(s.aim(), Aim::Nothing);
+}
+
+#[test]
+fn an_object_that_has_not_moved_is_marked_where_it_was() {
+    let mut s = by_hand();
+    assert_eq!(s.place_before(), None);
+    s.stay();
+    assert!(frames(&s).is_empty());
+    s.click(0, place(0));
+    s.stay();
+    s.stay();
+    assert_eq!((frames(&s), s.frame()), (vec![0, 2, 4], 6));
+    let marks = &s.object().marks;
+    assert!(marks.values().all(|mark| mark.pixel == place(0)));
+    // One that is there already is left alone.
+    s.show(2);
+    assert_eq!(s.place_before(), None);
+}
+
+#[test]
+fn a_point_tells_its_time_place_and_speed() {
+    let mut s = finished();
+    s.show(10);
+    let text = s.about_point(10);
+    let lines: Vec<_> = text.lines().collect();
+    assert_eq!(lines.len(), 4, "{text}");
+    let starts = ["t = ", "x = ", "y = ", "speed = "];
+    assert!(
+        lines.iter().zip(starts).all(|(l, s)| l.starts_with(s)),
+        "{text}"
+    );
+    assert!(lines[1..].iter().all(|l| l.contains('±')), "{text}");
+    // With nothing measured there is only the time.
+    assert_eq!(by_hand().about_point(3), "t = 0.050 s");
+}
