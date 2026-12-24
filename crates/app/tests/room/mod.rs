@@ -28,7 +28,7 @@ fn person_who_lost_it(folder: &Path, video: &Path, unit: Option<Unit>) -> Person
     let desk = &mut person.window.state_mut().desk;
     desk.session_mut().unwrap().go_to(Step::Object);
     person.look();
-    person.click_on_video(demo::pixel(0.0));
+    person.click_the_circle_at(demo::pixel(0.0));
     person.wait("tracking to stop", |p| p.is_tracked());
     person.session().trouble().expect("the post hides it");
     person
@@ -46,6 +46,7 @@ fn a_curve_leaves_room_for_the_graph_while_tracking_is_stopped() {
             person.click(curve);
             // As a pixel on the screen of the laptop.
             let height = LAPTOP.x / LAPTOP_AT_200.x * person.graph_height();
+            person::tell(&format!("GRAPH {height}, {curve} with {unit:?}, stopped"));
             assert!(height >= 150.0, "{height}, {curve} with {unit:?}");
             let is_right = curve == "Parabola";
             let is_known = !person.sees("uncertainty\u{a0}not\u{a0}known");

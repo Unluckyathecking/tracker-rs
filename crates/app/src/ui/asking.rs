@@ -21,12 +21,12 @@ const STILL: f32 = 4.0;
 /// Seconds at rest before the program looks for a circle.
 const REST: f64 = 0.05;
 
-/// A click counts as a yes only to a circle that has been on show this long, in seconds.
-const SEEN: f64 = 0.2;
+/// A yes counts only for what has been on show this long, in seconds. The second half of
+/// a double click comes sooner.
+const SEEN: f64 = 0.4;
 
-/// Nor is a new question answered sooner than this, or the second half of a double click
-/// would do so.
-const SETTLED: f64 = 0.4;
+/// Nobody draws a circle on purpose in less than this, in seconds.
+const DRAWN: f64 = 0.2;
 
 /// A click may slip this far and still be one, in points.
 const SLIP: f32 = 6.0;
@@ -45,6 +45,8 @@ pub struct Pointing {
     press: Option<Press>,
     /// The question on show, by its number.
     question: Option<(u64, Shown)>,
+    /// How long the middle of a circle has been on show, while its edge is being chosen.
+    middle: Shown,
     /// The enlarged picture of the circle on show.
     lens: Option<Lens>,
 }
@@ -71,6 +73,9 @@ struct Press {
     means: Means,
     /// Whether it is in the enlarged picture, where a click means what is seen there.
     in_lens: bool,
+    /// Whether the middle of the circle had only just come, so that this cannot be a click
+    /// on its edge.
+    is_early: bool,
     /// Whether it is drawing a circle.
     draws: bool,
 }
@@ -129,6 +134,7 @@ pub fn point(
         && !by_pointer
         && let Some(at) = screen.cross
         && screen.pointing.may_answer(session)
+        && !is_early(screen)
         && (session.aim() != Aim::Outline || session.is_chosen())
     {
         match meant(session, at) {
@@ -151,6 +157,16 @@ fn meant(session: &Session, at: Point) -> Option<Object> {
     session.offered().filter(|_| session.asked_at() == Some(at))
 }
 
+/// Whether the middle of the circle has only just been chosen.
+fn is_early(screen: &Screen) -> bool {
+    screen.first_end.is_some() && !screen.pointing.middle.is_seen()
+}
+
+/// Whether something is in front that the next click closes, so that it means no more.
+fn is_covered(ctx: &Context) -> bool {
+    Popup::is_any_open(ctx) || ctx.memory(|memory| memory.top_modal_layer().is_some())
+}
+
 /// The frame asked for, once its picture is there to point at.
 fn frame(session: &Session, screen: &Screen) -> Option<usize> {
     let shown = screen.shown().filter(|_| !screen.is_blank());
@@ -168,7 +184,7 @@ impl Pointing {
     fn show_question(&mut self, ctx: &Context, number: u64) {
         let same = self.question.filter(|(asked, _)| *asked == number);
         let mut shown = same.map_or(Shown::default(), |(_, shown)| shown);
-        shown.draw(ctx, SETTLED);
+        shown.draw(ctx, SEEN);
         self.question = Some((number, shown));
     }
 
@@ -188,7 +204,8 @@ impl Pointing {
             .rest
             .filter(|rest| view.to_screen(rest.at).distance(from) <= STILL);
         let is_seen = rest.is_some_and(|rest| rest.circle.is_seen());
-        let lens = self.lens.filter(|_| session.aim() == Aim::Outline);
+        let is_to_judge = session.aim() == Aim::Outline || session.was_lost_at_once();
+        let lens = self.lens.filter(|_| is_to_judge);
         let in_lens = lens.and_then(|lens| lens.to_video(from));
         let means = match (session.found_here().filter(|_| is_seen), in_lens) {
             (Some(found), _) => Means::Yes(found),
@@ -202,6 +219,7 @@ impl Pointing {
             question: session.questions(),
             means,
             in_lens: in_lens.is_some(),
+            is_early: false,
             draws: false,
         })
     }
@@ -223,7 +241,9 @@ fn press(
     let is_here = response.is_pointer_button_down_on() || response.clicked();
     if pointer.primary_pressed() && is_here {
         let from = pointer.press_origin().unwrap_or(at);
-        screen.pointing.press = screen.pointing.begin(session, view, frame, from, now);
+        let is_early = is_early(screen);
+        let begun = screen.pointing.begin(session, view, frame, from, now);
+        screen.pointing.press = begun.map(|press| Press { is_early, ..press });
     }
     let Some(mut press) = screen.pointing.press.take() else {
         return;
@@ -241,7 +261,7 @@ fn press(
     }
     let is_first = session.aim() == Aim::Circle && screen.first_end.is_none();
     let least = if is_first { LEAST } else { SLIP };
-    if far >= least {
+    if far >= least && !press.in_lens {
         press.draws = true;
         screen.first_end = None;
     }
@@ -254,7 +274,7 @@ fn press(
         session.drop_circle();
     } else if !press.draws {
         release(session, screen, view, press, far >= LEAST && !press.in_lens);
-    } else if far >= LEAST && now - press.since >= SEEN {
+    } else if far >= LEAST && now - press.since >= DRAWN {
         session.finish_circle(frame);
     } else {
         // Nobody can have seen what it held.
@@ -270,6 +290,9 @@ fn release(
     press: Press,
     has_slipped: bool,
 ) {
+    if press.is_early {
+        return;
+    }
     match press.means {
         // It may be a circle round a small ball, and must not say yes to another.
         _ if has_slipped && (session.aim() == Aim::Outline || press.is_yes()) => {
@@ -362,7 +385,7 @@ fn is_keyboard_free(ctx: &Context) -> bool {
 /// second of two quick ones.
 pub fn watch_keyboard(ctx: &Context, screen: &mut Screen, has_no_dialog: bool) {
     if has_no_dialog && is_keyboard_free(ctx) {
-        screen.free.draw(ctx, SETTLED);
+        screen.free.draw(ctx, SEEN);
     } else {
         screen.free = Shown::default();
     }
@@ -391,6 +414,31 @@ pub fn answer(ctx: &Context, session: &mut Session, screen: &Screen) {
     }
 }
 
+/// Count how long everything has been on show that a yes can be about. It begins again
+/// after another frame, a menu or a dialog. Each count asks for drawings until it is over,
+/// so there is none for what is not on show, or the window would never come to rest.
+fn count_time(ctx: &Context, session: &Session, screen: &mut Screen) {
+    let (is_clear, aim) = (!is_covered(ctx), session.aim());
+    let pointing = &mut screen.pointing;
+    if is_clear && matches!(aim, Aim::Outline | Aim::Circle) {
+        pointing.show_question(ctx, session.questions());
+    } else {
+        pointing.question = None;
+    }
+    if is_clear && aim == Aim::Circle && screen.first_end.is_some() {
+        pointing.middle.draw(ctx, SEEN);
+    } else {
+        pointing.middle = Shown::default();
+    }
+    if let Some(rest) = &mut pointing.rest {
+        if is_clear && session.found_here().is_some() {
+            rest.circle.draw(ctx, SEEN);
+        } else {
+            rest.circle = Shown::default();
+        }
+    }
+}
+
 /// Paint the circles. Returns whether one is so small that it is shown enlarged too.
 pub fn paint(
     ui: &Ui,
@@ -403,19 +451,13 @@ pub fn paint(
     if frame(session, screen).is_none() {
         return false;
     }
-    if session.aim() != Aim::Object(Tool::Follow) {
-        screen.pointing.show_question(ui.ctx(), session.questions());
-    }
+    count_time(ui.ctx(), session, screen);
     let lit = match session.aim() {
         Aim::Outline => session.offered().map(round),
         Aim::Circle => session.circle(),
         Aim::Object(Tool::Follow) => session.circle().or_else(|| {
-            let (rest, found) = (screen.pointing.rest.as_mut()?, session.found_here());
-            match found {
-                Some(_) => rest.circle.draw(ui.ctx(), SEEN),
-                None => rest.circle = Shown::default(),
-            }
-            found.map(round)
+            let found = session.found_here();
+            screen.pointing.rest.and(found).map(round)
         }),
         _ => None,
     };

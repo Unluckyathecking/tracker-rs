@@ -24,7 +24,7 @@ fn told(s: &Session) -> usize {
 fn it_is_the_first_warning_with_or_without_a_curve() {
     let mut s = session();
     s.use_tool(Some(Tool::Follow));
-    s.click(0, place(0));
+    s.track(0, circle(place(0)));
     stay(&mut s, 0, FRAMES);
     // It may still be about to move.
     s.caught_up();
@@ -48,7 +48,7 @@ fn it_is_the_first_warning_with_or_without_a_curve() {
 fn lost_at(frame: usize) -> Session {
     let mut s = session();
     s.use_tool(Some(Tool::Follow));
-    s.click(0, place(0));
+    s.track(0, circle(place(0)));
     stay(&mut s, 0, frame);
     for missing in frame..frame + 10 {
         missed(&mut s, missing, Miss::Unlike);
