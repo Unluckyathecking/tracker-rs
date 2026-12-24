@@ -109,9 +109,10 @@ impl Analysis {
 
     /// The same without what ± means, and in one line. [`Analysis::table`] carries it.
     pub fn coverage(&self) -> Coverage {
+        let tracking = self.if_tracking_is_off().unwrap_or_default();
         Coverage {
             full: self.about_table().trim_start().to_owned(),
-            brief: self.not_covered.clone(),
+            brief: format!("{} {tracking}", self.not_covered).trim().to_owned(),
         }
     }
 
@@ -140,6 +141,16 @@ impl Analysis {
         format!("{meaning}{about}")
     }
 
+    /// What no uncertainty here covers, for objects that were tracked. Clicks are made one
+    /// at a time, so places marked by hand don't have it. In one line, to go under a graph
+    /// too.
+    pub fn if_tracking_is_off(&self) -> Option<&'static str> {
+        const LESS_CERTAIN: &str = "If tracking is off the same way for several frames, values \
+                                    may be less certain than stated.";
+        let tracked = self.rows.iter().any(|row| !row.by_hand);
+        tracked.then_some(LESS_CERTAIN)
+    }
+
     /// `with` is what the scale changes, and `without` a sentence on the rest.
     fn about(&self, with: &str, without: &str) -> String {
         let (scale, length) = if self.scale_error > 0.0 {
@@ -152,11 +163,14 @@ impl Analysis {
         } else {
             (String::new(), "")
         };
+        let linked = self.if_tracking_is_off();
+        let linked = linked.map_or(String::new(), |text| format!(" {text}"));
         format!(
-            "{scale} Times are taken as exact. Any error in {length}where you put the zero point or \
-             how the axes were turned is not included. The uncertainty of a position includes the \
-             error of your clicks, taken as 0.5 px for a followed object. Points followed from one \
-             click share it, so distances between them are known better."
+            "{scale}{linked} Times are taken as exact. Any error in {length}where you put the zero \
+             point or how the axes were turned is not included. The uncertainty of a position \
+             includes the error of your clicks where it matters, taken as 0.5 px for a followed \
+             object. Points followed from one click share it, so distances between them are known \
+             better."
         )
     }
 }
