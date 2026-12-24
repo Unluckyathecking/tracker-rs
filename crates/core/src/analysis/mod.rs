@@ -227,8 +227,8 @@ impl Analysis {
         Some((times().reduce(f64::min)?, times().reduce(f64::max)?))
     }
 
-    /// What to show beside a curve, as [`Reason::is_advice`] says, while any place that it uses is still to be
-    /// checked.
+    /// What to show beside a curve, as [`Reason::is_advice`] says, while any place that it
+    /// uses is still to be checked.
     pub fn unchecked(&self, choice: FitChoice) -> Option<String> {
         let runs = self.runs(choice);
         // A later run of one point tells the curve nothing.

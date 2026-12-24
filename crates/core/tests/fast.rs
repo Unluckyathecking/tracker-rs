@@ -3,7 +3,7 @@
 use tracker_core::follow::Step;
 use tracker_core::geom::{Cov2, Point};
 use tracker_core::image::Yuv;
-use tracker_core::project::{Clip, Mark, Project, TrackedObject};
+use tracker_core::project::{Clip, Mark, Project, Reason, TrackedObject};
 use tracker_core::track::Miss;
 
 const FRAMES: usize = 40;
@@ -118,4 +118,33 @@ fn the_reason_goes_with_the_last_place_it_was_given_for() {
     follow(&mut project, 0, &[Some(0.1), None]);
     assert_eq!(project.to_check(0), [1]);
     assert!(!project.objects[0].hard_to_follow);
+}
+
+/// The frames where it was lost can be clicked or marked since. The places before them are as
+/// doubtful as they were.
+#[test]
+fn a_loss_is_told_until_its_places_are_followed_again() {
+    let reopened = |project: &Project| Project::from_bytes(&project.to_bytes().unwrap()).unwrap();
+    let reason = |project: &Project| project.objects[0].reason();
+    let mut moves = [Some(1.6); 12];
+    moves[9..].fill(None);
+    let mut lost = empty();
+    follow(&mut lost, 0, &moves[..9]);
+    assert_eq!(reason(&lost), Reason::Fast);
+    follow(&mut lost, 0, &moves);
+    assert_eq!(reason(&lost), Reason::LostAndFast);
+
+    let mut clicked = reopened(&lost);
+    follow(&mut clicked, 10, &[Some(1.6); 5]);
+    let mut marked = reopened(&lost);
+    for frame in 10..13 {
+        let mark = Mark::by_hand(frame as f64 / 30.0, Point::new(200.0, 50.0), RADIUS);
+        marked.put(0, frame, mark);
+    }
+    for mut project in [reopened(&clicked), reopened(&marked)] {
+        assert!(project.objects[0].missed.is_empty());
+        assert_eq!(reason(&project), Reason::LostAndFast);
+        follow(&mut project, 0, &[Some(1.6); 9]);
+        assert_eq!(reason(&project), Reason::Fast);
+    }
 }

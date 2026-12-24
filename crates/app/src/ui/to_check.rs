@@ -72,7 +72,7 @@ pub fn on_key(ui: &Ui, key: Rect, session: &Session, screen: &mut Screen) {
         return;
     }
     let button = ui.interact(key, ui.scope_id().with("look at places"), Sense::click());
-    let name = "Look at the places to check";
+    let name = "Show the places to check";
     button.widget_info(|| WidgetInfo::selected(Role::Button, true, screen.checks, name));
     let look = ui.style().interact_selectable(&button, screen.checks);
     let edge = Stroke::new(look.bg_stroke.width.max(1.0), look.fg_stroke.color);
@@ -93,7 +93,11 @@ pub fn bar(ui: &mut Ui, session: &mut Session, screen: &Screen) {
         return;
     }
     let short = is_short(ui);
-    let margin = Margin::symmetric(12, if short { 2 } else { 6 });
+    let margin = if short {
+        Margin::symmetric(6, 2)
+    } else {
+        Margin::symmetric(12, 6)
+    };
     let (p, warns) = (palette(ui), !session.is_check_advice());
     let fill = if warns { p.alert } else { p.card };
     let frame = Frame::new().fill(fill).inner_margin(margin);
@@ -107,7 +111,13 @@ pub fn bar(ui: &mut Ui, session: &mut Session, screen: &Screen) {
             }
             say(ui, &words, warns);
             ui.horizontal_wrapped(|ui| {
-                ui.spacing_mut().item_spacing.x = if short { 3.0 } else { 5.0 };
+                let spacing = ui.spacing_mut();
+                spacing.item_spacing.x = 5.0;
+                if short {
+                    // They only just fit in one row, and a second would take from the graph.
+                    spacing.item_spacing.x = 3.0;
+                    spacing.button_padding.x = 4.0;
+                }
                 next(ui, session);
                 controls(ui, session, screen, &places);
                 list(ui, session, &places);
@@ -190,7 +200,7 @@ fn controls(ui: &mut Ui, session: &mut Session, screen: &Screen, places: &[usize
     // place, which the same press may not settle as well. A button that is greyed out would
     // lose the keyboard, so they only ignore a press that comes too soon.
     let is_meant = is_here && screen.takes_answers(ui.ctx());
-    let hint = "Go to a place to check first.";
+    let hint = "First go to a place to check.";
     let mut button = |name: &str, does: &str| {
         let button = ui.add_enabled(can_judge, Button::new(name));
         let button = button.on_hover_text(does).on_disabled_hover_text(hint);
@@ -207,9 +217,8 @@ fn controls(ui: &mut Ui, session: &mut Session, screen: &Screen, places: &[usize
         session.remove_point();
         session.check_after(here);
     }
-    let hint = "Take away the places to check, from this one on, and click the object in one frame after another.";
-    let mark = ui.button("Mark these by hand").on_hover_text(hint);
-    if mark.clicked() {
+    let does = "Take away the places to check, from this one on, and click the object in one frame after another.";
+    if button("Remove these and mark by hand", does) {
         session.mark_to_check();
     }
 }
@@ -221,6 +230,14 @@ mod tests {
     use egui_kittest::Harness;
     use egui_kittest::kittest::{NodeT, Queryable};
 
+    /// What only makes sense at a place to check.
+    const JUDGE: [&str; 4] = [
+        "This is right",
+        "Move",
+        "Remove",
+        "Remove these and mark by hand",
+    ];
+
     #[test]
     fn nobody_can_judge_a_place_without_its_picture() {
         let mut session = followed(20..FRAMES);
@@ -229,7 +246,7 @@ mod tests {
         let mut window = Harness::builder()
             .with_size([1366.0, 768.0])
             .build_ui_state(|ui, session| bar(ui, session, &Screen::default()), session);
-        for name in ["This is right", "Move", "Remove"] {
+        for name in JUDGE {
             window.get_by_label(name).click();
             window.run();
             let session = window.state();
@@ -239,7 +256,7 @@ mod tests {
         // Elsewhere there is nothing to judge.
         window.state_mut().show(0);
         window.run();
-        for name in ["This is right", "Move", "Remove"] {
+        for name in JUDGE {
             let button = window.get_by_label(name);
             assert!(button.accesskit_node().is_disabled(), "{name}");
         }
@@ -264,7 +281,7 @@ mod tests {
         let rects: Vec<Rect> = places.map(|place| place.rect()).collect();
         assert!((3..12).contains(&rects.len()), "{rects:?}");
         let whole = Rect::from_min_size(Pos2::ZERO, size.into());
-        let button = window.get_by_label("Mark these by hand").rect();
+        let button = window.get_by_label("Remove these and mark by hand").rect();
         assert!(whole.contains_rect(button), "{button:?}");
         // All of them are in one row.
         for name in ["Next place to check", "To check (58)"] {

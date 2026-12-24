@@ -425,10 +425,11 @@ fn places_to_check_are_warned_of_wherever_they_are_drawn_or_listed() {
 fn a_run_that_is_hard_to_follow_is_warned_of_wherever_it_is_drawn() {
     let mut project = to_check(&[43, 44]);
     project.objects[0].hard_to_follow = true;
-    let lost = "Warning: The object was lost, and it moved fast, so some places may be wrong. \
-                Check some of them, or mark it by hand.";
-    for (missed, reason) in [(None, format!("Note: {FAST}")), (Some(59), lost.to_owned())] {
-        project.objects[0].missed = missed.into_iter().collect();
+    let lost = "Warning: The object was lost, and it moved far between pictures for its size, so \
+                some places may be wrong. Check them, or mark it by hand. This warning stays \
+                until all are checked.";
+    for (was_lost, reason) in [(false, format!("Note: {FAST}")), (true, lost.to_owned())] {
+        project.objects[0].was_lost = was_lost;
         is_told_wherever_it_is_drawn(&project, &reason);
     }
 }

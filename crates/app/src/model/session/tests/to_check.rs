@@ -150,8 +150,12 @@ fn a_long_run_in_doubt_can_be_marked_by_hand_and_brought_back() {
     s.undo();
     s.undo();
     assert_eq!((s.to_check(), &s.object().marks), (doubted, &before));
-    // Or from the first one, and then only the click is left.
+    // Nowhere else, as nobody has said there which are wrong.
     s.show(0);
+    s.mark_to_check();
+    assert_eq!((&s.object().marks, s.frame()), (&before, 0));
+    // From the first one, and then only the click is left.
+    s.show(2);
     s.mark_to_check();
     assert_eq!((frames(&s), s.frame()), (vec![0], 2));
     s.undo();
@@ -165,7 +169,7 @@ fn a_fast_object_gets_advice_and_a_lost_one_a_warning() {
     s.edit("", |p| {
         let object = &mut p.objects[0];
         object.hard_to_follow = true;
-        object.missed.clear();
+        object.was_lost = false;
     });
     s.set_curve(Some(Model::Line));
     s.show(0);
@@ -178,15 +182,49 @@ fn a_fast_object_gets_advice_and_a_lost_one_a_warning() {
                 .starts_with(&format!("Note: {FAST} The curve uses"))
     );
     assert!(s.is_check_advice() && s.about_to_check() == FAST);
-    assert!(!s.warnings().iter().any(|text| text.contains("moved fast")));
+    assert!(
+        !s.warnings()
+            .iter()
+            .any(|text| text.contains("for its size"))
+    );
     // The other reason leads as soon as there is one.
-    s.edit("", |p| p.objects[0].missed = [1].into());
+    s.edit("", |p| p.objects[0].was_lost = true);
     assert!(advice(&s).is_none() && !s.is_check_advice());
     let first = &s.remarks()[0];
     assert!(
         first.is_warning
             && first
                 .text
-                .starts_with("The object was lost, and it moved fast")
+                .starts_with("The object was lost, and it moved far")
     );
+}
+
+/// Whatever the user does in the frames where it was lost, those before them are in doubt.
+#[test]
+fn a_loss_is_still_a_warning_once_the_user_goes_on() {
+    let ways: [fn(&mut Session); 3] = [
+        |s| {
+            follow(s, 20, 40);
+            s.follow_ended();
+        },
+        |s| {
+            s.show(20);
+            s.went_wrong_here();
+        },
+        |s| {
+            s.use_tool(Some(Tool::Mark));
+            for frame in 20..30 {
+                s.show(frame);
+                s.click(frame, place(frame));
+            }
+        },
+    ];
+    for (k, go_on) in ways.into_iter().enumerate() {
+        let mut s = lost();
+        s.edit("", |p| p.objects[0].hard_to_follow = true);
+        assert!(!s.is_check_advice());
+        go_on(&mut s);
+        assert!(s.object().missed.is_empty(), "{k}");
+        assert!(!s.is_check_advice() && s.to_check().contains(&19), "{k}");
+    }
 }
