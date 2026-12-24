@@ -13,6 +13,8 @@ export interface Info {
   height: number;
   /** Seconds from the first frame to each. */
   times: Float64Array;
+  /** Why light cannot be measured in this clip, worded for the student. */
+  noLight: string | null;
 }
 
 export interface Frame {

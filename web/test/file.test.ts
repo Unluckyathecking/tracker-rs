@@ -21,7 +21,7 @@ const FRAMES = 6;
 
 /** An MP4 of six pictures a tenth of a second apart, then some sound. What is in them
  * is nonsense, as nothing here decodes them. */
-async function mp4(): Promise<Uint8Array<ArrayBuffer>> {
+async function mp4(colorSpace?: VideoColorSpaceInit): Promise<Uint8Array<ArrayBuffer>> {
   const target = new BufferTarget();
   const output = new Output({ format: new Mp4OutputFormat({ fastStart: "in-memory" }), target });
   const [video, audio] = [new EncodedVideoPacketSource("vp9"), new EncodedAudioPacketSource("mp3")];
@@ -29,7 +29,7 @@ async function mp4(): Promise<Uint8Array<ArrayBuffer>> {
   output.addAudioTrack(audio);
   await output.start();
   const packet = (i: number) => new EncodedPacket(new Uint8Array(8), i ? "delta" : "key", i / 10, 0.1);
-  const picture = { codec: "vp09.00.10.08", codedWidth: 64, codedHeight: 48 };
+  const picture = { codec: "vp09.00.10.08", codedWidth: 64, codedHeight: 48, colorSpace };
   const sound = { codec: "mp3", numberOfChannels: 1, sampleRate: 48_000 };
   for (let i = 0; i < FRAMES; i++) {
     await video.add(packet(i), { decoderConfig: picture });
@@ -90,4 +90,12 @@ test("a file that claims more frames than anyone could use is refused", async ()
     assert.match(error.message, /too many frames/);
     return true;
   });
+});
+
+test("a clip that says it is HDR is known to be", async () => {
+  assert.equal((await open(await mp4())).hdr, false);
+  for (const [transfer, hdr] of [["bt709", false], ["pq", true], ["hlg", true]] as const) {
+    const colours = { primaries: "bt709", transfer, matrix: "bt709", fullRange: false };
+    assert.equal((await open(await mp4(colours as VideoColorSpaceInit))).hdr, hdr, transfer);
+  }
 });
