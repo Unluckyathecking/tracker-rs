@@ -310,7 +310,8 @@ impl Session {
         &self.worked.analysis
     }
 
-    /// All there is to know before trusting the results, warnings first.
+    /// All there is to know before trusting the results, warnings first. In a small window
+    /// only the first is in sight, so one about estimates that may be far out leads.
     pub fn remarks(&self) -> Vec<Remark> {
         let explains = self.doubts(false).map(|text| Remark {
             text,
@@ -319,7 +320,7 @@ impl Session {
         let warnings = self.warnings().into_iter().map(Remark::warning);
         let (doubtful, others): (Vec<_>, Vec<_>) =
             self.about_estimates().partition(|remark| remark.is_warning);
-        let warnings = warnings.chain(doubtful);
+        let warnings = doubtful.into_iter().chain(warnings);
         warnings.chain(explains).chain(others).collect()
     }
 
