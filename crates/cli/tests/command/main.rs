@@ -10,7 +10,9 @@ use tracker_core::calibration::Scale;
 use tracker_core::demo;
 use tracker_core::fit::Model;
 use tracker_core::geom::Point;
-use tracker_core::project::{Axis, BEFORE_A_MISS, Clip, FitChoice, Mark, Project, TrackedObject};
+use tracker_core::project::{
+    Axis, BEFORE_A_MISS, Clip, FAST, FitChoice, Mark, Project, TrackedObject,
+};
 use tracker_core::synth::{Pose, Scene};
 use tracker_core::video::{Codec, encode};
 
@@ -422,6 +424,21 @@ fn an_object_found_again_leaves_places_to_check() {
          Some may be wrong."
     );
     assert_eq!(said.matches(&warning).count(), 1, "{said}");
+}
+
+#[test]
+fn every_place_of_a_fast_object_is_to_check() {
+    let folder = Folder::with_clip("fast");
+    let said = folder.works(&with(&["--fit", "y=parabola", "--project", "a"]));
+    let project = Project::open(&folder.0.join("a")).unwrap();
+    // All but the click.
+    let count = demo::FRAMES - 1;
+    assert_eq!(project.to_check(0).len(), count);
+    let warning = format!("Warning: {FAST} Places that have not been checked: {count}.");
+    assert_eq!(said.notes.matches(&warning).count(), 1, "{}", said.notes);
+    assert!(said.results.contains(FAST), "{}", said.results);
+    let all = said.notes + &said.results;
+    assert!(!all.contains("was lost"), "{all}");
 }
 
 #[test]

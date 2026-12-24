@@ -203,7 +203,8 @@ impl Project {
     /// put by hand stay, as they correct the tracking, unless the user has now
     /// clicked the object in that very frame.
     ///
-    /// Around a miss, places are marked for the user to check; see [`Project::to_check`].
+    /// Around a miss, places are marked for the user to check, and all of them if the object
+    /// moves far for its size; see [`Project::to_check`].
     pub fn record(&mut self, object: usize, step: &Step) {
         let by_hand = |mark: &Mark| mark.run.is_none();
         let old = self.objects[object].marks.get(&step.frame);
@@ -216,10 +217,13 @@ impl Project {
                 object.marks.retain(|f, m| !ahead(*f) || by_hand(m));
                 object.missed.retain(|f| !ahead(*f));
                 object.to_check.retain(|f| !ahead(*f));
+                // The reason goes with the last place that it was given for.
+                object.hard_to_follow &= !object.to_check.is_empty();
             }
             Ok(_) if is_corrected => {}
             Ok(mark) => {
                 self.put(object, step.frame, mark);
+                self.objects[object].doubt_if_fast(step.frame);
                 self.objects[object].doubt_after_miss(step.frame);
             }
             Err(_) => {
