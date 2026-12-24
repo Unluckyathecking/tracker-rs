@@ -13,7 +13,7 @@ on:
       - crates/*/Cargo.toml
       - rust-toolchain.toml
   push:
-    branches: [main]
+    branches: [main, installers-lab]
     paths: *paths
   # Started by hand on main, it can also sign. packaging/README.md says how.
   workflow_dispatch:
