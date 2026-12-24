@@ -1,0 +1,251 @@
+//! A person with two balls in one clip.
+
+mod balls;
+#[allow(dead_code, reason = "not every test needs all that a person can do")]
+mod person;
+
+use eframe::egui::{Key, Modifiers, pos2};
+use egui_kittest::kittest::Queryable;
+use person::{LAPTOP, LAPTOP_AT_200, Person};
+use std::path::PathBuf;
+use tracker_app::model::Step;
+use tracker_core::geom::Point;
+
+const FRAMES: usize = 40;
+const PIXELS_PER_METRE: f64 = 300.0;
+
+/// They roll towards each other, one above the other.
+fn places(t: f64) -> [Point; 2] {
+    [
+        Point::new(120.0 + 330.0 * t, 200.0),
+        Point::new(500.0 - 210.0 * t, 330.0),
+    ]
+}
+
+fn new_folder(name: &str) -> PathBuf {
+    let folder = std::env::temp_dir().join(format!("objects-{name}-{}", std::process::id()));
+    std::fs::create_dir_all(&folder).unwrap();
+    folder
+}
+
+/// Open the clip and follow the first ball to its graph.
+fn follow_one(person: &mut Person<'_>, clip: &std::path::Path) {
+    person.drop_file(clip);
+    person.wait("the clip to open", |p| p.shows_video());
+    person.drag_on_video(Point::new(100.0, 420.0), Point::new(400.0, 420.0));
+    person.type_text("1");
+    person.press(Key::Enter);
+    person.click_on_video(places(0.0)[0]);
+    person.wait("tracking to end", |p| p.is_tracked());
+}
+
+fn follow_both(person: &mut Person<'_>, clip: &std::path::Path) {
+    follow_one(person, clip);
+    person.click("Add another object");
+    assert_eq!(person.session().step(), Step::Object);
+    person.click_on_video(places(0.0)[1]);
+    person.wait("tracking to end", |p| p.is_tracked());
+}
+
+fn names(person: &Person<'_>) -> Vec<String> {
+    let objects = person.session().objects().iter();
+    objects.map(|object| object.name.clone()).collect()
+}
+
+/// Each was followed all the way, and not onto the other.
+fn assert_both_are_right(person: &Person<'_>) {
+    for (which, object) in person.session().project().objects.iter().enumerate() {
+        assert_eq!(object.marks.len(), FRAMES, "{}", object.name);
+        for (frame, mark) in &object.marks {
+            let real = places(*frame as f64 / 60.0)[which];
+            let off = mark.pixel.distance(real);
+            assert!(off < 1.0, "{} in frame {frame}: {off}", object.name);
+        }
+    }
+}
+
+#[test]
+fn a_second_object_takes_two_clicks() {
+    let folder = new_folder("two");
+    let clip = balls::two_balls(&folder, FRAMES, places);
+    for size in [LAPTOP_AT_200, LAPTOP] {
+        let mut person = Person::at(size);
+        follow_one(&mut person, &clip);
+        assert!(person.did.len() <= 6, "{:#?}", person.did);
+        let before = person.did.len();
+        person.click("Add another object");
+        assert!(person.sees("Click Object B"), "says which to click");
+        person.click_on_video(places(0.0)[1]);
+        person.wait("tracking to end", |p| p.is_tracked());
+        assert_eq!(person.did.len(), before + 2);
+
+        assert_eq!(names(&person), ["Object A", "Object B"]);
+        assert_both_are_right(&person);
+        assert_eq!(person.session().other_dots()[0].1.len(), FRAMES);
+        let session = person.session();
+        let speed = |k: usize| session.graph().dots[k].value;
+        let gone = (speed(FRAMES - 1) - speed(0)).abs();
+        let real = 210.0 / PIXELS_PER_METRE * (FRAMES - 1) as f64 / 60.0;
+        assert!((gone - real).abs() < 0.01, "{gone} {real}");
+        // The names must not push the graph away. As a pixel on the screen of the laptop.
+        for curve in [None, Some("Straight line")] {
+            curve.into_iter().for_each(|curve| person.click(curve));
+            let height = LAPTOP.x / size.x * person.graph_height();
+            println!("graph of two objects at {size} with {curve:?}: {height}");
+            assert!(height >= 250.0, "{height} at {size} with {curve:?}");
+        }
+    }
+    std::fs::remove_dir_all(&folder).unwrap();
+}
+
+#[test]
+fn objects_are_chosen_named_hidden_and_removed() {
+    let folder = new_folder("menu");
+    let clip = balls::two_balls(&folder, FRAMES, places);
+    for size in [LAPTOP_AT_200, LAPTOP] {
+        let mut person = Person::at(size);
+        follow_both(&mut person, &clip);
+        let chosen = |p: &Person<'_>| p.session().chosen_object().place;
+        person.click("Object A");
+        assert_eq!(chosen(&person), 0);
+        // Any of its points on the video will do.
+        person.click_on_video(places(0.25)[1]);
+        assert_eq!(chosen(&person), 1);
+
+        person.click("Change Object A");
+        person.click("Name");
+        person.press_with(Modifiers::COMMAND, Key::A);
+        person.type_text("Object B");
+        assert!(person.sees("Another object has this name."));
+        assert_eq!(names(&person), ["Object A", "Object B"]);
+        person.press_with(Modifiers::COMMAND, Key::A);
+        person.type_text("Trolley");
+        assert_eq!(names(&person), ["Trolley", "Object B"]);
+        person.click("Green triangle");
+        assert_eq!(person.session().objects()[0].look, 2);
+        person.click("Hide it");
+        assert!(person.session().other_dots().is_empty());
+        person.click("Change Trolley");
+        person.click("Show it again");
+        assert_eq!(person.session().other_dots().len(), 1);
+
+        // The other button on the name opens the same menu.
+        person.window.get_by_label("Trolley").click_secondary();
+        person.look();
+        person.click("Start this object again");
+        assert_eq!(person.session().step(), Step::Object);
+        person.press_with(Modifiers::COMMAND, Key::Z);
+        assert_eq!(person.session().object().marks.len(), FRAMES);
+
+        person.click("Change Trolley");
+        person.click("Remove object");
+        assert_eq!(names(&person), ["Object B"]);
+        assert_eq!(person.session().chosen_object().look, 1);
+        assert_eq!(person.session().object().marks.len(), FRAMES);
+        person.press_with(Modifiers::COMMAND, Key::Z);
+        assert_eq!(names(&person), ["Trolley", "Object B"]);
+        assert_both_are_right(&person);
+    }
+    std::fs::remove_dir_all(&folder).unwrap();
+}
+
+/// Clicking the other object's points on the graph chooses it, unless the next click is
+/// for something else. That one would land on the wrong object.
+#[test]
+fn a_click_on_the_graph_chooses_the_object_there() {
+    let folder = new_folder("graph");
+    let clip = balls::two_balls(&folder, FRAMES, places);
+    let mut person = Person::at(LAPTOP);
+    follow_both(&mut person, &clip);
+    let graph = person.window.get_by(|node| {
+        let name = node.label().unwrap_or_default();
+        name.starts_with("Graph of") && name.ends_with(" of Object B")
+    });
+    let rect = graph.rect();
+    // Object A goes up from the lowest value of all, in the lower left corner.
+    let near = (0..40).flat_map(|x| (0..60).map(move |y| (x, y)));
+    let mut near = near.map(|(x, y)| {
+        pos2(
+            rect.left() + 4.0 * x as f32 + 2.0,
+            rect.bottom() - 4.0 * y as f32 - 2.0,
+        )
+    });
+    let found = near.find(|at| {
+        person.click_at(*at);
+        person.session().chosen_object().place == 0
+    });
+    let at = found.expect("a point of Object A can be clicked");
+
+    person.click("Object B");
+    person.click("Move point");
+    person.click_at(at);
+    assert_eq!(person.session().chosen_object().place, 1);
+    person.click("Done");
+    person.click_at(at);
+    assert_eq!(person.session().chosen_object().place, 0);
+    std::fs::remove_dir_all(&folder).unwrap();
+}
+
+#[test]
+fn both_objects_are_undone_saved_and_opened_again() {
+    let folder = new_folder("saved");
+    let clip = balls::two_balls(&folder, FRAMES, places);
+    let file = folder.join("balls.motion");
+    let mut person = Person::at(LAPTOP);
+    follow_both(&mut person, &clip);
+    person.press_with(Modifiers::COMMAND, Key::Z);
+    assert_eq!(person.session().step(), Step::Object);
+    person.press_with(Modifiers::COMMAND, Key::Z);
+    assert_eq!(names(&person), ["Object"]);
+    assert_eq!(person.session().step(), Step::Graph);
+    person.press_with(Modifiers::COMMAND, Key::Y);
+    person.press_with(Modifiers::COMMAND, Key::Y);
+    assert_both_are_right(&person);
+
+    person.press_with(Modifiers::COMMAND, Key::S);
+    let question = person.question();
+    person.answer(question, &file);
+    person.wait("saving", |p| !p.session().is_unsaved());
+    let table = folder.join("balls.csv");
+    person.click("Menu");
+    person.click("Save table for a spreadsheet…");
+    let question = person.question();
+    person.answer(question, &table);
+    person.wait("the table", |_| table.is_file());
+    person.wait("all of the table", |_| {
+        std::fs::read_to_string(&table).is_ok_and(|text| text.lines().count() > FRAMES)
+    });
+    let text = std::fs::read_to_string(&table).unwrap();
+    for heading in ["x (Object A) / m", "x (Object B) / m"] {
+        assert!(text.contains(heading), "{heading}");
+    }
+
+    let project = person.session().project().clone();
+    let mut person = Person::at(LAPTOP);
+    person.drop_file(&file);
+    person.wait("the project to open", |p| p.shows_video());
+    assert_eq!(person.session().project(), &project);
+    person.find("Object A");
+    person.find("Object B");
+}
+
+/// No mouse at all, from the first graph on.
+#[test]
+fn objects_can_be_chosen_and_changed_with_the_keyboard() {
+    let folder = new_folder("keys");
+    let clip = balls::two_balls(&folder, FRAMES, places);
+    let mut person = Person::at(LAPTOP_AT_200);
+    follow_both(&mut person, &clip);
+    person.tab_to("Object A");
+    person.press(Key::Enter);
+    assert_eq!(person.session().chosen_object().place, 0);
+    person.tab_to("Change Object B");
+    person.press(Key::Enter);
+    person.tab_to("Remove object");
+    person.press(Key::Enter);
+    assert_eq!(names(&person), ["Object A"]);
+    person.tab_to("Add another object");
+    person.press(Key::Enter);
+    assert_eq!(person.session().step(), Step::Object);
+    std::fs::remove_dir_all(&folder).unwrap();
+}
