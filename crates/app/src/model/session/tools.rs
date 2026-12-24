@@ -101,8 +101,8 @@ impl Session {
         self.tools.frames = frames;
     }
 
-    /// Every point with the columns of the tools after the others. It also has the points
-    /// that are left out, for which tools have nothing, so entries go by frame.
+    /// Every point of the chosen object, with the columns of the tools after the others.
+    /// It also has the points that are left out, for which tools have nothing, so entries go by frame.
     pub fn table(&self) -> Table {
         let table = self.analysis().table();
         let frames = &table.columns()[0];
@@ -119,10 +119,11 @@ impl Session {
         })
     }
 
-    /// The same for a spreadsheet, with notes on what the uncertainties cover.
+    /// The same for a spreadsheet, with every object and notes on what the
+    /// uncertainties cover.
     pub fn table_text(&self) -> String {
-        // Units come from the project. This stops them from running as formulas.
-        export::csv(&self.table(), Decimal::Point)
+        // Units and names come from the project. This stops them from running as formulas.
+        export::csv(&self.table_to_save(), Decimal::Point)
     }
 
     /// Do slow work in the background. It takes the place of any that is still going.
@@ -170,7 +171,7 @@ impl Session {
 }
 
 /// The column with these of its entries, and nothing where there is none.
-fn placed(column: &Column, entries: &[Option<usize>]) -> Column {
+pub(super) fn placed(column: &Column, entries: &[Option<usize>]) -> Column {
     let cells = match &column.cells {
         Cells::Numbers(values) => {
             let values = entries.iter().map(|entry| entry.and_then(|k| values[k]));

@@ -11,6 +11,9 @@ use eframe::egui::{
 };
 use tracker_core::geom::Point;
 
+/// How far from a point a click may be to choose its object, on the screen.
+const NEAR: f32 = 14.0;
+
 pub fn show(ui: &mut Ui, session: &mut Session, screen: &mut Screen, tools: &mut Toolbox) {
     let space = ui.available_rect_before_wrap();
     ui.advance_cursor_after_rect(space);
@@ -133,6 +136,12 @@ fn point(
     if aim == Aim::Nothing {
         screen.cross = None;
         screen.first_end = None;
+        if response.clicked()
+            && let Some(at) = response.interact_pointer_pos()
+        {
+            let near = f64::from(NEAR / view.scale);
+            session.choose_object_at(view.to_video(at), near);
+        }
         return None;
     }
     if aim == Aim::Length {

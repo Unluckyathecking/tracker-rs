@@ -61,3 +61,24 @@ fn a_curve_through_places_to_check_says_so_before_anything_else() {
     s.set_curve(None);
     assert!(!says(&s));
 }
+
+/// It is wrong whichever object is chosen, and nobody would see it otherwise.
+#[test]
+fn the_curve_of_another_object_through_places_to_check_is_told_with_its_name() {
+    const WHY: &str = "Object A: The curve uses 5 places that have not been checked. ";
+    let mut s = lost();
+    s.finish();
+    s.set_curve(Some(Model::Parabola));
+    s.add_object();
+    s.use_tool(Some(Tool::Mark));
+    s.set_every(1);
+    for frame in 0..5 {
+        s.click(frame, place(frame) + Point::new(200.0, 0.0));
+    }
+    s.use_tool(None);
+    let says = |s: &Session| s.warnings().iter().any(|w| w.starts_with(WHY));
+    assert!(says(&s), "{:?}", s.warnings());
+    let places = s.project().to_check(0);
+    s.edit("checking", |p| p.confirm(0, &places));
+    assert!(!says(&s));
+}
