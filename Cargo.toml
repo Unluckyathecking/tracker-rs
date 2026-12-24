@@ -24,6 +24,7 @@ egui_plot = "0.39"
 rfd = { version = "0.18", default-features = false, features = ["xdg-portal"] }
 egui_kittest = "0.38"
 csv = "1.4"
+roxmltree = "0.21"
 
 [workspace.lints.rust]
 unsafe_code = "forbid"

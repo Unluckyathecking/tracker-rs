@@ -9,6 +9,9 @@ mod value;
 pub use unit::unit_text;
 pub use value::{Decimal, Value};
 
+pub(crate) use unit::superscript;
+pub(crate) use value::scaled;
+
 use std::cmp::Ordering;
 use thiserror::Error;
 
@@ -94,6 +97,10 @@ impl Column {
 
     pub fn is_empty(&self) -> bool {
         self.len() == 0
+    }
+
+    pub fn has_numbers(&self) -> bool {
+        matches!(self.cells, Cells::Numbers(_))
     }
 
     /// The number in a row. `None` if it is missing or the column holds text.
