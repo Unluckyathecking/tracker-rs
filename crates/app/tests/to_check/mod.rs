@@ -210,3 +210,44 @@ fn the_graph_stays_large_enough_above_the_bar() {
         );
     }
 }
+
+#[test]
+fn draw_for_a_look() {
+    let folder = std::env::var("PICTURES").unwrap();
+    let hidden = new_folder("look");
+    for (name, size) in [("small", LAPTOP_AT_200), ("large", LAPTOP)] {
+        for dark in [false, true] {
+            let mut person = Person::at(size);
+            let theme = if dark {
+                eframe::egui::Theme::Dark
+            } else {
+                eframe::egui::Theme::Light
+            };
+            person.window.ctx.set_theme(theme);
+            person.drop_file(&clips::hidden(&hidden));
+            person.wait("the clip to open", |p| p.shows_video());
+            person.click("Skip");
+            person.click_on_video(demo::pixel(0.0));
+            person.wait("tracking to stop", |p| p.is_tracked());
+            see_picture(&mut person);
+            let mut keep = |person: &mut Person<'_>, what: &str| {
+                let image = person.window.render().unwrap();
+                image
+                    .save(format!("{folder}/{name}-{dark}-{what}.png"))
+                    .unwrap();
+            };
+            keep(&mut person, "1-stopped");
+            person.click("Next place to check");
+            see_picture(&mut person);
+            keep(&mut person, "2-place");
+            person.click("Finish here");
+            person.click("Parabola");
+            see_picture(&mut person);
+            keep(&mut person, "3-curve");
+            if name == "small" {
+                person.click("To check (5)");
+                keep(&mut person, "4-list");
+            }
+        }
+    }
+}
