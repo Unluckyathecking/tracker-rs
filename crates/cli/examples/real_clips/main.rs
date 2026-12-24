@@ -6,17 +6,18 @@
 //! `plan.rs` says where to click and who made the clips. Nothing in the tracker
 //! or here is adjusted to suit them.
 
+mod ask;
 mod crop;
 mod plan;
 
-use anyhow::{Context, Result};
+use anyhow::{Context, Result, ensure};
 use plan::{Ruler, Trial};
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 use tracker_core::calibration::{Calibration, Mapping, Scale};
 use tracker_core::fit::{Datum, Fit, fit};
-use tracker_core::follow::{Run, Target};
+use tracker_core::follow::{FollowError, Run, Target};
 use tracker_core::geom::Point;
 use tracker_core::project::{Axis, Mark};
 use tracker_core::video::{Picture, Video};
@@ -27,6 +28,7 @@ fn main() -> Result<()> {
     let out = PathBuf::from(args.next().context("Say where to put the results.")?);
     let names = std::fs::read_to_string(args.next().context("Say which trials to run.")?)?;
     std::fs::create_dir(&out)?;
+    let mut stopped = 0;
     for trial in plan::trials(&clips)
         .iter()
         .filter(|t| names.lines().any(|n| n == t.name))
@@ -35,8 +37,11 @@ fn main() -> Result<()> {
         // One clip that cannot be followed must not hide the others.
         if let Err(why) = measure(trial, &clips, &out) {
             println!("STOPPED: {why:#}");
+            stopped += 1;
         }
     }
+    // Counting one as the program asking for help would hide a fault here.
+    ensure!(stopped == 0, "{stopped} clips could not be tried");
     Ok(())
 }
 
@@ -49,8 +54,24 @@ fn measure(trial: &Trial, clips: &Path, out: &Path) -> Result<()> {
         at: trial.click,
         radius: trial.radius,
     };
+    match Run::start(&video, trial.frame, trial.last, target, 0) {
+        Ok(run) => follow(trial, &video, run, out),
+        Err(why @ FollowError::Nothing) => {
+            println!("{why}");
+            Ok(())
+        }
+        Err(why) => match ask::offered(&why) {
+            None => Err(why.into()),
+            Some(choices) => match ask::choose(trial, choices, out)? {
+                Some(chosen) => measure(&chosen, clips, out),
+                None => Ok(()),
+            },
+        },
+    }
+}
+
+fn follow(trial: &Trial, video: &Video, mut run: Run, out: &Path) -> Result<()> {
     let begun = Instant::now();
-    let mut run = Run::start(&video, trial.frame, trial.last, target, 0)?;
     let mut steps = Vec::new();
     let mut seen = crop::Seen::new(&trial.name, out, trial.click);
     for step in run.by_ref() {
@@ -83,8 +104,8 @@ fn measure(trial: &Trial, clips: &Path, out: &Path) -> Result<()> {
         .filter(|m| !m.is_click() && m.time >= video.time(trial.fit_from) - 1e-9)
         .copied()
         .collect();
-    let first = report(trial, &video, &used)?;
-    save(&steps, first.as_ref(), trial, &video, out)
+    let first = report(trial, video, &used)?;
+    save(&steps, first.as_ref(), trial, video, out)
 }
 
 /// Print a fit for every scale line in the plan, and return the first one.

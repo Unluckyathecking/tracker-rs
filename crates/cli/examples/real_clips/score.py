@@ -8,6 +8,9 @@ aside it prints totals alone, so that nobody can repair the tracker to suit them
 followed: found in at least 95 % of the pictures that show it, up to the last two.
 wrong: any place further from the object than LIMIT.
 asked: everything else, so the program stopped and said so.
+
+Some versions ask which outline was clicked. That counts as asked. Two more columns
+say how often the right outline was offered, and how it went once that was chosen.
 """
 import csv
 import math
@@ -61,7 +64,7 @@ def places(name, notes):
 
 
 def judge(trial, results, notes):
-    name = trial.removesuffix("-sized")
+    name = trial.removesuffix("-sized").removesuffix("-chosen")
     path = results / f"{trial}.csv"
     if not path.exists():
         return "asked", 0, 0, 0.0
@@ -76,20 +79,45 @@ def judge(trial, results, notes):
     return "followed" if whole else "asked", len(off), len(known), worst
 
 
+def offered(trial, results):
+    path = results / f"{trial}-offered.csv"
+    return [(float(r["radius"]), r["right"] == "1") for r in rows(path)] if path.exists() else None
+
+
+def tally(outcomes):
+    return "/".join(str(outcomes.count(o)) for o in ("followed", "asked", "wrong"))
+
+
+def line(name, counts):
+    asked = counts.get("offered", [])
+    cells = tally(counts.get("guessed", [])), tally(counts.get("given", [])), f"{sum(asked)} of {len(asked)}", tally(counts.get("chosen", []))
+    return f"{name:18}" + "".join(f"{c:>10}" for c in cells)
+
+
 def table(which, results, notes, commit):
-    counts = {}
+    counts, every = {}, {}
     for trial in trials(which):
-        outcome, kept, known, worst = judge(trial, results, notes)
-        given = trial.endswith("-sized")
-        counts.setdefault((of(GROUPS, trial), given), []).append(outcome)
-        if which == "free":
-            print(f"{trial:22} {outcome:9} {kept:4} of {known:4} places, worst {worst:7.1f} px")
-    tally = lambda all: "/".join(str(all.count(o)) for o in ("followed", "asked", "wrong"))
-    print(f"\n{which} clips, tracker at {commit[:10]}: followed/asked/wrong\n{'':18}{'guessed':>10}{'given':>10}")
+        group = counts.setdefault(of(GROUPS, trial), {})
+        choices = offered(trial, results)
+        tries = [("given" if trial.endswith("-sized") else "guessed", trial)]
+        if choices is not None:
+            right = any(ok for _, ok in choices)
+            tries += [("chosen", f"{trial}-chosen")] if right else []
+            for into in (group, every):
+                into.setdefault("offered", []).append(right)
+        for how, name in tries:
+            outcome, kept, known, worst = judge(name, results, notes)
+            for into in (group, every):
+                into.setdefault(how, []).append(outcome)
+            if which == "free":
+                radii = ", ".join(f"{r:.0f}{' (right)' if ok else ''}" for r, ok in choices or []) if how == "guessed" else ""
+                print(f"{name:22} {outcome:9} {kept:4} of {known:4} places, worst {worst:7.1f} px" + (f", offered {radii}" if radii else ""))
+    print(f"\n{which} clips, tracker at {commit[:10]}: followed/asked/wrong")
+    print(f"{'':18}" + "".join(f"{h:>10}" for h in ("guessed", "given", "offered", "chosen")))
     if which == "free":
         for group in dict.fromkeys(GROUPS.values()):
-            print(f"{group:18}" + "".join(f"{tally(counts.get((group, g), [])):>10}" for g in (False, True)))
-    print(f"{'all':18}" + "".join(f"{tally([o for (_, given), os in counts.items() if given == g for o in os]):>10}" for g in (False, True)))
+            print(line(group, counts.get(group, {})))
+    print(line("all", every))
 
 
 what, which, first, *rest = sys.argv[1:]

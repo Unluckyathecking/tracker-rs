@@ -19,6 +19,7 @@ use tracker_core::geom::Point;
 use tracker_core::project::Axis;
 
 /// A scale line. Without a length, answers are in pixels.
+#[derive(Clone)]
 pub struct Ruler {
     pub name: &'static str,
     pub a: Point,
@@ -26,6 +27,7 @@ pub struct Ruler {
     pub length: Option<f64>,
 }
 
+#[derive(Clone)]
 pub struct Trial {
     pub name: String,
     pub file: String,
@@ -93,17 +95,25 @@ pub fn trials(clips: &Path) -> Vec<Trial> {
 
 /// The size a person would draw round the object, read off the clicked picture or the
 /// outline that came with it.
-fn with_size(trial: Trial) -> Option<Trial> {
-    let radius = match trial.name.as_str() {
+pub fn size(name: &str) -> f64 {
+    match name {
         name if name.starts_with("a-") => 20.0,
+        name if name.starts_with("b-pend") => 110.0,
         name if name.starts_with("b-slid") => 58.0,
         "d" => 40.0,
         "clip-e-hook" => 70.0,
-        _ => return None,
-    };
+        "clip-e-ball" => 280.0,
+        _ => unreachable!("{name} is not in the plan"),
+    }
+}
+
+fn with_size(trial: Trial) -> Option<Trial> {
+    if trial.name.starts_with("b-pend") || trial.name == "clip-e-ball" {
+        return None;
+    }
     Some(Trial {
         name: format!("{}-sized", trial.name),
-        radius: Some(radius),
+        radius: Some(size(&trial.name)),
         ..trial
     })
 }

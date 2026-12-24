@@ -48,7 +48,9 @@ jobs:
       - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg python3-numpy
         timeout-minutes: 8
       # Built before anything is fetched.
-      - run: cargo build --release --locked -p tracker-cli --example real_clips
+      - run: |
+          grep -q 'Unclear(' crates/core/src/follow.rs && export RUSTFLAGS='--cfg can_ask'
+          cargo build --release --locked -p tracker-cli --example real_clips
         working-directory: tracker
       - run: bash "$HERE/fetch.sh" "$CLIPS"
       - run: |
