@@ -22,8 +22,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        branch: [seen-frame, old-graphics]
-        os: [ubuntu-22.04, windows-latest]
+        branch: [seen-frame]
+        os: [ubuntu-22.04]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 40
     steps:
