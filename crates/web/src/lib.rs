@@ -7,8 +7,7 @@ pub mod order;
 pub mod picture;
 pub mod shape;
 
-use std::sync::Arc;
-use tracker_core::video::{Feed, Ratio, Video, VideoError};
+use tracker_core::video::{Ratio, Times, VideoError};
 use wasm_bindgen::prelude::*;
 
 /// When each frame of a clip is shown, and which packet of the file holds it.
@@ -88,35 +87,35 @@ impl Layout {
 /// An open clip.
 #[wasm_bindgen]
 pub struct Clip {
-    video: Video,
+    times: Times,
     shape: shape::Shape,
 }
 
 #[wasm_bindgen]
 impl Clip {
     #[wasm_bindgen(constructor)]
-    pub fn new(name: String, timing: Timing, shape: &Shape) -> Self {
-        let source = Arc::new(Feed::default());
+    pub fn new(timing: Timing, shape: &Shape) -> Self {
         Self {
-            video: Video::new(name.into(), shape.0.shown, timing.0.times, source),
+            times: timing.0.times,
             shape: shape.0,
         }
     }
 
     #[wasm_bindgen(getter)]
     pub fn width(&self) -> usize {
-        self.video.width
+        self.shape.shown.0
     }
 
     #[wasm_bindgen(getter)]
     pub fn height(&self) -> usize {
-        self.video.height
+        self.shape.shown.1
     }
 
     /// Seconds from the first frame to each.
     pub fn times(&self) -> Vec<f64> {
-        let frames = 0..self.video.frame_count();
-        frames.map(|i| self.video.time(i)).collect()
+        (0..self.times.count())
+            .map(|i| self.times.time(i))
+            .collect()
     }
 
     /// The picture for tracking, planar 4:2:0, from the bytes a browser gave.
