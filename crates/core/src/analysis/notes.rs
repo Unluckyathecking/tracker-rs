@@ -2,6 +2,8 @@
 
 use super::runs::{ENOUGH, Used, in_hundredths, is_wanted};
 use super::{Row, repeats};
+use crate::calibration::Scale;
+use crate::measure::Ruler;
 use crate::project::{Project, TrackedObject, quoted};
 use crate::table::{Decimal, Value};
 use std::collections::{BTreeMap, BTreeSet};
@@ -28,6 +30,7 @@ pub(super) fn notes(
         repeats::note(&used.points),
         resized(used),
         loose_scale(project),
+        loose_rectangle(project, used),
         project.calibration.about_marks(),
         beyond_marks(project, used),
         misplaced(used),
@@ -241,6 +244,28 @@ fn loose_scale(project: &Project) -> Option<String> {
                  {percent:.1} %. Use something longer if you can."
             )
         }
+    })
+}
+
+/// The error grows quickly outside the rectangle, so what matters is where the object went.
+fn loose_rectangle(project: &Project, used: &Used) -> Option<String> {
+    let Some(Scale::Rectangle { .. }) = project.calibration.scale else {
+        return None;
+    };
+    let ruler = Ruler::new(project).ok()?;
+    let places = used.points.iter().map(|point| point.mark.pixel);
+    let errors = places.map(|at| ruler.scale_error_at(at).unwrap_or(f64::INFINITY));
+    let error = errors.fold(0.0, f64::max);
+    let far = if error.is_finite() {
+        format!("by {:.1} %", 196.0 * error)
+    } else {
+        "by any amount".into()
+    };
+    (error > LOOSE).then(|| {
+        format!(
+            "Lengths could be out {far} in part of the motion, judging by the corners of the \
+             rectangle. Use a larger rectangle that reaches around the motion if you can."
+        )
     })
 }
 

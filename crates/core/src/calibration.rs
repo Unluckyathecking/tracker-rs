@@ -240,23 +240,19 @@ impl Calibration {
 
     /// Fractional uncertainty of every length, from placing the scale by hand.
     /// It is shared by all points, so it is not part of any one error bar. `None` if
-    /// marks along a ruler correct the picture: then it differs over the picture, and no
-    /// one number would do.
+    /// marks along a ruler or a rectangle correct the picture: then it differs over the
+    /// picture, and no one number would do. See
+    /// [`Ruler::scale_error_at`](crate::measure::Ruler::scale_error_at).
     pub fn scale_uncertainty(&self) -> Option<f64> {
         if self.along_marks_uncertainty().is_some() {
             return None;
         }
         let ends = self.click_error() * std::f64::consts::SQRT_2;
-        Some(match self.scale {
-            None => 0.0,
-            Some(Scale::Line { a, b, .. }) => ends / a.distance(b).max(1.0),
-            Some(Scale::Rectangle { corners, .. }) => {
-                let shortest = (0..4)
-                    .map(|i| corners[i].distance(corners[(i + 1) % 4]))
-                    .fold(f64::INFINITY, f64::min);
-                ends / shortest.max(1.0)
-            }
-        })
+        match self.scale {
+            None => Some(0.0),
+            Some(Scale::Line { a, b, .. }) => Some(ends / a.distance(b).max(1.0)),
+            Some(Scale::Rectangle { .. }) => None,
+        }
     }
 
     /// What [`Calibration::scale_uncertainty`] cannot tell, as a sentence for the user. A
@@ -264,11 +260,13 @@ impl Calibration {
     pub fn not_covered(&self) -> String {
         const DISTANCE: &str = "a scale nearer to the camera or further away than the object";
         const LENS: &str = "a lens that bends the picture";
+        const EDGE: &str = "an error in the straight edge that corrects the lens";
+        let lens = if self.lens.bulge == 0.0 { LENS } else { EDGE };
         let limits: &[&str] = match self.scale {
             None => return String::new(),
             // The uncertainty then covers what the marks leave open about the lens.
             Some(Scale::Line { .. }) if self.along_marks_uncertainty().is_some() => &[DISTANCE],
-            Some(Scale::Line { .. } | Scale::Rectangle { .. }) => &[DISTANCE, LENS],
+            Some(Scale::Line { .. } | Scale::Rectangle { .. }) => &[DISTANCE, lens],
         };
         format!("The uncertainty does not cover {}.", limits.join(", or "))
     }

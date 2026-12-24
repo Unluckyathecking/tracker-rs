@@ -183,6 +183,22 @@ impl Ruler {
         Ok(Self { mapping, nudged })
     }
 
+    /// How far out a short length here could be, as a fraction, from placing the scale.
+    /// `None` where nothing can be measured.
+    pub fn scale_error_at(&self, pixel: Point) -> Option<f64> {
+        const STEP: f64 = 4.0;
+        let exact = |pixel| Place {
+            pixel,
+            cov: Cov2::default(),
+        };
+        let along = |by: Point| {
+            let tape = self.tape(exact(pixel - by), exact(pixel + by)).ok()?;
+            Some(tape.length.scale / tape.length.value)
+        };
+        let across = along(Point::new(STEP, 0.0))?;
+        Some(across.max(along(Point::new(0.0, STEP))?))
+    }
+
     /// What each doubt about the scale would do: pairs of mappings with it out one way
     /// and the other, and how many of the change between them make a standard error.
     pub(crate) fn doubts(&self) -> (&[[Mapping; 2]], f64) {
@@ -236,7 +252,7 @@ fn shifted(scale: Scale, corner: usize, by: Point) -> Scale {
 /// places behind the camera, and it turns the plane over there. Everywhere else
 /// a step right and a step down in the picture make a clockwise turn in the
 /// world too. A lens bent so far that it folds the picture shows in the same way.
-fn is_in_view(mapping: &Mapping, pixel: Point) -> bool {
+pub(crate) fn is_in_view(mapping: &Mapping, pixel: Point) -> bool {
     const STEP: f64 = 0.01;
     let change = |by: Point| mapping.to_world(pixel + by) - mapping.to_world(pixel - by);
     let (right, down) = (change(Point::new(STEP, 0.0)), change(Point::new(0.0, STEP)));

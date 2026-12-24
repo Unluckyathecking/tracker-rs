@@ -168,9 +168,9 @@ impl Analysis {
         let scale = if !self.marked.is_empty() {
             // A corrected lens can change phases and periods too.
             format!(
-                " It includes the error of placing the marks on the ruler, which shifts many \
-                 values together. {}",
-                self.not_covered
+                " It includes the error of placing the {}, which shifts many values \
+                 together. {}",
+                self.marked.placed, self.not_covered
             )
         } else if self.scale_error > 0.0 {
             format!(

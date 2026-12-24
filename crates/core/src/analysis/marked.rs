@@ -1,26 +1,33 @@
-//! How uncertain a scale from marks along a ruler leaves a motion.
+//! How uncertain a scale leaves a motion if its error differs over the picture.
 
 use super::{Analysis, runs};
-use crate::calibration::{CalibrationError, Mapping};
+use crate::calibration::{CalibrationError, Mapping, Scale};
 use crate::measure::Ruler;
 use crate::project::{Project, TrackedObject};
 
-/// What the motion would be if the marks along a ruler were a little out. That moves some
-/// places more than others, so no one fraction gives the error of a speed or a curve.
-/// Empty without such marks.
+/// What the motion would be if the marks along a ruler, or the corners of a rectangle,
+/// were a little out. That moves some places more than others, so no one fraction gives
+/// the error of a speed or a curve. Empty for a scale from two ends.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub(super) struct Marked {
     /// The analysis with each thing that is uncertain out one way and the other.
     pairs: Vec<[Analysis; 2]>,
     /// How much of the change between them makes a standard error.
     share: f64,
+    /// What was placed, for the user.
+    pub placed: &'static str,
 }
 
 impl Marked {
     pub fn new(project: &Project, object: &TrackedObject) -> Result<Self, CalibrationError> {
-        if project.calibration.correction()?.is_none() {
+        let calibration = &project.calibration;
+        let placed = if calibration.correction()?.is_some() {
+            "marks on the ruler"
+        } else if matches!(calibration.scale, Some(Scale::Rectangle { .. })) {
+            "corners of the rectangle"
+        } else {
             return Ok(Self::default());
-        }
+        };
         let ruler = Ruler::new(project)?;
         let (pairs, share) = ruler.doubts();
         let analysis = |mapping: Mapping| Analysis {
@@ -33,7 +40,11 @@ impl Marked {
             ..Analysis::default()
         };
         let pairs = pairs.iter().map(|pair| pair.map(analysis)).collect();
-        Ok(Self { pairs, share })
+        Ok(Self {
+            pairs,
+            share,
+            placed,
+        })
     }
 
     pub fn is_empty(&self) -> bool {
