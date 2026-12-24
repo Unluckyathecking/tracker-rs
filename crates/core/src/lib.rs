@@ -7,6 +7,7 @@
 pub mod calibration;
 pub mod clip;
 pub mod fit;
+pub mod gaps;
 pub mod geom;
 pub mod image;
 pub mod kinematics;
