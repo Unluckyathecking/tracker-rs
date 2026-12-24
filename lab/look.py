@@ -1,4 +1,4 @@
-"""First look: open the welcome screen, then the sample, and keep pictures."""
+"""Open the sample in the packaged window as a person would, and keep pictures."""
 import subprocess
 import sys
 import time
@@ -6,7 +6,6 @@ import time
 import hands
 from PIL import ImageGrab
 
-command = sys.argv[1:]
 n = 0
 
 
@@ -16,15 +15,16 @@ def see(name):
     ImageGrab.grab().save(f"shots/{n:02}-{name}.png")
 
 
-subprocess.Popen(command)
+subprocess.Popen(sys.argv[1:])
 time.sleep(8)
 see("welcome")
-hands.key("tab")
-time.sleep(1)
-see("tab-1")
-hands.key("tab")
-time.sleep(1)
-see("tab-2")
-hands.key("enter")
+hands.click(744, 508)
 time.sleep(12)
-see("after-enter")
+see("sample")
+# The menu, so that its places are known too.
+hands.click(1338, 39)
+time.sleep(1)
+see("menu")
+hands.key("esc")
+time.sleep(1)
+see("menu-closed")
