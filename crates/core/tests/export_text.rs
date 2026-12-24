@@ -1,0 +1,165 @@
+//! Exported text, read back with a separate CSV reader.
+
+mod common;
+
+use tracker_core::export::{clipboard, csv};
+use tracker_core::table::{Column, Decimal, Table, Value};
+
+fn read(text: &str, separator: u8) -> Vec<Vec<String>> {
+    let mut reader = csv::ReaderBuilder::new()
+        .delimiter(separator)
+        .has_headers(false)
+        .from_reader(text.as_bytes());
+    // The reader refuses rows of unequal length.
+    let rows: Result<Vec<_>, _> = reader.records().collect();
+    let rows = rows.unwrap();
+    rows.iter()
+        .map(|row| row.iter().map(Into::into).collect())
+        .collect()
+}
+
+/// Every value, in the order of the exported columns, against the text read.
+fn assert_matches(table: &Table, rows: &[Vec<String>], comma: bool) {
+    assert_eq!(rows.len(), table.rows() + 1);
+    let number = |text: &str| {
+        assert!(!(comma && text.contains('.')), "{text}");
+        text.replace(',', ".").parse::<f64>().ok()
+    };
+    let (time, height, speed) = (
+        &table.columns()[0],
+        &table.columns()[1],
+        &table.columns()[2],
+    );
+    for (r, row) in rows[1..].iter().enumerate() {
+        let expected = [
+            time.value(r).map(Value::value),
+            height.value(r).map(Value::value),
+            height.value(r).and_then(Value::half),
+            speed.value(r).map(Value::value),
+            speed.value(r).and_then(Value::half),
+        ];
+        let found: Vec<Option<f64>> = row[..5].iter().map(|f| number(f)).collect();
+        assert_eq!(found, expected, "row {r}");
+        assert_eq!(row[6], if table.is_left_out(r) { "yes" } else { "" });
+    }
+}
+
+const HEADINGS: [&str; 7] = [
+    "t / s",
+    "y / m",
+    "± y / m (95 %)",
+    "v / m s⁻¹",
+    "± v / m s⁻¹ (95 %)",
+    "Note",
+    "left out",
+];
+
+#[test]
+fn csv_holds_every_value_exactly() {
+    let table = common::throw();
+    for (decimal, separator) in [(Decimal::Point, b','), (Decimal::Comma, b';')] {
+        let text = csv(&table, decimal);
+        let body = text.strip_prefix('\u{feff}').expect("a mark for UTF-8");
+        let rows = read(body, separator);
+        assert_eq!(rows[0], HEADINGS);
+        assert_matches(&table, &rows, decimal == Decimal::Comma);
+        assert_eq!(rows[4][5], "Hand in the way; Δy ± 2 cm², \"redo\"");
+        assert_eq!(rows[8][5], "two lines and a tab");
+    }
+}
+
+#[test]
+fn clipboard_text_is_tab_separated() {
+    let table = common::throw();
+    for decimal in [Decimal::Point, Decimal::Comma] {
+        let text = clipboard(&table, decimal);
+        assert!(!text.starts_with('\u{feff}'));
+        let rows = read(&text, b'\t');
+        assert_eq!(rows[0], HEADINGS);
+        assert_matches(&table, &rows, decimal == Decimal::Comma);
+    }
+}
+
+#[test]
+fn text_never_starts_a_formula_wherever_it_is_split() {
+    let notes = [
+        "=1+1",
+        "  =1+1",
+        "\t=1+1",
+        "\r\n=1+1",
+        "@SUM(A1)",
+        "+cmd|' /C calc'!A0",
+        "-2+3+cmd|' /C calc'!A0",
+        "a,=1+1",
+        "a;=1+1;b",
+        "a, +cmd|' /C calc'!A0",
+        "a\n=1+1",
+        "\"=1+1\"",
+        "＝1+1",
+        "-1-2",
+        "-A1",
+        "=HYPERLINK(\"http://example.com\",\"x\")",
+    ];
+    let mut columns = vec![Column::text("=bad()", notes)];
+    columns.push(Column::text("Name", notes.map(|_| "x")));
+    let table = Table::new(columns).unwrap();
+    for text in [
+        csv(&table, Decimal::Point),
+        csv(&table, Decimal::Comma),
+        clipboard(&table, Decimal::Point),
+    ] {
+        // The harshest reader: every separator splits, even between quotes.
+        for cell in text.split([',', ';', '\t', '\n', '\r', '\u{feff}']) {
+            let cell = cell.trim_start();
+            let cell = cell.strip_prefix('"').unwrap_or(cell).trim_start();
+            assert!(
+                !cell.starts_with(['=', '+', '-', '@', '＝']),
+                "{cell} in {text}"
+            );
+        }
+    }
+}
+
+#[test]
+fn ordinary_text_and_negative_numbers_are_untouched() {
+    let notes = [
+        "-5",
+        "-3.25",
+        "-3,25",
+        "-1.5E-7",
+        "+4",
+        "-1,234.5",
+        "2 - 1 = 1",
+        "x, -5 px",
+        "a=b",
+    ];
+    let numbers = [-5.0, -3.25, -1e-9, -1e20].map(|v| Value::new(v, None));
+    let table = Table::new(vec![Column::text("Note", notes)]).unwrap();
+    let rows = read(
+        csv(&table, Decimal::Point).trim_start_matches('\u{feff}'),
+        b',',
+    );
+    let found: Vec<&str> = rows[1..].iter().map(|r| r[0].as_str()).collect();
+    assert_eq!(found, notes);
+
+    let table = Table::new(vec![Column::numbers("x", "x", "m", numbers)]).unwrap();
+    assert_eq!(
+        clipboard(&table, Decimal::Point),
+        "x / m\n-5\n-3.25\n-1E-9\n-1E20\n"
+    );
+    assert_eq!(
+        clipboard(&table, Decimal::Comma),
+        "x / m\n-5\n-3,25\n-1E-9\n-1E20\n"
+    );
+}
+
+#[test]
+fn a_missing_value_alone_on_its_row_keeps_its_place() {
+    let values = [Some(1.0), None, Some(3.0)].map(|v| Value::new(v?, None));
+    let table = Table::new(vec![Column::numbers("x", "x", "m", values)]).unwrap();
+    let rows = read(
+        csv(&table, Decimal::Point).trim_start_matches('\u{feff}'),
+        b',',
+    );
+    assert_eq!(rows, [["x / m"], ["1"], [""], ["3"]]);
+}
