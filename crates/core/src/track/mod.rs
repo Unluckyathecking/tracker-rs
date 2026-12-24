@@ -3,6 +3,7 @@
 //! Predict, search by normalised cross-correlation, refine by least squares
 //! (Lucas and Kanade 1981; Baker and Matthews 2004), and refuse when unsure.
 
+mod apart;
 mod crop;
 mod find;
 mod kernel;
@@ -15,6 +16,7 @@ pub use find::{Guess, MAX_RADIUS, MIN_RADIUS, Object};
 
 use crate::geom::{Cov2, Point};
 use crate::image::Yuv;
+use apart::Start;
 use crop::{Crop, Region};
 use look::{Look, Sight, TOO_CLOSE};
 use std::fmt;
@@ -58,6 +60,11 @@ pub enum Miss {
     Ambiguous,
     Edge,
     Vague,
+    /// Part of what is in the circle has moved without the rest. The places given for
+    /// this many pictures just before cannot be trusted either.
+    Apart {
+        back: usize,
+    },
 }
 
 impl fmt::Display for Miss {
@@ -68,6 +75,9 @@ impl fmt::Display for Miss {
             Self::Ambiguous => "This could be something else that looks like the object.",
             Self::Edge => "The object is at the edge of the picture.",
             Self::Vague => "The object is too faint to place within a pixel.",
+            Self::Apart { .. } => {
+                "Part of what is in the circle has moved without the rest. Draw the circle so that it holds the whole object, or mark this one by hand."
+            }
         })
     }
 }
@@ -90,6 +100,10 @@ const STILL_THE_OBJECT: f64 = 0.6;
 /// Fastest change of size believed, as a fraction per picture. Something hiding
 /// part of the object can look like a faster one.
 const RESIZING: f64 = 0.05;
+
+/// Another place explaining this many times more of what has changed means that
+/// something in the circle has left the rest behind.
+const MOVED_APART: f64 = 1.5;
 
 /// Worst standard uncertainty accepted, in pixels.
 const MAX_SIGMA: f64 = 1.0;
@@ -120,8 +134,13 @@ pub struct Tracker {
     /// The picture it was last found in.
     last: Yuv,
     misses: usize,
-    /// Two places were equally like it, so from then on either could be the object.
-    tied: bool,
+    /// Why it cannot be known any more which is the object, or where. Two places were
+    /// equally like it, or something inside the circle went off by itself.
+    lost: Option<Miss>,
+    /// Kept if the circle could hold more than one thing.
+    start: Option<Start>,
+    /// Pictures since the last place that `start` clearly bears out.
+    unproven: usize,
 }
 
 impl Tracker {
@@ -145,7 +164,9 @@ impl Tracker {
             },
             last: image.clone(),
             misses: 0,
-            tied: false,
+            lost: None,
+            start: Start::new(image, &object),
+            unproven: 0,
         })
     }
 
@@ -156,13 +177,31 @@ impl Tracker {
 
     /// Look for the object in the next picture.
     pub fn step(&mut self, image: Yuv, time: f64) -> Result<Fix, Miss> {
-        if self.tied {
+        if let Some(why) = self.lost {
             self.misses += 1;
-            return Err(Miss::Tied);
+            return Err(why);
         }
         let expected = self.expected(time);
         let found = self.seek(&image, expected);
-        self.tied = self.misses == 0 && found == Err(Miss::Tied);
+        if self.misses == 0 && found == Err(Miss::Tied) {
+            self.lost = Some(Miss::Tied);
+        }
+        if let (Ok(fix), Some(start)) = (&found, &self.start) {
+            let doubt = start.doubt(&image, fix);
+            if doubt > MOVED_APART {
+                self.misses += 1;
+                self.lost = Some(Miss::Apart { back: 0 });
+                let back = self.unproven;
+                return Err(Miss::Apart { back });
+            }
+            if doubt <= 1.0 {
+                self.unproven = 0;
+            } else {
+                self.unproven += 1;
+            }
+        } else if self.unproven > 0 {
+            self.unproven += 1;
+        }
         match found {
             Ok(fix) => self.accept(image, time, &fix),
             Err(Miss::Unlike) if self.at_edge(&image, expected) => {
