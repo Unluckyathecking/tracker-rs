@@ -23,6 +23,13 @@ pub fn curve(analysis: &Analysis, choice: FitChoice) -> Result<(String, Vec<Stri
     Ok((text, notes))
 }
 
+/// The table for another program. What helps spreadsheets, a mark in front and two
+/// characters to end a line, would become part of the first and last cells.
+pub fn piped(analysis: &Analysis) -> String {
+    let text = analysis.csv().replace("\r\n", "\n");
+    text.trim_start_matches('\u{feff}').to_owned()
+}
+
 pub fn notes(notes: &[String]) {
     for text in notes {
         note(&format!("Note: {text}"));

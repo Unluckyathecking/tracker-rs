@@ -54,7 +54,7 @@ pub fn run(options: &Options) -> Result<()> {
         if !curve.is_empty() {
             note(curve.trim_end());
         }
-        return print(&analysis.csv());
+        return print(&report::piped(&analysis));
     };
     write_new(csv, analysis.csv().as_bytes())?;
     note(&format!("Wrote {}", name(csv)));

@@ -187,11 +187,13 @@ fn a_table_has_a_line_for_each_mark() {
     let csv = analyse(&project).csv();
     let lines: Vec<&str> = csv.lines().collect();
     assert_eq!(lines.len(), 3);
-    let start = "frame,video time (s),t (s),\"x (a,\"\"b)\",\"x 95% incl. scale (a,\"\"b)\",";
+    let start =
+        "\u{feff}Frame,\"Video time / s\",\"t / s\",\"x / a,\"\"b\",\"± x / a,\"\"b (95 %)\",";
     assert!(lines[0].starts_with(start), "{}", lines[0]);
-    // Two points give a position but no speed.
+    // Two points give a position but no speed, so nothing has an uncertainty there.
     assert!(lines[2].starts_with("1,0.03333333333333333,0.03333333333333333,0.1,"));
-    assert!(lines[2].ends_with(",,,,,,,,,,,,,yes,"), "{}", lines[2]);
+    assert_eq!(lines[0].matches('±').count(), 2);
+    assert!(lines[2].ends_with(",,,,,,,\"yes\","), "{}", lines[2]);
 }
 
 #[test]
@@ -199,22 +201,26 @@ fn a_table_says_what_its_uncertainties_cover() {
     let analysis = analyse(&scaled(project((0..3).map(|k| (k, mark(k)))), 40.0));
     let shown = analysis.about_uncertainties();
     let covers = shown.strip_prefix("± gives a 95 % interval.").unwrap();
-    let about = format!("Each uncertainty is half the width of a 95 % interval.{covers}");
-    let csv = analysis.csv();
-    // Excel misreads other signs, as nothing says that the file is UTF-8.
-    assert!(csv.is_ascii(), "{csv}");
-    let lines: Vec<&str> = csv.lines().collect();
-    assert!(lines[0].ends_with(",placed by hand,notes"), "{}", lines[0]);
+    let start = "Each number in a column headed ± is half the width of a 95 % interval.";
+    let about = format!("{start}{covers}");
+    let text = analysis.csv();
+    let lines: Vec<&str> = text.lines().collect();
+    assert!(
+        lines[0].ends_with(",\"Placed by hand\",\"Notes\""),
+        "{}",
+        lines[0]
+    );
     // In quotation marks for its commas. None of the signs that start a formula.
     assert!(
-        lines[1].ends_with(&format!(",yes,\"{about}\"")),
+        lines[1].ends_with(&format!(",\"yes\",\"{about}\"")),
         "{}",
         lines[1]
     );
     assert!(!about.starts_with(['=', '+', '-', '@', '\t']) && !about.contains('"'));
-    assert!(lines[2..].iter().all(|line| line.ends_with(",yes,")));
+    assert!(lines[2..].iter().all(|line| line.ends_with(",\"yes\",")));
     // Without rows there is nothing to say it about.
-    assert_eq!(analyse(&project([])).csv().lines().count(), 1);
+    let none = analyse(&project([])).csv();
+    assert_eq!(none.lines().count(), 1);
 }
 
 #[test]

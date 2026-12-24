@@ -130,6 +130,26 @@ fn a_project_from_someone_else_cannot_put_formulas_in_the_table() {
 }
 
 #[test]
+fn a_unit_with_a_letter_beyond_ascii_can_be_read_in_a_spreadsheet() {
+    let folder = Folder::new("unit");
+    let mut project = made_up(&["Ball"]);
+    project.calibration.scale = Some(Scale::Line {
+        a: Point::new(0.0, 0.0),
+        b: Point::new(0.0, 100.0),
+        length: 1.0,
+    });
+    project.calibration.unit = "µm".into();
+    fs::write(folder.0.join("a"), project.to_bytes().unwrap()).unwrap();
+    folder.works(&["export", "a", "--csv", "a.csv"]);
+    // Without the mark for UTF-8 in front, Excel shows Âµm.
+    let table = folder.read("a.csv");
+    assert!(
+        table.starts_with('\u{feff}') && table.contains("\"x / µm\""),
+        "{table}"
+    );
+}
+
+#[test]
 fn a_file_name_cannot_pass_for_a_message() {
     let folder = Folder::new("files");
     let turned = "a\u{202e}b\u{61c}\u{200f}\u{2028}\u{2069}";

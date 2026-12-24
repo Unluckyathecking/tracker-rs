@@ -1,7 +1,8 @@
 //! Results as a table, ready to be drawn or saved.
 
 use super::{Analysis, LeftOut, Quantity, Row};
-use crate::table::{Column, Table, Value};
+use crate::export::csv;
+use crate::table::{Column, Decimal, Table, Value};
 
 /// A line of the table: a point that is used, or one that is only shown.
 #[derive(Clone, Copy)]
@@ -72,6 +73,11 @@ impl Analysis {
         left_out.fold(table, |table, k| {
             table.with_left_out(k, true).expect("the line is there")
         })
+    }
+
+    /// [`Analysis::table`] as the contents of a file that spreadsheets open.
+    pub fn csv(&self) -> String {
+        csv(&self.table(), Decimal::Point)
     }
 }
 
