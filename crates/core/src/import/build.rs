@@ -61,12 +61,15 @@ impl Opened {
 
     fn check(&self, video: &Video) -> Result<(), ImportError> {
         let (width, height) = (video.width as f64, video.height as f64);
-        let is_same = self.size.is_none_or(|size| size == (width, height))
+        // Filters can turn the picture, and the file has its size after them. Nothing
+        // that has a place in it comes across then.
+        let wanted_size = self.size.filter(|_| !self.is_filtered);
+        let is_same = wanted_size.is_none_or(|size| size == (width, height))
             && self.frames.is_none_or(|n| n == video.frame_count());
         if is_same {
             return Ok(());
         }
-        let size = self.size.map(|(w, h)| shape(w, h));
+        let size = wanted_size.map(|(w, h)| shape(w, h));
         let frames = self.frames.map(|n| counted(n, "frame"));
         let wanted: Vec<String> = size.into_iter().chain(frames).collect();
         Err(ImportError::OtherVideo(format!(
