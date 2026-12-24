@@ -63,6 +63,13 @@ fn lit(frame: usize, p: Point) -> f64 {
     }
 }
 
+/// No circle fits it, so a click finds nothing.
+fn block(frame: usize, p: Point) -> f64 {
+    let off = p - rolled(frame);
+    let is_here = off.x.abs() < 45.0 && off.y.abs() < 9.0;
+    if is_here { 250.0 } else { 100.0 }
+}
+
 fn plan(clip: &str, scale: f32, name: &str, radius: f64) {
     let (width, height) = window();
     let mut person = Person::at(vec2(width / scale, height / scale));
@@ -93,8 +100,10 @@ fn plan(clip: &str, scale: f32, name: &str, radius: f64) {
 fn plans() {
     write("disc.mkv", disc);
     write("lit.mkv", lit);
+    write("block.mkv", block);
     for (scale, name) in [(1.0, "full"), (2.0, "double")] {
         plan("disc", scale, name, 14.0);
         plan("lit", scale, name, 24.0);
+        plan("block", scale, name, 45.0);
     }
 }

@@ -89,7 +89,7 @@ if [ "${1:-}" = probe ]; then
   cat shots/size
   exit
 fi
-for clip in disc lit; do
+for clip in disc lit block; do
   for scale in full double; do
     replay "shots/$clip-$scale.plan" "shots/$clip.mkv"
   done
