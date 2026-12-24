@@ -86,8 +86,8 @@ fn words(session: &Session, screen: &Screen) -> (String, String) {
             "Drag the ends of the line to move them.",
         ),
         (Aim::Length, _) if session.clip.sample => own(
-            "Drag along the white rod.",
-            "It is 1 m long. In your own clip, use anything whose length you know.",
+            "Drag along the 1 m rule, from one end to the other.",
+            "In your own clip, use anything whose length you know.",
         ),
         (Aim::Length, _) => own(
             "Drag along something whose length you know.",
