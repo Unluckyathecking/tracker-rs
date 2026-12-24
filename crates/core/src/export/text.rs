@@ -51,7 +51,7 @@ fn rows(table: &Table, decimal: Decimal, separator: &str) -> Vec<String> {
             .enumerate()
             .map(|(column, strip)| match strip.fields[row] {
                 Field::Empty => String::new(),
-                Field::Number(n) => decimal.full(n),
+                Field::Number(n, _) => decimal.full(n),
                 Field::Text(text) => cell(text, quoted(column)),
             })
             .collect();
