@@ -11,8 +11,8 @@ use super::units;
 use super::widgets::{fits, main_button, main_button_if};
 use crate::model::{Aim, Desk, Session, Step, Tool, Trouble, advice};
 use eframe::egui::{
-    Align, Button, Color32, DragValue, FontId, Frame, Id, Key, Layout, Margin, Panel, RichText,
-    Stroke, StrokeKind, TextEdit, Ui, text::CCursorRange, vec2,
+    Align, Button, Color32, DragValue, FontId, Frame, Id, Key, Layout, Margin, Panel, Response,
+    RichText, Stroke, StrokeKind, TextEdit, Ui, accesskit::Live, text::CCursorRange, vec2,
 };
 
 /// Sizes of the words.
@@ -57,6 +57,7 @@ pub fn show(ui: &mut Ui, desk: &mut Desk, screen: &mut Screen, tools: &Toolbox) 
         let least = asks.map_or(0.0, |session| question::height(ui, session, screen));
         let keeps_still = asks.is_none_or(question::keeps_still);
         let is_stacked = asks.is_some() && question::is_narrow(ui);
+        let is_question = asks.is_some_and(|s| matches!(s.aim(), Aim::Outline | Aim::Circle));
         ui.set_min_height(height.max(least));
         if desk.problem.is_none()
             && let Some(session) = desk.session_mut()
@@ -111,11 +112,17 @@ pub fn show(ui: &mut Ui, desk: &mut Desk, screen: &mut Screen, tools: &Toolbox) 
                 ui.with_layout(side, |ui| say_in_a_line(ui, words, ink, weak));
             } else {
                 let side = Layout::top_down(Align::Min);
-                ui.with_layout(side, |ui| say(ui, words, ink, weak));
+                let said = ui.with_layout(side, |ui| say(ui, words, ink, weak));
+                if is_question {
+                    said.inner.iter().for_each(read_out);
+                }
             }
         });
         if !below.is_empty() {
-            ui.label(RichText::new(below).size(HINT).color(weak));
+            let hint = ui.label(RichText::new(below).size(HINT).color(weak));
+            if is_question {
+                read_out(&hint);
+            }
         }
         if !keeps_still {
             screen.strip = ui.min_rect().height();
@@ -123,12 +130,20 @@ pub fn show(ui: &mut Ui, desk: &mut Desk, screen: &mut Screen, tools: &Toolbox) 
     });
 }
 
-fn say(ui: &mut Ui, (title, hint): (String, String), ink: Color32, weak: Color32) {
+fn say(ui: &mut Ui, (title, hint): (String, String), ink: Color32, weak: Color32) -> Vec<Response> {
     ui.spacing_mut().item_spacing.y = 1.0;
-    ui.label(RichText::new(title).size(TITLE).color(ink));
+    let mut said = vec![ui.label(RichText::new(title).size(TITLE).color(ink))];
     if !hint.is_empty() {
-        ui.label(RichText::new(hint).size(HINT).color(weak));
+        said.push(ui.label(RichText::new(hint).size(HINT).color(weak)));
     }
+    said
+}
+
+/// Have a screen reader read these words when they come or change.
+fn read_out(words: &Response) {
+    words
+        .ctx
+        .accesskit_node_builder(words.id, |node| node.set_live(Live::Polite));
 }
 
 fn say_in_a_line(ui: &mut Ui, (title, hint): (String, String), ink: Color32, weak: Color32) {
