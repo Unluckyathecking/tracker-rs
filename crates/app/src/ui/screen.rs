@@ -27,6 +27,8 @@ pub struct Screen {
     pub is_held: bool,
     /// What the pointer is doing to say what to track.
     pub pointing: Pointing,
+    /// How high the words above the video were when the object was last clicked.
+    pub strip: f32,
     /// How long the keyboard has been free for a yes.
     pub free: Shown,
     /// What is being dragged with a tool from the list.
