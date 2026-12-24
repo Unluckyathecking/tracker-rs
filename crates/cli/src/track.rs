@@ -32,7 +32,7 @@ pub struct Options {
     /// Two points a known distance apart, such as 33,410,33,150=1.0m
     #[arg(long, value_name = "X1,Y1,X2,Y2=LENGTH", value_parser = parse::scale, allow_hyphen_values = true)]
     scale: Option<(Scale, String)>,
-    /// Where the axes cross, in pixels. Usually the bottom left corner
+    /// Where the axes cross, in pixels. Usually where the object is in the first frame used
     #[arg(long, value_name = "X,Y", value_parser = parse::point, allow_hyphen_values = true)]
     origin: Option<Point>,
     /// Anticlockwise tilt of the x axis in degrees
@@ -187,14 +187,12 @@ fn set_up(video: &Video, options: &Options) -> Result<Project> {
     }];
     let calibration = &mut project.calibration;
     calibration.angle = options.angle.to_radians();
-    if let Some(origin) = options.origin {
-        calibration.origin = origin;
-    }
+    calibration.origin = options.origin;
     if let Some((scale, unit)) = &options.scale {
         calibration.scale = Some(*scale);
         calibration.unit.clone_from(unit);
     }
-    calibration.mapping()?;
+    project.mapping()?;
     project.to_bytes().map_err(|why| match why {
         ProjectError::Unsound(why) => anyhow!(
             "These settings do not make a sound project. {why}\n\

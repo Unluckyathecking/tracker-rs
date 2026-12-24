@@ -46,7 +46,7 @@ pub struct Analysis {
 impl Project {
     /// The motion of one of the project's objects.
     pub fn analyse(&self, object: &TrackedObject) -> Result<Analysis, CalibrationError> {
-        let mapping = self.calibration.mapping()?;
+        let mapping = self.mapping()?;
         let used = runs::used(self, object, &mapping);
         let rows = runs::rows(self, &used.points, &mapping);
         Ok(Analysis {

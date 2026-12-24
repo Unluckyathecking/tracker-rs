@@ -207,7 +207,6 @@ impl Project {
         let old = self.objects[object].marks.get(&step.frame);
         match step.found {
             Ok(mark) if mark.is_click() => {
-                // First, so that there is always a mark and the time origin stays.
                 self.put(object, step.frame, mark);
                 let object = &mut self.objects[object];
                 let ahead = |frame: usize| frame > step.frame && frame <= step.end;

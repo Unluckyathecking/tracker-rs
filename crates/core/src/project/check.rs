@@ -48,7 +48,7 @@ pub(super) fn check(project: &Project) -> Result<(), String> {
         "The rate it was filmed at is impossible.",
     )?;
     need(
-        TIMES.contains(&project.time_origin),
+        project.time_origin.is_none_or(|t| TIMES.contains(&t)),
         "The time it counts from is impossible.",
     )?;
     need(
@@ -124,7 +124,8 @@ fn is_sound_calibration(calibration: &Calibration, clip: &Clip) -> bool {
         }) => near(&corners) && LENGTHS.contains(&width) && LENGTHS.contains(&height),
     };
     scale
-        && near(&[lens.centre, calibration.origin])
+        && near(&[lens.centre])
+        && calibration.origin.is_none_or(|p| is_near(p, clip))
         && (1e-3..=1e6).contains(&lens.half_diagonal)
         && (-10.0..=10.0).contains(&lens.bulge)
         && (-1e6..=1e6).contains(&calibration.angle)

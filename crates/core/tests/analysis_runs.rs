@@ -70,6 +70,8 @@ fn project(marks: impl IntoIterator<Item = (usize, Mark)>) -> Project {
         rate: RATE,
     };
     let mut project = Project::new(clip);
+    // The bottom left corner, which `place` counts from.
+    project.calibration.origin = Some(Point::new(0.0, 480.0));
     project.objects.push(TrackedObject::new("Ball"));
     for (frame, mark) in marks {
         project.put(0, frame, mark);
