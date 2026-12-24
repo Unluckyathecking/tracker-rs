@@ -1,21 +1,36 @@
 //! Find the parameters that bring a curve nearest to the points.
 
-use super::{Curve, CustomError};
+use super::work::Job;
+use super::{CustomError, Warning};
 use crate::fit::Datum;
 use nalgebra::{DMatrix, DVector, SVD};
 
-/// Search with this much damping at first, and check the answer.
-pub fn settle(
-    curve: &Curve,
-    data: &[Datum],
-    start: DVector<f64>,
-    damping: f64,
-) -> Result<Place, CustomError> {
-    let here = Place::new(curve, data, start, None).ok_or(CustomError::NotSettled)?;
-    let found = search(curve, data, here, damping).parameters;
+/// Search from the given starting values and check the answer.
+///
+/// Bold steps are quick from a good start. From a poor one they can throw a
+/// parameter so far off that nothing brings it back, so then take more care. All
+/// the attempts share the job's limit.
+pub fn settle_with_care(job: &mut Job, start: &DVector<f64>) -> Result<Place, CustomError> {
+    let first = match settle(job, start, 1e-3) {
+        Ok(place) => return Ok(place),
+        Err(error) => error,
+    };
+    for damping in [1.0, 1e3] {
+        if job.may_go_on()
+            && let Ok(place) = settle(job, start, damping)
+        {
+            return Ok(place);
+        }
+    }
+    Err(first)
+}
+
+fn settle(job: &mut Job, start: &DVector<f64>, damping: f64) -> Result<Place, CustomError> {
+    let here = Place::new(job, start.clone(), None).ok_or(CustomError::NotSettled)?;
+    let found = search(job, here, damping).parameters;
     // Look again without the memory of slopes met on the way.
-    let best = Place::new(curve, data, found, None).ok_or(CustomError::NotSettled)?;
-    best.distinct(&curve.parameters)?;
+    let best = Place::new(job, found, None).ok_or(CustomError::NotSettled)?;
+    best.distinct(&job.curve.parameters)?;
     if best.settled() {
         Ok(best)
     } else {
@@ -26,23 +41,21 @@ pub fn settle(
 /// Levenberg-Marquardt, with the damping set by how well each step was foreseen
 /// (Nielsen 1999). Stops when the rest of the way is far below the uncertainty,
 /// or when no step helps.
-fn search(curve: &Curve, data: &[Datum], mut here: Place, mut damping: f64) -> Place {
+fn search(job: &mut Job, mut here: Place, mut damping: f64) -> Place {
     const DONE: f64 = 1e-9;
     const HOPELESS: f64 = 1e16;
-    // Most fits take tens of steps. This allows thousands, but fewer for a
-    // formula and table so long that a file could otherwise hang the program.
-    const WORK: usize = 100_000_000;
-    let most_steps = (WORK / (curve.formula.length() * data.len())).clamp(20, 5000);
+    // Most fits take tens of steps.
+    const MOST_STEPS: usize = 5000;
     let mut growth = 2.0;
-    for _ in 0..most_steps {
-        if here.remaining() < DONE || damping > HOPELESS {
+    for _ in 0..MOST_STEPS {
+        if here.remaining() < DONE || damping > HOPELESS || !job.may_go_on() {
             break;
         }
         let parameters = here.step(damping);
         // Slopes are the slow part, so only look at them where the curve is nearer.
-        let nearer = misses(curve, data, &parameters).norm_squared() < here.chi2;
+        let nearer = job.misses(&parameters).norm_squared() < here.chi2;
         let next = nearer
-            .then(|| Place::new(curve, data, parameters, Some(&here.scale)))
+            .then(|| Place::new(job, parameters, Some(&here.scale)))
             .flatten();
         if let Some(next) = next {
             let gain = (here.chi2 - next.chi2) / here.foreseen(damping);
@@ -55,12 +68,6 @@ fn search(curve: &Curve, data: &[Datum], mut here: Place, mut damping: f64) -> P
         }
     }
     here
-}
-
-/// Point minus curve, in units of each point's uncertainty.
-fn misses(curve: &Curve, data: &[Datum], parameters: &DVector<f64>) -> DVector<f64> {
-    let miss = |d: &Datum| (d.value - curve.at(parameters.as_slice(), d.time)) / d.sigma;
-    DVector::from_iterator(data.len(), data.iter().map(miss))
 }
 
 /// A choice of parameters, how the curve misses the points there, and which way
@@ -88,25 +95,17 @@ pub struct Place {
 impl Place {
     /// None where the curve has no value or slope at some point.
     pub fn new(
-        curve: &Curve,
-        data: &[Datum],
+        job: &mut Job,
         parameters: DVector<f64>,
         longest: Option<&DVector<f64>>,
     ) -> Option<Self> {
-        let count = parameters.len();
-        let misses = misses(curve, data, &parameters);
+        let misses = job.misses(&parameters);
         let chi2 = misses.norm_squared();
-        let mut slopes = DMatrix::zeros(data.len(), count);
-        for (i, d) in data.iter().enumerate() {
-            let row = curve.slopes(parameters.as_slice(), d.time);
-            for (k, slope) in row.into_iter().enumerate() {
-                slopes[(i, k)] = slope / d.sigma;
-            }
-        }
+        let mut slopes = job.slopes(&parameters);
         if !chi2.is_finite() || slopes.iter().any(|s| !s.is_finite()) {
             return None;
         }
-        let scale = DVector::from_fn(count, |k, _| {
+        let scale = DVector::from_fn(parameters.len(), |k, _| {
             let length = slopes.column(k).norm();
             let longest = longest.map_or(length, |l| l[k].max(length));
             if longest == 0.0 { 1.0 } else { longest }
@@ -122,7 +121,7 @@ impl Place {
         Some(Self {
             parameters,
             chi2,
-            size: data.iter().map(|d| (d.value / d.sigma).powi(2)).sum(),
+            size: job.data.iter().map(|d| (d.value / d.sigma).powi(2)).sum(),
             misses,
             scale,
             singular: svd.singular_values,
@@ -203,21 +202,36 @@ impl Place {
         })
     }
 
-    pub fn unscaled_covariance(&self) -> DMatrix<f64> {
+    /// How far each independent error (columns) moves each parameter (rows), for
+    /// points this many times noisier than stated.
+    pub fn spread(&self, noise: f64) -> DMatrix<f64> {
         let count = self.singular.len();
-        let spread = DMatrix::from_fn(count, count, |k, j| {
-            self.v[(k, j)] / (self.singular[j] * self.scale[k])
-        });
-        &spread * spread.transpose()
+        DMatrix::from_fn(count, count, |k, j| {
+            noise * self.v[(k, j)] / (self.singular[j] * self.scale[k])
+        })
+    }
+
+    /// Anything about the misses that chance does not explain.
+    pub fn doubt(&self, data: &[Datum]) -> Option<Warning> {
+        // Points six times as far off as stated, and a little more where there are
+        // few to go by. Uncertainties from tracking tend to be two or three times
+        // too low, and that alone should hardly ever cause a warning.
+        const FAR: f64 = 36.0;
+        const MORE: f64 = 12.0;
+        let freedom = (self.misses.len() - self.singular.len()) as f64;
+        if self.is_exact() {
+            None
+        } else if self.strays(data) {
+            Some(Warning::Strays)
+        } else {
+            (self.chi2 > FAR * freedom + MORE).then_some(Warning::Scattered)
+        }
     }
 
     /// Whether neighbouring points miss the same way more than chance allows.
     /// Independent errors give a lag-one correlation of 0 give or take
     /// `1/sqrt(n)`; three times that is about one false alarm in a thousand.
-    pub fn strays(&self, data: &[Datum]) -> bool {
-        if self.is_exact() {
-            return false;
-        }
+    fn strays(&self, data: &[Datum]) -> bool {
         let mut order: Vec<usize> = (0..data.len()).collect();
         order.sort_by(|i, j| data[*i].time.total_cmp(&data[*j].time));
         let together: f64 = order

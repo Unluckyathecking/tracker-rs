@@ -1,6 +1,5 @@
 //! Typed curves against certified answers, the built-in fits and known truth.
 
-use std::time::Instant;
 use tracker_core::custom::{Curve, CustomError, CustomFit, Warning, fit};
 use tracker_core::expr::MAX_LENGTH;
 use tracker_core::fit::{self as standard, Datum, Model};
@@ -256,24 +255,157 @@ fn doubtful_fits_say_so() {
 }
 
 #[test]
+fn a_line_through_free_fall_is_doubted_however_few_the_points() {
+    let mut rng = Noise::new(14);
+    for n in 4..=16 {
+        let last = (n - 1) as f64;
+        let data: Vec<Datum> = (0..n)
+            .map(|i| {
+                let time = i as f64 / last;
+                Datum {
+                    time,
+                    value: 4.9 * time * time + 0.005 * rng.gaussian(),
+                    sigma: 0.005,
+                }
+            })
+            .collect();
+        let found = run("m*t + c", &data, &[1.0, 0.0]).unwrap();
+        assert!(found.warning.is_some(), "{n} points");
+    }
+}
+
+#[test]
+fn uncertainties_a_few_times_too_low_are_no_cause_for_doubt() {
+    // Those from tracking tend to be two or three times too low.
+    let mut rng = Noise::new(18);
+    for n in [4, 5, 8, 15, 30] {
+        const RUNS: usize = 10_000;
+        let alarms = (0..RUNS)
+            .filter(|_| {
+                let mut data = points(n, 0.03, &mut rng, |t| 2.0 * t);
+                data.iter_mut().for_each(|d| d.sigma = 0.01);
+                let found = run("m*t + c", &data, &[1.0, 0.0]).unwrap();
+                found.warning.is_some()
+            })
+            .count();
+        println!("PASSMARK {n} points three times too far off: {alarms} in {RUNS}");
+        assert!(alarms <= RUNS * 3 / 200, "{n} points: {alarms}");
+    }
+    // A line through a parabola that it misses by about nine times.
+    for n in 4..=16 {
+        let last = (n - 1) as f64;
+        let mut data = points(n, 0.01, &mut rng, |_| 0.0);
+        for (i, d) in data.iter_mut().enumerate() {
+            d.time = i as f64 / last;
+            d.value += d.time * d.time;
+        }
+        let found = run("m*t + c", &data, &[1.0, 0.0]).unwrap();
+        assert!(found.warning.is_some(), "{n} points");
+    }
+}
+
+#[test]
+fn wrong_frequencies_are_doubted_even_near_the_frame_rate() {
+    use std::f64::consts::TAU;
+    let mut rng = Noise::new(15);
+    let (mut wrong, mut silent) = (0, 0);
+    for step in 0..=24 {
+        let truth = 6.0 + 0.25 * f64::from(step);
+        let data = points(60, 0.01, &mut rng, |t| (TAU * truth * t).sin());
+        for away in [-3.0, -2.0, -1.0, -0.5, 0.5, 1.0, 2.0, 3.0] {
+            let start = [0.8, truth + away, 0.1];
+            // A refusal is honest too.
+            let Ok(found) = run("A*sin(2*pi*f*t + p)", &data, &start) else {
+                continue;
+            };
+            if (found.parameters[1].value.abs() - truth).abs() > 0.1 {
+                wrong += 1;
+                silent += usize::from(found.warning.is_none());
+            }
+        }
+    }
+    println!("PASSMARK wrong frequencies: {wrong}, without a warning: {silent}");
+    assert!(wrong > 50 && silent == 0, "{silent} of {wrong}");
+}
+
+#[test]
+fn uncertainties_do_not_depend_on_when_the_clock_started() {
+    let mut rng = Noise::new(16);
+    let data: Vec<Datum> = (0..30)
+        .map(|i| {
+            let since = f64::from(i) / 29.0;
+            Datum {
+                time: 120.0 + since,
+                value: 1.0 + 2.0 * since - 4.9 * since.powi(2) + since.powi(3),
+                sigma: 0.01,
+            }
+        })
+        .map(|d| Datum {
+            value: d.value + 0.01 * rng.gaussian(),
+            ..d
+        })
+        .collect();
+    let late = run("a + b*t + c*t^2 + d*t^3", &data, &[0.0; 4]).unwrap();
+    // The same curve, written so that nothing large cancels.
+    let text = "a + b*(t - 120) + c*(t - 120)^2 + d*(t - 120)^3";
+    let early = run(text, &data, &[0.0; 4]).unwrap();
+    let ratio = late.parameters[3].sigma / early.parameters[3].sigma;
+    assert!((ratio - 1.0).abs() < 1e-3, "{ratio}");
+    for i in 0..=210 {
+        let t = 119.9 + f64::from(i) / 175.0;
+        let (a, b) = (late.at(t), early.at(t));
+        assert!((a.value - b.value).abs() < 1e-3 * b.sigma, "value at {t}");
+        assert!((a.sigma / b.sigma - 1.0).abs() < 1e-3, "{a:?} {b:?} at {t}");
+    }
+}
+
+#[test]
+fn a_long_table_is_fitted_and_an_endless_job_refused() {
+    let mut rng = Noise::new(17);
+    let data = points(20_000, 0.1, &mut rng, |t| 2.0 * t + 1.0);
+    let line = run("m*t + c", &data, &[0.0, 0.0]).unwrap();
+    assert!((line.parameters[0].value - 2.0).abs() < 4.0 * line.parameters[0].sigma);
+    let mut text = String::from("a*t + b");
+    while text.len() + 11 < MAX_LENGTH {
+        text += "+sin(a*b*t)";
+    }
+    let error = run(&text, &data, &[1.0, 1.0]).unwrap_err().to_string();
+    assert!(error.contains("too much work"), "{error}");
+}
+
+#[test]
 fn false_alarms_are_rare() {
     let mut rng = Noise::new(10);
-    let alarms = (0..2000)
-        .filter(|_| {
-            let data = points(40, 0.01, &mut rng, |t| 2.0 * t);
-            let found = run("m*t + c", &data, &[1.0, 0.0]).unwrap();
-            found.warning.is_some()
-        })
-        .count();
-    println!("PASSMARK false alarms: {alarms} in 2000");
-    assert!(alarms <= 10, "{alarms}");
+    // With few points the scatter is the likelier cause, with many the straying.
+    for (n, runs, most) in [
+        (40, 2000, 10),
+        (3, 20_000, 20),
+        (4, 20_000, 20),
+        (6, 20_000, 20),
+        (10, 20_000, 20),
+    ] {
+        let alarms = (0..runs)
+            .filter(|_| {
+                let data = points(n, 0.01, &mut rng, |t| 2.0 * t);
+                let found = run("m*t + c", &data, &[1.0, 0.0]).unwrap();
+                found.warning.is_some()
+            })
+            .count();
+        println!("PASSMARK false alarms with {n} points: {alarms} in {runs}");
+        assert!(alarms <= most, "{n} points: {alarms}");
+    }
 }
 
 #[test]
 fn unusable_input_is_refused_in_plain_words() {
     let bad = |text: &str| Curve::parse(text, "t").unwrap_err().to_string();
     assert!(bad("A*sin(t").contains("never closed"));
-    assert!(bad("v0t").contains("does not use t"));
+    assert!(bad("a + b").contains("does not use t"));
+    assert!(bad("v0t").contains("write v0*t"));
+    assert!(bad("0.5*at^2").contains("write a*t"));
+    assert!(bad("log10(t) + c").contains("no function called log10"));
+    assert!(bad("a*t^4 + b*t^3 + c*t^2 + d*t + e").contains("2.718"));
+    assert!(bad("Asin(w*t)").contains("A*sin(...)"));
     assert!(bad("2*t").contains("nothing to find"));
     assert!(bad("t+a+b+c+d+f+g+h+i+j+k+l+m+n").contains("at most 12"));
 
@@ -312,30 +444,4 @@ fn points_without_scatter_fit_exactly_even_late_in_a_clip() {
     let found = run("a + b*t + c*t^2", &data, &[0.0, 0.0, 0.0]).unwrap();
     assert!((found.parameters[2].value - 0.5).abs() < 1e-6, "{found:?}");
     assert_eq!(found.warning, None);
-}
-
-#[test]
-fn the_slowest_formula_still_ends() {
-    let mut text = String::from("a*t");
-    for i in (0..12).cycle() {
-        let next = format!("+sin(p{}*t)", i % 11);
-        if text.len() + next.len() > MAX_LENGTH {
-            break;
-        }
-        text += &next;
-    }
-    let mut rng = Noise::new(13);
-    let data = points(1800, 0.1, &mut rng, |t| (3.0 * t).sin());
-    let started = Instant::now();
-    let outcome = run(&text, &data, &[1.0; 12]);
-    println!(
-        "PASSMARK slowest fit: {:?}, {}",
-        started.elapsed(),
-        outcome.is_ok()
-    );
-
-    let started = Instant::now();
-    let usual = "c + A*exp(-k*t)*sin(w*t + p)";
-    run(usual, &data, &[0.1, 0.9, 0.1, 3.02, 0.1]).unwrap();
-    println!("PASSMARK damped sine, 1800 points: {:?}", started.elapsed());
 }

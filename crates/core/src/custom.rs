@@ -3,17 +3,20 @@
 //! What is assumed: all the uncertainty is in the values and none in `t`; the
 //! points' errors are independent; and their stated uncertainties are right
 //! relative to one another. The overall noise level comes from the scatter about
-//! the curve, as in [`crate::fit`]. `t` is used exactly as given, not counted
-//! from the first point.
+//! the curve, as in [`crate::fit`], with a warning when that is far more than the
+//! uncertainties stated. `t` is used exactly as given, not counted from the first
+//! point.
 
 mod search;
+mod work;
 
 use crate::expr::{Expr, ExprError, unknown_names};
 use crate::fit::Datum;
 use crate::geom::{Measured, small_sample_widening};
 use nalgebra::{DMatrix, DVector};
-use search::{Place, settle};
+use search::{Place, settle_with_care};
 use thiserror::Error;
+use work::Job;
 
 /// More than anyone needs, and few enough that a file cannot hang the program.
 pub const MAX_PARAMETERS: usize = 12;
@@ -31,9 +34,12 @@ pub struct CustomFit {
     /// In the order of [`Curve::parameters`]. Uncertainties include the scatter
     /// of the points about the curve.
     pub parameters: Vec<Measured>,
-    /// How the parameters' errors go together. Its diagonal is their `sigma`
-    /// squared.
-    pub covariance: DMatrix<f64>,
+    /// How the parameters' errors go together: how far one standard uncertainty
+    /// of each independent error (columns) moves each parameter (rows).
+    ///
+    /// Not multiplied out into a covariance, which has too few digits when large
+    /// errors nearly cancel, as in a cubic that starts at 120 s.
+    pub spread: DMatrix<f64>,
     /// Typical distance of a point from the curve.
     pub rms: f64,
     pub warning: Option<Warning>,
@@ -47,6 +53,10 @@ pub enum Warning {
         "The points stay on one side of the curve for long stretches. It may be the wrong shape, or other starting values may fit better. The uncertainties are too small if so."
     )]
     Strays,
+    #[error(
+        "The points are much further from the curve than their uncertainties allow. It may be the wrong shape, other starting values may fit better, or the uncertainties given may be too small."
+    )]
+    Scattered,
 }
 
 #[derive(Clone, Debug, Error, PartialEq)]
@@ -61,6 +71,10 @@ pub enum CustomError {
     TooManyParameters,
     #[error("This curve needs at least {0} points.")]
     TooFewPoints(usize),
+    #[error(
+        "Fitting this curve to so many points is too much work. Use fewer points or a shorter formula."
+    )]
+    TooMuchWork,
     #[error("Point {0} needs a value and an uncertainty above zero.")]
     BadPoint(usize),
     #[error("Give a starting value for each of the {0} numbers to find.")]
@@ -122,36 +136,31 @@ impl CustomFit {
         let parameters: Vec<f64> = self.parameters.iter().map(|m| m.value).collect();
         let value = self.curve.at(&parameters, t);
         let slopes = DVector::from_vec(self.curve.slopes(&parameters, t));
-        let variance = slopes.dot(&(&self.covariance * &slopes));
-        // Rounding can take a variance of nothing just below zero.
-        let floored = if variance < 0.0 { 0.0 } else { variance };
-        Measured::new(value, floored.sqrt())
+        Measured::new(value, self.spread.tr_mul(&slopes).norm())
     }
 }
 
 /// Weighted least squares from the given starting values.
 ///
 /// Like any such search this finds the best answer near where it starts, which
-/// need not be the best of all. [`Warning::Strays`] catches most wrong ones.
+/// need not be the best of all. A [`Warning`] marks most wrong ones.
 pub fn fit(curve: &Curve, data: &[Datum], start: &[f64]) -> Result<CustomFit, CustomError> {
     let count = curve.parameters.len();
     check(data, start, count)?;
+    let mut job = Job::new(curve, data);
+    if !job.is_reasonable() {
+        return Err(CustomError::TooMuchWork);
+    }
     let start = DVector::from_row_slice(start);
-    if Place::new(curve, data, start.clone(), None).is_none() {
+    if Place::new(&mut job, start.clone(), None).is_none() {
         return Err(no_value(curve, data, &start));
     }
-    // Bold steps are quick from a good start. From a poor one they can throw a
-    // parameter so far off that nothing brings it back, so then take more care.
-    let from = |damping| settle(curve, data, start.clone(), damping);
-    let best = from(1e-3).or_else(|first| {
-        let careful = from(1.0).or_else(|_| from(1e3));
-        careful.map_err(|_| first)
-    })?;
+    let best = settle_with_care(&mut job, &start)?;
     let freedom = data.len() - count;
     let noise = (best.chi2 / freedom as f64).sqrt() * small_sample_widening(freedom);
-    let covariance = best.unscaled_covariance() * (noise * noise);
+    let spread = best.spread(noise);
     let parameters = (0..count)
-        .map(|k| Measured::new(best.parameters[k], covariance[(k, k)].max(0.0).sqrt()))
+        .map(|k| Measured::new(best.parameters[k], spread.row(k).norm()))
         .collect();
     let square: f64 = data
         .iter()
@@ -160,9 +169,9 @@ pub fn fit(curve: &Curve, data: &[Datum], start: &[f64]) -> Result<CustomFit, Cu
         .sum();
     Ok(CustomFit {
         parameters,
-        covariance,
+        spread,
         rms: (square / data.len() as f64).sqrt(),
-        warning: best.strays(data).then_some(Warning::Strays),
+        warning: best.doubt(data),
         curve: curve.clone(),
     })
 }
