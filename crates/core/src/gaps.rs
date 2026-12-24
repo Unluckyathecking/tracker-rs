@@ -45,6 +45,9 @@ pub enum Outcome {
     /// Had the object stopped or turned back in the gap, it would nearly always
     /// have been noticed. So would losing or gaining half its speed at once, unless
     /// it was swinging or on a spring.
+    ///
+    /// Looking only along the direction of travel misses some glancing hits. A puck
+    /// turned by 30° went without a warning in up to 12 % of runs.
     Filled(Filling),
     /// The points are too rough to say even that, or hint at a sudden change, so
     /// the estimates may be far out.
