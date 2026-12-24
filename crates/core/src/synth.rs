@@ -107,6 +107,34 @@ impl Scene {
         }
     }
 
+    /// What a camera records when its shutter stays open while the ball passes
+    /// through all these poses.
+    pub fn render_blurred(&self, poses: &[Pose], seed: u64) -> Yuv {
+        let still = Self {
+            noise: 0.0,
+            ..self.clone()
+        };
+        let mut sums = vec![0u32; Yuv::byte_len(self.width, self.height)];
+        for pose in poses {
+            for (sum, v) in sums.iter_mut().zip(still.render(*pose, 0).data) {
+                *sum += u32::from(v);
+            }
+        }
+        let mut noise = Noise::new(seed);
+        let data = sums
+            .iter()
+            .map(|sum| {
+                let mean = f64::from(*sum) / poses.len() as f64;
+                (mean + self.noise * noise.gaussian()).round() as u8
+            })
+            .collect();
+        Yuv {
+            width: self.width,
+            height: self.height,
+            data,
+        }
+    }
+
     /// Mean colour over a square of side `size` with its corner at `(x, y)`.
     fn pixel(&self, pose: Pose, plane: usize, x: f64, y: f64, size: usize) -> f64 {
         let size = size as f64;
