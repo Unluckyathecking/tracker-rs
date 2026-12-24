@@ -77,6 +77,11 @@ impl Session {
             return;
         };
         self.work();
+        if let (Some(fit), Some(axis)) = (self.object().fit, self.way().axis())
+            && fit.axis != axis
+        {
+            self.chosen = Some((self.kind(), fit.axis.into()));
+        }
         // A change to no mark leaves the user with the tool that was in use.
         if [MARK, MOVE, REMOVE].contains(&change) && self.marking {
             self.stay_marking(&before, change, travel);

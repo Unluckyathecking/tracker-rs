@@ -40,6 +40,8 @@ impl Session {
         let (Some(axis), object) = (self.way().axis(), self.object) else {
             return;
         };
+        // It stays on show with its graph.
+        self.chosen = Some((self.kind(), axis.into()));
         self.edit("best fit", |p| {
             let fit = &mut p.objects[object].fit;
             let between = fit.and_then(|f| f.between);

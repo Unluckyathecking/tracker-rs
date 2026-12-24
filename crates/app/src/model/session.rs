@@ -17,7 +17,7 @@ use std::path::PathBuf;
 use tracker_core::analysis::Analysis;
 use tracker_core::fit::Fit;
 use tracker_core::geom::Point;
-use tracker_core::project::{Axis, Project, TrackedObject};
+use tracker_core::project::{Axis, FitChoice, Project, TrackedObject};
 
 /// How the core begins its note about an object that was lost.
 const LOST: &str = "The object was not found in the last";
@@ -302,8 +302,16 @@ impl Session {
         self.worked.problem.as_deref()
     }
 
+    /// The curve asked for, if it belongs to the graph on show. The size of a velocity
+    /// has none, as curves are fitted along one axis.
+    pub fn curve_chosen(&self) -> Option<FitChoice> {
+        let fit = self.object().fit?;
+        (self.way().axis() == Some(fit.axis)).then_some(fit)
+    }
+
+    /// The curve on show, or why there is none.
     pub fn fit(&self) -> Option<(Axis, &Result<Fit, String>)> {
-        Some((self.object().fit?.axis, self.worked.fit.as_ref()?))
+        Some((self.curve_chosen()?.axis, self.worked.fit.as_ref()?))
     }
 
     /// Work out the graph again if anything changed.

@@ -112,7 +112,7 @@ fn detail(ui: &mut Ui, session: &mut Session, warnings: &[String], room: f32) {
 }
 
 fn curves(ui: &mut Ui, session: &mut Session) {
-    let chosen = session.object().fit.map(|f| f.model);
+    let chosen = session.curve_chosen().map(|f| f.model);
     let can = session.way().axis().is_some() && session.is_settled();
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = 5.0;
