@@ -11,7 +11,7 @@ mod seen;
 mod twice;
 
 use eframe::egui::{Event, Key, Modifiers, PointerButton, Pos2, Vec2};
-use egui_kittest::kittest::Queryable;
+use egui_kittest::kittest::{AccessKitNode, Queryable};
 use held::{Held, object};
 use person::{LAPTOP, LAPTOP_AT_200, Person};
 use tracker_app::model::{Aim, Tool};
@@ -277,6 +277,29 @@ fn the_words_fit_the_way_the_question_was_asked() {
             assert!(!person.sees(words), "at {size}");
             assert!(person.sees("drag from the object's middle to its edge."));
         }
+    }
+}
+
+/// As it is for somebody with a mouse.
+#[test]
+fn once_one_of_several_is_chosen_the_keyboard_is_asked_about_that_one() {
+    let middle = Point::new(160.0, 120.0);
+    let (ball, wall) = (object(middle, 20.0), object(middle, 80.0));
+    for size in SIZES {
+        let (mut person, held) = person_at(size);
+        enter_in_the_middle(&mut person, &held, Guess::Unclear(vec![ball, wall]));
+        let place = person.on_screen(middle);
+        assert!(person.sees("Which circle is the object?"));
+        person.press(Key::ArrowRight);
+        assert_eq!(person.session().offered(), Some(wall));
+        assert!(!person.sees("Which circle is the object?"), "at {size}");
+        assert!(person.sees("Is this the object?"), "at {size}");
+        let hint = "If so, press Enter. Arrow keys show the others. If none, choose Draw it.";
+        assert!(person.sees(hint), "at {size}");
+        let asks = |name: String| name.starts_with("Video. Is this the object?");
+        let is_video = |node: &AccessKitNode<'_>| node.label().is_some_and(asks);
+        assert!(person.window.query_by(is_video).is_some(), "at {size}");
+        assert_eq!(person.on_screen(middle), place, "at {size}");
     }
 }
 
