@@ -152,7 +152,12 @@ def open_sample():
 def follow_ball():
     # A few pixels off its middle, as a person would click.
     x, y = wait_for("ball", Sight.ball)
-    hands.click(round(x) + 5, round(y) - 4)
+    place = round(x) + 5, round(y) - 4
+    # The circle comes under a pointer that rests, and one click then says yes to it.
+    hands.move(*place)
+    time.sleep(3)
+    see("circle")
+    hands.click(*place)
     settle()
     see("graph")
 
