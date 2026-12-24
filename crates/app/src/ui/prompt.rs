@@ -192,10 +192,20 @@ fn plain_words(session: &Session, screen: &Screen) -> (String, String) {
         (Aim::Length, _) if session.is_drafting() => {
             own("How long is it really?", "Type the length and press Enter.")
         }
-        (Aim::Length, _) if session.line().is_some() => own(
-            "How long is it really?",
-            "To draw a new line, start away from this one.",
-        ),
+        (Aim::Length, _) if session.line().is_some() => match session.same_number() {
+            Some((before, now)) => (
+                format!("{before} becomes {now}. Is that right?"),
+                if session.can_go_to(Step::Graph) {
+                    "Use the graph's menu to see other units.".into()
+                } else {
+                    String::new()
+                },
+            ),
+            None => own(
+                "How long is it really?",
+                "To draw a new line, start away from this one.",
+            ),
+        },
         (Aim::Length, _) if session.clip.sample => own(
             "Drag along the 1 m rule, from one end to the other.",
             "In your own clip, use anything whose length you know.",
@@ -438,14 +448,21 @@ fn so_far(points: usize) -> String {
     }
 }
 
+const UNIT_HINT: &str = "The unit of the number you typed. To see results in another unit, use \
+    the menu on the graph.";
+
 /// The box for the known length.
 fn length(ui: &mut Ui, session: &mut Session, screen: &mut Screen) {
+    let before = session.length_text.clone();
     let field = TextEdit::singleline(&mut session.length_text)
         .id_salt("length")
         .hint_text("e.g. 0.3")
         .desired_width(64.0)
         .margin(Margin::symmetric(8, 6));
     let field = ui.add(field).accessible_name("Length");
+    if field.changed() {
+        session.retyped(&before);
+    }
     if std::mem::take(&mut screen.wants_length) {
         field.request_focus();
     }
@@ -463,7 +480,14 @@ fn length(ui: &mut Ui, session: &mut Session, screen: &mut Screen) {
         ui.painter()
             .rect_stroke(around, 5.0, ring, StrokeKind::Outside);
     }
-    if units::menu(ui, "Unit of length", 58.0, &mut session.length_unit).changed() {
+    // A unit typed after the number counts, so the menu has to show that one.
+    let mut unit = match session.typed_length() {
+        Ok((_, typed)) => typed,
+        Err(_) => session.length_unit,
+    };
+    let menu = units::menu(ui, "Unit of length", 58.0, &mut unit);
+    if menu.on_hover_text(UNIT_HINT).changed() {
+        session.choose_unit(unit);
         // Or the number typed next, or Enter, would go nowhere.
         field.request_focus();
         screen.replaces_length = true;
