@@ -41,6 +41,17 @@ impl Basis {
         objects.find(|object| self.used.contains(&object.number))
     }
 
+    /// The same, but with the names that the objects have now.
+    pub fn renamed(mut self, now: &Self) -> Self {
+        for object in &mut self.objects {
+            let same = now.objects.iter().find(|o| o.number == object.number);
+            if let Some(same) = same {
+                object.name.clone_from(&same.name);
+            }
+        }
+        self
+    }
+
     /// Which objects are measured from somewhere else than `before`, and why, if the
     /// points of another object did that.
     pub fn moved_since(&self, before: &Self) -> Option<String> {

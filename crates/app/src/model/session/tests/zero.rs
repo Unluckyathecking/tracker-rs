@@ -153,6 +153,9 @@ fn what_a_run_did_is_told_after_its_end() {
     s.choose_object(0);
     follow_from(&mut s, 14);
     assert_eq!(told(&s).as_deref(), Some(BACK));
+    // A run that moves no zero leaves it as true as before.
+    follow_from(&mut s, 16);
+    assert_eq!(told(&s).as_deref(), Some(BACK));
     follow_from(&mut s, 9);
     assert_eq!(told(&s).as_deref(), Some(NEW));
 }
@@ -182,8 +185,14 @@ fn nothing_is_told_that_is_no_longer_so() {
 fn what_is_told_keeps_up_with_the_objects() {
     let mut s = both(&[10, 15], &[12, 18]);
     s.restart_object(0);
+    s.name_object(0, "Trolley");
+    s.settle();
+    let empty = "Object B is now measured from its own first point, because Trolley has no \
+                 points now.";
+    assert_eq!(told(&s).as_deref(), Some(empty));
     s.remove_object(0);
-    assert_eq!(told(&s).as_deref(), Some(REMOVED));
+    let removed = REMOVED.replace("Object A", "Trolley");
+    assert_eq!(told(&s), Some(removed));
 }
 
 #[test]

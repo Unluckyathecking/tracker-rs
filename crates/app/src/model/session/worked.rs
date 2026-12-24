@@ -96,7 +96,8 @@ impl Session {
         let is_seen = self.is_settled() && self.aim() == Aim::Nothing;
         let goes_on = last.step == self.history.step() || !is_seen;
         let before = last.before.as_ref().filter(|_| goes_on)?;
-        now.moved_since(before).map(|_| before.clone())
+        now.moved_since(before)?;
+        Some(before.clone().renamed(now))
     }
 
     /// What is wrong with the scale or the axes is wrong for all, and told once.
