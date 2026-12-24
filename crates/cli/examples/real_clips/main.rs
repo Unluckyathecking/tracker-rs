@@ -27,6 +27,7 @@ use tracker_core::fit::Fit;
 use tracker_core::follow::{FollowError, Run, Target};
 use tracker_core::geom::Point;
 use tracker_core::project::{Clip, FitChoice, Mark, Project, TrackedObject};
+use tracker_core::track::Miss;
 use tracker_core::video::{Picture, Video};
 
 fn main() -> Result<()> {
@@ -88,7 +89,7 @@ fn follow(trial: &Trial, video: &Video, mut run: Run, out: &Path) -> Result<()> 
     let begun = Instant::now();
     let mut project = Project::new(Clip::of(video));
     project.objects = vec![TrackedObject::new("Object")];
-    let mut text = String::from("frame,time,x,y,sigma_x,sigma_y,radius,missed\n");
+    let mut searched = Vec::new();
     let mut seen = crop::Seen::new(&trial.name, out, trial.click);
     let mut frames = 0;
     for step in run.by_ref() {
@@ -96,22 +97,10 @@ fn follow(trial: &Trial, video: &Video, mut run: Run, out: &Path) -> Result<()> 
         seen.show(&step)?;
         project.record(0, &step);
         frames += 1;
-        write!(text, "{},{:.6},", step.frame, video.time(step.frame))?;
-        match step.found {
-            Ok(m) => writeln!(
-                text,
-                "{:.4},{:.4},{:.5},{:.5},{:.3},",
-                m.pixel.x,
-                m.pixel.y,
-                m.cov.sigma_x(),
-                m.cov.sigma_y(),
-                m.radius
-            )?,
-            Err(why) => {
-                println!("  frame {}: {why}", step.frame);
-                writeln!(text, ",,,,,{why:?}")?;
-            }
+        if let Err(why) = step.found {
+            println!("  frame {}: {why}", step.frame);
         }
+        searched.push((step.frame, step.found));
     }
     let took = begun.elapsed().as_secs_f64();
     println!(
@@ -120,8 +109,31 @@ fn follow(trial: &Trial, video: &Video, mut run: Run, out: &Path) -> Result<()> 
         if run.gave_up() { " and gave up" } else { "" },
         frames as f64 / took,
     );
+    let mut text = String::from("frame,time,x,y,sigma_x,sigma_y,radius,missed\n");
+    for (frame, found) in searched {
+        let is_kept = project.objects[0].marks.contains_key(&frame);
+        let row = row(found, is_kept);
+        writeln!(text, "{frame},{:.6},{row}", video.time(frame))?;
+    }
     std::fs::write(out.join(format!("{}.csv", trial.name)), text)?;
     answers(trial, project)
+}
+
+/// Some versions take back the last places found once they cannot be trusted. Those are
+/// not the program's answer, but how far off they were is worth knowing.
+fn row(found: Result<Mark, Miss>, is_kept: bool) -> String {
+    match found {
+        Ok(m) => format!(
+            "{:.4},{:.4},{:.5},{:.5},{:.3},{}",
+            m.pixel.x,
+            m.pixel.y,
+            m.cov.sigma_x(),
+            m.cov.sigma_y(),
+            m.radius,
+            if is_kept { "" } else { "TakenBack" }
+        ),
+        Err(why) => format!(",,,,,{why:?}"),
+    }
 }
 
 /// Count what a student does, for five sets of clicks, and how far off the places are.
@@ -167,7 +179,7 @@ fn as_a_student(trial: &Trial, clips: &Path, known: &Path, out: &Path) -> Result
     Ok(())
 }
 
-/// Follow one click, as the window does.
+/// Follow one click, and keep what the window keeps.
 fn click(video: &Video, frame: usize, end: usize, target: Target) -> Result<Answer> {
     let run = match Run::start(video, frame, end, target, 0) {
         Ok(run) => run,
@@ -179,8 +191,17 @@ fn click(video: &Video, frame: usize, end: usize, target: Target) -> Result<Answ
             };
         }
     };
-    let steps = run.map(|step| step.map(|s| (s.frame, s.found.ok().map(|m| m.pixel))));
-    Ok(Answer::Ran(steps.collect::<Result<_, _>>()?))
+    let mut project = Project::new(Clip::of(video));
+    project.objects = vec![TrackedObject::new("Object")];
+    let mut searched = Vec::new();
+    for step in run {
+        let step = step?;
+        project.record(0, &step);
+        searched.push(step.frame);
+    }
+    let marks = &project.objects[0].marks;
+    let place = |frame| (frame, marks.get(&frame).map(|m| m.pixel));
+    Ok(Answer::Ran(searched.into_iter().map(place).collect()))
 }
 
 /// The answer from places put by hand, one line for each frame.
@@ -263,4 +284,18 @@ fn check_times(video: &Video, to: &Path) -> Result<()> {
     }
     std::fs::write(to, text)?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_place_that_the_program_took_back_is_told_from_one_it_kept() {
+        let mark = Mark::by_hand(0.0, Point::new(3.0, 4.0), 5.0);
+        assert!(row(Ok(mark), true).ends_with(",5.000,"));
+        assert!(row(Ok(mark), false).starts_with("3.0000,4.0000,"));
+        assert!(row(Ok(mark), false).ends_with(",5.000,TakenBack"));
+        assert_eq!(row(Err(Miss::Edge), false), ",,,,,Edge");
+    }
 }

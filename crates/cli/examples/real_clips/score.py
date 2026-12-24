@@ -74,8 +74,12 @@ def places(name, notes):
     return {int(r["frame"]): (float(r["x"]), float(r["y"])) for r in whole}
 
 
+def clip(trial):
+    return trial.removesuffix("-chosen").removesuffix("-close").removesuffix("-sized")
+
+
 def judge(trial, results, notes):
-    name = trial.removesuffix("-chosen").removesuffix("-close").removesuffix("-sized")
+    name = clip(trial)
     path = results / f"{trial}.csv"
     if not path.exists():
         return "asked", 0, 0, 0.0
@@ -88,6 +92,15 @@ def judge(trial, results, notes):
         return "wrong", len(off), len(known), worst
     whole = len(off) >= 0.95 * len(known) and max(off, default=-3) >= max(known) - 2
     return "followed" if whole else "asked", len(off), len(known), worst
+
+
+def taken_back(trial, results, notes):
+    """How many places the program took back when it stopped, and the furthest off of those that are known."""
+    path = results / f"{trial}.csv"
+    back = [r for r in rows(path) if r["missed"] == "TakenBack"] if path.exists() else []
+    known = places(clip(trial), notes)
+    off = [math.dist((float(r["x"]), float(r["y"])), known[int(r["frame"])]) for r in back if int(r["frame"]) in known]
+    return f", took back {len(back)}, worst {max(off, default=0.0):.1f} px" if back else ""
 
 
 def offered(trial, results):
@@ -130,7 +143,7 @@ def table(which, results, notes, commit):
                 into.setdefault(how, []).append(outcome)
             if which == "free":
                 radii = ", ".join(shown(c) for c in choices or []) if how in ("guessed", "given") else ""
-                print(f"{name:22} {outcome:9} {kept:4} of {known:4} places, worst {worst:7.1f} px" + (f", offered {radii}" if radii else ""))
+                print(f"{name:22} {outcome:9} {kept:4} of {known:4} places, worst {worst:7.1f} px" + taken_back(name, results, notes) + (f", offered {radii}" if radii else ""))
     print(f"\n{which} clips, tracker at {commit[:10]}: followed/asked/wrong")
     print("The right outline has its middle within half a radius, then within a quarter. The quarter allows the")
     print("edge error that the size rule does. It was fixed before scoring, but after seeing seven offsets.")
