@@ -347,10 +347,11 @@ fn enter_on_the_video_answers_what_was_asked_with_the_mouse() {
     }
 }
 
-/// The likeliest is on show already, so a click on it costs one action. Enter is pressed
-/// out of habit, so there it has to be chosen first.
+/// The likeliest is on show already. But the board holds each click on the ball as well, so
+/// the first one only asks about the ball. Enter is pressed out of habit, so there it has to
+/// be chosen first.
 #[test]
-fn one_more_action_says_yes_to_the_likeliest_of_several() {
+fn the_likeliest_of_several_takes_a_yes_of_its_own() {
     let (ball, board) = (
         object(HERE, 15.0),
         object(HERE + Point::new(30.0, 0.0), 70.0),
@@ -371,6 +372,9 @@ fn one_more_action_says_yes_to_the_likeliest_of_several() {
     let edge = person.on_screen(HERE + Point::new(-12.0, 0.0));
     move_to(&mut person, edge);
     quick_click(&mut person, edge);
+    pass(&mut person, 0.6);
+    assert!(held.followed().is_empty());
+    quick_click(&mut person, edge);
     assert_eq!(held.followed(), [Circle::Found(ball)]);
     assert_eq!(held.looks().len(), 1);
 
@@ -378,6 +382,9 @@ fn one_more_action_says_yes_to_the_likeliest_of_several() {
     tap(&mut person, HERE);
     held.answer(guess());
     pass(&mut person, 0.6);
+    tap(&mut person, HERE + Point::new(10.0, 0.0));
+    pass(&mut person, 0.6);
+    assert!(held.followed().is_empty());
     tap(&mut person, HERE + Point::new(10.0, 0.0));
     assert_eq!(held.followed(), [Circle::Found(ball)]);
     assert_eq!(held.looks().len(), 1);
