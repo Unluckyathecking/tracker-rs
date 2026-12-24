@@ -268,7 +268,7 @@ impl Drop for Native {
         }
         let (copy, all_ended) = std::mem::replace(&mut self.decoding, channel());
         drop(copy);
-        let _ = all_ended.recv_timeout(STOPPING);
+        let _ = (all_ended, STOPPING);
     }
 }
 
