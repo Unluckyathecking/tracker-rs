@@ -2,13 +2,16 @@
 
 mod clips;
 mod gap;
+mod graph;
 mod person;
+mod saving;
+mod steps;
 
 use clips::phone;
 use eframe::egui::{Key, Modifiers, Role, Vec2, pos2};
 use egui_kittest::kittest::Queryable;
 use person::{LAPTOP, LAPTOP_AT_200, Person};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::thread::sleep;
 use std::time::{Duration, Instant};
 use tracker_app::model::{Aim, Kind, Step, Tool, Way};
@@ -135,7 +138,6 @@ fn every_step_can_be_done_again_and_undone() {
 
     person.click("Step: Length, done");
     person.click("Length");
-    person.press_with(Modifiers::COMMAND, Key::A);
     person.type_text("2");
     person.click("Set length");
     assert_eq!(person.session().step(), Step::Graph);
@@ -352,7 +354,7 @@ fn more_detail_says_nothing_twice_and_keeps_each_number_on_one_line() {
         let window = &person.window;
         let warning = "No scale is set, so lengths are in pixels.";
         assert_eq!(window.get_all_by_label(warning).count(), 1, "at {size}");
-        for name in ["Start position", "Start velocity"] {
+        for name in ["Position at t = 0", "Velocity at t = 0"] {
             let number = window.get_by_label_contains(name);
             let height = number.rect().height();
             // One row is at most 28 high, and a second line makes it 38 or more.
@@ -411,34 +413,6 @@ fn losing_the_object_stops_and_one_click_carries_on() {
     assert_eq!(person.session().trouble(), None);
     let marks = &person.session().object().marks;
     assert!(marks.contains_key(&0) && marks.contains_key(&(demo::FRAMES - 1)));
-    drop(person);
-    once_free(|| std::fs::remove_dir_all(&folder));
-}
-
-#[test]
-fn a_saved_project_opens_as_it_was() {
-    let folder = new_folder("saved");
-    let file = folder.join("throw.motion");
-    let mut person = Person::at(LAPTOP);
-    graph_the_sample(&mut person);
-    person.click("Parabola");
-    let project = person.session().project().clone();
-    let saved = |p: &Person<'_>| !p.session().is_unsaved();
-    person.window.state_mut().desk.save_to(file.clone());
-    person.wait("saving", saved);
-
-    let table = folder.join("throw.csv");
-    person.window.state_mut().desk.save_table_to(table.clone());
-    person.wait("the table", |_| table.is_file());
-    let lines = std::fs::read_to_string(&table).unwrap().lines().count();
-    assert!(lines > demo::FRAMES, "{lines}");
-
-    let mut person = Person::at(LAPTOP);
-    person.drop_file(&file);
-    person.wait("the project to open", |p| p.shows_video());
-    assert_eq!(person.session().project(), &project);
-    assert_eq!(person.session().step(), Step::Graph);
-    assert!((gravity(&person) / demo::G - 1.0).abs() < 0.005);
     drop(person);
     once_free(|| std::fs::remove_dir_all(&folder));
 }
@@ -513,35 +487,4 @@ fn a_long_clip_from_a_phone_stays_quick() {
     assert!(slowest < Duration::from_secs(1), "{slowest:?}");
     drop(person);
     once_free(|| std::fs::remove_dir_all(&folder));
-}
-
-/// Everything that can be drawn, in a small window and a large one. The harness
-/// fails on a control without a name and on a letter that no font has.
-#[test]
-fn every_graph_and_dialog_can_be_drawn() {
-    for size in [LAPTOP_AT_200, LAPTOP, Vec2::new(480.0, 320.0)] {
-        let mut person = Person::at(size);
-        graph_the_sample(&mut person);
-        for model in Model::ALL {
-            for kind in Kind::ALL {
-                for way in [Way::Across, Way::Up, Way::Overall] {
-                    let desk = &mut person.window.state_mut().desk;
-                    let session = desk.session_mut().unwrap();
-                    session.set_curve(Some(model));
-                    session.draw(kind, way);
-                    person.look();
-                }
-            }
-        }
-        for dialog in ["Keyboard shortcuts", "About Open Physics Tracker"] {
-            person.click("Menu");
-            person.click(dialog);
-            if dialog.starts_with("About") {
-                person
-                    .window
-                    .get_by_label("Not connected with Open Source Physics or its Tracker program.");
-            }
-            person.click("Close");
-        }
-    }
 }
