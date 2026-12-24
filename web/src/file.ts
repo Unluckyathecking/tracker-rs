@@ -54,15 +54,15 @@ export async function openFile(file: File): Promise<Opened> {
   if (!config) throw cannotPlay(codec);
 
   const resolution = await track.getTimeResolution();
-  const { ticks, hidden } = await list(track, resolution, codec);
+  const listed = await list(track, resolution, codec);
   const format = await input.getFormat();
   const moov = format === MP4 || format === QTFF ? await readMoov(file) : undefined;
-  const timing = worded(() => new Timing(ticks, resolution, hidden, moov));
+  const timing = worded(() => new Timing(listed.ticks, resolution, listed.hidden, moov));
   const pixel = await track.getPixelAspectRatio();
   const turns = (await track.getRotation()) / 90;
   const mirrored = await track.getFlip();
   return {
-    packets: { config, codec, ...order(track, ticks, resolution, hidden, timing.numbers()) },
+    packets: { config, codec, ...order(track, listed, resolution, timing.numbers()) },
     timing,
     shape: (width, height) =>
       worded(() => new Shape(width, height, pixel.num, pixel.den, turns, mirrored)),
@@ -72,14 +72,22 @@ export async function openFile(file: File): Promise<Opened> {
   };
 }
 
-/** The time of every packet in the file's own whole units, and the places of those that
- * are never shown. */
+interface Listed {
+  /** The time of every packet, in the file's own whole units. */
+  ticks: Float64Array;
+  /** What the library knows each packet by. Two may have the same time. */
+  names: Float64Array;
+  /** The places of those that are never shown. */
+  hidden: Uint32Array;
+}
+
 async function list(
   track: InputVideoTrack,
   resolution: number,
   codec: string | null,
-): Promise<{ ticks: Float64Array; hidden: Uint32Array }> {
+): Promise<Listed> {
   const ticks: number[] = [];
+  const names: number[] = [];
   const hidden: number[] = [];
   // Only VP8 leaves it to the pictures to say whether they are shown.
   const metadataOnly = codec !== "vp8";
@@ -88,8 +96,13 @@ async function list(
     if (ticks.length === MOST_FRAMES) throw tooLong();
     if (!metadataOnly && isHidden(packet.data)) hidden.push(ticks.length);
     ticks.push(Math.round(packet.timestamp * resolution));
+    names.push(packet.sequenceNumber);
   }
-  return { ticks: Float64Array.from(ticks), hidden: Uint32Array.from(hidden) };
+  return {
+    ticks: Float64Array.from(ticks),
+    names: Float64Array.from(names),
+    hidden: Uint32Array.from(hidden),
+  };
 }
 
 /** Whether a VP8 picture only helps to decode others. In its first byte, one bit says
@@ -107,9 +120,8 @@ function asShown({ data, type }: EncodedPacket): Pick<EncodedPacket, "data" | "t
 
 function order(
   track: InputVideoTrack,
-  ticks: Float64Array,
+  { ticks, names, hidden }: Listed,
   resolution: number,
-  hidden: Uint32Array,
   numbers: Int32Array,
 ): Pick<Packets, "rank" | "number" | "count" | "from"> {
   const shown = Uint32Array.from(ticks.keys());
@@ -125,10 +137,10 @@ function order(
     // Some files call a picture whole when it is not, so look inside.
     const whole = await sink.getKeyPacket(wanted / resolution, { verifyKeyPackets: true });
     let packet = whole ?? (await sink.getFirstPacket());
-    let at = packet ? ticks.indexOf(Math.round(packet.timestamp * resolution)) : -1;
+    let at = packet ? names.indexOf(packet.sequenceNumber) : -1;
     if (at < 0) throw damaged();
     for (; packet; packet = await sink.getNextPacket(packet), at++) {
-      if (Math.round(packet.timestamp * resolution) !== ticks[at]) throw damaged();
+      if (packet.sequenceNumber !== names[at]) throw damaged();
       yield { packet: unseen.has(at) ? asShown(packet) : packet, rank: rank[at]! };
     }
   }

@@ -120,6 +120,14 @@ test("VP8 pictures that are never shown are not frames, but wiped ones are", asy
   assert.deepEqual(given, [0x10, 0x11, 0x11, 0x11, 0, 0x11]);
 });
 
+test("a jump to a whole picture finds it behind a hidden one with its time", async () => {
+  const { packets } = await openFile(await vp8([[0x10, 0], [0x01, 1], [0x10, 1], [0x11, 2]]));
+  assert.deepEqual([...packets.number], [0, -1, 1, 2]);
+  const given: [first: number, rank: number][] = [];
+  for await (const { packet, rank } of packets.from(1)) given.push([packet.data[0]!, rank]);
+  assert.deepEqual(given, [[0x10, 2], [0x11, 3]]);
+});
+
 test("a clip that says it is HDR is known to be", async () => {
   assert.equal((await open(await mp4())).hdr, false);
   for (const [transfer, hdr] of [["bt709", false], ["pq", true], ["hlg", true]] as const) {

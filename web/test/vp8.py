@@ -42,6 +42,16 @@ def hide(file, found):
     file[start] &= ~SHOWN
 
 
+def hide_before_whole(file, found):
+    """Hide the picture before the whole one in the middle, and give it the same time."""
+    (start, _), (whole, _) = found[62:64]
+    assert [kind_of(file[at]) for at in (start, whole)] == ["shown", "whole"]
+    # Times count from the start of the part of the file that holds them.
+    assert CLUSTER not in file[start:whole]
+    file[start] &= ~SHOWN
+    file[start - 3 : start - 1] = file[whole - 3 : whole - 1]
+
+
 def wipe(kind, after):
     """Set to zeros the first picture of a kind from this place on."""
 
@@ -62,6 +72,7 @@ def kind_of(first):
 
 
 change("vp8.webm", "vp8-one-hidden.webm", hide)
+change("vp8-jump.webm", "vp8-jump.webm", hide_before_whole)
 change("vp8-hidden.webm", "vp8-damaged.webm", wipe("shown", 60))
 change("vp8-hidden.webm", "vp8-damaged-hidden.webm", wipe("hidden", 20))
 change("vp8-hidden.webm", "vp8-damaged-whole.webm", wipe("whole", 20))
