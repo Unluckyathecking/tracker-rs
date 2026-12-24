@@ -82,15 +82,54 @@ impl Default for Scene {
 /// Samples along each side of a pixel.
 const SUB: usize = 6;
 
+/// Ripples that make up the background: how fast each climbs along x and y, and
+/// where it starts.
+const RIPPLES: [(f64, f64, f64); 3] = [(0.11, 0.05, 0.3), (-0.04, 0.13, 1.1), (0.29, -0.21, 2.0)];
+
+/// Sines and cosines of the ripples along each edge of a picture. Those at every
+/// pixel follow from `sin(a + b)`, which saves working out a sine for each.
+struct Ripples {
+    across: Vec<[(f64, f64); 3]>,
+    down: Vec<[(f64, f64); 3]>,
+}
+
+impl Ripples {
+    fn new(width: usize, height: usize) -> Self {
+        let middle = |k: usize| k as f64 + 0.5;
+        Self {
+            across: (0..width)
+                .map(|i| RIPPLES.map(|(fx, _, start)| (fx * middle(i) + start).sin_cos()))
+                .collect(),
+            down: (0..height)
+                .map(|j| RIPPLES.map(|(_, fy, _)| (fy * middle(j)).sin_cos()))
+                .collect(),
+        }
+    }
+
+    /// Their sum at the middle of a pixel.
+    fn at(&self, i: usize, j: usize) -> f64 {
+        let pairs = self.across[i].iter().zip(&self.down[j]);
+        pairs.map(|(a, b)| a.0 * b.1 + a.1 * b.0).sum()
+    }
+}
+
 impl Scene {
     pub fn render(&self, pose: Pose, seed: u64) -> Yuv {
         let (w, h) = (self.width, self.height);
         let mut noise = Noise::new(seed);
+        let ripples = Ripples::new(w, h);
         let mut data = Vec::with_capacity(Yuv::byte_len(w, h));
         for (plane, size) in [(0, 1), (1, 2), (2, 2)] {
             for j in 0..h.div_ceil(size) {
                 for i in 0..w.div_ceil(size) {
-                    let value = self.pixel(pose, plane, (i * size) as f64, (j * size) as f64, size);
+                    let (x, y) = ((i * size) as f64, (j * size) as f64);
+                    let value = if !self.is_open(pose, x, y, size) {
+                        self.pixel(pose, plane, x, y, size)
+                    } else if plane == 0 {
+                        self.background[0] + self.texture * ripples.at(i, j) / 1.5
+                    } else {
+                        self.background[plane]
+                    };
                     let grain = if self.noise > 0.0 {
                         self.noise * noise.gaussian()
                     } else {
@@ -135,6 +174,18 @@ impl Scene {
         }
     }
 
+    /// Whether this square is well clear of the ball and the post.
+    fn is_open(&self, pose: Pose, x: f64, y: f64, size: usize) -> bool {
+        let size = size as f64;
+        let middle = Point::new(x + size / 2.0, y + size / 2.0);
+        let away = middle - pose.centre;
+        let reach = self.radius + 2.0 * size;
+        (away.x.abs() >= reach || away.y.abs() >= reach)
+            && self.post.is_none_or(|(a, b)| {
+                middle.x <= a.min(b) - 2.0 * size || middle.x >= a.max(b) + 2.0 * size
+            })
+    }
+
     /// Mean colour over a square of side `size` with its corner at `(x, y)`.
     fn pixel(&self, pose: Pose, plane: usize, x: f64, y: f64, size: usize) -> f64 {
         let size = size as f64;
@@ -158,10 +209,9 @@ impl Scene {
     }
 
     fn colour(&self, pose: Pose, plane: usize, p: Point) -> f64 {
-        let wave = |fx: f64, fy: f64, phase: f64| (fx * p.x + fy * p.y + phase).sin();
-        let pattern = wave(0.11, 0.05, 0.3) + wave(-0.04, 0.13, 1.1) + wave(0.29, -0.21, 2.0);
         let texture = if plane == 0 {
-            self.texture * pattern / 1.5
+            let ripple = |(fx, fy, start): (f64, f64, f64)| (fx * p.x + fy * p.y + start).sin();
+            self.texture * RIPPLES.map(ripple).iter().sum::<f64>() / 1.5
         } else {
             0.0
         };
@@ -211,6 +261,33 @@ mod tests {
         assert!((mean * (1.0 / sum)).distance(centre) < 0.01);
         let area = std::f64::consts::PI * 14.0 * 14.0;
         assert!((sum / 110.0 / area - 1.0).abs() < 0.01);
+    }
+
+    #[test]
+    fn open_background_is_drawn_as_the_slow_way_would() {
+        let sides = [(641, 479), (64, 48), (1, 1)];
+        let posts = [None, Some((20.4, 41.7)), Some((-5.0, 3.0))];
+        for (k, (width, height)) in sides.into_iter().enumerate() {
+            for post in posts {
+                let scene = Scene {
+                    width,
+                    height,
+                    post,
+                    ..Scene::default()
+                };
+                let centre = Point::new(30.25 + 9.0 * k as f64, 22.75);
+                let pose = Pose { centre, angle: 0.4 };
+                let image = scene.render(pose, 0);
+                for (plane, size) in [(0, 1), (1, 2), (2, 2)] {
+                    let (seen, w, _) = image.plane(plane);
+                    for (n, value) in seen.iter().enumerate() {
+                        let (x, y) = ((n % w * size) as f64, (n / w * size) as f64);
+                        let slow = scene.pixel(pose, plane, x, y, size);
+                        assert_eq!(*value, slow.round().clamp(0.0, 255.0) as u8);
+                    }
+                }
+            }
+        }
     }
 
     #[test]
