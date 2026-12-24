@@ -1,6 +1,6 @@
 //! When following asks for a new click instead of carrying on.
 
-use tracker_core::follow::{Follower, GIVE_UP, Target};
+use tracker_core::follow::{FollowError, Follower, GIVE_UP, Target};
 use tracker_core::geom::Point;
 use tracker_core::image::Yuv;
 use tracker_core::project::Mark;
@@ -88,4 +88,21 @@ fn a_ball_that_gets_too_fast_is_not_placed() {
     assert_eq!(steps.len(), 4);
     assert!(steps[..3].iter().all(Result::is_ok));
     assert_eq!(steps[3], Err(Miss::Fast));
+}
+
+#[test]
+fn a_circle_inside_a_block_is_refused_at_the_click() {
+    let mut block = picture(14.0, None, 0);
+    for row in 170..230 {
+        block.data[row * 640 + 240..row * 640 + 360].fill(200);
+    }
+    let start = |radius: f64| {
+        let target = Target {
+            at: at(300.0),
+            radius: Some(radius),
+        };
+        Follower::start(&block, 0.0, target, 0).err()
+    };
+    assert!(matches!(start(20.0), Some(FollowError::Cut)));
+    assert!(start(72.0).is_none());
 }
