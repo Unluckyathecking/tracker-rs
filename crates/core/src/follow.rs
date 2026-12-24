@@ -40,6 +40,11 @@ pub enum FollowError {
     Unclear(Vec<Object>),
     #[error("The radius must be more than zero.")]
     Radius,
+    /// What is behind it would soon hold on to the circle.
+    #[error(
+        "That circle holds only part of something, or something too faint or smeared to follow. Draw it round the whole object, or mark the object by hand."
+    )]
+    Cut,
     #[error("The last frame to search comes before the frame that was clicked.")]
     Order,
     #[error("Frame {0} of this video cannot be shown, so nothing can be followed from it.")]
@@ -86,7 +91,11 @@ impl Follower {
         }
         let object = match target.radius {
             Some(radius) if radius.is_finite() && radius > 0.0 => {
-                Object::sized(image, target.at, radius)
+                let object = Object::sized(image, target.at, radius);
+                if object.is_cut(image) {
+                    return Err(FollowError::Cut);
+                }
+                object
             }
             Some(_) => return Err(FollowError::Radius),
             None => match Object::guess(image, target.at) {
