@@ -1,9 +1,10 @@
 //! Joins the window to the computer it runs on.
 
-use super::Native;
 use super::files::{Dialogs, Question};
+use super::keeper::{self, Keeper};
 use super::quit::{WouldLose, ask_first};
 use super::room;
+use super::{Native, Wake};
 use crate::model::Request;
 use crate::ui::{Window, theme};
 use eframe::egui::{Context, Ui, ViewportCommand};
@@ -16,6 +17,7 @@ pub struct Shell {
     would_lose: WouldLose,
     /// Whether the window has been made to fit the screen.
     fits: bool,
+    keeper: Keeper,
 }
 
 impl Shell {
@@ -23,7 +25,9 @@ impl Shell {
     pub fn new(ctx: &Context, file: Option<PathBuf>) -> Self {
         theme::apply(ctx);
         let waker = ctx.clone();
-        let engine = Native::new(Arc::new(move || waker.request_repaint()));
+        let wake: Wake = Arc::new(move || waker.request_repaint());
+        let keeper = Keeper::new(keeper::folder(), wake.clone());
+        let engine = Native::new(wake);
         let mut window = Window::new(Box::new(engine));
         if let Some(file) = file {
             window.desk.open_file(file);
@@ -35,7 +39,14 @@ impl Shell {
             dialogs: Dialogs::new(),
             would_lose,
             fits: false,
+            keeper,
         }
+    }
+
+    /// Whatever may just have changed, let those know who have to.
+    fn pass_on(&mut self) {
+        self.keeper.follow(&mut self.window.desk);
+        self.would_lose.set(!self.window.desk.may_quit());
     }
 
     /// A name to suggest for a file.
@@ -68,11 +79,11 @@ impl eframe::App for Shell {
             ctx.send_viewport_cmd(ViewportCommand::CancelClose);
             self.window.desk.quit();
         }
-        self.would_lose.set(!self.window.desk.may_quit());
+        self.pass_on();
     }
 
     fn ui(&mut self, ui: &mut Ui, _frame: &mut eframe::Frame) {
         self.window.ui(ui);
-        self.would_lose.set(!self.window.desk.may_quit());
+        self.pass_on();
     }
 }

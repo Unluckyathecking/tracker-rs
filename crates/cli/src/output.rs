@@ -4,6 +4,7 @@ use anyhow::{Context, Result, anyhow, bail, ensure};
 use std::fs::{self, File};
 use std::io::{Error, ErrorKind, Write, stderr, stdout};
 use std::path::Path;
+use tracker_core::project::flush;
 
 /// Stands where something was taken out.
 const REPLACED: &str = "\u{fffd}";
@@ -90,7 +91,7 @@ pub fn write_new(path: &Path, bytes: &[u8]) -> Result<()> {
         file => file.map_err(failed)?,
     };
     // Some disks only say that they are full when asked to finish.
-    let written = file.write_all(bytes).and_then(|()| file.sync_all());
+    let written = file.write_all(bytes).and_then(|()| flush(&file));
     drop(file);
     if written.is_err() {
         // Half a table looks like a whole one. The first error is the one to tell.

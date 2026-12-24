@@ -39,6 +39,7 @@ impl Gap {
             clip,
             project,
             file: None,
+            recovered: None,
         };
         Self(VecDeque::from([News::Opened(Box::new(opened))]))
     }
