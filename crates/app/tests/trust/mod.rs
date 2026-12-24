@@ -275,3 +275,51 @@ fn an_object_that_hardly_moved_is_told_before_anything_else() {
     graph_the_sample(&mut person);
     assert_eq!(count(&person, WHY), 0);
 }
+
+/// Half the period of a pendulum looks like a good answer, so this is said before anything
+/// else.
+#[test]
+fn the_height_of_a_swing_sends_you_to_its_sideways_position() {
+    const ADVICE: &str = "For the period of the swing, plot the sideways position (x).";
+    const WHY: &str = "so this T is only half the period.";
+    // Two swings on a string of 300 pixels.
+    let bob = |frame: usize| {
+        let turns = 2.0 * frame as f64 / demo::FRAMES as f64;
+        let angle = 0.4 * (std::f64::consts::TAU * turns).cos();
+        Point::new(320.0 + 300.0 * angle.sin(), 60.0 + 300.0 * angle.cos())
+    };
+    for size in [LAPTOP_AT_200, LAPTOP] {
+        let mut person = Person::at(size);
+        graph_the_sample(&mut person);
+        let session = person.window.state_mut().desk.session_mut().unwrap();
+        for frame in 0..demo::FRAMES {
+            session.show(frame);
+            let from = session.object().marks[&frame].pixel;
+            session.nudge(bob(frame) - from);
+            session.settle();
+        }
+        // The window would rather show the sideways position of a swing.
+        draw(&mut person, Kind::Position);
+        person.click("More");
+        person.click("Sine wave");
+        assert_eq!(doubts(&person)[0], Doubt::TwiceEachSwing, "at {size}");
+        assert_eq!(count(&person, ADVICE), 1, "at {size}");
+        let told = person.window.get_by_label_contains(ADVICE).rect();
+        let all = person.window.ctx.content_rect();
+        assert!(all.contains_rect(told), "at {size}: {told:?}");
+        let height = LAPTOP.x / size.x * person.graph_height();
+        assert!(height >= 250.0, "{height} at {size}");
+        if size == LAPTOP_AT_200 {
+            person.click("More detail");
+        }
+        assert!(person.sees(WHY), "at {size}");
+
+        // There the period is the one of the swing, and nothing is said.
+        let desk = &mut person.window.state_mut().desk;
+        let session = desk.session_mut().unwrap();
+        session.draw(Kind::Position, Way::Across);
+        session.set_curve(Some(Model::Sine));
+        person.look();
+        assert!(!person.sees(WHY) && !person.sees(ADVICE), "at {size}");
+    }
+}
