@@ -3,10 +3,12 @@
 mod check;
 mod file;
 mod parts;
+mod room;
 mod write;
 
 pub use check::quoted;
 pub use file::ProjectError;
+pub use room::Parts;
 pub use write::write_whole;
 
 use crate::calibration::{CLICK_SIGMA, Calibration, CalibrationError, Mapping};
@@ -42,8 +44,8 @@ pub struct Project {
     pub window: usize,
     pub objects: Vec<TrackedObject>,
     /// What each tool keeps, by its key.
-    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    pub tools: BTreeMap<String, serde_json::Value>,
+    #[serde(default, with = "room", skip_serializing_if = "Parts::is_empty")]
+    pub tools: Parts,
 }
 
 /// What identifies the video. Only its name is kept, so a project that is passed

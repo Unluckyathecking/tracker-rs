@@ -18,8 +18,8 @@ fn session(part: Option<&str>) -> Session {
     opened.project.objects.push(object);
     if let Some(part) = part {
         for tool in all() {
-            let part = part.to_owned().into();
-            opened.project.tools.insert(tool.key().into(), part);
+            let kept = opened.project.set_part(tool.key(), &part.to_owned());
+            kept.unwrap();
         }
     }
     Session::new(opened)
