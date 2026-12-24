@@ -169,7 +169,7 @@ impl Desk {
         // What is found from now on would be lost.
         self.with_session(|s| {
             s.stop();
-            s.stop_work();
+            s.stop_all_work();
         });
         match to {
             Leaving::Open(path) => {
