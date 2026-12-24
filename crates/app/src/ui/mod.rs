@@ -31,10 +31,11 @@ pub use canvas::{Canvas, Grip};
 use crate::model::{Aim, Desk, Engine, Pictures, Session, Step};
 use crate::tools::{self, Plugin};
 use dialogs::Dialog;
-use eframe::egui::{CentralPanel, Color32, Context, Frame, Panel, Ui};
+use eframe::egui::{CentralPanel, Color32, Context, Frame, Panel, Pos2, Ui};
 use screen::Screen;
 pub use sight::WhenDrawn;
 use toolbox::Toolbox;
+use tracker_core::geom::Point;
 
 pub struct Window {
     pub desk: Desk,
@@ -83,6 +84,11 @@ impl Window {
     pub fn is_up_to_date(&self) -> bool {
         let session = self.desk.session();
         session.is_some_and(|s| self.screen.sight.now(s).is_some())
+    }
+
+    /// Where a place in the video is on the screen, if there is a picture.
+    pub fn on_screen(&self, at: Point) -> Option<Pos2> {
+        Some(self.screen.sight.view()?.to_screen(at))
     }
 
     /// Take in news from the background and send it new work.
