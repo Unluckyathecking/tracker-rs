@@ -1,0 +1,303 @@
+//! The graph, and what to draw on it.
+
+use super::results;
+use super::screen::Screen;
+use super::theme::palette;
+use super::widgets::{Handle, arrows, handle, keep_arrows};
+use crate::model::{Dot, Graph, Kind, Session, told};
+use eframe::egui::{
+    CentralPanel, Color32, ComboBox, Frame, Label, Margin, Panel, Pos2, Rangef, RichText, Role,
+    Shape, Stroke, Ui, WidgetInfo, pos2, vec2,
+};
+use egui_plot::{
+    AxisHints, FilledArea, Line, MarkerShape, Plot, PlotPoint, PlotPoints, PlotResponse,
+    PlotTransform, PlotUi, Points, VLine, uniform_grid_spacer,
+};
+use tracker_core::geom::Measured;
+
+pub fn show(ui: &mut Ui, session: &mut Session, screen: &Screen) {
+    let graph = session.graph();
+    let shown = screen.shown();
+    let now = graph.dots.iter().find(|d| Some(d.frame) == shown).copied();
+    ui.horizontal(|ui| {
+        choose(ui, session);
+        readout(ui, &graph, now);
+    });
+    let room = ui.available_height();
+    Panel::bottom("results")
+        .frame(Frame::new().inner_margin(Margin {
+            top: 6,
+            ..Margin::ZERO
+        }))
+        .show_separator_line(false)
+        .show(ui, |ui| results::show(ui, session, room));
+    CentralPanel::no_frame().show(ui, |ui| {
+        // One point has no scale to draw it to.
+        if graph.dots.len() < 2 {
+            let why = session
+                .problem()
+                .unwrap_or("The graph starts after a few points.");
+            ui.label(why);
+            return;
+        }
+        let plot = plot(ui, &graph, now);
+        point(ui, session, &graph, &plot);
+        stretch(ui, session, &plot.transform);
+    });
+}
+
+fn choose(ui: &mut Ui, session: &mut Session) {
+    let (mut kind, mut way) = (session.kind(), session.way());
+    let combo = ComboBox::from_id_salt("quantity").selected_text(kind.name());
+    let combo = combo.show_ui(ui, |ui| {
+        for k in Kind::ALL {
+            ui.selectable_value(&mut kind, k, k.name());
+        }
+    });
+    combo.response.accessible_name("What to draw");
+    let combo = ComboBox::from_id_salt("direction").selected_text(way.name());
+    let combo = combo.show_ui(ui, |ui| {
+        for w in kind.ways() {
+            ui.selectable_value(&mut way, *w, w.name());
+        }
+    });
+    combo.response.accessible_name("Direction");
+    if (kind, way) != (session.kind(), session.way()) {
+        session.draw(kind, way);
+    }
+}
+
+/// The value at the frame on show. Its time is beside the tape.
+fn readout(ui: &mut Ui, graph: &Graph, now: Option<Dot>) {
+    // The menus beside it already say what it is.
+    let named = ui.available_width() > 190.0;
+    let text = match now {
+        Some(Dot { value, sigma, .. }) => {
+            let value = told(Measured { value, sigma }, &graph.unit);
+            if named {
+                format!("{} = {value}", graph.symbol)
+            } else {
+                value
+            }
+        }
+        None => "No point in this frame".into(),
+    };
+    let size = if named { 13.5 } else { 12.5 };
+    let text = RichText::new(text).size(size).color(palette(ui).ink);
+    ui.add(Label::new(text).truncate());
+}
+
+fn plot(ui: &mut Ui, graph: &Graph, now: Option<Dot>) -> PlotResponse<()> {
+    let p = palette(ui);
+    let words = |text: String| RichText::new(text).size(13.0).color(p.ink);
+    // The full words need this much height, turned on their side.
+    let across = if ui.available_height() > 190.0 {
+        graph.label.clone()
+    } else {
+        format!("{} ({})", graph.symbol, graph.unit)
+    };
+    let time = AxisHints::new_x()
+        .label(words("Time (s)".into()))
+        .formatter(|mark, _| number(mark.value, mark.step_size))
+        .label_spacing(Rangef::new(32.0, 44.0));
+    let value = AxisHints::new_y()
+        .label(words(across))
+        .formatter(|mark, _| number(mark.value, mark.step_size))
+        .label_spacing(Rangef::new(16.0, 22.0));
+    Plot::new("graph")
+        .custom_x_axes(vec![time])
+        .custom_y_axes(vec![value])
+        .x_grid_spacer(uniform_grid_spacer(|grid| steps(4.5 * grid.base_step_size)))
+        .y_grid_spacer(uniform_grid_spacer(|grid| steps(2.5 * grid.base_step_size)))
+        .grid_color(p.line)
+        .grid_fade(0.6)
+        .allow_zoom(false)
+        .allow_drag(false)
+        .allow_scroll(false)
+        .allow_boxed_zoom(false)
+        .allow_double_click_reset(false)
+        .allow_axis_zoom_drag(false)
+        .show_crosshair(false)
+        .set_margin_fraction(vec2(0.04, 0.09))
+        .label_formatter(|_| None)
+        .show(ui, |plot| draw(plot, graph, now, p.data, p.fit, p.now))
+}
+
+/// Round steps between the lines, at least this far apart, so that each has room
+/// for its number.
+fn steps(least: f64) -> [f64; 3] {
+    let least = least.max(1e-12);
+    let ten = 10f64.powf(least.log10().floor());
+    let round = [1.0, 2.0, 5.0, 10.0].map(|by| by * ten);
+    let step = round.into_iter().find(|step| *step >= least);
+    let step = step.unwrap_or(10.0 * ten);
+    [step, 10.0 * step, 100.0 * step]
+}
+
+/// A number for a line, with as many decimals as the step between lines needs.
+fn number(value: f64, step: f64) -> String {
+    let digits = (-step.log10().floor()).clamp(0.0, 12.0) as usize;
+    let text = format!("{value:.digits$}");
+    let text = match text.split_once('.') {
+        Some(_) => text.trim_end_matches('0').trim_end_matches('.'),
+        None => &text,
+    };
+    if text == "-0" {
+        "0".into()
+    } else {
+        text.replace('-', "−")
+    }
+}
+
+fn draw(
+    plot: &mut PlotUi<'_>,
+    graph: &Graph,
+    now: Option<Dot>,
+    data: Color32,
+    fit: Color32,
+    current: Color32,
+) {
+    let times: Vec<f64> = graph.dots.iter().map(|d| d.time).collect();
+    let (low, high): (Vec<f64>, Vec<f64>) = graph.dots.iter().map(Dot::interval).unzip();
+    // Thinner than a pixel it only leaves specks.
+    let per_unit = plot.transform().dpos_dvalue_y().abs();
+    let widest = low.iter().zip(&high).map(|(a, b)| b - a);
+    if widest.fold(0.0, f64::max) * per_unit > 1.0 {
+        plot.add(
+            FilledArea::new("95 % interval", &times, &low, &high)
+                .fill_color(data.gamma_multiply(0.22))
+                .allow_hover(false),
+        );
+    }
+    if let Some(now) = now {
+        let line = VLine::new("now", now.time).color(current).width(1.5);
+        plot.vline(line.allow_hover(false));
+    }
+    if !graph.curve.is_empty() {
+        let line = Line::new("best fit", graph.curve.clone());
+        plot.line(line.color(fit).width(2.0).allow_hover(false));
+    }
+    for (by_hand, shape) in [(false, MarkerShape::Circle), (true, MarkerShape::Square)] {
+        let dots = graph.dots.iter().filter(|d| d.by_hand == by_hand);
+        let dots: PlotPoints<'_> = dots.map(|d| [d.time, d.value]).collect();
+        let points = Points::new("points", dots)
+            .shape(shape)
+            .radius(3.0)
+            .color(data);
+        plot.points(points.allow_hover(false));
+    }
+    if let Some(now) = now {
+        let point = Points::new("now", [now.time, now.value]).radius(6.0);
+        plot.points(point.filled(false).color(current).allow_hover(false));
+    }
+}
+
+/// Go to the point that was clicked, or along with a drag.
+fn point(ui: &Ui, session: &mut Session, graph: &Graph, plot: &PlotResponse<()>) {
+    let response = &plot.response;
+    let name = format!(
+        "Graph of {} against time, {} points",
+        graph.label,
+        graph.dots.len()
+    );
+    response.widget_info(|| WidgetInfo::labeled(Role::Canvas, true, &name));
+    if !session.is_settled() {
+        return;
+    }
+    if let Some(at) = response.interact_pointer_pos() {
+        session.show_time(plot.transform.value_from_position(at).x);
+    }
+    if response.has_focus() {
+        keep_arrows(ui, response.id);
+        if let Some(by) = arrows(ui) {
+            session.step_by((by.x - by.y) as isize);
+        }
+    }
+}
+
+/// Handles for the part of the motion that the curve is fitted to.
+fn stretch(ui: &Ui, session: &mut Session, transform: &PlotTransform) {
+    if !session.is_settled() {
+        return;
+    }
+    let Some((from, to)) = session.fitted_stretch() else {
+        return;
+    };
+    let frame = *transform.frame();
+    let x = |t: f64| transform.position_from_point(&PlotPoint::new(t, 0.0)).x;
+    let nudge = x(session.clip.time(1) * session.project().time_scale()) - x(0.0);
+    let colour = palette(ui).fit;
+    for (name, t) in [
+        ("Start of the fitted part", from),
+        ("End of the fitted part", to),
+    ] {
+        // At the top, clear of the numbers on the axis.
+        let at = pos2(x(t), frame.top() + 10.0);
+        let line = [pos2(at.x, frame.top()), pos2(at.x, frame.bottom())];
+        let stroke = Stroke::new(1.0, colour);
+        ui.painter()
+            .extend(Shape::dashed_line(&line, stroke, 4.0, 4.0));
+        let handle = handle(ui, at, name, nudge.max(1.0));
+        handle.paint(ui, at, colour);
+        if let Some(by) = handle.moved {
+            let time = transform
+                .value_from_position(Pos2::new(at.x + by.x, at.y))
+                .x;
+            let ends = if t == from { (time, to) } else { (from, time) };
+            session.set_stretch(Some(ends));
+        }
+        finish(session, handle);
+    }
+}
+
+fn finish(session: &mut Session, handle: Handle) {
+    if handle.is_let_go() {
+        session.settle();
+    }
+    handle
+        .response
+        .on_hover_text("Drag to fit only part of the motion.");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{number, steps};
+
+    #[test]
+    fn numbers_on_the_axes_are_those_of_their_lines() {
+        let all = [
+            (0.5, 0.5, "0.5"),
+            (1.0, 0.2, "1"),
+            (-0.15, 0.05, "−0.15"),
+            (0.30000000000000004, 0.1, "0.3"),
+            (-0.0, 0.5, "0"),
+            (300.0, 100.0, "300"),
+        ];
+        for (value, step, text) in all {
+            assert_eq!(number(value, step), text);
+        }
+    }
+
+    /// Both axes write their numbers this way.
+    #[test]
+    fn no_two_lines_next_to_each_other_have_the_same_number() {
+        for power in -9..9 {
+            for digit in [1.0, 1.7, 3.3, 6.1, 9.9] {
+                let [step, ..] = steps(digit * 10f64.powi(power));
+                for line in -30..30 {
+                    let [this, next] = [line, line + 1].map(|n| number(f64::from(n) * step, step));
+                    assert_ne!(this, next, "{step} apart");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn lines_are_a_round_step_apart() {
+        for (least, step) in [(0.03, 0.05), (1.0, 1.0), (1.2, 2.0), (70.0, 100.0)] {
+            let [first, second, _] = steps(least);
+            assert!((first / step - 1.0).abs() < 1e-9, "{least}: {first}");
+            assert!((second / step - 10.0).abs() < 1e-9);
+        }
+    }
+}

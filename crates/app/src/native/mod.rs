@@ -1,14 +1,17 @@
 //! What only a program on a computer can do: run ffmpeg, use threads and files.
 
 mod engine;
+mod files;
 mod in_use;
 mod open;
 mod orders;
 mod reader;
 mod sample;
+mod shell;
 mod tell;
 
 pub use engine::Native;
+pub use shell::Shell;
 pub use tell::Wake;
 
 use std::panic::{AssertUnwindSafe, catch_unwind};
