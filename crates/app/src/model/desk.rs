@@ -192,7 +192,7 @@ impl Desk {
         self.with_session(Session::stop);
         self.problem = None;
         self.leave_after_saving = true;
-        self.save();
+        self.save_now();
     }
 
     /// Do not wait for files either.
@@ -213,8 +213,15 @@ impl Desk {
         self.changed = None;
     }
 
-    /// Save where it was saved before, or ask where.
+    /// Save where it was saved before, or ask where. Not while another clip is being
+    /// opened, as answers about this one would come too late.
     pub fn save(&mut self) {
+        if self.busy.is_none() {
+            self.save_now();
+        }
+    }
+
+    fn save_now(&mut self) {
         match self.open.as_ref().map(|s| s.file.clone()) {
             Some(Some(file)) => self.start_saving(file, false),
             Some(None) => self.request(Request::AskWhereToSave),
@@ -320,6 +327,11 @@ impl Desk {
             News::Opened(opened) => {
                 self.busy = None;
                 self.missing = None;
+                // An answer would now save the new clip over the project before it.
+                if let Some(file) = self.changed.take() {
+                    self.stay();
+                    self.problem = Some(not_saved(&file));
+                }
                 self.opened += 1;
                 self.open = Some(Session::new(*opened));
             }
@@ -339,12 +351,7 @@ impl Desk {
             News::ChangedElsewhere { to, version } if version.clip == self.opened => {
                 self.changed = Some(to);
             }
-            News::ChangedElsewhere { to, .. } => {
-                let name = name(&to);
-                self.problem = Some(format!(
-                    "{name} was not saved, because something else has changed it since."
-                ));
-            }
+            News::ChangedElsewhere { to, .. } => self.problem = Some(not_saved(&to)),
             News::TableSaved(file) => {
                 self.notice = Some(format!("Saved {}", name(&file)));
                 // Not while the user still has to say where to save the rest.
@@ -390,6 +397,11 @@ impl Desk {
             self.leave(to);
         }
     }
+}
+
+fn not_saved(file: &Path) -> String {
+    let name = name(file);
+    format!("{name} was not saved, because something else has changed it since.")
 }
 
 fn name(file: &Path) -> String {
