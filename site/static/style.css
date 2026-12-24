@@ -1,0 +1,432 @@
+/* The colours are the program's own, so the two look like one thing. Blue for
+   measurements and orange for fits stay apart for colour-blind readers. */
+:root {
+  color-scheme: light dark;
+  --bar: #0b3c44;
+  --on-bar: #eaf6f6;
+  --on-bar-weak: #b5d2d5;
+  --page: #fff;
+  --panel: #eef3f3;
+  --ink: #17292d;
+  --weak: #46606a;
+  --rule: #c3d0d2;
+  --link: #00707a;
+  --data: #0072b2;
+  --fit: #d55e00;
+  --moment: #9a5b00;
+  --now: #f2a93b;
+  --on-now: #2a1b00;
+  --film: #071c21;
+  --head: Bahnschrift, "DIN Alternate", "Franklin Gothic Medium", "Nimbus Sans Narrow", "Roboto Condensed", sans-serif;
+  --text: "Avenir Next", "Segoe UI", Roboto, Ubuntu, "Noto Sans", sans-serif;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bar: #0a2327;
+    --page: #12191b;
+    --panel: #1b2528;
+    --ink: #e3eced;
+    --weak: #a9babe;
+    --rule: #35474c;
+    --link: #4fc8cf;
+    --data: #56b4e9;
+    --fit: #e69f00;
+    --moment: #f2a93b;
+    --film: #050d0f;
+  }
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html {
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+  scroll-padding-top: 1rem;
+}
+
+body {
+  margin: 0;
+  background: var(--page);
+  color: var(--ink);
+  font: 1.125rem/1.6 var(--text);
+  overflow-wrap: break-word;
+}
+
+h1,
+h2,
+h3 {
+  margin: 0;
+  font-family: var(--head);
+  font-weight: 700;
+  word-spacing: -0.06em;
+  text-wrap: balance;
+}
+
+h1 {
+  font-size: clamp(2.25rem, 1.4rem + 3.6vw, 3.5rem);
+  line-height: 1.08;
+}
+
+h2 {
+  font-size: clamp(1.6rem, 1.35rem + 1vw, 2.1rem);
+  line-height: 1.2;
+}
+
+h3 {
+  font-size: 1.25rem;
+  line-height: 1.3;
+}
+
+p,
+ul,
+ol,
+figure {
+  margin: 0;
+}
+
+svg {
+  display: block;
+  max-width: 100%;
+  height: auto;
+}
+
+a {
+  color: var(--link);
+  text-decoration-thickness: 0.08em;
+  text-underline-offset: 0.18em;
+}
+
+a:hover {
+  text-decoration-thickness: 0.16em;
+}
+
+:focus-visible {
+  outline: 3px solid var(--link);
+  outline-offset: 3px;
+  border-radius: 2px;
+}
+
+main:focus {
+  outline: none;
+}
+
+.wrap {
+  max-width: 72rem;
+  margin-inline: auto;
+  padding-inline: clamp(1rem, 4vw, 2.5rem);
+}
+
+.skip {
+  position: absolute;
+  left: 1rem;
+  top: -10rem;
+  z-index: 1;
+  padding: 0.6rem 1rem;
+  background: var(--now);
+  color: var(--on-now);
+}
+
+.skip:focus {
+  top: 0.5rem;
+}
+
+/* Header and footer */
+
+.bar {
+  background: var(--bar);
+  color: var(--on-bar);
+}
+
+.bar .wrap {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.25rem 2rem;
+  padding-block: 0.9rem;
+}
+
+.bar a,
+.opening a:not(.button) {
+  color: var(--on-bar);
+}
+
+.bar :focus-visible,
+.opening :focus-visible {
+  outline-color: var(--now);
+}
+
+.name {
+  display: flex;
+  align-items: center;
+  gap: 0.7rem;
+  font: 700 1.25rem/1.2 var(--head);
+  text-decoration: none;
+}
+
+.bar ul,
+footer ul {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 1.5rem;
+  padding: 0;
+  list-style: none;
+}
+
+.bar li a,
+footer li a {
+  display: inline-block;
+  padding-block: 0.4rem;
+}
+
+.bar li a {
+  text-decoration: none;
+}
+
+.bar li a:hover,
+.name:hover {
+  text-decoration: underline;
+}
+
+.bar li a[aria-current] {
+  box-shadow: inset 0 -3px var(--now);
+}
+
+footer {
+  margin-top: 5rem;
+  background: var(--panel);
+  color: var(--weak);
+  font-size: 1rem;
+}
+
+footer .wrap {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem 2rem;
+  padding-block: 1.75rem;
+}
+
+/* Home page */
+
+.opening {
+  background: var(--bar);
+  color: var(--on-bar);
+  padding-block: clamp(1.25rem, 4vw, 3rem) clamp(1.5rem, 4vw, 3rem);
+}
+
+.opening .wrap {
+  display: grid;
+  gap: 1.25rem 3.5rem;
+}
+
+.opening h1 {
+  max-width: 16ch;
+}
+
+.lead {
+  font-size: 1.25rem;
+  line-height: 1.5;
+}
+
+.status {
+  margin-top: 0.9rem;
+  padding-left: 0.9rem;
+  border-left: 4px solid var(--now);
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem 1.5rem;
+  margin-top: 1.1rem;
+}
+
+.button {
+  display: inline-block;
+  padding: 0.6rem 1.15rem;
+  border-radius: 8px;
+  background: var(--now);
+  color: var(--on-now);
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.button:hover {
+  text-decoration: underline;
+}
+
+.hero svg {
+  width: 100%;
+  border-radius: 10px;
+}
+
+.hero .wide {
+  display: none;
+}
+
+.hero .narrow {
+  max-width: 28rem;
+}
+
+.hero figcaption {
+  margin-top: 0.7rem;
+  color: var(--on-bar-weak);
+  font-size: 1rem;
+}
+
+@media (min-width: 44rem) {
+  .hero .wide {
+    display: block;
+  }
+
+  .hero .narrow {
+    display: none;
+  }
+}
+
+@media (min-width: 60rem) {
+  .opening .wrap {
+    grid-template-columns: 7fr 6fr;
+    align-items: end;
+  }
+
+  .hero {
+    grid-column: 1 / -1;
+  }
+}
+
+section {
+  margin-top: clamp(3rem, 7vw, 5rem);
+}
+
+section > h2 + * {
+  margin-top: 1.25rem;
+}
+
+.split p + p {
+  margin-top: 1rem;
+}
+
+.split > div {
+  max-width: 42rem;
+}
+
+@media (min-width: 60rem) {
+  .split {
+    display: grid;
+    grid-template-columns: 1fr 2fr;
+    gap: 2rem;
+  }
+
+  section.split > h2 + * {
+    margin-top: 0.3rem;
+  }
+}
+
+.steps {
+  display: grid;
+  gap: 1.75rem 2rem;
+  padding: 0;
+  list-style: none;
+  counter-reset: step;
+}
+
+.steps li {
+  counter-increment: step;
+  position: relative;
+  padding-left: 3rem;
+}
+
+.steps li::before {
+  content: counter(step);
+  position: absolute;
+  left: 0;
+  top: -0.1rem;
+  width: 2.1rem;
+  height: 2.1rem;
+  border-radius: 50%;
+  background: var(--data);
+  color: var(--page);
+  font: 700 1.15rem/2.1rem var(--head);
+  text-align: center;
+}
+
+@media (min-width: 44rem) {
+  .steps {
+    grid-template-columns: 1fr 1fr;
+  }
+}
+
+.ways {
+  padding: 0;
+  list-style: none;
+  border-top: 1px solid var(--rule);
+}
+
+.ways li {
+  display: grid;
+  gap: 0.25rem 2rem;
+  align-items: center;
+  padding-block: 1rem;
+  border-bottom: 1px solid var(--rule);
+}
+
+.soon {
+  color: var(--weak);
+}
+
+@media (min-width: 52rem) {
+  .ways li {
+    grid-template-columns: 1fr 2fr 15rem;
+  }
+
+  .ways .action {
+    text-align: right;
+  }
+}
+
+/* Pages of text */
+
+.reading {
+  padding-top: clamp(2rem, 5vw, 3.5rem);
+}
+
+.reading > * {
+  max-width: 42rem;
+}
+
+.reading > * + * {
+  margin-top: 1rem;
+}
+
+.reading > h2 {
+  margin-top: 2.75rem;
+}
+
+.note {
+  padding: 0.9rem 1.1rem;
+  background: var(--panel);
+  border-left: 4px solid var(--now);
+}
+
+@media print {
+  .bar,
+  .opening {
+    background: none;
+    color: #000;
+  }
+
+  .bar nav,
+  .skip,
+  footer ul {
+    display: none;
+  }
+}
