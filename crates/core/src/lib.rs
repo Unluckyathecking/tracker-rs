@@ -8,6 +8,7 @@ pub mod calibration;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod demo;
 pub mod fit;
+pub mod follow;
 pub mod geom;
 pub mod image;
 pub mod kinematics;

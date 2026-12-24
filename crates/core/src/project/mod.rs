@@ -116,6 +116,11 @@ impl Mark {
             run: None,
         }
     }
+
+    /// Whether a run was followed from here.
+    pub fn is_click(&self) -> bool {
+        self.run.is_some() && self.cov == Cov2::default()
+    }
 }
 
 impl TrackedObject {
