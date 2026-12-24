@@ -118,8 +118,6 @@ pub struct Session {
     worked: worked::Worked,
     /// Why the last change to the objects was not made.
     refused: Option<String>,
-    /// What the last change to one object did to the zero of the others.
-    moved: Option<String>,
     tools: tools::Tools,
     jobs: Vec<Job>,
 }
@@ -170,7 +168,6 @@ impl Session {
             chosen,
             worked: worked::Worked::default(),
             refused: None,
-            moved: None,
             tools: tools::Tools::default(),
             jobs: Vec::new(),
         };
@@ -351,7 +348,7 @@ impl Session {
         // No doubt about the curve matters more than one about its points.
         let is_drawn = matches!(self.fit(), Some((_, Ok(_))));
         let unchecked = self.worked.unchecked.clone().filter(|_| is_drawn);
-        let changes = self.refused.iter().chain(&self.moved).cloned();
+        let changes = self.refused.iter().cloned().chain(self.worked.moved());
         changes
             .chain(no_curve)
             .chain(unchecked)

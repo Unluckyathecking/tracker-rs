@@ -11,7 +11,7 @@ fn put(s: &mut Session, frame: usize, right: f64) {
 }
 
 /// The throw followed in every frame, and a second object marked in frames 0 to 9.
-fn two() -> Session {
+pub(super) fn two() -> Session {
     let mut s = finished();
     s.add_object();
     s.use_tool(Some(Tool::Mark));
@@ -339,18 +339,17 @@ fn one_object_has_the_table_that_it_always_had() {
 /// Or the numbers of the second would look like those of the first.
 #[test]
 fn an_object_alone_with_points_has_its_name_in_the_table() {
-    let mut s = two();
-    s.restart_object(0);
-    let headings = &cells(&s.table_text())[0];
-    assert!(
-        headings.contains(&"x (Object B) / m".to_owned()),
-        "{headings:?}"
-    );
-    let whose = headings.iter().filter(|h| h.contains("(Object")).count();
-    assert!(
-        whose > 3 && !headings.join(" ").contains("Object A"),
-        "{headings:?}"
-    );
+    for (empty, name, other) in [(0, "Object B", "Object A"), (1, "Object A", "Object B")] {
+        let mut s = two();
+        s.restart_object(empty);
+        for chosen in [0, 1] {
+            s.choose_object(chosen);
+            let headings = cells(&s.table_text())[0].join(", ");
+            assert!(headings.contains(&format!("x ({name}) / m")), "{headings}");
+            assert!(headings.matches(name).count() > 3, "{headings}");
+            assert!(!headings.contains(other), "{headings}");
+        }
+    }
 }
 
 #[test]

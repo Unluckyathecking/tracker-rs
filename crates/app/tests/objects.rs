@@ -4,7 +4,7 @@ mod balls;
 #[allow(dead_code, reason = "not every test needs all that a person can do")]
 mod person;
 
-use eframe::egui::{Key, Modifiers, pos2, vec2};
+use eframe::egui::{Event, Key, Modifiers, pos2, vec2};
 use egui_kittest::kittest::Queryable;
 use person::{LAPTOP, LAPTOP_AT_200, Person};
 use std::path::PathBuf;
@@ -124,6 +124,14 @@ fn a_second_object_leaves_the_explanations_open() {
     person.click_on_video(places(0.0)[1]);
     person.wait("tracking to end", |p| p.is_tracked());
     assert!(is_open(&mut person, height), "{height}");
+
+    // Nor may they take the height of that row from the graph. It needs 310 with the
+    // space around it.
+    person.click("Straight line");
+    assert!(is_open(&mut person, 840.0));
+    let graph = person.graph_height();
+    println!("graph of two objects with explanations: {graph}");
+    assert!(graph >= 295.0, "{graph}");
     std::fs::remove_dir_all(&folder).unwrap();
 }
 
@@ -211,7 +219,24 @@ fn a_click_on_the_graph_chooses_the_object_there() {
     let at = found.expect("a point of Object A can be clicked");
 
     person.click("Object B");
+    for (button, hint) in [
+        (
+            "Delete point",
+            "Delete the point of Object B in this frame.",
+        ),
+        (
+            "Move point",
+            "Put the point of Object B in this frame yourself.",
+        ),
+    ] {
+        let at = person.find(button);
+        person.window.event(Event::PointerMoved(at));
+        person.look();
+        person.look();
+        assert!(person.sees(hint), "{hint}");
+    }
     person.click("Move point");
+    assert!(person.sees("Object B has its point in this frame."));
     person.click_at(at);
     assert_eq!(person.session().chosen_object().place, 1);
     person.click("Done");
