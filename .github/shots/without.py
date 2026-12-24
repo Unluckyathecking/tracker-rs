@@ -102,7 +102,7 @@ PIECES = [
     ("a distance in centimetres is taken for metres", FAR, "unit.turn(far, Unit::Metres)", "Unit::Metres.turn(far, unit).and(Some(far))"),
     ("any distance is taken", FAR, "metres.filter(|far| *far <= FARTHEST)", "metres.filter(|_| FARTHEST > 0.0)"),
     ("the number before stays if the new one cannot be read", ASK, "Some(far.unwrap_or(0.0))", "far.ok()"),
-    ("no word why a distance was not taken", ASK, "Some(why) => data.insert_temp(field.id, Wrong(why)),", "Some(_) => {}"),
+    ("no word why a distance was not taken", ASK, "                data.insert_temp(field.id, Wrong(why));\n", "                let _ = why;\n"),
     ("the reason stays", ASK, "None => data.remove::<Wrong>(field.id),", "None => {}"),
     ("the reason of another line", ASK, "        ui.data_mut(|data| data.remove_by_type::<Wrong>());\n", ""),
 ]
