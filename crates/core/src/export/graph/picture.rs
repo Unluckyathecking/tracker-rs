@@ -3,7 +3,7 @@
 use super::draw::{WIDTH, drawing};
 use super::{Graph, GraphError};
 use crate::table::{Decimal, Table};
-use resvg::tiny_skia::{Pixmap, Transform};
+use resvg::tiny_skia::{Color, Pixmap, Transform};
 use resvg::usvg::{Font, FontData, FontKey, FontResolver, Options, Resolvers, Tree};
 use std::sync::Mutex;
 
@@ -46,6 +46,8 @@ pub fn png(
     let scale = width as f32 / tree.size().width();
     let height = (tree.size().height() * scale).ceil() as u32;
     let mut pixels = Pixmap::new(width, height).ok_or(GraphError::ImpossibleSize)?;
+    // The drawing may end part of the way down the last row.
+    pixels.fill(Color::WHITE);
     resvg::render(
         &tree,
         Transform::from_scale(scale, scale),

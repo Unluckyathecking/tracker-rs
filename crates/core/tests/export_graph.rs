@@ -175,7 +175,8 @@ fn everything_stays_inside_the_drawing_and_no_label_repeats() {
 fn a_picture_is_the_chosen_size_on_a_white_background() {
     let table = common::throw();
     let graph = throw_graph(&table);
-    for width in [400, 1600] {
+    // At 1001 the height is not a whole number of pixels.
+    for width in [400, 1001, 1600] {
         let file = png(&table, &graph, Decimal::Point, width).unwrap();
         let mut reader = png::Decoder::new(std::io::Cursor::new(file))
             .read_info()
