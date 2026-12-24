@@ -1,12 +1,14 @@
-//! Measure lengths and angles on a calibrated picture.
+//! Measure lengths, angles and circles on a calibrated picture.
 //!
 //! Every reading carries two uncertainties: one from placing the tool, and one
 //! from placing the scale, which shifts every reading of a clip together. Neither
 //! covers a wrong real length for the scale, a bent lens left uncorrected, or
 //! axes placed badly.
 
+mod circle;
 mod lines;
 
+pub use circle::Circle;
 pub use lines::Tape;
 
 use crate::calibration::{CLICK_SIGMA, Calibration, CalibrationError, Mapping, Scale};
@@ -103,6 +105,18 @@ pub enum MeasureError {
     OutOfReach,
     #[error("The ends are too close together to give a direction. Place them further apart.")]
     TooClose,
+    #[error("A circle needs at least 3 points.")]
+    TooFewPoints,
+    #[error(
+        "These points are too close to a straight line to give a circle. \
+         Place them further round it."
+    )]
+    TooStraight,
+    #[error(
+        "These points are too close together, so a small slip could give quite another \
+         circle. Place at least 3 well apart round it."
+    )]
+    TooCrowded,
     #[error(transparent)]
     Scale(#[from] CalibrationError),
 }
@@ -124,7 +138,7 @@ pub struct Ruler {
 }
 
 impl Ruler {
-    /// Where zero is does not matter to a length or an angle.
+    /// Where zero is does not matter to a length, an angle or a radius.
     pub fn new(project: &Project) -> Result<Self, CalibrationError> {
         let (calibration, origin) = (&project.calibration, project.zero().place);
         let clicks = match calibration.scale {
