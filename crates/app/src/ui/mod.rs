@@ -121,6 +121,7 @@ impl Window {
 
     pub fn ui(&mut self, ui: &mut Ui) {
         self.take_files(ui);
+        self.screen.watch_press(ui.ctx());
         keys::drop_held(ui.ctx());
         if theme::is_short(ui) {
             theme::tighten(ui);
