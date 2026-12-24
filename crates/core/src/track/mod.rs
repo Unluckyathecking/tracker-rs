@@ -66,7 +66,7 @@ impl fmt::Display for Miss {
             Self::Unlike => "Nothing here looks enough like the object.",
             Self::Tied => "Two places look equally like the object.",
             Self::Ambiguous => "This could be something else that looks like the object.",
-            Self::Edge => "The object is at the edge of the picture.",
+            Self::Edge => "The object is at the edge of the picture, or has left it.",
             Self::Vague => "The object is too faint to place within a pixel.",
         })
     }
@@ -110,6 +110,9 @@ struct Known {
     pose: Pose,
     /// Changes per second, once two positions are known.
     rates: Option<(Point, f64)>,
+    /// The fastest it has been, in pixels per second. The speed just measured can be
+    /// zero: at the end of a swing, or because a clip repeats a picture.
+    fastest: f64,
 }
 
 pub struct Tracker {
@@ -142,6 +145,7 @@ impl Tracker {
                 time,
                 pose: Pose::at(object.centre),
                 rates: None,
+                fastest: 0.0,
             },
             last: image.clone(),
             misses: 0,
@@ -161,7 +165,7 @@ impl Tracker {
             return Err(Miss::Tied);
         }
         let expected = self.expected(time);
-        let found = self.seek(&image, expected);
+        let found = self.seek(&image, expected, time);
         self.tied = self.misses == 0 && found == Err(Miss::Tied);
         match found {
             Ok(fix) => self.accept(image, time, &fix),
@@ -174,16 +178,33 @@ impl Tracker {
         found
     }
 
-    fn seek(&self, image: &Yuv, expected: Pose) -> Result<Fix, Miss> {
+    /// How far it may have gone since it was last seen, whichever way.
+    fn range(&self, time: f64) -> f64 {
+        match self.known.rates {
+            // Something let go gains speed all the time.
+            Some(_) => 2.0 * self.known.fastest * (time - self.known.time).abs(),
+            // Nothing is known of its speed yet.
+            None => 8.0 * self.object.radius * (self.misses + 1) as f64,
+        }
+    }
+
+    fn seek(&self, image: &Yuv, expected: Pose, time: f64) -> Result<Fix, Miss> {
         let radius = self.object.radius * self.known.pose.size;
         let moved = expected.centre.distance(self.known.pose.centre);
         let near = 1.5 * radius + 0.5 * moved;
         let surprise = |sight: &Sight| sight.fix.centre.distance(expected.centre);
         if self.misses > 0 {
-            // Something else may have come along unseen, so only the expected place
-            // will do.
-            let sight = self.look(image, expected, near, VERY_ALIKE)?;
-            if surprise(&sight) > radius + 0.5 * moved {
+            // It went on as expected, or it is anywhere that it can have reached.
+            let sight = match self.look(image, expected, near, VERY_ALIKE) {
+                Err(Miss::Unlike) => {
+                    let reach = 1.5 * radius + self.range(time);
+                    self.look(image, self.known.pose, reach, VERY_ALIKE)?
+                }
+                other => other?,
+            };
+            // Something else may have come along unseen.
+            let gone = sight.fix.centre.distance(self.known.pose.centre);
+            if surprise(&sight) > radius + 0.5 * moved && gone > self.range(time) {
                 return Err(Miss::Ambiguous);
             }
             return self.unless_twin(image, sight, expected);
@@ -193,9 +214,8 @@ impl Tracker {
             Ok(sight) => self.unless_twin(image, sight, expected),
             Err(Miss::Unlike) => {
                 let far = match self.known.rates {
-                    Some(_) => 4.0 * radius + 3.0 * moved,
-                    // Nothing is known of its speed yet.
-                    None => 8.0 * radius,
+                    Some(_) => 4.0 * radius + 1.5 * self.range(time),
+                    None => self.range(time),
                 };
                 let sight = self.look(image, expected, far, VERY_ALIKE)?;
                 self.unless_twin(image, sight, expected)
@@ -270,6 +290,7 @@ impl Tracker {
             time: then,
             pose,
             rates,
+            ..
         } = self.known;
         let (velocity, spin) = rates.unwrap_or_default();
         Pose {
@@ -369,10 +390,12 @@ impl Tracker {
             let turned = pose.angle - self.known.pose.angle;
             (moved * (1.0 / elapsed), turned / elapsed)
         });
+        let speed = rates.map_or(0.0, |(velocity, _)| velocity.length());
         self.known = Known {
             time,
             pose,
             rates: rates.or(self.known.rates),
+            fastest: speed.max(self.known.fastest),
         };
         self.misses = 0;
         if (VERY_ALIKE..CHANGING).contains(&fix.score) {
