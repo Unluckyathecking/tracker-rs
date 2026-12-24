@@ -117,7 +117,8 @@ fn what_would_come_back_as_something_else_is_refused() {
 fn a_part_that_its_tool_cannot_read_is_kept() {
     let part = json!({"from a": ["later", "version", 7, null, true]});
     let project = opened(part.clone()).unwrap();
-    assert!(project.part::<Lamps>(KEY).is_err());
+    let why = project.part::<Lamps>(KEY).unwrap_err();
+    assert!(why.contains("a newer version of the program"), "{why}");
     let again = Project::from_bytes(&project.to_bytes().unwrap()).unwrap();
     assert_eq!(*again.tools[KEY], part);
 }
@@ -155,7 +156,7 @@ fn a_tool_cannot_delete_what_a_later_version_saved() {
         let wider = Room { width: 3.0, ..room };
         for change in [wider, Room::default()] {
             let why = project.set_part(KEY, &change).unwrap_err();
-            assert!(why.starts_with("A newer version"), "{why}");
+            assert!(why.contains("update the program"), "{why}");
             assert_eq!(*project.tools[KEY], part);
         }
     }

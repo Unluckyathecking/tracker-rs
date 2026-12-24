@@ -11,12 +11,12 @@ use serde_json::Value;
 use std::sync::Arc;
 
 /// Said for a part that the tool itself cannot make sense of.
-const UNREADABLE: &str =
-    "What this tool saved in the project cannot be read. It stays in the project as it is.";
+const UNREADABLE: &str = "What this tool saved in the project cannot be read. It may be from a \
+    newer version of the program. It stays in the project as it is.";
 
 /// Said if a tool would delete something it does not know.
-const NEWER: &str = "A newer version of this tool saved more in this project than this one knows. \
-    It stays in the project as it is.";
+const NEWER: &str = "This project was saved by a newer version of the program, which keeps more for \
+    this tool. Nothing was changed. To change it here, update the program.";
 
 /// Said if a part would come back as something else.
 const CHANGED: &str = "This cannot be saved as it is, so nothing has changed.";
