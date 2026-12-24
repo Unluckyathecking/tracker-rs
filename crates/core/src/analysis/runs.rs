@@ -31,7 +31,7 @@ pub(super) struct Point {
 
 /// Whether the user wants a frame.
 pub(super) fn is_wanted(project: &Project, object: &TrackedObject, frame: usize) -> bool {
-    project.range.is_none_or(|range| range.uses(frame)) && !object.left_out.contains(&frame)
+    project.is_wanted(object, frame)
 }
 
 /// The marks the user left out of the part of the video that is used.
@@ -151,7 +151,12 @@ fn times(cov: Cov2, k: f64) -> Cov2 {
 }
 
 /// Speeds and accelerations, never worked out across a step between two runs.
-pub(super) fn rows(project: &Project, points: &[Point], mapping: &Mapping) -> Vec<Row> {
+pub(super) fn rows(
+    project: &Project,
+    object: &TrackedObject,
+    points: &[Point],
+    mapping: &Mapping,
+) -> Vec<Row> {
     // Places put by hand share nothing, so together they count as one run. They are
     // so much rougher than tracking that each kind is judged by itself.
     let mut runs: BTreeMap<Option<u32>, Vec<&Point>> = BTreeMap::new();
@@ -175,6 +180,7 @@ pub(super) fn rows(project: &Project, points: &[Point], mapping: &Mapping) -> Ve
                 state,
                 by_hand: point.mark.run.is_none(),
                 assumed: (point.run.is_none() && !judged).then(|| hundredths(point.mark.cov)),
+                to_check: object.is_to_check(point.frame),
                 run: point.run,
                 click: point
                     .run

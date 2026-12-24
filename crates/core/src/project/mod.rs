@@ -2,10 +2,13 @@
 
 mod check;
 mod file;
+mod to_check;
 mod write;
 
 pub use check::quoted;
 pub use file::ProjectError;
+pub(crate) use to_check::may_be_wrong;
+pub use to_check::{BEFORE_A_MISS, ToCheck};
 pub use write::write_whole;
 
 use crate::calibration::{CLICK_SIGMA, Calibration, CalibrationError, Mapping};
@@ -83,6 +86,10 @@ pub struct TrackedObject {
     /// Frames whose marks are kept but not used.
     #[serde(default)]
     pub left_out: BTreeSet<usize>,
+    /// Frames where following may have been wrong and nobody has looked. Some have no
+    /// place, or one put by hand, so ask [`Project::to_check`].
+    #[serde(default)]
+    pub to_check: BTreeSet<usize>,
     pub fit: Option<FitChoice>,
 }
 
@@ -262,10 +269,16 @@ impl Project {
         self.calibration.mapping(self.zero().place)
     }
 
-    /// Mark an object, given by its place in `objects`.
+    /// Mark an object, given by its place in `objects`. That settles any doubt about the
+    /// frame.
     pub fn put(&mut self, object: usize, frame: usize, mark: Mark) {
         let object = &mut self.objects[object];
         object.missed.remove(&frame);
+        // A place put by hand needs no checking, but the rest of a run still has to know
+        // that the object was missed there.
+        if mark.run.is_some() {
+            object.to_check.remove(&frame);
+        }
         object.marks.insert(frame, mark);
     }
 }
