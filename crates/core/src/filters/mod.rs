@@ -12,10 +12,13 @@
 //! `filters!`. The compiler asks for the rest.
 
 mod chain;
+mod deinterlace;
+mod grey;
 mod levels;
 mod lookup;
 mod negative;
 mod player;
+mod shades;
 
 pub use chain::{Chain, Clip};
 pub use player::Player;
@@ -71,7 +74,10 @@ macro_rules! filters {
 
 filters! {
     levels: Levels,
+    grey: Greyscale,
     negative: Negative,
+    shades: Shades,
+    deinterlace: Deinterlace,
 }
 
 /// What each filter's description can do.
