@@ -7,8 +7,19 @@ use crate::track::{Guess, Miss, Object, Tracker};
 use crate::video::{Frame, Frames, Picture, Video, VideoError};
 use thiserror::Error;
 
-/// Stop after this many frames in a row without the object.
+/// Stop after this many frames in a row without the object, or sooner; see
+/// [`Follower::gave_up`].
 pub const GIVE_UP: usize = 10;
+
+/// After a miss, an object of at least this radius in pixels, moving no further than
+/// this many radii from one picture to the next, is looked for in the pictures that
+/// follow. Any other is too often mistaken for something else, so only a click will do.
+const LARGE: f64 = 10.0;
+const SLOW: f64 = 1.0;
+
+/// Moving more radii than this from one picture to the next, an object can be smeared
+/// so much that it is placed wrongly without any sign of it.
+const FAST: f64 = 3.0;
 
 /// What was clicked. Without a radius the size is judged from the picture.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -54,6 +65,10 @@ pub struct Follower {
     /// Size when clicked.
     radius: f64,
     run: u32,
+    last: Mark,
+    /// Radii moved from picture to picture, once it has been found again.
+    pace: Option<f64>,
+    too_fast: bool,
 }
 
 impl Follower {
@@ -93,24 +108,41 @@ impl Follower {
             tracker,
             radius: object.radius,
             run,
+            last: mark,
+            pace: None,
+            too_fast: false,
         };
         Ok((follower, mark))
     }
 
     /// Look for the object in the next picture.
     pub fn step(&mut self, image: Yuv, time: f64) -> Result<Mark, Miss> {
-        self.tracker.step(image, time).map(|fix| Mark {
+        let pictures = (self.tracker.misses() + 1) as f64;
+        let fix = self.tracker.step(image, time)?;
+        let mark = Mark {
             time,
             pixel: fix.centre,
             cov: fix.cov,
             radius: self.radius * fix.size,
             run: Some(self.run),
-        })
+        };
+        let pace = mark.pixel.distance(self.last.pixel) / pictures / mark.radius;
+        self.too_fast |= pace > FAST;
+        if self.too_fast {
+            return Err(Miss::Fast);
+        }
+        self.pace = Some(pace);
+        self.last = mark;
+        Ok(mark)
     }
 
-    /// Whether the object has been missing for so long that only a new click helps.
+    /// Whether only a new click helps: the object has been missing for long, it is
+    /// missing and too small or too fast to be told from something else, or it is too
+    /// fast to be followed at all.
     pub fn gave_up(&self) -> bool {
-        self.tracker.misses() >= GIVE_UP
+        let known_again = self.last.radius >= LARGE && self.pace.is_some_and(|p| p <= SLOW);
+        let patience = if known_again { GIVE_UP } else { 1 };
+        self.too_fast || self.tracker.misses() >= patience
     }
 }
 
