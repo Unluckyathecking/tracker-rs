@@ -12,6 +12,7 @@ mod prompt;
 mod remarks;
 mod results;
 mod screen;
+mod sight;
 mod signs;
 pub mod theme;
 mod timeline;
@@ -24,12 +25,14 @@ use crate::model::{Desk, Engine, Pictures, Step};
 use dialogs::Dialog;
 use eframe::egui::{CentralPanel, Color32, Context, Frame, Panel, Ui};
 use screen::Screen;
+pub use sight::WhenDrawn;
 
 pub struct Window {
     pub desk: Desk,
     engine: Box<dyn Engine>,
     pictures: Pictures,
     screen: Screen,
+    when_drawn: Option<WhenDrawn>,
     dialog: Option<Dialog>,
     /// Which opened clip the screen belongs to.
     clip: u64,
@@ -42,9 +45,17 @@ impl Window {
             engine,
             pictures: Pictures::default(),
             screen: Screen::default(),
+            when_drawn: None,
             dialog: None,
             clip: 0,
         }
+    }
+
+    /// Find out when what is drawn reaches the screen. Otherwise it is taken to be
+    /// there at once.
+    pub fn watch(&mut self, when_drawn: WhenDrawn) {
+        self.when_drawn = Some(when_drawn);
+        self.screen = Screen::new(self.when_drawn);
     }
 
     /// Whether there is a picture to look at yet.
@@ -52,18 +63,19 @@ impl Window {
         self.screen.shown().is_some()
     }
 
-    /// Whether the picture on show is the one asked for.
+    /// Whether the person can see the picture asked for.
     pub fn is_up_to_date(&self) -> bool {
         let session = self.desk.session();
-        session.is_some_and(|s| self.screen.is_ready(s.frame()))
+        session.is_some_and(|s| self.screen.sight.now(s).is_some())
     }
 
     /// Take in news from the background and send it new work.
     pub fn exchange(&mut self, ctx: &Context) {
+        self.screen.sight.begin();
         self.desk.exchange(&mut *self.engine, &mut self.pictures);
         if self.clip != self.desk.opened() {
             self.clip = self.desk.opened();
-            self.screen = Screen::default();
+            self.screen = Screen::new(self.when_drawn);
         }
         if let Some(session) = self.desk.session_mut()
             && session.is_playing()
@@ -99,7 +111,7 @@ impl Window {
             || self.desk.missing().is_some();
         dialogs::show(ui.ctx(), &mut self.desk, &mut self.dialog);
         if !asking {
-            keys::act(ui.ctx(), &mut self.desk);
+            keys::act(ui.ctx(), &mut self.desk, &mut self.screen.sight);
         }
     }
 

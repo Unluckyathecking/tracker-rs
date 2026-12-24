@@ -29,6 +29,11 @@ impl Session {
         self.work();
     }
 
+    /// Different for every state there has been, and larger for later ones.
+    pub fn revision(&self) -> u64 {
+        self.history.revision()
+    }
+
     /// The drag has ended, so the next one is a new step to undo.
     pub fn settle(&mut self) {
         self.history.settle();

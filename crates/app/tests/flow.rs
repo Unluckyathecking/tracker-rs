@@ -1,6 +1,7 @@
 //! A person at the window, with real video, real tracking and real input events.
 
 mod clips;
+mod early;
 mod gap;
 mod graph;
 mod person;
@@ -108,6 +109,7 @@ fn the_keyboard_is_enough() {
     assert!((g / demo::G - 1.0).abs() < 0.005, "{g}");
 
     person.tab_to("Zero point");
+    person.wait("the picture", |p| p.window.state().is_up_to_date());
     person.press(Key::ArrowUp);
     let zero = person.session().project().zero().place;
     let start = person.session().object().marks[&0].pixel;
@@ -203,6 +205,7 @@ fn keys_mend_what_was_marked_by_hand() {
     assert_eq!(person.session().frame(), every);
     let before = person.session().object().marks[&0].pixel;
 
+    person.wait("the next picture", |p| p.window.state().is_up_to_date());
     person.press(Key::ArrowRight);
     person.press_with(Modifiers::SHIFT, Key::ArrowDown);
     let after = person.session().object().marks[&0].pixel;

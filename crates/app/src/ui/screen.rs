@@ -1,6 +1,7 @@
 //! The picture on show.
 
 use super::remarks::Headline;
+use super::sight::{Sight, WhenDrawn};
 use crate::model::{Pictures, Session, for_screen};
 use eframe::egui::{ColorImage, Context, TextureHandle, TextureId, TextureOptions, Vec2, vec2};
 use tracker_core::geom::Point;
@@ -13,6 +14,7 @@ pub struct Screen {
     shown: Option<usize>,
     /// Whether the clip has no picture for the frame on show.
     blank: bool,
+    pub sight: Sight,
     /// Where the keyboard points on the video, in its pixels.
     pub cross: Option<Point>,
     /// The first end of a line, while the second is being chosen.
@@ -28,8 +30,15 @@ pub struct Screen {
 }
 
 impl Screen {
-    /// The frame on show. Clicks belong to this one, even if another has been asked
-    /// for.
+    pub fn new(when_drawn: Option<WhenDrawn>) -> Self {
+        Self {
+            sight: Sight::new(when_drawn),
+            ..Self::default()
+        }
+    }
+
+    /// The frame drawn last, even if another has been asked for. For what the person
+    /// can see by now, ask [`Sight`].
     pub fn shown(&self) -> Option<usize> {
         self.shown
     }

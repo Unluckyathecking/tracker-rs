@@ -2,11 +2,13 @@
 
 use super::overlay;
 use super::screen::Screen;
+use super::sight::{Act, Press, Why};
 use super::view::View;
 use super::widgets::{arrows, keep_arrows};
 use crate::model::{Aim, Session, Tool};
 use eframe::egui::{
-    Align2, Color32, CursorIcon, FontId, Id, Rect, Response, Role, Sense, Ui, WidgetInfo, pos2,
+    Align2, Color32, CursorIcon, FontId, Id, Pos2, Rect, Response, Role, Sense, Ui, WidgetInfo,
+    pos2,
 };
 use tracker_core::geom::Point;
 
@@ -19,6 +21,9 @@ pub fn show(ui: &mut Ui, session: &mut Session, screen: &mut Screen) {
     if let Some((texture, covers)) = screen.picture() {
         let place = view.place(covers);
         ui.painter().image(texture, place, whole, Color32::WHITE);
+    }
+    if let Some(frame) = screen.shown() {
+        screen.sight.send(ui, frame, view);
     }
     let response = canvas(ui, session, view);
     let target = point(ui, &response, session, screen, view);
@@ -67,15 +72,15 @@ fn point(
     screen: &mut Screen,
     view: View,
 ) -> Option<Point> {
+    let ended = screen.sight.listen(ui, session);
     let aim = session.aim();
     if aim == Aim::Nothing {
         screen.cross = None;
         screen.first_end = None;
         return None;
     }
-    if aim == Aim::Length {
-        drag_line(ui, response, session, screen, view);
-    } else {
+    hold(ui, response, session, screen, view);
+    if aim != Aim::Length {
         screen.first_end = None;
     }
     let by_pointer = ui.input(|i| i.pointer.any_released());
@@ -88,28 +93,79 @@ fn point(
         screen.cross = None;
     }
     let target = screen.cross.or(pointer);
-    if response.clicked()
-        && let Some(at) = if by_pointer { pointer } else { screen.cross }
+    if !ended.is_empty() {
+        for (press, to) in ended {
+            let_go(ui, response, session, screen, press, to);
+        }
+    } else if response.clicked()
+        && !by_pointer
+        && let Some(at) = screen.cross
     {
-        click(session, screen, aim, at);
+        let act = screen.sight.act(session);
+        click(ui, session, screen, act, at);
     } else if let (Some(first), Some(at)) = (screen.first_end, target) {
         session.draw_line(first, at);
     }
     target
 }
 
-/// Draw the line from where the button went down to where it is now.
-fn drag_line(ui: &Ui, response: &Response, session: &mut Session, screen: &mut Screen, view: View) {
-    let ends = ui.input(|i| (i.pointer.press_origin(), i.pointer.interact_pos()));
-    if response.dragged()
-        && let (Some(from), Some(to)) = ends
+/// The button is down. Draw the line from where it went down to where it is now.
+fn hold(ui: &Ui, response: &Response, session: &mut Session, screen: &mut Screen, view: View) {
+    let sight = &mut screen.sight;
+    let Some(press) = sight.press() else {
+        return;
+    };
+    let Some(on) = sight.allows(ui.ctx(), session, press.act) else {
+        return;
+    };
+    session.pause();
+    if session.aim() == Aim::Length
+        && response.dragged()
+        && let Some(to) = ui.input(|i| i.pointer.interact_pos())
     {
         screen.first_end = None;
-        session.draw_line(view.to_video(from), view.to_video(to));
+        sight.moves(ui.ctx(), session);
+        session.draw_line(on.view.to_video(press.from), view.to_video(to));
     }
-    if response.drag_stopped() {
+}
+
+/// The button was let go: that was a click, or the end of a line.
+fn let_go(
+    ui: &Ui,
+    response: &Response,
+    session: &mut Session,
+    screen: &mut Screen,
+    press: Press,
+    to: Pos2,
+) {
+    let Some(on) = screen.sight.allows(ui.ctx(), session, press.act) else {
+        return;
+    };
+    let limit = ui.options(|o| o.input_options.max_click_dist);
+    let is_click = press.from.distance(to) <= limit;
+    // The ends of a line are there to be moved, and that is not for here.
+    let taken = session.aim() == Aim::Length
+        && session.line().is_some()
+        && screen.first_end.is_none()
+        && !response.clicked()
+        && !response.drag_stopped();
+    if taken {
+        if !is_click && ui.ctx().drag_stopped_id().is_none() {
+            // It came and went too quickly for either to be moved.
+            screen
+                .sight
+                .refuse(ui.ctx(), session, press.act, Why::Early);
+        }
+    } else if is_click {
+        click(ui, session, screen, press.act, on.view.to_video(to));
+    } else if session.aim() == Aim::Length {
+        screen.first_end = None;
+        session.draw_line(on.view.to_video(press.from), on.view.to_video(to));
         session.finish_line();
         screen.wants_length = session.is_drafting();
+    } else if !press.has_moved {
+        let act = press.act;
+        screen.sight.refuse(ui.ctx(), session, act, Why::Dragged);
     }
 }
 
@@ -129,11 +185,25 @@ fn move_cross(ui: &Ui, response: &Response, session: &Session, screen: &mut Scre
     }
 }
 
-fn click(session: &mut Session, screen: &mut Screen, aim: Aim, at: Point) {
-    if aim != Aim::Length {
-        // Nobody can see where the object is in a frame without a picture.
-        if let Some(frame) = screen.shown().filter(|_| !screen.is_blank()) {
-            session.click(frame, at);
+/// Something was pointed out in a picture.
+fn click(ui: &Ui, session: &mut Session, screen: &mut Screen, mut act: Act, at: Point) {
+    // An earlier click in this pass may have asked for another frame.
+    act.on = act
+        .on
+        .filter(|on| on.frame == session.frame() || session.is_following());
+    let Some(on) = screen.sight.allows(ui.ctx(), session, act) else {
+        return;
+    };
+    if session.aim() != Aim::Length {
+        if screen.is_blank() {
+            // Nobody can see where the object is.
+            screen.sight.refuse(ui.ctx(), session, act, Why::Blank);
+            return;
+        }
+        let is_mark = session.aim() == Aim::Object(Tool::Mark);
+        session.click(on.frame, at);
+        if is_mark && !session.object().marks.contains_key(&on.frame) {
+            screen.sight.refuse(ui.ctx(), session, act, Why::Unused);
         }
         return;
     }

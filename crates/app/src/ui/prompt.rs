@@ -109,8 +109,11 @@ fn say_in_a_line(ui: &mut Ui, (title, hint): (String, String), ink: Color32, wea
 }
 
 /// What to do now, and a few words of help with it.
-fn words(session: &Session, screen: &Screen) -> (String, String) {
+fn words(session: &Session, screen: &mut Screen) -> (String, String) {
     let own = |title: &str, hint: &str| (title.to_owned(), hint.to_owned());
+    if let Some(refusal) = screen.sight.refusal(session) {
+        return refusal;
+    }
     if session.is_following() {
         let points = so_far(session.object().marks.len());
         return (

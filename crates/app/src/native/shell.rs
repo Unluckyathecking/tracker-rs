@@ -1,9 +1,9 @@
 //! Joins the window to the computer it runs on.
 
-use super::Native;
 use super::files::{Dialogs, Question};
 use super::quit::{WouldLose, ask_first};
 use super::room;
+use super::{Native, drawn};
 use crate::model::Request;
 use crate::ui::{Window, theme};
 use eframe::egui::{Context, Ui, ViewportCommand};
@@ -25,6 +25,7 @@ impl Shell {
         let waker = ctx.clone();
         let engine = Native::new(Arc::new(move || waker.request_repaint()));
         let mut window = Window::new(Box::new(engine));
+        window.watch(drawn::by_opengl);
         if let Some(file) = file {
             window.desk.open_file(file);
         }

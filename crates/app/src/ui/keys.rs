@@ -1,5 +1,6 @@
 //! Keys that work wherever the keyboard is, except in a text box.
 
+use super::sight::Sight;
 use crate::model::{Aim, Desk, Request, Session, Step, Tool};
 use eframe::egui::{Context, Key, KeyboardShortcut, Modifiers};
 use tracker_core::geom::Point;
@@ -19,7 +20,7 @@ pub fn quit(ctx: &Context, desk: &mut Desk) {
     }
 }
 
-pub fn act(ctx: &Context, desk: &mut Desk) {
+pub fn act(ctx: &Context, desk: &mut Desk, sight: &mut Sight) {
     let pressed = |keys: KeyboardShortcut| ctx.input_mut(|i| i.consume_shortcut(&keys));
     if pressed(OPEN) {
         desk.request(Request::AskWhatToOpen);
@@ -47,15 +48,15 @@ pub fn act(ctx: &Context, desk: &mut Desk) {
     // These also mean something to whatever has the keyboard.
     if !ctx.egui_wants_keyboard_input() {
         if session.aim() == Aim::Object(Tool::Mark) && session.is_done(Step::Object) {
-            mend(ctx, session);
+            mend(ctx, session, sight);
         }
-        travel(ctx, session);
+        travel(ctx, session, sight);
     }
 }
 
 /// Keys for marking by hand. The arrows are taken here before they move through the
 /// clip.
-fn mend(ctx: &Context, session: &mut Session) {
+fn mend(ctx: &Context, session: &mut Session, sight: &mut Sight) {
     let count = |held, key| ctx.input_mut(|i| i.count_and_consume_key(held, key)) as f64;
     let along = |on, back| {
         let ten = count(Modifiers::SHIFT, on) - count(Modifiers::SHIFT, back);
@@ -65,8 +66,11 @@ fn mend(ctx: &Context, session: &mut Session) {
         along(Key::ArrowRight, Key::ArrowLeft),
         along(Key::ArrowDown, Key::ArrowUp),
     );
-    if by != Point::default() {
-        session.nudge(by);
+    if by != Point::default() && session.is_settled() {
+        let act = sight.act(session);
+        if sight.allows(ctx, session, act).is_some() {
+            session.nudge(by);
+        }
     }
     if count(Modifiers::NONE, Key::Backspace) > 0.0 {
         session.back();
@@ -76,7 +80,7 @@ fn mend(ctx: &Context, session: &mut Session) {
     }
 }
 
-fn travel(ctx: &Context, session: &mut Session) {
+fn travel(ctx: &Context, session: &mut Session, sight: &mut Sight) {
     let count =
         |held: Modifiers, key| ctx.input_mut(|i| i.count_and_consume_key(held, key)) as isize;
     let ten = count(Modifiers::SHIFT, Key::ArrowRight) - count(Modifiers::SHIFT, Key::ArrowLeft);
@@ -105,7 +109,10 @@ fn travel(ctx: &Context, session: &mut Session) {
         session.show(end);
     }
     if delete {
-        session.remove_point();
+        let act = sight.act(session);
+        if sight.allows(ctx, session, act).is_some() {
+            session.remove_point();
+        }
     }
     if toggle && session.is_playing() {
         session.pause();
