@@ -165,7 +165,7 @@ fn is_early(screen: &Screen) -> bool {
 }
 
 /// Whether something is in front that the next click closes, so that it means no more.
-fn is_covered(ctx: &Context) -> bool {
+pub fn is_covered(ctx: &Context) -> bool {
     Popup::is_any_open(ctx) || ctx.memory(|memory| memory.top_modal_layer().is_some())
 }
 
@@ -241,7 +241,7 @@ fn press(
         return;
     };
     let is_here = response.is_pointer_button_down_on() || response.clicked();
-    if pointer.primary_pressed() && is_here {
+    if pointer.primary_pressed() && is_here && !screen.closes {
         let from = pointer.press_origin().unwrap_or(at);
         let is_early = is_early(screen);
         let begun = screen.pointing.begin(session, view, frame, from, now);

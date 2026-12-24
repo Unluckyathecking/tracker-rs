@@ -35,6 +35,9 @@ pub fn show(ui: &mut Ui, session: &mut Session, screen: &mut Screen, tools: &mut
         Aim::InHand => tools.takes_touches(session),
         _ => true,
     };
+    if screen.closes {
+        drag_nothing(ui, space);
+    }
     let response = canvas(ui, session, view, takes_clicks);
     // Outside the window a drag goes on, though the button counts as down on nothing.
     let is_down = response.is_pointer_button_down_on() || response.dragged();
@@ -64,6 +67,19 @@ pub fn show(ui: &mut Ui, session: &mut Session, screen: &mut Screen, tools: &mut
     let exact = session.aim() != Aim::Object(Tool::Follow) || screen.cross.is_some();
     if let Some(target) = target.filter(|_| exact && !is_enlarged) {
         overlay::loupe(ui, screen, view, target, overlay::Closer::Place);
+    }
+}
+
+/// Let a press that is for a menu move nothing here, nor draw anything.
+fn drag_nothing(ui: &Ui, space: Rect) {
+    let pressed = ui.input(|i| i.pointer.press_origin().filter(|_| i.pointer.any_pressed()));
+    let is_here = pressed.is_some_and(|at| {
+        // It may be on the menu itself, which can be over the video.
+        let layer = ui.ctx().layer_id_at(at);
+        space.contains(at) && layer.is_none_or(|layer| layer == ui.layer_id())
+    });
+    if is_here {
+        ui.ctx().stop_dragging();
     }
 }
 
@@ -160,6 +176,7 @@ fn point(
     }
     let target = screen.cross.or(pointer);
     if response.clicked()
+        && !(by_pointer && screen.closes)
         && let Some(at) = if by_pointer { pointer } else { screen.cross }
     {
         click(session, screen, aim, at);
