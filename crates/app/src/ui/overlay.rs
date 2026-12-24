@@ -8,7 +8,6 @@ use crate::model::{Aim, End, Session, Step, Tool};
 use eframe::egui::{
     Align2, Color32, FontId, Painter, Pos2, Rect, Stroke, StrokeKind, Ui, Vec2, pos2, vec2,
 };
-use std::f32::consts::TAU;
 use tracker_core::calibration::Scale;
 use tracker_core::geom::Point;
 
@@ -123,9 +122,6 @@ fn points(ui: &Ui, session: &Session, screen: &Screen, view: View) {
         painter.circle_filled(at, 3.4, edge);
         painter.circle_filled(at, 2.4, fill);
     }
-    if marking && screen.shown() == Some(session.frame()) {
-        expected(&painter, session, view);
-    }
     let Some(mark) = screen.shown().and_then(|frame| marks.get(&frame)) else {
         return;
     };
@@ -134,25 +130,6 @@ fn points(ui: &Ui, session: &Session, screen: &Screen, view: View) {
     painter.circle_stroke(at, radius, Stroke::new(4.0, Color32::from_black_alpha(170)));
     painter.circle_stroke(at, radius, Stroke::new(2.0, p.now));
     crosshair(&painter, at, 5.0);
-}
-
-/// A broken ring where the object may be by now, to help the eye.
-fn expected(painter: &Painter, session: &Session, view: View) {
-    let Some(place) = session.predicted() else {
-        return;
-    };
-    const PIECES: u8 = 8;
-    let (at, radius) = (view.to_screen(place), 16.0);
-    let point = |turn: f32| at + Vec2::angled(turn * TAU / f32::from(PIECES)) * radius;
-    for piece in 0..PIECES {
-        let start = f32::from(piece);
-        outlined(
-            painter,
-            [point(start), point(start + 0.45)],
-            1.5,
-            Color32::WHITE,
-        );
-    }
 }
 
 fn crosshair(painter: &Painter, at: Pos2, reach: f32) {

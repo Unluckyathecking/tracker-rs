@@ -201,33 +201,6 @@ fn only_frames_in_use_are_marked() {
 }
 
 #[test]
-fn the_next_place_is_guessed_from_those_before() {
-    let mut s = by_hand();
-    assert_eq!(s.predicted(), None);
-    s.click(0, place(0));
-    assert_eq!(s.predicted(), Some(place(0)));
-    s.click(2, place(2));
-    let straight = place(2) + (place(2) - place(0));
-    assert!(s.predicted().unwrap().distance(straight) < 1e-9);
-    s.click(4, place(4));
-    // Three places give a fall exactly.
-    assert!(s.predicted().unwrap().distance(place(6)) < 1e-6);
-    // After a frame is skipped too.
-    s.skip();
-    assert!(s.predicted().unwrap().distance(place(8)) < 5.0);
-    s.show(4);
-    assert_eq!(s.predicted(), None);
-}
-
-#[test]
-fn a_guess_outside_the_picture_is_not_shown() {
-    let mut s = by_hand();
-    s.click(0, Point::new(300.0, 200.0));
-    s.click(2, Point::new(300.0, 400.0));
-    assert_eq!(s.predicted(), None);
-}
-
-#[test]
 fn time_and_height_are_zero_at_the_earliest_mark_whatever_order_they_come_in() {
     let mut s = by_hand();
     s.show(10);

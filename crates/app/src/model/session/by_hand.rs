@@ -139,37 +139,6 @@ impl Session {
     pub(super) fn show_used(&mut self) {
         self.show(self.nearest_used(self.frame));
     }
-
-    /// Where the object may be in the frame asked for, from the marks before it. This
-    /// is a hint for the eye, and never becomes a mark by itself.
-    pub fn predicted(&self) -> Option<Point> {
-        let time = self.clip.time(self.frame);
-        let marks = &self.object().marks;
-        if marks.contains_key(&self.frame) {
-            return None;
-        }
-        let mut before = marks.range(..self.frame).rev().map(|(_, m)| *m);
-        let last = before.next()?;
-        // Marks much closer together than the gap ahead would magnify their errors.
-        let gap = time - last.time;
-        let second = before.find(|m| last.time - m.time >= 0.9 * gap);
-        let third = second.and_then(|s| before.find(|m| s.time - m.time >= 0.9 * gap));
-        let place = match (second, third) {
-            (Some(b), Some(c)) => {
-                let (u, v) = (slope(b, last), slope(c, b));
-                let bend = (u - v) * (1.0 / (last.time - c.time));
-                last.pixel + u * gap + bend * (gap * (time - b.time))
-            }
-            (Some(b), None) => last.pixel + slope(b, last) * gap,
-            _ => last.pixel,
-        };
-        (place == self.inside(place)).then_some(place)
-    }
-}
-
-/// Mean velocity in pixels a second.
-fn slope(from: Mark, to: Mark) -> Point {
-    (to.pixel - from.pixel) * (1.0 / (to.time - from.time))
 }
 
 fn step(range: ClipRange) -> usize {
