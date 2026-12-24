@@ -32,7 +32,7 @@ pub use graph::{area, gradient};
 
 use crate::geom::Measured;
 use nalgebra::DMatrix;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use thiserror::Error;
 
 /// A number together with where its uncertainty comes from.
@@ -195,6 +195,27 @@ impl Reading {
     fn amount(&self, source: usize) -> f64 {
         let of = |(s, amount): &(usize, f64)| (*s == source).then_some(*amount);
         self.errors.iter().filter_map(of).sum()
+    }
+
+    /// The errors from these sources, and all the others. If there are no others, these are
+    /// all that is known of the reading, and count as its own.
+    fn split(&self, sources: &BTreeSet<usize>) -> (Self, Self) {
+        let of = |is_in: bool| {
+            let errors = self.errors.iter();
+            let errors = errors.filter(|(s, _)| sources.contains(s) == is_in);
+            Self {
+                errors: errors.copied().collect(),
+                ..Self::exact(0.0)
+            }
+        };
+        let own = Self {
+            together: self.together.clone(),
+            ..of(false)
+        };
+        if own.sigma() == 0.0 {
+            return (Self::exact(0.0), self.clone());
+        }
+        (of(true), own)
     }
 
     /// The same errors about another value.
