@@ -1,7 +1,7 @@
 //! Finding the object under a click, or saying that it is unclear.
 
 use super::crop::{Crop, Region};
-use super::outline::{MEASURED, closed};
+use super::outline::{Clicked, MEASURED, Outline, closed};
 use crate::geom::Point;
 use crate::image::Yuv;
 
@@ -20,8 +20,9 @@ pub enum Guess {
     /// Only one thing there has a clear outline.
     Clear(Object),
     /// Any of these, clearest first, such as a ball and the board behind it. One
-    /// picture cannot say which was meant, so ask. A single one does not look like the
-    /// place clicked, so that could be something else in front of it.
+    /// picture cannot say which was meant, so ask. The click can also have just missed
+    /// one of them. A single one does not look like the place clicked, so that could be
+    /// something else in front of it.
     Unclear(Vec<Object>),
     /// Only one thing there has a clear outline, but its middle is far from the click. Ask
     /// whether it was meant.
@@ -60,10 +61,9 @@ impl Object {
     /// or one that was chosen, give its centre and radius as the
     /// [`Target`](crate::follow::Target).
     pub fn guess(image: &Yuv, click: Point) -> Guess {
-        let diagonal = (image.width as f64).hypot(image.height as f64);
         match Self::outlined(image, click) {
             Guess::Clear(object)
-                if object.centre.distance(click) > (AIM * diagonal).min(WITHIN * object.radius) =>
+                if object.centre.distance(click) > aim(image).min(WITHIN * object.radius) =>
             {
                 Guess::Far(object)
             }
@@ -74,10 +74,10 @@ impl Object {
     /// Centre and size judged from the picture alone, however far off the middle the click
     /// is, so never [`Guess::Far`].
     pub fn outlined(image: &Yuv, click: Point) -> Guess {
-        let rivals = rivals(outlines(image, click));
+        let rivals = View::new(image, click).rivals();
         match rivals[..] {
             [] => Guess::Nothing,
-            [only] if only.alike => Guess::Clear(only.object),
+            [only] if only.doubts == [false; 3] => Guess::Clear(only.object),
             _ => Guess::Unclear(rivals.iter().map(|r| r.object).collect()),
         }
     }
@@ -115,45 +115,127 @@ struct Rival {
     inside: f64,
     /// Share of the way round that its edge can be seen.
     whole: f64,
-    /// Whether the place clicked looks like the rest of it.
-    alike: bool,
+    /// For each plane, whether the place clicked does not look like the rest of it there.
+    doubts: [bool; 3],
 }
 
-/// Every closed outline that holds the click, clearest first. What is in front of one may
-/// be seen in another plane only, so all of them have a say in whether it looks alike.
-fn outlines(image: &Yuv, click: Point) -> Vec<Rival> {
-    let biggest = (image.width.min(image.height) as f64 / 3.0).clamp(MIN_RADIUS, MAX_RADIUS);
-    let region = Region {
-        centre: click,
-        half: 2.2 * biggest + 8.0,
-    };
-    let crops = [0, 1, 2].map(|plane| Crop::cut(image, plane, region));
-    let calm = crops.each_ref().map(Crop::halved);
-    let mut has_specks = false;
-    let mut found = Vec::new();
-    for (plane, crop) in crops.iter().enumerate() {
-        let margin = if plane == 0 { 1.0 } else { COLOUR_MARGIN };
-        let (specks, whole): (Vec<_>, Vec<_>) = closed(crop, click, biggest, FAINT)
-            .into_iter()
-            .partition(|o| o.radius < MEASURED);
-        has_specks |= !specks.is_empty();
-        found.extend(whole.iter().map(|o| Rival {
+/// How far a click may be off, in pixels.
+fn aim(image: &Yuv) -> f64 {
+    AIM * (image.width as f64).hypot(image.height as f64)
+}
+
+/// What is around a click, in each plane, also with the noise averaged out.
+struct View {
+    click: Point,
+    aim: f64,
+    biggest: f64,
+    crops: [Crop; 3],
+    calm: [Crop; 3],
+}
+
+impl View {
+    fn new(image: &Yuv, click: Point) -> Self {
+        let biggest = (image.width.min(image.height) as f64 / 3.0).clamp(MIN_RADIUS, MAX_RADIUS);
+        let aim = aim(image);
+        let region = Region {
+            centre: click,
+            half: 2.2 * biggest + aim + 8.0,
+        };
+        let crops = [0, 1, 2].map(|plane| Crop::cut(image, plane, region));
+        Self {
+            click,
+            aim,
+            biggest,
+            calm: crops.each_ref().map(Crop::halved),
+            crops,
+        }
+    }
+
+    /// All that could have been meant, clearest first. Nothing if no outline holds the click.
+    fn rivals(&self) -> Vec<Rival> {
+        let mut all = rivals(self.outlines());
+        if let Some(clearest) = all.first().map(|r| r.clarity) {
+            for one in self.beside(clearest / CLEARLY) {
+                let known =
+                    |r: &Rival| same(&r.object, &one.object) || holds(&r.object, &one.object);
+                if all.len() < CHOICES && !all.iter().any(known) {
+                    all.push(one);
+                }
+            }
+        }
+        all.sort_by(|a, b| b.clarity.total_cmp(&a.clarity));
+        all
+    }
+
+    /// Every closed outline that holds the click, clearest first. What is in front of one
+    /// may be seen in another plane only, so all of them have a say in whether it looks
+    /// alike.
+    fn outlines(&self) -> Vec<Rival> {
+        let mut has_specks = false;
+        let mut found = Vec::new();
+        for (plane, crop) in self.crops.iter().enumerate() {
+            let (specks, whole): (Vec<_>, Vec<_>) =
+                closed(crop, Clicked::On(self.click), self.biggest, FAINT)
+                    .into_iter()
+                    .partition(|o| o.radius < MEASURED);
+            has_specks |= !specks.is_empty();
+            found.extend(whole.iter().map(|o| Rival {
+                doubts: self.doubts(o, plane),
+                ..Rival::new(o, plane)
+            }));
+        }
+        if has_specks {
+            found.iter_mut().for_each(|one| one.doubts = [true; 3]);
+        }
+        found.sort_by(|a, b| b.clarity.total_cmp(&a.clarity));
+        found
+    }
+
+    fn doubts(&self, found: &Outline, plane: usize) -> [bool; 3] {
+        let mut doubts = self
+            .calm
+            .each_ref()
+            .map(|c| found.has_in_front(c, self.click));
+        doubts[plane] |= !found.is_like(&self.crops[plane], self.click)
+            && !found.is_shaded(&self.calm[plane], self.click);
+        doubts
+    }
+
+    /// Outlines at least this clear that the click has just missed, clearest first. A click
+    /// in a ball's shadow can be meant for the ball.
+    fn beside(&self, least: f64) -> Vec<Rival> {
+        let click = Clicked::Beside(self.click, self.aim, WITHIN);
+        let mut found = Vec::new();
+        for (plane, crop) in self.crops.iter().enumerate() {
+            let faint = FAINT.max(least * margin(plane));
+            let near = closed(crop, click, self.biggest, faint);
+            let measured = near.iter().filter(|o| o.radius >= MEASURED);
+            found.extend(measured.map(|o| Rival::new(o, plane)));
+        }
+        found.sort_by(|a, b| b.clarity.total_cmp(&a.clarity));
+        found
+    }
+}
+
+/// How much more a plane must stand out than brightness.
+fn margin(plane: usize) -> f64 {
+    if plane == 0 { 1.0 } else { COLOUR_MARGIN }
+}
+
+impl Rival {
+    fn new(found: &Outline, plane: usize) -> Self {
+        Self {
             object: Object {
-                centre: o.centre,
-                radius: o.radius,
+                centre: found.centre,
+                radius: found.radius,
                 plane,
             },
-            clarity: o.edge / margin,
-            inside: o.inside / margin,
-            whole: o.whole,
-            alike: o.is_like(crop, click) && !calm.iter().any(|c| o.has_in_front(c, click)),
-        }));
+            clarity: found.edge / margin(plane),
+            inside: found.inside / margin(plane),
+            whole: found.whole,
+            doubts: [false; 3],
+        }
     }
-    for one in &mut found {
-        one.alike &= !has_specks;
-    }
-    found.sort_by(|a, b| b.clarity.total_cmp(&a.clarity));
-    found
 }
 
 /// The clearest outline and those that could as well be what was clicked. However
@@ -165,19 +247,33 @@ fn rivals(found: Vec<Rival>) -> Vec<Rival> {
             .first()
             .is_none_or(|best| CLEARLY * one.clarity >= best.clarity || !shares_edge(&one, best));
         match kept.iter().position(|k| same(&k.object, &one.object)) {
-            // Lines and shapes behind can stretch it on one side.
-            Some(k) => {
-                let (clarity, alike) = (kept[k].clarity, kept[k].alike && one.alike);
-                if is_truer(&one, &kept[k]) {
-                    kept[k] = Rival { clarity, ..one };
-                }
-                kept[k].alike = alike;
-            }
+            Some(k) => merge(&mut kept[k], one),
             None if competes && kept.len() < CHOICES => kept.push(one),
             _ => {}
         }
     }
     kept
+}
+
+/// Take in another outline of the same thing. What was seen in another plane stays in
+/// doubt. In its own plane the truer outline decides, as one that sits badly never looks
+/// alike.
+fn merge(kept: &mut Rival, one: Rival) {
+    let plane = one.object.plane;
+    let is_truer = is_truer(&one, kept);
+    if plane == kept.object.plane && !is_truer {
+        return;
+    }
+    let mut doubts = [0, 1, 2].map(|c| kept.doubts[c] || one.doubts[c]);
+    if is_truer {
+        doubts[plane] = one.doubts[plane];
+        // Lines and shapes behind can stretch it on one side.
+        *kept = Rival {
+            clarity: kept.clarity,
+            ..one
+        };
+    }
+    kept.doubts = doubts;
 }
 
 /// Whether the smaller of two only touches the outline of the larger from within, and
@@ -200,6 +296,11 @@ fn shares_edge(a: &Rival, b: &Rival) -> bool {
 /// same thing does.
 fn is_truer(one: &Rival, other: &Rival) -> bool {
     one.object.plane == other.object.plane && one.whole > other.whole + 0.1
+}
+
+/// Whether the smaller is all inside, as a highlight or a marking on a ball is.
+fn holds(big: &Object, small: &Object) -> bool {
+    big.centre.distance(small.centre) + small.radius <= big.radius
 }
 
 /// Whether both are the same thing.
@@ -253,7 +354,7 @@ mod tests {
     fn under(image: &Yuv, click: Point) -> Object {
         const ABOUT: f64 = 1.4;
         const MANY: f64 = 4.0;
-        let rivals = rivals(outlines(image, click));
+        let rivals = View::new(image, click).rivals();
         let clearest = rivals.first().map_or(0.0, |r| r.clarity);
         let mut objects: Vec<Object> = rivals
             .iter()

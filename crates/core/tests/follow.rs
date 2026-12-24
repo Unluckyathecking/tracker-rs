@@ -77,6 +77,40 @@ fn empty(video: &Video) -> Project {
     }
 }
 
+/// Tracking can start again anywhere, however the ball is turned there. In its middle one
+/// click is enough. A little off, the click can be at the edge of the ball's marking, and
+/// then the ball is offered first.
+#[test]
+fn a_click_on_the_sample_finds_the_ball_or_offers_it_first() {
+    let folder = Folder::new("anywhere");
+    let video = folder.demo();
+    let mut asked = 0;
+    for (k, frame) in video.frames(0, Picture::Yuv).unwrap().enumerate() {
+        let image = frame.unwrap().into_yuv().unwrap();
+        if k % 3 != 2 {
+            continue;
+        }
+        let ball = demo::pixel(demo::time(k));
+        for (x, y) in [(0.0, 0.0), (1.0, 0.0), (-1.0, 0.5), (0.5, 1.0), (0.0, -1.0)] {
+            let away = Point::new(x, y);
+            let first = match Object::guess(&image, ball + away) {
+                Guess::Clear(object) => object,
+                Guess::Unclear(all) if away != Point::default() => {
+                    asked += 1;
+                    all[0]
+                }
+                other => panic!("{k}, {away:?}: {other:?}"),
+            };
+            assert!(
+                first.centre.distance(ball) < 0.5,
+                "{k}, {away:?}: {first:?}"
+            );
+        }
+    }
+    println!("PASSMARK clicks 1 px off on the sample: {asked} of 80 asked");
+    assert!(asked < 20);
+}
+
 #[test]
 fn a_thrown_ball_is_followed_from_a_rough_click() {
     let folder = Folder::new("throw");

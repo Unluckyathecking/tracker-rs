@@ -198,6 +198,143 @@ fn a_blurred_ball_before_a_clear_board_is_not_the_board() {
     blurred_ball_before_a_board("past both rims", small, 18.0, level(72.0));
 }
 
+/// As light falls on a round thing: darker towards the rim, ever faster, and a little
+/// lighter at the top.
+fn shaded(centre: Point, radius: f64, middle: f64, rim: f64) -> Layer {
+    Box::new(move |p| {
+        let away = (p - centre) * (1.0 / radius);
+        let out = away.length().powi(2);
+        (out < 1.0).then_some(middle + (rim - middle) * out - 6.0 * away.y)
+    })
+}
+
+/// The middle differs from the rim all round, but nothing is in front.
+#[test]
+fn a_shaded_ball_is_no_question() {
+    for radius in [17.0, 20.0, 40.0, 60.0] {
+        for (middle, rim) in [(95.0, 50.0), (225.0, 185.0)] {
+            for away in [Point::default(), Point::new(3.0, -2.0)] {
+                let wall = slab(BALL, (999.0, 999.0), 0.0, 135.0);
+                let found = guess(vec![wall, shaded(BALL, radius, middle, rim)], away);
+                assert!(
+                    matches!(&found, Guess::Clear(o) if is(o, BALL, radius)),
+                    "{radius}, {middle}, {away:?}: {found:?}"
+                );
+            }
+        }
+    }
+}
+
+/// The opposite: as large as a shaded ball, and something small and blurred is in front.
+#[test]
+fn a_blurred_ball_before_a_small_disc_is_a_question() {
+    for disc in [17.0, 20.0, 30.0] {
+        for (radius, smear) in [(4.0, 6.0), (5.0, 10.0), (6.0, 14.0)] {
+            for (x, y) in [(0.0, 0.0), (0.3, 0.0), (0.0, 0.4)] {
+                let board = (Point::new(x, y) * disc, disc);
+                let name = format!("{radius} before {disc}, {x}, {y}");
+                blurred_ball_before_a_board(&name, board, radius, Point::new(smear, 0.0));
+            }
+        }
+    }
+}
+
+/// The click is on something of its own, such as a shadow, and has just missed something
+/// at least as clear.
+#[test]
+fn a_click_that_just_missed_a_ball_offers_it_first() {
+    for (radius, grey) in [(20.0, 50.0), (20.0, 230.0), (9.0, 50.0)] {
+        for side in [0.0, 1.0, 2.5, 4.0] {
+            let way = Point::new(1.0, 0.0).rotated(side);
+            let shadow = disc(BALL + way * (1.5 * radius), 0.85 * radius, 100.0);
+            let wall = slab(BALL, (999.0, 999.0), 0.0, 135.0);
+            let layers = vec![wall, shadow, disc(BALL, radius, grey)];
+            let found = guess(layers, way * (1.0 * radius + 3.0));
+            assert!(
+                matches!(&found, Guess::Unclear(all) if is(&all[0], BALL, radius)),
+                "{radius}, {grey}, {side}: {found:?}"
+            );
+        }
+    }
+}
+
+/// The highlight on a polished ball is no thing of its own that the click has missed.
+#[test]
+fn a_click_beside_a_highlight_is_no_question() {
+    let light = disc(BALL + Point::new(6.0, -8.0), 5.5, 200.0);
+    let wall = slab(BALL, (999.0, 999.0), 0.0, 135.0);
+    let layers = vec![wall, shaded(BALL, 24.0, 60.0, 40.0), light];
+    let found = guess(layers, Point::new(-2.0, 2.0));
+    assert!(
+        matches!(&found, Guess::Clear(o) if is(o, BALL, 24.0)),
+        "{found:?}"
+    );
+}
+
+/// Nor is a painted spot. A click right at the edge of one can be a question, but there is
+/// only one thing to choose.
+#[test]
+fn a_click_beside_a_small_spot_offers_nothing_but_the_ball() {
+    for side in [0.0, 1.0, 2.5, 4.0] {
+        let way = Point::new(1.0, 0.0).rotated(side);
+        let layers = || vec![disc(BALL, 14.0, 210.0), disc(BALL + way * 6.3, 3.9, 60.0)];
+        let found = guess(layers(), Point::default());
+        assert!(
+            matches!(&found, Guess::Clear(o) if is(o, BALL, 14.0)),
+            "{side}: {found:?}"
+        );
+        match guess(layers(), way) {
+            Guess::Clear(o) => assert!(is(&o, BALL, 14.0), "{side}: {o:?}"),
+            Guess::Unclear(all) => {
+                assert!(all.len() == 1 && is(&all[0], BALL, 14.0), "{side}: {all:?}");
+            }
+            other => panic!("{side}: {other:?}"),
+        }
+    }
+}
+
+/// Known and wrong: in one picture a small ball in front of a larger round thing looks the
+/// same as a marking on it. So a click that just missed the ball takes the larger thing.
+#[test]
+fn a_click_that_just_missed_a_small_ball_takes_the_board_behind_it() {
+    let layers = vec![
+        disc(BALL, 60.0, 200.0),
+        disc(BALL + Point::new(9.0, 0.0), 6.0, 60.0),
+    ];
+    let found = guess(layers, Point::default());
+    assert!(
+        matches!(&found, Guess::Clear(o) if is(o, BALL, 60.0)),
+        "{found:?}"
+    );
+}
+
+/// Known and wrong: a faint ball whose smear reaches all the way to the rim of a disc not
+/// much larger looks the same as shading. A little stronger, and it is a question.
+#[test]
+fn a_faint_smear_all_over_a_small_disc_passes_for_shading() {
+    let smeared = |grey: f64| {
+        let moments: Vec<[Layer; 3]> = (0..15)
+            .map(|k| {
+                let along = Point::new(20.0 * ((f64::from(k) + 0.5) / 15.0 - 0.5), 0.0);
+                [
+                    slab(BALL, (999.0, 999.0), 0.0, 90.0),
+                    disc(BALL, 17.0, 200.0),
+                    disc(BALL + along, 8.0, grey),
+                ]
+            })
+            .collect();
+        let moments: Vec<&[Layer]> = moments.iter().map(|m| &m[..]).collect();
+        Object::outlined(&paint_moving(&moments, 2.0, 5), BALL)
+    };
+    let faint = smeared(170.0);
+    assert!(
+        matches!(&faint, Guess::Clear(o) if is(o, BALL, 17.0)),
+        "{faint:?}"
+    );
+    let stronger = smeared(130.0);
+    assert!(matches!(stronger, Guess::Unclear(_)), "{stronger:?}");
+}
+
 /// The other way about: the ball is by far the clearest thing.
 #[test]
 fn a_clear_ball_before_a_faint_board_is_a_question() {
