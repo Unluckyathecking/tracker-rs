@@ -11,6 +11,7 @@ publish = false
 
 [workspace.dependencies]
 tracker-core = { path = "crates/core" }
+tracker-quit = { path = "crates/quit" }
 nalgebra = "0.35"
 serde = { version = "1", features = ["derive"] }
 # Without this feature a saved number can come back slightly different.

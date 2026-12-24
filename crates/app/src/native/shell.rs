@@ -2,6 +2,7 @@
 
 use super::Native;
 use super::files::{Dialogs, Question};
+use super::quit::{WouldLose, ask_first};
 use crate::model::Request;
 use crate::ui::{Window, theme};
 use eframe::egui::{Context, Ui, ViewportCommand};
@@ -11,6 +12,7 @@ use std::sync::Arc;
 pub struct Shell {
     window: Window,
     dialogs: Dialogs,
+    would_lose: WouldLose,
 }
 
 impl Shell {
@@ -23,9 +25,12 @@ impl Shell {
         if let Some(file) = file {
             window.desk.open_file(file);
         }
+        let would_lose = WouldLose::default();
+        ask_first(ctx, &would_lose);
         Self {
             window,
             dialogs: Dialogs::new(),
+            would_lose,
         }
     }
 
@@ -58,9 +63,11 @@ impl eframe::App for Shell {
             ctx.send_viewport_cmd(ViewportCommand::CancelClose);
             self.window.desk.quit();
         }
+        self.would_lose.set(!self.window.desk.may_quit());
     }
 
     fn ui(&mut self, ui: &mut Ui, _frame: &mut eframe::Frame) {
         self.window.ui(ui);
+        self.would_lose.set(!self.window.desk.may_quit());
     }
 }

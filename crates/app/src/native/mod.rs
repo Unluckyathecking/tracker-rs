@@ -5,6 +5,7 @@ mod files;
 mod in_use;
 mod open;
 mod orders;
+mod quit;
 mod reader;
 mod sample;
 mod saving;
