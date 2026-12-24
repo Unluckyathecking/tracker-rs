@@ -4,6 +4,7 @@ mod by_hand;
 mod change;
 mod following;
 mod length;
+mod line;
 mod play;
 mod settings;
 mod size;

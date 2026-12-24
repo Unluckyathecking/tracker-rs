@@ -6,6 +6,7 @@ use tracker_core::track::Miss;
 mod by_hand;
 mod exports;
 mod following;
+mod line;
 mod settings;
 mod to_check;
 mod units;

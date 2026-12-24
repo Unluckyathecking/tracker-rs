@@ -63,24 +63,45 @@ impl Session {
         }
     }
 
+    /// Move one end, which changes the scale.
     pub fn move_end(&mut self, end: End, to: Point) {
         let to = self.inside(to);
-        let place = |a: &mut Point, b: &mut Point| match end {
-            End::First => *a = to,
-            End::Second => *b = to,
+        match (self.line(), end) {
+            (Some((_, b)), End::First) => self.put_line("ends of the line", to, b),
+            (Some((a, _)), End::Second) => self.put_line("ends of the line", a, to),
+            (None, _) => {}
+        }
+    }
+
+    /// Move the whole line by so much, which leaves the scale as it is.
+    pub fn move_line(&mut self, by: Point) {
+        let Some((a, b)) = self.line() else {
+            return;
         };
-        if let Some((a, b)) = &mut self.draft {
-            place(a, b);
-        } else {
-            self.adjust("ends of the line", |p| {
-                let Some(Scale::Line { a, b, length }) = p.calibration.scale else {
-                    return;
-                };
-                let (mut a, mut b) = (a, b);
-                place(&mut a, &mut b);
-                if a.distance(b) >= SHORTEST {
-                    p.calibration.scale = Some(Scale::Line { a, b, length });
-                }
+        // Held back as a whole, or it would get shorter at the edge of the picture. One
+        // from a file can be outside already.
+        let held = |by: f64, a: f64, b: f64, size: usize| {
+            let (low, high) = (a.min(b), size as f64 - a.max(b));
+            by.clamp(-low.max(0.0), high.max(0.0))
+        };
+        let by = Point::new(
+            held(by.x, a.x, b.x, self.clip.width),
+            held(by.y, a.y, b.y, self.clip.height),
+        );
+        if by != Point::default() {
+            self.put_line("moving the line", a + by, b + by);
+        }
+    }
+
+    /// Both during a drag. Call [`Session::settle`] after it.
+    fn put_line(&mut self, label: &'static str, a: Point, b: Point) {
+        if self.draft.is_some() {
+            self.draft = Some((a, b));
+        } else if let Some(Scale::Line { length, .. }) = self.project().calibration.scale
+            && a.distance(b) >= SHORTEST
+        {
+            self.adjust(label, |p| {
+                p.calibration.scale = Some(Scale::Line { a, b, length });
             });
         }
     }
