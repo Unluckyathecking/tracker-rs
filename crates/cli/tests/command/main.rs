@@ -434,10 +434,16 @@ fn places_near_a_loss_are_to_check_until_confirmed() {
         "Warning: The curve uses {BEFORE_A_MISS} places that have not been checked. {unsure}"
     );
     let track = "track a.mkv --at 100,200 --fit x=line --project a";
-    let said = folder.works(&track.split(' ').collect::<Vec<_>>()).notes;
+    let all = folder.works(&track.split(' ').collect::<Vec<_>>());
+    // Straight under the numbers, even if only the results are kept.
+    assert!(
+        all.results.ends_with(&format!("\n{warning}\n")),
+        "{}",
+        all.results
+    );
+    let said = all.notes;
     let mut after = said.lines().skip_while(|line| !line.starts_with("Stopped"));
     assert_eq!(after.nth(1), Some(ask.as_str()), "{said}");
-    assert_eq!(said.matches(&warning).count(), 1, "{said}");
     // Those places were just pointed out.
     assert!(!said.contains("near where the object was lost"), "{said}");
 

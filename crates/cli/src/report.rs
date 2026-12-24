@@ -9,11 +9,12 @@ use tracker_core::table::{Decimal, Table};
 
 /// A curve that was fitted.
 pub struct Curve {
-    /// The curve, and a line for each number in it with its 95 % interval.
+    /// The curve, a line for each number in it with its 95 % interval, and a warning if
+    /// nobody has checked some of the places it uses, which goes wherever the numbers go.
     pub text: String,
     /// Results, and how far each point lies from the curve.
     pub table: Table,
-    /// Why its numbers may mean little, and which places nobody has checked.
+    /// Why its numbers may mean little.
     warnings: Vec<String>,
     notes: Vec<String>,
 }
@@ -38,10 +39,13 @@ pub fn curve(analysis: &Analysis, choice: FitChoice) -> Result<Curve, FitError> 
         let value = fit.value(*value).ok_or(FitError::Undetermined)?;
         text += &format!("  {name} = {}\n", value.with_unit(Decimal::Point, &unit));
     }
+    if let Some(warning) = analysis.unchecked(choice) {
+        text += &format!("Warning: {warning}\n");
+    }
     Ok(Curve {
         text,
         table: analysis.table_with_fit(choice, &fit),
-        warnings: doubts(true).chain(analysis.unchecked(choice)).collect(),
+        warnings: doubts(true).collect(),
         notes,
     })
 }
