@@ -1,6 +1,6 @@
 //! Speed and acceleration from positions at uneven times.
 
-use crate::geom::{Cov2, Measured, Point, small_sample_widening};
+use crate::geom::{Cov2, Measured, Point, small_sample_widening_between};
 use nalgebra::{Matrix3, Vector3};
 use serde::{Deserialize, Serialize};
 
@@ -210,10 +210,21 @@ fn noise_factor(runs: &[Vec<Datum>]) -> f64 {
     }
     // No track is free of error, even one that never moves.
     const LEAST: f64 = 0.1;
-    // Windows that overlap share their noise. By the rule of Satterthwaite (1946) they
-    // are worth 2 spare points for the first five, and 0.57 for each one after.
-    let spare = long().map(|run| run.len() / 2).sum();
-    (chi2 / freedom).sqrt().max(LEAST) * small_sample_widening(spare)
+    let spare = long()
+        .map(|run| spare_points(run, |g| span(g) <= 2.0 * usual))
+        .sum();
+    (chi2 / freedom).sqrt().max(LEAST) * small_sample_widening_between(spare)
+}
+
+/// How many spare points the windows that are used are worth. By the rule of
+/// Satterthwaite (1946), windows that overlap are worth 2 for the first, and 4/7 for
+/// each one after.
+fn spare_points(run: &[Datum], is_used: impl Fn(&[Datum]) -> bool) -> f64 {
+    let used: Vec<bool> = run.windows(NOISE_WINDOW).map(is_used).collect();
+    used.split(|is_used| !is_used)
+        .filter(|stretch| !stretch.is_empty())
+        .map(|stretch| 2.0 + (stretch.len() - 1) as f64 * 4.0 / 7.0)
+        .sum()
 }
 
 fn quadratic(points: &[Datum], at: f64) -> Option<Quadratic> {
