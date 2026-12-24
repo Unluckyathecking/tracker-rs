@@ -7,6 +7,7 @@ mod open;
 mod orders;
 mod reader;
 mod sample;
+mod saving;
 mod scene;
 mod shell;
 mod tell;

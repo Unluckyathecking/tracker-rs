@@ -2965,6 +2965,7 @@ dependencies = [
  "rfd",
  "tempfile",
  "tracker-core",
+ "winit",
 ]
 
 [[package]]

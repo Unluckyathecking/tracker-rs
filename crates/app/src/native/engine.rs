@@ -1,22 +1,23 @@
 //! Runs jobs on threads of their own, because decoding and slow disks make them
 //! wait. Every job is answered, whatever happens to it.
 
-use super::open::{Found, Opener};
+use super::open::{Found, Opener, Opening};
 use super::orders::{Follow, Orders, Show};
 use super::reader::Reader;
+use super::saving::{LastSeen, save, save_table};
 use super::tell::{Message, Teller, Ticket, Turn, Wake, What};
 use super::{BROKEN, NO_ROOM, Start, guarded, start_thread};
 use crate::model::{Engine, Job, News};
 use std::io;
-use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::time::Duration;
-use tracker_core::project::{Project, ProjectError, write_whole};
 use tracker_core::video::{Stop, Video};
 
-/// How long to wait for files still being written when the program ends.
-const PATIENCE: Duration = Duration::from_secs(5);
+/// How long to wait for files still being written when the program ends. The window
+/// waits before it closes, so there are none unless the user would not wait or the
+/// system ends the program.
+const PATIENCE: Duration = Duration::from_secs(2);
 
 /// How long to wait for ffmpeg to stop then. It may be stuck on a slow drive, and
 /// opening gives up on it after two seconds.
@@ -43,6 +44,7 @@ pub struct Native {
     /// Every thread that may run ffmpeg holds a copy of the first until it ends.
     decoding: (Sender<()>, Receiver<()>),
     writer: Option<Writer>,
+    seen: LastSeen,
 }
 
 /// The thread that writes files.
@@ -73,6 +75,7 @@ impl Native {
             orders: None,
             decoding: channel(),
             writer: None,
+            seen: LastSeen::default(),
         }
     }
 
@@ -89,7 +92,7 @@ impl Native {
 
     /// Open something. It takes the place of anything still being opened, but asking
     /// twice for the same thing does not start again.
-    fn open(&mut self, job: Job, work: impl FnOnce(&Opener, &Stop) -> Found + Send + 'static) {
+    fn open(&mut self, job: Job, work: impl FnOnce(&Opener, &Stop) -> Opening + Send + 'static) {
         if self.opening.as_ref() == Some(&job) {
             return;
         }
@@ -105,7 +108,7 @@ impl Native {
             let opener = opener;
             let found = guarded(|| work(&opener, &stop));
             match found.unwrap_or_else(|| Err(News::NotOpened(BROKEN.into()))) {
-                Ok((video, opened)) => teller.opened(video, opened),
+                Ok(found) => teller.opened(found),
                 Err(news) => teller.tell(news),
             };
         }));
@@ -217,10 +220,11 @@ impl Engine for Native {
                 project,
                 to,
                 version,
-            } => self.write(move || match save(&project, &to) {
-                Ok(()) => News::Saved { to, version },
-                Err(news) => news,
-            }),
+                replace,
+            } => {
+                let seen = self.seen.clone();
+                self.write(move || save(&project, to, version, replace, &seen));
+            }
             Job::SaveTable { text, to } => self.write(move || save_table(&text, to)),
         }
     }
@@ -235,9 +239,18 @@ impl Engine for Native {
             let news = match what {
                 What::News(news) => news,
                 What::Opened(found) => {
-                    let (video, opened) = *found;
+                    let Found {
+                        video,
+                        opened,
+                        in_file,
+                    } = *found;
                     match self.use_video(video) {
-                        Ok(()) => News::Opened(Box::new(opened)),
+                        Ok(()) => {
+                            if let (Some(file), Some(project)) = (&opened.file, in_file) {
+                                self.seen.set(file.clone(), project);
+                            }
+                            News::Opened(Box::new(opened))
+                        }
                         Err(_) => News::NotOpened(NO_ROOM.into()),
                     }
                 }
@@ -280,26 +293,6 @@ fn write_in_order(writings: &Receiver<Writing>, tell: &Sender<Message>, wake: &W
         let _ = tell.send(Message::always(news));
         wake();
     }
-}
-
-fn save(project: &Project, to: &std::path::Path) -> Result<(), News> {
-    project.save(to).map_err(|why| match why {
-        ProjectError::Io(why) => not_written(&why),
-        why => News::Failed(why.to_string()),
-    })
-}
-
-fn save_table(text: &str, to: PathBuf) -> News {
-    match write_whole(&to, text.as_bytes()) {
-        Ok(()) => News::TableSaved(to),
-        Err(why) => not_written(&why),
-    }
-}
-
-fn not_written(why: &std::io::Error) -> News {
-    News::Failed(format!(
-        "The file could not be saved. If it is open in another program, close it there and try again. ({why})"
-    ))
 }
 
 #[cfg(test)]
