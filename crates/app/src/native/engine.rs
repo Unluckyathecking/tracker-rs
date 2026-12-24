@@ -17,7 +17,7 @@ use tracker_core::video::{Stop, Video};
 /// How long to wait for files still being written when the program ends. The window
 /// waits before it closes, so there are none unless the user would not wait or the
 /// system ends the program.
-const PATIENCE: Duration = Duration::from_secs(2);
+const PATIENCE: Duration = Duration::from_secs(5);
 
 /// How long to wait for ffmpeg to stop then. It may be stuck on a slow drive, and
 /// opening gives up on it after two seconds.
