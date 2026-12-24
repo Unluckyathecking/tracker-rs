@@ -18,7 +18,6 @@ const BOARDS: Colour = [125.0, 108.0, 146.0];
 const WOOD: Colour = [205.0, 80.0, 150.0];
 const INK: Colour = [45.0, 128.0, 128.0];
 const BALL: Colour = [105.0, 91.0, 196.0];
-const STRIPE: Colour = [225.0, 128.0, 128.0];
 
 /// "1 m", as it is written on the rule. Each sign is a square of this many pixels.
 const LETTERS: [&str; 7] = [
@@ -37,7 +36,8 @@ const LETTERS_AT: (usize, usize) = (3, 123);
 pub fn picture(pose: Pose, seed: u64) -> Yuv {
     let scene = Scene {
         ball: BALL,
-        marking: STRIPE,
+        // Plain, so that a click on it can only mean the whole ball.
+        marking: BALL,
         background: WALL,
         texture: 0.0,
         noise: 2.0,
@@ -139,11 +139,14 @@ mod tests {
 
     #[test]
     fn the_ball_stands_out_from_the_wall() {
-        let (pose, image) = frame(30);
+        let (Pose { centre, .. }, image) = frame(30);
         let light = |x: f64, y: f64| f64::from(image.data[y as usize * image.width + x as usize]);
-        // Beside the marks on it, wherever it has turned to.
-        let side = Point::new(0.0, 8.0).rotated(pose.angle);
-        let ball = light(pose.centre.x + side.x, pose.centre.y + side.y);
-        assert!((ball - light(600.0, 100.0)).abs() > 60.0, "{ball}");
+        let wall = light(600.0, 100.0);
+        // The same all over.
+        for turn in 0..12 {
+            let part = Point::new(9.0, 0.0).rotated(f64::from(turn) * 0.5);
+            let ball = light(centre.x + part.x, centre.y + part.y);
+            assert!(wall - ball > 60.0, "{ball} on {wall}");
+        }
     }
 }
