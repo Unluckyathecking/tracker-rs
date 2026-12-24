@@ -1,0 +1,145 @@
+//! The line of known length, once it has been drawn.
+
+#[allow(dead_code, reason = "not every test needs all that a person can do")]
+mod person;
+
+use eframe::egui::{Key, Modifiers, vec2};
+use egui_kittest::kittest::Queryable;
+use person::sample::graph_the_sample;
+use person::{LAPTOP, LAPTOP_AT_200, Person};
+use tracker_app::model::Step;
+use tracker_core::demo;
+use tracker_core::geom::Point;
+
+const MIDDLE: &str = "Middle of the line";
+const NUMBER: &str = "Change the length, 1 m";
+
+/// The acceleration of the ball, in units of the right one.
+fn share_of_gravity(person: &Person<'_>) -> f64 {
+    let fit = person.session().fit().expect("a curve was chosen").1;
+    fit.as_ref().unwrap().parameters[2].value / -demo::G
+}
+
+fn is_near(a: f64, b: f64) -> bool {
+    (a / b - 1.0).abs() < 0.02
+}
+
+fn line(person: &Person<'_>) -> (Point, Point) {
+    person.session().line().unwrap()
+}
+
+fn graph_at(size: eframe::egui::Vec2) -> Person<'static> {
+    let mut person = Person::at(size);
+    graph_the_sample(&mut person);
+    person.click("Parabola");
+    assert!(is_near(share_of_gravity(&person), 1.0));
+    person
+}
+
+#[test]
+fn the_number_on_the_line_opens_the_box_for_it() {
+    for size in [LAPTOP_AT_200, LAPTOP] {
+        let mut person = graph_at(size);
+        person.click(NUMBER);
+        assert_eq!(person.session().step(), Step::Length);
+        // It takes the place of what the box says.
+        person.type_text("200 cm");
+        person.press(Key::Enter);
+        assert_eq!(person.session().step(), Step::Graph);
+        assert!(is_near(share_of_gravity(&person), 200.0), "at {size}");
+        person.find("Change the length, 200 cm");
+        person.press_with(Modifiers::COMMAND, Key::Z);
+        assert!(is_near(share_of_gravity(&person), 1.0), "at {size}");
+        person.find(NUMBER);
+    }
+}
+
+#[test]
+fn the_middle_moves_the_line_and_changes_no_results() {
+    for size in [LAPTOP_AT_200, LAPTOP] {
+        let mut person = graph_at(size);
+        let (before, g) = (line(&person), share_of_gravity(&person));
+        let from = person.find(MIDDLE);
+        person.drag(from, from + vec2(40.0, 10.0));
+        let after = line(&person);
+        let by = after.0 - before.0;
+        assert!(by.x > 20.0 && by.y > 4.0, "{by:?} at {size}");
+        assert!((after.1 - before.1).distance(by) < 1e-3, "at {size}");
+        assert!((share_of_gravity(&person) / g - 1.0).abs() < 1e-6);
+        assert_eq!(person.session().step(), Step::Graph);
+        person.click("Undo");
+        assert_eq!(line(&person), before);
+    }
+}
+
+/// A wrong scale is mostly noticed on the graph.
+#[test]
+fn an_end_can_be_moved_beside_the_graph() {
+    for size in [LAPTOP_AT_200, LAPTOP] {
+        let mut person = graph_at(size);
+        let (end, middle) = (person.find("Second end of the line"), person.find(MIDDLE));
+        person.drag(end, middle);
+        // Half the line is a metre now, so everything is twice as long.
+        let g = share_of_gravity(&person);
+        assert!(is_near(g, 2.0), "{g} at {size}");
+        person.find(NUMBER);
+        person.click("Undo");
+        assert!(is_near(share_of_gravity(&person), 1.0), "at {size}");
+    }
+}
+
+#[test]
+fn the_keyboard_can_do_all_of_it() {
+    let mut person = graph_at(LAPTOP);
+    let before = line(&person);
+    person.tab_to(MIDDLE);
+    person.press(Key::ArrowRight);
+    person.press_with(Modifiers::SHIFT, Key::ArrowUp);
+    let by = Point::new(1.0, -10.0);
+    assert!((line(&person).0 - before.0).distance(by) < 1e-3);
+    assert!((line(&person).1 - before.1).distance(by) < 1e-3);
+    person.tab_to("Second end of the line");
+    person.press(Key::ArrowUp);
+    let longer = |(a, b): (Point, Point)| a.distance(b);
+    assert!((longer(line(&person)) - longer(before) - 1.0).abs() < 1e-3);
+
+    person.tab_to("Change the length");
+    person.press(Key::Enter);
+    assert_eq!(person.session().step(), Step::Length);
+    person.type_text("2");
+    person.press(Key::Enter);
+    assert!(is_near(share_of_gravity(&person), 2.0));
+}
+
+#[test]
+fn the_line_can_be_hidden_and_still_be_changed() {
+    let file = std::env::temp_dir().join(format!("tracker-line-{}.motion", std::process::id()));
+    for size in [LAPTOP_AT_200, LAPTOP] {
+        let shows = |person: &Person<'_>| {
+            let has = |name| person.window.query_by_label(name).is_some();
+            assert_eq!(has(MIDDLE), has(NUMBER));
+            has(MIDDLE)
+        };
+        let mut person = graph_at(size);
+        assert!(shows(&person));
+        person.click("Menu");
+        person.click("Show the length line");
+        person.press(Key::Escape);
+        assert!(!shows(&person), "at {size}");
+        assert!(is_near(share_of_gravity(&person), 1.0));
+
+        person.window.state_mut().desk.save_to(file.clone());
+        person.wait("saving", |p| !p.session().is_unsaved());
+        let mut again = Person::at(size);
+        again.drop_file(&file);
+        again.wait("the project to open", |p| p.shows_video());
+        assert!(!shows(&again), "at {size}");
+        // It has to be seen to be changed.
+        again.click("Step: Length, done");
+        assert!(shows(&again), "at {size}");
+
+        person.click("Undo");
+        assert!(shows(&person), "at {size}");
+    }
+    std::fs::remove_file(&file).unwrap();
+}
