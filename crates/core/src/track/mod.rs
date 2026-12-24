@@ -9,6 +9,7 @@ mod kernel;
 mod look;
 mod outline;
 mod pattern;
+mod settle;
 mod view;
 
 pub use find::{Guess, MAX_RADIUS, MIN_RADIUS, Object};

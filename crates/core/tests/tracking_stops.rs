@@ -2,6 +2,7 @@
 #![allow(dead_code, unused_imports, unused_mut)]
 //! a time and together.
 mod answer;
+mod settle;
 use answer::{Ball, answer};
 use std::f64::consts::PI;
 use std::f64::consts::TAU;
@@ -12,6 +13,7 @@ use tracker_core::geom::Point;
 use tracker_core::image::Yuv;
 use tracker_core::project::{Axis, Clip, FitChoice, Mark, Project, TrackedObject};
 use tracker_core::synth::{Noise, Pose};
+use tracker_core::track::Object;
 use tracker_core::video::{Picture, Video};
 
 #[derive(Clone, Copy, Default)]
@@ -669,6 +671,15 @@ fn demo_rate() -> f64 {
     60.0
 }
 
+/// Still pictures with something behind the ball that can pull a circle over.
+#[test]
+fn still_pictures() {
+    // They are the same in every job, and both methods are counted at once.
+    if std::env::var("SETTLE").is_ok_and(|s| s == "step") {
+        settle::stills();
+    }
+}
+
 /// Click, and answer what the program shows or asks. Click again after the last place found if
 /// it gives up. As in the window, a click that led nowhere is taken back.
 #[allow(clippy::too_many_arguments)]
@@ -708,10 +719,7 @@ fn student(
             smear: smears[from],
         };
         let said = answer(&pictures[from], truths[from] + misses[from], ball, &mut eye);
-        let (centre, size) = match said.circle {
-            Circle::Found(o) => (o.centre, o.radius),
-            Circle::Drawn { centre, radius } => (centre, radius),
-        };
+        let (centre, size) = settle::shape(said.circle);
         println!(
             "ASK|{head}|{from}|{}|{}|{:.3}|{:.3}|{:.3}",
             said.found,
@@ -720,9 +728,15 @@ fn student(
             size / radius,
             smears[from] / radius
         );
+        let yes = std::time::Instant::now();
+        let circle = settle::after_the_yes(&pictures[from], said.circle, ball, &|told| {
+            println!("SETTLE|{head}|{from}|{}|{told}", said.said);
+        });
+        let settling = yes.elapsed().as_micros();
+        let centre = settle::shape(circle).0;
         let run = project.objects[0].next_run();
         let before = project.objects[0].clone();
-        let started = Follower::start_on(&pictures[from], time(from), said.circle, run);
+        let started = Follower::start_on(&pictures[from], time(from), circle, run);
         let Ok((mut follower, mark)) = started else {
             // Not even a circle drawn there can be followed, so it is marked by hand.
             refused += 1;
@@ -742,6 +756,10 @@ fn student(
         let mut last = from;
         for k in from + 1..pictures.len() {
             let found = follower.step(pictures[k].clone(), time(k));
+            if k == from + 1 {
+                let spent = yes.elapsed().as_micros();
+                println!("SPENT|{head}|{from}|{settling}|{spent}");
+            }
             match &found {
                 Ok(m) => {
                     last = k;
