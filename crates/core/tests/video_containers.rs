@@ -132,10 +132,6 @@ fn brightness_from_0_to_255_is_brought_to_16_to_235() {
     });
     let usual = clip("usual.mkv");
     encode(&usual.0, 30.0, Codec::Lossless, None, pictures).unwrap();
-    // Lossless, and unlike FFV1 able to hold the full range.
-    let range = ["-vf", "setparams=range=pc", "-color_range", "pc"];
-    let codec = ["-c:v", "libx264", "-qp", "0"];
-    let full = convert(&[], &usual.0, &[range, codec].concat(), "full.mkv");
     let colours = |file: &Clip| -> Vec<[u8; 3]> {
         let frames = Video::open(&file.0).unwrap().frames(0, Picture::Yuv);
         let image = |frame: Result<Frame, _>| frame.unwrap().into_yuv().unwrap();
@@ -144,15 +140,25 @@ fn brightness_from_0_to_255_is_brought_to_16_to_235() {
     };
     assert_eq!(colours(&usual), stored);
     let narrowed = |v: u8, size: f64, from: f64, to: f64| (f64::from(v) - from) * size / 255.0 + to;
-    for (seen, [y, u, v]) in colours(&full).into_iter().zip(stored) {
-        let expected = [
-            narrowed(y, 219.0, 0.0, 16.0),
-            narrowed(u, 224.0, 128.0, 128.0),
-            narrowed(v, 224.0, 128.0, 128.0),
-        ];
-        for (seen, expected) in seen.into_iter().zip(expected) {
-            let off = (f64::from(seen) - expected).abs();
-            assert!(off <= 1.0, "{seen} for {expected}");
+    // Lossless, and unlike FFV1 able to hold the full range. Older versions of ffmpeg
+    // convert H.264 unasked, but VP9 only if told what it is.
+    let range = ["-vf", "setparams=range=pc", "-color_range", "pc"];
+    let codecs = [
+        ("full-h264.mkv", ["-c:v", "libx264", "-qp", "0"]),
+        ("full-vp9.webm", ["-c:v", "libvpx-vp9", "-lossless", "1"]),
+    ];
+    for (name, codec) in codecs {
+        let full = convert(&[], &usual.0, &[range, codec].concat(), name);
+        for (seen, [y, u, v]) in colours(&full).into_iter().zip(stored) {
+            let expected = [
+                narrowed(y, 219.0, 0.0, 16.0),
+                narrowed(u, 224.0, 128.0, 128.0),
+                narrowed(v, 224.0, 128.0, 128.0),
+            ];
+            for (seen, expected) in seen.into_iter().zip(expected) {
+                let off = (f64::from(seen) - expected).abs();
+                assert!(off <= 1.0, "{name}: {seen} for {expected}");
+            }
         }
     }
 }
