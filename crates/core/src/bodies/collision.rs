@@ -98,17 +98,18 @@ pub fn collide(
     let change = |x: &[f64]| momentum(AFTER)(x) - momentum(BEFORE)(x);
     let (push, work) = passed(&before, &after);
     let restitution = restitution(&model);
+    let verdict = compare::together(&model.inputs, change, push);
     Ok(Collision {
         time,
         momentum_change: model.vector(change),
-        momentum: compare::together(&model.inputs, change, push),
+        momentum: verdict,
         kinetic_energy: compare::energies(&model, energy(BEFORE), energy(AFTER)),
         energy: compare::alone(
             &model.inputs,
             |x| energy(AFTER)(x) - energy(BEFORE)(x),
             work,
         ),
-        notes: notes(model.acceleration_error, restitution.is_none()),
+        notes: notes(model.acceleration_error, verdict, restitution.is_none()),
         restitution,
         before,
         after,
@@ -128,7 +129,7 @@ fn passed(before: &Steady, after: &Steady) -> (f64, f64) {
     (push.fold(0.0, f64::max), work.fold(0.0, f64::max))
 }
 
-fn notes(acceleration_error: f64, no_restitution: bool) -> Vec<String> {
+fn notes(acceleration_error: f64, momentum: Verdict, no_restitution: bool) -> Vec<String> {
     /// Above this, in m/s^2, more friction than usual looks like lost momentum.
     const HIDDEN: f64 = 0.08;
     let hidden = (acceleration_error > HIDDEN).then(|| {
@@ -136,10 +137,15 @@ fn notes(acceleration_error: f64, no_restitution: bool) -> Vec<String> {
             "These frames are too few, too close together or too uncertain to show how friction or a slope changes the speeds. Speeding up or slowing down by about {USUAL} m s⁻² is allowed for, which suits a level bench. More than that, as on a slope of 1° or more, can look like a change of momentum in the collision. More frames on each side would show it."
         )
     });
+    // Such a change is about 0.01 m/s in trials with friction of 0.1 m/s^2, and the marks
+    // themselves cannot show where it comes from.
+    let doubtful = (momentum == Verdict::Differ).then(|| {
+        "Momentum can seem to change when it did not. Friction acts while the objects touch, and a frame in which they already touch may be among those used. Leave out one or two more frames on each side of the contact, and see if the change is still there. Chance alone also does this about once in 20 times.".to_owned()
+    });
     let apart = no_restitution.then(|| {
         "There is no coefficient of restitution, because the objects do not clearly move together before the contact and change velocity at it.".to_owned()
     });
-    hidden.into_iter().chain(apart).collect()
+    hidden.into_iter().chain(apart).chain(doubtful).collect()
 }
 
 fn restitution(model: &Model) -> Option<Restitution> {
