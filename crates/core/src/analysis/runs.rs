@@ -3,12 +3,12 @@
 use super::{Row, click_error};
 use crate::calibration::{CLICK_SIGMA, Mapping};
 use crate::geom::Cov2;
-use crate::kinematics::{Sample, differentiate_runs, is_usable};
+use crate::kinematics::{NOISE_WINDOW, Sample, differentiate_runs, is_usable};
 use crate::project::{Mark, Project, TrackedObject};
 use std::collections::BTreeMap;
 
-/// The scatter of this many points in a row shows how good tracking was.
-const ENOUGH: usize = 5;
+/// The scatter of this many points in a row shows how good tracking or clicking was.
+pub(super) const ENOUGH: usize = NOISE_WINDOW;
 
 /// How far tracking can understate its own errors; see `track::Fix::cov`.
 const UNDERSTATED: f64 = 3.0;
@@ -115,6 +115,11 @@ fn plus(a: Cov2, b: Cov2) -> Cov2 {
     }
 }
 
+/// The error of a place in pixels, as far as it means anything.
+fn hundredths(cov: Cov2) -> f64 {
+    (100.0 * cov.sigma_max()).round() / 100.0
+}
+
 fn times(cov: Cov2, k: f64) -> Cov2 {
     Cov2 {
         xx: k * cov.xx,
@@ -132,6 +137,7 @@ pub(super) fn rows(project: &Project, points: &[Point], mapping: &Mapping) -> Ve
         runs.entry(point.run).or_default().push(point);
     }
     let by_hand: Vec<Vec<&Point>> = runs.remove(&None).into_iter().collect();
+    let judged = by_hand.iter().all(|places| places.len() >= ENOUGH);
     let followed: Vec<Vec<&Point>> = runs.into_values().collect();
     let first = points.iter().find_map(|p| p.run);
     let mut rows = Vec::with_capacity(points.len());
@@ -154,6 +160,7 @@ pub(super) fn rows(project: &Project, points: &[Point], mapping: &Mapping) -> Ve
                 video_time: point.mark.time,
                 state,
                 by_hand: point.mark.run.is_none(),
+                assumed: (point.run.is_none() && !judged).then(|| hundredths(point.mark.cov)),
                 run: point.run,
                 click: click_error(mapping, point.mark.pixel, clicks),
             });

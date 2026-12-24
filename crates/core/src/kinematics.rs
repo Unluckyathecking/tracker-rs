@@ -10,7 +10,7 @@ pub const DEFAULT_WINDOW: usize = 7;
 
 /// Noise is judged from this many neighbours whatever the smoothing, so that the
 /// misfit of a wide window is not mistaken for noise.
-const NOISE_WINDOW: usize = 5;
+pub(crate) const NOISE_WINDOW: usize = 5;
 
 /// One tracked position in world units.
 #[derive(Clone, Copy, Debug, PartialEq)]

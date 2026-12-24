@@ -68,8 +68,14 @@ fn the_table_has_every_quantity_with_its_whole_uncertainty() {
     let table = analysis.table();
     let headings: Vec<String> = table.columns().iter().map(|c| c.heading()).collect();
     assert_eq!(headings[..4], ["Frame", "Video time / s", "t / s", "x / m"]);
-    assert_eq!(headings[9..], ["ay / m s⁻²", "a / m s⁻²", "Placed by hand"]);
-    assert_eq!((headings.len(), table.rows()), (12, 20));
+    let last = [
+        "ay / m s⁻²",
+        "a / m s⁻²",
+        "Placed by hand",
+        "Own click error assumed / px",
+    ];
+    assert_eq!(headings[9..], last);
+    assert_eq!((headings.len(), table.rows()), (13, 20));
     let cell = |column: usize, row: usize| table.column(column).unwrap().value(row).unwrap();
     // No uncertainty is made up for what has none.
     assert_eq!((cell(0, 12).value(), cell(0, 12).half()), (12.0, None));
@@ -84,6 +90,9 @@ fn the_table_has_every_quantity_with_its_whole_uncertainty() {
         panic!("not text");
     };
     assert_eq!((by_hand[3].as_str(), by_hand[4].as_str()), ("no", "yes"));
+    // One click is too few to judge from. Tracking has nothing to do with it.
+    let assumed = |row: usize| table.column(12).unwrap().value(row).map(|v| v.value());
+    assert_eq!((assumed(3), assumed(4)), (None, Some(0.5)));
 }
 
 #[test]
@@ -216,7 +225,7 @@ fn a_table_has_a_line_for_each_mark() {
     assert!(lines[0].starts_with(start), "{}", lines[0]);
     // Two points give a position but no speed.
     assert!(lines[2].starts_with("1,0.03333333333333333,0.03333333333333333,0.1,"));
-    assert!(lines[2].ends_with(",,,,,,,,,,,,,yes,"), "{}", lines[2]);
+    assert!(lines[2].ends_with(",,,,,,,,,,,,,yes,0.5,"), "{}", lines[2]);
 }
 
 #[test]
@@ -229,15 +238,19 @@ fn a_table_says_what_its_uncertainties_cover() {
     // Excel misreads other signs, as nothing says that the file is UTF-8.
     assert!(csv.is_ascii(), "{csv}");
     let lines: Vec<&str> = csv.lines().collect();
-    assert!(lines[0].ends_with(",placed by hand,notes"), "{}", lines[0]);
+    assert!(
+        lines[0].ends_with(",placed by hand,own click error assumed (px),notes"),
+        "{}",
+        lines[0]
+    );
     // In quotation marks for its commas. None of the signs that start a formula.
     assert!(
-        lines[1].ends_with(&format!(",yes,\"{about}\"")),
+        lines[1].ends_with(&format!(",yes,0.5,\"{about}\"")),
         "{}",
         lines[1]
     );
     assert!(!about.starts_with(['=', '+', '-', '@', '\t']) && !about.contains('"'));
-    assert!(lines[2..].iter().all(|line| line.ends_with(",yes,")));
+    assert!(lines[2..].iter().all(|line| line.ends_with(",yes,0.5,")));
     // Without rows there is nothing to say it about.
     assert_eq!(analyse(&project([])).csv().lines().count(), 1);
 }

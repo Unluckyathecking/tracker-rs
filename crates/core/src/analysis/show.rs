@@ -119,6 +119,13 @@ impl Analysis {
             .iter()
             .map(|row| if row.by_hand { "yes" } else { "no" });
         columns.push(Column::text("Placed by hand", by_hand));
+        let assumed = self.rows.iter().map(|row| Value::new(row.assumed?, None));
+        columns.push(Column::numbers(
+            "Own click error assumed",
+            "",
+            "px",
+            assumed,
+        ));
         Table::new(columns).expect("every column has an entry for each row")
     }
 
@@ -191,7 +198,7 @@ impl Analysis {
                 quoted(&error)
             );
         }
-        text += ",placed by hand,notes\n";
+        text += ",placed by hand,own click error assumed (px),notes\n";
         let about = self.about_table();
         let mut about = quoted(&format!(
             "Each uncertainty is half the width of a 95 % interval.{about}"
@@ -205,7 +212,8 @@ impl Analysis {
                 }
             }
             let by_hand = if row.by_hand { "yes" } else { "no" };
-            text += &format!(",{by_hand},{}\n", std::mem::take(&mut about));
+            let assumed = row.assumed.map(|px| px.to_string()).unwrap_or_default();
+            text += &format!(",{by_hand},{assumed},{}\n", std::mem::take(&mut about));
         }
         text
     }
