@@ -74,9 +74,14 @@ impl<'a> Scatter<'a> {
         self.meeting.chi2() > FAR * self.freedom as f64 + MORE
     }
 
-    /// Uncertainty of a mix of the parameters, never less than for separate errors.
-    pub fn of(&self, mix: &DVector<f64>) -> Spread {
-        let shares = &self.meeting.slopes * (self.cov * mix);
+    /// How much of each point's error, in units of its uncertainty, ends up in a mix of
+    /// the parameters.
+    pub fn shares(&self, mix: &DVector<f64>) -> DVector<f64> {
+        &self.meeting.slopes * (self.cov * mix)
+    }
+
+    /// Uncertainty of a sum of such shares, never less than for separate errors.
+    pub fn of(&self, shares: &DVector<f64>) -> Spread {
         let size = shares.norm();
         let separate = Spread {
             sigma: size * self.separate(),
@@ -89,7 +94,7 @@ impl<'a> Scatter<'a> {
         if self.freedom < 2 * WAVES || link < usual {
             return separate;
         }
-        let (noise, freedom) = self.slow_noise(&shares);
+        let (noise, freedom) = self.slow_noise(shares);
         Spread {
             sigma: separate.sigma.max(size * noise.sqrt() * widening(freedom)),
             // The second is for links that fade evenly, and shows some that are too

@@ -165,6 +165,18 @@ pub fn fit(model: Model, data: &[Datum]) -> Result<Fit, FitError> {
 /// lie a little off the curve, by an amount found along with it and given in
 /// [`Fit::offsets`]. The curve's `t` counts from `start`.
 pub fn fit_runs<R: AsRef<[Datum]>>(model: Model, runs: &[R], start: f64) -> Result<Fit, FitError> {
+    fit_runs_from(model, runs, start, None)
+}
+
+/// As [`fit_runs`], for values that count from one of the points in the first run. The
+/// first parameter is then uncertain by how the curve lies from that point, which has
+/// a part in both.
+pub(crate) fn fit_runs_from<R: AsRef<[Datum]>>(
+    model: Model,
+    runs: &[R],
+    start: f64,
+    zero: Option<usize>,
+) -> Result<Fit, FitError> {
     let usable = |d: &Datum| (d.time + d.value + d.sigma).is_finite() && d.sigma > 0.0;
     if !runs.iter().flat_map(|run| run.as_ref()).all(usable) {
         return Err(FitError::BadPoint);
@@ -187,9 +199,14 @@ pub fn fit_runs<R: AsRef<[Datum]>>(model: Model, runs: &[R], start: f64) -> Resu
     let scatter = Scatter::new(&runs, &meeting, &cov, points - unknown);
     let offsets = offset::offsets(model, &all, reference, &best, &scatter);
     let (best, change) = origin::moved(model, &best, first - start);
-    let spreads: Vec<Spread> = (0..count)
-        .map(|k| scatter.of(&change.row(k).transpose()))
-        .collect();
+    let spread = |k| {
+        let mut shares = scatter.shares(&change.row(k).transpose());
+        if let (0, Some(zero)) = (k, zero) {
+            shares[zero] -= runs[0][zero].sigma;
+        }
+        scatter.of(&shares)
+    };
+    let spreads: Vec<Spread> = (0..count).map(spread).collect();
     let mut parameters: Vec<Measured> = best
         .iter()
         .zip(&spreads)
