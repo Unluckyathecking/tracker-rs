@@ -32,14 +32,22 @@ pub fn csv(table: &Table, decimal: Decimal) -> String {
 
 fn rows(table: &Table, decimal: Decimal, separator: &str) -> Vec<String> {
     let strips = strips(table);
-    let headings: Vec<String> = strips.iter().map(|s| cell(&s.heading)).collect();
+    // A program that splits at another character sees `-1,5 cm` as one piece. A
+    // quote between a number and the text after it keeps them apart. Pasted text
+    // is always split at its tabs.
+    let quoted = |column: usize| column > 0 && separator != "\t";
+    let headings = strips.iter().enumerate();
+    let headings: Vec<String> = headings
+        .map(|(column, strip)| cell(&strip.heading, quoted(column)))
+        .collect();
     let row = |row: usize| {
         let fields: Vec<String> = strips
             .iter()
-            .map(|strip| match strip.fields[row] {
+            .enumerate()
+            .map(|(column, strip)| match strip.fields[row] {
                 Field::Empty => String::new(),
                 Field::Number(n) => decimal.full(n),
-                Field::Text(text) => cell(text),
+                Field::Text(text) => cell(text, quoted(column)),
             })
             .collect();
         fields.join(separator)
@@ -50,13 +58,13 @@ fn rows(table: &Table, decimal: Decimal, separator: &str) -> Vec<String> {
 }
 
 /// Text on one line that a spreadsheet shows and never runs.
-fn cell(text: &str) -> String {
+fn cell(text: &str, quoted: bool) -> String {
     let line: String = text
         .chars()
         .map(|c| if c.is_control() { ' ' } else { c })
         .collect();
     let safe = defused(line.trim());
-    if safe.contains([',', ';', '"']) {
+    if (quoted && !safe.is_empty()) || safe.contains([',', ';', '"']) {
         format!("\"{}\"", safe.replace('"', "\"\""))
     } else {
         safe
@@ -67,26 +75,40 @@ fn cell(text: &str) -> String {
 /// stops that. The parts after a comma or semicolon matter too, because a
 /// spreadsheet set to another language may split the text there.
 fn defused(text: &str) -> String {
-    if is_number(text) {
-        return text.to_owned();
-    }
     let mut safe = String::new();
-    for (index, part) in text.split_inclusive([',', ';']).enumerate() {
-        let start = part.trim_start();
-        safe += &part[..part.len() - start.len()];
-        let runs = match start.chars().next() {
-            Some('=' | '@' | '＝' | '＠') => true,
-            // `a, -5` is an ordinary note. Doing harm takes a function or a
-            // link to another program, which need one of these.
-            Some('+' | '-' | '＋' | '－') => index == 0 || start.contains(['(', '|', '!']),
-            _ => false,
-        };
-        if runs {
+    let mut rest = text;
+    // What the part before `rest` ended with.
+    let mut split_at = None;
+    loop {
+        // Quotes in front may be dropped, so they cannot hide a formula.
+        let start = rest.trim_start_matches(|c: char| c == '"' || c.is_whitespace());
+        // A program that splits here goes on to the next separator of the same
+        // kind: with decimal commas, `+1,5` is one piece.
+        let piece = split_at
+            .and_then(|c| start.split(c).next())
+            .unwrap_or(start);
+        let spaces = rest.len() - rest.trim_start().len();
+        safe += &rest[..spaces];
+        if runs(piece) {
             safe.push('\'');
         }
-        safe += start;
+        rest = &rest[spaces..];
+        let Some(end) = rest.find([',', ';']) else {
+            return safe + rest;
+        };
+        split_at = rest[end..].chars().next();
+        safe += &rest[..=end];
+        rest = &rest[end + 1..];
     }
-    safe
+}
+
+/// Whether a spreadsheet might work something out from text instead of showing it.
+fn runs(text: &str) -> bool {
+    match text.chars().next() {
+        Some('=' | '@' | '＝' | '＠') => true,
+        Some('+' | '-' | '＋' | '－') => !is_number(text.trim_end()),
+        _ => false,
+    }
 }
 
 /// Whether text is only a number, such as `-1.5`, `-1,234.5` or `+2E-7`.

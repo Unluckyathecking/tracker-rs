@@ -80,6 +80,17 @@ fn clipboard_text_is_tab_separated() {
     }
 }
 
+/// Everything a program might take for a cell if it splits lines at `separators`,
+/// even between quotes, and drops the quotes and spaces in front.
+fn pieces<'a>(text: &'a str, separators: &'a [char]) -> impl Iterator<Item = &'a str> {
+    let lines = text.trim_start_matches('\u{feff}').lines();
+    lines
+        .flat_map(move |line| line.split(separators))
+        .map(|piece| piece.trim_start_matches(|c: char| c == '"' || c.is_whitespace()))
+}
+
+const FORMULA_STARTS: [char; 8] = ['=', '+', '-', '@', '＝', '＋', '－', '＠'];
+
 #[test]
 fn text_never_starts_a_formula_wherever_it_is_split() {
     let notes = [
@@ -99,24 +110,51 @@ fn text_never_starts_a_formula_wherever_it_is_split() {
         "-1-2",
         "-A1",
         "=HYPERLINK(\"http://example.com\",\"x\")",
+        "a;\"=1+1;b",
+        "a,\"=1+1,b",
+        "a; \" \"=1+1",
+        "a;+1,5*cmd|' /C calc'!A0;b",
+        "a,-1;5*A1,b",
+        "a;-1-2",
+        "a,＋1,b",
+        "a;－1;b",
     ];
-    let mut columns = vec![Column::text("=bad()", notes)];
-    columns.push(Column::text("Name", notes.map(|_| "x")));
-    let table = Table::new(columns).unwrap();
-    for text in [
-        csv(&table, Decimal::Point),
-        csv(&table, Decimal::Comma),
-        clipboard(&table, Decimal::Point),
+    let bad = Column::text("=bad()", notes);
+    let name = Column::text("Name", notes.map(|_| "x"));
+    let number = Column::numbers("t", "t", "s", notes.map(|_| Value::new(1.5, None)));
+    let readers: [&[char]; 5] = [&[','], &[';'], &['\t'], &[',', ';'], &[',', ';', '\t']];
+    for columns in [
+        vec![bad.clone(), name.clone()],
+        vec![number, name.clone(), bad, name],
     ] {
-        // The harshest reader: every separator splits, even between quotes.
-        for cell in text.split([',', ';', '\t', '\n', '\r', '\u{feff}']) {
-            let cell = cell.trim_start();
-            let cell = cell.strip_prefix('"').unwrap_or(cell).trim_start();
-            assert!(
-                !cell.starts_with(['=', '+', '-', '@', '＝']),
-                "{cell} in {text}"
-            );
+        let table = Table::new(columns).unwrap();
+        for decimal in [Decimal::Point, Decimal::Comma] {
+            for text in [csv(&table, decimal), clipboard(&table, decimal)] {
+                for separators in readers {
+                    let bad: Vec<&str> = pieces(&text, separators)
+                        .filter(|piece| piece.starts_with(FORMULA_STARTS))
+                        .collect();
+                    assert!(bad.is_empty(), "{bad:?} at {separators:?}");
+                }
+            }
         }
+    }
+}
+
+/// `-1,5*A1` would be one sum to a program that splits only at semicolons and
+/// writes decimals with a comma. The quote keeps the two cells apart.
+#[test]
+fn a_negative_number_does_not_run_into_the_text_after_it() {
+    let table = Table::new(vec![
+        Column::numbers("x", "x", "m", [Value::new(-1.0, None)]),
+        Column::text("Note", ["5*A1"]),
+    ])
+    .unwrap();
+    for (decimal, line) in [
+        (Decimal::Point, "-1,\"5*A1\""),
+        (Decimal::Comma, "-1;\"5*A1\""),
+    ] {
+        assert_eq!(csv(&table, decimal).lines().nth(1), Some(line));
     }
 }
 
@@ -130,7 +168,9 @@ fn ordinary_text_and_negative_numbers_are_untouched() {
         "+4",
         "-1,234.5",
         "2 - 1 = 1",
-        "x, -5 px",
+        "a, -5",
+        "a; -5",
+        "a, -5, b",
         "a=b",
     ];
     let numbers = [-5.0, -3.25, -1e-9, -1e20].map(|v| Value::new(v, None));
