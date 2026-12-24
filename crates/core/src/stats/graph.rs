@@ -1,11 +1,15 @@
 //! Gradient of a graph and the area under it.
 
 use super::{Answer, Note, Reading, StatsError, all_present, weighted};
+use crate::kinematics::MAX_WINDOW;
 use nalgebra::{Matrix3, Vector3};
 
-/// Check a graph's points, and that the times asked about lie among them.
-fn check(times: &[f64], readings: &[Reading], asked: [f64; 2]) -> Result<(), StatsError> {
+/// Check a graph's points, and bring the times asked about to lie among them.
+fn check(times: &[f64], readings: &[Reading], asked: [f64; 2]) -> Result<[f64; 2], StatsError> {
     const FEWEST: usize = 3;
+    // Half of the last digit in the message below, and a little for rounding, so
+    // that the ends can be typed as they are shown.
+    const SHOWN: f64 = 0.000_500_001;
     all_present(readings)?;
     if times.len() != readings.len()
         || times.iter().any(|t| !t.is_finite())
@@ -17,19 +21,23 @@ fn check(times: &[f64], readings: &[Reading], asked: [f64; 2]) -> Result<(), Sta
         return Err(StatsError::TooFewPoints(FEWEST));
     }
     let (from, to) = (times[0], times[times.len() - 1]);
-    if asked.iter().all(|t| (from..=to).contains(t)) {
-        Ok(())
+    if asked
+        .iter()
+        .all(|t| (from - SHOWN..=to + SHOWN).contains(t))
+    {
+        Ok(asked.map(|t| t.clamp(from, to)))
     } else {
         Err(StatsError::Outside { from, to })
     }
 }
 
 /// Longest interval that still counts as ordinary for these times. One missing
-/// frame is let through.
+/// frame is let through. Of two middle steps the shorter is taken as typical, or
+/// a gap between three points would pass for one.
 fn longest_step(times: &[f64]) -> f64 {
     let mut steps: Vec<f64> = times.windows(2).map(|w| w[1] - w[0]).collect();
     steps.sort_by(f64::total_cmp);
-    2.5 * steps[steps.len() / 2]
+    2.5 * steps[(steps.len() - 1) / 2]
 }
 
 /// The widest gap that overlaps `from` to `to`.
@@ -47,16 +55,19 @@ fn gap(times: &[f64], from: f64, to: f64) -> Option<Note> {
 
 /// Gradient of a graph at any time from its first point to its last: the slope
 /// there of a parabola through the nearest `window` points, as for speeds in
-/// [`crate::kinematics`]. As there, the uncertainty does not cover a window too
-/// wide for the motion.
+/// [`crate::kinematics`]. As there, a window can be at most [`MAX_WINDOW`] points,
+/// and the uncertainty does not cover one too wide for the motion.
 pub fn gradient(
     times: &[f64],
     readings: &[Reading],
     at: f64,
     window: usize,
 ) -> Result<Answer, StatsError> {
-    check(times, readings, [at, at])?;
-    let (lo, hi) = nearest(times, at, window.clamp(3, times.len()));
+    let [at, _] = check(times, readings, [at, at])?;
+    let count = window.clamp(3, MAX_WINDOW).min(times.len());
+    let (lo, hi) = nearest(times, at, count);
+    // Near a gap all the points used can lie on one side of `at`.
+    let note = gap(times, times[lo].min(at), times[hi - 1].max(at));
     let (times, readings) = (&times[lo..hi], &readings[lo..hi]);
     let unit = times.iter().map(|t| (t - at).abs()).fold(0.0, f64::max);
     let row = |t: f64| {
@@ -79,7 +90,7 @@ pub fn gradient(
         .collect();
     Ok(Answer {
         reading: weighted(&parts),
-        note: gap(times, times[0], times[times.len() - 1]),
+        note,
     })
 }
 
@@ -92,9 +103,14 @@ fn weights(readings: &[Reading]) -> Vec<f64> {
     if !(typical > 0.0 && typical.is_finite()) {
         return vec![1.0; readings.len()];
     }
-    // One point claiming perfection must not outweigh the rest.
-    let relative = |s: &f64| (s / typical).max(0.01);
-    sigmas.iter().map(|s| relative(s).powi(-2)).collect()
+    let weight = |s: &f64| match s / typical {
+        // No error at all, but for rounding, as at the first point when distances
+        // are measured from it. It is no better a point than the others.
+        r if r < 1e-9 => 1.0,
+        // One point claiming near perfection must not outweigh the rest.
+        r => r.max(0.01).powi(-2),
+    };
+    sigmas.iter().map(weight).collect()
 }
 
 /// The range of `count` points closest in time.
@@ -117,7 +133,7 @@ fn nearest(times: &[f64], at: f64, count: usize) -> (usize, usize) {
 /// The points are joined by parabolas through their neighbours, since straight
 /// lines always miss the same way on a bend. Gaps are crossed in a straight line.
 pub fn area(times: &[f64], readings: &[Reading], from: f64, to: f64) -> Result<Answer, StatsError> {
-    check(times, readings, [from, to])?;
+    let [from, to] = check(times, readings, [from, to])?;
     let (from, to) = (from.min(to), from.max(to));
     let longest = longest_step(times);
     let mut shares = vec![0.0; times.len()];

@@ -54,6 +54,8 @@ pub enum StatsError {
     Empty,
     #[error("Value {0} is missing or is not a number.")]
     Missing(usize),
+    #[error("The uncertainty of value {0} is not a number.")]
+    BadUncertainty(usize),
     #[error("This needs at least {0} points.")]
     TooFewPoints(usize),
     #[error("Each point needs its own time, in order.")]
@@ -62,6 +64,10 @@ pub enum StatsError {
     Outside { from: f64, to: f64 },
     #[error("The formula has no value here.")]
     NoValue,
+    #[error("The formula has no value close to here, so its uncertainty cannot be found.")]
+    NoUncertainty,
+    #[error("A formula can use at most {max} uncertain values.", max = column::MOST_UNCERTAIN)]
+    TooManyValues,
 }
 
 impl Reading {
@@ -88,9 +94,27 @@ impl Reading {
         mix(self.value, [(1.0, &self), (1.0, &other)])
     }
 
+    /// Numbers whose errors go together as `spread` says, such as the parameters
+    /// of a [`crate::custom::CustomFit`]: how far one standard uncertainty of each
+    /// independent error (columns) moves each value (rows). They take up as many
+    /// sources as there are columns, from `first` on.
+    pub fn spread(values: &[f64], spread: &DMatrix<f64>, first: usize) -> Vec<Self> {
+        let amount = |i: usize, k: usize| spread.get((i, k)).copied().unwrap_or(f64::NAN);
+        let errors = |i: usize| (0..spread.ncols()).map(move |k| (first + k, amount(i, k)));
+        let reading = |(i, value): (usize, &f64)| Self {
+            value: *value,
+            errors: errors(i).collect(),
+        };
+        values.iter().enumerate().map(reading).collect()
+    }
+
     /// Numbers whose errors go together as a covariance matrix says, such as
-    /// both coordinates of a point or the parameters of a fit. They take up as
-    /// many sources as there are values, from `first` on.
+    /// both coordinates of a point. They take up as many sources as there are
+    /// values, from `first` on.
+    ///
+    /// Not for the parameters of a fit. Those can nearly make up for one another,
+    /// and a covariance has too few digits to say by how much; use
+    /// [`Reading::spread`].
     pub fn correlated(values: &[f64], covariance: &DMatrix<f64>, first: usize) -> Vec<Self> {
         // Cholesky's method, allowing for errors that are zero or tied together.
         let n = values.len();
@@ -111,12 +135,7 @@ impl Reading {
                 };
             }
         }
-        let errors = |i: usize| (0..=i).map(|k| (first + k, root[(i, k)])).collect();
-        let reading = |(i, value): (usize, &f64)| Self {
-            value: *value,
-            errors: errors(i),
-        };
-        values.iter().enumerate().map(reading).collect()
+        Self::spread(values, &root, first)
     }
 
     pub fn sigma(&self) -> f64 {
@@ -132,7 +151,8 @@ impl Reading {
 fn mix<'a>(value: f64, parts: impl IntoIterator<Item = (f64, &'a Reading)>) -> Reading {
     let mut total: BTreeMap<usize, f64> = BTreeMap::new();
     for (share, reading) in parts {
-        for (source, amount) in &reading.errors {
+        // No error stays none, even where a formula has no slope to multiply by.
+        for (source, amount) in reading.errors.iter().filter(|(_, e)| *e != 0.0) {
             *total.entry(*source).or_default() += share * amount;
         }
     }
@@ -206,8 +226,11 @@ fn deviation(readings: &[Reading], base: f64, offset: f64) -> Reading {
 }
 
 fn all_present(readings: &[Reading]) -> Result<(), StatsError> {
-    match readings.iter().position(|r| !r.value.is_finite()) {
-        Some(bad) => Err(StatsError::Missing(bad + 1)),
+    if let Some(bad) = readings.iter().position(|r| !r.value.is_finite()) {
+        return Err(StatsError::Missing(bad + 1));
+    }
+    match readings.iter().position(|r| !r.sigma().is_finite()) {
+        Some(bad) => Err(StatsError::BadUncertainty(bad + 1)),
         None => Ok(()),
     }
 }

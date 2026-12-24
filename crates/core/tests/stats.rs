@@ -243,6 +243,138 @@ fn gaps_and_impossible_times_are_reported() {
 }
 
 #[test]
+fn a_gap_is_reported_however_few_points_are_used() {
+    let few = [0.0, 1.0, 10.0];
+    let found = area(&few, &separate(&few, 0.1), 0.0, 10.0).unwrap();
+    let wide = Note::Gap {
+        from: 1.0,
+        to: 10.0,
+    };
+    assert_eq!(found.note, Some(wide));
+
+    let mut times: Vec<f64> = (0..40).map(|i| f64::from(i) / 30.0).collect();
+    times.drain(10..20);
+    let readings = separate(&times, 0.01);
+    let missing = Some(Note::Gap {
+        from: times[9],
+        to: times[10],
+    });
+    // The last of these has all three of its points on one side.
+    for at in [0.5, 0.35, times[9] + 0.01] {
+        let found = gradient(&times, &readings, at, 3).unwrap();
+        assert_eq!(found.note, missing, "at {at}");
+    }
+    assert_eq!(gradient(&times, &readings, 0.2, 3).unwrap().note, None);
+}
+
+#[test]
+fn the_ends_can_be_asked_for_as_the_message_shows_them() {
+    // From 0.03333 to 1.96667, which the message rounds outwards.
+    let times: Vec<f64> = (1..60).map(|i| f64::from(i) / 30.0).collect();
+    let readings = separate(&times, 0.01);
+    let (first, last) = (times[0], times[58]);
+    let outside = Err(StatsError::Outside {
+        from: first,
+        to: last,
+    });
+    let slope = |at: f64| gradient(&times, &readings, at, 5);
+    assert_eq!(slope(1.967), slope(last));
+    assert_eq!(slope(0.033), slope(first));
+    assert_eq!(slope(1.968), outside);
+    assert_eq!(slope(0.032), outside);
+    assert_eq!(
+        area(&times, &readings, 0.033, 1.967),
+        area(&times, &readings, first, last)
+    );
+}
+
+#[test]
+fn a_wide_window_is_cut_to_what_tracking_uses() {
+    let mut rng = Noise::new(10);
+    let times = times(500, &mut rng);
+    let heights: Vec<f64> = times.iter().map(|t| (3.0 * t).sin()).collect();
+    let readings = separate(&heights, 0.01);
+    let slope = |window: usize| gradient(&times, &readings, 5.0, window).unwrap();
+    assert_eq!(slope(500), slope(31));
+    assert_ne!(slope(500), slope(29));
+}
+
+#[test]
+fn a_displacement_from_the_first_point_is_as_good_as_a_position() {
+    let mut rng = Noise::new(11);
+    let times = times(20, &mut rng);
+    let places: Vec<f64> = times
+        .iter()
+        .map(|t| 3.0 * t * t + 0.01 * rng.gaussian())
+        .collect();
+    let places = separate(&places, 0.01);
+    let run = |text: &str, inputs: &[Reading]| {
+        calculate(&Expr::parse(text, &["a", "b"]).unwrap(), inputs).unwrap()
+    };
+    let moved: Vec<Reading> = places
+        .iter()
+        .map(|x| run("a - b", &[x.clone(), places[0].clone()]).reading)
+        .collect();
+    // There the error is nothing at all, and a slope that is endless or missing
+    // has nothing to act on.
+    for text in ["abs(a)", "sqrt(a)", "a^0.5"] {
+        let found = run(text, &[moved[0].clone(), moved[1].clone()]);
+        assert_eq!((found.reading.value, found.reading.sigma()), (0.0, 0.0));
+    }
+    // Moving every point by the same amount changes no gradient.
+    for at in [times[0], times[1], times[4]] {
+        let (a, b) = (
+            gradient(&times, &moved, at, 5).unwrap().reading,
+            gradient(&times, &places, at, 5).unwrap().reading,
+        );
+        near(a.value, b.value, 1e-9);
+        near(a.sigma(), b.sigma(), 1e-9);
+    }
+}
+
+#[test]
+fn an_uncertainty_that_is_not_a_number_is_refused() {
+    let times = [0.0, 1.0, 2.0];
+    let sum = Expr::parse("a + 1", &["a"]).unwrap();
+    for bad in [f64::NAN, f64::INFINITY] {
+        let mut readings = separate(&times, 0.1);
+        readings[1] = Reading::new(1.0, bad, 1);
+        assert!(summarise(&readings).is_err());
+        assert!(gradient(&times, &readings, 1.0, 3).is_err());
+        assert!(area(&times, &readings, 0.0, 2.0).is_err());
+        assert!(calculate(&sum, &readings[1..2]).is_err());
+    }
+    // It has a value at 0 but none to either side.
+    let spike = Expr::parse("sqrt(a)*sqrt(-a)", &["a"]).unwrap();
+    assert!(calculate(&spike, &[Reading::new(0.0, 0.1, 0)]).is_err());
+}
+
+#[test]
+fn products_near_zero_do_not_hide_one_another() {
+    let names = ["a", "b", "c", "d", "f", "g"];
+    let still: Vec<Reading> = separate(&[0.0; 6], 0.1);
+    let run = |text: &str, inputs: &[Reading]| {
+        calculate(&Expr::parse(text, &names).unwrap(), inputs).unwrap()
+    };
+    for (text, sigma) in [
+        ("a*b", 0.01),
+        // Angular momentum of something at rest at the origin.
+        ("a*d - b*c", 0.01 * 2f64.sqrt()),
+        ("a*b*c", 0.001),
+        ("a*b*c - d*f*g", 0.001),
+    ] {
+        let found = run(text, &still);
+        assert_eq!(found.note, Some(Note::Rough), "{text}");
+        let ratio = found.reading.sigma() / sigma;
+        assert!((0.99..2.0).contains(&ratio), "{text}: {found:?}");
+    }
+    // One error behind both, moving them opposite ways.
+    let mut tied = still;
+    tied[1] = Reading::new(0.0, -0.1, 0);
+    assert!(run("a*b", &tied).reading.sigma() > 0.0099);
+}
+
+#[test]
 fn formulas_carry_uncertainties_by_their_slopes() {
     let names = ["a", "b"];
     let run = |text: &str, inputs: &[Reading]| {
@@ -279,7 +411,7 @@ fn formulas_carry_uncertainties_by_their_slopes() {
 }
 
 #[test]
-fn a_fit_predicts_through_its_covariance() {
+fn a_fit_predicts_through_its_shared_errors() {
     let mut rng = Noise::new(8);
     let data: Vec<Datum> = (0..30)
         .map(|i| Datum {
@@ -290,12 +422,55 @@ fn a_fit_predicts_through_its_covariance() {
         .collect();
     let line = fit(&Curve::parse("m*t + c", "t").unwrap(), &data, &[1.0, 0.0]).unwrap();
     let values: Vec<f64> = line.parameters.iter().map(|m| m.value).collect();
-    let mut inputs = Reading::correlated(&values, &line.covariance, 0);
+    let mut inputs = Reading::spread(&values, &line.spread, 0);
     inputs.push(Reading::exact(12.5));
     let formula = Expr::parse("m*t + c", &["m", "c", "t"]).unwrap();
     let found = calculate(&formula, &inputs).unwrap().reading;
     near(found.value, line.at(12.5).value, 1e-9);
     near(found.sigma(), line.at(12.5).sigma, 1e-9);
+}
+
+#[test]
+fn a_fit_late_in_a_clip_keeps_its_uncertainty() {
+    let mut rng = Noise::new(12);
+    let data: Vec<Datum> = (0..30)
+        .map(|i| Datum {
+            time: 120.0 + f64::from(i) / 29.0,
+            value: f64::from(i) / 10.0 + 0.01 * rng.gaussian(),
+            sigma: 0.01,
+        })
+        .collect();
+    let run = |text: &str| fit(&Curve::parse(text, "t").unwrap(), &data, &[0.0; 4]).unwrap();
+    let text = "a + b*t + c*t^2 + d*t^3";
+    let late = run(text);
+    // The same curve, written so that nothing large cancels.
+    let early = run("a + b*(t - 120) + c*(t - 120)^2 + d*(t - 120)^3");
+    let values: Vec<f64> = late.parameters.iter().map(|m| m.value).collect();
+    let mut inputs = Reading::spread(&values, &late.spread, 0);
+    let formula = Expr::parse(text, &["a", "b", "c", "d", "t"]).unwrap();
+    for i in 0..=20 {
+        let t = 120.0 + f64::from(i) / 20.0;
+        inputs.truncate(4);
+        inputs.push(Reading::exact(t));
+        let found = calculate(&formula, &inputs).unwrap();
+        assert_eq!(found.note, None);
+        let ratio = found.reading.sigma() / early.at(t).sigma;
+        assert!((ratio - 1.0).abs() < 1e-3, "{ratio} at {t}");
+    }
+}
+
+#[test]
+fn a_formula_of_very_many_values_is_refused() {
+    let names: Vec<String> = (0..41).map(|i| format!("q{i}_")).collect();
+    let readings = separate(&[1.0; 41], 0.1);
+    let sum = |n: usize| {
+        let formula = Expr::parse(&names[..n].join("+"), &names).unwrap();
+        calculate(&formula, &readings)
+    };
+    let found = sum(40).unwrap();
+    near(found.reading.sigma(), 0.1 * 40f64.sqrt(), 1e-12);
+    assert_eq!(found.note, None);
+    assert_eq!(sum(41), Err(StatsError::TooManyValues));
 }
 
 #[test]

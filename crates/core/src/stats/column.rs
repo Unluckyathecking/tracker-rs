@@ -3,6 +3,9 @@
 use super::{Answer, Note, Reading, StatsError, mix};
 use crate::expr::Expr;
 
+/// Pairs of these are tried, so files must not be able to ask for thousands.
+pub const MOST_UNCERTAIN: usize = 40;
+
 /// Work out a formula from readings, one for each name it was parsed with.
 ///
 /// Uncertainties follow the formula's slopes. Where it bends too much for that,
@@ -14,62 +17,128 @@ pub fn calculate(formula: &Expr, inputs: &[Reading]) -> Result<Answer, StatsErro
     if !value.is_finite() {
         return Err(StatsError::NoValue);
     }
+    let used = |k: &usize| formula.uses(*k);
     let sigmas: Vec<f64> = inputs.iter().map(Reading::sigma).collect();
-    let mut slopes = formula.slopes(&centre);
-    let rough = steepen(formula, &centre, &sigmas, value, &mut slopes);
+    if let Some(bad) = (0..sigmas.len())
+        .filter(used)
+        .find(|k| !sigmas[*k].is_finite())
+    {
+        return Err(StatsError::BadUncertainty(bad + 1));
+    }
+    let around = Around {
+        formula,
+        value,
+        uncertain: (0..sigmas.len())
+            .filter(used)
+            .filter(|k| sigmas[*k] > 0.0)
+            .collect(),
+        centre,
+        sigmas,
+    };
+    if around.uncertain.len() > MOST_UNCERTAIN {
+        return Err(StatsError::TooManyValues);
+    }
+    let mut slopes = formula.slopes(&around.centre);
+    let bends = around.steepen_alone(&mut slopes);
+    let twists = around.steepen_together(&mut slopes);
+    let reading = mix(value, slopes.into_iter().zip(inputs));
+    if !reading.sigma().is_finite() {
+        return Err(StatsError::NoUncertainty);
+    }
     Ok(Answer {
-        reading: mix(value, slopes.into_iter().zip(inputs)),
-        note: rough.then_some(Note::Rough),
+        reading,
+        note: (bends || twists).then_some(Note::Rough),
     })
 }
 
-/// Replace slopes that understate how far the errors can move the value, and say
-/// whether there were any.
-fn steepen(formula: &Expr, centre: &[f64], sigmas: &[f64], value: f64, slopes: &mut [f64]) -> bool {
-    /// Part of the whole uncertainty that may be missed before it matters.
-    const MATTERS: f64 = 0.25;
-    let uncertain: Vec<usize> = (0..centre.len())
-        .filter(|k| sigmas[*k] > 0.0 && formula.uses(*k))
-        .collect();
-    let moved = |by: &[(usize, f64)]| {
-        let mut inputs = centre.to_vec();
-        for (k, sign) in by {
-            inputs[*k] += sign * sigmas[*k];
+/// A formula and the surroundings its errors can take it to.
+struct Around<'a> {
+    formula: &'a Expr,
+    centre: Vec<f64>,
+    value: f64,
+    sigmas: Vec<f64>,
+    /// Which inputs have an error that the formula can feel.
+    uncertain: Vec<usize>,
+}
+
+impl Around<'_> {
+    /// How far the value moves when each of these inputs moves by its sigma.
+    fn moved(&self, inputs: &[usize], sign: f64) -> f64 {
+        let mut moved = self.centre.clone();
+        for k in inputs {
+            moved[*k] += sign * self.sigmas[*k];
         }
-        formula.eval(&inputs) - value
-    };
-    let total = |slopes: &[f64]| {
-        let moves = uncertain.iter().map(|k| (slopes[*k] * sigmas[*k]).powi(2));
-        moves.filter(|m| m.is_finite()).sum::<f64>().sqrt()
-    };
-    // Rounding in the last digits is not a bend.
-    let rounding = 1e-12 * value.abs();
-    let matters = MATTERS * total(slopes) + rounding;
-    let mut rough = false;
-    let mut alone = 0.0;
-    for k in uncertain.iter().copied() {
-        let (up, down) = (moved(&[(k, 1.0)]), moved(&[(k, -1.0)]));
-        alone += up;
-        let straight = (slopes[k] * sigmas[k]).abs();
-        let reach = furthest(up, down);
-        let broken = !(straight + up + down).is_finite();
-        if broken || (up + down).abs() / 2.0 > matters || reach > straight + matters {
-            rough = true;
-            let least = if straight.is_finite() { straight } else { 0.0 };
-            slopes[k] = reach.max(least).copysign(slopes[k]) / sigmas[k];
-        }
+        self.formula.eval(&moved) - self.value
     }
-    // In a product of two numbers near zero, neither matters without the other.
-    let all: Vec<(usize, f64)> = uncertain.iter().map(|k| (*k, 1.0)).collect();
-    let together = (moved(&all) - alone).abs();
-    if together > MATTERS * total(slopes) + rounding {
-        rough = true;
-        for k in &uncertain {
-            let extra = together / (sigmas[*k] * (uncertain.len() as f64).sqrt());
-            slopes[*k] = (slopes[*k].abs() + extra).copysign(slopes[*k]);
-        }
+
+    /// What may be missed before it matters: part of the whole uncertainty. And
+    /// rounding in the last digits is not a bend.
+    fn matters(&self, slopes: &[f64]) -> f64 {
+        let moves = self
+            .uncertain
+            .iter()
+            .map(|k| (slopes[*k] * self.sigmas[*k]).powi(2));
+        let total = moves.filter(|m| m.is_finite()).sum::<f64>().sqrt();
+        0.25 * total + 1e-12 * self.value.abs()
     }
-    rough
+
+    /// Replace slopes that understate how far each error alone can move the
+    /// value, and say whether there were any.
+    fn steepen_alone(&self, slopes: &mut [f64]) -> bool {
+        let matters = self.matters(slopes);
+        let mut rough = false;
+        for k in self.uncertain.iter().copied() {
+            let (up, down) = (self.moved(&[k], 1.0), self.moved(&[k], -1.0));
+            let straight = (slopes[k] * self.sigmas[k]).abs();
+            let reach = furthest(up, down);
+            let broken = !(straight + up + down).is_finite();
+            if broken || (up + down).abs() / 2.0 > matters || reach > straight + matters {
+                rough = true;
+                let least = if straight.is_finite() { straight } else { 0.0 };
+                slopes[k] = reach.max(least).copysign(slopes[k]) / self.sigmas[k];
+            }
+        }
+        rough
+    }
+
+    /// The same for errors that only matter together, as in a product of two
+    /// numbers near zero.
+    ///
+    /// Each pair is tried by itself, since in `x*v - y*u` one can hide another.
+    /// Larger groups are tried by moving one more input at a time.
+    fn steepen_together(&self, slopes: &mut [f64]) -> bool {
+        let matters = self.matters(slopes);
+        let mut rough = false;
+        // All of it goes to one input. Shared out, it could cancel again between
+        // two that have an error in common.
+        let mut add = |k: usize, extra: f64| {
+            if extra > matters && extra.is_finite() {
+                rough = true;
+                slopes[k] = (slopes[k].abs() + extra / self.sigmas[k]).copysign(slopes[k]);
+            }
+        };
+        let alone: Vec<f64> = self
+            .uncertain
+            .iter()
+            .map(|k| self.moved(&[*k], 1.0))
+            .collect();
+        // What the inputs moved so far should do, going by singles and pairs.
+        let mut foreseen = 0.0;
+        let mut beyond = 0.0f64;
+        for (i, k) in self.uncertain.iter().enumerate() {
+            foreseen += alone[i];
+            for (j, other) in self.uncertain[..i].iter().enumerate() {
+                let extra = self.moved(&[*other, *k], 1.0) - alone[j] - alone[i];
+                foreseen += extra;
+                add(*other, extra.abs());
+            }
+            beyond = beyond.max((self.moved(&self.uncertain[..=i], 1.0) - foreseen).abs());
+        }
+        if let Some(first) = self.uncertain.first() {
+            add(*first, beyond);
+        }
+        rough
+    }
 }
 
 /// The larger of two moves. One where the formula has no value is ignored,
