@@ -6,10 +6,12 @@
 Fixed before any answer was seen:
 
 Clicks. In each film, three frames: the first, middle and last that show the whole object
-and where its place is known without the tracker. In each frame, nine clicks: the middle,
-four at 0.8 of the way from the middle to the edge (right, down, left, up), and four just
-off the object at 1.3 of the way. Clicks outside the picture are left out. The way to the
-edge is measured in that direction, so a long or square object is treated by its own shape.
+and where its place is known without the tracker. In each frame, thirteen clicks: the
+middle, four at 0.8 of the way from the middle to the edge (right, down, left, up), and eight
+just off the object, all round it, at 1.3 of the way. Clicks outside the picture are left
+out. The way to the edge is measured in that direction, so a long or square object is treated
+by its own shape. (The four slanting clicks off the object were added after the first run was
+started, and before any of its answers were seen.)
 
 Answers, each click by itself, before anything is followed:
   right   placed without a question, the middle within a quarter of the object's radius and
@@ -20,8 +22,12 @@ Answers, each click by itself, before anything is followed:
           click was on the object or beside it. No warning exists before following starts.
   picks   it asks which of a few outlines was meant.
   far     it asks whether the one outline it found, far from the click, is the object.
-          For both, `offered` says how often the right outline, as above, is among those shown.
   none    it says that nothing is there, or asks for a circle to be drawn.
+
+What a question costs, when the right outline is
+  first   the first one shown: one more click.
+  later   another of those shown: two.
+  drawn   not shown at all: the student must draw it, or click again.
 
 The number of WRONG and how often it asks or finds nothing are always given together, as a program that
 always asks is never wrong. No average is given.
@@ -38,9 +44,12 @@ import numpy as np
 import films
 
 WAYS = {"right": (1, 0), "down": (0, 1), "left": (-1, 0), "up": (0, -1)}
-SHARES = {"edge": 0.8, "off": 1.3}
+HALF = 0.5**0.5
+SLANTS = {"right down": (HALF, HALF), "left down": (-HALF, HALF), "left up": (-HALF, -HALF), "right up": (HALF, -HALF)}
+KINDS = {"edge": (0.8, WAYS), "off": (1.3, WAYS | SLANTS)}
 ANSWERS = ("right", "rough", "WRONG", "picks", "far", "none")
 ASKS = ("picks", "far", "none")
+COSTS = ("first", "later", "drawn")
 CLOSE, SMALL = 0.25, 0.75
 
 
@@ -90,8 +99,8 @@ def clicks(half, clips, notes):
         for f, shown, x, y, radius in shapes(film, clips):
             np.save(notes / f"{film['name']}-{f}.npy", np.packbits(shown, axis=1))
             places = [("middle", "", x, y)]
-            for kind, share in SHARES.items():
-                for name, way in WAYS.items():
+            for kind, (share, ways) in KINDS.items():
+                for name, way in ways.items():
                     far = share * to_edge(shown, x, y, way)
                     at = (x + far * way[0], y + far * way[1])
                     # A shape that is hollow or cut off can give a click that is not where it is meant.
@@ -112,7 +121,7 @@ def is_right(t, x, y, radius):
 
 
 def judge(t, answer, notes):
-    """What happened, whether the right outline was offered, and the mark placed."""
+    """What happened, what a question costs, and the mark placed."""
     if answer.startswith("Placed "):
         x, y, radius = map(float, answer[7:].split(","))
         if is_right(t, x, y, radius):
@@ -122,17 +131,19 @@ def judge(t, answer, notes):
     number = r"([-\d.e]+)"
     offered = re.findall(rf"x: {number}, y: {number} }}, radius: {number}", answer)
     if offered:
-        return "far" if answer.startswith("Far") else "picks", any(is_right(t, *map(float, o)) for o in offered), None
+        good = [is_right(t, *map(float, o)) for o in offered]
+        cost = "first" if good[0] else "later" if any(good) else "drawn"
+        return "far" if answer.startswith("Far") else "picks", cost, None
     if answer == "Nothing":
-        return "none", None, None
+        return "none", "drawn", None
     sys.exit(f"An answer this script does not know: {answer[:80]}")
 
 
 def line(name, those):
     n = Counter(t["got"] for t in those)
-    offered = sum(t["offered"] is True for t in those)
-    counts = " ".join(f"{n[a]:>6}" for a in ANSWERS)
-    print(f"{name:34} {len(those):>6} {counts} {offered:>8}")
+    n.update(t["cost"] for t in those)
+    counts = " ".join(f"{n[a]:>6}" for a in ANSWERS + COSTS)
+    print(f"{name:34} {len(those):>6} {counts}")
 
 
 def table(half, notes, answers, commit):
@@ -143,7 +154,7 @@ def table(half, notes, answers, commit):
     names = Counter()
     for k, t in enumerate(truth):
         t["answer"] = told[str(k)]
-        t["got"], t["offered"], t["mark"] = judge(t, t["answer"], notes)
+        t["got"], t["cost"], t["mark"] = judge(t, t["answer"], notes)
         names[t["answer"].split("(")[0].split(" ")[0]] += 1
     (notes / "judged.json").write_text(json.dumps(truth, default=float))
     own = {t["film"] for t in truth}
@@ -151,13 +162,15 @@ def table(half, notes, answers, commit):
     falling = {t["setup"] for t in truth if t["falling"]}
     print(f"{half} half, program {commit}")
     print(f"{len(own)} films in {len(setups)} set-ups; {len(falling)} set-up(s) with something falling or thrown")
-    print(f"{'':34} {'clicks':>6} " + " ".join(f"{a:>6}" for a in ANSWERS) + f" {'offered':>8}")
+    print(f"{'':34} {'clicks':>6} " + " ".join(f"{a:>6}" for a in ANSWERS + COSTS))
     for kind, title in (("middle", "on the middle"), ("edge", "near the edge"), ("off", "just off the object")):
         line(title, [t for t in truth if t["kind"] == kind])
     line("all clicks", truth)
     for setup, those in setups.items():
         line(f"{setup} ({len(those)})", [t for t in truth if t["setup"] == setup])
         line("  of these on the object", [t for t in truth if t["setup"] == setup and t["kind"] != "off"])
+    for way in WAYS | SLANTS:
+        line(f"off, {way}", [t for t in truth if t["kind"] == "off" and t["way"] == way])
     for title, picked in (("is wrong", ("WRONG",)), ("asks or finds nothing", ASKS)):
         those = [t for t in truth if t["got"] in picked]
         print(f"{title}: {len(those)} of {len(truth)} clicks, in {len({t['film'] for t in those})} of {len(own)} films")

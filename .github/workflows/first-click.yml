@@ -65,7 +65,7 @@ jobs:
           persist-credentials: false
       - run: sudo apt-get update -q && sudo apt-get install -qy --no-install-recommends ffmpeg fonts-dejavu-core
         timeout-minutes: 8
-      - run: mkdir /tmp/seen && bash first_click/sheets.sh /tmp/seen
+      - run: /usr/bin/python3 first_click/drops.py overview /tmp/seen
       - name: Lock the pictures
         run: |
           mkdir locked
