@@ -54,7 +54,7 @@ impl Session {
     /// Draw a new line. The scale in use stays until a length is given.
     pub fn draw_line(&mut self, a: Point, b: Point) {
         self.draft = Some((self.inside(a), self.inside(b)));
-        self.carried = None;
+        self.drew_own_line();
     }
 
     /// The new line is finished. Too short a one was a slip.

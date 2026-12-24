@@ -105,9 +105,30 @@ fn the_line_counts_once_it_is_confirmed() {
 #[test]
 fn a_line_drawn_afresh_is_not_said_to_be_the_last_one() {
     let mut first = first();
-    let mut next = next_of(&mut first, opened());
-    next.draw_line(Point::new(10.0, 10.0), Point::new(90.0, 10.0));
-    assert_eq!(next.carried(), None);
+    // The camera has moved, and the axes of the last clip are still there.
+    let said = |first: &mut Session| {
+        let mut next = next_of(first, opened());
+        for x in [50.0, 90.0] {
+            next.draw_line(Point::new(10.0, 10.0), Point::new(x, 10.0));
+        }
+        let said = next.carried().map(|(title, hint)| (title.to_owned(), hint));
+        next.set_length();
+        assert_eq!(next.carried(), None);
+        said
+    };
+    let (title, hint) = said(&mut first).unwrap();
+    assert_eq!(title, "How long is it really?");
+    assert!(hint.starts_with("The axes are from the last clip."));
+    first.set_filmed_at(Some(240.0));
+    let (_, hint) = said(&mut first).unwrap();
+    assert!(hint.starts_with("The axes and filming speed are"));
+    let mut plain = Session::new(opened());
+    set_length(&mut plain, "1");
+    assert_eq!(said(&mut plain), None);
+    plain.set_filmed_at(Some(240.0));
+    let (_, hint) = said(&mut plain).unwrap();
+    assert_eq!(hint, "The filming speed is from the last clip.");
+
     let mut next = next_of(&mut first, opened());
     next.undo();
     assert_eq!((next.line(), next.carried()), (None, None));

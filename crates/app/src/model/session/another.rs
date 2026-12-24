@@ -14,6 +14,8 @@ pub(super) struct Carried {
     hint: &'static str,
     /// Whether it asks about the line that came along.
     has_line: bool,
+    /// What else came along, to say once another line is drawn.
+    others: Option<&'static str>,
 }
 
 /// The settings of a clip that hold for the next one of the same experiment.
@@ -132,6 +134,19 @@ impl Session {
         let carried = carried.filter(|carried| carried.has_line == self.draft.is_some())?;
         Some((&carried.title, carried.hint))
     }
+
+    /// The line is this clip's own now. A camera that has moved has moved the axes too, so
+    /// they are still spoken of.
+    pub(super) fn drew_own_line(&mut self) {
+        self.carried = self.carried.take().and_then(|carried| {
+            Some(Carried {
+                title: "How long is it really?".into(),
+                hint: carried.others?,
+                has_line: true,
+                ..carried
+            })
+        });
+    }
 }
 
 impl Next {
@@ -213,7 +228,17 @@ impl Taken {
             title,
             hint,
             has_line: self.has_line,
+            others: self.others(),
         })
+    }
+
+    fn others(&self) -> Option<&'static str> {
+        match (self.same_size && self.moved_axes, self.filmed_at.is_some()) {
+            (true, true) => Some("The axes and filming speed are from the last clip. Check both."),
+            (true, false) => Some(KEPT_AXES),
+            (false, true) => Some("The filming speed is from the last clip."),
+            (false, false) => None,
+        }
     }
 
     fn of_the_line(&self) -> (String, &'static str) {
