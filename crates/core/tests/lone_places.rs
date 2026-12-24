@@ -2,7 +2,8 @@
 
 mod throw;
 
-use throw::{Coverage, G, HEIGHT, analyse, follow_linked, project, time};
+use throw::{CLICK, Coverage, G, HEIGHT, analyse, error, follow_linked, mark, project, time};
+use tracker_core::analysis::Quantity;
 use tracker_core::project::{FitChoice, Project};
 use tracker_core::synth::Noise;
 
@@ -49,4 +50,34 @@ fn g_is_right_from_places_of_separate_clicks() {
         held.add(fit.parameters[2], -G);
     }
     held.check("g from ten clicks, two of them followed");
+}
+
+#[test]
+fn a_followed_place_that_stands_alone_is_as_uncertain_as_in_the_table() {
+    // Followed so roughly that this error counts beside the one of the click.
+    let mut rng = Noise::new(33);
+    let click = error(&mut rng, CLICK);
+    let followed = (0..12).map(|frame| {
+        let stated = if frame == 0 { 0.0 } else { 1.0 };
+        mark(frame, click + error(&mut rng, 1.0), stated, Some(0))
+    });
+    let mut marks: Vec<_> = followed.collect();
+    for frame in 12..20 {
+        marks.extend(follow_linked(frame..frame + 1, frame as u32, 0.0, &mut rng));
+    }
+    let analysis = analyse(&project(marks));
+    // Only the last place of the run is in this part.
+    let choice = FitChoice {
+        between: Some((time(11), time(19))),
+        ..HEIGHT
+    };
+    let left = analysis.left_over(choice, &analysis.fit(choice).unwrap());
+    assert_eq!((left.len(), left[0].frame), (9, 11));
+    let sigma = left[0].distance.sigma;
+    let row = &analysis.rows[11];
+    let shown = analysis.value(row, Quantity::Y).unwrap().sigma;
+    assert!((sigma / shown - 1.0).abs() < 1e-9, "{sigma} {shown}");
+    // Its scatter and the click are not all of it, as neighbours are off together.
+    let scatter = row.state.position.y.sigma;
+    assert!(sigma > 1.5 * scatter.hypot(CLICK), "{sigma} {scatter}");
 }
