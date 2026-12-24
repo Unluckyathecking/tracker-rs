@@ -102,7 +102,7 @@ const LIMITS: [&str; 4] = [
     "One camera sees one flat sheet of space. Something 10 % nearer the camera than your known length reads about 10 % too large.",
     "The camera must not move or zoom while filming.",
     "Phone cameras read the picture row by row, so very fast motion is slightly stretched or squeezed.",
-    "The uncertainties come from the tracking, the fit and marking the line. They cannot know of a wrong length or a tilted camera.",
+    "The uncertainties come from placing the points, the fit and marking the line. They cannot know of a wrong length or a tilted camera.",
 ];
 
 fn about(ui: &mut Ui) {

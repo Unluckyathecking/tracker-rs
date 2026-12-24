@@ -108,9 +108,9 @@ fn numbers(ui: &mut Ui, session: &Session, fit: &Fit, axis: Axis) {
     let small = |text: String| RichText::new(text).small().weak();
     ui.label(small(equation(fit.model, axis)));
     let counts = if scale > 0.0 {
-        "± is the 95 % interval, from the tracking and from marking the length."
+        "± is the 95 % interval, from the points and from the length you marked."
     } else {
-        "± is the 95 % interval, from the tracking."
+        "± is the 95 % interval, from the points."
     };
     ui.label(small(counts.into()));
 }
