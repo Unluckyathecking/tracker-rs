@@ -20,7 +20,7 @@ jobs:
   # A browser has no files, threads or processes, so these must do without.
   build:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -34,3 +34,23 @@ jobs:
       - run: cargo build -p tracker-core -p tracker-web --target wasm32-unknown-unknown --locked
       - run: cargo clippy -p tracker-web --all-targets --locked -- -D warnings
       - run: cargo test -p tracker-web --locked
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      # The same version as the library in Cargo.lock, or it refuses to work.
+      - run: cargo install wasm-bindgen-cli --version 0.2.130 --locked
+      - name: Check that every crate in the page is in its list of licences
+        run: |
+          cargo tree -p tracker-web --target wasm32-unknown-unknown -e normal,no-proc-macro --prefix none --locked > tree.txt
+          sed -nE 's/^([^ ]+) v([^ ]+).*/| \1 | \2 |/p' tree.txt | grep -v '^| tracker-' | sort -u > crates.txt
+          test -s crates.txt
+          ! grep -vFf <(grep -oE '^\| [^|]+ \| [^|]+ \|' web/LICENCES.md) crates.txt
+      - name: Check, test and build the page's side
+        working-directory: web
+        run: |
+          npm ci --ignore-scripts
+          npm run wasm
+          npm run check
+          npm test
+          npm run build
+          for file in out/*.js out/*.wasm; do echo "$file $(gzip -9c "$file" | wc -c) bytes compressed"; done
