@@ -7,7 +7,7 @@ use tracker_core::analysis::{Analysis, Quantity};
 use tracker_core::calibration::Scale;
 use tracker_core::export::{BestFit, Graph, GraphError, Origin, clipboard, csv, png, svg, xlsx};
 use tracker_core::fit::{Doubt, FitError, Model};
-use tracker_core::geom::Point;
+use tracker_core::geom::{Cov2, Point};
 use tracker_core::project::{Axis, Clip, FitChoice, Mark, Project, TrackedObject};
 use tracker_core::table::{Decimal, Direction, Table};
 
@@ -343,6 +343,83 @@ fn what_the_scale_leaves_uncertain_is_said_wherever_uncertainties_are() {
         let drawing = svg(&table, &bare, Decimal::Point).unwrap();
         assert!(!printed(&drawing).contains("does not cover"));
     }
+}
+
+/// As the bounce, but followed from a click, and with these places still to be checked.
+fn to_check(frames: &[usize]) -> Project {
+    let mut project = bounce();
+    let ball = &mut project.objects[0];
+    for (frame, mark) in &mut ball.marks {
+        let sigma = if *frame == 0 { 0.0 } else { 0.05 };
+        (mark.run, mark.cov) = (Some(0), Cov2::round(sigma));
+    }
+    ball.to_check = frames.iter().copied().collect();
+    project
+}
+
+#[test]
+fn places_to_check_are_warned_of_wherever_they_are_drawn_or_listed() {
+    let unsure = "may be wrong, and the ± does not allow for that.";
+    let several = format!(
+        "Warning: 2 places near where the object was lost have not been checked. Some {unsure}"
+    );
+    let one = format!(
+        "Warning: A place near where the object was lost has not been checked. It {unsure}"
+    );
+    // The last two are not among those that the curve goes through.
+    for (frames, warning) in [
+        (&[30, 31][..], Some(&several)),
+        (&[43, 44][..], Some(&several)),
+        (&[44][..], Some(&one)),
+        (&[][..], None),
+    ] {
+        let project = to_check(frames);
+        let table = analyse(&project).table();
+        let graph = drawn(&project, RISE);
+        let words = printed(&svg(&table, &graph, Decimal::Point).unwrap());
+        let file = xlsx(&table, &Origin::default(), Some(&graph)).unwrap();
+        let mut book: Xlsx<_> = calamine::open_workbook_from_rs(Cursor::new(file)).unwrap();
+        let mut sheet = |name: &str| -> Vec<Vec<String>> {
+            let sheet = book.worksheet_range(name).unwrap();
+            let line = |row: &[calamine::Data]| row.iter().map(ToString::to_string).collect();
+            sheet.rows().map(line).collect()
+        };
+        let beside = sheet("Graph").concat().join("\n");
+        for text in [&words, &beside] {
+            let expected = warning.map_or(0, |warning| text.matches(warning).count());
+            assert_eq!(expected, usize::from(warning.is_some()), "{text}");
+            let any = text.matches("near where the object was lost").count();
+            assert_eq!(any, expected, "{text}");
+        }
+
+        let data = sheet("Data");
+        let column = data[0].iter().position(|name| name == "Check this place");
+        let is_marked = |line: &&Vec<String>| column.is_some_and(|k| line[k] == "yes");
+        let marked = data.iter().filter(is_marked).map(|line| line[0].clone());
+        let expected: Vec<String> = frames.iter().map(ToString::to_string).collect();
+        assert_eq!(marked.collect::<Vec<_>>(), expected);
+        assert_eq!(column.is_some(), warning.is_some());
+        let about = sheet("About");
+        let told = about.iter().filter(|line| line[0] == "Check this place");
+        let told: Vec<&String> = told.map(|line| &line[1]).collect();
+        assert_eq!(told.len(), usize::from(warning.is_some()));
+        let end = "The ± does not allow for that.";
+        assert!(told.iter().all(|words| words.ends_with(end)), "{told:?}");
+    }
+}
+
+/// A picture is made from the drawing, so there the warning takes room.
+#[test]
+fn a_picture_has_room_for_the_warning_about_places_to_check() {
+    let height = |frames: &[usize]| {
+        let project = to_check(frames);
+        let table = analyse(&project).table();
+        let file = png(&table, &drawn(&project, RISE), Decimal::Point, 800).unwrap();
+        nothing_reaches_the_edge(&file);
+        let reader = png::Decoder::new(Cursor::new(file)).read_info().unwrap();
+        reader.info().height
+    };
+    assert!(height(&[43, 44]) > height(&[]));
 }
 
 #[test]
