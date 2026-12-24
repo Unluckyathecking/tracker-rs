@@ -40,7 +40,8 @@ fn follow(project: &mut Project, start: usize, seen: &str) {
 }
 
 /// What a run finds from frame `from` on. In `seen` a dot is a frame where the object is
-/// found, an x is one where it is missed, and ! is the click.
+/// found, an x is one where it is missed, and ! is the click. At an a it is missed because
+/// something in the circle had moved apart, 3 frames back.
 fn go_on(project: &mut Project, run: u32, from: usize, seen: &str) {
     for (frame, seen) in (from..).zip(seen.chars()) {
         let sigma = if seen == '!' { 0.0 } else { 0.05 };
@@ -51,10 +52,10 @@ fn go_on(project: &mut Project, run: u32, from: usize, seen: &str) {
         };
         let step = Step {
             frame,
-            found: if seen == 'x' {
-                Err(Miss::Unlike)
-            } else {
-                Ok(mark)
+            found: match seen {
+                'x' => Err(Miss::Unlike),
+                'a' => Err(Miss::Apart { back: 3 }),
+                _ => Ok(mark),
             },
             end: FRAMES - 1,
             picture: Yuv::new(2, 2, vec![0; 6]).unwrap(),
@@ -149,6 +150,16 @@ fn the_last_places_before_a_miss_are_to_check() {
     // A click is never in doubt, whatever a file says.
     project.objects[0].to_check = [0].into();
     assert!(project.to_check(0).is_empty());
+}
+
+#[test]
+fn places_taken_away_at_a_miss_are_not_counted() {
+    // Frames 17 to 19 go, and the 5 before them are marked.
+    let project = followed(0, &(".".repeat(19) + "a"));
+    let last: Vec<usize> = (17 - BEFORE_A_MISS..17).collect();
+    assert_eq!(project.objects[0].marks.len(), 17);
+    assert_eq!(project.to_check(0), last);
+    assert_eq!(project.check_before(0, 20).unwrap().frames, last);
 }
 
 #[test]

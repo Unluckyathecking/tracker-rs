@@ -16,6 +16,10 @@ pub fn tidy_unit(unit: &str) -> String {
 pub fn advice(why: Miss) -> &'static str {
     match why {
         Miss::Edge => "If it has left the picture, you are finished. If not, click it to carry on.",
+        Miss::Apart { .. } => "Draw a circle that holds all of it, or mark it by hand.",
+        Miss::Fast => {
+            "Mark it by hand from here. Next time, film in more light, or with more pictures a second."
+        }
         Miss::Tied | Miss::Ambiguous => "Click the right one to carry on.",
         Miss::Unlike => {
             "Click it to carry on. If something is in front of it, first move along to where it shows again."
