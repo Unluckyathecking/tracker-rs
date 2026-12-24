@@ -56,6 +56,7 @@ mod ends;
 mod hold;
 mod kept;
 mod plugin;
+mod protractor;
 mod tape;
 
 pub use crate::ui::{Canvas, Grip};
@@ -65,6 +66,7 @@ pub use plugin::{Plugin, Touch};
 pub fn all() -> Vec<Box<dyn Plugin>> {
     vec![
         // One to a line. This comment keeps them so.
+        Box::<protractor::Protractor>::default(),
         Box::<tape::TapeMeasure>::default(),
     ]
 }
