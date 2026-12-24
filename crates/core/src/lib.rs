@@ -16,6 +16,7 @@ pub mod expr;
 pub mod filters;
 pub mod fit;
 pub mod follow;
+pub mod gaps;
 pub mod geom;
 pub mod image;
 pub mod kinematics;
