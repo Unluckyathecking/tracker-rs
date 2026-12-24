@@ -563,3 +563,44 @@ fn very_small_results_are_not_shown_as_zero() {
     assert!(speed.starts_with("(2.5"), "{said}");
     assert!(speed.ends_with(") × 10⁻⁹ m/s"), "{said}");
 }
+
+/// Its height goes up and down twice in each swing, and a sine wave through it looks right.
+#[test]
+fn the_height_of_a_pendulum_sends_you_to_its_sideways_position() {
+    const PERIOD: f64 = 1.6;
+    let folder = Folder::new("swing");
+    // A quarter of a radian to each side, on a string of 320 pixels.
+    let bob = |k: u64| {
+        let angle = 0.25 * (std::f64::consts::TAU * k as f64 / 30.0 / PERIOD).cos();
+        Point::new(320.0 + 320.0 * angle.sin(), 60.0 + 320.0 * angle.cos())
+    };
+    let pose = |k| Pose {
+        centre: bob(k),
+        angle: 0.0,
+    };
+    let pictures = (0..90).map(|k| Scene::default().render(pose(k), k));
+    let clip = folder.0.join("a.mkv");
+    encode(&clip, 30.0, Codec::Lossless, None, pictures).unwrap();
+    let start = bob(0);
+    let at = format!("{:.0},{:.0}", start.x, start.y);
+    let warning = "Warning: For the period of the swing, use the sideways position. Height goes \
+                   through two cycles in each full swing, there and back.";
+    for (axis, period, times) in [("y", PERIOD / 2.0, 1), ("x", PERIOD, 0)] {
+        let fit = format!("{axis}=sine");
+        let track = [
+            "track", "a.mkv", "--at", &at, "--fit", &fit, "--csv", "a.csv",
+        ];
+        let said = folder.works(&track);
+        let found = said
+            .results
+            .lines()
+            .find_map(|line| line.strip_prefix("  T = "));
+        let found = found.unwrap().trim_start_matches('(');
+        let end = found.find(|c: char| c != '.' && !c.is_ascii_digit());
+        let found: f64 = found[..end.unwrap()].parse().unwrap();
+        assert!((found - period).abs() < 0.01, "{axis}: {}", said.results);
+        assert_eq!(said.notes.matches(warning).count(), times, "{}", said.notes);
+        assert_eq!(folder.read("a.csv").matches(warning).count(), times);
+        fs::remove_file(folder.0.join("a.csv")).unwrap();
+    }
+}

@@ -9,6 +9,7 @@ mod repeats;
 mod runs;
 mod show;
 mod still;
+mod swing;
 mod table;
 mod zero;
 
@@ -235,6 +236,10 @@ impl Analysis {
         // found still counts: it means the curve is wrong.
         if runs.iter().flatten().all(|row| row.by_hand) {
             found.doubts.retain(|doubt| *doubt != Doubt::TooShort);
+        }
+        if self.is_half_a_swing(choice, &found) {
+            // First, as the others about a curve matter less and only one is always in sight.
+            found.doubts.insert(0, Doubt::TwiceEachSwing);
         }
         let doubts = self.doubts.iter().copied().chain(found.doubts).collect();
         found.doubts = doubts;

@@ -279,7 +279,12 @@ fn doubts_are_said_once_wherever_the_curve_is() {
     let project = bounce();
     let analysis = analyse(&project);
     let mut fit = analysis.fit(RISE).unwrap();
-    fit.doubts = vec![Doubt::TooShort, Doubt::Linked, Doubt::Misses];
+    fit.doubts = vec![
+        Doubt::TwiceEachSwing,
+        Doubt::TooShort,
+        Doubt::Linked,
+        Doubt::Misses,
+    ];
     let table = analysis.table_with_fit(RISE, &fit);
     let mut graph = drawn(&project, RISE);
     let between = analysis.fitted_between(RISE);
@@ -289,7 +294,8 @@ fn doubts_are_said_once_wherever_the_curve_is() {
     let draw = |graph| printed(&svg(&table, graph, Decimal::Point).unwrap());
     let page = page(&table, Some(&graph));
     let page: Vec<String> = page.into_iter().map(|(_, words)| words).collect();
-    let warning = format!("Warning: {}", Doubt::Misses);
+    let [twice, warning] =
+        [Doubt::TwiceEachSwing, Doubt::Misses].map(|doubt| format!("Warning: {doubt}"));
     for (text, uncertainty) in [
         (csv(&table, Decimal::Point), "± is half the width"),
         (clipboard(&table, Decimal::Point), "± is half the width"),
@@ -297,12 +303,14 @@ fn doubts_are_said_once_wherever_the_curve_is() {
         (draw(&graph), "Error bars show"),
         (draw(&left_over), "Error bars show"),
     ] {
-        // The warning, and what ± means for the points.
-        let order = [warning.as_str(), uncertainty];
+        // The warnings, and what ± means for the points.
+        let order = [twice.as_str(), warning.as_str(), uncertainty];
         let places = order.map(|words| text.find(words));
         assert!(places.iter().all(Option::is_some), "{order:?} in {text}");
         assert!(places.is_sorted(), "{places:?} in {text}");
-        assert_eq!(text.matches(&Doubt::Misses.to_string()).count(), 1);
+        for doubt in [Doubt::TwiceEachSwing, Doubt::Misses] {
+            assert_eq!(text.matches(&doubt.to_string()).count(), 1);
+        }
         assert!(!text.contains("may be too small"), "{text}");
     }
     // Without the warning, the others help to read the uncertainties.

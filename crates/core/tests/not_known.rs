@@ -140,14 +140,19 @@ fn a_run_off_a_curve_that_misses_is_off_by_an_uncertain_distance_too() {
 
 #[test]
 fn no_uncertainty_is_said_to_be_too_small_once_a_curve_misses() {
-    let all = [Doubt::TooShort, Doubt::Linked, Doubt::Misses];
+    let all = [
+        Doubt::TooShort,
+        Doubt::Linked,
+        Doubt::Misses,
+        Doubt::TwiceEachSwing,
+    ];
     let said = |all: &[Doubt]| -> Vec<Doubt> {
         let worth = |doubt: &Doubt| doubt.is_worth_saying(all);
         all.iter().copied().filter(worth).collect()
     };
-    assert_eq!(said(&all), [Doubt::Misses]);
+    assert_eq!(said(&all), all[2..]);
     assert_eq!(said(&all[..2]), all[..2]);
-    assert_eq!(all.map(Doubt::is_warning), [false, false, true]);
+    assert_eq!(all.map(Doubt::is_warning), [false, false, true, true]);
     // The wrong object matters more than the wrong curve, and takes nothing from it.
     let wrong = [Doubt::HardlyMoved, Doubt::Misses, Doubt::Linked];
     assert_eq!(said(&wrong), wrong[..2]);

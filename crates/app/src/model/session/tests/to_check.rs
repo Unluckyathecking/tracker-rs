@@ -61,3 +61,37 @@ fn a_curve_through_places_to_check_says_so_before_anything_else() {
     s.set_curve(None);
     assert!(!says(&s));
 }
+
+/// Places that may be wrong come first, and then what to do about the wrong period. That the
+/// curve misses is true of every real swing.
+#[test]
+fn the_height_of_a_swing_is_told_between_places_to_check_and_a_curve_that_misses() {
+    let mut s = session();
+    set_length(&mut s, "1");
+    s.track(0, circle(place(0)));
+    let run = started(&mut s);
+    for frame in 0..47 {
+        let mut mark = tracked(frame, 0, run);
+        let turns = 2.0 * mark.time;
+        let angle = 0.5 * (-0.3 * mark.time).exp() * (std::f64::consts::TAU * turns).cos();
+        mark.pixel = Point::new(320.0 + 200.0 * angle.sin(), 60.0 + 200.0 * angle.cos());
+        s.follow_step(&step(frame, Ok(mark)));
+    }
+    for frame in 47..57 {
+        missed(&mut s, frame, Miss::Unlike);
+    }
+    s.follow_ended();
+    s.caught_up();
+    s.draw(Kind::Position, Way::Up);
+    s.set_curve(Some(Model::Sine));
+    let warnings = s.warnings();
+    let starts = [
+        "The curve uses 5 unchecked places",
+        "For the period of the swing",
+        "The curve misses",
+    ];
+    for (warning, start) in warnings.iter().zip(starts) {
+        assert!(warning.starts_with(start), "{warnings:?}");
+    }
+    assert!(warnings.len() >= starts.len(), "{warnings:?}");
+}

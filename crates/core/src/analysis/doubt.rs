@@ -8,7 +8,7 @@ impl Doubt {
     /// Whether it is a warning. The others only help to read the uncertainties.
     pub fn is_warning(self) -> bool {
         match self {
-            Self::HardlyMoved | Self::Misses => true,
+            Self::HardlyMoved | Self::Misses | Self::TwiceEachSwing => true,
             Self::Linked | Self::TooShort => false,
         }
     }
@@ -18,8 +18,9 @@ impl Doubt {
         self == Self::HardlyMoved
     }
 
-    /// Whether to say it when `all` of these are known. The others say that uncertainties may
-    /// be too small, and none are given once the curve is known to miss the points.
+    /// Whether to say it when `all` of these are known. All but the warnings say that
+    /// uncertainties may be too small, and none are given once the curve is known to miss the
+    /// points.
     pub fn is_worth_saying(self, all: &[Self]) -> bool {
         self.is_warning() || !all.contains(&Self::Misses)
     }

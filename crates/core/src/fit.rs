@@ -97,6 +97,14 @@ pub enum Doubt {
         "The uncertainty may be too small, because there are too few points to tell. Mark more points if you can. Long stretches on one side of the curve may mean it is the wrong shape. If you see that, try another curve."
     )]
     TooShort,
+    /// The height of a pendulum gives half the period of its swing. The value and its
+    /// uncertainty are right for the height. Only
+    /// [`Analysis::fit`](crate::analysis::Analysis::fit) can tell, as it also has the sideways
+    /// position.
+    #[error(
+        "For the period of the swing, use the sideways position. Height goes through two cycles in each full swing, there and back."
+    )]
+    TwiceEachSwing,
 }
 
 #[derive(Clone, Copy, Debug, Error, PartialEq, Eq)]
