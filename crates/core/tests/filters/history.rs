@@ -318,3 +318,30 @@ fn holding_too_many_large_pictures_is_refused() {
     let many = vec![strobe(9, 50, Object::Dark); 4];
     assert!(Chain::new(&many, clip(1920, 1080, 900)).is_err());
 }
+
+#[test]
+fn one_picture_cannot_take_endless_work() {
+    // Small enough for the memory limit. A jump to a late frame would need 16 x 49
+    // earlier ones, and add up 294,800 pictures.
+    let clip = Clip {
+        width: 750,
+        height: 565,
+        frames: 900,
+    };
+    let make = |filters: &[Filter]| Chain::new(filters, clip);
+    let long = average(50, Combine::Mean);
+    let error = make(&vec![long.clone(); 16]).err().unwrap();
+    assert!(error.to_string().contains("too many frames"), "{error}");
+    // 50 for the last and 50 for each of those is 2,550. A third adds 99 x 50.
+    assert!(make(&vec![long.clone(); 2]).is_ok());
+    assert!(make(&vec![long.clone(); 3]).is_err());
+    assert!(make(&vec![average(5, Combine::Mean); 16]).is_ok());
+    // Flashes far apart share few frames, so each strobe multiplies the work.
+    let flashes = [1, 5, 25, 125].map(|every| strobe(every, 5, Object::Dark));
+    assert!(make(&flashes).is_ok());
+    let flashes = [1, 5, 25, 125].map(|every| strobe(every, 20, Object::Dark));
+    assert!(make(&flashes).is_err());
+    // A short video has few frames to combine.
+    let short = Clip { frames: 3, ..clip };
+    assert!(Chain::new(&vec![long; 16], short).is_ok());
+}

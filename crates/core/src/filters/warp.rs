@@ -24,6 +24,9 @@ struct Place {
 const WHOLE: u32 = 1 << 11;
 const OUTSIDE: u32 = u32::MAX;
 
+/// For every filter that draws with a [`Warp`].
+pub(super) const SMALL: &str = "Redrawing the picture makes small objects less exact. The centre of one with a radius of 3 pixels can be out by up to about 0.3 of a pixel going by its colour, or 0.07 going by its brightness. With a radius of 10 or more, it is up to 0.12 or 0.04.";
+
 impl Warp {
     /// What a table for pictures like these takes: one place for every value.
     pub fn bytes(clip: Clip) -> f64 {

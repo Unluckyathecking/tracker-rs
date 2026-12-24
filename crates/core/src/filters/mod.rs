@@ -36,7 +36,7 @@ pub use player::Player;
 
 use crate::calibration::CalibrationError;
 use crate::image::Yuv;
-use chain::{MOST_BYTES, MOST_FILTERS};
+use chain::{MOST_BYTES, MOST_COMBINED, MOST_FILTERS};
 use moves::Moves;
 use serde::{Deserialize, Serialize};
 use std::ops::RangeInclusive;
@@ -175,8 +175,9 @@ trait Step: Send + Sync {
     fn greys(&self, old: Greys) -> Greys;
 
     /// What to tell someone who tracks an object in these pictures, made from ones
-    /// with brightness `old`. `None` only if a tracked position stays right to about
-    /// a tenth of a pixel, or moves as `moves` says.
+    /// with brightness `old`. `None` only if the centre of a ball on a plain
+    /// background stays within 0.15 of a pixel of where `moves` puts it, down to a
+    /// radius of 3 and by colour as well as by brightness.
     fn caution(&self, old: Greys) -> Option<&'static str>;
 }
 
@@ -195,6 +196,11 @@ pub enum FilterError {
         MOST_BYTES / 1e6
     )]
     TooMuchMemory,
+    #[error(
+        "These filters combine too many frames. Showing one could mean combining more than {} pictures. Combine fewer frames, or use fewer of the filters that combine them.",
+        MOST_COMBINED
+    )]
+    TooMuchWork,
     #[error("The video has no pictures to filter.")]
     NoPictures,
     #[error("The video has no such frame.")]

@@ -145,6 +145,14 @@ fn worst(filter: &Filter, around: f64, draw: impl Fn(Point) -> Yuv) -> [f64; 2] 
 }
 
 #[test]
+fn redrawing_warns_about_small_objects() {
+    let count = |filter| Chain::new(&[filter], CLIP).unwrap().cautions().len();
+    assert_eq!(count(unbend(0.0)), 0);
+    assert_eq!(count(unbend(-0.1)), 1);
+    assert_eq!(count(Filter::Straighten(straighten())), 1);
+}
+
+#[test]
 fn a_ball_seen_through_a_lens_returns_to_its_true_place() {
     for radius in [3.0, 12.0] {
         for bulge in [-0.5, -0.2, 0.2, 0.5] {

@@ -1,6 +1,6 @@
 //! Straightening a tilted view.
 
-use super::warp::Warp;
+use super::warp::{SMALL, Warp};
 use super::{BLACK, Clip, Describe, FilterError, Greys, Moves, Step};
 use crate::calibration::{Calibration, Lens, Scale};
 use crate::geom::Point;
@@ -125,7 +125,7 @@ impl Step for Straightened {
     }
 
     fn caution(&self, _: Greys) -> Option<&'static str> {
-        None
+        Some(SMALL)
     }
 
     fn moves(&self) -> Option<&dyn Moves> {

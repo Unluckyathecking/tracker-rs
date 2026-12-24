@@ -2,6 +2,7 @@
 
 use super::{BLACK, Filter, FilterError, Greys, Step, WHITE};
 use crate::image::Yuv;
+use std::collections::BTreeSet;
 use std::sync::Arc;
 use std::thread;
 
@@ -10,6 +11,9 @@ use std::thread;
 /// and for large tables. Small ones, under about 2 MB a filter, are not counted.
 pub(super) const MOST_BYTES: f64 = 512e6;
 pub(super) const MOST_FILTERS: usize = 16;
+/// Likewise for time. This many pictures of 1920 x 1080 take about a second to
+/// combine on one thread. Two filters of 50 frames each, one after the other, need 2,550.
+pub(super) const MOST_COMBINED: usize = 3000;
 
 /// The size and number of the pictures going into a filter.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -75,6 +79,9 @@ impl Chain {
                 caution,
             });
         }
+        if combines_too_many(&stages, source.frames - 1) {
+            return Err(FilterError::TooMuchWork);
+        }
         Ok(Self { source, stages })
     }
 
@@ -114,6 +121,27 @@ fn fits(bytes: f64) -> Result<(), FilterError> {
         return Err(FilterError::TooMuchMemory);
     }
     Ok(())
+}
+
+/// Whether making frame `index` with nothing held would read too many pictures, in
+/// the filters that combine several. The last frame is about the most work, as every
+/// frame before it exists.
+fn combines_too_many(stages: &[Stage], index: usize) -> bool {
+    let mut wanted = BTreeSet::from([index]);
+    let mut read = 0;
+    for stage in stages.iter().rev().filter(|s| s.step.most_needed() > 1) {
+        let mut before = BTreeSet::new();
+        for index in wanted {
+            let needs = stage.step.needs(index);
+            read += needs.len();
+            if read > MOST_COMBINED {
+                return true;
+            }
+            before.extend(needs);
+        }
+        wanted = before;
+    }
+    false
 }
 
 impl Stage {

@@ -1,6 +1,6 @@
 //! Correcting a bulging lens.
 
-use super::warp::Warp;
+use super::warp::{SMALL, Warp};
 use super::{BLACK, Clip, Describe, FilterError, Greys, Moves, Step, within};
 use crate::calibration::{Calibration, Lens, Mapping};
 use crate::geom::Point;
@@ -100,7 +100,7 @@ impl Step for Unbent {
     }
 
     fn caution(&self, _: Greys) -> Option<&'static str> {
-        None
+        (self.lens.bulge != 0.0).then_some(SMALL)
     }
 
     fn moves(&self) -> Option<&dyn Moves> {

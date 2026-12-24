@@ -1,6 +1,6 @@
 //! Filters that move places, and what they do to marks and the calibration.
 
-use crate::tools::{at, centroid, centroid_in, coloured, filtered, grain, places, plain, player};
+use crate::tools::{at, centroid_in, coloured, filtered, grain, places, plain, player};
 use std::slice::from_ref;
 use tracker_core::calibration::{Calibration, Lens, Scale};
 use tracker_core::filters::{
@@ -146,29 +146,34 @@ fn a_ball_goes_where_its_mark_goes() {
 fn filters_without_a_caution_leave_a_moving_ball_in_place() {
     let place = |i: usize| Point::new(50.3 + 4.0 * i as f64, 60.6);
     let shown = |scene: &Scene| -> Vec<Yuv> { (0..6).map(|i| at(scene, place(i))).collect() };
-    let scene = plain(true);
-    let empty = Scene {
-        radius: 0.0,
-        ..scene.clone()
-    };
-    let (with, without) = (shown(&scene), shown(&empty));
-    for filter in Filter::examples(CLIP) {
-        // These change the shape of a ball drawn round, and so have their own tests.
-        if matches!(filter, Filter::Straighten(_) | Filter::Unbend(_)) {
-            continue;
+    for (radius, limits) in [(12.0, [0.02, 0.06]), (3.0, [0.07, 0.15])] {
+        let scene = coloured(radius);
+        let empty = Scene {
+            radius: 0.0,
+            ..scene.clone()
+        };
+        let (with, without) = (shown(&scene), shown(&empty));
+        for filter in Filter::examples(CLIP) {
+            let chain = Chain::new(from_ref(&filter), CLIP).unwrap();
+            if !chain.cautions().is_empty() {
+                continue;
+            }
+            let mut ball = filtered(from_ref(&filter), &with, 5);
+            let behind = filtered(from_ref(&filter), &without, 5);
+            for (new, old) in ball.data.iter_mut().zip(&behind.data) {
+                *new = new.abs_diff(*old);
+            }
+            let expected = moved(&chain, place(5));
+            for (plane, limit) in limits.into_iter().enumerate() {
+                // Greyscale leaves no colour to go by.
+                if ball.plane(plane).0.iter().all(|v| *v == 0) {
+                    continue;
+                }
+                let off = centroid_in(&ball, plane, 0.0, expected, radius + 18.0);
+                let off = off.distance(expected);
+                assert!(off < limit, "{filter:?}, radius {radius}: {off}");
+            }
         }
-        let chain = Chain::new(from_ref(&filter), CLIP).unwrap();
-        if !chain.cautions().is_empty() {
-            continue;
-        }
-        let mut ball = filtered(from_ref(&filter), &with, 5);
-        let behind = filtered(from_ref(&filter), &without, 5);
-        for (new, old) in ball.data.iter_mut().zip(&behind.data) {
-            *new = new.abs_diff(*old);
-        }
-        let expected = moved(&chain, place(5));
-        let off = centroid(&ball, 0.0, expected, 30.0).distance(expected);
-        assert!(off < 0.02, "{filter:?}: {off}");
     }
 }
 
