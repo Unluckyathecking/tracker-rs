@@ -5,7 +5,7 @@
 mod graph;
 mod text;
 
-pub use graph::{BestFit, FitValue, Graph, GraphError, svg};
+pub use graph::{BestFit, FONT_LICENCE, FitValue, Graph, GraphError, png, svg};
 pub use text::{clipboard, csv};
 
 use crate::table::{Cells, Column, Table};
