@@ -366,7 +366,7 @@ fn a_curve_that_misses_the_points_gets_a_warning_and_shows_by_how_much() {
     assert_eq!(said.notes.matches(meaning).count(), 1, "{}", said.notes);
     let table = folder.read("a.csv");
     assert_eq!(table.matches(warning).count(), 1, "{table}");
-    assert!(table.contains("\"Distance from the curve / m\",\"± Distance"));
+    assert!(table.contains("\"Distance in y from the line / m\",\"± Distance"));
     assert_eq!(table.lines().count(), 1 + demo::FRAMES);
 
     let said = folder.works(&with(&["--fit", "y=parabola", "--csv", "b.csv"]));

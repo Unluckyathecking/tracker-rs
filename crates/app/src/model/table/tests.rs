@@ -2,6 +2,7 @@ use super::*;
 use crate::model::testing::{opened, tracked};
 use crate::model::{Kind, Way};
 use tracker_core::calibration::Scale;
+use tracker_core::fit::Model;
 use tracker_core::geom::Point;
 use tracker_core::project::TrackedObject;
 use tracker_core::table::{CHECK, Value};
@@ -50,8 +51,12 @@ fn column(view: &View, name: &str) -> usize {
 
 /// As a spreadsheet reads what is pasted, where quotes hold a cell together.
 fn cells(text: &str) -> Vec<Vec<String>> {
+    cells_between(text, b'\t')
+}
+
+fn cells_between(text: &str, delimiter: u8) -> Vec<Vec<String>> {
     let mut reader = csv::ReaderBuilder::new()
-        .delimiter(b'\t')
+        .delimiter(delimiter)
         .has_headers(false)
         .from_reader(text.as_bytes());
     let rows = reader.records().map(|row| row.unwrap());
@@ -345,4 +350,56 @@ fn a_clip_without_points_has_an_empty_table() {
     assert!(view.lines.is_empty() && !sheet.can_copy(&view));
     assert!(sheet.copy(&view, Style::Full).is_none());
     assert_eq!((view.frame(0), view.next_gap(0)), (None, None));
+}
+
+#[test]
+fn the_distance_from_a_curve_is_beside_the_points_that_it_goes_through() {
+    let headings = |view: &View| -> Vec<_> {
+        let columns = 0..view.table.columns().len();
+        columns.map(|column| view.heading(column)).collect()
+    };
+    let mut session = session(0..10, &[4]);
+    session.draw(Kind::Position, Way::Up);
+    let mut sheet = Sheet::default();
+    let plain = headings(&sheet.view(&session));
+    assert!(!plain.iter().any(|heading| heading.contains("Distance")));
+
+    session.set_curve(Some(Model::Parabola));
+    let rows = &session.analysis().rows;
+    let ends = (rows[2].state.time, rows[7].state.time);
+    session.set_stretch(Some(ends));
+    let view = sheet.view(&session);
+    let heading = "Distance in y from the parabola / m";
+    assert!(headings(&view).contains(&heading.to_owned()));
+    assert!(view.choices.iter().any(|choice| choice.label == heading));
+    let distance = column(&view, Analysis::LEFT_OVER);
+    let says = |row| view.text(row, distance, Decimal::Point);
+    // Frame 4 is left out, so the eighth point in use is in frame 8.
+    let compared: Vec<_> = (0..10).filter(|&row| !says(row).is_empty()).collect();
+    assert_eq!(compared, [2, 3, 5, 6, 7, 8]);
+    assert!(says(3).contains('±'), "{}", says(3));
+    let why = |row| view.why_empty(row, distance).unwrap();
+    assert!(why(4).contains("left out") && why(9).contains("not compared"));
+    // What a tool has is still told apart from it.
+    let twice = column(&view, "Twice");
+    assert_eq!(view.text(5, twice, Decimal::Point), "10");
+    assert!(
+        view.notes
+            .join(" ")
+            .contains("For distances from the curve")
+    );
+
+    let saved = cells_between(&session.table_text(), b',');
+    let at = saved[0].iter().position(|name| name == heading).unwrap();
+    let filled: Vec<_> = (0..10)
+        .filter(|row| !saved[row + 1][at].is_empty())
+        .collect();
+    assert_eq!(filled, compared);
+
+    // Another curve is another heading, and no curve is no column.
+    session.set_curve(Some(Model::Line));
+    let line = "Distance in y from the line / m".to_owned();
+    assert!(headings(&sheet.view(&session)).contains(&line));
+    session.set_curve(None);
+    assert_eq!(headings(&sheet.view(&session)), plain);
 }

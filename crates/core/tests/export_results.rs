@@ -283,7 +283,7 @@ fn what_is_left_over_is_drawn_about_a_level_line() {
         words.contains("The curve") && !words.contains("Best fit"),
         "{words}"
     );
-    assert!(words.contains("Distance from the curve / m"), "{words}");
+    assert!(words.contains("Distance in y from the line / m"), "{words}");
     assert!(xlsx(&table, &Origin::default(), Some(&graph)).is_ok());
     // Without a curve there is nothing left over.
     let error = Graph::of_left_over(&analysis.table()).unwrap_err();

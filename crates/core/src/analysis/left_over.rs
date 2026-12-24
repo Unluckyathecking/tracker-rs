@@ -22,7 +22,8 @@ pub struct LeftOver {
 }
 
 impl Analysis {
-    /// The last column of [`Analysis::table_with_fit`].
+    /// The name of the last column of [`Analysis::table_with_fit`]. Its heading says which
+    /// curve it is.
     pub const LEFT_OVER: &'static str = "Distance from the curve";
 
     /// What to ask beside a graph of [`Analysis::left_over`]. It never says what to
@@ -64,7 +65,9 @@ impl Analysis {
             .collect();
         let frames = self.lines().into_iter().map(|line| line.frame());
         let values = frames.map(|frame| Value::measured(*left.get(&frame)?));
-        let column = Column::numbers(Self::LEFT_OVER, "", &self.unit, values);
+        let (along, curve) = (choice.quantity().symbol(), choice.model.name());
+        let heading = format!("Distance in {along} from the {}", curve.to_lowercase());
+        let column = Column::numbers(Self::LEFT_OVER, &heading, &self.unit, values);
         let table = self.table().with_column(column.with_note(OWN_ERROR));
         table
             .expect("the column has an entry for each line")

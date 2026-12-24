@@ -250,6 +250,21 @@ fn columns_are_chosen_from_a_list_that_stays_open() {
     }
 }
 
+#[test]
+fn a_curve_adds_how_far_each_point_is_from_it() {
+    for size in [LAPTOP_AT_200, LAPTOP] {
+        let mut person = Person::at(size);
+        graph_the_sample(&mut person);
+        person.click("Parabola");
+        person.click("Table");
+        let heading = "Distance in y from the parabola / m";
+        let has = |line: &str| line.contains(&format!("{heading}: "));
+        assert!(rows(&person).iter().all(|row| has(&row.0)), "at {size}");
+        person.press_with(Modifiers::COMMAND, Key::Z);
+        assert!(rows(&person).iter().all(|row| !has(&row.0)), "at {size}");
+    }
+}
+
 /// No mouse at all.
 #[test]
 fn the_table_can_be_used_with_the_keyboard() {

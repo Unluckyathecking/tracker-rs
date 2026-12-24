@@ -211,7 +211,8 @@ impl View {
         let usual = [Quantity::X, Quantity::Y, session.quantity()].map(Quantity::column);
         let is_shown = |k: usize| {
             let ticked = sheet.ticked.get(&columns[k].name).copied();
-            ticked.unwrap_or(k >= own || usual.contains(&k))
+            let is_asked_for = k >= own || columns[k].name == Analysis::LEFT_OVER;
+            ticked.unwrap_or(is_asked_for || usual.contains(&k))
         };
         let others = || (0..columns.len()).filter(|&k| k != Analysis::TIME_COLUMN);
         let choices = others().map(|k| choice(&columns[k], is_shown(k)));
@@ -303,6 +304,8 @@ impl View {
             Some("This point is left out, so nothing is worked out from it.")
         } else if source >= self.own {
             Some("The tool has nothing for this point.")
+        } else if self.table.columns()[column].name == Analysis::LEFT_OVER {
+            Some("This point is not compared with the curve.")
         } else if source >= Quantity::Vx.column() && source <= Quantity::Acceleration.column() {
             Some(
                 "This needs at least three points that were all tracked from the same click, \
@@ -373,9 +376,11 @@ fn notes(analysis: &Analysis, table: &Table) -> Vec<String> {
 }
 
 fn choice(column: &Column, is_shown: bool) -> Choice {
-    let label = match column.symbol.as_str() {
-        "" => column.heading(),
-        _ => format!("{} ({})", column.name, column.heading()),
+    let is_in_words = column.symbol.is_empty() || column.name == Analysis::LEFT_OVER;
+    let label = if is_in_words {
+        column.heading()
+    } else {
+        format!("{} ({})", column.name, column.heading())
     };
     Choice {
         name: column.name.clone(),

@@ -120,7 +120,7 @@ fn the_table_has_it_for_the_points_that_were_fitted() {
     let last = plain.columns().len();
     assert_eq!(table.columns()[..last], *plain.columns());
     let column = table.column(last).unwrap();
-    assert_eq!(column.heading(), "Distance from the curve / px");
+    assert_eq!(column.heading(), "Distance in x from the line / px");
     let known = analysis.left_over(choice, &fit);
     assert_eq!(known.len(), 10);
     for frame in 0..16 {
