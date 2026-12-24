@@ -30,11 +30,7 @@ pub fn show(ui: &mut Ui, session: &mut Session, screen: &mut Screen, tools: &mut
     let response = canvas(ui, session, view, takes_clicks);
     // Outside the window a drag goes on, though the button counts as down on nothing.
     let is_down = response.is_pointer_button_down_on() || response.dragged();
-    let is_held = takes_clicks && is_down;
-    if std::mem::replace(&mut screen.is_held, is_held) && !is_held {
-        // A picture may have come meanwhile.
-        ui.ctx().request_repaint();
-    }
+    let was_held = std::mem::replace(&mut screen.is_held, takes_clicks && is_down);
     let target = if in_hand {
         touch::act(ui, &response, session, screen, view, tools)
     } else {
@@ -43,6 +39,10 @@ pub fn show(ui: &mut Ui, session: &mut Session, screen: &mut Screen, tools: &mut
     };
     overlay::show(ui, session, screen, view);
     tools.paint(ui, view, session, screen, target.filter(|_| in_hand));
+    if was_held && !screen.is_held {
+        // A picture may have come meanwhile.
+        ui.ctx().request_repaint();
+    }
     if screen.is_blank() {
         say_blank(ui, view);
     }
@@ -130,6 +130,13 @@ fn drag_line(ui: &Ui, response: &Response, session: &mut Session, screen: &mut S
         session.draw_line(view.to_video(from), view.to_video(to));
     }
     if response.drag_stopped() {
+        // On a slow computer the last movement comes together with the release, which
+        // has no press any more.
+        if session.is_drafting()
+            && let (Some((from, _)), Some(to)) = (session.line(), ends.1)
+        {
+            session.draw_line(from, view.to_video(to));
+        }
         session.finish_line();
         screen.wants_length = session.is_drafting();
     }

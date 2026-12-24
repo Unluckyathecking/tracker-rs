@@ -7,6 +7,7 @@ use super::view::View;
 use crate::model::Session;
 use crate::tools::{Plugin, Touch};
 use eframe::egui::{Button, Key, RichText, ScrollArea, TextEdit, Ui, vec2};
+use std::cell::Cell;
 use tracker_core::geom::Point;
 
 pub struct Toolbox {
@@ -98,12 +99,13 @@ impl Toolbox {
         ui: &Ui,
         view: View,
         session: &mut Session,
-        screen: &Screen,
+        screen: &mut Screen,
         aim: Option<Point>,
     ) {
         let can_use = |tool: &dyn Plugin, session: &Session| {
             session.in_hand() == Some(tool.key()) && tool.why_not(session).is_none()
         };
+        let is_held = Cell::new(screen.is_held);
         for tool in &mut self.tools {
             let is_active = can_use(&**tool, session);
             let canvas = Canvas {
@@ -112,9 +114,11 @@ impl Toolbox {
                 frame: screen.shown(),
                 aim: aim.filter(|_| is_active),
                 is_active,
+                is_held: &is_held,
             };
             tool.paint(&canvas, session);
         }
+        screen.is_held = is_held.get();
     }
 
     pub fn has_panel(&self, session: &Session) -> bool {

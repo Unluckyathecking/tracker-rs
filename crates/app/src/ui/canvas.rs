@@ -5,6 +5,7 @@ use super::theme::palette;
 use super::view::View;
 use super::widgets::handle;
 use eframe::egui::{Color32, Painter, Pos2, Ui};
+use std::cell::Cell;
 use tracker_core::geom::Point;
 
 pub struct Canvas<'a> {
@@ -18,6 +19,8 @@ pub struct Canvas<'a> {
     /// Whether the tool is in use. If not, it should draw only what it has found, and
     /// thinly.
     pub is_active: bool,
+    /// Whether the button is down on a handle, so that the picture has to stay.
+    pub(super) is_held: &'a Cell<bool>,
 }
 
 /// What was done to a handle.
@@ -72,6 +75,9 @@ impl Canvas<'_> {
         let place = self.to_screen(at);
         let handle = handle(self.ui, place, name, self.view.scale);
         handle.paint(self.ui, place, self.colour());
+        if handle.is_held() {
+            self.is_held.set(true);
+        }
         Grip {
             to: handle.moved.map(|by| self.view.to_video(place + by)),
             is_let_go: handle.is_let_go(),
