@@ -43,6 +43,8 @@ fn settings_from_a_file_are_checked() {
     for saved in [
         r#"{"Levels":{"brightness":0,"contrast":0}}"#,
         r#"{"Levels":{"brightness":1e9,"contrast":1}}"#,
+        r#"{"Shades":{"shadows":1.5,"highlights":0}}"#,
+        r#"{"Shades":{"shadows":0,"highlights":-2}}"#,
     ] {
         let filter: Filter = serde_json::from_str(saved).unwrap();
         let error = Chain::new(&[filter], clip).err();
