@@ -482,6 +482,8 @@ fn all_stretches(
     }
 }
 
+static TRACE: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+
 fn falls(part: u64, big: bool) {
     let blur = Causes {
         blur: true,
@@ -522,7 +524,10 @@ fn falls(part: u64, big: bool) {
     ];
 
     for (name, causes) in &kinds {
-        for seed in (500..580).chain(600..680).filter(|n| n % 4 == part) {
+        for seed in (500..580)
+            .chain(600..680)
+            .filter(|n| n % 4 == part && (!TRACE.get().unwrap_or(&false) || [612, 619].contains(n)))
+        {
             let scene = fall(seed, *causes);
             let rate = if causes.slow_rate { 30.0 } else { 60.0 };
             let pictures: Vec<Yuv> = (0..40)
@@ -618,6 +623,20 @@ fn student(
         project.record(0, &step(from, Ok(mark)));
         for k in from + 1..pictures.len() {
             let found = follower.step(pictures[k].clone(), time(k));
+            if TRACE.get().is_some() {
+                let off = found.as_ref().map(|m| {
+                    (
+                        m.pixel,
+                        m.pixel.distance(truths[k] + misses[from]) / radius,
+                        m.radius,
+                        m.cov.sigma_max(),
+                    )
+                });
+                println!(
+                    "TRACE|{head}|{at_first}|from {from} r {radius:.2} given {:.2}|{k}|true {:.1} {:.1}|{off:?}",
+                    given[from], truths[k].x, truths[k].y
+                );
+            }
             project.record(0, &step(k, found));
             if follower.gave_up() {
                 break;
@@ -728,6 +747,10 @@ fn lab() {
             s.spawn(move || match std::env::var("WHICH").unwrap().as_str() {
                 "falls" => falls(part, false),
                 "big" => falls(part, true),
+                "trace" => {
+                    TRACE.get_or_init(|| true);
+                    falls(part, true);
+                }
                 _ => {
                     good(part, true, 11_000..11_300);
                     good(part, false, 11_000..11_200);

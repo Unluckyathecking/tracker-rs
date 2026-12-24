@@ -12,7 +12,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        which: [falls, big]
+        which: [trace]
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
