@@ -199,6 +199,18 @@ impl Calibration {
             }
         }
     }
+
+    /// What [`Calibration::scale_uncertainty`] cannot tell, as a sentence for the user. A
+    /// kind of scale that settles one of these has only to leave it out here.
+    pub fn not_covered(&self) -> String {
+        const DISTANCE: &str = "a scale nearer to the camera or further away than the object";
+        const LENS: &str = "a lens that bends the picture";
+        let limits = match self.scale {
+            None => return String::new(),
+            Some(Scale::Line { .. } | Scale::Rectangle { .. }) => [DISTANCE, LENS],
+        };
+        format!("The uncertainty does not cover {}.", limits.join(", or "))
+    }
 }
 
 fn scaling(k: f64) -> Matrix3<f64> {
