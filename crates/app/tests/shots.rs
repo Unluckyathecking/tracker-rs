@@ -3,7 +3,7 @@
 #[allow(dead_code)]
 mod person;
 
-use eframe::egui::{Key, vec2};
+use eframe::egui::{Key, Modifiers, vec2};
 use person::Person;
 use std::path::Path;
 use tracker_app::native::RULE;
@@ -59,6 +59,21 @@ fn plan(name: &str, look: &str, scale: f32) {
     person.press(Key::Escape);
     note(&mut person, "wait 1".into());
     shot(&mut person, "5-graph");
+    person.press(Key::Home);
+    for _ in 0..40 {
+        person.press(Key::ArrowRight);
+    }
+    person.press_with(Modifiers::COMMAND, Key::T);
+    person.did.pop();
+    note(&mut person, "key ctrl+t".into());
+    person.type_text("collision");
+    person.press(Key::Enter);
+    person.click("It bounced at frame 40");
+    note(&mut person, "wait 1".into());
+    shot(&mut person, "6-bounce");
+    person.press(Key::Escape);
+    note(&mut person, "wait 1".into());
+    shot(&mut person, "7-bounce-graph");
     let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../shots");
     std::fs::write(
         folder.join(format!("{name}.plan")),
