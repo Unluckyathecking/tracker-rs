@@ -155,3 +155,52 @@ fn undo_before_anything_was_found_only_stops_the_run() {
     assert!(s.is_done(Step::Length));
     assert_eq!(s.aim(), Aim::Object(Tool::Follow));
 }
+
+/// Click in frame `start` and find the object only up to `end`.
+fn follow_and_lose(s: &mut Session, start: usize, end: usize) {
+    follow(s, start, end);
+    for frame in end..(end + 10).min(FRAMES) {
+        missed(s, frame, Miss::Unlike);
+    }
+    s.follow_ended();
+}
+
+#[test]
+fn a_click_that_adds_no_more_points_is_known() {
+    let mut s = lost();
+    assert!(!s.is_stuck());
+    follow_and_lose(&mut s, 20, 22);
+    assert!(!s.is_stuck(), "one more was found");
+    follow_and_lose(&mut s, 22, 23);
+    assert!(s.is_stuck());
+    assert_eq!((s.frame(), frames(&s).len()), (23, 23));
+    s.undo();
+    assert!(!s.is_stuck());
+
+    // The same places again are nothing new.
+    let mut s = lost();
+    follow_and_lose(&mut s, 10, 20);
+    assert!(s.is_stuck());
+    s.use_tool(Some(Tool::Mark));
+    assert!(!s.is_stuck());
+    s.click(20, place(20));
+    s.use_tool(Some(Tool::Follow));
+    assert!(!s.is_stuck(), "that was an earlier click");
+}
+
+#[test]
+fn a_click_in_the_last_frame_is_not_a_failure() {
+    let mut s = lost();
+    follow_and_lose(&mut s, FRAMES - 1, FRAMES);
+    assert!(s.trouble().is_none() && !s.is_stuck());
+}
+
+#[test]
+fn a_run_that_the_user_stops_is_not_a_failure() {
+    let mut s = lost();
+    s.show(25);
+    s.click(25, place(25));
+    started(&mut s);
+    s.stop();
+    assert!(!s.is_stuck());
+}

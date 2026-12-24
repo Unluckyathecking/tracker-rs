@@ -76,6 +76,7 @@ impl Session {
         let Some(change) = change else {
             return;
         };
+        self.found_nothing = false;
         self.work();
         if let (Some(fit), Some(axis)) = (self.object().fit, self.way().axis())
             && fit.axis != axis
