@@ -13,7 +13,8 @@ const LONGEST: usize = 50;
 /// Points to use on each side of one. Further ones say nothing about a gap this long.
 const SIDE: usize = 60;
 
-const TOO_LONG: &str = "This gap is too long to estimate. Place some points in it by hand instead.";
+const TOO_LONG: &str =
+    "This gap is too long to estimate. Place the missing points by hand, or leave the gap.";
 
 const TWO_CLICKS: &str = "The points before and after this gap come from different clicks, so they \
      can be about a pixel apart, and an estimate could be wrong. Place the missing points by hand \
