@@ -34,9 +34,22 @@ all = { level = "warn", priority = -1 }
 opt-level = 1
 debug = "line-tables-only"
 
+# Level 2 takes a quarter longer to build and does not make the window's tests faster.
 [profile.dev.package."*"]
-opt-level = 2
+opt-level = 1
 debug = false
+
+# The arithmetic behind fits and tracking.
+[profile.dev.package.nalgebra]
+opt-level = 2
+[profile.dev.package.simba]
+opt-level = 2
+[profile.dev.package.matrixmultiply]
+opt-level = 2
+[profile.dev.package.num-complex]
+opt-level = 2
+[profile.dev.package.num-traits]
+opt-level = 2
 
 [profile.release]
 lto = "thin"
