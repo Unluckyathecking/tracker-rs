@@ -280,6 +280,25 @@ mod tests {
         assert_eq!(folder.names(), ["x.json"]);
     }
 
+    #[cfg(windows)]
+    #[test]
+    fn a_file_held_open_elsewhere_is_left_whole() {
+        use std::os::windows::fs::OpenOptionsExt;
+        // Others may read and write, but not remove. Most programs open files so.
+        const READ_AND_WRITE: u32 = 1 | 2;
+        let folder = Folder::new("held");
+        let path = folder.put("x.json", "old");
+        let mut options = OpenOptions::new();
+        let options = options.read(true).share_mode(READ_AND_WRITE);
+        let held = options.open(&path).unwrap();
+        assert!(write_whole(&path, b"new").is_err());
+        assert_eq!(folder.text("x.json"), "old");
+        assert_eq!(folder.names(), ["x.json"]);
+        drop(held);
+        write_whole(&path, b"new").unwrap();
+        assert_eq!(folder.text("x.json"), "new");
+    }
+
     #[cfg(unix)]
     #[test]
     fn permissions_are_the_usual_ones_or_those_of_the_old_file() {
