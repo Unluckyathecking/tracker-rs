@@ -2,8 +2,10 @@
 //!
 //! Everything here returns text or bytes. Saving them is the caller's job.
 
+mod graph;
 mod text;
 
+pub use graph::{BestFit, FitValue, Graph, GraphError, svg};
 pub use text::{clipboard, csv};
 
 use crate::table::{Cells, Column, Table};
