@@ -1,0 +1,120 @@
+//! What is drawn to tell which circle is meant.
+
+use super::*;
+use eframe::egui::{Color32, Shape};
+
+fn shapes(person: &Person<'_>) -> Vec<Shape> {
+    fn open(shape: &Shape, all: &mut Vec<Shape>) {
+        match shape {
+            Shape::Vec(shapes) => shapes.iter().for_each(|shape| open(shape, all)),
+            shape => all.push(shape.clone()),
+        }
+    }
+    let mut all = Vec::new();
+    for clipped in &person.window.output().shapes {
+        open(&clipped.shape, &mut all);
+    }
+    all
+}
+
+/// Middle and radius of each full circle that is only an edge.
+fn rings(person: &Person<'_>) -> Vec<(Pos2, f32)> {
+    let read = |shape: &Shape| match shape {
+        Shape::Circle(c) if c.fill == Color32::TRANSPARENT => Some((c.center, c.radius)),
+        _ => None,
+    };
+    shapes(person).iter().filter_map(read).collect()
+}
+
+/// Dashes along the edge of this outline.
+fn dashes(person: &Person<'_>, outline: Object) -> usize {
+    let middle = person.on_screen(outline.centre);
+    let edge = person.on_screen(outline.centre + Point::new(outline.radius, 0.0));
+    let on_edge = |p: &Pos2| (p.distance(middle) - middle.distance(edge)).abs() < 1.0;
+    let is_dash = |shape: &&Shape| match shape {
+        Shape::LineSegment { points, .. } => points.iter().all(on_edge),
+        _ => false,
+    };
+    shapes(person).iter().filter(is_dash).count()
+}
+
+fn is_ringed(person: &Person<'_>, outline: Object) -> bool {
+    let middle = person.on_screen(outline.centre);
+    let edge = person.on_screen(outline.centre + Point::new(outline.radius, 0.0));
+    let reach = middle.distance(edge);
+    let is_it =
+        |(at, radius): (Pos2, f32)| at.distance(middle) < 0.5 && (radius - reach).abs() < 0.5;
+    rings(person).into_iter().any(is_it)
+}
+
+fn ask<'a>(size: Vec2, guess: Guess) -> (Person<'a>, Held) {
+    let (mut person, held) = person_at(size);
+    let at = person.on_screen(HERE);
+    move_to(&mut person, at);
+    quick_click(&mut person, at);
+    held.answer(guess);
+    pass(&mut person, 0.6);
+    (person, held)
+}
+
+#[test]
+fn a_rival_is_on_show_too_but_fainter() {
+    let (ball, shadow) = (
+        object(HERE, 30.0),
+        object(HERE + Point::new(70.0, 0.0), 32.0),
+    );
+    for size in [LAPTOP_AT_200, LAPTOP] {
+        let (mut person, held) = ask(size, Guess::Unclear(vec![ball, shadow]));
+        assert!(is_ringed(&person, ball) && dashes(&person, ball) == 0);
+        assert!(!is_ringed(&person, shadow) && dashes(&person, shadow) > 8);
+        assert!(person.sees("Which circle is the object?"), "at {size}");
+
+        // A click there only turns to it.
+        let there = person.on_screen(shadow.centre);
+        move_to(&mut person, there);
+        quick_click(&mut person, there);
+        pass(&mut person, 0.6);
+        assert!(held.followed().is_empty());
+        assert!(is_ringed(&person, shadow) && dashes(&person, ball) > 8);
+        assert!(dashes(&person, shadow) == 0);
+
+        // Where there is no rival, there is nothing to choose from.
+        let (person, _) = ask(size, Guess::Unclear(vec![ball]));
+        assert!(is_ringed(&person, ball) && dashes(&person, shadow) == 0);
+        assert!(person.sees("Is this the object?"));
+    }
+}
+
+/// The largest ring there is belongs to the enlarged picture.
+fn enlarged(person: &Person<'_>) -> (Pos2, f32) {
+    let largest = rings(person).into_iter().max_by(|a, b| a.1.total_cmp(&b.1));
+    largest.expect("a ring")
+}
+
+/// However small it is, and a click means what is seen under it.
+#[test]
+fn a_small_circle_is_judged_and_answered_enlarged() {
+    for size in [LAPTOP_AT_200, LAPTOP] {
+        for radius in [2.0, 4.0, 6.0] {
+            let ball = object(HERE, radius);
+            let when = format!("{radius} at {size}");
+            let (mut person, held) = ask(size, Guess::Unclear(vec![ball]));
+            let (middle, reach) = enlarged(&person);
+            let at = person.on_screen(HERE);
+            assert!(
+                reach > 15.0 && middle.distance(at) > 28.0,
+                "{when}: {reach}"
+            );
+            // A drag there would draw something else than it seems to.
+            drag(&mut person, middle, middle + Vec2::new(15.0, 0.0));
+            pass(&mut person, 0.6);
+            assert!(held.followed().is_empty(), "{when}");
+            assert_eq!(person.session().offered(), Some(ball), "{when}");
+            let edge = middle + Vec2::new(0.8 * reach, 0.0);
+            move_to(&mut person, edge);
+            quick_click(&mut person, edge);
+            assert_eq!(held.followed(), [Circle::Found(ball)], "{when}");
+            assert_eq!(held.looks().len(), 1, "{when}");
+        }
+    }
+}

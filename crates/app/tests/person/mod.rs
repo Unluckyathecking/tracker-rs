@@ -3,10 +3,12 @@
 pub mod sample;
 
 use eframe::egui::{
-    DroppedFile, Event, Key, Modifiers, PointerButton, Pos2, Role, UiBuilder, Vec2, pos2, vec2,
+    DroppedFile, Event, Key, Modifiers, PointerButton, Pos2, Rect, Role, UiBuilder, Vec2, pos2,
+    vec2,
 };
 use egui_kittest::Harness;
 use egui_kittest::kittest::{AccessKitNode, NodeT, Queryable};
+use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::thread::sleep;
@@ -75,6 +77,15 @@ impl Person<'_> {
         person
     }
 
+    /// Say how many actions it took so far, also when the test passes: a limit that holds
+    /// only because the program did not ask must not go unseen.
+    pub fn tell_actions(&self, what: &str, has_asked: bool) {
+        let asked = if has_asked { "asked" } else { "did not ask" };
+        // Unlike what is printed, this is not held back.
+        let line = format!("ACTIONS {what}: {}, {asked}\n", self.did.len());
+        std::io::stderr().write_all(line.as_bytes()).unwrap();
+    }
+
     /// Let a few frames pass. The window may keep repainting while it works.
     pub fn look(&mut self) {
         self.window.run_steps(4);
@@ -140,24 +151,33 @@ impl Person<'_> {
 
     /// Rest the pointer on the middle of the object and click it. If the program is not
     /// sure it asks, and a second click says yes. That one is made only if the circle on
-    /// show is round the object, as nobody would say yes to another.
-    pub fn click_the_circle_at(&mut self, at: Point) {
+    /// show is round the object, as nobody would say yes to another. Returns whether it
+    /// asked.
+    pub fn click_the_circle_at(&mut self, at: Point) -> bool {
         let on_screen = self.on_screen(at);
         self.window.event(Event::PointerMoved(on_screen));
         self.window.step();
         self.wait("a look there", |p| p.session().guess_here().is_some());
         let is_sure = self.session().found_here().is_some();
+        let graph = self.graph_rect();
         self.click_at(on_screen);
         if is_sure {
-            return;
+            return false;
         }
+        // Or the second click would be on something else.
+        let now = (self.on_screen(at), self.graph_rect());
+        assert_eq!(now, (on_screen, graph));
         let shown = self.session().offered().expect("a circle to say yes to");
         let off = shown.centre.distance(at);
-        assert!(
-            off < 0.25 * shown.radius,
-            "{off} from the middle: {shown:?}"
-        );
+        let is_round_it = off < 0.25 * shown.radius;
+        assert!(is_round_it, "{off} from the middle: {shown:?}");
         self.click_at(on_screen);
+        true
+    }
+
+    fn graph_rect(&self) -> Option<Rect> {
+        let is_graph = |node: &AccessKitNode<'_>| starts(node, "Graph of");
+        self.window.query_by(is_graph).map(|graph| graph.rect())
     }
 
     pub fn drag_on_video(&mut self, from: Point, to: Point) {
