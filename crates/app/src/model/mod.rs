@@ -12,7 +12,7 @@ mod length;
 mod pictures;
 mod session;
 #[cfg(test)]
-mod testing;
+pub(crate) mod testing;
 mod words;
 
 pub use desk::{Busy, Desk, Leaving, Request};

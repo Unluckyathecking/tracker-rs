@@ -1,0 +1,568 @@
+//! The engine with real files and a real ffmpeg.
+
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::thread;
+use std::time::{Duration, Instant};
+use tempfile::TempDir;
+use tracker_app::model::{Engine, Job, News, NoVideo, Opened, Picture, Version};
+use tracker_app::native::Native;
+use tracker_core::demo;
+use tracker_core::follow::Target;
+use tracker_core::image::Yuv;
+use tracker_core::project::Project;
+use tracker_core::video::{Codec, encode};
+
+const VERSION: Version = Version {
+    clip: 1,
+    revision: 1,
+};
+
+/// An engine and a folder with the sample clip in it.
+struct Bench {
+    native: Native,
+    folder: TempDir,
+}
+
+impl Bench {
+    fn new() -> Self {
+        let folder = tempfile::tempdir().unwrap();
+        demo::write(&folder.path().join("a.mp4")).unwrap();
+        Self {
+            native: Native::new(Arc::new(|| {})),
+            folder,
+        }
+    }
+
+    fn path(&self, name: &str) -> PathBuf {
+        self.folder.path().join(name)
+    }
+
+    /// All news up to and including the first that is `last`.
+    fn until(&mut self, last: impl Fn(&News) -> bool) -> Vec<News> {
+        let began = Instant::now();
+        let mut told = Vec::new();
+        while !told.last().is_some_and(&last) {
+            assert!(began.elapsed() < Duration::from_secs(60), "{told:?}");
+            match self.native.news() {
+                Some(news) => told.push(news),
+                None => thread::sleep(Duration::from_millis(1)),
+            }
+        }
+        told
+    }
+
+    /// What came of opening something.
+    fn open(&mut self, job: Job) -> News {
+        self.native.start(job);
+        self.answer()
+    }
+
+    fn answer(&mut self) -> News {
+        let mut told = self.until(|news| {
+            matches!(
+                news,
+                News::Opened(_) | News::NotOpened(_) | News::VideoMissing(_)
+            )
+        });
+        told.pop().unwrap()
+    }
+
+    fn opened(&mut self, job: Job) -> Opened {
+        match self.open(job) {
+            News::Opened(opened) => *opened,
+            other => panic!("{other:?}"),
+        }
+    }
+
+    fn open_clip(&mut self) -> Opened {
+        let path = self.path("a.mp4");
+        self.opened(Job::Open(path))
+    }
+
+    /// Ask for pictures and take what comes until that is done.
+    fn show(&mut self, request: u64, from: usize, to: usize) -> Vec<Picture> {
+        self.native.start(Job::Show { request, from, to });
+        pictures(self.until(|news| is_shown(news, request)))
+    }
+
+    fn save(&mut self, project: &Project, name: &str) -> PathBuf {
+        let to = self.path(name);
+        self.native.start(Job::Save {
+            project: Box::new(project.clone()),
+            to: to.clone(),
+            version: VERSION,
+        });
+        self.until(|news| matches!(news, News::Saved { .. }));
+        to
+    }
+
+    /// Nothing more comes, and nothing is still being worked on.
+    fn is_quiet(&mut self) -> bool {
+        thread::sleep(Duration::from_millis(500));
+        self.native.news().is_none()
+    }
+}
+
+fn is_shown(news: &News, wanted: u64) -> bool {
+    matches!(news, News::Shown { request } if *request == wanted)
+}
+
+fn pictures(told: Vec<News>) -> Vec<Picture> {
+    let picture = |news| match news {
+        News::Picture(picture) => Some(picture),
+        _ => None,
+    };
+    told.into_iter().filter_map(picture).collect()
+}
+
+fn frames(pictures: &[Picture]) -> Vec<usize> {
+    pictures.iter().map(|p| p.frame).collect()
+}
+
+fn follow_ball(start: usize) -> Job {
+    Job::Follow {
+        start,
+        target: Target {
+            at: demo::pixel(demo::time(start)),
+            radius: None,
+        },
+        run: 0,
+    }
+}
+
+/// A picture as bright as its number.
+fn flat(n: usize) -> Yuv {
+    Yuv::new(64, 48, vec![n as u8; Yuv::byte_len(64, 48)]).unwrap()
+}
+
+fn grey(path: &Path, codec: Codec, frames: usize) {
+    encode(path, 30.0, codec, None, (0..frames).map(flat)).unwrap();
+}
+
+#[test]
+fn pictures_come_in_order_and_then_the_request_is_done() {
+    let mut bench = Bench::new();
+    let clip = bench.open_clip().clip;
+    assert_eq!((clip.times.len(), clip.sample), (demo::FRAMES, false));
+    let shown = bench.show(1, 0, 24);
+    assert_eq!(frames(&shown), Vec::from_iter(0..=24));
+    assert_eq!(shown[0].image.width, clip.width);
+    // Straight on, back, and a little ahead.
+    for (request, from, to) in [(2, 25, 40), (3, 10, 20), (4, 24, 26), (5, 50, 59)] {
+        assert_eq!(
+            frames(&bench.show(request, from, to)),
+            Vec::from_iter(from..=to)
+        );
+    }
+}
+
+/// However a frame is reached, it shows its own picture, even if the times between
+/// frames vary.
+#[test]
+fn every_way_to_a_frame_shows_that_frame() {
+    let mut bench = Bench::new();
+    let path = bench.path("uneven.mkv");
+    let times = Some("(N+0.3*sin(N*1.7))/30");
+    encode(&path, 30.0, Codec::Lossless, times, (0..200).map(flat)).unwrap();
+    bench.opened(Job::Open(path));
+    // The start, one on, one back, a little ahead, far ahead, far back, the end.
+    let places = [0, 1, 0, 30, 31, 30, 150, 151, 20, 80, 81, 142, 199, 198];
+    for (request, frame) in places.into_iter().enumerate() {
+        let shown = bench.show(request as u64, frame, frame);
+        assert_eq!(frames(&shown), [frame]);
+        assert!(shown[0].image == flat(frame), "{frame} after {request}");
+    }
+}
+
+#[test]
+fn a_followed_picture_is_the_same_as_a_shown_one() {
+    let mut bench = Bench::new();
+    bench.open_clip();
+    let shown = bench.show(1, 0, 59);
+    bench.native.start(follow_ball(0));
+    let told = bench.until(|news| matches!(news, News::FollowingEnded));
+    let steps: Vec<usize> = told
+        .iter()
+        .filter_map(|news| match news {
+            News::Step(step) => Some(step.frame),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(steps, Vec::from_iter(0..demo::FRAMES));
+    let followed = pictures(told);
+    assert!(!followed.is_empty());
+    for picture in followed {
+        assert!(picture == shown[picture.frame], "{}", picture.frame);
+    }
+}
+
+#[test]
+fn a_request_interrupted_by_following_is_finished_afterwards() {
+    let mut bench = Bench::new();
+    bench.open_clip();
+    bench.native.start(Job::Show {
+        request: 1,
+        from: 0,
+        to: 40,
+    });
+    bench.native.start(follow_ball(0));
+    bench.native.start(Job::StopFollowing);
+    let told = bench.until(|news| is_shown(news, 1));
+    assert!(!told.iter().any(|news| matches!(news, News::Step(_))));
+    assert_eq!(frames(&pictures(told)), Vec::from_iter(0..=40));
+}
+
+#[test]
+fn no_steps_come_after_stopping_or_from_the_run_before() {
+    let mut bench = Bench::new();
+    bench.open_clip();
+    bench.native.start(follow_ball(0));
+    bench.until(|news| matches!(news, News::Step(_)));
+    bench.native.start(follow_ball(30));
+    let told = bench.until(|news| matches!(news, News::FollowingEnded));
+    for news in told {
+        assert!(!matches!(news, News::Step(step) if step.frame < 30));
+    }
+    bench.native.start(follow_ball(0));
+    bench.until(|news| matches!(news, News::Step(_)));
+    bench.native.start(Job::StopFollowing);
+    assert!(bench.is_quiet());
+}
+
+#[test]
+fn a_request_ends_when_the_clip_is_damaged_or_gone() {
+    let mut bench = Bench::new();
+    let path = bench.path("grey.mkv");
+    grey(&path, Codec::Lossless, 200);
+    bench.opened(Job::Open(path.clone()));
+    let whole = fs::read(&path).unwrap();
+    // Cut short after it was opened, as when a copy to a USB stick is stopped.
+    fs::write(&path, &whole[..whole.len() / 2]).unwrap();
+    let shown = frames(&bench.show(1, 0, 199));
+    assert!((1..200).contains(&shown.len()), "{}", shown.len());
+    assert_eq!(shown, Vec::from_iter(0..shown.len()));
+    fs::remove_file(&path).unwrap();
+    assert!(bench.show(2, 0, 24).is_empty());
+    bench.native.start(follow_ball(0));
+    bench.until(|news| matches!(news, News::FollowingFailed(_)));
+    // Put back, it can be shown again.
+    fs::write(&path, &whole).unwrap();
+    assert_eq!(bench.show(3, 0, 24).len(), 25);
+}
+
+#[test]
+fn something_given_up_never_opens_afterwards() {
+    let mut bench = Bench::new();
+    grey(&bench.path("b.mp4"), Codec::Mpeg4 { quality: 3 }, 5);
+    let (a, b) = (bench.path("a.mp4"), bench.path("b.mp4"));
+    bench.native.start(Job::Open(a.clone()));
+    bench.native.start(Job::StopOpening);
+    assert!(bench.is_quiet());
+    // A second file replaces the first.
+    bench.native.start(Job::Open(a));
+    assert_eq!(bench.opened(Job::Open(b)).clip.name, "b.mp4");
+    assert!(bench.is_quiet());
+}
+
+#[test]
+fn asking_twice_opens_once() {
+    let mut bench = Bench::new();
+    let a = bench.path("a.mp4");
+    bench.native.start(Job::Open(a.clone()));
+    bench.opened(Job::Open(a.clone()));
+    assert!(bench.is_quiet());
+    // Once it is open, asking again opens it afresh.
+    bench.opened(Job::Open(a));
+}
+
+#[test]
+fn a_clip_that_cannot_be_opened_leaves_the_one_before() {
+    let mut bench = Bench::new();
+    bench.open_clip();
+    fs::write(bench.path("notes.mp4"), "Not a video.").unwrap();
+    for name in ["notes.mp4", "nowhere.mp4", "nowhere.motion"] {
+        let path = bench.path(name);
+        let told = bench.open(Job::Open(path));
+        assert!(matches!(told, News::NotOpened(_)), "{name}: {told:?}");
+    }
+    assert_eq!(bench.show(1, 0, 5).len(), 6);
+}
+
+#[test]
+fn a_saved_project_opens_with_its_video() {
+    let mut bench = Bench::new();
+    let mut project = bench.open_clip().project;
+    project.filmed_at = Some(240.0);
+    let file = bench.save(&project, "a.motion");
+    let again = bench.opened(Job::Open(file.clone()));
+    assert_eq!((again.project, again.file), (project, Some(file)));
+}
+
+#[test]
+fn a_project_waits_for_the_right_video() {
+    let mut bench = Bench::new();
+    let project = bench.open_clip().project;
+    let file = bench.save(&project, "a.motion");
+    let renamed = bench.path("throw.mp4");
+    fs::rename(bench.path("a.mp4"), &renamed).unwrap();
+    let missing = |news| match news {
+        News::VideoMissing(waiting) => waiting,
+        other => panic!("{other:?}"),
+    };
+    let waiting = missing(bench.open(Job::Open(file.clone())));
+    let expected = NoVideo {
+        project: project.clone(),
+        file: file.clone(),
+        why: None,
+    };
+    assert_eq!(*waiting, expected);
+    // The wrong video, and none at all, say why and lose nothing.
+    grey(&bench.path("b.mp4"), Codec::Mpeg4 { quality: 3 }, 5);
+    for name in ["b.mp4", "nowhere.mp4"] {
+        let video = bench.path(name);
+        let waiting = waiting.clone();
+        let still = missing(bench.open(Job::Attach { waiting, video }));
+        assert!(still.why.is_some(), "{name}");
+        assert_eq!((&still.project, &still.file), (&project, &file));
+    }
+    // A video with the project's name for it that is another one.
+    fs::rename(bench.path("b.mp4"), bench.path("a.mp4")).unwrap();
+    let other = missing(bench.open(Job::Open(file.clone())));
+    assert!(other.why.unwrap().contains("not the video"));
+    let opened = bench.opened(Job::Attach {
+        waiting,
+        video: renamed,
+    });
+    assert_eq!(opened.file, Some(file));
+    assert_eq!(opened.clip.name, "throw.mp4");
+    // Saved now, it finds the video by its new name.
+    assert_eq!(opened.project.clip.name, "throw.mp4");
+}
+
+#[test]
+fn a_project_made_with_the_sample_opens_without_the_clip() {
+    let mut bench = Bench::new();
+    let opened = bench.opened(Job::Sample);
+    assert!(opened.clip.sample);
+    let file = bench.save(&opened.project, "sample.motion");
+    // As if the program had been started again.
+    bench.native = Native::new(Arc::new(|| {}));
+    assert!(bench.opened(Job::Open(file.clone())).clip.sample);
+    // Somebody's own video of that name comes first, and is not the sample.
+    fs::rename(bench.path("a.mp4"), bench.path(&opened.clip.name)).unwrap();
+    assert!(!bench.opened(Job::Open(file)).clip.sample);
+}
+
+#[test]
+fn files_are_written_in_order_and_before_the_program_ends() {
+    let mut bench = Bench::new();
+    let mut project = bench.open_clip().project;
+    let to = bench.path("a.motion");
+    for revision in 1..=20 {
+        project.filmed_at = Some(100.0 + revision as f64);
+        bench.native.start(Job::Save {
+            project: Box::new(project.clone()),
+            to: to.clone(),
+            version: Version { clip: 1, revision },
+        });
+    }
+    let is_last =
+        |news: &News| matches!(news, News::Saved { version, .. } if version.revision == 20);
+    let told = bench.until(is_last);
+    assert_eq!(told.len(), 20);
+    assert_eq!(Project::open(&to).unwrap(), project);
+
+    let table = |path: PathBuf| Job::SaveTable {
+        text: "t,x\n".into(),
+        to: path,
+    };
+    let nowhere = bench.path("nowhere").join("a.csv");
+    bench.native.start(table(nowhere));
+    bench.until(|news| matches!(news, News::Failed(_)));
+    let last = bench.path("a.csv");
+    bench.native.start(table(last.clone()));
+    let Bench { native, folder } = bench;
+    drop(native);
+    assert_eq!(fs::read_to_string(last).unwrap(), "t,x\n");
+    drop(folder);
+}
+
+/// With an ffmpeg that goes wrong when told to.
+#[cfg(unix)]
+mod faulty {
+    use super::*;
+    use std::os::unix::fs::PermissionsExt;
+    use std::process::Command;
+    use tracker_core::video::find_ffmpeg;
+
+    const FOLDER: &str = "FAULTY_TEST_FOLDER";
+
+    /// Notes the process of each start. It never answers while there is a file called `stall`. One
+    /// called `cut` makes it stop after that many bytes of pictures, once or, with
+    /// one called `always`, every time.
+    fn write_ffmpeg(path: &Path) {
+        let real = find_ffmpeg().unwrap();
+        let script = format!(
+            "#!/bin/sh\n\
+             echo $$ >> \"${FOLDER}/log\"\n\
+             [ -e \"${FOLDER}/stall\" ] && exec sleep 60\n\
+             case \"$*\" in *\"-f rawvideo -\")\n\
+             if n=$(cat \"${FOLDER}/cut\" 2>/dev/null); then\n\
+             [ -e \"${FOLDER}/always\" ] || rm \"${FOLDER}/cut\"\n\
+             \"{0}\" \"$@\" | head -c \"$n\"; exit 1\n\
+             fi;; esac\n\
+             exec \"{0}\" \"$@\"\n",
+            real.display()
+        );
+        fs::write(path, script).unwrap();
+        fs::set_permissions(path, fs::Permissions::from_mode(0o755)).unwrap();
+    }
+
+    /// Run part of the test called `name` with it. It takes another process, as that
+    /// is the only way to give it another ffmpeg.
+    fn with_faults(name: &str, part: impl Fn(&Path)) {
+        if let Some(folder) = std::env::var_os(FOLDER) {
+            return part(Path::new(&folder));
+        }
+        let folder = tempfile::tempdir().unwrap();
+        let ffmpeg = folder.path().join("ffmpeg");
+        write_ffmpeg(&ffmpeg);
+        let output = Command::new(std::env::current_exe().unwrap())
+            .args([&format!("faulty::{name}"), "--exact"])
+            .env(FOLDER, folder.path())
+            .env("TRACKER_FFMPEG", &ffmpeg)
+            .output()
+            .unwrap();
+        let said = String::from_utf8_lossy(&output.stdout);
+        assert!(said.contains("1 passed"), "{said}");
+    }
+
+    #[test]
+    fn pictures_after_the_decoder_failed_are_shown() {
+        let name = "pictures_after_the_decoder_failed_are_shown";
+        with_faults(name, |folder| {
+            let mut bench = Bench::new();
+            let clip = bench.open_clip().clip;
+            // It fails part way through the picture of frame 10.
+            let bytes = Yuv::byte_len(clip.width, clip.height) * 21 / 2;
+            fs::write(folder.join("cut"), bytes.to_string()).unwrap();
+            let shown = bench.show(1, 0, 24);
+            assert_eq!(frames(&shown), Vec::from_iter(0..=24));
+            assert!(!folder.join("cut").exists());
+            // The same pictures as when nothing fails.
+            assert!(shown == bench.show(2, 0, 24));
+        });
+    }
+
+    #[test]
+    fn a_clip_damaged_all_over_does_not_start_ffmpeg_for_ever() {
+        let name = "a_clip_damaged_all_over_does_not_start_ffmpeg_for_ever";
+        with_faults(name, |folder| {
+            let started = || {
+                let log = fs::read_to_string(folder.join("log")).unwrap();
+                log.lines().count()
+            };
+            let mut bench = Bench::new();
+            let clip = bench.open_clip().clip;
+            // A picture and a half each time.
+            let bytes = Yuv::byte_len(clip.width, clip.height) * 3 / 2;
+            fs::write(folder.join("cut"), bytes.to_string()).unwrap();
+            fs::write(folder.join("always"), "").unwrap();
+            let before = started();
+            let shown = frames(&bench.show(1, 0, 59));
+            assert!(shown.starts_with(&[0]) && shown.len() < 60, "{shown:?}");
+            assert!(shown.is_sorted_by(|a, b| a < b), "{shown:?}");
+            // Going to a place in the middle can take two starts.
+            assert!(started() - before <= 12, "{}", started() - before);
+            // It still answers, and is well again when the clip is.
+            fs::remove_file(folder.join("cut")).unwrap();
+            assert_eq!(frames(&bench.show(2, 0, 24)), Vec::from_iter(0..=24));
+        });
+    }
+
+    #[test]
+    fn no_ffmpeg_is_left_running() {
+        with_faults("no_ffmpeg_is_left_running", |folder| {
+            let running = || {
+                let log = fs::read_to_string(folder.join("log")).unwrap();
+                let runs = |process: &&str| {
+                    let asked = Command::new("kill").args(["-0", process]).output();
+                    asked.unwrap().status.success()
+                };
+                log.lines().filter(runs).count()
+            };
+            let mut bench = Bench::new();
+            bench.open_clip();
+            // One picture of many, so that ffmpeg waits to hand over the rest.
+            bench.show(1, 30, 30);
+            assert_eq!(running(), 1);
+            bench.show(2, 0, 0);
+            assert_eq!(running(), 1);
+            drop(bench.native);
+            assert_eq!(running(), 0);
+            // Nor by following.
+            let mut bench = Bench::new();
+            bench.open_clip();
+            bench.native.start(follow_ball(0));
+            bench.until(|news| matches!(news, News::Step(_)));
+            drop(bench.native);
+            assert_eq!(running(), 0);
+        });
+    }
+
+    /// As on a network drive that has stopped answering.
+    #[test]
+    fn a_file_that_does_not_answer_is_read_only_once() {
+        with_faults("a_file_that_does_not_answer_is_read_only_once", with_stalls);
+    }
+
+    fn with_stalls(folder: &Path) {
+        let started = || {
+            let log = fs::read_to_string(folder.join("log")).unwrap();
+            log.lines().count()
+        };
+        let stall = folder.join("stall");
+        let mut bench = Bench::new();
+        let a = bench.path("a.mp4");
+        let b = bench.path("b.mp4");
+        fs::copy(&a, &b).unwrap();
+
+        // While showing the open clip.
+        bench.open_clip();
+        fs::write(&stall, "").unwrap();
+        let before = started();
+        for request in 1..=3 {
+            bench.native.start(Job::Show {
+                request,
+                from: 0,
+                to: 9,
+            });
+            assert!(bench.is_quiet());
+        }
+        for _ in 0..2 {
+            let told = bench.open(Job::Open(a.clone()));
+            assert!(
+                matches!(&told, News::NotOpened(why) if why.contains("still being read")),
+                "{told:?}"
+            );
+        }
+        assert_eq!(started(), before + 1);
+
+        // While opening, and giving up on it.
+        for _ in 0..2 {
+            bench.native.start(Job::Open(b.clone()));
+            assert!(bench.is_quiet());
+            bench.native.start(Job::StopOpening);
+        }
+        assert_eq!(started(), before + 2);
+
+        // Any other file still opens.
+        fs::remove_file(&stall).unwrap();
+        let c = bench.path("c.mp4");
+        fs::copy(&a, &c).unwrap();
+        assert_eq!(bench.opened(Job::Open(c)).clip.name, "c.mp4");
+        assert_eq!(bench.show(1, 0, 9).len(), 10);
+    }
+}
