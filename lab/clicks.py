@@ -7,8 +7,9 @@ came from. The screen is read just before the button goes down and just after it
 comes up. A mark is wrong if its frame was on neither look.
 
 WAY is `quick` (many clicks), `play` (while playing), `jump` (just after a jump),
-`pace` (as a careful person would, to see how long it takes), or `rate` (no clicks:
-how many pictures a second reach the screen, and how long after a key).
+`pace` (as a careful person would, to see how long it takes), `gaps` (at a steady
+speed, to see how fast a person may click), or `rate` (no clicks: how many pictures a
+second reach the screen, and how long after a key).
 """
 
 import json
@@ -26,6 +27,7 @@ import desk
 folder, name, way, *command = sys.argv[1:]
 folder = Path(folder)
 CELL = (clip.WIDTH - 2 * clip.EDGE) // clip.BITS
+GAPS, EACH = (0.5, 0.33, 0.25, 0.2, 0.15, 0.1, 0.07, 0.05), 30
 random.seed(1)
 
 
@@ -124,6 +126,9 @@ try:
         settle()
         place = find_picture()
         desk.save(folder / f"{name}-{way}-marked.png")
+        # The picture moved under the mouse, so the magnifier may cover the number.
+        desk.move(*on_screen(place, spot(1)))
+        settle()
 
     if way == "quick":
         for count in range(1, 300):
@@ -157,6 +162,14 @@ try:
             f"next picture after {statistics.median(waits) * 1000:.0f} ms, "
             f"nine in ten within {waits[89] * 1000:.0f} ms, at most {waits[-1] * 1000:.0f} ms"
         )
+    elif way == "gaps":
+        for turn, gap in enumerate(GAPS):
+            due = time.monotonic()
+            for count in range(1 + EACH * turn, 1 + EACH * (turn + 1)):
+                time.sleep(max(0, due - time.monotonic()))
+                due += gap
+                shoot(count)
+            settle()
     elif way == "rate":
         waits = []
         for _ in range(30):
@@ -203,6 +216,11 @@ for frame, mark in marks.items():
         print(f"  wrong: click {count} saved for {frame}, but the screen showed {before} then {after}")
     elif before != after:
         between += 1
+if way == "gaps":
+    kept = [owner(mark["pixel"]) for mark in marks.values()]
+    for turn, gap in enumerate(GAPS):
+        used = sum(turn * EACH < count <= (turn + 1) * EACH for count in kept)
+        print(f"RESULT {name} gaps: {used} of {EACH} clicks used at one each {gap * 1000:.0f} ms")
 print(
     f"RESULT {name} {way}: {wrong} wrong of {len(marks)} saved, from {len(looks)} clicks; "
     f"{between} saved while the picture changed"

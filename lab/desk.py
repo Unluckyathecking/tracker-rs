@@ -67,7 +67,10 @@ def width():
 def fill():
     """Make the program's window as large as the screen."""
     if WINDOWS:
-        user.ShowWindow(user.GetForegroundWindow(), 3)
+        user.ShowWindow(user.FindWindowW(None, "Open Physics Tracker"), 3)
+        time.sleep(0.5)
+        # Windows gives the keys to a window once its title has been clicked.
+        click(width() // 2, 10)
     else:
         subprocess.run(["wmctrl", "-r", ":ACTIVE:", "-b", "add,maximized_vert,maximized_horz"], check=True)
 
@@ -94,8 +97,10 @@ def click(x, y):
 
 
 def start(command, log):
-    settings = {} if not WINDOWS else {"creationflags": 0}
-    return subprocess.Popen(command, stdout=log, stderr=log, **settings)
+    if WINDOWS:
+        # The runner's own terminal would cover the program.
+        user.ShowWindow(user.FindWindowW("CASCADIA_HOSTING_WINDOW_CLASS", None), 6)
+    return subprocess.Popen(command, stdout=log, stderr=log)
 
 
 def wait(what, until, seconds=20):

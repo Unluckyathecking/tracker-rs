@@ -11,6 +11,7 @@ for kind in before after; do
     LP_NUM_THREADS=1 desktop $slow python3 lab/lab/clicks.py work $kind-slow $way built/$kind
   done
   desktop $normal python3 lab/lab/clicks.py work $kind-normal pace built/$kind
+  desktop $normal python3 lab/lab/clicks.py work $kind-normal gaps built/$kind
   desktop $normal python3 lab/lab/clicks.py work $kind-normal quick built/$kind
   desktop $normal python3 lab/lab/clicks.py work $kind-normal rate built/$kind
 done

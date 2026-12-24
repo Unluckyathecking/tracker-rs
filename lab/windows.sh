@@ -6,7 +6,7 @@ for kind in blind full 1280 960 640; do
   run lab/lab/clicks.py work $kind rate built/$kind.exe
 done
 for kind in blind 960; do
-  for way in quick play jump pace; do
+  for way in quick play jump pace gaps; do
     run lab/lab/clicks.py work $kind $way built/$kind.exe
   done
 done

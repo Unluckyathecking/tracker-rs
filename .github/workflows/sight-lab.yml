@@ -71,11 +71,18 @@ jobs:
         run: |
           mkdir built
           export CARGO_TARGET_DIR=$PWD/after/target
-          build() { (cd "$1" && cargo build --quiet --release --locked -p tracker-app) && cp after/target/release/tracker-app built/$2; }
+          # Cargo takes the same package in two folders for one, and goes by the times.
+          build() {
+            find "$1/crates" -name '*.rs' -exec touch {} +
+            (cd "$1" && cargo build --quiet --release --locked -p tracker-app)
+            cp after/target/release/tracker-app "built/$2"
+          }
           build before before
           build after after
           python3 lab/lab/patch.py delay after
           build after delay
+          sha256sum built/*
+          test -z "$(sha256sum built/* | cut -c1-64 | sort | uniq -d)"
           python3 lab/lab/clip.py work
       - name: Test
         run: bash lab/lab/linux.sh
@@ -119,6 +126,8 @@ jobs:
           build blind 2048 blind
           build delay delay
           cd ..
+          sha256sum built/*
+          test -z "$(sha256sum built/* | cut -c1-64 | sort | uniq -d)"
           python3 lab/lab/clip.py work
       - name: Test
         run: bash lab/lab/windows.sh
