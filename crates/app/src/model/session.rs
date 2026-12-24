@@ -21,9 +21,9 @@ mod zero;
 
 use super::graph::{Kind, Way};
 use super::history::History;
-use super::{Clip, Distance, Job, Opened, Unit, Version};
+use super::{Clip, Job, Opened, Unit, Version};
 use std::path::PathBuf;
-use tracker_core::analysis::Analysis;
+use tracker_core::analysis::{Analysis, Distance};
 use tracker_core::fit::{Doubt, Fit};
 use tracker_core::geom::Point;
 use tracker_core::project::{Axis, FitChoice, Project, TrackedObject};
@@ -361,8 +361,10 @@ impl Session {
         // has the words of a tool.
         let told = self.has_stopped() && self.in_hand().is_none();
         let notes = self.analysis().notes.iter();
+        let doubt = &self.analysis().distance_doubt;
         let notes = notes.filter(|note| !(told && note.starts_with(LOST)));
         let notes = notes.filter(|note| self.measured_from() != Some(note.as_str()));
+        let notes = notes.filter(|note| doubt.as_ref() != Some(*note));
         let of_curve = match self.fit() {
             Some(_) => self.worked.fit_notes.as_slice(),
             None => &[],
@@ -377,7 +379,7 @@ impl Session {
             .chain(self.worked.moved())
             .chain(no_curve)
             .chain(unchecked)
-            .chain(self.distance_doubt())
+            .chain(doubt.clone())
             .chain(self.doubts(|doubt| doubt.is_warning() && !doubt.is_about_object()))
             .chain(of_curve.iter().cloned())
             .chain(notes.cloned())

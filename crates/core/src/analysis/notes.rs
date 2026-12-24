@@ -23,6 +23,7 @@ pub(super) fn notes(
     }
     // The most serious first, as there may be room to show only one.
     [
+        project.distance_doubt(),
         unscaled(project),
         unknown_rate(project),
         repeats::note(&used.points),

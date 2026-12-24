@@ -59,6 +59,50 @@ fn a_line_from_a_file_can_be_outside_the_picture() {
     assert_eq!(s.line().unwrap().0.x, -45.0);
 }
 
+/// Five marks up a ruler, half a metre apart, as another program can set them.
+fn marked() -> Session {
+    let mut s = finished();
+    let mark = |k: u8| Point::new(50.0, 300.0 - 50.0 * f64::from(k));
+    let marks: Vec<Point> = (0..5).map(mark).collect();
+    s.edit("ruler", |p| {
+        let set = p.calibration.with_marks(&marks, 0.5);
+        p.calibration = set.unwrap().calibration;
+    });
+    s
+}
+
+#[test]
+fn marks_along_a_ruler_go_with_the_line() {
+    let marks = |s: &Session| s.project().calibration.marks_between.clone();
+    let mut s = marked();
+    let (was, by) = (last(&s), Point::new(30.0, 10.0));
+    let moved: Vec<Point> = marks(&s).iter().map(|mark| *mark + by).collect();
+    assert_eq!(moved.len(), 3);
+    s.move_line(by);
+    assert_eq!(marks(&s), moved);
+    // Left behind, they would not fit a straight ruler.
+    assert_eq!(s.problem(), None);
+    assert!((last(&s) / was - 1.0).abs() < 0.01);
+    // One end alone leaves them, and a new line has none.
+    s.move_end(End::Second, Point::new(80.5, 110.0));
+    assert_eq!(marks(&s), moved);
+    set_length(&mut s, "1");
+    assert_eq!((marks(&s), s.problem()), (vec![], None));
+}
+
+/// Or the window would promise that moving the line changes no results.
+#[test]
+fn a_corrected_picture_has_no_even_scale() {
+    let mut s = finished();
+    assert!(s.is_scale_even() && !marked().is_scale_even());
+    s.edit("lens", |p| p.calibration.lens.bulge = 0.1);
+    assert!(!s.is_scale_even());
+    let was = last(&s);
+    s.move_line(Point::new(200.0, 100.0));
+    assert!((length(&s) - 100.0).abs() < 1e-9);
+    assert!((last(&s) / was - 1.0).abs() > 1e-3);
+}
+
 #[test]
 fn moving_an_end_changes_the_scale_and_not_the_length() {
     let mut s = finished();

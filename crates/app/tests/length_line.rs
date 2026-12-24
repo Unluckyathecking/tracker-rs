@@ -232,12 +232,14 @@ fn without_a_line_there_is_none_to_hide() {
     open_sample(&mut person);
     person.click("Menu");
     person.find("Save project");
-    assert!(
-        person
-            .window
-            .query_by_label("Show the length line")
-            .is_none()
-    );
+    let tick = "Show the length line";
+    assert!(person.window.query_by_label(tick).is_none());
+    person.press(Key::Escape);
+    person.drag_on_video(RULE.0, RULE.1);
+    person.type_text("1");
+    person.press(Key::Enter);
+    person.click("Menu");
+    person.find(tick);
 }
 
 /// Too short for a handle in the middle, and without a length yet.
@@ -269,8 +271,12 @@ fn a_drag_for_the_object_leaves_the_line_alone() {
     person.type_text("1");
     person.press(Key::Enter);
     assert_eq!(person.session().step(), Step::Object);
-    let before = line(&person);
+    let (before, by) = (line(&person), Point::new(60.0, 10.0));
     let from = along(&person, 0.25);
-    person.drag_on_video(from, from + Point::new(60.0, 10.0));
+    person.drag_on_video(from, from + by);
     assert_eq!(line(&person), before);
+    // The same drag is about the line where the line is what matters.
+    person.click("Step: Length, done");
+    person.drag_on_video(from, from + by);
+    assert!(moved(before, line(&person), by), "{:?}", line(&person));
 }

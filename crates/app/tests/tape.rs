@@ -9,6 +9,7 @@ use person::sample::{go_to, graph_the_sample, open_sample};
 use person::{LAPTOP, LAPTOP_AT_200, Person};
 use tracker_app::model::{Aim, Session};
 use tracker_app::native::RULE;
+use tracker_core::analysis::Distance;
 use tracker_core::geom::Point;
 
 /// The length of a tape, as the table has it in its first and last rows.
@@ -53,6 +54,28 @@ fn a_tape_is_drawn_measured_undone_and_left() {
         assert_eq!(person.session().aim(), Aim::Nothing);
         person.find("What to draw");
         assert_eq!(person.session().tool_columns().len(), 1);
+    }
+}
+
+/// A tape is as wrong as every other length then.
+#[test]
+fn a_line_at_another_distance_is_said_beside_the_tapes() {
+    let doubt = "divide it by about 1.25";
+    for size in [LAPTOP_AT_200, LAPTOP] {
+        let mut person = Person::at(size);
+        graph_the_sample(&mut person);
+        take_tape(&mut person);
+        person.drag_on_video(RULE.0, RULE.1);
+        assert!(!person.sees(doubt), "at {size}");
+        let (line, motion) = (2.5, 2.0);
+        let desk = &mut person.window.state_mut().desk;
+        let session = desk.session_mut().unwrap();
+        session
+            .set_distance(Distance::Other { line, motion })
+            .unwrap();
+        session.settle();
+        person.look();
+        assert!(person.sees(doubt), "at {size}");
     }
 }
 

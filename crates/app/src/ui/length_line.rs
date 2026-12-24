@@ -138,7 +138,7 @@ fn is_clicked(ui: &Ui, plate: Rect, length: &str) -> bool {
     }
     button
         .on_hover_cursor(CursorIcon::PointingHand)
-        .on_hover_text("Change this length, or its unit.")
+        .on_hover_text("Change this length.")
         .clicked()
 }
 
@@ -159,9 +159,13 @@ fn middle(ui: &Ui, session: &mut Session, screen: &mut Screen, view: View, activ
     if handle.is_let_go() {
         session.settle();
     }
-    handle
-        .response
-        .on_hover_text("Drag to move the whole line. This changes no results.");
+    let hint = if session.is_scale_even() {
+        "Drag to move the whole line. This changes no results."
+    } else {
+        "Drag to move the whole line. This can change the results, as the picture is \
+         corrected for the lens or the camera."
+    };
+    handle.response.on_hover_text(hint);
 }
 
 fn move_ends(ui: &Ui, session: &mut Session, screen: &mut Screen, view: View, active: bool) {

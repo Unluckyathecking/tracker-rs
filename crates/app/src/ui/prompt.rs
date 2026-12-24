@@ -20,6 +20,9 @@ use eframe::egui::{
 pub const TITLE: f32 = 16.5;
 pub const HINT: f32 = 13.0;
 
+/// The width of all that belongs to the box for the length.
+const LENGTH_BOX: f32 = 386.0;
+
 pub fn show(ui: &mut Ui, desk: &mut Desk, screen: &mut Screen, tools: &Toolbox) {
     let p = palette(ui);
     let of_tool = desk.session().and_then(|session| tools.words(session));
@@ -66,7 +69,10 @@ pub fn show(ui: &mut Ui, desk: &mut Desk, screen: &mut Screen, tools: &Toolbox) 
             && screen.first_end.is_none()
         {
             let done = ui.horizontal(|ui| {
-                ui.vertical(|ui| say(ui, words(session, screen), p.ink, p.weak));
+                ui.vertical(|ui| {
+                    ui.set_max_width(ui.available_width() - LENGTH_BOX);
+                    say(ui, words(session, screen), p.ink, p.weak);
+                });
                 ui.add_space(16.0);
                 length(ui, session, screen)
             });
@@ -186,9 +192,16 @@ fn plain_words(session: &Session, screen: &Screen) -> (String, String) {
         (Aim::Length, _) if session.is_drafting() => {
             own("How long is it really?", "Type the length and press Enter.")
         }
-        (Aim::Length, _) if session.line().is_some() => {
-            own("How long is it really?", "Drag its ends or its middle.")
-        }
+        (Aim::Length, _) if session.line().is_some() => match session.same_number() {
+            Some((before, now)) => (
+                format!("{before} becomes {now}. Is that right?"),
+                "Use the graph's menu to see other units.".into(),
+            ),
+            None => own(
+                "How long is it really?",
+                "To draw a new line, start away from this one.",
+            ),
+        },
         (Aim::Length, _) if session.clip.sample => own(
             "Drag along the 1 m rule, from one end to the other.",
             "In your own clip, use anything whose length you know.",
@@ -431,14 +444,21 @@ fn so_far(points: usize) -> String {
     }
 }
 
+const UNIT_HINT: &str = "The unit of the number you typed. To see results in another unit, use \
+    the menu on the graph.";
+
 /// The box for the known length.
 fn length(ui: &mut Ui, session: &mut Session, screen: &mut Screen) -> Result<(), String> {
+    let before = session.length_text.clone();
     let field = TextEdit::singleline(&mut session.length_text)
         .id_salt("length")
         .hint_text("e.g. 0.3")
         .desired_width(64.0)
         .margin(Margin::symmetric(8, 6));
     let field = ui.add(field).accessible_name("Length");
+    if field.changed() {
+        session.retyped(&before);
+    }
     if std::mem::take(&mut screen.wants_length) {
         field.request_focus();
     }
@@ -461,7 +481,8 @@ fn length(ui: &mut Ui, session: &mut Session, screen: &mut Screen) -> Result<(),
         Ok((_, typed)) => typed,
         Err(_) => session.length_unit,
     };
-    if units::menu(ui, "Unit of length", 58.0, &mut unit).changed() {
+    let menu = units::menu(ui, "Unit of length", 58.0, &mut unit);
+    if menu.on_hover_text(UNIT_HINT).changed() {
         session.choose_unit(unit);
         // Or the number typed next, or Enter, would go nowhere.
         field.request_focus();

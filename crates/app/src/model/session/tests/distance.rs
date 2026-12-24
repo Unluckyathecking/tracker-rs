@@ -1,7 +1,8 @@
 //! What was said about how far away the known length was.
 
 use super::*;
-use crate::model::Distance;
+use tracker_core::analysis::Distance;
+use tracker_core::calibration::Scale;
 
 const NEARER: Distance = Distance::Other {
     line: 2.5,
@@ -43,7 +44,7 @@ fn the_answer_is_kept_with_its_line_and_undone_with_it() {
     s.length_text = "1".into();
     s.set_length();
     assert_eq!(s.distance(), Distance::Unknown);
-    assert_eq!(s.distance_doubt(), None);
+    assert_eq!(s.project().distance_doubt(), None);
 }
 
 #[test]
@@ -54,8 +55,9 @@ fn a_no_is_said_wherever_there_are_results_and_changes_no_number() {
 
     s.set_distance(NEARER).unwrap();
     s.settle();
-    let doubt = "Every length is about 25 % too large.";
+    let doubt = "Every length is too large: divide it by about 1.25.";
     assert!(s.warnings()[0].starts_with(doubt));
+    // The notes of the core have it as well.
     assert_eq!(s.warnings()[1..], warnings);
     assert!(s.table_text().contains(doubt));
     // Every export prints one or the other.
@@ -68,7 +70,9 @@ fn a_no_is_said_wherever_there_are_results_and_changes_no_number() {
 
     s.set_distance(Distance::Same).unwrap();
     assert_eq!(s.warnings(), warnings);
-    assert_eq!(s.table(), before);
+    assert!(s.left_out().unwrap().contains("as you said"));
+    assert!(!s.table_text().contains(doubt));
+    assert_eq!(s.table().columns(), before.columns());
     s.settle();
     s.undo();
     s.undo();
@@ -80,12 +84,18 @@ fn without_a_line_there_is_nothing_to_say_about_it() {
     let mut s = session();
     s.skip_length();
     follow(&mut s, 0, FRAMES);
-    assert_eq!(s.distance_doubt(), None);
-    // As in a file whose scale is something else now.
     s.follow_ended();
     s.caught_up();
+    // As in a file whose scale is something else now.
     s.set_distance(NEARER).unwrap();
-    assert_eq!((s.distance(), s.distance_doubt()), (NEARER, None));
+    let doubt = |s: &Session| s.project().distance_doubt();
+    assert_eq!((s.distance(), doubt(&s)), (NEARER, None));
+    // It is about the line that comes back.
+    let (a, b) = (Point::new(50.0, 100.0), Point::new(50.0, 200.0));
+    s.edit("known length", |p| {
+        p.calibration.scale = Some(Scale::Line { a, b, length: 1.0 });
+    });
+    assert_eq!(doubt(&s), NEARER.doubt());
 }
 
 /// A later version may have said that every length is wrong.
