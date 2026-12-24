@@ -1,7 +1,6 @@
 #!/bin/bash
 # Install or unpack a download as a person would, and open a clip with it:
 # try.sh DOWNLOAD CLIP PICTURE_OF_THE_SCREEN
-# Unless WINDOW_OPENS_CLIPS is true, the window only starts.
 set -euo pipefail
 
 download=$1 clip=$PWD/$2 picture=$3
@@ -78,12 +77,7 @@ esac
 [ "$(grep -vc '^#' frames.txt)" = 60 ]
 "$folder/opt-track" info "$clip" | tee said.txt
 grep -q '640 x 480 pixels, 60 frames' said.txt
-if [ "$WINDOW_OPENS_CLIPS" = true ]; then
-  "${start[@]}" "$clip"
-else
-  "$folder/$name"
-  echo "::warning::The window is still an empty program. It started, but was not asked to open a clip."
-fi
+"${start[@]}" "$clip"
 
 if [ "${download##*.}" = exe ]; then
   shortcut="$(cygpath -u "$APPDATA")/Microsoft/Windows/Start Menu/Programs/$name.lnk"
@@ -91,7 +85,7 @@ if [ "${download##*.}" = exe ]; then
   entry='HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\{1C4A45FC-FDB1-4F01-8C28-579A9A15C031}_is1'
   ls -l "$shortcut"
   reg query "$entry"
-  if [ "$WINDOW_OPENS_CLIPS" = true ]; then taskkill //F //IM "$name.exe"; fi
+  taskkill //F //IM "$name.exe"
   "$folder/unins000.exe" //VERYSILENT //SUPPRESSMSGBOXES
   # The uninstaller goes on in the background, to remove itself.
   for _ in $(seq 30); do
