@@ -48,6 +48,7 @@
 //! [`Work`]: crate::model::Work
 //! [`Column::with_note`]: tracker_core::table::Column::with_note
 
+mod bounces;
 mod gaps;
 mod plugin;
 mod tape;
@@ -59,6 +60,7 @@ pub use plugin::{Plugin, Touch};
 pub fn all() -> Vec<Box<dyn Plugin>> {
     vec![
         // One to a line. This comment keeps them so.
+        Box::<bounces::Bounces>::default(),
         Box::<gaps::Gaps>::default(),
         Box::<tape::TapeMeasure>::default(),
     ]

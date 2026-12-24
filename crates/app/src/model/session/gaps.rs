@@ -9,7 +9,7 @@ pub const MOST_GAPS: usize = 50;
 
 const TOO_MANY: &str = "There are estimates in too many gaps. Remove some of them first.";
 
-const WAIT: &str = "Wait until tracking has finished, or stop it first.";
+pub(super) const WAIT: &str = "Wait until tracking has finished, or stop it first.";
 
 /// A gap that the user wants filled, and what came of it.
 #[derive(Clone, Debug)]
@@ -95,14 +95,9 @@ impl Session {
 
     /// Times on the graph of the points before and after each gap.
     pub fn gap_times(&self) -> Vec<(f64, f64)> {
-        let rows = &self.analysis().rows;
-        let gaps = &self.analysis().gaps;
-        let time = |frame| {
-            let at = rows.binary_search_by_key(&frame, |row| row.frame).ok()?;
-            Some(rows[at].state.time)
-        };
+        let time = |frame| self.analysis().row(frame).map(|row| row.state.time);
         let times = |gap: &Gap| Some((time(gap.after)?, time(gap.before)?));
-        gaps.iter().filter_map(times).collect()
+        self.analysis().gaps.iter().filter_map(times).collect()
     }
 
     /// What to know about the estimates on show.

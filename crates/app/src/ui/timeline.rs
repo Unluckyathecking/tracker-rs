@@ -140,6 +140,7 @@ fn paint(ui: &Ui, session: &Session, rect: Rect, focused: bool, x: impl Fn(usize
             painter.circle_filled(pos2(x, y), radius, p.data);
         }
     }
+    super::split::on_tape(ui, session, rect, &x);
     if session.step() == Step::Graph
         && let Some(trouble) = session.trouble()
     {
