@@ -18,6 +18,9 @@ mediabunny is used unchanged. Its source code is at
 [package](https://registry.npmjs.org/mediabunny/-/mediabunny-1.66.8.tgz). If it is ever
 changed here, the changed files stay under that licence and must be published too.
 
+The build fails if a package in the page is missing from this list, or has a licence
+other than those that `test/licences.ts` allows.
+
 ## Rust
 
 Where a crate offers a choice of licences, the one used here is given. The checks fail
