@@ -2,8 +2,12 @@
 
 mod model;
 
+use super::angle;
+use super::ends::End;
+use super::hold;
+use super::kept::Kept;
 use super::{Canvas, Plugin, Touch};
-use crate::model::Session;
+use crate::model::{Session, told};
 use crate::ui::theme::palette;
 use eframe::egui::{RichText, Ui};
 use model::{Tape, Tapes};
@@ -22,31 +26,63 @@ pub struct TapeMeasure {
 
 impl TapeMeasure {
     fn add(&mut self, session: &mut Session, from: Point, to: Point) {
-        self.problem = Tapes::add(session, from, to).err();
+        let (from, to) = (End::fixed(session, from), End::fixed(session, to));
+        self.problem = model::add(session, from, to).err();
     }
 
-    /// Both ends of a tape can be moved.
-    fn ends(&mut self, canvas: &Canvas<'_>, session: &mut Session, tape: Tape) {
+    /// Both ends of a tape can be moved, and so can all of it.
+    fn handles(&mut self, canvas: &Canvas<'_>, session: &mut Session, tape: &Tape) {
         let name = tape.name();
-        let first = canvas.handle(&format!("{name}, first end"), tape.from);
-        let second = canvas.handle(&format!("{name}, second end"), tape.to);
-        if first.to.or(second.to).is_some() {
-            let moved = Tape {
-                from: first.to.unwrap_or(tape.from),
-                to: second.to.unwrap_or(tape.to),
-                ..tape
-            };
+        let (from, to) = (&tape.from, &tape.to);
+        let first = hold::end(canvas, session, &format!("{name}, first end"), from);
+        let second = hold::end(canvas, session, &format!("{name}, second end"), to);
+        let line = [from.at, to.at];
+        let all = hold::whole(
+            canvas,
+            session,
+            &format!("All of {name}"),
+            line,
+            &[from, to],
+        );
+        let mut whole = all.to.unwrap_or_default().into_iter();
+        let moved = Tape {
+            number: tape.number,
+            from: first.to.or(whole.next()).unwrap_or(*from),
+            to: second.to.or(whole.next()).unwrap_or(*to),
+        };
+        if moved != *tape {
             self.problem = Tapes::change(session, moved).err();
         }
-        if first.is_let_go || second.is_let_go {
+        if first.is_let_go || second.is_let_go || all.is_let_go {
             session.settle();
         }
+    }
+
+    fn one(&mut self, ui: &mut Ui, session: &mut Session, tape: &Tape) {
+        let name = tape.name();
+        ui.label(RichText::new(&name).strong());
+        match model::measured(session, tape) {
+            Ok(found) => {
+                ui.label(told(found.length.measured(), model::unit(session)));
+                if let Some(turn) = found.angle {
+                    let shown = angle::show(ui, session, &name, turn.measured());
+                    self.problem = shown.err().or(self.problem.take());
+                }
+            }
+            Err(why) => {
+                ui.label(why);
+            }
+        }
+        if ui.button(format!("Delete {name}")).clicked() {
+            self.problem = Tapes::delete(session, tape.number).err();
+        }
+        ui.add_space(8.0);
     }
 }
 
 impl Plugin for TapeMeasure {
     fn key(&self) -> &'static str {
-        model::KEY
+        Tape::KEY
     }
 
     fn name(&self) -> &'static str {
@@ -100,13 +136,13 @@ impl Plugin for TapeMeasure {
     fn paint(&mut self, canvas: &Canvas<'_>, session: &mut Session) {
         let tapes = Tapes::of(session).unwrap_or_default();
         for tape in tapes.all {
-            canvas.line(tape.from, tape.to);
-            let middle = (tape.from + tape.to) * 0.5;
-            let text = format!("{}: {}", tape.name(), model::reading(session, &tape));
-            canvas.label(middle, &text);
+            let (from, to) = (tape.from.at, tape.to.at);
+            canvas.line(from, to);
+            let reading = model::reading(session, &tape);
+            canvas.label((from + to) * 0.5, &format!("{}: {reading}", tape.name()));
             // A handle would take the click that chooses the other end.
             if self.first.is_none() {
-                self.ends(canvas, session, tape);
+                self.handles(canvas, session, &tape);
             }
         }
         if let Some((from, to)) = self.draft.or(self.first.zip(canvas.aim)) {
@@ -127,16 +163,11 @@ impl Plugin for TapeMeasure {
             ui.label("There are no tapes yet.");
             return;
         }
-        for tape in tapes.all {
-            let name = tape.name();
-            ui.label(RichText::new(&name).strong());
-            ui.label(model::reading(session, &tape));
-            if ui.button(format!("Delete {name}")).clicked() {
-                self.problem = Tapes::delete(session, tape.number).err();
-            }
-            ui.add_space(8.0);
+        for tape in &tapes.all {
+            self.one(ui, session, tape);
         }
         ui.label(model::about_uncertainty(session));
+        ui.label("Angles are from the x axis, anticlockwise.");
     }
 
     fn columns(&self, session: &Session) -> Vec<Column> {

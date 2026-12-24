@@ -19,6 +19,9 @@
 //!    with clicks and with keys, save it, undo it, leave it with Escape. The tests at
 //!    the end of `tape/model.rs` show how to test numbers without a window.
 //!
+//! A tool that measures between places keeps them as [`ends::End`] in a [`kept::All`].
+//! The functions in `hold` are for moving them.
+//!
 //! Keep in mind:
 //! - Any label must be the only one with that text in the window. "Length" is taken.
 //! - Change the project only with [`Session::set_part`], or [`Session::adjust_part`]
@@ -48,9 +51,15 @@
 //! [`Work`]: crate::model::Work
 //! [`Column::with_note`]: tracker_core::table::Column::with_note
 
+mod angle;
 mod corrected;
+mod ends;
+mod hold;
+mod kept;
 mod lens;
 mod plugin;
+mod plugin;
+mod protractor;
 mod ruler;
 mod tape;
 mod tilt;
@@ -64,6 +73,7 @@ pub fn all() -> Vec<Box<dyn Plugin>> {
         // One to a line. This comment keeps them so.
         Box::<lens::BentEdges>::default(),
         Box::<ruler::RulerMarks>::default(),
+        Box::<protractor::Protractor>::default(),
         Box::<tape::TapeMeasure>::default(),
         Box::<tilt::TiltedCamera>::default(),
     ]
