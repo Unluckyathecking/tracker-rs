@@ -10,6 +10,7 @@ mod size;
 #[cfg(test)]
 mod tests;
 mod tools;
+mod uncertainty;
 
 use super::graph::{Kind, Way};
 use super::history::History;
@@ -323,14 +324,6 @@ impl Session {
         all.iter()
             .filter(move |doubt| doubt.is_worth_saying(all) && doubt.is_warning() == warnings)
             .map(ToString::to_string)
-    }
-
-    /// What the uncertainties of the curve on show stand for.
-    pub fn about_fit(&self) -> String {
-        match (self.curve_chosen(), self.fit()) {
-            (Some(choice), Some((_, Ok(fit)))) => self.analysis().about_fit(choice, fit),
-            _ => String::new(),
-        }
     }
 
     /// What could make the numbers wrong or not what they seem, most serious first.
