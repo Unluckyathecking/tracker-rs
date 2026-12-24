@@ -37,8 +37,8 @@ pub fn encode(
         .args(["-loglevel", "error", "-y", "-f", "rawvideo"])
         .args(["-pix_fmt", "yuv420p", "-s", &size])
         .args(["-r", &rate.to_string(), "-i", "pipe:0"])
-        .args(["-vf", &spacing, "-fps_mode", "passthrough"])
-        .args(["-enc_time_base", "1:90000"]);
+        .args(["-vf", &spacing, "-enc_time_base", "1:90000"]);
+    program::every_frame_once(&mut command);
     match codec {
         Codec::Mpeg4 { quality } => {
             command.args(["-c:v", "mpeg4", "-q:v", &quality.to_string()]);

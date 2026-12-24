@@ -4,6 +4,7 @@ use super::VideoError;
 use std::env;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::sync::OnceLock;
 
 const NAME: &str = if cfg!(windows) {
     "ffmpeg.exe"
@@ -66,4 +67,20 @@ pub fn command() -> Result<Command, VideoError> {
         command.creation_flags(CREATE_NO_WINDOW);
     }
     Ok(command)
+}
+
+/// Have each frame passed on once, whatever its time. ffmpeg 5.1 renamed the
+/// option for this, and 9.0 dropped the old name.
+pub fn every_frame_once(command: &mut Command) {
+    static RENAMED: OnceLock<bool> = OnceLock::new();
+    let renamed = RENAMED.get_or_init(|| {
+        self::command()
+            .and_then(|mut c| Ok(c.args(["-hide_banner", "-h", "long"]).output()?))
+            // If it will not even start, running it for real will tell the user why.
+            .map_or(true, |help| {
+                String::from_utf8_lossy(&help.stdout).contains("-fps_mode")
+            })
+    });
+    let option = if *renamed { "-fps_mode" } else { "-vsync" };
+    command.args([option, "passthrough"]);
 }
