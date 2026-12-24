@@ -58,6 +58,8 @@ struct Worked {
     analysis: Analysis,
     problem: Option<String>,
     fit: Option<Result<Fit, String>>,
+    /// What to be wary of in that curve.
+    fit_notes: Vec<String>,
 }
 
 #[derive(Clone, Debug)]
@@ -290,8 +292,13 @@ impl Session {
         let told = self.has_stopped();
         let notes = self.analysis().notes.iter();
         let notes = notes.filter(|note| !(told && note.starts_with(LOST)));
+        let of_curve = match self.fit() {
+            Some(_) => self.worked.fit_notes.as_slice(),
+            None => &[],
+        };
         no_curve
             .into_iter()
+            .chain(of_curve.iter().cloned())
             .chain(notes.cloned())
             .chain(others)
             .collect()
@@ -328,12 +335,18 @@ impl Session {
         let fit = object
             .fit
             .filter(|_| problem.is_none())
-            .map(|choice| analysis.fit(choice).map_err(|why| why.to_string()));
+            .map(|choice| analysis.fit_with_notes(choice));
+        let (fit, fit_notes) = match fit {
+            Some(Ok((fit, notes))) => (Some(Ok(fit)), notes),
+            Some(Err(why)) => (Some(Err(why.to_string())), Vec::new()),
+            None => (None, Vec::new()),
+        };
         self.worked = Worked {
             revision: Some(revision),
             analysis,
             problem,
             fit,
+            fit_notes,
         };
     }
 
