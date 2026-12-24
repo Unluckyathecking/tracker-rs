@@ -75,14 +75,15 @@ fn size(ui: &Ui, text: &str, font: FontId, width: f32) -> Vec2 {
 pub fn words(session: &Session, screen: &Screen) -> (String, String) {
     let own = |title: &str, hint: &str| (title.to_owned(), hint.to_owned());
     match session.offered() {
-        Some(_) => match session.other_outlines().count() {
-            // Moving the pointer takes the cross away.
-            0 if screen.cross.is_some() => own("Is this the object?", BY_KEY),
-            _ if screen.cross.is_some() => own(WHICH, CHOOSE_BY_KEY),
-            0 => own("Is this the object?", ONE),
-            1 => own(WHICH, TWO),
-            _ => own(WHICH, MORE),
-        },
+        // Moving the pointer takes the cross away.
+        Some(_) if screen.cross.is_some() && session.has_other_outlines() => {
+            own(WHICH, CHOOSE_BY_KEY)
+        }
+        Some(_) if screen.cross.is_some() => own("Is this the object?", BY_KEY),
+        // Once the user has turned to one of several, only that one is asked about.
+        Some(_) if session.is_chosen() => own("Is this the object?", ONE),
+        Some(_) if session.other_outlines().count() == 1 => own(WHICH, TWO),
+        Some(_) => own(WHICH, MORE),
         None if screen.first_end.is_some() => own(
             "Click the edge of the object.",
             "The circle should hold the whole object.",

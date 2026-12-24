@@ -159,8 +159,8 @@ fn a_click_waits_for_the_look_already_under_way() {
 fn a_click_says_yes_only_to_the_outline_on_show() {
     let (board, ball, beside) = (at(150.0, 80.0), at(100.0, 20.0), at(400.0, 20.0));
     for (x, tracked, shown) in [
-        // The ball is there as well, but not on show.
-        (105.0, Some(board), None),
+        // In the ball as well, and nearer to its middle.
+        (105.0, None, Some(ball)),
         (229.0, Some(board), None),
         // Just outside, as a hand that aims at the line itself may be.
         (250.0, Some(board), None),
@@ -188,6 +188,53 @@ fn a_click_says_yes_only_to_the_outline_on_show() {
     s.show_other_outline(true);
     s.click(5, HERE);
     assert_eq!(followed(&mut s), [Circle::Found(ball)]);
+}
+
+#[test]
+fn a_click_in_several_outlines_only_asks_about_the_one_with_the_nearest_middle() {
+    let (board, ball) = (at(150.0, 80.0), at(100.0, 20.0));
+    let (low, mark, glint) = (at(140.0, 20.0), at(108.0, 6.0), at(104.0, 5.0));
+    for (all, x, meant) in [
+        (vec![board, ball], 105.0, ball),
+        // It is on show already, and is asked about all the same.
+        (vec![ball, board], 105.0, ball),
+        (vec![low, board], 148.0, board),
+        // A reflection on the ball.
+        (vec![glint, ball], 101.0, ball),
+        (vec![ball, glint], 101.0, ball),
+        (vec![board, ball, mark], 103.0, ball),
+        (vec![board, ball, mark], 107.0, mark),
+    ] {
+        let when = format!("{x} in {all:?}");
+        let mut s = asked(Guess::Unclear(all));
+        let before = s.questions();
+        s.click(5, Point::new(x, 100.0));
+        assert!(followed(&mut s).is_empty(), "{when}");
+        assert_eq!(s.offered(), Some(meant), "{when}");
+        assert!(s.is_chosen() && s.questions() > before, "{when}");
+        s.click(5, Point::new(x, 100.0));
+        assert_eq!(followed(&mut s), [Circle::Found(meant)], "{when}");
+    }
+}
+
+/// Or the window would turn back again and again.
+#[test]
+fn an_outline_that_was_turned_to_is_not_turned_away_from() {
+    let (board, ball) = (at(150.0, 80.0), at(100.0, 20.0));
+    let ways: [fn(&mut Session); 2] = [
+        |s| s.show_other_outline(true),
+        // Where only the board is.
+        |s| s.click(5, Point::new(200.0, 100.0)),
+    ];
+    for turn in ways {
+        let mut s = asked(Guess::Unclear(vec![ball, board]));
+        turn(&mut s);
+        assert!(followed(&mut s).is_empty());
+        assert_eq!(s.offered(), Some(board));
+        // Enter with the cross there comes to the same.
+        s.click(5, Point::new(105.0, 100.0));
+        assert_eq!(followed(&mut s), [Circle::Found(board)]);
+    }
 }
 
 #[test]
