@@ -44,7 +44,6 @@ fn what_students_write_is_understood() {
         ("2x^2", 18.0),
         ("x^2 t", 18.0),
         ("x^(2)t", 18.0),
-        ("x^-1 t", 2.0 / 3.0),
         ("2x/3", 2.0),
         (" .5 * 1e2 + 2. ", 52.0),
         ("1.5E-3", 0.0015),
@@ -85,6 +84,9 @@ fn functions_match_their_tables() {
         ("asin(1)", FRAC_PI_2),
         ("acos(0)", FRAC_PI_2),
         ("4 atan(1)", PI),
+        ("4 arctan(1)", PI),
+        ("arcsin(1)", FRAC_PI_2),
+        ("Arccos(0)", FRAC_PI_2),
         ("sinh(1)", (E - 1.0 / E) / 2.0),
         ("cosh(1)", (E + 1.0 / E) / 2.0),
         ("tanh(ln(3)/2)", 0.5),
@@ -144,6 +146,9 @@ fn two_readings_are_refused_not_guessed() {
         ("e^x t", 4),
         ("e^-x t", 5),
         ("e^-2t", 4),
+        ("e^-2 t", 5),
+        ("x^-1 t", 5),
+        ("x^+2 t", 5),
     ] {
         let (found, message) = refusal(text);
         assert_eq!(found, at, "{text}: {message}");
@@ -152,6 +157,26 @@ fn two_readings_are_refused_not_guessed() {
     let names = ["x", "e3"];
     let error = Expr::parse("2e3", &names).unwrap_err();
     assert!(error.message.contains("could be"), "{error}");
+}
+
+#[test]
+fn a_times_a_function_is_not_taken_for_its_inverse() {
+    for (text, at, product, inverse) in [
+        ("Asin(x*t)", 0, "A*sin(...)", "asin(...)"),
+        ("2 + Acos(x)", 4, "A*cos(...)", "acos(...)"),
+        ("ATan(x)", 0, "A*tan(...)", "atan(...)"),
+        ("Asin x", 0, "A*sin(...)", "asin(...)"),
+    ] {
+        let (found, message) = refusal(text);
+        assert_eq!(found, at, "{text}: {message}");
+        assert!(message.contains(product), "{text}: {message}");
+        assert!(message.contains(inverse), "{text}: {message}");
+    }
+    // A curve must not take it for a parameter either.
+    let names = unknown_names("Asin(w*t)", &["t"]).unwrap();
+    assert_eq!(names, ["w"]);
+    // Nobody writes A times sine like this.
+    check(&[("ASIN(1)", FRAC_PI_2), ("Sin(pi/2)", 1.0)]);
 }
 
 #[test]
@@ -207,6 +232,7 @@ fn slopes_agree_with_small_steps() {
         "x^t + t^x + 2^x",
         "a*exp(-t/x)*cos(T*t + θ)",
         "tan(θ) + asin(θ) + acos(θ)*x + atan(x)",
+        "arcsin(θ) + arccos(θ)*x + arctan(x)",
         "sinh(θ) + cosh(θ) + tanh(x*θ)",
         "sqrt(x) + ln(x) + log(T) + abs(a) + abs(x)",
         "if(t < x, t^3, x^3) - -x",
@@ -306,4 +332,28 @@ fn unknown_names_become_parameters() {
         [0, 1, 2, 3].map(|k| formula.uses(k)),
         [true, true, false, false]
     );
+}
+
+#[test]
+fn likely_slips_do_not_become_parameters() {
+    for (text, at, part) in [
+        ("0.5*at^2", 4, "write a*t"),
+        ("v0t + c", 0, "write v0*t"),
+        ("c + offset*t", 4, "does not end in t"),
+        ("log10(t) + c", 0, "no function called log10"),
+        ("k (t - 1)", 0, "write k*(...)"),
+        ("Aexp(-k*t)", 0, "write A*exp(...)"),
+        ("Aarctan(k*t)", 0, "write A*arctan(...)"),
+        ("a*t^2 + d*t + e", 14, "2.718"),
+        ("e*t", 0, "2.718"),
+    ] {
+        let error = unknown_names(text, &["t"]).unwrap_err();
+        assert_eq!(error.at, at, "{text}: {error}");
+        assert!(error.message.contains(part), "{text}: {error}");
+    }
+    let found = |text: &str| unknown_names(text, &["t"]).unwrap();
+    assert_eq!(found("t0 + a*sqrt(t)*e^(-k*t)"), ["t0", "a", "k"]);
+    assert_eq!(found("A*arctan(k*t)"), ["A", "k"]);
+    // An `e` that the caller knows is an ordinary name.
+    assert!(unknown_names("e*t", &["t", "e"]).unwrap().is_empty());
 }

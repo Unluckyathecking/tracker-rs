@@ -6,7 +6,8 @@
 //! - Powers come before a minus sign, so `-x^2` is `-(x^2)`, as on paper but not
 //!   in a spreadsheet. They group from the right: `2^3^2` is `2^9`.
 //! - `2x`, `2(x + 1)` and `a t` multiply. Where that could be read two ways, as
-//!   in `1/2x` or `e^2x`, the formula is refused and brackets are asked for.
+//!   in `1/2x`, `e^2x` or `e^-2 t`, the formula is refused and brackets are
+//!   asked for. `Asin(x)` is refused too, as it could be `A*sin(x)`.
 //! - `x > 1` is 1 when true and 0 when not. `if(test, yes, no)` picks a value.
 //! - Capitals matter in names, so `t` and `T` differ. `pi` and `e` are known
 //!   unless the caller has something of that name.
@@ -17,10 +18,12 @@
 mod lex;
 mod parse;
 mod steps;
+mod unknown;
 
-use lex::{Token, lex};
+use lex::lex;
 use steps::Op;
 use thiserror::Error;
+pub use unknown::unknown_names;
 
 /// Longest formula in characters.
 pub const MAX_LENGTH: usize = 1000;
@@ -84,21 +87,4 @@ impl Expr {
             .iter()
             .any(|op| matches!(op, Op::Name(k) if *k == name))
     }
-}
-
-/// Names in a formula that are not known, functions or constants, in the order
-/// they appear. For a curve these are the parameters to find.
-pub fn unknown_names<S: AsRef<str>>(text: &str, known: &[S]) -> Result<Vec<String>, ExprError> {
-    let known: Vec<&str> = known.iter().map(AsRef::as_ref).collect();
-    let mut found: Vec<String> = Vec::new();
-    for piece in lex(text, &known)? {
-        if let Token::Word(word) = piece.token
-            && !known.contains(&word)
-            && !parse::is_built_in(word)
-            && !found.iter().any(|f| f == word)
-        {
-            found.push(word.to_owned());
-        }
-    }
-    Ok(found)
 }

@@ -29,13 +29,17 @@ const fn function(name: &'static str, value: fn(f64) -> f64, slope: fn(f64) -> f
     Function { name, value, slope }
 }
 
-pub static FUNCTIONS: [Function; 14] = [
+pub static FUNCTIONS: [Function; 17] = [
     function("sin", f64::sin, f64::cos),
     function("cos", f64::cos, |x| -x.sin()),
     function("tan", f64::tan, |x| x.cos().powi(-2)),
-    function("asin", f64::asin, |x| 1.0 / (1.0 - x * x).sqrt()),
-    function("acos", f64::acos, |x| -1.0 / (1.0 - x * x).sqrt()),
-    function("atan", f64::atan, |x| 1.0 / (1.0 + x * x)),
+    function("asin", f64::asin, asin_slope),
+    function("acos", f64::acos, |x| -asin_slope(x)),
+    function("atan", f64::atan, atan_slope),
+    // Their other names, as in many textbooks.
+    function("arcsin", f64::asin, asin_slope),
+    function("arccos", f64::acos, |x| -asin_slope(x)),
+    function("arctan", f64::atan, atan_slope),
     function("sinh", f64::sinh, f64::cosh),
     function("cosh", f64::cosh, f64::sinh),
     function("tanh", f64::tanh, |x| 1.0 - x.tanh().powi(2)),
@@ -47,6 +51,14 @@ pub static FUNCTIONS: [Function; 14] = [
         if x == 0.0 { f64::NAN } else { x.signum() }
     }),
 ];
+
+fn asin_slope(x: f64) -> f64 {
+    1.0 / (1.0 - x * x).sqrt()
+}
+
+fn atan_slope(x: f64) -> f64 {
+    1.0 / (1.0 + x * x)
+}
 
 /// What a step gives, and how it follows from the steps it used.
 struct Node {

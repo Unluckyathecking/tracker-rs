@@ -50,6 +50,15 @@ fn find_function(word: &str) -> Option<&'static Function> {
     FUNCTIONS.iter().find(|f| f.name.eq_ignore_ascii_case(word))
 }
 
+/// The function in `Asin`, which could be `A*sin` or the inverse of `sin`. In
+/// `ASIN` the capital says nothing.
+fn after_capital_a(word: &str) -> Option<&'static str> {
+    let rest = word.strip_prefix('A')?;
+    let capitals = rest.chars().all(char::is_uppercase);
+    let mut functions = ["sin", "cos", "tan"].into_iter();
+    functions.find(|name| !capitals && name.eq_ignore_ascii_case(rest))
+}
+
 fn is_if(word: &str) -> bool {
     word.eq_ignore_ascii_case("if")
 }
@@ -169,13 +178,13 @@ impl<'a> Parser<'a> {
     }
 
     /// Whether a power that began at `start` clearly ends here: `x^(2)y` and
-    /// `x^2 y` do, `x^2y` and `e^k t` do not.
+    /// `x^2 y` do, `x^2y`, `e^k t` and `e^-2 t` do not.
     fn stands_apart(&self, start: usize) -> bool {
         let power = &self.pieces[start..self.next];
-        let plain = |p: &Piece| matches!(p.token, Token::Number(_) | Token::Symbol('+' | '-'));
         match (power[0].token, power[power.len() - 1].token) {
             (Token::Symbol('('), Token::Symbol(')')) => true,
-            _ => power.iter().all(plain) && self.here().after_space,
+            (Token::Number(_), _) => power.len() == 1 && self.here().after_space,
+            _ => false,
         }
     }
 
@@ -221,6 +230,15 @@ impl<'a> Parser<'a> {
     fn word(&mut self, word: &str, at: usize) -> Parsed {
         let open = self.here();
         let called = open.token == Token::Symbol('(');
+        let given = self.names.iter().position(|n| *n == word);
+        if let Some(name) = after_capital_a(word)
+            && (called || given.is_none())
+        {
+            let message = format!(
+                "This could be A times {name} or the inverse of {name}. Write A*{name}(...) or a{name}(...)."
+            );
+            return Err(ExprError::new(at, message));
+        }
         if called && is_if(word) {
             self.next += 1;
             return self.choice(open.at);
@@ -233,7 +251,7 @@ impl<'a> Parser<'a> {
             self.steps.push(Op::Call(function));
             return Ok(());
         }
-        let step = if let Some(k) = self.names.iter().position(|n| *n == word) {
+        let step = if let Some(k) = given {
             Op::Name(k)
         } else if let Some(value) = constant(word) {
             Op::Number(value)
