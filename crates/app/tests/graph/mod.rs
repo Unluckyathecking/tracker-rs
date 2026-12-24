@@ -18,7 +18,7 @@ fn clock(person: &Person<'_>) -> f64 {
 }
 
 /// The text that starts like this.
-fn text(person: &Person<'_>, start: &str) -> String {
+pub fn text(person: &Person<'_>, start: &str) -> String {
     let node = person.window.get_by(|node| {
         let text = node.value().unwrap_or_default();
         node.role() == Role::Label && text.starts_with(start)
@@ -38,7 +38,7 @@ fn track_from(person: &mut Person<'_>, frame: usize) {
     person.wait("tracking to end", |p| p.is_tracked());
 }
 
-fn draw(person: &mut Person<'_>, kind: Kind, way: Way) {
+pub fn draw(person: &mut Person<'_>, kind: Kind, way: Way) {
     let desk = &mut person.window.state_mut().desk;
     desk.session_mut().unwrap().draw(kind, way);
     person.look();

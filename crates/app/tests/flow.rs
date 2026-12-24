@@ -6,6 +6,7 @@ mod given;
 mod graph;
 mod late;
 mod person;
+mod same;
 mod saving;
 mod steps;
 mod stuck;
