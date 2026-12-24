@@ -21,4 +21,6 @@ pub use job::{Clip, Engine, Job, News, Opened, Picture, is_project};
 pub use length::Unit;
 pub use pictures::Pictures;
 pub use session::{Aim, End, Session, Step, Tool, Trouble};
-pub use words::{advice, curve_hint, curve_name, equation, parameters, tidy_unit};
+pub use words::{
+    advice, curve_hint, curve_name, equation, main_parameter, parameters, tidy_unit, told,
+};

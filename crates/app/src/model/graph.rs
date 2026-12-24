@@ -100,8 +100,7 @@ pub struct Dot {
     pub frame: usize,
     pub time: f64,
     pub value: f64,
-    /// Half of its 95 % interval.
-    pub half: f64,
+    pub sigma: f64,
     pub by_hand: bool,
 }
 
@@ -111,6 +110,7 @@ pub struct Graph {
     /// Points along the best-fit curve, where there is one for this quantity.
     pub curve: Vec<[f64; 2]>,
     pub symbol: &'static str,
+    pub unit: String,
     /// Such as `Position up, y (m)`.
     pub label: String,
 }
@@ -142,6 +142,14 @@ fn label(quantity: Quantity, length: &str) -> String {
     format!("{words} ({})", tidy_unit(&quantity.unit(length)))
 }
 
+impl Dot {
+    /// Ends of its 95 % interval.
+    pub fn interval(&self) -> (f64, f64) {
+        let half = 1.96 * self.sigma;
+        (self.value - half, self.value + half)
+    }
+}
+
 impl Session {
     pub fn graph(&self) -> Graph {
         let quantity = quantity(self.kind(), self.way());
@@ -155,7 +163,7 @@ impl Session {
                     frame: row.frame,
                     time: row.state.time,
                     value,
-                    half: 1.96 * sigma,
+                    sigma,
                     by_hand: row.by_hand,
                 })
             })
@@ -164,6 +172,7 @@ impl Session {
             dots,
             curve: self.curve(),
             symbol: quantity.symbol(),
+            unit: tidy_unit(&quantity.unit(&analysis.unit)),
             label: label(quantity, &analysis.unit),
         }
     }

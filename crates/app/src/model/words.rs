@@ -2,6 +2,7 @@
 
 use tracker_core::analysis::{unit, worded};
 use tracker_core::fit::{Fit, Model};
+use tracker_core::geom::Measured;
 use tracker_core::project::Axis;
 use tracker_core::track::Miss;
 
@@ -91,9 +92,23 @@ pub fn parameters(fit: &Fit, axis: Axis, length: &str) -> Vec<(&'static str, Str
                 name => name.into(),
             };
             let unit = tidy_unit(&unit(length, *lengths, *seconds));
-            (*words, symbol, format!("{} {unit}", minus(&worded(*value))))
+            (*words, symbol, told(*value, &unit))
         })
         .collect()
+}
+
+/// The number most people fit this curve for, by its place in [`parameters`].
+pub fn main_parameter(model: Model) -> usize {
+    match model {
+        Model::Line => 1,
+        Model::Parabola | Model::Exponential => 2,
+        Model::Sine | Model::DampedSine => 3,
+    }
+}
+
+/// A value with its 95 % interval and unit.
+pub fn told(value: Measured, unit: &str) -> String {
+    format!("{} {unit}", minus(&worded(value)))
 }
 
 /// A true minus sign is as wide as a plus and does not look like a dash.
@@ -104,7 +119,6 @@ fn minus(number: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use tracker_core::geom::Measured;
 
     #[test]
     fn a_fit_is_told_in_words_with_units() {

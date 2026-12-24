@@ -1,0 +1,296 @@
+//! A person at the window, with real video, real tracking and real input events.
+
+mod person;
+
+use eframe::egui::{Key, Modifiers, Role, Vec2, pos2};
+use egui_kittest::kittest::Queryable;
+use person::{LAPTOP, LAPTOP_AT_200, Person};
+use std::path::{Path, PathBuf};
+use tracker_app::model::{Kind, Step, Tool, Way};
+use tracker_core::demo;
+use tracker_core::fit::Model;
+use tracker_core::geom::Point;
+use tracker_core::synth::{Pose, Scene};
+use tracker_core::track::Miss;
+use tracker_core::video::{Codec, encode};
+
+/// From nothing to a correct graph in at most this many actions. An action is a
+/// click, a drag, a key pressed, a file dropped, or typing into one box.
+const MOST_ACTIONS: usize = 6;
+
+fn open_sample(person: &mut Person<'_>) {
+    person.click("Try the sample clip");
+    person.wait("the clip to open", |p| p.shows_video());
+}
+
+fn graph_the_sample(person: &mut Person<'_>) {
+    open_sample(person);
+    person.drag_on_video(demo::ROD.0, demo::ROD.1);
+    person.type_text("1");
+    person.press(Key::Enter);
+    assert_eq!(person.session().step(), Step::Object);
+    person.click_on_video(demo::pixel(0.0));
+    person.wait("tracking to end", |p| p.is_tracked());
+}
+
+fn gravity(person: &Person<'_>) -> f64 {
+    let (_, fit) = person.session().fit().expect("a curve was chosen");
+    let fit = fit.as_ref().expect("it fits");
+    assert_eq!(fit.model, Model::Parabola);
+    -fit.parameters[2].value
+}
+
+fn assert_graph_is_right(person: &Person<'_>) {
+    let session = person.session();
+    assert_eq!(session.trouble(), None);
+    assert_eq!(session.graph().label, "Position up, y (m)");
+    let rows = &session.analysis().rows;
+    assert_eq!(rows.len(), demo::FRAMES);
+    for row in rows {
+        let (at, real) = (row.state.position, demo::place(row.state.time));
+        let (dx, dy) = (at.x.value - real.x, at.y.value - real.y);
+        assert!(dx.hypot(dy) < 0.01, "frame {}: {dx} {dy}", row.frame);
+    }
+}
+
+/// In the smallest window that has to work and in a full one.
+#[test]
+fn a_clip_becomes_a_correct_graph_in_a_few_actions() {
+    for size in [LAPTOP_AT_200, LAPTOP] {
+        let mut person = Person::at(size);
+        graph_the_sample(&mut person);
+        assert_graph_is_right(&person);
+        println!("to the graph: {} {:#?}", person.did.len(), person.did);
+        assert!(person.did.len() <= MOST_ACTIONS, "{:#?}", person.did);
+
+        person.click("Parabola");
+        assert!(person.did.len() <= MOST_ACTIONS, "{:#?}", person.did);
+        let g = gravity(&person);
+        assert!((g / demo::G - 1.0).abs() < 0.005, "{g}");
+    }
+}
+
+/// No mouse at all.
+#[test]
+fn the_keyboard_is_enough() {
+    let mut person = Person::at(LAPTOP);
+    person.tab_to("Try the sample clip");
+    person.press(Key::Enter);
+    person.wait("the clip to open", |p| p.shows_video());
+
+    person.tab_to("Video. ");
+    go_to(&mut person, Point::new(320.0, 240.0), demo::ROD.0);
+    person.press(Key::Enter);
+    go_to(&mut person, demo::ROD.0, demo::ROD.1);
+    person.press(Key::Enter);
+    person.type_text("1");
+    person.press(Key::Enter);
+
+    person.tab_to("Video. ");
+    let ball = demo::pixel(0.0);
+    go_to(&mut person, Point::new(320.0, 240.0), ball);
+    person.press(Key::Enter);
+    person.wait("tracking to end", |p| p.is_tracked());
+    assert_graph_is_right(&person);
+
+    person.tab_to("Parabola");
+    person.press(Key::Space);
+    let g = gravity(&person);
+    assert!((g / demo::G - 1.0).abs() < 0.005, "{g}");
+
+    person.tab_to("Zero point");
+    person.press(Key::ArrowUp);
+    let zero = person.session().project().calibration.origin;
+    let start = person.session().project().marks[&0].pixel;
+    assert!((start.y - zero.y - 1.0).abs() < 1e-3, "{start:?} {zero:?}");
+}
+
+/// Move the cross with the arrow keys, ten pixels at a time and then one.
+fn go_to(person: &mut Person<'_>, from: Point, to: Point) {
+    let ways = [
+        (to.x - from.x, Key::ArrowRight, Key::ArrowLeft),
+        (to.y - from.y, Key::ArrowDown, Key::ArrowUp),
+    ];
+    for (far, on, back) in ways {
+        let key = if far > 0.0 { on } else { back };
+        let far = far.abs().round() as usize;
+        for _ in 0..far / 10 {
+            person.press_with(Modifiers::SHIFT, key);
+        }
+        for _ in 0..far % 10 {
+            person.press(key);
+        }
+    }
+}
+
+#[test]
+fn every_step_can_be_done_again_and_undone() {
+    let mut person = Person::at(LAPTOP);
+    graph_the_sample(&mut person);
+    person.click("Parabola");
+
+    person.click("Step: Length, done");
+    person.click("Length");
+    person.press_with(Modifiers::COMMAND, Key::A);
+    person.type_text("2");
+    person.click("Set length");
+    assert_eq!(person.session().step(), Step::Graph);
+    let g = gravity(&person);
+    assert!((g / (2.0 * demo::G) - 1.0).abs() < 0.005, "{g}");
+
+    person.press_with(Modifiers::COMMAND, Key::Z);
+    let g = gravity(&person);
+    assert!((g / demo::G - 1.0).abs() < 0.005, "{g}");
+    for _ in 0..3 {
+        person.click("Undo");
+    }
+    assert_eq!(person.session().step(), Step::Length);
+    for _ in 0..3 {
+        person.press_with(Modifiers::COMMAND, Key::Y);
+    }
+    assert_eq!(person.session().step(), Step::Graph);
+    assert!((gravity(&person) / demo::G - 1.0).abs() < 0.005);
+}
+
+#[test]
+fn the_graph_leads_back_to_the_video() {
+    let mut person = Person::at(LAPTOP);
+    graph_the_sample(&mut person);
+    let plot = person.window.get_by(|node| {
+        let label = node.label();
+        label.is_some_and(|l| l.starts_with("Graph of Position up"))
+    });
+    let rect = plot.rect();
+    let middle = pos2(rect.left() + 0.55 * rect.width(), rect.center().y);
+    person.click_at(middle);
+    let frame = person.session().frame();
+    assert!((25..=35).contains(&frame), "{frame}");
+    person.wait("its picture", |p| p.window.state().is_up_to_date());
+
+    person.click("Move point");
+    assert_eq!(person.session().tool(), Some(Tool::Place));
+    let at = person.session().project().marks[&frame].pixel;
+    person.click_on_video(at);
+    let marks = &person.session().project().marks;
+    assert!(marks[&frame].by_hand && marks[&frame].pixel.distance(at) < 1.0);
+    assert_eq!(person.session().frame(), frame + 1);
+    person.click("Done");
+}
+
+/// The sample throw, going behind a post for a third of a second.
+fn hidden_throw(folder: &Path) -> PathBuf {
+    let path = folder.join("behind a post.mp4");
+    let scene = Scene {
+        noise: 2.0,
+        post: Some((240.0, 370.0)),
+        ..Scene::default()
+    };
+    let pictures = (0..demo::FRAMES).map(|frame| {
+        let t = frame as f64 / 60.0;
+        let (centre, angle) = (demo::pixel(t), 5.0 * t);
+        scene.render(Pose { centre, angle }, frame as u64)
+    });
+    encode(&path, 60.0, Codec::Mpeg4 { quality: 3 }, None, pictures).unwrap();
+    path
+}
+
+fn new_folder(name: &str) -> PathBuf {
+    let name = format!("tracker-app-{name}-{}", std::process::id());
+    let folder = std::env::temp_dir().join(name);
+    std::fs::create_dir_all(&folder).unwrap();
+    folder
+}
+
+#[test]
+fn losing_the_object_stops_and_one_click_carries_on() {
+    let folder = new_folder("lost");
+    let mut person = Person::at(LAPTOP_AT_200);
+    person.drop_file(&hidden_throw(&folder));
+    person.wait("the clip to open", |p| p.shows_video());
+    person.click("Skip");
+    person.click_on_video(demo::pixel(0.0));
+    person.wait("tracking to stop", |p| p.is_tracked());
+
+    let trouble = person.session().trouble().expect("the post hides it");
+    assert!((20..30).contains(&trouble.frame), "{trouble:?}");
+    assert!(matches!(trouble.why, Miss::Unlike | Miss::Ambiguous));
+    assert_eq!(person.session().frame(), trouble.frame);
+    person.window.get_by(|node| {
+        let text = node.value().unwrap_or_default();
+        node.role() == Role::Label && text.starts_with("Tracking stopped at")
+    });
+    person.find("Finish here");
+
+    // Move along to where it shows again, and click it.
+    let seen = 50;
+    let tape = person.window.get_by_label("Frame").rect();
+    let part = seen as f32 / (demo::FRAMES - 1) as f32;
+    let x = tape.left() + 8.0 + part * (tape.width() - 16.0);
+    person.click_at(pos2(x, tape.center().y));
+    assert_eq!(person.session().frame(), seen);
+    person.wait("its picture", |p| p.window.state().is_up_to_date());
+    person.click_on_video(demo::pixel(seen as f64 / 60.0));
+    person.wait("tracking to end", |p| p.is_tracked());
+    assert_eq!(person.session().trouble(), None);
+    let marks = &person.session().project().marks;
+    assert!(marks.contains_key(&0) && marks.contains_key(&(demo::FRAMES - 1)));
+    std::fs::remove_dir_all(folder).unwrap();
+}
+
+#[test]
+fn a_saved_project_opens_as_it_was() {
+    let folder = new_folder("saved");
+    let file = folder.join("throw.motion");
+    let mut person = Person::at(LAPTOP);
+    graph_the_sample(&mut person);
+    person.click("Parabola");
+    let project = person.session().project().clone();
+    let saved = |p: &Person<'_>| !p.session().is_unsaved();
+    person.window.state_mut().desk.save_to(file.clone());
+    person.wait("saving", saved);
+
+    let table = folder.join("throw.csv");
+    person.window.state_mut().desk.save_table_to(table.clone());
+    person.wait("the table", |_| table.is_file());
+    let lines = std::fs::read_to_string(&table).unwrap().lines().count();
+    assert!(lines > demo::FRAMES, "{lines}");
+
+    let mut person = Person::at(LAPTOP);
+    person.drop_file(&file);
+    person.wait("the project to open", |p| p.shows_video());
+    assert_eq!(person.session().project(), &project);
+    assert_eq!(person.session().step(), Step::Graph);
+    assert!((gravity(&person) / demo::G - 1.0).abs() < 0.005);
+    std::fs::remove_dir_all(folder).unwrap();
+}
+
+/// Everything that can be drawn, in a small window and a large one. The harness
+/// fails on a control without a name and on a letter that no font has.
+#[test]
+fn every_graph_and_dialog_can_be_drawn() {
+    for size in [LAPTOP_AT_200, LAPTOP, Vec2::new(480.0, 320.0)] {
+        let mut person = Person::at(size);
+        graph_the_sample(&mut person);
+        for model in Model::ALL {
+            for kind in Kind::ALL {
+                for way in [Way::Across, Way::Up, Way::Overall] {
+                    let desk = &mut person.window.state_mut().desk;
+                    let session = desk.open.as_mut().unwrap();
+                    session.set_curve(Some(model));
+                    session.draw(kind, way);
+                    person.look();
+                }
+            }
+        }
+        for dialog in ["Keyboard shortcuts", "About Open Physics Tracker"] {
+            person.click("Menu");
+            person.click(dialog);
+            if dialog.starts_with("About") {
+                person
+                    .window
+                    .get_by_label("Not connected with Open Source Physics or its Tracker program.");
+            }
+            person.click("Close");
+        }
+    }
+}

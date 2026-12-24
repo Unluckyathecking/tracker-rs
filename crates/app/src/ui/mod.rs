@@ -1,11 +1,36 @@
-pub mod theme;
+//! Everything that is drawn.
+//!
+//! Each part draws one piece of the model and turns what the user does into calls
+//! on it. Nothing here waits for anything.
 
-use crate::model::{Desk, Engine};
-use eframe::egui::{Context, Ui};
+mod chart;
+mod dialogs;
+mod header;
+mod keys;
+mod overlay;
+mod prompt;
+mod results;
+mod screen;
+mod signs;
+pub mod theme;
+mod timeline;
+mod video;
+mod view;
+mod welcome;
+mod widgets;
+
+use crate::model::{Desk, Engine, Step};
+use dialogs::Dialog;
+use eframe::egui::{CentralPanel, Color32, Context, Frame, Panel, Ui};
+use screen::Screen;
 
 pub struct Window {
     pub desk: Desk,
     engine: Box<dyn Engine>,
+    screen: Screen,
+    dialog: Option<Dialog>,
+    /// Which opened clip the screen belongs to.
+    clip: u64,
 }
 
 impl Window {
@@ -13,14 +38,97 @@ impl Window {
         Self {
             desk: Desk::default(),
             engine,
+            screen: Screen::default(),
+            dialog: None,
+            clip: 0,
         }
     }
 
-    pub fn exchange(&mut self, _ctx: &Context) {
-        self.desk.exchange(&mut *self.engine, |_| {});
+    /// Whether there is a picture to look at yet.
+    pub fn is_showing_picture(&self) -> bool {
+        self.screen.shown().is_some()
+    }
+
+    /// Whether the picture on show is the one asked for.
+    pub fn is_up_to_date(&self) -> bool {
+        let session = self.desk.open.as_ref();
+        session.is_some_and(|s| self.screen.is_ready(s.frame()))
+    }
+
+    /// Take in news from the background and send it new work.
+    pub fn exchange(&mut self, ctx: &Context) {
+        let mut pictures = Vec::new();
+        self.desk
+            .exchange(&mut *self.engine, |picture| pictures.push(picture));
+        if self.clip != self.desk.opened() {
+            self.clip = self.desk.opened();
+            self.screen = Screen::default();
+            // Any still in hand are of the clip before.
+            pictures.clear();
+        }
+        let Some(session) = &mut self.desk.open else {
+            return;
+        };
+        for picture in pictures {
+            self.screen.add(picture, session.frame());
+        }
+        if session.is_playing() {
+            let seconds = f64::from(ctx.input(|i| i.stable_dt));
+            session.tick(seconds, self.screen.is_ready(session.frame()));
+            ctx.request_repaint();
+        }
+        if let Some(job) = self.screen.update(ctx, session) {
+            self.engine.start(job);
+        }
     }
 
     pub fn ui(&mut self, ui: &mut Ui) {
-        ui.label("");
+        self.take_files(ui);
+        header::show(ui, &mut self.desk, &mut self.dialog);
+        if self.desk.open.is_some() {
+            prompt::show(ui, &mut self.desk, &mut self.screen);
+            self.work(ui);
+        } else {
+            welcome::show(ui, &mut self.desk);
+        }
+        let asking =
+            self.dialog.is_some() || self.desk.leaving().is_some() || self.desk.missing().is_some();
+        dialogs::show(ui.ctx(), &mut self.desk, &mut self.dialog);
+        if !asking {
+            keys::act(ui.ctx(), &mut self.desk);
+        }
+    }
+
+    /// The video, the tape, and the graph once there is one.
+    fn work(&mut self, ui: &mut Ui) {
+        let Some(session) = &mut self.desk.open else {
+            return;
+        };
+        timeline::show(ui, session, &self.screen);
+        if session.step() == Step::Graph {
+            let width = ui.available_width();
+            let card = Frame::new().fill(theme::palette(ui).panel).inner_margin(12);
+            Panel::right("graph")
+                .frame(card)
+                .default_size(0.5 * width)
+                .size_range(300.0_f32.min(0.5 * width)..=(width - 240.0).max(0.5 * width))
+                .show(ui, |ui| chart::show(ui, session, &self.screen));
+        }
+        let surround = Color32::from_rgb(0x0B, 0x10, 0x12);
+        CentralPanel::default()
+            .frame(Frame::new().fill(surround).inner_margin(6))
+            .show(ui, |ui| video::show(ui, session, &mut self.screen));
+    }
+
+    fn take_files(&mut self, ui: &Ui) {
+        let (over, dropped) = ui.input(|i| {
+            let path = i.raw.dropped_files.first().map(|f| f.path().to_owned());
+            (!i.raw.hovered_files.is_empty(), path)
+        });
+        if let Some(path) = dropped {
+            self.desk.open_file(path);
+        } else if over {
+            welcome::drop_here(ui);
+        }
     }
 }

@@ -45,18 +45,6 @@ impl Session {
         }
     }
 
-    /// Track again from the first point with the ring made this size.
-    pub fn resize(&mut self, radius: f64) {
-        let first = self.project().marks.first_key_value();
-        if let Some((frame, mark)) = first.map(|(f, m)| (*f, *m)) {
-            let target = Target {
-                at: mark.pixel,
-                radius: Some(radius),
-            };
-            self.follow(frame, target);
-        }
-    }
-
     fn follow(&mut self, start: usize, target: Target) {
         self.pause();
         self.following = Some(Following {

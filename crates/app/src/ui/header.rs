@@ -1,0 +1,171 @@
+//! The bar at the top: the steps, undo, and the menu.
+
+use super::dialogs::Dialog;
+use super::signs::{self, Sign};
+use super::theme::{on_header, palette};
+use super::widgets::{paint_sign, sign_button};
+use crate::NAME;
+use crate::model::{Desk, Request, Step};
+use eframe::egui::{
+    Align, Button, Color32, Frame, Label, Layout, Margin, Panel, RichText, Role, Sense,
+    ThemePreference, Ui, WidgetInfo, containers::menu::MenuButton, vec2,
+};
+
+/// Below this width there is room for the steps only.
+const ROOMY: f32 = 900.0;
+
+pub fn show(ui: &mut Ui, desk: &mut Desk, dialog: &mut Option<Dialog>) {
+    let frame = Frame::new()
+        .fill(palette(ui).header)
+        .inner_margin(Margin::symmetric(12, 6));
+    Panel::top("header")
+        .frame(frame)
+        .show_separator_line(false)
+        .show(ui, |ui| {
+            on_header(ui);
+            ui.horizontal(|ui| {
+                if ui.available_width() > ROOMY || desk.open.is_none() {
+                    let name = RichText::new(NAME).size(17.0);
+                    ui.label(name.color(palette(ui).header_ink));
+                    ui.add_space(14.0);
+                }
+                if desk.open.is_some() {
+                    steps(ui, desk);
+                }
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    menu(ui, desk, dialog);
+                    undo(ui, desk);
+                    notice(ui, desk);
+                });
+            });
+        });
+}
+
+fn steps(ui: &mut Ui, desk: &mut Desk) {
+    ui.spacing_mut().item_spacing.x = 4.0;
+    if step(ui, "Video", true, false, true) {
+        desk.request(Request::AskWhatToOpen);
+    }
+    let Some(session) = &mut desk.open else {
+        return;
+    };
+    for (to, name) in [
+        (Step::Length, "Length"),
+        (Step::Object, "Object"),
+        (Step::Graph, "Graph"),
+    ] {
+        ui.label(RichText::new("›").color(palette(ui).header_weak));
+        let now = session.step() == to;
+        if step(ui, name, session.is_done(to), now, session.can_go_to(to)) {
+            session.go_to(to);
+        }
+    }
+}
+
+fn step(ui: &mut Ui, name: &str, done: bool, now: bool, can_go: bool) -> bool {
+    let p = palette(ui);
+    let ink = if now { p.on_now } else { p.header_ink };
+    if done && !now {
+        let (room, _) = ui.allocate_exact_size(signs::TICK_ROOM, Sense::hover());
+        signs::paint(ui.painter(), Sign::Tick, room.center(), p.now);
+    }
+    let button = Button::new(RichText::new(name).color(ink))
+        .fill(if now { p.now } else { Color32::TRANSPARENT })
+        .selected(now);
+    // The step in hand has nowhere to go, but is not greyed out.
+    let response = ui.add_enabled(can_go || now, button);
+    let said = match (now, done) {
+        (true, _) => format!("Step: {name}, now"),
+        (false, true) => format!("Step: {name}, done"),
+        (false, false) => format!("Step: {name}"),
+    };
+    response.widget_info(|| WidgetInfo::selected(Role::Button, can_go || now, now, &said));
+    response.clicked()
+}
+
+fn undo(ui: &mut Ui, desk: &mut Desk) {
+    let Some(session) = &mut desk.open else {
+        return;
+    };
+    ui.spacing_mut().item_spacing.x = 2.0;
+    let hint = |verb: &str, what: Option<&str>| match what {
+        Some(what) => format!("{verb}: {what}"),
+        None => format!("Nothing to {}", verb.to_lowercase()),
+    };
+    // From the right, so redo comes first.
+    let what = session.can_redo();
+    if sign_button(ui, what.is_some(), Sign::Redo, "Redo", &hint("Redo", what)).clicked() {
+        session.redo();
+    }
+    let what = session.can_undo();
+    if sign_button(ui, what.is_some(), Sign::Undo, "Undo", &hint("Undo", what)).clicked() {
+        session.undo();
+    }
+}
+
+fn notice(ui: &mut Ui, desk: &Desk) {
+    if let Some(notice) = &desk.notice {
+        let text = RichText::new(notice).small().color(palette(ui).header_weak);
+        ui.add(Label::new(text).truncate());
+    }
+}
+
+fn menu(ui: &mut Ui, desk: &mut Desk, dialog: &mut Option<Dialog>) {
+    // Reset what `on_header` changed, inside the menu.
+    let style = ui.ctx().style_of(ui.ctx().theme());
+    let button = Button::new("").min_size(vec2(32.0, 28.0));
+    let (response, _) = MenuButton::from_button(button).ui(ui, |ui| {
+        ui.set_style(style);
+        ui.set_min_width(210.0);
+        files(ui, desk);
+        ui.separator();
+        look(ui);
+        ui.separator();
+        if ui.button("Keyboard shortcuts").clicked() {
+            *dialog = Some(Dialog::Keys);
+        }
+        if ui.button(format!("About {NAME}")).clicked() {
+            *dialog = Some(Dialog::About);
+        }
+    });
+    paint_sign(ui, &response, Sign::Menu);
+    response.widget_info(|| WidgetInfo::labeled(Role::Button, true, "Menu"));
+    response.on_hover_text("Menu");
+}
+
+fn files(ui: &mut Ui, desk: &mut Desk) {
+    if ui.button("Open a video or project…").clicked() {
+        desk.request(Request::AskWhatToOpen);
+    }
+    if ui.button("Open the sample clip").clicked() {
+        desk.open_sample();
+    }
+    let open = desk.open.is_some();
+    if ui.add_enabled(open, Button::new("Save project")).clicked() {
+        desk.save();
+    }
+    if ui
+        .add_enabled(open, Button::new("Save project as…"))
+        .clicked()
+    {
+        desk.request(Request::AskWhereToSave);
+    }
+    let graphed = desk.open.as_ref().is_some_and(|s| s.is_done(Step::Object));
+    let table = Button::new("Save table for a spreadsheet…");
+    if ui.add_enabled(graphed, table).clicked() {
+        desk.request(Request::AskWhereToPutTable);
+    }
+}
+
+fn look(ui: &mut Ui) {
+    let mut look = ui.ctx().options(|o| o.theme_preference);
+    let before = look;
+    ui.horizontal(|ui| {
+        ui.selectable_value(&mut look, ThemePreference::System, "Auto");
+        ui.selectable_value(&mut look, ThemePreference::Light, "Light");
+        ui.selectable_value(&mut look, ThemePreference::Dark, "Dark");
+    });
+    if look != before {
+        ui.ctx().set_theme(look);
+    }
+}
