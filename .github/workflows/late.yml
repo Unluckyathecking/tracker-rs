@@ -1,0 +1,84 @@
+name: Late pictures
+
+on:
+  push:
+    branches: [still-picture-lab]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: late-pictures
+  cancel-in-progress: true
+
+jobs:
+  linux:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup show active-toolchain || rustup toolchain install
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - name: Install ffmpeg
+        timeout-minutes: 5
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends ffmpeg libwayland-dev
+      - run: rustup component add clippy
+      - name: The code before the review
+        shell: bash
+        run: |
+          git fetch --depth 1 origin 47cebbe3b898444cafc5baf7161a58925c49fbd8
+          git checkout FETCH_HEAD -- crates/app/src
+          git diff --cached --stat
+          cargo test --locked -p tracker-app --test flow -- given_up:: late:: steps:: 2>&1 | tee red.txt || true
+          git checkout HEAD -- crates/app/src
+          sed -n 's/^test \(.*\) \.\.\. FAILED$/\1/p' red.txt | sort > failed.txt
+          cat > wanted.txt <<'END'
+          given_up::a_handle_goes_back_when_its_drag_is_given_up
+          given_up::a_line_that_is_given_up_leaves_the_one_before
+          given_up::a_lost_release_of_the_other_button_does_not_stop_the_clicks
+          given_up::a_nudge_stays_when_the_drag_after_it_is_given_up
+          given_up::a_press_that_is_given_up_is_not_a_click
+          given_up::a_tape_that_is_given_up_leaves_nothing
+          given_up::the_first_end_of_a_tape_stays_when_a_drag_is_given_up
+          late::a_clip_opened_while_the_button_is_down_shows_its_picture
+          late::a_press_ends_when_another_clip_opens
+          late::another_window_lets_go_of_the_picture
+          steps::handles_go_along_with_the_last_movement_of_a_drag
+          steps::the_line_ends_at_the_last_movement_of_a_drag
+          END
+          diff wanted.txt failed.txt
+      - name: Only the history and the first end of the tape as before
+        if: always()
+        shell: bash
+        run: |
+          python3 - <<'END'
+          def change(path, old, new):
+              text = open(path).read()
+              assert text.count(old) == 1, old
+              open(path, "w").write(text.replace(old, new))
+          change("crates/app/src/model/history.rs",
+                 "(self.now, self.future) = (before.now, before.future);",
+                 "self.now = before.now;")
+          change("crates/app/src/model/history.rs",
+                 "saturating_sub(before.steps)", "saturating_sub(1)")
+          change("crates/app/src/tools/tape/mod.rs",
+                 "Touch::GiveUp => self.draft = None,",
+                 "Touch::GiveUp => (self.first, self.draft) = (None, None),")
+          END
+          git diff --stat
+          (cargo test --locked -p tracker-app --lib -- history:: || true) 2>&1 | tee red.txt
+          (cargo test --locked -p tracker-app --test flow -- given_up:: || true) 2>&1 | tee -a red.txt
+          git checkout HEAD -- crates/app/src
+          for name in a_drag_that_is_given_up_leaves_no_step \
+            a_handle_goes_back_when_its_drag_is_given_up \
+            the_first_end_of_a_tape_stays_when_a_drag_is_given_up; do
+            grep -q "$name \.\.\. FAILED" red.txt
+          done
+      - if: always()
+        run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      - if: always()
+        run: cargo test --workspace --locked --no-fail-fast
