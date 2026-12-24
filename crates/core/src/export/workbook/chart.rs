@@ -151,7 +151,7 @@ fn write_heights(
     x: &Place,
     y: &Place,
 ) -> Result<(), WorkbookError> {
-    // The marks are in the last column of the data sheet.
+    // The marks come straight after the columns of the table on the data sheet.
     let marks = table
         .columns()
         .iter()

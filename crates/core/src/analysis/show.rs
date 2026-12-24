@@ -5,7 +5,7 @@ use crate::fit::Fit;
 use crate::geom::Measured;
 use crate::kinematics::State;
 use crate::project::FitChoice;
-use crate::table::Coverage;
+use crate::table::{Coverage, about_to_check};
 
 /// Something that can be drawn against time.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -100,7 +100,12 @@ pub fn unit(length: &str, lengths: i32, seconds: i32) -> String {
 impl Analysis {
     /// What the uncertainties in [`Analysis::table`] stand for.
     pub fn about_uncertainties(&self) -> String {
-        format!("± gives a 95 % interval.{}", self.about_table())
+        let about = format!("± gives a 95 % interval.{}", self.about_table());
+        if self.rows.iter().any(|row| row.to_check) {
+            format!("{about} {}", about_to_check())
+        } else {
+            about
+        }
     }
 
     fn about_table(&self) -> String {
