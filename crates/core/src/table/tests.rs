@@ -283,3 +283,25 @@ fn a_row_to_check_keeps_its_mark_when_columns_and_rows_move() {
     let missing = sample().with_to_check(4, true);
     assert_eq!(missing, Err(TableError::NoSuchRow(4)));
 }
+
+#[test]
+fn a_table_of_several_objects_keeps_what_each_warns_of() {
+    let still = sample().with_doubts(vec![Doubt::HardlyMoved, Doubt::Linked]);
+    let lost = sample().with_to_check(2, true).unwrap();
+    let plain = sample();
+    let each = [("Wall", &still), ("Ball", &lost), ("Cart", &plain)];
+    let table = lost.clone().with_warnings_of(each);
+    let told = [
+        format!("Warning: Wall: {}", Doubt::HardlyMoved),
+        format!("Ball: {}", about_to_check()),
+    ];
+    let sorted = table.sorted_by(1, Direction::Up).unwrap();
+    let chosen = table.choose(&[2]).unwrap();
+    for table in [&table, &sorted, &chosen] {
+        assert_eq!(table.warnings_of_objects(), told);
+        assert_eq!(table.about_to_check(), None);
+    }
+    // With nothing to say of any, it still speaks for itself.
+    let table = lost.clone().with_warnings_of([("Cart", &plain)]);
+    assert_eq!(table.about_to_check(), Some(about_to_check()));
+}

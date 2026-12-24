@@ -3,6 +3,7 @@
 //! A table does not care where its numbers came from. Changing one gives a new
 //! table, so the original can always be gone back to.
 
+mod objects;
 mod unit;
 mod value;
 
@@ -50,6 +51,8 @@ pub struct Table {
     to_check: Vec<bool>,
     coverage: Coverage,
     doubts: Vec<Doubt>,
+    /// Warnings with the names of the objects they are about.
+    of_objects: Vec<String>,
 }
 
 /// Which errors the uncertainties in a table include, and which they do not. Empty if
@@ -240,6 +243,7 @@ impl Table {
             to_check: vec![false; expected],
             coverage: Coverage::default(),
             doubts: Vec::new(),
+            of_objects: Vec::new(),
         })
     }
 
@@ -353,6 +357,7 @@ impl Table {
             to_check: self.to_check.clone(),
             coverage: self.coverage.clone(),
             doubts: self.doubts.clone(),
+            of_objects: self.of_objects.clone(),
         })
     }
 
@@ -375,6 +380,7 @@ impl Table {
             to_check: rows.iter().map(|&r| self.to_check[r]).collect(),
             coverage: self.coverage.clone(),
             doubts: self.doubts.clone(),
+            of_objects: self.of_objects.clone(),
         })
     }
 }
