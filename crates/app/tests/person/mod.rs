@@ -42,7 +42,18 @@ fn starts(node: &AccessKitNode<'_>, name: &str) -> bool {
     node.label().is_some_and(|label| label.starts_with(name))
 }
 
+/// Unlike what is printed, this is not held back when the test passes.
+pub fn tell(line: &str) {
+    let line = format!("{line}\n");
+    std::io::Write::write_all(&mut std::io::stderr(), line.as_bytes()).unwrap();
+}
+
 impl Person<'_> {
+    pub fn graph_rect(&self) -> Option<eframe::egui::Rect> {
+        let is_graph = |node: &AccessKitNode<'_>| starts(node, "Graph of");
+        self.window.query_by(is_graph).map(|graph| graph.rect())
+    }
+
     pub fn at(size: Vec2) -> Self {
         Self::with(size, Box::new(Native::new(Arc::new(|| {}))))
     }

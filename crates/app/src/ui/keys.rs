@@ -20,6 +20,7 @@ pub fn quit(ctx: &Context, desk: &mut Desk) {
 }
 
 pub fn act(ctx: &Context, desk: &mut Desk) {
+    let _lab = crate::lab::time("ui keys");
     let pressed = |keys: KeyboardShortcut| ctx.input_mut(|i| i.consume_shortcut(&keys));
     if pressed(OPEN) {
         desk.request(Request::AskWhatToOpen);

@@ -68,6 +68,7 @@ pub fn equation(model: Model, axis: Axis) -> String {
 /// Words, symbol, and value with its uncertainty and unit, for each number in a
 /// fitted curve.
 pub fn parameters(fit: &Fit, axis: Axis, length: &str) -> Vec<(&'static str, String, String)> {
+    let _lab = crate::lab::time("MODEL parameters");
     // Zero need not be where the fitted part starts.
     let words: &[&str] = match fit.model {
         Model::Line => &["Position at t = 0:", "Velocity"],

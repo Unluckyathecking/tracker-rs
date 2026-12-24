@@ -11,6 +11,7 @@ use eframe::egui::{
 use tracker_core::geom::Point;
 
 pub fn show(ui: &mut Ui, session: &mut Session, screen: &mut Screen) {
+    let _lab = crate::lab::time("ui video");
     let space = ui.available_rect_before_wrap();
     ui.advance_cursor_after_rect(space);
     let view = View::fit(space, &session.clip);

@@ -17,6 +17,7 @@ use std::ops::{Range, RangeInclusive};
 use tracker_core::geom::Measured;
 
 pub fn show(ui: &mut Ui, session: &mut Session, screen: &mut Screen) {
+    let _lab = crate::lab::time("ui graph panel");
     let graph = session.graph();
     let shown = screen.shown();
     let now = graph.dots.iter().find(|d| Some(d.frame) == shown).copied();
@@ -94,6 +95,7 @@ fn readout(ui: &mut Ui, session: &Session, graph: &Graph, now: Option<Dot>) {
 }
 
 fn plot(ui: &mut Ui, graph: &Graph, now: Option<Dot>) -> PlotResponse<()> {
+    let _lab = crate::lab::time("ui plot");
     let p = palette(ui);
     let words = |text: String| RichText::new(text).size(13.0).color(p.ink);
     // The full words need this much height, turned on their side.
@@ -236,6 +238,7 @@ fn draw(
 
 /// Go to the point that was clicked, or along with a drag.
 fn point(ui: &Ui, session: &mut Session, graph: &Graph, plot: &PlotResponse<()>) {
+    let _lab = crate::lab::time("ui graph point");
     let response = &plot.response;
     let name = format!(
         "Graph of {} against time, {} points",
@@ -259,6 +262,7 @@ fn point(ui: &Ui, session: &mut Session, graph: &Graph, plot: &PlotResponse<()>)
 
 /// Handles for the part of the motion that the curve is fitted to.
 fn stretch(ui: &Ui, session: &mut Session, transform: &PlotTransform) {
+    let _lab = crate::lab::time("ui graph stretch");
     if !session.is_settled() {
         return;
     }

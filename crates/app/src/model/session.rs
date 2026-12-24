@@ -297,6 +297,7 @@ impl Session {
 
     /// All there is to know before trusting the results, warnings first.
     pub fn remarks(&self) -> Vec<Remark> {
+        let _lab = crate::lab::time("MODEL remarks");
         let explains = self.doubts(false).map(|text| Remark {
             text,
             is_warning: false,
@@ -325,6 +326,7 @@ impl Session {
 
     /// What could make the numbers wrong or not what they seem, most serious first.
     pub fn warnings(&self) -> Vec<String> {
+        let _lab = crate::lab::time("MODEL warnings");
         let no_curve = match self.fit() {
             Some((_, Err(why))) => Some(why.clone()),
             _ => None,
@@ -376,6 +378,7 @@ impl Session {
         if self.worked.revision == Some(revision) {
             return;
         }
+        let _lab = crate::lab::time("MODEL analysis and fit");
         let object = self.object();
         let (analysis, problem) = match self.project().analyse(object) {
             Ok(analysis) => (analysis, None),

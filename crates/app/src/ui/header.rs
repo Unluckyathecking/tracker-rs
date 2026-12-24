@@ -17,6 +17,7 @@ use eframe::egui::{
 const ROOMY: f32 = 900.0;
 
 pub fn show(ui: &mut Ui, desk: &mut Desk, dialog: &mut Option<Dialog>) {
+    let _lab = crate::lab::time("ui header");
     let frame = Frame::new()
         .fill(palette(ui).header)
         .inner_margin(Margin::symmetric(12, if is_short(ui) { 2 } else { 6 }));

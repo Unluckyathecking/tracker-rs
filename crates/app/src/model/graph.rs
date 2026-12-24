@@ -152,6 +152,7 @@ impl Dot {
 
 impl Session {
     pub fn graph(&self) -> Graph {
+        let _lab = crate::lab::time("MODEL graph");
         let quantity = quantity(self.kind(), self.way());
         let analysis = self.analysis();
         let dots = analysis
@@ -181,6 +182,7 @@ impl Session {
     /// The best-fit curve, or its slope on a velocity graph, over the stretch that
     /// was fitted.
     fn curve(&self) -> Vec<[f64; 2]> {
+        let _lab = crate::lab::time("MODEL curve points");
         const PIECES: usize = 200;
         let (Some((_, Ok(fit))), Some((from, to))) = (self.fit(), self.fitted_stretch()) else {
             return Vec::new();
@@ -193,6 +195,7 @@ impl Session {
 
     /// Times of the first and last point that the curve is fitted to, on the graph.
     pub fn fitted_stretch(&self) -> Option<(f64, f64)> {
+        let _lab = crate::lab::time("MODEL fitted stretch");
         let (from, to) = self
             .curve_chosen()?
             .between

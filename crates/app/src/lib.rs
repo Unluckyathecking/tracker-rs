@@ -1,5 +1,6 @@
 //! The window of the video motion tracker.
 
+pub mod lab;
 pub mod model;
 pub mod native;
 pub mod ui;

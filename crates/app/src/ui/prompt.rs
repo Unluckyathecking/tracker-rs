@@ -11,6 +11,7 @@ use eframe::egui::{
 };
 
 pub fn show(ui: &mut Ui, desk: &mut Desk, screen: &mut Screen) {
+    let _lab = crate::lab::time("ui strip above the video");
     let p = palette(ui);
     let short = is_short(ui);
     let waits = desk.session().is_some_and(|s| s.aim() == Aim::Nothing);
