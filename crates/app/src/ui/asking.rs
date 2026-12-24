@@ -415,17 +415,16 @@ pub fn answer(ctx: &Context, session: &mut Session, screen: &Screen) {
 }
 
 /// Count how long everything has been on show that a yes can be about. It begins again
-/// after another frame, a menu or a dialog. Each count asks for drawings until it is over,
-/// so there is none for what is not on show, or the window would never come to rest.
+/// after another frame, a menu or a dialog.
 fn count_time(ctx: &Context, session: &Session, screen: &mut Screen) {
-    let (is_clear, aim) = (!is_covered(ctx), session.aim());
+    let is_clear = !is_covered(ctx);
     let pointing = &mut screen.pointing;
-    if is_clear && matches!(aim, Aim::Outline | Aim::Circle) {
+    if is_clear && session.aim() != Aim::Object(Tool::Follow) {
         pointing.show_question(ctx, session.questions());
     } else {
         pointing.question = None;
     }
-    if is_clear && aim == Aim::Circle && screen.first_end.is_some() {
+    if is_clear && screen.first_end.is_some() {
         pointing.middle.draw(ctx, SEEN);
     } else {
         pointing.middle = Shown::default();
