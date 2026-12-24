@@ -119,7 +119,7 @@ fn with_interval(value: f64, half: f64, last: i32) -> String {
 }
 
 /// `value` times a power of ten, in two steps so that neither step overflows.
-fn scaled(value: f64, power: i32) -> f64 {
+pub(crate) fn scaled(value: f64, power: i32) -> f64 {
     let half = power / 2;
     value * 10f64.powi(half) * 10f64.powi(power - half)
 }

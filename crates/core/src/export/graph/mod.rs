@@ -1,0 +1,86 @@
+//! A graph of one column against another, for a report.
+
+mod axis;
+mod draw;
+mod words;
+
+pub use draw::svg;
+
+use crate::table::{Table, TableError, Value};
+use thiserror::Error;
+
+/// What to draw from a table.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Graph {
+    /// Printed above the graph. May be empty.
+    pub title: String,
+    /// Which column goes along the bottom.
+    pub x: usize,
+    /// Which column goes up the side.
+    pub y: usize,
+    pub best_fit: Option<BestFit>,
+}
+
+/// A line of best fit that has already been worked out.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct BestFit {
+    /// Such as `y = y0 + v t + a t^2 / 2`. It is printed as given, so it has to
+    /// hold for the numbers along the bottom of the graph. If `t` counts from
+    /// somewhere else, such as the first point, say so here.
+    pub equation: String,
+    pub values: Vec<FitValue>,
+    /// Points along the line, close enough together to look smooth.
+    pub curve: Vec<(f64, f64)>,
+}
+
+/// One of the numbers a fit found.
+#[derive(Clone, Debug, PartialEq)]
+pub struct FitValue {
+    pub symbol: String,
+    pub unit: String,
+    pub value: Value,
+}
+
+#[derive(Clone, Debug, Error, PartialEq, Eq)]
+pub enum GraphError {
+    #[error(transparent)]
+    Table(#[from] TableError),
+    #[error("\"{0}\" holds words, so it cannot be drawn. Choose a column of numbers.")]
+    NotNumbers(String),
+    #[error("There is nothing to draw: no row has a number in both columns.")]
+    NoPoints,
+    #[error("The best-fit line has a point that is not a number.")]
+    BrokenLine,
+    #[error("These numbers are too large or too small to draw.")]
+    ImpossibleSize,
+}
+
+struct Point {
+    x: Value,
+    y: Value,
+    left_out: bool,
+}
+
+/// Rows with a number in both columns.
+fn points(table: &Table, graph: &Graph) -> Result<Vec<Point>, GraphError> {
+    for index in [graph.x, graph.y] {
+        let column = table.column(index)?;
+        if !column.has_numbers() {
+            return Err(GraphError::NotNumbers(column.name.clone()));
+        }
+    }
+    let (x, y) = (table.column(graph.x)?, table.column(graph.y)?);
+    let points: Vec<Point> = (0..table.rows())
+        .filter_map(|row| {
+            Some(Point {
+                x: x.value(row)?,
+                y: y.value(row)?,
+                left_out: table.is_left_out(row),
+            })
+        })
+        .collect();
+    if points.is_empty() {
+        return Err(GraphError::NoPoints);
+    }
+    Ok(points)
+}

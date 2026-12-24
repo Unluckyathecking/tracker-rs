@@ -15,6 +15,7 @@ unicode-properties.workspace = true
 
 [dev-dependencies]
 csv.workspace = true
+roxmltree.workspace = true
 
 [lints]
 workspace = true
