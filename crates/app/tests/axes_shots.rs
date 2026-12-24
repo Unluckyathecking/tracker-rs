@@ -25,7 +25,7 @@ impl Plan<'_> {
         self.line("wait 0.6".into());
         self.line(format!("shot {}-{name}", self.name));
     }
-    fn into(&mut self, name: &str, text: &str) {
+    fn fill(&mut self, name: &str, text: &str) {
         self.person.tab_to(name);
         self.person.type_text(text);
         self.person.press(Key::Enter);
@@ -67,13 +67,13 @@ fn plans() {
         plan.shot("4-along");
         plan.press("Show a grid");
         plan.shot("5-grid");
-        plan.into("Angle of the axes in degrees", "2");
+        plan.fill("Angle of the axes in degrees", "2");
         plan.shot("6-typed");
-        plan.into("Zero from the left edge", "-60");
+        plan.fill("Zero from the left edge", "-60");
         plan.shot("7-beside");
-        plan.into("Zero from the left edge", "-900");
+        plan.fill("Zero from the left edge", "-900");
         plan.shot("8-far");
-        plan.into("Angle of the axes in degrees", "up");
+        plan.fill("Angle of the axes in degrees", "up");
         plan.shot("9-refused");
         plan.person.press(Key::Escape);
         plan.shot("a-graph");
