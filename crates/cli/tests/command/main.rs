@@ -388,6 +388,28 @@ fn positions_alone_need_no_warning_about_speeds() {
 }
 
 #[test]
+fn a_curve_through_places_not_checked_gets_a_warning() {
+    let folder = Folder::new("unchecked");
+    folder.works(&["demo", CLIP]);
+    folder.works(&with(&["--fit", "y=parabola", "--project", "a.motion"]));
+    let mut project = Project::open(&folder.0.join("a.motion")).unwrap();
+    for (frames, times) in [(vec![], 0), (vec![40, 41], 1)] {
+        project.objects[0].to_check.extend(frames);
+        folder.save("b.motion", &project);
+        let said = folder.works(&["export", "b.motion"]);
+        let warning = "Warning: The curve uses 2 places that have not been checked.";
+        assert_eq!(said.notes.matches(warning).count(), times, "{}", said.notes);
+        let headed = said
+            .results
+            .lines()
+            .next()
+            .unwrap()
+            .contains("Check this place");
+        assert_eq!(headed, times == 1, "{}", said.results);
+    }
+}
+
+#[test]
 fn a_reader_may_stop_early() {
     let folder = Folder::new("pipe");
     folder.save("a", &made_up(&["Ball"]));

@@ -7,7 +7,7 @@ use tracker_core::analysis::{Analysis, Quantity};
 use tracker_core::calibration::Scale;
 use tracker_core::export::{BestFit, Graph, GraphError, Origin, clipboard, csv, png, svg, xlsx};
 use tracker_core::fit::{Doubt, FitError, Model};
-use tracker_core::geom::Point;
+use tracker_core::geom::{Cov2, Point};
 use tracker_core::project::{Axis, Clip, FitChoice, Mark, Project, TrackedObject};
 use tracker_core::table::{Decimal, Direction, Table};
 
@@ -441,5 +441,153 @@ fn nothing_reaches_the_edge(file: &[u8]) {
         let (x, y) = (n % width, n / width);
         let is_edge = x.min(width - 1 - x) < edge || y.min(height - 1 - y) < edge;
         assert!(!is_edge || pixel == [255; 4], "{x}, {y} of {width}");
+    }
+}
+
+/// The bounce with the ball followed after it, and four places there to be checked. The
+/// first of them is left out.
+fn doubtful() -> Project {
+    let mut project = bounce();
+    let ball = &mut project.objects[0];
+    for (frame, mark) in ball.marks.range_mut(BOUNCE + 1..) {
+        mark.run = Some(0);
+        mark.cov = Cov2::round(if *frame == BOUNCE + 1 { 0.0 } else { 0.1 });
+    }
+    ball.to_check = [30, 31, 32, 33].into();
+    ball.left_out = [30].into();
+    project
+}
+
+#[test]
+fn places_to_check_are_marked_wherever_results_are_shown() {
+    let project = doubtful();
+    assert_eq!(project.to_check(0), [31, 32, 33]);
+    let analysis = analyse(&project);
+    let (fit, _) = analysis.fit_with_notes(RISE).unwrap();
+    let table = analysis.table_with_fit(RISE, &fit);
+    let graph = drawn(&project, RISE);
+    let warning = format!("Warning: {}", analysis.unchecked(RISE).unwrap());
+    assert!(warning.contains(" 3 places "), "{warning}");
+    let near = "Speeds and accelerations near them use them too.";
+    let page: Vec<String> = page(&table, Some(&graph))
+        .into_iter()
+        .map(|l| l.1)
+        .collect();
+    for text in [
+        csv(&table, Decimal::Point),
+        clipboard(&table, Decimal::Point),
+        page.join("\n"),
+    ] {
+        assert_eq!(text.matches(&warning).count(), 1, "{text}");
+        assert_eq!(text.matches(near).count(), 1, "{text}");
+    }
+    let left_over = Graph::of_left_over(&table).unwrap();
+    for graph in [&graph, &left_over] {
+        let words = printed(&svg(&table, graph, Decimal::Point).unwrap());
+        assert_eq!(words.matches(&warning).count(), 1, "{words}");
+        assert!(words.contains("To check (3)"), "{words}");
+    }
+    // Without a curve there is nothing to warn about, but the places stay marked, also when
+    // columns are chosen and rows sorted.
+    let sorted = analysis.table().sorted_by(0, Direction::Down).unwrap();
+    let chosen = sorted.choose(&[0, Quantity::Vy.column()]).unwrap();
+    let text = clipboard(&chosen, Decimal::Point);
+    assert!(!text.contains("Warning") && text.contains(near), "{text}");
+    let mut lines = text
+        .lines()
+        .map(|line| line.split('\t').collect::<Vec<_>>());
+    let head = lines.next().unwrap();
+    let column = head.iter().position(|h| *h == "Check this place").unwrap();
+    let mut marked = Vec::new();
+    for cells in lines {
+        // Never "no", which would vouch for the others.
+        assert!(["yes", ""].contains(&cells[column]), "{cells:?}");
+        if cells[column] == "yes" {
+            marked.push(cells[0].to_owned());
+        }
+    }
+    assert_eq!(marked, ["33", "32", "31"]);
+    // Nothing of this once they have been confirmed.
+    let mut project = project;
+    project.confirm(0, &[31, 32, 33]);
+    let analysis = analyse(&project);
+    let table = analysis.table_with_fit(RISE, &fit);
+    let drawing = svg(&table, &drawn(&project, RISE), Decimal::Point).unwrap();
+    for text in [csv(&table, Decimal::Point), printed(&drawing)] {
+        let lower = text.to_lowercase();
+        assert!(
+            !lower.contains("check") && !text.contains("Warning"),
+            "{text}"
+        );
+    }
+}
+
+/// The marks in the part of a drawing with the axes, as elements without colour or place.
+fn shapes(drawing: &str) -> Vec<String> {
+    let drawing = Document::parse(drawing).unwrap();
+    let marks = drawing.descendants().filter(|n| {
+        n.has_tag_name("circle")
+            || n.attribute("stroke-width") == Some("2")
+            || n.attribute("d").is_some_and(|d| d.ends_with('Z'))
+    });
+    let shape = |n: roxmltree::Node| {
+        let path = n.attribute("d").unwrap_or("circle");
+        let steps = path.split_once('l').map_or(path, |(_, steps)| steps);
+        format!(
+            "{steps} {}",
+            n.attribute("fill").map_or("", |fill| {
+                if fill == "#ffffff" {
+                    "hollow"
+                } else {
+                    "filled"
+                }
+            })
+        )
+    };
+    marks.map(shape).collect()
+}
+
+#[test]
+fn places_to_check_differ_without_colour() {
+    let project = doubtful();
+    let table = analyse(&project).table();
+    let graph = Graph {
+        x: Analysis::TIME_COLUMN,
+        y: Quantity::Y.column(),
+        ..Graph::default()
+    };
+    let shapes = shapes(&svg(&table, &graph, Decimal::Point).unwrap());
+    let count = |shape: &str| shapes.iter().filter(|s| s.contains(shape)).count();
+    // One of each more, as a sample beside its name.
+    assert_eq!(count("circle filled"), 45 - 4 + 1);
+    assert_eq!(count("Z hollow"), 3 + 1);
+    let crosses = shapes.iter().filter(|s| s.contains('M')).count();
+    assert_eq!(crosses, 1 + 1);
+    // In a small grey picture, dots are dark in the middle and triangles are not.
+    let file = png(&table, &graph, Decimal::Point, 400).unwrap();
+    let mut reader = png::Decoder::new(Cursor::new(file)).read_info().unwrap();
+    let mut pixels = vec![0; reader.output_buffer_size().unwrap()];
+    let info = reader.next_frame(&mut pixels).unwrap();
+    let grey = |x: f64, y: f64| {
+        let at = 4 * (y as usize * info.width as usize + x as usize);
+        pixels[at..at + 3]
+            .iter()
+            .map(|&c| u32::from(c))
+            .sum::<u32>()
+            / 3
+    };
+    let drawing = svg(&table, &graph, Decimal::Point).unwrap();
+    let drawing = Document::parse(&drawing).unwrap();
+    let number = |text: Option<&str>| text.unwrap().parse::<f64>().unwrap() / 2.0;
+    for node in drawing.descendants() {
+        if node.has_tag_name("circle") {
+            let at = grey(number(node.attribute("cx")), number(node.attribute("cy")));
+            assert!(at < 100, "{at}");
+        } else if let Some(path) = node.attribute("d").filter(|d| d.ends_with('Z')) {
+            let start = path[1..].split('l').next().unwrap();
+            let (x, top) = start.split_once(' ').unwrap();
+            let at = grey(number(Some(x)), number(Some(top)) + 3.0);
+            assert!(at > 180, "{at}");
+        }
     }
 }

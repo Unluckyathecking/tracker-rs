@@ -93,9 +93,13 @@ impl Analysis {
         ));
         let table = Table::new(columns).expect("every column has an entry for each line");
         let table = table.with_coverage(self.coverage());
-        let left_out = (0..lines.len()).filter(|&k| matches!(lines[k], Line::LeftOut(_)));
-        left_out.fold(table, |table, k| {
-            table.with_left_out(k, true).expect("the line is there")
+        let numbered = lines.iter().enumerate();
+        numbered.fold(table, |table, (k, line)| {
+            let marked = match line {
+                Line::Used(row) => table.with_to_check(k, row.to_check),
+                Line::LeftOut(_) => table.with_left_out(k, true),
+            };
+            marked.expect("the line is there")
         })
     }
 

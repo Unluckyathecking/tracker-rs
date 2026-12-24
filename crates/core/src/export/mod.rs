@@ -11,7 +11,7 @@ pub use text::{clipboard, csv};
 pub use workbook::{Origin, WorkbookError, xlsx};
 
 use crate::fit::Doubt;
-use crate::table::{Cells, Column, Table, Value};
+use crate::table::{CHECK, Cells, Column, Table, Value};
 
 /// One cell of a spreadsheet.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -28,10 +28,11 @@ struct Strip<'a> {
     fields: Vec<Field<'a>>,
 }
 
-/// Doubts that mean the values of a curve may be worth little.
-fn warnings(doubts: &[Doubt]) -> Vec<String> {
+/// Doubts that mean the values of a curve may be worth little, and other such warnings.
+fn warnings(doubts: &[Doubt], others: &[String]) -> Vec<String> {
     let serious = doubts.iter().filter(|doubt| doubt.is_warning());
-    serious.map(|doubt| format!("Warning: {doubt}")).collect()
+    let words = serious.map(Doubt::to_string).chain(others.iter().cloned());
+    words.map(|words| format!("Warning: {words}")).collect()
 }
 
 /// The other doubts, which belong with what is said about uncertainties.
@@ -41,18 +42,24 @@ fn explanations(doubts: &[Doubt]) -> Vec<String> {
 }
 
 /// Lay a table out as a spreadsheet. Uncertainties get a column of their own, and
-/// so do the marks for left-out rows, if there are any.
+/// so do the marks for left-out rows and those to check, if there are any.
 fn strips(table: &Table) -> Vec<Strip<'_>> {
     let mut strips: Vec<Strip> = table.columns().iter().flat_map(column_strips).collect();
+    let marks = |heading: &str, is_marked: &dyn Fn(usize) -> bool| Strip {
+        heading: heading.into(),
+        // Empty rather than "no": a row that needs no checking may still be wrong.
+        fields: (0..table.rows())
+            .map(|row| match is_marked(row) {
+                true => Field::Text("yes"),
+                false => Field::Empty,
+            })
+            .collect(),
+    };
     if table.any_left_out() {
-        let mark = |row| match table.is_left_out(row) {
-            true => Field::Text("yes"),
-            false => Field::Empty,
-        };
-        strips.push(Strip {
-            heading: "left out".into(),
-            fields: (0..table.rows()).map(mark).collect(),
-        });
+        strips.push(marks("left out", &|row| table.is_left_out(row)));
+    }
+    if table.any_to_check() {
+        strips.push(marks(CHECK, &|row| table.is_to_check(row)));
     }
     strips
 }

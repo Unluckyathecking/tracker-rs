@@ -30,7 +30,7 @@ fn graph() -> Graph {
                 value: Value::new(1.234567, Some(0.012)).unwrap(),
             }],
             curve: vec![(0.0, 1.25), (0.5, 2.5), (1.0, 1.0 / 3.0)],
-            doubts: Vec::new(),
+            ..BestFit::default()
         }),
     }
 }
@@ -191,6 +191,56 @@ fn the_graph_uses_the_rows_that_are_not_left_out() {
     ] {
         assert!(chart.contains(expected), "{expected}");
     }
+}
+
+#[test]
+fn places_to_check_have_marks_of_their_own_that_can_be_taken_away() {
+    let table = common::throw();
+    // Row 3 is left out too, and that comes first.
+    let marked = [3, 7, 8]
+        .into_iter()
+        .fold(table, |table, row| table.with_to_check(row, true).unwrap());
+    let file = xlsx(&marked, &origin(), Some(&graph())).unwrap();
+    let (data, sheet) = (sheet(&file, "Data"), sheet(&file, "Graph"));
+    let missing = Data::Error(calamine::CellErrorType::NA);
+    assert_eq!(at(&data, 0, 6).to_string(), "left out");
+    assert_eq!(at(&data, 0, 7).to_string(), "Check this place");
+    for row in 0..marked.rows() {
+        let is_marked = [7, 8].contains(&row);
+        let yes = at(&data, row + 1, 7).to_string();
+        assert_eq!(yes, if is_marked { "yes" } else { "" }, "{row}");
+        let height = marked.columns()[1].value(row).map(|v| v.value());
+        let height = height.map_or(missing.clone(), Data::Float);
+        let places = [14, 15, 18].map(|column| at(&sheet, row + 1, column));
+        let mut expected = [missing.clone(), missing.clone(), missing.clone()];
+        expected[if row == 3 {
+            1
+        } else if is_marked {
+            2
+        } else {
+            0
+        }] = height;
+        assert_eq!(places, expected, "{row}");
+    }
+    let xml = part(&file, "xl/worksheets/sheet2.xml");
+    let empty = "OR(Data!A2=\"\",Data!B2=\"\",";
+    for rest in [
+        "Data!G2=\"yes\",Data!H2=\"yes\")",
+        "Data!G2&lt;&gt;\"yes\")",
+        "Data!G2=\"yes\",Data!H2&lt;&gt;\"yes\")",
+    ] {
+        assert!(
+            xml.contains(&format!("IF({empty}{rest},NA(),Data!B2)")),
+            "{rest}"
+        );
+    }
+    let chart = part(&file, "xl/charts/chart1.xml");
+    let series = chart
+        .split("<c:ser>")
+        .find(|s| s.contains(">To check<"))
+        .unwrap();
+    assert!(series.contains("symbol val=\"triangle\""), "{series}");
+    assert!(series.contains("Graph!$S$2:$S$13") && series.contains("FFFFFF"));
 }
 
 #[test]

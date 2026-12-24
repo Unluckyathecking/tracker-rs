@@ -2,7 +2,7 @@
 
 use super::axis::{Axis, Tick};
 use super::words::{equation, escaped, fitted, paragraph, width, wrapped};
-use super::{FitValue, Graph, GraphError, Point, curve, points};
+use super::{FitValue, Graph, GraphError, Kind, Point, curve, points};
 use crate::export::{explanations, warnings};
 use crate::table::{Column, Decimal, Table, notes_of, superscript, with_unit};
 use std::fmt::Write;
@@ -16,13 +16,14 @@ const SMALL: f64 = 15.0;
 /// Room for a sample of a marker or line in front of its description.
 const SAMPLE: f64 = 36.0;
 
-// Dark points, a mid-tone line and pale crosses stay apart in black and white.
-// The hues are told apart with every common kind of colour blindness (Okabe and
+// Dark points, a mid-tone line and pale crosses stay apart in black and white, and a
+// triangle is hollow. The hues are told apart with every common kind of colour blindness (Okabe and
 // Ito 2008), and the shapes differ as well.
 const POINT: &str = "#00324d";
 const BAR: &str = "#5b7a8c";
 const LINE: &str = "#d55e00";
 const LEFT_OUT: &str = "#8a8a8a";
+const TO_CHECK: &str = "#9c2a6e";
 
 pub(super) struct Drawing {
     pub svg: String,
@@ -116,8 +117,7 @@ const MIDDLE: &str = " text-anchor=\"middle\"";
 
 #[derive(Clone, Copy)]
 enum Sample {
-    Point,
-    LeftOut,
+    Mark(Kind),
     Line,
     Nothing,
 }
@@ -174,10 +174,12 @@ fn key(
     about: &About,
     decimal: Decimal,
 ) -> Vec<Vec<(Sample, String)>> {
-    let mut marks = vec![(Sample::Point, "Measured".to_owned())];
-    let left_out = points.iter().filter(|p| p.left_out).count();
-    if left_out > 0 {
-        marks.push((Sample::LeftOut, format!("Left out ({left_out})")));
+    let mut marks = vec![(Sample::Mark(Kind::Measured), "Measured".to_owned())];
+    for (kind, name) in [(Kind::ToCheck, "To check"), (Kind::LeftOut, "Left out")] {
+        let count = points.iter().filter(|p| p.kind == kind).count();
+        if count > 0 {
+            marks.push((Sample::Mark(kind), format!("{name} ({count})")));
+        }
     }
     let mut values = Vec::new();
     if let Some(fit) = &graph.best_fit {
@@ -195,9 +197,11 @@ fn key(
         (false, true) => "± shows a 95 % interval.",
         (false, false) => "",
     };
-    let doubts = graph.best_fit.as_ref().map_or(&[][..], |fit| &fit.doubts);
+    let fit = graph.best_fit.as_ref();
+    let doubts = fit.map_or(&[][..], |fit| &fit.doubts);
+    let others = fit.map_or(&[][..], |fit| &fit.warnings);
     let mut groups = vec![marks, values];
-    groups.extend(sentences(warnings(doubts)));
+    groups.extend(sentences(warnings(doubts, others)));
     let fitted = graph.best_fit.iter().flat_map(|fit| &fit.values);
     if bars || fitted.map(|v| v.value.half()).any(|half| half.is_some()) {
         groups.extend(sentences(vec![note.to_owned(), about.brief.to_owned()]));
@@ -246,8 +250,7 @@ impl Sample {
     fn draw(self, body: &mut String, x: f64, y: f64) {
         let middle = x + 0.4 * SAMPLE;
         match self {
-            Self::Point => dot(body, middle, y, 4.5),
-            Self::LeftOut => cross(body, middle, y, 4.5),
+            Self::Mark(kind) => kind.draw(body, middle, y, 4.5),
             Self::Line => {
                 let end = x + 0.8 * SAMPLE;
                 let _ = writeln!(
@@ -258,6 +261,35 @@ impl Sample {
             Self::Nothing => {}
         }
     }
+}
+
+impl Kind {
+    fn draw(self, body: &mut String, x: f64, y: f64, r: f64) {
+        match self {
+            Self::Measured => dot(body, x, y, r),
+            Self::ToCheck => triangle(body, x, y, r),
+            Self::LeftOut => cross(body, x, y, r),
+        }
+    }
+
+    fn bar_color(self) -> &'static str {
+        match self {
+            Self::LeftOut => "#b5b5b5",
+            _ => BAR,
+        }
+    }
+}
+
+/// White inside, and never so small that it fills up and looks like a dot.
+fn triangle(body: &mut String, x: f64, y: f64, r: f64) {
+    let r = 1.3 * r.max(3.5);
+    let (top, side) = (y - 1.1 * r, 2.0 * r);
+    let down = 1.8 * r;
+    let _ = writeln!(
+        body,
+        "<path d=\"M{x:.2} {top:.2}l{r:.2} {down:.2}h-{side:.2}Z\" fill=\"#ffffff\" \
+         stroke=\"{TO_CHECK}\" stroke-width=\"1.6\"/>"
+    );
 }
 
 fn dot(body: &mut String, x: f64, y: f64, r: f64) {
@@ -337,10 +369,10 @@ impl Frame {
 
     fn draw_points(&self, body: &mut String, points: &[Point]) {
         let size = self.mark_size(points);
-        for left_out in [true, false] {
-            let group = || points.iter().filter(|p| p.left_out == left_out);
+        for kind in [Kind::LeftOut, Kind::Measured, Kind::ToCheck] {
+            let group = || points.iter().filter(|p| p.kind == kind);
             let bars: String = group().map(|p| self.bars(p, size)).collect();
-            let color = if left_out { "#b5b5b5" } else { BAR };
+            let color = kind.bar_color();
             if !bars.is_empty() {
                 let _ = writeln!(
                     body,
@@ -349,11 +381,7 @@ impl Frame {
             }
             for p in group() {
                 let (x, y) = (self.across(p.x.value()), self.up(p.y.value()));
-                if left_out {
-                    cross(body, x, y, size);
-                } else {
-                    dot(body, x, y, size);
-                }
+                kind.draw(body, x, y, size);
             }
         }
     }

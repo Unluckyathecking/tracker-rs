@@ -47,9 +47,18 @@ pub enum Direction {
 pub struct Table {
     columns: Vec<Column>,
     left_out: Vec<bool>,
+    to_check: Vec<bool>,
     coverage: Coverage,
     doubts: Vec<Doubt>,
+    warnings: Vec<String>,
 }
+
+/// The heading of the column that exports add for [`Table::is_to_check`].
+pub const CHECK: &str = "Check this place";
+
+const ABOUT_TO_CHECK: &str = "Following lost the object near the places marked yes under \"Check \
+    this place\". Some of them may be wrong, and the ± does not allow for that. Speeds and \
+    accelerations near them use them too.";
 
 /// Which errors the uncertainties in a table include, and which they do not. Empty if
 /// there is nothing to say.
@@ -227,8 +236,10 @@ impl Table {
         Ok(Self {
             columns,
             left_out: vec![false; expected],
+            to_check: vec![false; expected],
             coverage: Coverage::default(),
             doubts: Vec::new(),
+            warnings: Vec::new(),
         })
     }
 
@@ -264,6 +275,24 @@ impl Table {
         Ok(self)
     }
 
+    /// Whether following may have got a row wrong and nobody has looked. Rows left out
+    /// need no checking.
+    pub fn is_to_check(&self, row: usize) -> bool {
+        self.to_check.get(row).copied().unwrap_or(false) && !self.is_left_out(row)
+    }
+
+    pub fn any_to_check(&self) -> bool {
+        (0..self.rows()).any(|row| self.is_to_check(row))
+    }
+
+    pub fn with_to_check(mut self, row: usize, to_check: bool) -> Result<Self, TableError> {
+        *self
+            .to_check
+            .get_mut(row)
+            .ok_or(TableError::NoSuchRow(row))? = to_check;
+        Ok(self)
+    }
+
     pub fn coverage(&self) -> &Coverage {
         &self.coverage
     }
@@ -278,9 +307,10 @@ impl Table {
         })
     }
 
-    /// What to say beside the table about its columns.
+    /// What to say beside the table about its columns, also those that exports add.
     pub fn column_notes(&self) -> Vec<&str> {
-        notes_of(&self.columns)
+        let check = self.any_to_check().then_some(ABOUT_TO_CHECK);
+        check.into_iter().chain(notes_of(&self.columns)).collect()
     }
 
     /// Say what the uncertainties cover. Whatever is made from the table prints it.
@@ -296,6 +326,17 @@ impl Table {
     /// Say why a curve is doubtful. Whatever is made from the table prints it.
     pub fn with_doubts(self, doubts: Vec<Doubt>) -> Self {
         Self { doubts, ..self }
+    }
+
+    /// Anything else to know before trusting the curve.
+    pub fn warnings(&self) -> &[String] {
+        &self.warnings
+    }
+
+    /// Add to [`Table::warnings`]. Whatever is made from the table prints them.
+    pub fn with_warnings(mut self, more: impl IntoIterator<Item = String>) -> Self {
+        self.warnings.extend(more);
+        self
     }
 
     /// One more column, after the others.
@@ -320,9 +361,7 @@ impl Table {
             columns.iter().map(|&i| self.column(i).cloned()).collect();
         Ok(Self {
             columns: chosen?,
-            left_out: self.left_out.clone(),
-            coverage: self.coverage.clone(),
-            doubts: self.doubts.clone(),
+            ..self.clone()
         })
     }
 
@@ -342,8 +381,8 @@ impl Table {
         Ok(Self {
             columns: self.columns.iter().map(|c| c.picked(&rows)).collect(),
             left_out: rows.iter().map(|&r| self.left_out[r]).collect(),
-            coverage: self.coverage.clone(),
-            doubts: self.doubts.clone(),
+            to_check: rows.iter().map(|&r| self.to_check[r]).collect(),
+            ..self.clone()
         })
     }
 }

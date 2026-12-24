@@ -1,6 +1,6 @@
 //! From the numbers a fit found to what a graph says about them.
 
-use super::{BestFit, FitValue, Graph, GraphError, points};
+use super::{BestFit, FitValue, Graph, GraphError, Kind, points};
 use crate::analysis::Analysis;
 use crate::fit::{Fit, Model};
 use crate::project::FitChoice;
@@ -17,7 +17,10 @@ impl Graph {
         let (fit, notes) = analysis.fit_with_notes(choice)?;
         let (x, y) = (Analysis::TIME_COLUMN, choice.quantity().column());
         let between = analysis.fitted_between(choice);
-        let best_fit = BestFit::new(&fit, &analysis.table(), x, y, between, decimal)?;
+        let best_fit = BestFit {
+            warnings: analysis.unchecked(choice).into_iter().collect(),
+            ..BestFit::new(&fit, &analysis.table(), x, y, between, decimal)?
+        };
         let graph = Self {
             title: String::new(),
             x,
@@ -46,6 +49,7 @@ impl Graph {
         graph.best_fit = Some(BestFit {
             curve: vec![(first, 0.0), (last, 0.0)],
             doubts: table.doubts().to_vec(),
+            warnings: table.warnings().to_vec(),
             ..BestFit::default()
         });
         Ok(graph)
@@ -59,7 +63,8 @@ impl BestFit {
     /// A fit counts time from its first point. The equation takes that away from
     /// `t`, as in `y = x0 + v (t - 0.1 s)`, so it holds for the times on the
     /// graph. The line is drawn `between` two values of `x`, the first and last that
-    /// were fitted, or across every row in use if that is not given.
+    /// were fitted, or across every row in use if that is not given. The fit does not know
+    /// of places still to be checked, so add [`Analysis::unchecked`] to its warnings.
     pub fn new(
         fit: &Fit,
         table: &Table,
@@ -76,7 +81,7 @@ impl BestFit {
         let (from, to) = between.unwrap_or((f64::NEG_INFINITY, f64::INFINITY));
         let used = points(table, &graph)?
             .into_iter()
-            .filter(|p| !p.left_out && (from..=to).contains(&p.x.value()));
+            .filter(|p| p.kind != Kind::LeftOut && (from..=to).contains(&p.x.value()));
         let (low, high) = used
             .map(|p| p.x.value())
             .fold((f64::INFINITY, f64::NEG_INFINITY), |(low, high), x| {
@@ -104,6 +109,7 @@ impl BestFit {
                 .ok_or(GraphError::BrokenLine)?,
             curve: curve(fit, low, high),
             doubts: fit.doubts.clone(),
+            warnings: Vec::new(),
         })
     }
 }

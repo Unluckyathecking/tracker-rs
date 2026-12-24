@@ -40,7 +40,7 @@ pub fn curve(analysis: &Analysis, choice: FitChoice) -> Result<Curve, FitError> 
     Ok(Curve {
         text,
         table: analysis.table_with_fit(choice, &fit),
-        warnings: doubts(true).collect(),
+        warnings: doubts(true).chain(analysis.unchecked(choice)).collect(),
         notes,
     })
 }

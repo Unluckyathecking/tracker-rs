@@ -39,6 +39,8 @@ pub struct BestFit {
     pub curve: Vec<(f64, f64)>,
     /// What to print with it about how far to trust it.
     pub doubts: Vec<Doubt>,
+    /// Printed with them, such as [`Analysis::unchecked`](crate::analysis::Analysis::unchecked).
+    pub warnings: Vec<String>,
 }
 
 impl BestFit {
@@ -90,7 +92,15 @@ pub enum GraphError {
 struct Point {
     x: Value,
     y: Value,
-    left_out: bool,
+    kind: Kind,
+}
+
+/// How a point is drawn.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Kind {
+    Measured,
+    ToCheck,
+    LeftOut,
 }
 
 /// Whether there is anything wrong with a graph before it is drawn.
@@ -122,7 +132,11 @@ fn points(table: &Table, graph: &Graph) -> Result<Vec<Point>, GraphError> {
             Some(Point {
                 x: x.value(row)?,
                 y: y.value(row)?,
-                left_out: table.is_left_out(row),
+                kind: match (table.is_left_out(row), table.is_to_check(row)) {
+                    (true, _) => Kind::LeftOut,
+                    (_, true) => Kind::ToCheck,
+                    _ => Kind::Measured,
+                },
             })
         })
         .collect();

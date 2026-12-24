@@ -16,6 +16,7 @@ const USED: ColNum = 14;
 const LEFT_OUT: ColNum = 15;
 const LINE_X: ColNum = 16;
 const LINE_Y: ColNum = 17;
+const TO_CHECK: ColNum = 18;
 /// The values of the fit go under the graph.
 const VALUES: RowNum = 28;
 
@@ -61,12 +62,17 @@ pub(super) fn write(
 fn add_points(chart: &mut Chart, table: &Table, x: &Place, y: &Place) -> Result<(), WorkbookError> {
     let last = row_number(table.rows())?;
     let mut series = vec![("Measured", USED, ChartMarkerType::Circle, "#00324D")];
+    if table.any_to_check() {
+        series.push(("To check", TO_CHECK, ChartMarkerType::Triangle, "#9C2A6E"));
+    }
     if table.any_left_out() {
         series.push(("Left out", LEFT_OUT, ChartMarkerType::X, "#8A8A8A"));
     }
     // Smaller marks where there are many, or they would hide the line.
     let size = if table.rows() > 60 { 3 } else { 6 };
     for (name, column, marker, color) in series {
+        // Hollow, so that it differs in black and white too.
+        let inside = if column == TO_CHECK { "#FFFFFF" } else { color };
         let series = chart.add_series();
         series
             .set_name(name)
@@ -78,7 +84,7 @@ fn add_points(chart: &mut Chart, table: &Table, x: &Place, y: &Place) -> Result<
                     .set_size(size)
                     .set_format(
                         ChartFormat::new()
-                            .set_solid_fill(ChartSolidFill::new().set_color(color))
+                            .set_solid_fill(ChartSolidFill::new().set_color(inside))
                             .set_border(ChartLine::new().set_color(color)),
                     ),
             );
@@ -108,8 +114,8 @@ fn print_on_one_page(sheet: &mut Worksheet, graph: &Graph) -> Result<(), Workboo
     Ok(())
 }
 
-/// Heights to draw, taken from the data sheet by formula. Marking a row there as
-/// left out, or bringing one back, moves its point from one set to the other.
+/// Heights to draw, taken from the data sheet by formula. Marking a row there as left
+/// out or to check, or taking the mark away, moves its point from one set to another.
 fn write_heights(
     sheet: &mut Worksheet,
     table: &Table,
@@ -117,27 +123,36 @@ fn write_heights(
     x: &Place,
     y: &Place,
 ) -> Result<(), WorkbookError> {
-    // The marks are in the last column of the data sheet.
-    let marks = table
+    // The marks are in the last columns of the data sheet, in this order.
+    let last = table
         .columns()
         .iter()
         .map(|c| 1 + usize::from(c.uncertainty_heading().is_some()));
-    let marks = column_number(marks.sum())?;
+    let last: usize = last.sum();
+    let left_out = table.any_left_out().then_some(last);
+    let to_check = last + usize::from(table.any_left_out());
+    let to_check = table.any_to_check().then_some(to_check);
+    let place = |column: Option<usize>| column.map(column_number).transpose();
+    let (left_out, to_check) = (place(left_out)?, place(to_check)?);
     let name = table.columns()[graph.y].heading();
-    sheet.write_string_with_format(0, USED, format!("{name} used"), &heading_format())?;
-    if table.any_left_out() {
-        sheet.write_string_with_format(
-            0,
-            LEFT_OUT,
-            format!("{name} left out"),
-            &heading_format(),
-        )?;
+    let mut head = |column, what: &str| {
+        let words = format!("{name} {what}");
+        sheet
+            .write_string_with_format(0, column, words, &heading_format())
+            .map(|_| ())
+    };
+    head(USED, "used")?;
+    if left_out.is_some() {
+        head(LEFT_OUT, "left out")?;
+    }
+    if to_check.is_some() {
+        head(TO_CHECK, "to check")?;
     }
     let (across, up) = (&table.columns()[graph.x], &table.columns()[graph.y]);
     for index in 0..table.rows() {
         let row = row_number(index + 1)?;
         let cell = |column| format!("{DATA}!{}", row_col_to_cell(row, column));
-        let (x, y, mark) = (cell(x.value), cell(y.value), cell(marks));
+        let (x, y) = (cell(x.value), cell(y.value));
         let value = across.value(index).and(up.value(index));
         // A spreadsheet leaves #N/A off a graph, but draws an empty cell as zero.
         let mut put = |column, unless: String, shown: bool| {
@@ -146,12 +161,23 @@ fn write_heights(
                 .set_result(result.unwrap_or_else(|| "#N/A".into()));
             sheet.write_formula(row, column, formula).map(|_| ())
         };
-        if table.any_left_out() {
-            let left_out = table.is_left_out(index);
-            put(USED, format!(",{mark}=\"yes\""), !left_out)?;
-            put(LEFT_OUT, format!(",{mark}<>\"yes\""), left_out)?;
-        } else {
-            put(USED, String::new(), true)?;
+        // A row marked as both is left out.
+        let marked = |column: Option<ColNum>, sign: &str| {
+            column.map_or(String::new(), |c| format!(",{}{sign}\"yes\"", cell(c)))
+        };
+        let (is_out, is_doubtful) = (table.is_left_out(index), table.is_to_check(index));
+        let not_out = marked(left_out, "=");
+        put(
+            USED,
+            format!("{not_out}{}", marked(to_check, "=")),
+            !is_out && !is_doubtful,
+        )?;
+        if left_out.is_some() {
+            put(LEFT_OUT, marked(left_out, "<>"), is_out)?;
+        }
+        if to_check.is_some() {
+            let unless = format!("{not_out}{}", marked(to_check, "<>"));
+            put(TO_CHECK, unless, is_doubtful)?;
         }
     }
     Ok(())

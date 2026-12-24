@@ -53,7 +53,7 @@ impl Analysis {
     }
 
     /// [`Analysis::table`] with a last column of [`Analysis::left_over`], and what makes
-    /// the fit doubtful.
+    /// the fit doubtful, [`Analysis::unchecked`] included.
     pub fn table_with_fit(&self, choice: FitChoice, fit: &Fit) -> Table {
         let left: BTreeMap<usize, Measured> = self
             .left_over(choice, fit)
@@ -71,5 +71,6 @@ impl Analysis {
             .expect("the column has an entry for each line")
             .with_coverage(coverage)
             .with_doubts(fit.doubts.clone())
+            .with_warnings(self.unchecked(choice))
     }
 }

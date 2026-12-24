@@ -41,7 +41,7 @@ pub fn csv(table: &Table, decimal: Decimal) -> String {
 fn notes(table: &Table) -> Vec<String> {
     let about = table.about_uncertainties();
     let about = about.filter(|_| !table.coverage().full.is_empty());
-    let mut notes = warnings(table.doubts());
+    let mut notes = warnings(table.doubts(), table.warnings());
     notes.extend(about);
     notes.extend(table.column_notes().into_iter().map(str::to_owned));
     notes.extend(explanations(table.doubts()));

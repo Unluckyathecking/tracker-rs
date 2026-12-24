@@ -178,7 +178,17 @@ fn write_origin(
     if let Some(fit) = graph.and_then(|graph| graph.best_fit.as_ref()) {
         doubts.extend(fit.doubts.iter().filter(|d| !table.doubts().contains(d)));
     }
-    let (warned, explained) = (warnings(&doubts), explanations(&doubts));
+    let mut others = table.warnings().to_vec();
+    if let Some(fit) = graph.and_then(|graph| graph.best_fit.as_ref()) {
+        others.extend(
+            fit.warnings
+                .iter()
+                .filter(|w| !others.contains(w))
+                .cloned()
+                .collect::<Vec<_>>(),
+        );
+    }
+    let (warned, explained) = (warnings(&doubts, &others), explanations(&doubts));
     let mut lines = vec![
         ("Made with", made_with.as_str()),
         ("Video", &origin.video),

@@ -14,7 +14,7 @@ use crate::calibration::{CLICK_SIGMA, CalibrationError, Mapping};
 use crate::fit::{Datum, Fit, FitError, fit_runs};
 use crate::geom::{Cov2, Measured, Point};
 use crate::kinematics::{State, Vector};
-use crate::project::{Axis, FitChoice, Project, TrackedObject};
+use crate::project::{Axis, FitChoice, Project, TrackedObject, may_be_wrong};
 use std::collections::BTreeMap;
 
 /// One line of the table.
@@ -28,6 +28,8 @@ pub struct Row {
     /// fitting needs. To show a value, take it from [`Analysis::value`].
     pub state: State,
     pub by_hand: bool,
+    /// Following may have got it wrong, and nobody has looked; see [`Project::to_check`].
+    pub to_check: bool,
     /// The error in pixels that its place, speed and acceleration take on trust, where
     /// too few places were clicked to judge it from their scatter. This is only the error of
     /// its own click. [`Analysis::value`] also holds the errors of the clicks that a place
@@ -76,7 +78,7 @@ impl Project {
     pub fn analyse(&self, object: &TrackedObject) -> Result<Analysis, CalibrationError> {
         let mapping = self.mapping()?;
         let used = runs::used(self, object, &mapping);
-        let rows = runs::rows(self, &used.points, &mapping);
+        let rows = runs::rows(self, object, &used.points, &mapping);
         Ok(Analysis {
             notes: notes::notes(self, object, &used, &rows),
             leaves_out_a_mark: runs::leaves_out_a_mark(self, object, &rows),
@@ -159,6 +161,26 @@ impl Analysis {
             },
             notes,
         ))
+    }
+
+    /// What to show as a warning beside a curve while any place that it uses is still to be
+    /// checked. Tables and graphs of the curve carry it.
+    pub fn unchecked(&self, choice: FitChoice) -> Option<String> {
+        let runs = self.runs(choice);
+        // A later run of one point tells the curve nothing.
+        let used = runs.iter().enumerate();
+        let used = used.filter(|(k, run)| *k == 0 || run.len() > 1);
+        let count = used
+            .flat_map(|(_, run)| run)
+            .filter(|row| row.to_check)
+            .count();
+        let places = match count {
+            0 => return None,
+            1 => "a place that has".to_owned(),
+            n => format!("{n} places that have"),
+        };
+        let wrong = may_be_wrong(count);
+        Some(format!("The curve uses {places} not been checked. {wrong}"))
     }
 
     /// From the first to the last point that a curve is fitted to, in the curve's `t`.
