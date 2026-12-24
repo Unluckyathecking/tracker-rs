@@ -57,7 +57,6 @@ pub fn show(ui: &mut Ui, desk: &mut Desk, screen: &mut Screen, tools: &Toolbox) 
         let least = asks.map_or(0.0, |session| question::height(ui, session, screen));
         let keeps_still = asks.is_none_or(question::keeps_still);
         let is_stacked = asks.is_some() && question::is_narrow(ui);
-        let is_question = asks.is_some_and(|s| matches!(s.aim(), Aim::Outline | Aim::Circle));
         ui.set_min_height(height.max(least));
         if desk.problem.is_none()
             && let Some(session) = desk.session_mut()
@@ -80,6 +79,7 @@ pub fn show(ui: &mut Ui, desk: &mut Desk, screen: &mut Screen, tools: &Toolbox) 
         }
         let mut below = String::new();
         ui.allocate_ui_with_layout(room, Layout::right_to_left(Align::Center), |ui| {
+            let mut aloud = None;
             let mut words = if let Some(problem) = &desk.problem {
                 let problem = problem.clone();
                 let stuck = desk.session_mut().filter(|session| session.is_stuck());
@@ -94,7 +94,10 @@ pub fn show(ui: &mut Ui, desk: &mut Desk, screen: &mut Screen, tools: &Toolbox) 
                 (problem, String::new())
             } else if let Some(session) = desk.session_mut() {
                 controls(ui, session);
-                of_tool.unwrap_or_else(|| words(session, screen))
+                let words = of_tool.unwrap_or_else(|| words(session, screen));
+                let is_question = matches!(session.aim(), Aim::Outline | Aim::Circle);
+                aloud = is_question.then(|| question::aloud(session, &words));
+                words
             } else {
                 return;
             };
@@ -113,16 +116,13 @@ pub fn show(ui: &mut Ui, desk: &mut Desk, screen: &mut Screen, tools: &Toolbox) 
             } else {
                 let side = Layout::top_down(Align::Min);
                 let said = ui.with_layout(side, |ui| say(ui, words, ink, weak));
-                if is_question {
-                    said.inner.iter().for_each(read_out);
+                if let Some(aloud) = aloud {
+                    read_out(&said.inner, aloud);
                 }
             }
         });
         if !below.is_empty() {
-            let hint = ui.label(RichText::new(below).size(HINT).color(weak));
-            if is_question {
-                read_out(&hint);
-            }
+            ui.label(RichText::new(below).size(HINT).color(weak));
         }
         if !keeps_still {
             screen.strip = ui.min_rect().height();
@@ -130,20 +130,22 @@ pub fn show(ui: &mut Ui, desk: &mut Desk, screen: &mut Screen, tools: &Toolbox) 
     });
 }
 
-fn say(ui: &mut Ui, (title, hint): (String, String), ink: Color32, weak: Color32) -> Vec<Response> {
+/// Returns the title.
+fn say(ui: &mut Ui, (title, hint): (String, String), ink: Color32, weak: Color32) -> Response {
     ui.spacing_mut().item_spacing.y = 1.0;
-    let mut said = vec![ui.label(RichText::new(title).size(TITLE).color(ink))];
+    let title = ui.label(RichText::new(title).size(TITLE).color(ink));
     if !hint.is_empty() {
-        said.push(ui.label(RichText::new(hint).size(HINT).color(weak)));
+        ui.label(RichText::new(hint).size(HINT).color(weak));
     }
-    said
+    title
 }
 
-/// Have a screen reader read these words when they come or change.
-fn read_out(words: &Response) {
-    words
-        .ctx
-        .accesskit_node_builder(words.id, |node| node.set_live(Live::Polite));
+/// Have a screen reader read this for a title, now and whenever it changes.
+fn read_out(title: &Response, aloud: String) {
+    title.ctx.accesskit_node_builder(title.id, |node| {
+        node.set_value(aloud);
+        node.set_live(Live::Polite);
+    });
 }
 
 fn say_in_a_line(ui: &mut Ui, (title, hint): (String, String), ink: Color32, weak: Color32) {
