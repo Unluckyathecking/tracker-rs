@@ -5,7 +5,7 @@
 #[allow(dead_code, reason = "the other tests do more with the window")]
 mod person;
 
-use eframe::egui::{Event, Modifiers, MouseWheelSource, MouseWheelUnit, TouchPhase, vec2};
+use eframe::egui::{Event, Key, Modifiers, MouseWheelSource, MouseWheelUnit, TouchPhase, vec2};
 use egui_kittest::kittest::Queryable;
 use person::{LAPTOP, LAPTOP_AT_200, Person};
 use std::path::{Path, PathBuf};
@@ -363,6 +363,16 @@ fn the_user_is_told_of_work_that_was_not_saved_before_the_next_clip_opened() {
     assert!(kept.objects[0].marks.keys().eq(&[4]));
 }
 
+fn whole() -> Project {
+    Project::new(tracker_core::project::Clip {
+        name: "throw.mp4".into(),
+        width: 640,
+        height: 480,
+        frames: 60,
+        rate: 60.0,
+    })
+}
+
 #[test]
 fn a_second_click_in_the_same_place_discards_nothing() {
     let _alone = alone();
@@ -370,14 +380,7 @@ fn a_second_click_in_the_same_place_discards_nothing() {
         why: "It is damaged.".into(),
         for_good: true,
     };
-    let whole = Project::new(tracker_core::project::Clip {
-        name: "throw.mp4".into(),
-        width: 640,
-        height: 480,
-        frames: 60,
-        rate: 60.0,
-    });
-    for work in [Ok(Box::new(whole)), Err(damaged)] {
+    for work in [Ok(Box::new(whole())), Err(damaged)] {
         let mut person = Person::at(LAPTOP);
         let time = SystemTime::now();
         let one = LeftBehind { id: 7, time, work };
@@ -390,6 +393,46 @@ fn a_second_click_in_the_same_place_discards_nothing() {
         assert_eq!(person.window.state().desk.offered().len(), 1);
         // That was a no.
         person.find("Discard");
+    }
+}
+
+/// The keyboard stays at the same place in a row, whatever is there now.
+#[test]
+fn enter_pressed_twice_or_held_discards_nothing() {
+    let _alone = alone();
+    let press: fn(&mut Person<'_>) = |person| person.press(Key::Enter);
+    let repeat: fn(&mut Person<'_>) = |person| {
+        person.window.event(Event::Key {
+            key: Key::Enter,
+            physical_key: None,
+            pressed: true,
+            repeat: true,
+            modifiers: Modifiers::NONE,
+        });
+        person.look();
+    };
+    for again in [press, repeat] {
+        let mut person = Person::at(LAPTOP);
+        let offers = [7, 8].map(|id| LeftBehind {
+            id,
+            time: SystemTime::now(),
+            work: Ok(Box::new(whole())),
+        });
+        person.window.state_mut().desk.offer(offers.into());
+        person.look();
+        person.tab_to("Discard");
+        person.window.key_down(Key::Enter);
+        person.look();
+        person.find("Discard for good");
+        for _ in 0..3 {
+            again(&mut person);
+        }
+        assert_eq!(person.window.state().desk.offered().len(), 2);
+        // The keyboard can still do it, on purpose.
+        person.tab_to("Discard for good");
+        person.press(Key::Enter);
+        again(&mut person);
+        assert_eq!(person.window.state().desk.offered().len(), 1);
     }
 }
 
