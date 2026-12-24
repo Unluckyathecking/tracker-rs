@@ -1,5 +1,6 @@
 //! Saving a project and opening it again.
 
+use super::write::write_whole;
 use super::{Project, check};
 use serde::{Deserialize, Serialize};
 use std::fs::{self, File};
@@ -131,18 +132,6 @@ fn is_device(name: &str) -> bool {
             .is_some_and(|n| n.chars().count() == 1 && n.contains(PORTS))
     });
     numbered || ["CON", "PRN", "AUX", "NUL", "CONIN$", "CONOUT$"].contains(&stem.as_str())
-}
-
-/// Replace a file in one go, so that a failure part way leaves the old one.
-pub fn write_whole(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
-    let mut name = path.file_name().unwrap_or_default().to_owned();
-    name.push(".part");
-    let part = path.with_file_name(name);
-    fs::write(&part, bytes)?;
-    fs::rename(&part, path).inspect_err(|_| {
-        // The first error is the one worth telling.
-        let _ = fs::remove_file(&part);
-    })
 }
 
 #[cfg(test)]

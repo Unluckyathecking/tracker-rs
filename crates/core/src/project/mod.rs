@@ -2,8 +2,10 @@
 
 mod check;
 mod file;
+mod write;
 
-pub use file::{ProjectError, write_whole};
+pub use file::ProjectError;
+pub use write::write_whole;
 
 use crate::calibration::{CLICK_SIGMA, Calibration};
 use crate::fit::Model;
