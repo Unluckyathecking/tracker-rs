@@ -55,14 +55,18 @@ fn one_click_says_how_fast_it_was_filmed_and_moves_nothing() {
     }
 }
 
-/// The smallest window there can be has the button and its list instead.
+/// Half the width of a screen, and the smallest window there can be, have the button and its
+/// list instead.
 #[test]
 fn without_the_room_there_is_the_list() {
-    let mut person = begin(vec2(480.0, 320.0));
-    assert!(person.window.query_by_label("Filmed at 240/s").is_none());
-    person.click("Slow motion?");
-    person.click("240");
-    assert_eq!(filmed_at(&person), Some(240.0));
+    for size in [vec2(546.0, 614.0), vec2(480.0, 320.0)] {
+        let mut person = begin(size);
+        let is_there = |name| person.window.query_by_label(name).is_some();
+        assert!(!is_there("Filmed at 240/s"), "at {size}");
+        person.click("Slow motion?");
+        person.click("240");
+        assert_eq!(filmed_at(&person), Some(240.0), "at {size}");
+    }
 }
 
 #[test]
@@ -95,8 +99,10 @@ fn the_length_can_be_typed_right_after_the_speed() {
     person.click("Filmed at 240/s");
     person.type_text("0.5");
     assert_eq!(length_text(&person), "0.5");
+
+    let mut person = begin(LAPTOP);
+    person.drag_on_video(RULE.0, RULE.1);
     // The box would start again with the next key, and 0.3 become 3.
-    person.click("Length");
     person.type_text("0.");
     person.click("Filmed at 120/s");
     person.type_text("3");
