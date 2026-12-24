@@ -1,0 +1,25 @@
+name: Real faults
+
+# Runs one test file. Not for merging.
+on:
+  push:
+    branches: [real-faults]
+
+permissions:
+  contents: read
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup show active-toolchain || rustup toolchain install
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          prefix-key: real-faults
+      - run: cargo clippy -p tracker-core --test tracking_real --locked -- -D warnings
+      - run: cargo test -p tracker-core --test tracking_real --locked --no-fail-fast -- --nocapture --test-threads 1
+        if: always()
