@@ -440,11 +440,15 @@ impl Desk {
                     self.stay();
                     self.problem = Some(not_saved(&file));
                 }
+                // Nor is there anything left to ask about the clip before, unless it is
+                // being saved right now.
+                if !self.is_waiting_to_leave() {
+                    self.stay();
+                }
                 // The dialog would ask where to save the new clip instead.
                 let asked = self.requests.len();
                 self.requests.retain(|request| !request.is_to_save());
                 if self.requests.len() < asked {
-                    // Nor is there anything left to ask about the clip before.
                     self.stay();
                     let why = "Not saved: another clip has been opened since.";
                     self.problem = Some(why.into());
@@ -861,6 +865,42 @@ mod tests {
         save_done(&mut engine);
         desk.exchange(&mut engine, &mut Pictures::default());
         assert!(desk.take_requests().is_empty());
+    }
+
+    /// Before the question is answered, or while the dialog for a file is open.
+    #[test]
+    fn a_question_still_open_goes_with_its_clip() {
+        for has_answered in [false, true] {
+            let (mut desk, mut engine) = desk_with_clip();
+            change(&mut desk);
+            desk.open_file("other.mp4".into());
+            desk.leave_without_saving();
+            desk.quit();
+            if has_answered {
+                desk.save_and_leave();
+                assert_eq!(desk.take_requests(), [Request::AskWhereToSave]);
+            }
+            engine.news.push_back(News::Opened(Box::new(opened())));
+            desk.exchange(&mut engine, &mut Pictures::default());
+            assert_eq!(desk.leaving(), None, "answered: {has_answered}");
+            assert!(desk.take_requests().is_empty());
+        }
+    }
+
+    #[test]
+    fn closing_goes_on_if_another_clip_comes_while_the_last_is_saved() {
+        let (mut desk, mut engine) = desk_with_saved_file();
+        desk.open_file("other.mp4".into());
+        desk.leave_without_saving();
+        desk.quit();
+        desk.save_and_leave();
+        desk.exchange(&mut engine, &mut Pictures::default());
+        engine.news.push_back(News::Opened(Box::new(opened())));
+        desk.exchange(&mut engine, &mut Pictures::default());
+        assert!(desk.is_waiting_to_leave());
+        save_done(&mut engine);
+        desk.exchange(&mut engine, &mut Pictures::default());
+        assert_eq!(desk.take_requests(), [Request::Quit]);
     }
 
     #[test]
