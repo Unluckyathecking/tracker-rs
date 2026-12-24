@@ -5,7 +5,7 @@ mod made;
 use made::{Clip, clip, convert, ready_made};
 use std::process::Command;
 use tracker_core::image::Yuv;
-use tracker_core::video::{Codec, Picture, Video, VideoError, encode, find_ffmpeg};
+use tracker_core::video::{Codec, Frame, Picture, Video, VideoError, encode, find_ffmpeg};
 
 const WIDTH: usize = 64;
 const HEIGHT: usize = 48;
@@ -107,6 +107,46 @@ fn a_trimmed_clip_that_still_holds_the_frames_cut_off() {
     let whole = convert(&[], &from.0, &[&codec[..], &FINE].concat(), "whole.mp4");
     let trimmed = convert(&["-ss", "0.7"], &whole.0, &["-c", "copy"], "trimmed.mp4");
     check(&trimmed, 21);
+}
+
+#[test]
+fn brightness_from_0_to_255_is_brought_to_16_to_235() {
+    let stored: [[u8; 3]; 5] = [
+        [0, 128, 128],
+        [64, 30, 128],
+        [128, 128, 220],
+        [200, 255, 0],
+        [255, 128, 128],
+    ];
+    let pictures = stored.map(|[y, u, v]| {
+        let data = [[y].repeat(34 * 18), [u].repeat(17 * 9), [v].repeat(17 * 9)].concat();
+        Yuv::new(34, 18, data).unwrap()
+    });
+    let usual = clip("usual.mkv");
+    encode(&usual.0, 30.0, Codec::Lossless, None, pictures).unwrap();
+    // Lossless, and unlike FFV1 able to hold the full range.
+    let range = ["-vf", "setparams=range=pc", "-color_range", "pc"];
+    let codec = ["-c:v", "libx264", "-qp", "0"];
+    let full = convert(&[], &usual.0, &[range, codec].concat(), "full.mkv");
+    let colours = |file: &Clip| -> Vec<[u8; 3]> {
+        let frames = Video::open(&file.0).unwrap().frames(0, Picture::Yuv);
+        let image = |frame: Result<Frame, _>| frame.unwrap().into_yuv().unwrap();
+        let middle = |image: Yuv| [0, 1, 2].map(|p| image.plane(p).0[50]);
+        frames.unwrap().map(image).map(middle).collect()
+    };
+    assert_eq!(colours(&usual), stored);
+    let narrowed = |v: u8, size: f64, from: f64, to: f64| (f64::from(v) - from) * size / 255.0 + to;
+    for (seen, [y, u, v]) in colours(&full).into_iter().zip(stored) {
+        let expected = [
+            narrowed(y, 219.0, 0.0, 16.0),
+            narrowed(u, 224.0, 128.0, 128.0),
+            narrowed(v, 224.0, 128.0, 128.0),
+        ];
+        for (seen, expected) in seen.into_iter().zip(expected) {
+            let off = (f64::from(seen) - expected).abs();
+            assert!(off <= 1.0, "{seen} for {expected}");
+        }
+    }
 }
 
 /// Change an MP4's track header to show the picture on its side, as phones do.
