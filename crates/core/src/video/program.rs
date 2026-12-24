@@ -2,6 +2,7 @@
 
 use super::VideoError;
 use std::env;
+use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::OnceLock;
@@ -17,20 +18,27 @@ const USUAL_PLACES: [&str; 3] = ["/opt/homebrew/bin", "/usr/local/bin", "/usr/bi
 
 /// The one named by `TRACKER_FFMPEG`, then beside this program, then installed.
 pub fn find_ffmpeg() -> Result<PathBuf, VideoError> {
-    let named = env::var_os("TRACKER_FFMPEG").map(PathBuf::from);
+    // A bare name found here would be looked up again elsewhere when it is started.
+    let named = env::var_os("TRACKER_FFMPEG").and_then(|p| std::path::absolute(p).ok());
     let beside = env::current_exe()
         .ok()
         .and_then(|exe| Some(exe.parent()?.join(NAME)));
     let path = env::var_os("PATH").unwrap_or_default();
-    let installed = env::split_paths(&path)
-        .chain(USUAL_PLACES.map(PathBuf::from))
-        .map(|dir| dir.join(NAME));
+    let installed = folders(&path).map(|dir| dir.join(NAME));
     named
         .into_iter()
         .chain(beside)
         .chain(installed)
         .find(|p| p.is_file())
         .ok_or(VideoError::NoFfmpeg)
+}
+
+/// Folders to search. An empty or relative entry in PATH depends on the folder the
+/// program was started from, so those are left out.
+fn folders(path: &OsStr) -> impl Iterator<Item = PathBuf> {
+    env::split_paths(path)
+        .chain(USUAL_PLACES.map(PathBuf::from))
+        .filter(|dir| dir.is_absolute())
 }
 
 /// Formats that hold their own pictures. Playlists and scripts such as `concat`,
@@ -83,4 +91,18 @@ pub fn every_frame_once(command: &mut Command) {
     });
     let option = if *renamed { "-fps_mode" } else { "-vsync" };
     command.args([option, "passthrough"]);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_full_paths_are_searched() {
+        let here = env::temp_dir();
+        let path = env::join_paths(["", ".", "bin"].map(PathBuf::from).iter().chain([&here]));
+        let found: Vec<_> = folders(&path.unwrap()).collect();
+        assert_eq!(found[0], here);
+        assert!(found.iter().all(|dir| dir.is_absolute()));
+    }
 }
