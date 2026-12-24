@@ -1,15 +1,16 @@
 //! What a tool draws with, in the video's own pixels at any zoom.
 
-use super::overlay::{outlined, plate};
+use super::overlay::{loupe, outlined, plate};
 use super::theme::palette;
 use super::view::View;
 use super::widgets::handle;
-use eframe::egui::{Color32, Painter, Pos2, Ui};
+use eframe::egui::{Color32, Painter, Pos2, TextureId, Ui, Vec2};
 use tracker_core::geom::Point;
 
 pub struct Canvas<'a> {
     pub(super) ui: &'a Ui,
     pub(super) view: View,
+    pub(super) picture: Option<(TextureId, Vec2)>,
     /// The frame on the screen, which may not be the one asked for.
     pub frame: Option<usize>,
     /// The place that the pointer or the keyboard aims at, while the tool gets
@@ -27,6 +28,8 @@ pub struct Grip {
     pub to: Option<Point>,
     /// The movement has ended. Call [`crate::model::Session::settle`].
     pub is_let_go: bool,
+    /// It is being dragged, or has the keyboard.
+    pub is_held: bool,
 }
 
 impl Canvas<'_> {
@@ -43,6 +46,16 @@ impl Canvas<'_> {
     /// draws nothing outside the picture.
     pub fn painter(&self) -> Painter {
         self.ui.painter().with_clip_rect(self.view.rect)
+    }
+
+    /// The picture on show, and how much of the video it covers, in the video's pixels.
+    pub fn picture(&self) -> Option<(TextureId, Vec2)> {
+        self.picture
+    }
+
+    /// An enlarged look at a place, as there is while clicking. For a handle that is held.
+    pub fn magnify(&self, at: Point) {
+        loupe(self.ui, self.picture, self.view, at);
     }
 
     /// The colour for what a tool draws.
@@ -75,6 +88,7 @@ impl Canvas<'_> {
         Grip {
             to: handle.moved.map(|by| self.view.to_video(place + by)),
             is_let_go: handle.is_let_go(),
+            is_held: handle.response.dragged() || handle.response.has_focus(),
         }
     }
 }

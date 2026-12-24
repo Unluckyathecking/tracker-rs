@@ -96,7 +96,12 @@ impl Session {
         let (Some((a, b)), Ok((length, unit))) = (self.line(), self.typed_length()) else {
             return;
         };
+        let was_tilted = self.has_rectangle();
         self.edit(SET_LENGTH, |p| {
+            if was_tilted {
+                // It counted from the bottom of the rectangle.
+                p.calibration.angle = 0.0;
+            }
             p.calibration.scale = Some(Scale::Line { a, b, length });
             p.calibration.unit = unit.symbol().into();
         });
@@ -136,7 +141,7 @@ impl Session {
         self.leave_length();
     }
 
-    fn leave_length(&mut self) {
+    pub(super) fn leave_length(&mut self) {
         self.step = if self.is_done(Step::Object) {
             Step::Graph
         } else {

@@ -1,6 +1,7 @@
 //! One open clip: which step the user is at, and what each step changes.
 
 mod by_hand;
+mod camera;
 mod change;
 mod following;
 mod length;
@@ -25,6 +26,7 @@ use tracker_core::project::{Axis, FitChoice, Project, TrackedObject};
 /// How the core begins its note about an object that was lost.
 const LOST: &str = "The object was not found in the last";
 
+pub use camera::{Straightened, Unbent, in_order};
 pub use following::Trouble;
 pub use length::End;
 

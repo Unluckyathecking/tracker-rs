@@ -133,6 +133,10 @@ fn words(session: &Session, screen: &Screen) -> (String, String) {
             "How long is it really?",
             "Drag the ends of the line to move them.",
         ),
+        (Aim::Length, _) if session.has_rectangle() => own(
+            "The scale comes from a rectangle.",
+            "To use a length instead, drag along it. The tilt is no longer corrected then.",
+        ),
         (Aim::Length, _) if session.clip.sample => own(
             "Drag along the 1 m rule, from one end to the other.",
             "In your own clip, use anything whose length you know.",

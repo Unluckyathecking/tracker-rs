@@ -4,6 +4,7 @@ use tracker_core::fit::Model;
 use tracker_core::track::Miss;
 
 mod by_hand;
+mod camera;
 mod exports;
 mod following;
 mod settings;

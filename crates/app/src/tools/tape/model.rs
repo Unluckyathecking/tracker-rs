@@ -2,6 +2,7 @@
 
 use crate::model::{Session, told};
 use serde::{Deserialize, Serialize};
+use tracker_core::calibration::Scale;
 use tracker_core::geom::{Measured, Point};
 use tracker_core::measure::{Place, Ruler};
 use tracker_core::table::{Column, Value};
@@ -114,11 +115,20 @@ pub fn reading(session: &Session, tape: &Tape) -> String {
 
 /// What the uncertainty covers and what it does not.
 pub fn about_uncertainty(session: &Session) -> &'static str {
-    if session.project().calibration.scale.is_some() {
-        "± gives a 95 % interval. It covers placing the ends and the scale. It does not \
-         cover a wrong known length, or something nearer to the camera or further away."
-    } else {
-        "No scale is set, so tapes are in pixels. ± gives a 95 % interval for placing the ends."
+    match session.project().calibration.scale {
+        Some(Scale::Rectangle { .. }) => {
+            "± gives a 95 % interval. It covers placing the ends and the corners of the \
+             rectangle. It does not cover a wrong width or height, or something nearer to the \
+             camera or further away than the rectangle."
+        }
+        Some(Scale::Line { .. }) => {
+            "± gives a 95 % interval. It covers placing the ends and the scale. It does not \
+             cover a wrong known length, a camera that was not square-on, or something nearer to \
+             the camera or further away."
+        }
+        None => {
+            "No scale is set, so tapes are in pixels. ± gives a 95 % interval for placing the ends."
+        }
     }
 }
 

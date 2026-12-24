@@ -42,7 +42,7 @@ pub fn show(ui: &mut Ui, session: &mut Session, screen: &mut Screen, tools: &mut
     // Tracking finds the middle by itself, and the loupe would hide what to click.
     let exact = session.aim() != Aim::Object(Tool::Follow) || screen.cross.is_some();
     if let Some(target) = target.filter(|_| exact) {
-        overlay::loupe(ui, screen, view, target);
+        overlay::loupe(ui, screen.picture(), view, target);
     }
 }
 

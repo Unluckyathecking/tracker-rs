@@ -48,8 +48,11 @@
 //! [`Work`]: crate::model::Work
 //! [`Column::with_note`]: tracker_core::table::Column::with_note
 
+mod corrected;
+mod lens;
 mod plugin;
 mod tape;
+mod tilt;
 
 pub use crate::ui::{Canvas, Grip};
 pub use plugin::{Plugin, Touch};
@@ -58,7 +61,9 @@ pub use plugin::{Plugin, Touch};
 pub fn all() -> Vec<Box<dyn Plugin>> {
     vec![
         // One to a line. This comment keeps them so.
+        Box::<lens::BentEdges>::default(),
         Box::<tape::TapeMeasure>::default(),
+        Box::<tilt::TiltedCamera>::default(),
     ]
 }
 

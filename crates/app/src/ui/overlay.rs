@@ -7,7 +7,8 @@ use super::view::View;
 use super::widgets::handle;
 use crate::model::{Aim, End, Session, Step, Tool};
 use eframe::egui::{
-    Align2, Color32, FontId, Painter, Pos2, Rect, Stroke, StrokeKind, Ui, Vec2, pos2, vec2,
+    Align2, Color32, FontId, Painter, Pos2, Rect, Stroke, StrokeKind, TextureId, Ui, Vec2, pos2,
+    vec2,
 };
 use tracker_core::calibration::Scale;
 use tracker_core::geom::Point;
@@ -151,12 +152,8 @@ fn crosshair(painter: &Painter, at: Pos2, reach: f32) {
 const ARROW: f32 = 58.0;
 
 fn axes(ui: &Ui, session: &mut Session, view: View) {
-    let project = session.project();
-    let origin = view.to_screen(project.zero().place);
-    let angle = project.calibration.angle as f32;
-    // Angles go anticlockwise and the screen's y goes down.
-    let along = vec2(angle.cos(), -angle.sin());
-    let up = vec2(-angle.sin(), -angle.cos());
+    let origin = view.to_screen(session.project().zero().place);
+    let [along, up] = session.axes().map(|way| vec2(way.x as f32, way.y as f32));
     let painter = ui.painter().with_clip_rect(view.rect.expand(14.0));
     for (way, name) in [(along, "x"), (up, "y")] {
         arrow(&painter, origin, way * ARROW);
@@ -167,7 +164,7 @@ fn axes(ui: &Ui, session: &mut Session, view: View) {
     }
     // Moving them would get in the way of a click that means something else.
     if session.is_settled() && session.aim() == Aim::Nothing {
-        turn(ui, session, origin, along);
+        turn(ui, session, view, origin, along);
         zero(ui, session, view, origin);
     }
 }
@@ -196,7 +193,7 @@ fn zero(ui: &Ui, session: &mut Session, view: View, at: Pos2) {
         .on_hover_text("Zero. Drag it to measure from somewhere else.");
 }
 
-fn turn(ui: &Ui, session: &mut Session, origin: Pos2, along: Vec2) {
+fn turn(ui: &Ui, session: &mut Session, view: View, origin: Pos2, along: Vec2) {
     let at = origin + along * ARROW;
     let name = "Direction of the axes";
     let handle = handle(ui, at, name, 1.0);
@@ -204,14 +201,14 @@ fn turn(ui: &Ui, session: &mut Session, origin: Pos2, along: Vec2) {
         handle.paint(ui, at, palette(ui).accent);
     }
     if let Some(by) = handle.moved {
-        let to = if handle.response.dragged() {
-            let pointer = handle.response.interact_pointer_pos();
-            snap(pointer.unwrap_or(at) - origin)
-        } else {
-            at + by - origin
-        };
+        let dragged = handle.response.dragged();
+        let pointer = handle.response.interact_pointer_pos();
+        let to = pointer.filter(|_| dragged).unwrap_or(at + by) - origin;
         if to.length() > 1.0 {
-            session.turn_axes(f64::from(-to.y).atan2(f64::from(to.x)));
+            // It may be outside the picture.
+            let way = Point::new(f64::from(to.x), f64::from(to.y));
+            let zero = session.project().zero().place;
+            session.point_axes_at(zero + way * (1.0 / f64::from(view.scale)), dragged);
         }
     }
     if handle.is_let_go() {
@@ -222,19 +219,10 @@ fn turn(ui: &Ui, session: &mut Session, origin: Pos2, along: Vec2) {
         .on_hover_text("Drag to tilt the axes, for a slope or a tilted camera.");
 }
 
-/// Level and upright are what is meant when the arrow is nearly there.
-fn snap(to: Vec2) -> Vec2 {
-    let near = 0.04 * to.length();
-    vec2(
-        if to.x.abs() < near { 0.0 } else { to.x },
-        if to.y.abs() < near { 0.0 } else { to.y },
-    )
-}
-
 /// An enlarged look at the place aimed at, off to one side of it.
-pub fn loupe(ui: &Ui, screen: &Screen, view: View, target: Point) {
+pub fn loupe(ui: &Ui, picture: Option<(TextureId, Vec2)>, view: View, target: Point) {
     const ENLARGE: f32 = 5.0;
-    let Some((texture, covers)) = screen.picture() else {
+    let Some((texture, covers)) = picture else {
         return;
     };
     let at = view.to_screen(target);

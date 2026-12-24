@@ -27,6 +27,8 @@ mod welcome;
 mod widgets;
 
 pub use canvas::{Canvas, Grip};
+pub(crate) use units::menu as unit_menu;
+pub(crate) use widgets::main_button_if;
 
 use crate::model::{Desk, Engine, Pictures, Step};
 use crate::tools::{self, Plugin};

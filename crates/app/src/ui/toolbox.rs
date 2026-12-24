@@ -109,6 +109,7 @@ impl Toolbox {
             let canvas = Canvas {
                 ui,
                 view,
+                picture: screen.picture(),
                 frame: screen.shown(),
                 aim: aim.filter(|_| is_active),
                 is_active,
