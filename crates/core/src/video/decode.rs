@@ -5,12 +5,17 @@ use super::{Frame, Frames, Picture, Ratio, Source, Video, VideoError, program};
 use std::collections::VecDeque;
 use std::io::{BufRead, BufReader, Read};
 use std::process::{Child, ChildStdout};
-use std::sync::mpsc::{Receiver, Sender, channel, sync_channel};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel, sync_channel};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread;
+use std::time::{Duration, Instant};
 
 /// Pictures decoded ahead of the reader.
 const AHEAD: usize = 4;
+
+/// How long to wait for ffmpeg to go. It takes a few milliseconds, unless it is
+/// stuck, for example on a network drive that has stopped answering.
+const PATIENCE: Duration = Duration::from_secs(2);
 
 /// Decodes a file by running ffmpeg on it.
 #[derive(Clone, Copy, Debug)]
@@ -27,10 +32,14 @@ impl Source for Ffmpeg {
     }
 }
 
-/// Pictures in order. Stops ffmpeg when dropped.
+/// Pictures in order. Dropping it stops ffmpeg, and returns once the file is free,
+/// or after [`PATIENCE`] if ffmpeg is stuck.
 struct Stream {
     process: Process,
-    pictures: Receiver<Result<Frame, VideoError>>,
+    /// Here until it is dropped.
+    pictures: Option<Receiver<Result<Frame, VideoError>>>,
+    /// Carries nothing. The other end goes when the worker has finished.
+    finished: Receiver<()>,
 }
 
 impl Stream {
@@ -51,12 +60,13 @@ impl Stream {
         let usable =
             reader.began_whole && matches!(&first, Some(Ok(frame)) if frame.index <= start);
         if seek.is_some() && !usable {
-            reader.process.stop();
+            drop(reader);
             reader = Reader::start(video, None, picture, &filters)?;
             first = reader.next();
         }
         let process = reader.process.clone();
         let (sender, pictures) = sync_channel(AHEAD);
+        let (working, finished) = channel::<()>();
         thread::spawn(move || {
             let wanted = |frame: &Result<Frame, _>| !matches!(frame, Ok(f) if f.index < start);
             for frame in first.into_iter().chain(reader).filter(wanted) {
@@ -65,8 +75,14 @@ impl Stream {
                     break;
                 }
             }
+            // The reader is gone by now, and has waited for ffmpeg.
+            drop(working);
         });
-        Ok(Self { process, pictures })
+        Ok(Self {
+            process,
+            pictures: Some(pictures),
+            finished,
+        })
     }
 }
 
@@ -74,13 +90,17 @@ impl Iterator for Stream {
     type Item = Result<Frame, VideoError>;
 
     fn next(&mut self) -> Option<Self::Item> {
-        self.pictures.recv().ok()
+        self.pictures.as_ref()?.recv().ok()
     }
 }
 
 impl Drop for Stream {
     fn drop(&mut self) {
-        self.process.stop();
+        // The worker may be waiting to hand over a picture, or for ffmpeg.
+        drop(self.pictures.take());
+        self.process.kill();
+        // A read from a pipe cannot be called off, so a stuck worker is left behind.
+        let _ = self.finished.recv_timeout(PATIENCE);
     }
 }
 
@@ -89,17 +109,29 @@ impl Drop for Stream {
 struct Process(Arc<Mutex<Child>>);
 
 impl Process {
-    fn stop(&self) {
-        let mut child = self.0.lock().unwrap_or_else(PoisonError::into_inner);
-        // It may already have finished, which is fine.
-        let _ = child.kill();
-        let _ = child.wait();
+    fn child(&self) -> MutexGuard<'_, Child> {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// For use once its output has ended.
-    fn succeeded(&self) -> bool {
-        let mut child = self.0.lock().unwrap_or_else(PoisonError::into_inner);
-        child.wait().is_ok_and(|status| status.success())
+    fn kill(&self) {
+        // It may already have finished, which is fine.
+        let _ = self.child().kill();
+    }
+
+    /// Wait for it to finish, and say whether it succeeded. `None` if it is still
+    /// going at the time given.
+    fn wait(&self, until: Option<Instant>) -> Option<bool> {
+        const PAUSE: Duration = Duration::from_millis(2);
+        loop {
+            // Held only for a moment, as someone else may want to stop it.
+            let status = self.child().try_wait();
+            match status {
+                Ok(None) if until.is_some_and(|until| Instant::now() >= until) => return None,
+                Ok(None) => thread::sleep(PAUSE),
+                Ok(Some(status)) => return Some(status.success()),
+                Err(_) => return Some(false),
+            }
+        }
     }
 }
 
@@ -148,7 +180,8 @@ fn read_log(stderr: impl Read, out: &Sender<Log>) {
 /// Pairs the nth picture with the nth line about a frame.
 struct Reader {
     process: Process,
-    stdout: ChildStdout,
+    /// `None` once closed.
+    stdout: Option<ChildStdout>,
     log: Receiver<Log>,
     said: String,
     video: Video,
@@ -185,14 +218,14 @@ impl Reader {
         let (stdout, stderr) = (child.stdout.take(), child.stderr.take());
         let process = Process(Arc::new(Mutex::new(child)));
         let (Some(stdout), Some(stderr)) = (stdout, stderr) else {
-            process.stop();
+            process.kill();
             return Err(VideoError::Stopped("Its output could not be read.".into()));
         };
         let (sender, log) = channel();
         thread::spawn(move || read_log(stderr, &sender));
         Ok(Self {
             process,
-            stdout,
+            stdout: Some(stdout),
             log,
             said: String::new(),
             video: video.clone(),
@@ -205,9 +238,18 @@ impl Reader {
         })
     }
 
-    fn next_info(&mut self) -> Option<FrameInfo> {
+    /// The next line about a frame, or `None` if ffmpeg has said everything or says
+    /// nothing until the time given.
+    fn next_info(&mut self, until: Option<Instant>) -> Option<FrameInfo> {
         loop {
-            match self.log.recv().ok()? {
+            let log = match until {
+                None => self.log.recv().map_err(RecvTimeoutError::from),
+                Some(until) => {
+                    let left = until.saturating_duration_since(Instant::now());
+                    self.log.recv_timeout(left)
+                }
+            };
+            match log.ok()? {
                 Log::Line(Line::Frame(info)) => return Some(info),
                 Log::Line(Line::TimeBase(base)) => self.base = Some(base),
                 Log::Ended(said) => self.said = said,
@@ -215,16 +257,34 @@ impl Reader {
         }
     }
 
+    /// Stop ffmpeg and wait until it has gone, but no longer than [`PATIENCE`].
+    ///
+    /// What was started may be a launcher, as some installers provide, and stopping
+    /// that leaves the real ffmpeg running with the file open. With nowhere to write
+    /// it ends too, and its other pipe closes when it does.
+    fn close(&mut self) {
+        // Already closed.
+        if self.stdout.take().is_none() {
+            return;
+        }
+        let until = Some(Instant::now() + PATIENCE);
+        self.process.kill();
+        while self.next_info(until).is_some() {}
+        self.process.wait(until);
+    }
+
     /// Stop, and say why in ffmpeg's words.
     fn stopped(&mut self) -> VideoError {
-        self.process.stop();
-        while self.next_info().is_some() {}
+        self.close();
         VideoError::Stopped(self.said.clone())
     }
 
     /// After the last picture. A clean end leaves no line without a picture.
     fn finish(&mut self) -> Option<Result<Frame, VideoError>> {
-        let clean = self.next_info().is_none() && self.read_any && self.process.succeeded();
+        let succeeded = self.process.wait(None) == Some(true);
+        // Its other pipe closes as it ends, unless something it started has it too.
+        let until = Some(Instant::now() + PATIENCE);
+        let clean = self.next_info(until).is_none() && self.read_any && succeeded;
         if clean {
             None
         } else {
@@ -233,7 +293,7 @@ impl Reader {
     }
 
     fn frame(&mut self, data: Vec<u8>) -> Result<Frame, VideoError> {
-        let Some(info) = self.next_info() else {
+        let Some(info) = self.next_info(None) else {
             return Err(self.stopped());
         };
         // A later picture of another size would put every byte after it out of step.
@@ -258,18 +318,23 @@ impl Reader {
     }
 }
 
+impl Drop for Reader {
+    fn drop(&mut self) {
+        self.close();
+    }
+}
+
 impl Iterator for Reader {
     type Item = Result<Frame, VideoError>;
 
     fn next(&mut self) -> Option<Self::Item> {
+        let stdout = self.stdout.as_mut()?;
         let mut data = Vec::new();
         if data.try_reserve_exact(self.bytes).is_err() {
             let message = "There is not enough memory for a picture.";
             return Some(Err(VideoError::Stopped(message.into())));
         }
-        let got = (&mut self.stdout)
-            .take(self.bytes as u64)
-            .read_to_end(&mut data);
+        let got = stdout.take(self.bytes as u64).read_to_end(&mut data);
         match got {
             Ok(n) if n == self.bytes => Some(self.frame(data)),
             Ok(0) => self.finish(),
