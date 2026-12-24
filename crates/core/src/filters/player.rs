@@ -11,12 +11,23 @@ pub struct Player {
     chain: Chain,
     /// Pictures by frame number: the video's own, then what each filter made.
     held: Vec<BTreeMap<usize, Arc<Yuv>>>,
+    threads: usize,
 }
 
 impl Player {
     pub fn new(chain: Chain) -> Self {
         let held = vec![BTreeMap::new(); chain.stages().len() + 1];
-        Self { chain, held }
+        Self {
+            chain,
+            held,
+            threads: 1,
+        }
+    }
+
+    /// Work on each picture with this many threads instead of one. The pictures
+    /// come out the same. Do not use it in a browser.
+    pub fn with_threads(self, threads: usize) -> Self {
+        Self { threads, ..self }
     }
 
     pub fn chain(&self) -> &Chain {
@@ -65,7 +76,7 @@ impl Player {
             }
             let before = &self.held[depth - 1];
             let from: Vec<_> = needs.iter().map(|i| before[i].clone()).collect();
-            self.chain.stages()[depth - 1].apply(&from)
+            self.chain.stages()[depth - 1].apply(&from, self.threads)
         };
         let made = Arc::new(made);
         self.held[depth].insert(index, made.clone());

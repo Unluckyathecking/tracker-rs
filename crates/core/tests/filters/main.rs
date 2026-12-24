@@ -3,6 +3,7 @@
 mod chain;
 mod history;
 mod moving;
+mod speed;
 mod tools;
 mod values;
 mod warping;

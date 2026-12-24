@@ -3,6 +3,7 @@
 use super::{BLACK, Filter, FilterError, Greys, Step, WHITE};
 use crate::image::Yuv;
 use std::sync::Arc;
+use std::thread;
 
 /// A chain may come from someone else's project file, so it is kept from using up
 /// the memory. The limit allows for the pictures that a [`super::Player`] holds
@@ -116,13 +117,37 @@ fn fits(bytes: f64) -> Result<(), FilterError> {
 }
 
 impl Stage {
-    pub fn apply(&self, from: &[Arc<Yuv>]) -> Yuv {
+    /// Make a picture, sharing its rows between this many threads. How they are
+    /// shared cannot show in the result, because `fill` works row by row.
+    pub fn apply(&self, from: &[Arc<Yuv>], threads: usize) -> Yuv {
         let (width, height) = (self.output.width, self.output.height);
         let mut data = vec![0; Yuv::byte_len(width, height)];
         let (luma, colour) = data.split_at_mut(width * height);
         let (u, v) = colour.split_at_mut(colour.len() / 2);
-        for (plane, rows) in [luma, u, v].into_iter().enumerate() {
-            self.step.fill(from, plane, 0, rows);
+        // One row of colour goes with two of brightness.
+        let share = height.div_ceil(2).div_ceil(threads.max(1));
+        let colour_share = share * width.div_ceil(2);
+        let shares = luma
+            .chunks_mut(2 * share * width)
+            .zip(u.chunks_mut(colour_share))
+            .zip(v.chunks_mut(colour_share))
+            .map(|((luma, u), v)| [luma, u, v])
+            .enumerate();
+        let work = |(n, planes): (usize, [&mut [u8]; 3])| {
+            for (plane, rows) in planes.into_iter().enumerate() {
+                let top = if plane == 0 { 2 * share * n } else { share * n };
+                self.step.fill(from, plane, top, rows);
+            }
+        };
+        if threads > 1 {
+            thread::scope(|scope| {
+                for share in shares {
+                    scope.spawn(|| work(share));
+                }
+            });
+        } else {
+            // Browsers may have no threads to start.
+            shares.for_each(work);
         }
         Yuv {
             width,
