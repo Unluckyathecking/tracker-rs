@@ -1,12 +1,12 @@
 //! What repeat runs save, and which of them can be averaged.
 
 use super::average::{self, Average};
-use crate::model::{Session, Step, curve_name, main_parameter, parameters, tidy_unit, told};
+use crate::model::{Session, Step, Unit, curve_name, main_parameter, parameters, tidy_unit};
 use serde::{Deserialize, Serialize};
 use tracker_core::analysis::unit;
 use tracker_core::fit::{Doubt, Fit, Model};
 use tracker_core::geom::Measured;
-use tracker_core::project::Axis;
+use tracker_core::project::{Axis, FitChoice};
 
 pub const KEY: &str = "repeats";
 
@@ -43,7 +43,7 @@ pub struct Run {
     pub numbers: Vec<Number>,
     /// Fractional uncertainty of its lengths, from placing the line.
     pub scale_error: f64,
-    /// Whether the curve misses the points, so that the uncertainties are too small.
+    /// Whether the curve misses the points, so that the uncertainties are not known.
     pub misses: bool,
     /// What to be wary of in this run.
     pub warnings: Vec<String>,
@@ -72,23 +72,32 @@ pub struct Listed {
     pub unlike: Option<String>,
 }
 
+/// The curve of the clip that is open, or what to do before it can count as a run.
+fn curve(session: &Session) -> Result<(FitChoice, &Fit), String> {
+    if !session.is_done(Step::Object) {
+        return Err("This clip has no points yet. Press Done, then follow the object.".into());
+    }
+    if !session.is_settled() {
+        return Err("Wait until the object has been followed to the end.".into());
+    }
+    // Such marks correct the lens, and their error goes into times as well. Runs share it,
+    // and nothing tells it apart from the rest.
+    if session.analysis().scale_error.is_infinite() {
+        return Err(
+            "The length was set with marks along a ruler. Such runs cannot be averaged yet.".into(),
+        );
+    }
+    match (session.curve_chosen(), session.fit()) {
+        (Some(choice), Some((_, Ok(fit)))) => Ok((choice, fit)),
+        (_, Some((_, Err(why)))) => Err(why.clone()),
+        _ => Err("Press Done, then choose a best-fit curve under the graph. The average is of its numbers.".into()),
+    }
+}
+
 impl Run {
     /// The clip that is open, or what to do before it can count as a run.
     pub fn now(session: &Session) -> Result<Self, String> {
-        if !session.is_done(Step::Object) {
-            return Err("This clip has no points yet. Press Done, then follow the object.".into());
-        }
-        if !session.is_settled() {
-            return Err("Wait until the object has been followed to the end.".into());
-        }
-        let (choice, fit) = match (session.curve_chosen(), session.fit()) {
-            (Some(choice), Some((_, Ok(fit)))) => (choice, fit),
-            (_, Some((_, Err(why)))) => return Err(why.clone()),
-            _ => {
-                let what = "Press Done, then choose a best-fit curve under the graph. The average is of its numbers.";
-                return Err(what.into());
-            }
-        };
+        let (choice, fit) = curve(session)?;
         let analysis = session.analysis();
         let error = analysis.scale_error;
         let numbers = choice.model.parameters().iter().zip(&fit.parameters);
@@ -246,25 +255,15 @@ impl Runs {
         let runs: Vec<&Run> = self.earlier.iter().chain(this).collect();
         let place = self.place(this);
         let has_lengths = place.is_some_and(|(model, place)| model.parameters()[place].1 != 0);
-        let real = runs.iter().find(|run| run.unit != PIXELS);
-        let unlike = |run: &Run| {
-            let same = real.is_some_and(|real| real.unit == run.unit);
-            if !has_lengths || same {
-                None
-            } else if run.unit == PIXELS {
-                Some("Not counted: no length was set, so it is in pixels.".to_owned())
-            } else {
-                Some(format!(
-                    "Not counted: it is in {}, unlike the first.",
-                    run.unit
-                ))
-            }
-        };
-        let list = |run: &&Run| Listed {
+        let mut units = runs.iter().map(|run| run.unit.as_str());
+        let real = units.find(|unit| *unit != PIXELS).unwrap_or(PIXELS);
+        let list = |(k, run): (usize, &&Run)| Listed {
             run: (*run).clone(),
-            unlike: unlike(run),
+            unlike: has_lengths
+                .then(|| unlike(&run.unit, real, k == self.earlier.len()))
+                .flatten(),
         };
-        runs.iter().map(list).collect()
+        runs.iter().enumerate().map(list).collect()
     }
 
     /// The curve of the runs and the place of the number to average.
@@ -316,6 +315,23 @@ impl Runs {
     }
 }
 
+/// Why lengths in `unit` are not averaged with others in `real`, and what to do about it.
+fn unlike(unit: &str, real: &str, is_open: bool) -> Option<String> {
+    if unit == PIXELS {
+        return Some("Not counted: no length was set, so it is in pixels.".into());
+    }
+    let is_on_menu = |unit| Unit::from_symbol(unit).is_some();
+    let what = if !is_open {
+        "Earlier runs cannot be changed.".into()
+    } else if is_on_menu(unit) && is_on_menu(real) {
+        format!("Press Done, then choose {real} in the corner of the graph, where the axes meet.")
+    } else {
+        "Press Done, then set the length again in that unit.".into()
+    };
+    (unit != real)
+        .then(|| format!("Not counted: it is in {unit}, and the average is in {real}. {what}"))
+}
+
 /// The runs that count, by their places in the list.
 pub fn counted(list: &[Listed]) -> Vec<usize> {
     let counts = |(place, listed): (usize, &Listed)| {
@@ -324,21 +340,33 @@ pub fn counted(list: &[Listed]) -> Vec<usize> {
     list.iter().enumerate().filter_map(counts).collect()
 }
 
-/// The average of the runs that count, once there are two.
-fn average(list: &[Listed], model: Model, place: usize) -> Option<Average> {
-    let (_, lengths, _) = model.parameters()[place];
-    let counted = counted(list);
-    let runs = counted.iter().map(|&k| &list[k].run);
-    let numbers: Vec<Number> = runs.clone().map(|run| run.numbers[place]).collect();
-    let error = runs.map(|run| run.scale_error).fold(0.0, f64::max);
-    average::of(&numbers, error * f64::from(lengths))
+/// Whether the uncertainty of the average is known. It is not if the curve misses the
+/// points of any run in it.
+pub fn is_known(list: &[Listed]) -> bool {
+    counted(list).iter().all(|&k| !list[k].run.misses)
 }
 
-/// The average and what its uncertainty is made of, as text.
+/// The average of the runs that count, once there are two, and the same as text.
 pub fn result(list: &[Listed], model: Model, place: usize) -> Option<(Average, String)> {
-    let average = average(list, model, place)?;
-    let whole = Measured::new(average.mean, average.sigma());
-    Some((average, told(whole, &unit_of(list, model, place))))
+    let (_, lengths, _) = model.parameters()[place];
+    let counted = counted(list);
+    let runs: Vec<&Run> = counted.iter().map(|&k| &list[k].run).collect();
+    let numbers: Vec<Number> = runs.iter().map(|run| run.numbers[place]).collect();
+    let scale_error = runs.iter().map(|run| run.scale_error).fold(0.0, f64::max);
+    let average = average::of(&numbers, scale_error * f64::from(lengths))?;
+    let first: &Run = runs.first()?;
+    let number = Number {
+        value: average.mean,
+        sigma: average.random,
+    };
+    // A run knows how to tell a number whose uncertainty is not known.
+    let whole = Run {
+        numbers: vec![number; first.numbers.len()],
+        scale_error,
+        misses: !is_known(list),
+        ..first.clone()
+    };
+    Some((average, whole.value(place)))
 }
 
 /// The unit of the average.

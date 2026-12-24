@@ -1,8 +1,8 @@
 //! Runs in a list, without a window.
 
 use super::model::*;
-use crate::model::testing::{opened, place, step, tracked};
-use crate::model::{Opened, Session, main_parameter};
+use crate::model::testing::{circle, opened, place, step, tracked};
+use crate::model::{Opened, Session, Unit, main_parameter};
 use tracker_core::calibration::Scale;
 use tracker_core::fit::Model;
 use tracker_core::geom::Point;
@@ -62,9 +62,9 @@ fn a_run_reads_as_it_does_under_the_graph() {
     for (place, (_, _, value)) in told.iter().enumerate() {
         assert_eq!(&run.value(place), value);
     }
-    // What the runs share is kept apart: half a pixel at both ends, over 200.
+    // What the runs share is kept apart: an 800th of the picture at both ends, over 200.
     let g = main_parameter(Model::Parabola);
-    let shared = 0.5 * 2f64.sqrt() / 200.0;
+    let shared = 640.0 / 800.0 * 2f64.sqrt() / 200.0;
     assert!((run.scale_error - shared).abs() < 1e-12);
     let whole = fit.parameters[g];
     let again = run.numbers[g].sigma.hypot(whole.value * shared);
@@ -106,7 +106,7 @@ fn a_clip_is_no_run_until_it_is_followed_and_says_if_the_object_was_lost() {
     let mut opened = throw(Some(2.0), Model::Parabola);
     opened.project.objects[0].marks.clear();
     let mut session = Session::new(opened);
-    session.click(0, place(0));
+    session.track(0, circle(place(0)));
     for frame in 0..20 {
         session.follow_step(&step(frame, Ok(tracked(frame, 0, 0))));
     }
@@ -158,10 +158,86 @@ fn a_run_in_pixels_is_not_averaged_with_one_in_metres() {
     assert!(why.contains("in pixels"), "{why}");
 }
 
+/// Only the clip that is open can still be put right.
+#[test]
+fn a_run_in_another_unit_is_not_averaged_and_says_how_to_change_it() {
+    let mut session = after(2);
+    let mut runs = Runs::of(&session).unwrap();
+    session.change_unit(Unit::Centimetres);
+    let last = list(&session);
+    assert_eq!(counted(&last), [0, 1]);
+    assert_eq!(
+        last[2].unlike.as_deref().unwrap(),
+        "Not counted: it is in cm, and the average is in m. Press Done, then choose m in the corner of the graph, where the axes meet."
+    );
+    session.change_unit(Unit::Metres);
+    assert_eq!(counted(&list(&session)), [0, 1, 2]);
+
+    runs.earlier[1].unit = "cm".into();
+    let why = runs.all(None)[1].unlike.clone().unwrap();
+    assert!(why.ends_with("Earlier runs cannot be changed."), "{why}");
+    // One that is not on the menu came with a project.
+    let mut this = Run::now(&session).unwrap();
+    this.unit = "in".into();
+    let why = runs.all(Some(&this))[2].unlike.clone().unwrap();
+    assert!(why.ends_with("set the length again in that unit."), "{why}");
+}
+
+/// As under the graph, where such a curve has no ± either.
+#[test]
+fn an_average_with_a_curve_that_misses_its_points_has_no_plus_or_minus() {
+    let g = main_parameter(Model::Parabola);
+    let mut runs = Runs::of(&after(2)).unwrap();
+    runs.earlier[0].misses = true;
+    let said = |runs: &Runs| {
+        let list = runs.all(None);
+        let (average, told) = result(&list, Model::Parabola, g).unwrap();
+        let about = super::words::about(&average, &list, "m s⁻²");
+        let rest = super::words::which(&list).into_iter().chain(about);
+        let rest = rest.chain(super::words::warnings(&list));
+        (
+            told.clone(),
+            [told].into_iter().chain(rest).collect::<String>(),
+        )
+    };
+    let (told, all) = said(&runs);
+    assert!(told.ends_with(" m s⁻², uncertainty not known"), "{told}");
+    assert!(
+        !all.contains('±') && all.contains("points in Run 1, so"),
+        "{all}"
+    );
+
+    // It comes back once that run is left out.
+    let sound = runs.earlier[1].clone();
+    runs.earlier.push(sound);
+    assert!(!said(&runs).0.contains('±'));
+    runs.earlier[0].left_out = true;
+    let (told, all) = said(&runs);
+    assert!(told.contains(" ± ") && !all.contains("not known"), "{all}");
+}
+
+/// Its error is no one share of a length, and no number at all would look exact.
+#[test]
+fn a_length_from_marks_along_a_ruler_is_refused_with_the_reason() {
+    for model in [Model::Parabola, Model::Sine] {
+        let mut opened = throw(None, model);
+        let marks: Vec<Point> = (0..15)
+            .map(|k| Point::new(40.0 + 40.0 * f64::from(k), 420.0))
+            .collect();
+        let plain = opened.project.calibration.clone();
+        let marked = plain.with_marks(&marks, 0.1).unwrap();
+        opened.project.calibration = marked.calibration;
+        let session = Session::new(opened);
+        assert!(session.analysis().scale_error.is_infinite());
+        let why = Run::now(&session).unwrap_err();
+        assert!(why.contains("marks along a ruler"), "{why}");
+    }
+}
+
 /// The period of a pendulum needs no length.
 #[test]
 fn times_can_be_averaged_without_a_length() {
-    let mut run = Run::now(&Session::new(throw(None, Model::Line))).unwrap();
+    let mut run = Run::now(&Session::new(throw(None, Model::Parabola))).unwrap();
     run.model = Model::Sine;
     run.numbers = vec![run.numbers[0]; 4];
     let runs = Runs {
@@ -172,7 +248,8 @@ fn times_can_be_averaged_without_a_length() {
     let listed = runs.all(None);
     assert_eq!(counted(&listed), [0, 1]);
     let (average, told) = result(&listed, Model::Sine, period).unwrap();
-    assert!(told.ends_with(" s") && average.scale == 0.0, "{told}");
+    assert!(told.contains(" ± ") && told.ends_with(" s"), "{told}");
+    assert_eq!(average.scale, 0.0);
     // Its middle does.
     let runs = Runs {
         chosen: Some(0),

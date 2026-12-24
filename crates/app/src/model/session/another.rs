@@ -47,7 +47,7 @@ impl Session {
     where
         T: Serialize + DeserializeOwned + Default + PartialEq,
     {
-        self.ask(self.setup(), key, part, false)
+        self.go_on(self.setup(), key, part, false)
     }
 
     /// The same for a clip that is no use, such as a wrong one. The next starts as this
@@ -57,10 +57,16 @@ impl Session {
         T: Serialize + DeserializeOwned + Default + PartialEq,
     {
         let setup = self.began.as_deref().cloned();
-        self.ask(setup.unwrap_or_else(|| self.setup()), key, part, true)
+        self.go_on(setup.unwrap_or_else(|| self.setup()), key, part, true)
     }
 
-    fn ask<T>(&mut self, setup: Setup, key: &str, part: &T, is_instead: bool) -> Result<(), String>
+    fn go_on<T>(
+        &mut self,
+        setup: Setup,
+        key: &str,
+        part: &T,
+        is_instead: bool,
+    ) -> Result<(), String>
     where
         T: Serialize + DeserializeOwned + Default + PartialEq,
     {
@@ -107,12 +113,11 @@ impl Session {
         }
     }
 
-    /// As it was typed, if that still says the length in use.
+    /// The length in use, or what was typed if there is none.
     fn known_length(&self) -> (String, Unit) {
         let calibration = &self.project().calibration;
-        let is_metres = calibration.unit == Unit::Metres.symbol();
         match calibration.scale {
-            Some(Scale::Line { length, .. }) if !is_metres || self.typed_length() != Ok(length) => {
+            Some(Scale::Line { length, .. }) => {
                 let unit = Unit::from_symbol(&calibration.unit);
                 unit.map_or_else(Default::default, |unit| (length.to_string(), unit))
             }
@@ -170,6 +175,8 @@ impl Next {
         if same_size {
             project.calibration = Calibration {
                 scale: None,
+                // They mean nothing without the line that they were on.
+                marks_between: Vec::new(),
                 ..setup.calibration.clone()
             };
         }

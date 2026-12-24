@@ -8,7 +8,7 @@ use egui_kittest::kittest::{AccessKitNode, NodeT, Queryable};
 use person::sample::{go_to, graph_the_sample};
 use person::{LAPTOP, LAPTOP_AT_200, Person};
 use std::path::{Path, PathBuf};
-use tracker_app::model::Step;
+use tracker_app::model::{Aim, Step};
 use tracker_core::demo;
 use tracker_core::geom::Point;
 use tracker_core::project::Project;
@@ -110,7 +110,7 @@ fn the_next_clip_needs_only_a_look_at_the_line_and_a_click() {
         person.find("First end of the line");
         person.click("Set length");
         assert_eq!(person.session().step(), Step::Object);
-        person.click_on_video(demo::pixel(0.0));
+        person.click_the_circle_at(demo::pixel(0.0));
         person.wait("tracking to end", |p| p.is_tracked());
 
         take_tool(&mut person);
@@ -135,6 +135,39 @@ fn the_next_clip_needs_only_a_look_at_the_line_and_a_click() {
         person.press(Key::Escape);
         person.find("What to draw");
     }
+    std::fs::remove_dir_all(&folder).unwrap();
+}
+
+/// A straight line through a fall. The panel has no ± anywhere then.
+#[test]
+fn an_average_of_curves_that_miss_their_points_has_no_plus_or_minus() {
+    let folder = folder("repeats-misses");
+    let clip = second_throw(&folder);
+    let mut person = Person::at(LAPTOP);
+    graph_the_sample(&mut person);
+    person.click("Straight line");
+    take_tool(&mut person);
+    person.click("Another run like this");
+    let question = person.question();
+    person.answer(question, &clip);
+    person.click("Open without saving");
+    wait_for_second(&mut person, &clip);
+    person.click("Set length");
+    person.click_the_circle_at(demo::pixel(0.0));
+    person.wait("tracking to end", |p| p.is_tracked());
+    take_tool(&mut person);
+    assert!(person.sees("Average of 2 runs."));
+    assert!(person.sees("points in Run 1, Run 2, so the uncertainty of the average is not known."));
+    let ends = |node: &AccessKitNode<'_>| {
+        node.role() == Role::Label
+            && node
+                .value()
+                .is_some_and(|value| value.ends_with(", uncertainty not known"))
+    };
+    // The average and both runs.
+    assert_eq!(person.window.query_all_by(ends).count(), 3);
+    assert!(!person.sees("±"));
+    drop(person);
     std::fs::remove_dir_all(&folder).unwrap();
 }
 
@@ -189,6 +222,9 @@ fn the_next_clip_can_be_done_with_the_keyboard() {
     person.tab_to("Video. ");
     go_to(&mut person, Point::new(320.0, 240.0), demo::pixel(0.0));
     person.press(Key::Enter);
+    // The first shows what would be tracked, and the second says yes to it.
+    person.wait("the circle", |p| p.session().aim() == Aim::Outline);
+    person.press(Key::Enter);
     person.wait("tracking to end", |p| p.is_tracked());
 
     take_tool(&mut person);
@@ -215,7 +251,7 @@ fn the_runs_are_saved_with_the_last_clip() {
     person.answer(question, &first);
     wait_for_second(&mut person, &clip);
     person.click("Set length");
-    person.click_on_video(demo::pixel(0.0));
+    person.click_the_circle_at(demo::pixel(0.0));
     person.wait("tracking to end", |p| p.is_tracked());
     take_tool(&mut person);
     let before = number(&person, "m s⁻²");
@@ -265,7 +301,7 @@ fn a_wrong_clip_can_be_passed_over() {
     wait_for_second(&mut person, &clip);
     assert!(person.sees("Does this line still fit?"));
     person.click("Set length");
-    person.click_on_video(demo::pixel(0.0));
+    person.click_the_circle_at(demo::pixel(0.0));
     person.wait("tracking to end", |p| p.is_tracked());
     take_tool(&mut person);
     assert!(person.sees("Average of 2 runs"));

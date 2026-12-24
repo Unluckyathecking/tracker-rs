@@ -1,7 +1,7 @@
 //! What is said beside the average.
 
 use super::average::Average;
-use super::model::{Listed, counted, name};
+use super::model::{Listed, counted, is_known, name};
 use std::collections::BTreeMap;
 use tracker_core::table::{Decimal, Value};
 
@@ -20,7 +20,7 @@ pub fn which(list: &[Listed]) -> Vec<String> {
     let unlike = names(|listed| !listed.run.left_out && listed.unlike.is_some());
     let average = match count {
         0 | 1 => "An average needs two runs or more.".to_owned(),
-        n => format!("Average of {n} runs, with a 95 % interval."),
+        n => format!("Average of {n} runs."),
     };
     [
         Some(average),
@@ -32,8 +32,13 @@ pub fn which(list: &[Listed]) -> Vec<String> {
     .collect()
 }
 
-/// What the ± is made of. `unit` is that of the average.
-pub fn about(average: &Average, count: usize, unit: &str) -> Vec<String> {
+/// What the ± is made of, if there is one. `unit` is that of the average.
+pub fn about(average: &Average, list: &[Listed], unit: &str) -> Vec<String> {
+    if !is_known(list) {
+        return Vec::new();
+    }
+    let count = counted(list).len();
+    let only = "The ± counts these errors only, and the uncertainty of each run can be too small. So the true value may be outside it.";
     let half = |sigma: f64| {
         // Two figures, as in the average itself.
         let half = format!("{:.1e}", 1.96 * sigma).parse().unwrap_or(f64::NAN);
@@ -59,7 +64,8 @@ pub fn about(average: &Average, count: usize, unit: &str) -> Vec<String> {
             "With only {count} runs, the ± is wide. {ENOUGH} or more show better how much they differ."
         )
     });
-    [Some(random), scale, few].into_iter().flatten().collect()
+    let all = [Some(random), scale, Some(only.into()), few];
+    all.into_iter().flatten().collect()
 }
 
 /// What could make the average wrong, from the runs that count.
@@ -71,9 +77,10 @@ pub fn warnings(list: &[Listed]) -> Vec<String> {
         .filter(|(_, run)| run.misses)
         .map(|(place, _)| name(place))
         .collect();
-    if !misses.is_empty() {
+    // One run alone says it in the list.
+    if !misses.is_empty() && counted.len() > 1 {
         warnings.push(format!(
-            "The curve misses the points in {}. The average may be further out than its ± says.",
+            "The curve misses the points in {}, so the uncertainty of the average is not known.",
             misses.join(", ")
         ));
     }
@@ -135,7 +142,7 @@ pub fn about_start(name: &str) -> Option<&'static str> {
 /// What no number here can show.
 pub fn not_covered(has_lengths: bool) -> &'static str {
     if has_lengths {
-        "A wrong known length puts every run out in the same way, so the average cannot show it. Check in each clip that the axes and slow motion are right too."
+        "The average cannot show what puts every run out in the same way: a wrong known length, a ruler nearer to the camera or further away than the object, or a lens that bends the picture. Check in each clip that the axes and slow motion are right too."
     } else {
         "A wrong slow motion setting puts every run out in the same way, so the average cannot show it. Check it in each clip."
     }
@@ -181,7 +188,7 @@ mod tests {
         assert_eq!(
             which(&list),
             [
-                "Average of 2 runs, with a 95 % interval.",
+                "Average of 2 runs.",
                 "Left out: Run 2.",
                 "Not counted: Run 4. The list says why."
             ]
@@ -198,7 +205,8 @@ mod tests {
             scale: 0.05,
             is_from_runs: false,
         };
-        let about_few = about(&average, 3, "m s⁻²");
+        let runs = vec![run("a"); ENOUGH];
+        let about_few = about(&average, &runs[..3], "m s⁻²");
         assert_eq!(
             about_few[0],
             "± 0.2 m s⁻² is from how much the runs differ. More runs make it smaller."
@@ -207,17 +215,23 @@ mod tests {
             about_few[1],
             "± 0.098 m s⁻² is from placing the line on the known length. With the same line, more runs do not make it smaller."
         );
-        assert!(about_few[2].starts_with("With only 3 runs, the ± is wide."));
-        assert_eq!(about(&average, ENOUGH, "m s⁻²").len(), 2);
+        let caution = "the true value may be outside it.";
+        assert!(about_few[2].ends_with(caution), "{about_few:?}");
+        assert!(about_few[3].starts_with("With only 3 runs, the ± is wide."));
+        assert_eq!(about(&average, &runs, "m s⁻²").len(), 3);
         // A time needs no known length.
         let time = Average {
             scale: 0.0,
             is_from_runs: true,
             ..average
         };
-        let about_time = about(&time, ENOUGH, "s");
-        assert_eq!(about_time.len(), 1);
+        let about_time = about(&time, &runs, "s");
+        assert_eq!(about_time.len(), 2);
         assert!(about_time[0].contains("agree better"), "{about_time:?}");
+        // It rests on what the runs say of themselves here, which can be too little.
+        assert!(about_time[1].ends_with(caution), "{about_time:?}");
+        let all = [about_few, about_time].concat();
+        assert!(!all.iter().any(|text| text.contains("95 %")), "{all:?}");
         assert!(not_covered(true).contains("length") && !not_covered(false).contains("length"));
     }
 
@@ -236,7 +250,7 @@ mod tests {
             told[0].clone()
         };
         assert!(changed(|run| run.clip = "a".into()).starts_with("Run 1, Run 2 have videos"));
-        assert!(changed(|run| run.misses = true).contains("in Run 2."));
+        assert!(changed(|run| run.misses = true).contains("in Run 2, so"));
         assert!(changed(|run| run.filmed_at = Some(240.0)).contains("slow motion"));
         assert!(changed(|run| run.in_part = true).contains("a part of the motion"));
         assert_eq!(

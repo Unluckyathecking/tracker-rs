@@ -4,6 +4,7 @@ use super::*;
 use crate::model::testing::opened;
 use crate::model::{Clip, Desk, Engine, News, Pictures, Request};
 use std::collections::VecDeque;
+use tracker_core::calibration::Scale;
 use tracker_core::geom::Measured;
 
 const KEY: &str = "lamp";
@@ -295,6 +296,7 @@ fn asking() -> (Desk, Fake) {
     session.ask_for_another(KEY, &vec![1, 2]).unwrap();
     desk.exchange(&mut engine, &mut Pictures::default());
     assert_eq!(desk.take_requests(), [Request::AskForAnother]);
+    assert!(!Request::AskForAnother.is_to_save());
     (desk, engine)
 }
 
@@ -382,6 +384,40 @@ fn a_project_that_opens_instead_keeps_its_own_settings() {
     let session = desk.session().unwrap();
     assert!(!session.is_drafting() && !session.is_unsaved());
     assert_eq!(session.project().tools, before.tools);
+}
+
+/// Work that was left behind has no file yet, but it is no new clip either.
+#[test]
+fn recovered_work_keeps_its_own_settings() {
+    let (mut desk, mut engine) = asking();
+    desk.open_another("second.mp4".into());
+    desk.leave_without_saving();
+    let work = Opened {
+        recovered: Some(4),
+        ..opened()
+    };
+    let before = work.project.clone();
+    engine.0.push_back(News::Opened(Box::new(work)));
+    desk.exchange(&mut engine, &mut Pictures::default());
+    let session = desk.session().unwrap();
+    assert!(!session.is_drafting() && session.carried().is_none());
+    assert_eq!(session.project().tools, before.tools);
+}
+
+/// The core refuses marks without their line, so the next clip would have no graph.
+#[test]
+fn marks_along_a_ruler_stay_with_their_line() {
+    let mut opened_first = opened();
+    let marks: Vec<Point> = (0..15)
+        .map(|k| Point::new(40.0 + 40.0 * f64::from(k), 420.0))
+        .collect();
+    let marked = opened_first.project.calibration.with_marks(&marks, 0.1);
+    opened_first.project.calibration = marked.unwrap().calibration;
+    assert_eq!(opened_first.project.calibration.marks_between.len(), 13);
+    let next = next_of(&mut Session::new(opened_first), opened());
+    assert!(next.project().calibration.marks_between.is_empty());
+    assert_eq!(next.line(), Some((marks[0], marks[14])));
+    assert!(next.project().analyse(next.object()).is_ok());
 }
 
 #[test]

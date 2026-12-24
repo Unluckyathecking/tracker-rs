@@ -46,7 +46,7 @@ impl Request {
     pub fn is_to_save(self) -> bool {
         match self {
             Self::AskWhereToSave | Self::AskWhereToSaveCopy | Self::AskWhereToPutTable => true,
-            Self::AskWhatToOpen | Self::AskForVideo | Self::Quit => false,
+            Self::AskWhatToOpen | Self::AskForVideo | Self::AskForAnother | Self::Quit => false,
         }
     }
 }

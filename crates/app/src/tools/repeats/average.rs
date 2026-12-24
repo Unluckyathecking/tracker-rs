@@ -3,7 +3,9 @@
 use super::model::Number;
 use tracker_core::geom::small_sample_widening;
 
-/// Standard uncertainties, widened so that 1.96 of them make a 95 % interval.
+/// Standard uncertainties, widened for how few runs there are. 1.96 of them make a 95 %
+/// interval only if the uncertainties of the runs are right and there are no other errors.
+/// Real runs can break both, so nobody is told that it is one.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Average {
     pub mean: f64,
@@ -102,9 +104,11 @@ mod tests {
         assert_eq!(of(&numbers(&[1e300, -1e300], 0.1), 0.0), None);
     }
 
-    /// Runs with a shared error of the length and one of their own, many times over.
+    /// Runs with a shared error of the length and one of their own, many times over. This
+    /// checks the sums here and not the numbers that go into them, which can be further out
+    /// than they say.
     #[test]
-    fn the_true_value_is_inside_the_interval_as_often_as_it_says() {
+    fn the_interval_is_wide_enough_for_the_errors_that_it_counts() {
         let mut noise = Noise(7);
         for count in [2, 3, 5, 10] {
             let tries = 4000;
