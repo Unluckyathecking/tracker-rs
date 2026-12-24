@@ -167,7 +167,7 @@ impl Window {
         let Some(session) = self.desk.session_mut() else {
             return;
         };
-        timeline::show(ui, session, &self.screen);
+        timeline::show(ui, session, &mut self.screen);
         let width = ui.available_width();
         let margin = if theme::is_short(ui) { 5 } else { 12 };
         let card = Frame::new()
