@@ -17,8 +17,8 @@ pub fn jumping(clip: &Path, video: &Video, add: &mut impl FnMut(&str, f64)) -> R
     let (mut now, mut closing) = (vec![], vec![]);
     let (mut trial, mut short, mut same) = (vec![], vec![], 0);
     for jump in 1..=JUMPS {
-        // Spread over the clip in no particular order.
-        let frame = jump * 7919 % count;
+        // Spread over the clip, and evenly over the distance from a key frame.
+        let frame = jump * 77 % count;
         let begun = Instant::now();
         let mut frames = video.frames(frame, SHOWN)?;
         let picture = frames.next().context("no picture")??;

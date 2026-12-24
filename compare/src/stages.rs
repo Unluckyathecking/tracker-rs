@@ -197,6 +197,9 @@ fn accuracy(track: &Track, found: &Found, states: &[State], add: &mut impl FnMut
     add("frames", found.len() as f64);
     add("frames missed", (found.len() - off.len()) as f64);
     add("typical error of position, px", mean(&squares).sqrt());
+    if let Some(Ok(first)) = found.first() {
+        add("radius it settled on, px", first.radius);
+    }
     // How far the middle was placed from the click, which every later frame shares.
     let from_click = |m: &Mark| m.pixel - track.at(m.time);
     if let Some(shift) = found.iter().flatten().next().map(from_click) {

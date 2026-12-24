@@ -47,9 +47,4 @@ jobs:
       - name: Make the clips
         run: target/release/compare make clips 300 | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Time each stage
-        run: |
-          {
-            target/release/compare time clips 7 opening
-            target/release/compare time clips 5 jumping
-            target/release/compare time clips 1 following
-          } | tee -a "$GITHUB_STEP_SUMMARY"
+        run: target/release/compare time clips 5 | tee -a "$GITHUB_STEP_SUMMARY"
