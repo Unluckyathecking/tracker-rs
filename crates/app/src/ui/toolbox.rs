@@ -52,12 +52,12 @@ impl Toolbox {
         let now = session.in_hand();
         if self.told != now {
             let before = std::mem::replace(&mut self.told, now);
-            for tool in &mut self.tools {
-                if before == Some(tool.key()) {
-                    tool.leave(session);
-                } else if now == Some(tool.key()) {
-                    tool.enter(session);
-                }
+            // The one that leaves may still have something to put in order.
+            for tool in self.tools.iter_mut().filter(|t| before == Some(t.key())) {
+                tool.leave(session);
+            }
+            for tool in self.tools.iter_mut().filter(|t| now == Some(t.key())) {
+                tool.enter(session);
             }
         }
         if self.columns_of != Some(session.revision()) {
@@ -214,6 +214,58 @@ fn row(ui: &mut Ui, tool: &dyn Plugin, why: Option<String>) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::model::testing;
+    use std::cell::RefCell;
+
+    thread_local! {
+        static HEARD: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
+    }
+
+    /// Writes down when it is picked up and put away.
+    struct Listener(&'static str);
+
+    impl Plugin for Listener {
+        fn key(&self) -> &'static str {
+            self.0
+        }
+
+        fn name(&self) -> &'static str {
+            self.0
+        }
+
+        fn about(&self) -> &'static str {
+            "It listens."
+        }
+
+        fn enter(&mut self, _: &mut Session) {
+            HEARD.with_borrow_mut(|heard| heard.push(format!("{} enters", self.0)));
+        }
+
+        fn leave(&mut self, _: &mut Session) {
+            HEARD.with_borrow_mut(|heard| heard.push(format!("{} leaves", self.0)));
+        }
+    }
+
+    fn two() -> Vec<Box<dyn Plugin>> {
+        vec![Box::new(Listener("a")), Box::new(Listener("b"))]
+    }
+
+    #[test]
+    fn a_tool_leaves_before_the_next_one_enters() {
+        let mut tools = Toolbox::new(two);
+        let mut session = testing::session();
+        for key in ["a", "b", "a"] {
+            session.pick_up(key);
+            tools.catch_up(&mut session);
+        }
+        session.put_away();
+        tools.catch_up(&mut session);
+        let heard = HEARD.take();
+        let order = [
+            "a enters", "a leaves", "b enters", "b leaves", "a enters", "a leaves",
+        ];
+        assert_eq!(heard, order);
+    }
 
     #[test]
     fn a_tool_is_found_by_any_of_its_words() {

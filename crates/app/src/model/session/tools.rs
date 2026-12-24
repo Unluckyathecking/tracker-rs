@@ -121,7 +121,15 @@ impl Session {
         self.jobs.push(Job::Work(work));
     }
 
-    pub fn stop_work(&mut self) {
+    /// Stop the work of the tool with this key, if any is still going.
+    pub fn stop_work(&mut self, key: &str) {
+        if self.is_working(key) {
+            self.stop_all_work();
+        }
+    }
+
+    /// The same whichever tool asked for it.
+    pub(in crate::model) fn stop_all_work(&mut self) {
         if self.tools.working.take().is_some() {
             self.jobs.push(Job::StopWork);
         }
@@ -244,6 +252,19 @@ mod tests {
         let notes: Vec<&str> = column("Notes");
         assert_eq!(notes[0], session.analysis().about_uncertainties());
         assert_eq!(notes[1..], [""; 4]);
+    }
+
+    #[test]
+    fn a_tool_stops_only_its_own_work() {
+        let mut session = session("m");
+        session.start_work(Work::new("lamp", |_, _| Ok(())));
+        session.stop_work("tape");
+        assert!(session.is_working("lamp"));
+        session.stop_work("lamp");
+        assert!(!session.is_working("lamp"));
+        let jobs = session.take_jobs();
+        let stops = jobs.iter().filter(|job| matches!(job, Job::StopWork));
+        assert_eq!(stops.count(), 1, "{jobs:?}");
     }
 
     /// A point that is left out must not move the lengths beside other times.
