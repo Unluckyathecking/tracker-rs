@@ -11,7 +11,7 @@ use std::collections::BTreeMap;
 pub(super) const ENOUGH: usize = NOISE_WINDOW;
 
 /// How far tracking can understate its own errors; see `track::Fix::cov`.
-const UNDERSTATED: f64 = 3.0;
+pub(super) const UNDERSTATED: f64 = 3.0;
 
 pub(super) struct Used {
     pub points: Vec<Point>,

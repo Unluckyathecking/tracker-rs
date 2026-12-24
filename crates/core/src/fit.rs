@@ -55,6 +55,14 @@ pub struct Fit {
 
 #[derive(Clone, Copy, Debug, Error, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Doubt {
+    /// Every place is about the same, so the numbers may be about something else than the
+    /// object. [`Project::analyse`](crate::project::Project::analyse) finds this, not the fit.
+    ///
+    /// The words also hold for something that really is at rest, or that only turns.
+    #[error(
+        "This object hardly moved in the picture while it was followed. Is the circle round the right thing?"
+    )]
+    HardlyMoved,
     /// Something is wrong, and the parameters may mean little. Their uncertainties rest on
     /// the points scattering about the right curve, so here they can come out far too small
     /// or far too large, and [`Fit::value`] gives none.

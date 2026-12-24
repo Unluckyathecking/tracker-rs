@@ -196,3 +196,43 @@ fn a_curve_through_places_to_check_says_so_beside_its_number() {
     }
     once_free(|| std::fs::remove_dir_all(&folder));
 }
+
+/// A curve through what is behind the object looks as good as any other. That it may be the
+/// wrong thing matters more than the places to check, which are one click away.
+#[test]
+fn an_object_that_hardly_moved_is_told_before_anything_else() {
+    const WHY: &str = "This object hardly moved in the picture while it was followed.";
+    const CHECK: &str = "The curve uses 5 places that have not been checked.";
+    let folder = new_folder("at rest");
+    let clip = clips::at_rest(&folder);
+    for size in [LAPTOP_AT_200, LAPTOP] {
+        let mut person = Person::at(size);
+        person.drop_file(&clip);
+        person.wait("the clip to open", |p| p.shows_video());
+        person.click("Skip");
+        person.click_on_video(demo::pixel(0.0));
+        person.wait("tracking to stop", |p| p.is_tracked());
+        person.session().trouble().expect("it is gone");
+        person.click("Finish here");
+        for curve in [None, Some("Parabola"), Some("Straight line")] {
+            if let Some(curve) = curve {
+                person.click(curve);
+            }
+            assert_eq!(count(&person, WHY), 1, "{curve:?} at {size}");
+            let told = person.window.get_by_label_contains(WHY).rect();
+            let all = person.window.ctx.content_rect();
+            assert!(all.contains_rect(told), "{curve:?} at {size}: {told:?}");
+            println!("graph {} high, {curve:?} at {size}", person.graph_height());
+        }
+        if size == LAPTOP_AT_200 {
+            assert_eq!(count(&person, CHECK), 0);
+            person.click("More detail");
+        }
+        assert_eq!(count(&person, WHY), 1, "with the rest at {size}");
+        assert_eq!(count(&person, CHECK), 1, "with the rest at {size}");
+    }
+    once_free(|| std::fs::remove_dir_all(&folder));
+    let mut person = Person::at(LAPTOP);
+    graph_the_sample(&mut person);
+    assert_eq!(count(&person, WHY), 0);
+}

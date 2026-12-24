@@ -3,6 +3,7 @@
 mod chart;
 
 use super::{Field, Graph, GraphError, Strip, explanations, strips, warnings};
+use crate::fit::Doubt;
 use crate::table::{CHECK, Table, about_to_check};
 use rust_xlsxwriter::{
     Format, FormatAlign, FormatBorder, Workbook, Worksheet, XlsxError, worksheet::ColNum,
@@ -178,7 +179,11 @@ fn write_origin(
     if let Some(fit) = graph.and_then(|graph| graph.best_fit.as_ref()) {
         doubts.extend(fit.doubts.iter().filter(|d| !table.doubts().contains(d)));
     }
-    let (warned, explained) = (warnings(&doubts), explanations(&doubts));
+    let (of_object, of_curve): (Vec<Doubt>, Vec<Doubt>) = doubts
+        .into_iter()
+        .partition(|doubt| doubt.is_about_object());
+    let of_object = warnings(&of_object);
+    let (warned, explained) = (warnings(&of_curve), explanations(&of_curve));
     let mut lines = vec![
         ("Made with", made_with.as_str()),
         ("Video", &origin.video),
@@ -186,6 +191,7 @@ fn write_origin(
         ("Frame rate", &origin.frame_rate),
         ("Smoothing", &origin.smoothing),
     ];
+    lines.extend(of_object.iter().map(|words| ("Object", words.as_str())));
     lines.extend(warned.iter().map(|words| ("Best fit", words.as_str())));
     let to_check = table.any_to_check().then(about_to_check);
     lines.extend(to_check.iter().map(|words| (CHECK, words.as_str())));
