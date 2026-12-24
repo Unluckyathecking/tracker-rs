@@ -1,4 +1,6 @@
-//! Lab: settling a circle after the student's yes, by one of several methods.
+//! Lab: settling a circle after the student's yes.
+
+pub mod passing;
 
 use crate::answer::{Ball, answer};
 use tracker_core::follow::Circle;
@@ -7,50 +9,35 @@ use tracker_core::image::Yuv;
 use tracker_core::synth::Noise;
 use tracker_core::track::Object;
 
-/// The old last step, the edges in opposite directions, or for comparison the true middle and
-/// a size of 1.10 times the ball.
-fn method() -> String {
-    std::env::var("SETTLE").unwrap_or_default()
+/// Whether circles are settled, or followed as they are, which is what the program does today.
+pub fn is_on() -> bool {
+    std::env::var("SETTLE").is_ok_and(|s| s == "rim")
 }
 
 pub fn shape(circle: Circle) -> (Point, f64) {
     match circle {
-        Circle::Found(o) => (o.centre, o.radius),
+        Circle::Found(o) | Circle::Settled(o) => (o.centre, o.radius),
         Circle::Drawn { centre, radius } => (centre, radius),
     }
 }
 
-fn settled(method: &str, picture: &Yuv, object: Object) -> Option<Object> {
-    match method {
-        "step" => object.settled(picture),
-        "edges" => object.centred(picture),
-        _ => panic!("unknown SETTLE"),
+fn object(picture: &Yuv, circle: Circle) -> Object {
+    match circle {
+        Circle::Found(object) | Circle::Settled(object) => object,
+        Circle::Drawn { centre, radius } => Object::sized(picture, centre, radius),
     }
 }
 
 /// The circle to follow. One that the student drew is followed as drawn, and only counted.
 pub fn after_the_yes(picture: &Yuv, agreed: Circle, ball: Ball, tell: &dyn Fn(String)) -> Circle {
-    let method = method();
-    match (method.as_str(), agreed) {
-        ("", _) | ("size", Circle::Drawn { .. }) => return agreed,
-        ("size", Circle::Found(object)) => {
-            return Circle::Found(Object {
-                centre: ball.middle,
-                radius: 1.1 * ball.radius,
-                ..object
-            });
-        }
-        _ => {}
+    if !is_on() {
+        return agreed;
     }
-    let (centre, radius) = shape(agreed);
-    let object = match agreed {
-        Circle::Found(object) => object,
-        Circle::Drawn { .. } => Object::sized(picture, centre, radius),
-    };
-    let new = settled(&method, picture, object);
-    tell(line(object, new, ball));
+    let from = object(picture, agreed);
+    let new = from.settled(picture);
+    tell(line(from, new, ball));
     match (agreed, new) {
-        (Circle::Found(_), Some(new)) => Circle::Found(new),
+        (Circle::Found(_), Some(new)) => Circle::Settled(new),
         _ => agreed,
     }
 }
@@ -77,25 +64,19 @@ const WIDTH: usize = 400;
 const HEIGHT: usize = 300;
 const BEHIND: [&str; 5] = ["plain", "line", "half", "disc", "board"];
 
-/// Prints `STILL|behind|seed|method|who|` and then what [`line`] says.
+/// Prints `STILL|behind|seed|rim|who|` and then what [`line`] says.
 pub fn stills() {
-    const EACH: u64 = 400;
+    // The first 400 were used to choose with.
+    const SEEDS: std::ops::Range<u64> = 400..800;
     for (n, behind) in BEHIND.into_iter().enumerate() {
-        for seed in 0..EACH {
+        for seed in SEEDS {
             let mut rng = Noise::new(90_000 + 1_000 * n as u64 + seed);
             let (picture, ball) = still(behind, &mut rng);
             let click = ball.middle + Point::new(rng.gaussian(), rng.gaussian()) * 1.25;
             let said = answer(&picture, click, ball, &mut rng);
-            let (centre, radius) = shape(said.circle);
-            let object = match said.circle {
-                Circle::Found(object) => object,
-                Circle::Drawn { .. } => Object::sized(&picture, centre, radius),
-            };
-            for method in ["step", "edges"] {
-                let new = settled(method, &picture, object);
-                let told = line(object, new, ball);
-                println!("STILL|{behind}|{seed}|{method}|{}|{told}", said.said);
-            }
+            let from = object(&picture, said.circle);
+            let told = line(from, from.settled(&picture), ball);
+            println!("STILL|{behind}|{seed}|rim|{}|{told}", said.said);
         }
     }
 }

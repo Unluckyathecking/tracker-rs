@@ -1,9 +1,12 @@
 //! Awkward objects: plain, coloured, growing, fading, doubled and very large.
 
+mod wider;
+
 use tracker_core::geom::Point;
 use tracker_core::image::Yuv;
 use tracker_core::synth::{Pose, Scene};
 use tracker_core::track::{Object, Tracker};
+use wider::wider;
 
 fn pose(k: usize) -> Pose {
     let k = k as f64;
@@ -17,7 +20,7 @@ fn pose(k: usize) -> Pose {
 fn worst(name: &str, scene: impl Fn(usize) -> Scene) -> f64 {
     let first = scene(0).render(pose(0), 0);
     let object = Object::sized(&first, pose(0).centre, scene(0).radius);
-    let mut tracker = Tracker::new(&first, object, 0.0).unwrap();
+    let mut tracker = Tracker::new(&first, wider(object), 0.0).unwrap();
     let worst = (1..40)
         .map(|k| {
             let picture = scene(k).render(pose(k), k as u64);
@@ -82,7 +85,7 @@ fn a_ball_that_loses_its_marking_is_refused_not_misplaced() {
     };
     let first = fading(0).render(pose(0), 0);
     let object = Object::sized(&first, pose(0).centre, fading(0).radius);
-    let mut tracker = Tracker::new(&first, object, 0.0).unwrap();
+    let mut tracker = Tracker::new(&first, wider(object), 0.0).unwrap();
     let steps: Vec<_> = (1..40)
         .map(|k| {
             let picture = fading(k).render(pose(k), k as u64);
@@ -123,8 +126,12 @@ fn a_large_object() {
         angle: 0.03 * k as f64,
     };
     let first = scene.render(pose(0), 0);
-    let mut tracker =
-        Tracker::new(&first, Object::sized(&first, pose(0).centre, 130.0), 0.0).unwrap();
+    let mut tracker = Tracker::new(
+        &first,
+        wider(Object::sized(&first, pose(0).centre, 130.0)),
+        0.0,
+    )
+    .unwrap();
     for k in 1..12 {
         let fix = tracker
             .step(scene.render(pose(k), k as u64), k as f64)
@@ -137,7 +144,7 @@ fn a_large_object() {
 fn a_flat_patch_cannot_be_followed() {
     let flat = Yuv::new(64, 64, vec![100; Yuv::byte_len(64, 64)]).unwrap();
     let object = Object::sized(&flat, Point::new(30.0, 30.0), 15.0);
-    assert!(Tracker::new(&flat, object, 0.0).is_none());
+    assert!(Tracker::new(&flat, wider(object), 0.0).is_none());
 }
 
 /// Follow a height given in pixels for each picture, and count the refusals.
@@ -148,7 +155,7 @@ fn refusals(name: &str, height: impl Fn(f64) -> f64, count: usize) -> usize {
     };
     let first = usual().render(at(0.0), 0);
     let object = Object::sized(&first, at(0.0).centre, usual().radius);
-    let mut tracker = Tracker::new(&first, object, 0.0).unwrap();
+    let mut tracker = Tracker::new(&first, wider(object), 0.0).unwrap();
     let mut refused = 0;
     for k in 1..count {
         let pose = at(k as f64);
@@ -198,7 +205,7 @@ fn motion_blur_as_a_ball_falls() {
         };
         let first = picture(0);
         let object = Object::sized(&first, at(0.0).centre, usual().radius);
-        let mut tracker = Tracker::new(&first, object, 0.0).unwrap();
+        let mut tracker = Tracker::new(&first, wider(object), 0.0).unwrap();
         let (mut refused, mut worst) = (0, 0.0f64);
         for k in 1..38 {
             match tracker.step(picture(k), k as f64 / 60.0) {
@@ -236,7 +243,7 @@ fn a_turn_on_the_spot_is_followed_to_the_end() {
     let centre = Point::new(80.0, 80.0);
     let first = propeller(centre, 0.0);
     let object = Object::sized(&first, centre, 22.0);
-    let mut tracker = Tracker::new(&first, object, 0.0).unwrap();
+    let mut tracker = Tracker::new(&first, wider(object), 0.0).unwrap();
     for k in 1..12 {
         let angle = 0.04 * (k * k).min(25) as f64;
         let fix = tracker.step(propeller(centre, angle), k as f64).unwrap();

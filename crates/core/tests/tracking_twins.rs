@@ -1,9 +1,12 @@
 //! Objects that look the same as the one being followed.
 
+mod wider;
+
 use tracker_core::geom::Point;
 use tracker_core::image::Yuv;
 use tracker_core::synth::{Pose, Scene};
 use tracker_core::track::{Miss, Object, Tracker};
+use wider::wider;
 
 /// Copy a square of brightness from one place to another.
 fn stamp(
@@ -38,7 +41,7 @@ fn two_equal_balls_are_not_guessed_between() {
     let ball = scene.render(at(300.0), 0);
     let empty = scene.render(at(-500.0), 0);
     let object = Object::sized(&ball, Point::new(300.0, 200.0), scene.radius);
-    let mut tracker = Tracker::new(&ball, object, 0.0).unwrap();
+    let mut tracker = Tracker::new(&ball, wider(object), 0.0).unwrap();
     let left = stamp(&ball, &empty, (280, 180), (250, 180), 40);
     let both = stamp(&ball, &left, (280, 180), (310, 180), 40);
     assert_eq!(tracker.step(both, 0.1), Err(Miss::Tied));
@@ -85,7 +88,7 @@ fn a_hidden_ball_is_not_swapped_for_its_twin() {
     for (apart, speed) in [(48.0, 4.0), (40.0, 0.0), (60.0, 9.0), (90.0, 0.0)] {
         let first = twins(0, apart, speed, false);
         let object = Object::sized(&first, Point::new(300.0, 200.0), 14.0);
-        let mut tracker = Tracker::new(&first, object, 0.0).unwrap();
+        let mut tracker = Tracker::new(&first, wider(object), 0.0).unwrap();
         for k in 1..22 {
             let hidden = (6..16).contains(&k);
             let step = tracker.step(twins(k, apart, speed, hidden), k as f64 / 30.0);
@@ -109,7 +112,7 @@ fn a_hidden_ball_is_not_swapped_for_its_twin() {
 fn a_twin_already_there_does_not_replace_a_ball_hidden_at_once() {
     let first = twins(0, 42.0, 0.0, false);
     let object = Object::sized(&first, Point::new(300.0, 200.0), 14.0);
-    let mut tracker = Tracker::new(&first, object, 0.0).unwrap();
+    let mut tracker = Tracker::new(&first, wider(object), 0.0).unwrap();
     for k in 1..8 {
         assert!(tracker.step(twins(k, 42.0, 0.0, true), k as f64).is_err());
     }
@@ -183,7 +186,7 @@ fn cast(balls: &[Ball], post: Option<(usize, usize)>, seed: u64) -> Yuv {
 fn never_swapped(name: &str, hidden: usize, count: usize, at: impl Fn(usize) -> (f64, Yuv)) {
     let (x, first) = at(0);
     let object = Object::sized(&first, Point::new(x, 200.0), 14.0);
-    let mut tracker = Tracker::new(&first, object, 0.0).unwrap();
+    let mut tracker = Tracker::new(&first, wider(object), 0.0).unwrap();
     for k in 1..count {
         let (x, picture) = at(k);
         match tracker.step(picture, k as f64 / 30.0) {
@@ -298,7 +301,7 @@ impl Collision {
         let first = cast(&self.at(0.0), None, 0);
         let mut trackers = [0, 1].map(|followed| {
             let object = Object::sized(&first, self.at(0.0)[followed].at, self.radius);
-            Tracker::new(&first, object, 0.0).unwrap()
+            Tracker::new(&first, wider(object), 0.0).unwrap()
         });
         let mut refused = 0;
         for k in 1..=pictures {

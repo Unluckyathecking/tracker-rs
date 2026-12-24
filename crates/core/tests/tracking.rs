@@ -1,8 +1,11 @@
 //! Tracking rendered scenes whose true motion is known.
 
+mod wider;
+
 use tracker_core::geom::Point;
 use tracker_core::synth::{Noise, Pose, Scene};
 use tracker_core::track::{Fix, Miss, Object, Tracker};
+use wider::wider;
 
 type Step = Result<Fix, Miss>;
 
@@ -11,7 +14,7 @@ fn follow(scene: &Scene, poses: &[(f64, Pose)], seed: u64) -> Vec<(Point, Step)>
     let picture = |k: usize| scene.render(poses[k].1, seed * 1000 + k as u64);
     let first = picture(0);
     let object = Object::sized(&first, poses[0].1.centre, scene.radius);
-    let mut tracker = Tracker::new(&first, object, poses[0].0).unwrap();
+    let mut tracker = Tracker::new(&first, wider(object), poses[0].0).unwrap();
     (1..poses.len())
         .map(|k| (poses[k].1.centre, tracker.step(picture(k), poses[k].0)))
         .collect()

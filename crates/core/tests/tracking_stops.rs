@@ -24,6 +24,8 @@ struct Causes {
     stretch: bool,
     packed: bool,
     small: bool,
+    /// Close to the smallest size that is settled.
+    near: bool,
     bounce: bool,
 }
 
@@ -56,6 +58,8 @@ fn fall(seed: u64, on: Causes) -> Fall {
     let mut within = |a: f64, b: f64| a + (b - a) * random.uniform();
     let radius = if on.small {
         within(4.5, 8.0)
+    } else if on.near {
+        within(12.6, 15.4)
     } else {
         within(14.0, 24.0)
     };
@@ -379,41 +383,13 @@ fn falls(part: u64, big: bool) {
             }),
         ),
     ];
-    // Places put by hand are counted on the first eight only.
-    if std::env::var("HAND").is_ok_and(|h| h.is_empty()) {
-        kinds.extend([
-            ("lamp", Causes { glow: true, ..blur }),
-            (
-                "lens",
-                Causes {
-                    stretch: true,
-                    ..blur
-                },
-            ),
-            (
-                "packed",
-                Causes {
-                    packed: true,
-                    ..blur
-                },
-            ),
-            ("lamp, 30", slow(Causes { glow: true, ..blur })),
-            (
-                "lens, 30",
-                slow(Causes {
-                    stretch: true,
-                    ..blur
-                }),
-            ),
-            (
-                "packed, 30",
-                slow(Causes {
-                    packed: true,
-                    ..blur
-                }),
-            ),
-        ]);
-    }
+    let near = |c: Causes| Causes { near: true, ..c };
+    kinds.extend([
+        ("near, all, 30", slow(near(all))),
+        ("near, blur, 30", slow(near(blur))),
+        ("near, all", near(all)),
+        ("near, blur", near(blur)),
+    ]);
 
     for (name, causes) in &kinds {
         for seed in seeds()
@@ -674,9 +650,21 @@ fn demo_rate() -> f64 {
 /// Still pictures with something behind the ball that can pull a circle over.
 #[test]
 fn still_pictures() {
-    // They are the same in every job, and both methods are counted at once.
-    if std::env::var("SETTLE").is_ok_and(|s| s == "step") {
+    // In one job only, or they would be counted twice.
+    if std::env::var("SEEDS").is_ok_and(|s| s == "old") && settle::is_on() {
         settle::stills();
+    }
+}
+
+/// The same clips with and without settling, in a job each.
+#[test]
+fn passing_clips() {
+    if std::env::var("SEEDS").is_ok_and(|s| s == "old") {
+        std::thread::scope(|s| {
+            for part in 0..4 {
+                s.spawn(move || settle::passing::clips(part));
+            }
+        });
     }
 }
 
@@ -808,6 +796,8 @@ fn student(
         // As the button does it, and then with only the fall itself in use.
         curve(head, "all", &project, None, gain);
         curve(head, "fall", &project, Some((released, 1e9)), gain);
+    } else {
+        println!("CHECK|{head}|all|{:?}", project.to_check(0));
     }
 }
 

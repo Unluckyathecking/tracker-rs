@@ -17,13 +17,16 @@ pub struct Target {
     pub radius: Option<f64>,
 }
 
-/// A circle that was on show before anything was followed, so it is taken as it is. The two
-/// are kept apart because only the first is known to lie on an outline.
+/// A circle that was on show before anything was followed, so it is taken as it is. They are
+/// kept apart because one drawn by the user need not lie on an outline.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Circle {
     /// Found by the program. Only for a [`Guess::Clear`] answer, or for one of the others
     /// once the user has chosen it.
     Found(Object),
+    /// What [`Object::settled`] made of one that was found. Its marks keep this outline, but a
+    /// rim around it is followed too.
+    Settled(Object),
     /// Drawn by the user.
     Drawn { centre: Point, radius: f64 },
 }
@@ -108,7 +111,7 @@ impl Follower {
         run: u32,
     ) -> Result<(Self, Mark), FollowError> {
         let object = match circle {
-            Circle::Found(object) => object,
+            Circle::Found(object) | Circle::Settled(object) => object,
             Circle::Drawn { centre, .. } if !is_inside(image, centre) => {
                 return Err(FollowError::Outside);
             }
@@ -117,7 +120,11 @@ impl Follower {
             }
             Circle::Drawn { .. } => return Err(FollowError::Radius),
         };
-        let tracker = Tracker::new(image, object, time).ok_or(FollowError::Nothing)?;
+        let followed = match circle {
+            Circle::Settled(_) => object.with_rim(),
+            Circle::Found(_) | Circle::Drawn { .. } => object,
+        };
+        let tracker = Tracker::new(image, followed, time).ok_or(FollowError::Nothing)?;
         let mark = Mark {
             time,
             pixel: object.centre,

@@ -1,12 +1,15 @@
 //! From pictures to physics: rendered throws through tracking, fits and
 //! derivatives, with real compression and uneven timing.
 
+mod wider;
+
 use tracker_core::fit::{Datum, Model, fit};
 use tracker_core::geom::{Measured, Point};
 use tracker_core::kinematics::{DEFAULT_WINDOW, Sample, differentiate};
 use tracker_core::synth::{Noise, Pose, Scene};
 use tracker_core::track::{Guess, Object, Tracker};
 use tracker_core::video::{Codec, Picture, Video, encode};
+use wider::wider;
 
 const G: f64 = 9.81;
 /// Pixels to a metre.
@@ -63,7 +66,7 @@ fn a_noisy_throw_gives_g() {
         }
         other => panic!("{other:?}"),
     };
-    let mut tracker = Tracker::new(&first, object, 0.0).unwrap();
+    let mut tracker = Tracker::new(&first, wider(object), 0.0).unwrap();
     let points: Vec<_> = (1..60)
         .map(|k| {
             let picture = scene.render(throw(time(k)), k as u64);
@@ -95,7 +98,7 @@ fn a_compressed_clip_keeps_its_accuracy() {
     let mut frames = video.frames(0, Picture::Yuv).unwrap();
     let first = frames.next().unwrap().unwrap().into_yuv().unwrap();
     let object = Object::sized(&first, throw(0.0).centre, scene.radius);
-    let mut tracker = Tracker::new(&first, object, 0.0).unwrap();
+    let mut tracker = Tracker::new(&first, wider(object), 0.0).unwrap();
     let points: Vec<_> = frames
         .map(|frame| {
             let frame = frame.unwrap();
@@ -145,7 +148,7 @@ fn stated_intervals_hold_for_tracked_motion() {
         let picture = |k: usize| scene.render(pose(time(k)), seed * 100 + k as u64);
         let first = picture(0);
         let object = Object::sized(&first, truth(time(0)), scene.radius);
-        let mut tracker = Tracker::new(&first, object, time(0)).unwrap();
+        let mut tracker = Tracker::new(&first, wider(object), time(0)).unwrap();
         let samples: Vec<Sample> = (1..=2 * HALF)
             .map(|k| {
                 let fix = tracker.step(picture(k), time(k)).unwrap();

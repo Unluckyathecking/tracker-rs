@@ -470,6 +470,7 @@ fn a_circle_on_show_is_followed_as_it_is() {
     let centre = rolled(0) + Point::new(2.0, 0.0);
     let circles = [
         (Circle::Found(found), found.centre, found.radius),
+        (Circle::Settled(found), found.centre, found.radius),
         (
             Circle::Drawn {
                 centre,
