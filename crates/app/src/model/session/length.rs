@@ -16,6 +16,8 @@ pub enum End {
 /// Shorter lines are slips of the hand, in pixels of the video.
 const SHORTEST: f64 = 3.0;
 
+const ENDS: &str = "ends of the line";
+
 /// The same scale in another unit, unless its numbers could not be saved.
 fn told_in(scale: Scale, from: Unit, into: Unit) -> Option<Scale> {
     let turn = |length| from.turn(length, into);
@@ -63,23 +65,61 @@ impl Session {
         }
     }
 
+    /// Move one end, which changes the scale.
     pub fn move_end(&mut self, end: End, to: Point) {
         let to = self.inside(to);
-        let place = |a: &mut Point, b: &mut Point| match end {
-            End::First => *a = to,
-            End::Second => *b = to,
+        match (self.line(), end) {
+            (Some((_, b)), End::First) => self.put_line(ENDS, to, b, Point::default()),
+            (Some((a, _)), End::Second) => self.put_line(ENDS, a, to, Point::default()),
+            (None, _) => {}
+        }
+    }
+
+    /// Move the whole line by so much, with any marks along it. That leaves the scale as
+    /// it is where [`Session::is_scale_even`].
+    pub fn move_line(&mut self, by: Point) {
+        let Some((a, b)) = self.line() else {
+            return;
         };
-        if let Some((a, b)) = &mut self.draft {
-            place(a, b);
-        } else {
-            self.adjust("ends of the line", |p| {
-                let Some(Scale::Line { a, b, length }) = p.calibration.scale else {
-                    return;
-                };
-                let (mut a, mut b) = (a, b);
-                place(&mut a, &mut b);
-                if a.distance(b) >= SHORTEST {
-                    p.calibration.scale = Some(Scale::Line { a, b, length });
+        // Held back as a whole, or it would get shorter at the edge of the picture. One
+        // from a file can be outside already.
+        let held = |by: f64, a: f64, b: f64, size: usize| {
+            let (low, high) = (a.min(b), size as f64 - a.max(b));
+            by.clamp(-low.max(0.0), high.max(0.0))
+        };
+        let by = Point::new(
+            held(by.x, a.x, b.x, self.clip.width),
+            held(by.y, a.y, b.y, self.clip.height),
+        );
+        if by != Point::default() {
+            self.put_line("moving the line", a + by, b + by, by);
+        }
+    }
+
+    /// Whether a line would be as long anywhere in the picture. A correction of the lens,
+    /// or marks along a ruler, which only other programs set, make a difference.
+    pub fn is_scale_even(&self) -> bool {
+        let calibration = &self.project().calibration;
+        calibration.lens.bulge == 0.0 && calibration.marks_between.is_empty()
+    }
+
+    /// Whether setting a length for the line just drawn takes marks along the old one away.
+    pub fn drops_marks(&self) -> bool {
+        self.is_drafting() && !self.project().calibration.marks_between.is_empty()
+    }
+
+    /// Both during a drag, which moves the marks between the ends `by` so much. Call
+    /// [`Session::settle`] after it.
+    fn put_line(&mut self, label: &'static str, a: Point, b: Point, by: Point) {
+        if self.draft.is_some() {
+            self.draft = Some((a, b));
+        } else if let Some(Scale::Line { length, .. }) = self.project().calibration.scale
+            && a.distance(b) >= SHORTEST
+        {
+            self.adjust(label, |p| {
+                p.calibration.scale = Some(Scale::Line { a, b, length });
+                for mark in &mut p.calibration.marks_between {
+                    *mark = *mark + by;
                 }
             });
         }
@@ -96,9 +136,14 @@ impl Session {
         let (Some((a, b)), Ok((length, unit))) = (self.line(), self.typed_length()) else {
             return;
         };
+        let is_new = self.is_drafting();
         self.edit(SET_LENGTH, |p| {
             p.calibration.scale = Some(Scale::Line { a, b, length });
             p.calibration.unit = unit.symbol().into();
+            if is_new {
+                // They were along the line before.
+                p.calibration.marks_between.clear();
+            }
         });
         self.draft = None;
         self.prefill_length();
