@@ -1,0 +1,230 @@
+//! A person with the table beside the video.
+
+#[allow(dead_code, reason = "not every test needs all that a person can do")]
+mod person;
+
+use eframe::egui::{Event, Key, Modifiers, OutputCommand, PointerButton, Pos2, Role};
+use egui_kittest::kittest::{AccessKitNode, NodeT, Queryable};
+use person::sample::graph_the_sample;
+use person::{LAPTOP, LAPTOP_AT_200, Person};
+use tracker_core::demo;
+
+fn open_table(person: &mut Person<'_>) {
+    graph_the_sample(person);
+    person.click("Table");
+    assert!(!rows(person).is_empty());
+}
+
+/// The lines in sight: what they say, where they are, and which is marked.
+fn rows(person: &Person<'_>) -> Vec<(String, Pos2, bool)> {
+    let is_row = |node: &AccessKitNode<'_>| node.role() == Role::Row;
+    let mut rows: Vec<_> = person
+        .window
+        .query_all_by(is_row)
+        .map(|node| {
+            let inner = node.accesskit_node();
+            let marked = inner.is_selected() == Some(true);
+            (inner.label().unwrap(), node.rect().center(), marked)
+        })
+        .collect();
+    rows.sort_by(|a, b| a.1.y.total_cmp(&b.1.y));
+    rows
+}
+
+/// A number in a line, by its heading.
+fn number(line: &str, heading: &str) -> f64 {
+    let start = line.find(heading).expect(line) + heading.len() + 2;
+    let text = line[start..].split([' ', ',']).next().unwrap();
+    text.replace('−', "-").parse().expect(line)
+}
+
+/// What the steps after this put on the clipboard.
+fn copied(person: &mut Person<'_>) -> Option<String> {
+    (0..4).find_map(|_| {
+        person.window.step();
+        let commands = &person.window.output().platform_output.commands;
+        commands.iter().find_map(|command| match command {
+            OutputCommand::CopyText(text) => Some(text.clone()),
+            _ => None,
+        })
+    })
+}
+
+/// Click without letting any time pass after it.
+fn press(person: &mut Person<'_>, pos: Pos2, held: Modifiers) {
+    person.window.event(Event::PointerMoved(pos));
+    person.window.step();
+    for pressed in [true, false] {
+        let button = PointerButton::Primary;
+        let event = Event::PointerButton {
+            pos,
+            button,
+            pressed,
+            modifiers: held,
+        };
+        person.window.event_modifiers(event, held);
+        if pressed {
+            person.window.step();
+        }
+    }
+}
+
+fn cells(text: &str) -> Vec<Vec<&str>> {
+    text.lines()
+        .map(|line| line.split('\t').collect())
+        .collect()
+}
+
+#[test]
+fn a_line_leads_to_its_frame_and_the_frame_to_its_line() {
+    for size in [LAPTOP_AT_200, LAPTOP] {
+        let mut person = Person::at(size);
+        graph_the_sample(&mut person);
+        let height = person.graph_height();
+        let before = person.session().project().clone();
+        person.click("Table");
+        assert!(person.sees("Click a line to see that moment."));
+        for name in ["Show graph", "Columns", "Copy table", "More", "More detail"] {
+            person.find(name);
+        }
+        let shown = rows(&person);
+        assert!(shown.len() >= 5, "{} lines at {size}", shown.len());
+        let (line, at, _) = &shown[2];
+        person.click_at(*at);
+        person.wait("its picture", |p| p.window.state().is_up_to_date());
+        let frame = person.session().frame();
+        let time = person.session().clock(frame);
+        assert!(line.starts_with(&format!("t / s: {}", &time[..time.len() - 2])));
+        let marked = rows(&person).into_iter().find(|row| row.2);
+        assert_eq!(&marked.expect("one is marked").0, line);
+
+        person.press(Key::ArrowDown);
+        assert_eq!(person.session().frame(), frame + 1);
+        person.press(Key::End);
+        person.wait("its picture", |p| p.window.state().is_up_to_date());
+        assert_eq!(person.session().frame(), demo::FRAMES - 1);
+        assert!(rows(&person).last().unwrap().2, "it is scrolled to");
+        person.click("Show graph");
+        assert_eq!(person.graph_height(), height);
+        assert_eq!(person.session().project(), &before);
+    }
+}
+
+#[test]
+fn a_heading_sorts_the_lines_and_nothing_else() {
+    let mut person = Person::at(LAPTOP);
+    open_table(&mut person);
+    let before = person.session().project().clone();
+    let heights = |person: &Person<'_>| {
+        let lines = rows(person).into_iter();
+        lines
+            .map(|row| number(&row.0, "y / m"))
+            .collect::<Vec<f64>>()
+    };
+    person.click("y / m");
+    assert!(heights(&person).is_sorted());
+    person.click("y / m, smallest first");
+    assert!(heights(&person).is_sorted_by(|a, b| a >= b));
+    person.click("y / m, largest first");
+    person.find("t / s, smallest first");
+    person.find("y / m");
+    assert_eq!(person.session().project(), &before);
+}
+
+#[test]
+fn the_table_or_a_part_of_it_is_copied() {
+    let mut person = Person::at(LAPTOP);
+    open_table(&mut person);
+    let button = person.find("Copy table");
+    press(&mut person, button, Modifiers::NONE);
+    let text = copied(&mut person).expect("the table");
+    let table = cells(&text);
+    assert_eq!(table.len(), demo::FRAMES + 1);
+    let has = |name: &str| table[0].contains(&name);
+    assert!(has("t / s") && has("y / m") && has("± y / m (95 %)"));
+    person.look();
+
+    // Drag over three lines, then copy with the keys.
+    let shown = rows(&person);
+    person.drag(shown[1].1, shown[3].1);
+    person.find("Copy cells");
+    person.window.event(Event::Copy);
+    let text = copied(&mut person).expect("the cells");
+    assert_eq!(cells(&text).len(), 1 + 3);
+
+    // Up to here, with Shift.
+    press(&mut person, shown[0].1, Modifiers::NONE);
+    person.look();
+    press(&mut person, shown[4].1, Modifiers::SHIFT);
+    person.look();
+    person.window.event(Event::Copy);
+    let text = copied(&mut person).expect("the cells");
+    assert_eq!(cells(&text).len(), 1 + 5);
+
+    person.press(Key::Escape);
+    person.find("Copy table");
+    person.press_with(Modifiers::COMMAND, Key::A);
+    person.find("Copy cells");
+}
+
+#[test]
+fn a_gap_has_a_line_and_can_be_gone_to() {
+    let mut person = Person::at(LAPTOP);
+    graph_the_sample(&mut person);
+    person.press(Key::Home);
+    for _ in 0..5 {
+        person.press(Key::ArrowRight);
+    }
+    person.press(Key::Delete);
+    person.press(Key::Home);
+    person.click("Table");
+    let lines = rows(&person);
+    assert_eq!(lines[5].0, "1 frame has no point");
+    assert!(person.sees("1 frame has no point."));
+    person.click("Show me");
+    assert_eq!(person.session().frame(), 5);
+    person.wait("its picture", |p| p.window.state().is_up_to_date());
+    assert!(rows(&person)[5].2, "it is marked");
+
+    person.press_with(Modifiers::COMMAND, Key::Z);
+    assert!(rows(&person).iter().all(|row| row.0.contains("y / m")));
+}
+
+#[test]
+fn columns_are_chosen_from_a_list_that_stays_open() {
+    for size in [LAPTOP_AT_200, LAPTOP] {
+        let mut person = Person::at(size);
+        open_table(&mut person);
+        person.click("Columns");
+        person.click("Frame");
+        person.click("Position along x (x / m)");
+        person.press(Key::Escape);
+        let line = &rows(&person)[0].0;
+        assert!(
+            line.contains("Frame: 0") && !line.contains("x / m"),
+            "{line}"
+        );
+    }
+}
+
+/// No mouse at all.
+#[test]
+fn the_table_can_be_used_with_the_keyboard() {
+    let mut person = Person::at(LAPTOP);
+    graph_the_sample(&mut person);
+    person.press(Key::Home);
+    person.tab_to("Table");
+    person.press(Key::Enter);
+    person.tab_to("Table of ");
+    person.press(Key::ArrowDown);
+    assert_eq!(person.session().frame(), 1);
+    person.press_with(Modifiers::SHIFT, Key::ArrowDown);
+    person.press_with(Modifiers::SHIFT, Key::ArrowRight);
+    // Selecting more leaves the video where it is.
+    assert_eq!(person.session().frame(), 1);
+    person.window.event(Event::Copy);
+    let text = copied(&mut person).expect("the cells");
+    let table = cells(&text);
+    assert_eq!(table.len(), 1 + 2);
+    assert_eq!(table[0][..2], ["t / s", "x / m"]);
+}

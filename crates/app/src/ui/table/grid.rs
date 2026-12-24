@@ -339,7 +339,7 @@ fn keys(
         pane.sheet.select_all(view);
     }
     if ui.input(|i| i.events.contains(&Event::Copy)) {
-        pane.copy(ui, view, Style::Full);
+        pane.copy(view, Style::Full);
     }
     let start = Cell {
         line: now.unwrap_or(0),
