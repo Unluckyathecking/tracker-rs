@@ -34,6 +34,8 @@ pub(super) fn notes(
         without_speed(rows),
         resized(used),
         loose_scale(project),
+        project.calibration.about_marks(),
+        beyond_marks(project, used),
     ]
     .into_iter()
     .flatten()
@@ -202,14 +204,33 @@ fn resized(used: &Used) -> Option<String> {
 }
 
 fn loose_scale(project: &Project) -> Option<String> {
-    let error = project.calibration.scale_uncertainty();
+    let calibration = &project.calibration;
+    let along_marks = calibration.along_marks_uncertainty();
+    let is_marked = along_marks.is_some();
+    let error = along_marks.or_else(|| calibration.scale_uncertainty())?;
+    let percent = 196.0 * error;
     (error > LOOSE).then(|| {
-        format!(
-            "The scale is short in the picture, so every length could be out by {:.1} %. Use \
-             something longer if you can.",
-            196.0 * error
-        )
+        if is_marked {
+            format!(
+                "The scale could be out by {percent:.1} % in part of the picture, judging by the \
+                 marks on the ruler. Keep the camera as square to it as you \
+                 can, and mark more of it."
+            )
+        } else {
+            format!(
+                "The scale is short in the picture, so every length could be out by \
+                 {percent:.1} %. Use something longer if you can."
+            )
+        }
     })
+}
+
+fn beyond_marks(project: &Project, used: &Used) -> Option<String> {
+    let mut places = used.points.iter().map(|point| point.mark.pixel);
+    project
+        .calibration
+        .beyond_marks(&mut places)
+        .map(Into::into)
 }
 
 /// `run` has at least one row, all placed by one click or each by its own.
