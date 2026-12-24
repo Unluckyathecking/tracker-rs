@@ -5,6 +5,7 @@
 //! up, as on a graph.
 
 pub mod calibration;
+pub mod expr;
 pub mod fit;
 pub mod geom;
 pub mod image;
