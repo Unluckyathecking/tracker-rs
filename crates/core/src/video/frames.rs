@@ -132,7 +132,7 @@ mod tests {
         let pictures = vec![
             frame(2),
             frame(3),
-            Err(VideoError::NotYet),
+            Err(VideoError::Stopped(String::new())),
             frame(6),
             frame(7),
             frame(8),

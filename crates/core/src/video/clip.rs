@@ -52,8 +52,7 @@ impl Video {
 
     /// Seconds from the first frame to frame `index`, or to the last one.
     pub fn time(&self, index: usize) -> f64 {
-        let i = index.min(self.frame_count() - 1);
-        self.times.stamp(i) - self.times.stamp(0)
+        self.times.time(index)
     }
 
     /// Mean frames a second.
