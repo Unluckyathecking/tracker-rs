@@ -11,7 +11,7 @@ pub use picture::{FONT_LICENCE, png};
 
 pub(super) use words::equation;
 
-use crate::fit::FitError;
+use crate::fit::{Doubt, FitError};
 use crate::table::{Table, TableError, Value};
 use thiserror::Error;
 
@@ -37,6 +37,18 @@ pub struct BestFit {
     pub values: Vec<FitValue>,
     /// Points along the line, close enough together to look smooth.
     pub curve: Vec<(f64, f64)>,
+    /// What to print with it about how far to trust it.
+    pub doubts: Vec<Doubt>,
+}
+
+impl BestFit {
+    /// What the line is called where it is explained.
+    pub(super) fn label(&self) -> String {
+        match self.equation.trim() {
+            "" => "The curve".into(),
+            typed => format!("Best fit: {}", equation(typed)),
+        }
+    }
 }
 
 /// One of the numbers a fit found.
