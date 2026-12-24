@@ -307,7 +307,8 @@ const NEAR: usize = 2;
 /// [`IF_BLURRED`], if following lost the object straight after the click because it could not
 /// make it out. No speed is known then, but the words claim nothing.
 pub fn if_blurred_at_once(why: Miss) -> Option<&'static str> {
-    matches!(why, Miss::Unlike | Miss::Vague).then_some(IF_BLURRED)
+    let _ = why;
+    None
 }
 
 impl Project {
