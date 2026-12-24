@@ -314,6 +314,44 @@ fn both_objects_are_undone_saved_and_opened_again() {
     person.find("Object B");
 }
 
+/// The menu is for the whole graph and table, and not only for the object that is chosen.
+#[test]
+fn another_unit_is_for_both_objects() {
+    let folder = new_folder("unit");
+    let clip = balls::two_balls(&folder, FRAMES, places);
+    for size in [LAPTOP_AT_200, LAPTOP] {
+        let mut person = Person::at(size);
+        follow_both(&mut person, &clip);
+        let last = |person: &Person<'_>| {
+            let session = person.session();
+            let others = session.other_dots();
+            [&session.graph().dots, &others[0].1].map(|dots| dots[FRAMES - 1].value)
+        };
+        let before = last(&person);
+        person.click("Unit of the graph");
+        person.click("mm");
+        let after = last(&person);
+        for (one, more) in before.iter().zip(after) {
+            assert!((more / one / 1000.0 - 1.0).abs() < 1e-6, "{one} {more}");
+        }
+
+        let table = folder.join(format!("balls-{}.csv", size.x));
+        let desk = &mut person.window.state_mut().desk;
+        desk.save_table_to(table.clone());
+        person.wait("all of the table", |_| {
+            std::fs::read_to_string(&table).is_ok_and(|text| text.lines().count() > FRAMES)
+        });
+        let text = std::fs::read_to_string(&table).unwrap();
+        let heading = text.lines().next().unwrap();
+        for wanted in ["x (Object A) / mm", "x (Object B) / mm"] {
+            assert!(heading.contains(wanted), "{heading}");
+        }
+        person.press_with(Modifiers::COMMAND, Key::Z);
+        assert_eq!(last(&person), before);
+    }
+    std::fs::remove_dir_all(&folder).unwrap();
+}
+
 /// No mouse at all, from the first graph on.
 #[test]
 fn objects_can_be_chosen_and_changed_with_the_keyboard() {

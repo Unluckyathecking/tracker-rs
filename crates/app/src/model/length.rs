@@ -28,6 +28,21 @@ impl Unit {
         Self::ALL.into_iter().find(|u| u.symbol() == symbol)
     }
 
+    /// The one after a number, whether or not the number can be read.
+    pub fn typed(text: &str) -> Option<Self> {
+        let unit = text[without_unit(text).len()..].trim().to_lowercase();
+        Some(match unit.as_str() {
+            "m" | "metre" | "metres" | "meter" | "meters" => Self::Metres,
+            "cm" | "cms" | "centimetre" | "centimetres" | "centimeter" | "centimeters" => {
+                Self::Centimetres
+            }
+            "mm" | "mms" | "millimetre" | "millimetres" | "millimeter" | "millimeters" => {
+                Self::Millimetres
+            }
+            _ => return None,
+        })
+    }
+
     /// How many places the point moves to turn metres into this.
     fn places(self) -> i32 {
         match self {
@@ -41,10 +56,11 @@ impl Unit {
     /// number wins over this one.
     pub fn read(self, text: &str) -> Result<(f64, Self), String> {
         let text = text.trim();
-        let digits = text.trim_end_matches(|c: char| c.is_alphabetic() || c.is_whitespace());
-        let unit = match text[digits.len()..].trim() {
-            "" => self,
-            typed => Self::from_symbol(&typed.to_lowercase()).ok_or(EXAMPLE)?,
+        let digits = without_unit(text);
+        let unit = if digits == text {
+            self
+        } else {
+            Self::typed(text).ok_or(EXAMPLE)?
         };
         if is_ambiguous(digits) {
             let (without, point) = (digits.replace(',', ""), digits.replace(',', "."));
@@ -66,6 +82,11 @@ impl Unit {
         let turned = format!("{length}e{}", into.places() - self.places());
         turned.parse().ok().filter(|length| SAVED.contains(length))
     }
+}
+
+/// The number in a length as it was typed.
+pub fn without_unit(text: &str) -> &str {
+    text.trim_end_matches(|c: char| c.is_alphabetic() || c.is_whitespace())
 }
 
 const EXAMPLE: &str = "Type a length above zero, such as 30 cm.";
@@ -98,6 +119,10 @@ mod tests {
             ("1,25", Metres, 1.25, Metres),
             ("1.000", Metres, 1.0, Metres),
             ("1000 mm", Metres, 1000.0, Millimetres),
+            ("100 cms", Metres, 100.0, Centimetres),
+            ("30 Centimetres", Metres, 30.0, Centimetres),
+            ("2 metres", Millimetres, 2.0, Metres),
+            ("5 millimeters", Metres, 5.0, Millimetres),
         ] {
             assert_eq!(menu.read(text), Ok((length, unit)), "{text}");
         }
@@ -153,6 +178,7 @@ mod tests {
     fn nonsense_is_not_a_length() {
         for text in [
             "", "m", "0", "-1", "1 mile", "1.2.3", "nan", "inf", "1e999", "1e19", "1e20 mm",
+            "30 ms", "30 s",
         ] {
             assert_eq!(Unit::Metres.read(text), Err(EXAMPLE.into()), "{text}");
         }
