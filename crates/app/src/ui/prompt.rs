@@ -75,7 +75,8 @@ pub fn show(ui: &mut Ui, desk: &mut Desk, screen: &mut Screen) {
             } else {
                 (p.ink, p.weak)
             };
-            let open = screen.detail == Some(true);
+            let plays = desk.session().is_some_and(Session::is_playing);
+            let open = screen.detail == Some(true) && !plays;
             if let Some(headline) = Headline::new(ui, &remarks, open) {
                 // It would take room from the graph anywhere else.
                 let side = Layout::left_to_right(Align::Center);

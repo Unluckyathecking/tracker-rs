@@ -2,10 +2,10 @@
 
 use super::remarks::{Headline, say};
 use super::screen::Screen;
-use super::theme::palette;
+use super::theme::{is_short, palette};
 use super::widgets::fits;
 use crate::model::{
-    Kind, Remark, Session, curve_hint, curve_name, equation, main_parameter, parameters,
+    Aim, Kind, Remark, Session, curve_hint, curve_name, equation, main_parameter, parameters,
 };
 use eframe::egui::{
     Button, Color32, FontId, RichText, ScrollArea, Slider, Ui, Vec2, containers::menu::MenuButton,
@@ -27,7 +27,12 @@ const NAMED: f32 = 440.0;
 pub fn show(ui: &mut Ui, session: &mut Session, screen: &mut Screen, room: f32) {
     curves(ui, session);
     let remarks = session.remarks();
-    let open = screen.detail.unwrap_or(room > ROOMY);
+    let short = is_short(ui);
+    let open = if short {
+        stands_aside(ui, session, screen)
+    } else {
+        screen.detail.unwrap_or(room > ROOMY)
+    };
     // Unless the strip above the video has room for it.
     let here = match &screen.headline {
         Some(_) => None,
@@ -37,7 +42,7 @@ pub fn show(ui: &mut Ui, session: &mut Session, screen: &mut Screen, room: f32) 
     let cut = headline.is_some_and(|headline| headline.is_cut);
     ui.horizontal_wrapped(|ui| {
         main_number(ui, session);
-        if has_detail(session, &remarks, cut) {
+        if has_detail(session, &remarks, cut) && !(short && needs_video(session)) {
             let button = Button::selectable(open, RichText::new("More detail").small());
             if ui.add(button.frame_when_inactive(true)).clicked() {
                 screen.detail = Some(!open);
@@ -47,11 +52,42 @@ pub fn show(ui: &mut Ui, session: &mut Session, screen: &mut Screen, room: f32) 
     if let Some(headline) = here {
         headline.show(ui);
     }
-    if open {
-        let from = if cut { 0 } else { 1 };
-        let rest = remarks.get(from..).unwrap_or_default();
-        detail(ui, session, rest, room);
+    if open && !short {
+        detail(ui, session, unsaid(&remarks, cut), room);
     }
+}
+
+/// Whether the details take the place of the video. In a short window there is no room
+/// for them under the graph.
+pub fn stands_aside(ui: &Ui, session: &Session, screen: &Screen) -> bool {
+    let is_asked = screen.detail == Some(true);
+    let is_free = is_asked && is_short(ui) && !needs_video(session);
+    is_free && has_detail(session, &session.remarks(), is_cut(screen))
+}
+
+fn is_cut(screen: &Screen) -> bool {
+    screen.headline.as_ref().is_some_and(|told| told.is_cut)
+}
+
+/// All but the first, which is in sight already, unless only its beginning is.
+fn unsaid(remarks: &[Remark], cut: bool) -> &[Remark] {
+    remarks.get(usize::from(!cut)..).unwrap_or_default()
+}
+
+fn needs_video(session: &Session) -> bool {
+    session.aim() != Aim::Nothing || !session.is_settled() || session.is_playing()
+}
+
+/// The details, in place of the video.
+pub fn aside(ui: &mut Ui, session: &mut Session, screen: &mut Screen) {
+    if ui.button("Show the video").clicked() {
+        screen.detail = Some(false);
+    }
+    let remarks = session.remarks();
+    let unsaid = unsaid(&remarks, is_cut(screen));
+    ScrollArea::vertical()
+        .auto_shrink(false)
+        .show(ui, |ui| explain(ui, session, unsaid));
 }
 
 fn has_detail(session: &Session, remarks: &[Remark], cut: bool) -> bool {
@@ -69,17 +105,19 @@ fn detail(ui: &mut Ui, session: &mut Session, remarks: &[Remark], room: f32) {
         .max_height(height)
         .min_scrolled_height(height)
         .auto_shrink([false, true])
-        .show(ui, |ui| {
-            for remark in remarks {
-                say(ui, &remark.text, remark.is_warning);
-            }
-            if let Some((axis, Ok(fit))) = session.fit() {
-                other_numbers(ui, session, fit, axis);
-            }
-            if session.kind() != Kind::Position {
-                smoothing(ui, session);
-            }
-        });
+        .show(ui, |ui| explain(ui, session, remarks));
+}
+
+fn explain(ui: &mut Ui, session: &mut Session, remarks: &[Remark]) {
+    for remark in remarks {
+        say(ui, &remark.text, remark.is_warning);
+    }
+    if let Some((axis, Ok(fit))) = session.fit() {
+        other_numbers(ui, session, fit, axis);
+    }
+    if session.kind() != Kind::Position {
+        smoothing(ui, session);
+    }
 }
 
 fn curves(ui: &mut Ui, session: &mut Session) {

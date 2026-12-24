@@ -121,6 +121,13 @@ impl Window {
                 .size_range(300.0_f32.min(0.5 * width)..=(width - 240.0).max(0.5 * width))
                 .show(ui, |ui| chart::show(ui, session, &mut self.screen));
         }
+        if session.step() == Step::Graph && results::stands_aside(ui, session, &self.screen) {
+            let card = Frame::new().fill(theme::palette(ui).panel).inner_margin(8);
+            CentralPanel::default()
+                .frame(card)
+                .show(ui, |ui| results::aside(ui, session, &mut self.screen));
+            return;
+        }
         let surround = Color32::from_rgb(0x0B, 0x10, 0x12);
         CentralPanel::default()
             .frame(Frame::new().fill(surround).inner_margin(6))

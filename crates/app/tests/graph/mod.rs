@@ -230,7 +230,6 @@ fn more_detail_takes_no_room_from_the_graph_on_a_small_screen() {
     let height = person.graph_height();
     person.click("More detail");
     assert_eq!(person.graph_height(), height);
-    // All of it can be read, without the first line of it being cut off.
     assert!(person.sees("Position at t = 0: y0 = "));
     assert!(person.sees("Each uncertainty is only a lower limit."));
 
