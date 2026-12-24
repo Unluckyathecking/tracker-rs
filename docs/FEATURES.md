@@ -23,6 +23,8 @@ The numbers give the order, not dates. "1" means version 1.
 | 1.8 | Spectrum and line profiles, then spectroscopy |
 | 1.9 | Tracker's files, library, lesson pages, languages |
 
+"After 1" means after version 1, with no number decided yet.
+
 ## Opening and playing a video
 
 | Tracker feature | Release | How ours will do it |
@@ -166,12 +168,12 @@ The numbers give the order, not dates. "1" means version 1.
 | Tracker feature | Release | How ours will do it |
 | --- | --- | --- |
 | Windows and macOS apps | 1 | Same idea |
-| Browser version | 1 | Same idea |
 | Undo and redo | 1 | Same idea |
+| Browser version | After 1 | It opens to students once marking by hand works there |
+| Marking points on a tablet without a keyboard | After 1 | Needs the browser version |
 | Linux app | 1.2 | The code is already tested on Linux |
 | Running from a USB stick, and notice of new versions | 1.2 | Same idea |
 | Text and icon size, hints, help you can search | 1.2 | Any tool can also be found by name |
-| Marking points on a tablet without a keyboard | 1.2 | In the browser version |
 | About 30 languages | 1.9 | English first. Tracker is well ahead here |
 
 Tracker also has settings for its Java version, memory, video engine, stored web files and when to redraw, and can start other programs first. Most of these come from how it is built, so ours has nothing planned to match them.
