@@ -136,3 +136,45 @@ fn neighbours_that_miss_the_curve_together_are_told() {
         assert_doubted(&mut person, why, size);
     }
 }
+
+/// The last places before the object was lost may be wrong already.
+#[test]
+fn a_curve_through_places_to_check_says_so_beside_its_number() {
+    const WHY: &str = "The curve uses 5 places that have not been checked.";
+    const ASK: &str = "Check the last 5 places before this.";
+    let folder = new_folder("unchecked");
+    let clip = clips::hidden(&folder);
+    for size in [LAPTOP_AT_200, LAPTOP] {
+        let mut person = Person::at(size);
+        person.drop_file(&clip);
+        person.wait("the clip to open", |p| p.shows_video());
+        person.click("Skip");
+        person.click_on_video(demo::pixel(0.0));
+        person.wait("tracking to stop", |p| p.is_tracked());
+        person.session().trouble().expect("the post hides it");
+        assert!(person.sees(ASK), "at {size}");
+        assert_eq!(count(&person, WHY), 0, "at {size}");
+
+        person.click("Parabola");
+        assert!(person.sees(ASK), "at {size}");
+        assert_eq!(count(&person, WHY), 1, "at {size}");
+        if size == LAPTOP {
+            let height = person.graph_height();
+            assert!(
+                height >= 250.0,
+                "{height} while it says where tracking stopped"
+            );
+        }
+
+        person.click("Finish here");
+        assert!(!person.sees(ASK), "at {size}");
+        assert_eq!(count(&person, WHY), 1, "at {size}");
+        let told = person.window.get_by_label_contains(WHY).rect();
+        let all = person.window.ctx.content_rect();
+        assert!(all.contains_rect(told), "at {size}: {told:?}");
+        // As a pixel on the screen of the laptop.
+        let height = LAPTOP.x / size.x * person.graph_height();
+        assert!(height >= 250.0, "{height} at {size}");
+    }
+    once_free(|| std::fs::remove_dir_all(&folder));
+}
