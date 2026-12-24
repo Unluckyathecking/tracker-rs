@@ -14,8 +14,10 @@ const COMMON: [Model; 2] = [Model::Line, Model::Parabola];
 
 pub fn show(ui: &mut Ui, session: &mut Session, height: f32) {
     curves(ui, session);
+    let height = (height - 34.0).max(30.0);
     ScrollArea::vertical()
-        .max_height((height - 34.0).max(30.0))
+        .max_height(height)
+        .min_scrolled_height(height)
         .auto_shrink([false, true])
         .show(ui, |ui| {
             if session.kind() != Kind::Position {

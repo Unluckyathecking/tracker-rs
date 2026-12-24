@@ -190,8 +190,8 @@ fn stretch(ui: &Ui, session: &mut Session, transform: &PlotTransform) {
         ("End of the fitted part", to),
     ] {
         // At the top, clear of the numbers on the axis.
-        let at = pos2(x(t), frame.top());
-        let line = [at, pos2(at.x, frame.bottom())];
+        let at = pos2(x(t), frame.top() + 10.0);
+        let line = [pos2(at.x, frame.top()), pos2(at.x, frame.bottom())];
         let stroke = Stroke::new(1.0, colour);
         ui.painter()
             .extend(Shape::dashed_line(&line, stroke, 4.0, 4.0));

@@ -1,7 +1,7 @@
 //! Does what a person does, with the same events, and writes it down.
 
 use eframe::egui::{
-    DroppedFile, Event, Key, Modifiers, PointerButton, Pos2, Role, Vec2, pos2, vec2,
+    DroppedFile, Event, Key, Modifiers, PointerButton, Pos2, Role, UiBuilder, Vec2, pos2, vec2,
 };
 use egui_kittest::Harness;
 use egui_kittest::kittest::{AccessKitNode, NodeT, Queryable};
@@ -51,7 +51,10 @@ impl Person<'_> {
             .build_ui_state(
                 |ui, window: &mut Window| {
                     window.exchange(ui.ctx());
-                    window.ui(ui);
+                    // The harness keeps a margin that the real window has not.
+                    let all = ui.ctx().content_rect();
+                    ui.set_clip_rect(all);
+                    window.ui(&mut ui.new_child(UiBuilder::new().max_rect(all)));
                 },
                 Window::new(Box::new(engine)),
             );

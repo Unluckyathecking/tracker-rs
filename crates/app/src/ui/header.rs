@@ -8,7 +8,9 @@ use crate::NAME;
 use crate::model::{Desk, Request, Step};
 use eframe::egui::{
     Align, Button, Color32, Frame, Label, Layout, Margin, Panel, RichText, Role, Sense,
-    ThemePreference, Ui, WidgetInfo, containers::menu::MenuButton, vec2,
+    ThemePreference, Ui, WidgetInfo,
+    containers::menu::{MenuButton, menu_style},
+    vec2,
 };
 
 /// Below this width there is room for the steps only.
@@ -117,6 +119,10 @@ fn menu(ui: &mut Ui, desk: &mut Desk, dialog: &mut Option<Dialog>) {
     let button = Button::new("").min_size(vec2(32.0, 28.0));
     let (response, _) = MenuButton::from_button(button).ui(ui, |ui| {
         ui.set_style(style);
+        let has_keyboard = ui.visuals().widgets.active.bg_stroke;
+        menu_style(ui.style_mut());
+        ui.visuals_mut().widgets.active.bg_stroke = has_keyboard;
+        ui.spacing_mut().button_padding = vec2(10.0, 4.0);
         ui.set_min_width(210.0);
         files(ui, desk);
         ui.separator();
