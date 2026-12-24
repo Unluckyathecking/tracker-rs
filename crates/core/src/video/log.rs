@@ -1,25 +1,15 @@
 //! Reading what ffmpeg prints about each frame.
 
-/// A fraction such as a time base.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Ratio {
-    pub top: i64,
-    pub bottom: i64,
-}
+use super::Ratio;
 
-impl Ratio {
-    pub fn parse(text: &str, separator: char) -> Option<Self> {
-        let (top, bottom) = text.split_once(separator)?;
-        let ratio = Self {
-            top: top.trim().parse().ok()?,
-            bottom: bottom.trim().parse().ok()?,
-        };
-        (ratio.top > 0 && ratio.bottom > 0).then_some(ratio)
-    }
-
-    pub fn value(self) -> f64 {
-        self.top as f64 / self.bottom as f64
-    }
+/// Two whole numbers above zero.
+pub fn ratio(text: &str, separator: char) -> Option<Ratio> {
+    let (top, bottom) = text.split_once(separator)?;
+    let ratio = Ratio {
+        top: top.trim().parse().ok()?,
+        bottom: bottom.trim().parse().ok()?,
+    };
+    (ratio.top > 0 && ratio.bottom > 0).then_some(ratio)
 }
 
 /// One line of the `showinfo` filter.
@@ -46,7 +36,7 @@ pub fn parse(line: &str) -> Option<Line> {
     let line = line.strip_prefix("[Parsed_showinfo")?;
     let body = line.split_once(']')?.1;
     if let Some(rest) = body.trim_start().strip_prefix("config in time_base:") {
-        return Ratio::parse(rest.split(',').next()?, '/').map(Line::TimeBase);
+        return ratio(rest.split(',').next()?, '/').map(Line::TimeBase);
     }
     if !body.trim_start().starts_with("n:") {
         return None;
@@ -57,7 +47,7 @@ pub fn parse(line: &str) -> Option<Line> {
         width: width.parse().ok()?,
         height: height.parse().ok()?,
         whole: field(body, " iskey:") == Some("1"),
-        pixel_shape: field(body, " sar:").and_then(|s| Ratio::parse(s, '/')),
+        pixel_shape: field(body, " sar:").and_then(|s| ratio(s, '/')),
     }))
 }
 
