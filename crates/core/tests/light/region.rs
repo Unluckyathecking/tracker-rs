@@ -128,23 +128,3 @@ fn unusable_regions_are_refused() {
     let broken = [vec![at(f64::NAN, 3.0)], two].concat();
     assert_eq!(read(Region::Polygon(broken)), RegionError::NoSize);
 }
-
-#[test]
-fn time_taken() {
-    let image = draw(1920, 1080, |x, _| grey(x / 10.0));
-    let whole = Region::Rectangle {
-        a: at(0.0, 0.0),
-        b: at(1920.0, 1080.0),
-    };
-    for (name, region) in [
-        ("a 200 px circle", circle(900.0, 500.0, 100.0)),
-        ("1080p", whole),
-    ] {
-        let clock = std::time::Instant::now();
-        let pixels = brightness(&image, SD, &region).unwrap().pixels;
-        println!(
-            "PASSMARK reading {name}, {pixels} pixels: {:?}",
-            clock.elapsed()
-        );
-    }
-}
