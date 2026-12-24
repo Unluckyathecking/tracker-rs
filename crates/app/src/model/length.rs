@@ -30,8 +30,17 @@ impl Unit {
 
     /// The one after a number, whether or not the number can be read.
     pub fn typed(text: &str) -> Option<Self> {
-        let unit = text[without_unit(text).len()..].trim();
-        Self::from_symbol(&unit.to_lowercase())
+        let unit = text[without_unit(text).len()..].trim().to_lowercase();
+        Some(match unit.as_str() {
+            "m" | "metre" | "metres" | "meter" | "meters" => Self::Metres,
+            "cm" | "cms" | "centimetre" | "centimetres" | "centimeter" | "centimeters" => {
+                Self::Centimetres
+            }
+            "mm" | "mms" | "millimetre" | "millimetres" | "millimeter" | "millimeters" => {
+                Self::Millimetres
+            }
+            _ => return None,
+        })
     }
 
     /// How many places the point moves to turn metres into this.
@@ -110,6 +119,10 @@ mod tests {
             ("1,25", Metres, 1.25, Metres),
             ("1.000", Metres, 1.0, Metres),
             ("1000 mm", Metres, 1000.0, Millimetres),
+            ("100 cms", Metres, 100.0, Centimetres),
+            ("30 Centimetres", Metres, 30.0, Centimetres),
+            ("2 metres", Millimetres, 2.0, Metres),
+            ("5 millimeters", Metres, 5.0, Millimetres),
         ] {
             assert_eq!(menu.read(text), Ok((length, unit)), "{text}");
         }
@@ -165,6 +178,7 @@ mod tests {
     fn nonsense_is_not_a_length() {
         for text in [
             "", "m", "0", "-1", "1 mile", "1.2.3", "nan", "inf", "1e999", "1e19", "1e20 mm",
+            "30 ms", "30 s",
         ] {
             assert_eq!(Unit::Metres.read(text), Err(EXAMPLE.into()), "{text}");
         }
