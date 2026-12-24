@@ -124,6 +124,8 @@ impl Desk {
 
     fn leave(&mut self, to: Leaving) {
         if self.has_unsaved_work() {
+            // The question shows what goes wrong from now on.
+            self.problem = None;
             self.leaving = Some(to);
         } else {
             self.go(to);
@@ -157,6 +159,7 @@ impl Desk {
     pub fn save_and_leave(&mut self) {
         // Or more would be found after what is saved.
         self.with_session(Session::stop);
+        self.problem = None;
         self.leave_after_saving = true;
         self.save();
     }
@@ -199,6 +202,12 @@ impl Desk {
             let text = session.analysis().csv();
             self.jobs.push(Job::SaveTable { text, to });
         }
+    }
+
+    /// Nothing was written, and this is why. A question about unsaved work stays open.
+    pub fn refuse_to_save(&mut self, why: String) {
+        self.leave_after_saving = false;
+        self.problem = Some(why);
     }
 
     /// The user closed a file dialog without choosing.
