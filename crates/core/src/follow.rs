@@ -103,6 +103,8 @@ impl Follower {
 pub struct Step {
     pub frame: usize,
     pub found: Result<Mark, Miss>,
+    /// The last frame of the video that this run may search.
+    pub end: usize,
     /// The picture searched, so that showing it needs no second decoding.
     pub picture: Yuv,
 }
@@ -139,9 +141,11 @@ impl Run {
         let time = frame.time;
         let picture = frame.into_yuv().ok_or_else(ended)?;
         let (follower, mark) = Follower::start(&picture, time, target, run)?;
+        let end = end.min(video.frame_count() - 1);
         let clicked = Step {
             frame: start,
             found: Ok(mark),
+            end,
             picture,
         };
         Ok(Self {
@@ -163,6 +167,7 @@ impl Run {
         Ok(Step {
             frame: index,
             found: self.follower.step(picture.clone(), time),
+            end: self.end,
             picture,
         })
     }
@@ -191,19 +196,31 @@ impl Iterator for Run {
 }
 
 impl Project {
-    /// Keep what a step found. It takes the place of what tracking found in that
-    /// frame before, a miss included. A place put by hand stays, as it corrects the
-    /// tracking, unless the user has now clicked the object in that very frame.
+    /// Keep what a step found.
+    ///
+    /// A click starts afresh, so what tracking found before in the frames ahead goes,
+    /// even if this run then stops early: it may have been the wrong object. Places
+    /// put by hand stay, as they correct the tracking, unless the user has now
+    /// clicked the object in that very frame.
     pub fn record(&mut self, object: usize, step: &Step) {
-        let marks = &mut self.objects[object].marks;
-        let by_hand = marks.get(&step.frame).is_some_and(|m| m.run.is_none());
+        let by_hand = |mark: &Mark| mark.run.is_none();
+        let old = self.objects[object].marks.get(&step.frame);
         match step.found {
-            Ok(mark) if !by_hand || mark.is_click() => self.put(object, step.frame, mark),
-            Err(_) if !by_hand => {
-                marks.remove(&step.frame);
-                self.objects[object].missed.insert(step.frame);
+            Ok(mark) if mark.is_click() => {
+                // First, so that there is always a mark and the time origin stays.
+                self.put(object, step.frame, mark);
+                let object = &mut self.objects[object];
+                let ahead = |frame: usize| frame > step.frame && frame <= step.end;
+                object.marks.retain(|f, m| !ahead(*f) || by_hand(m));
+                object.missed.retain(|f| !ahead(*f));
             }
-            _ => {}
+            _ if old.is_some_and(by_hand) => {}
+            Ok(mark) => self.put(object, step.frame, mark),
+            Err(_) => {
+                let object = &mut self.objects[object];
+                object.marks.remove(&step.frame);
+                object.missed.insert(step.frame);
+            }
         }
     }
 }
