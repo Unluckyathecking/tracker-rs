@@ -23,7 +23,7 @@ impl Session {
         let ask = stopped.and_then(|at| self.project().check_before(self.object, at.frame));
         match ask {
             Some(ask) => ask.words,
-            None => "Some places near where the object was lost may be wrong. The ± does not allow for that.".into(),
+            None => "Some places near where the object was lost may be wrong. The uncertainty does not allow for that.".into(),
         }
     }
 

@@ -428,7 +428,7 @@ fn an_object_found_again_leaves_places_to_check() {
 fn places_near_a_loss_are_to_check_until_confirmed() {
     let folder = Folder::new("lost");
     write_rolling(&folder, "a.mkv", 20..40);
-    let unsure = "Some may be wrong, and the ± does not allow for that.";
+    let unsure = "Some may be wrong, and the uncertainty does not allow for that.";
     let ask = format!("Check the last {BEFORE_A_MISS} places before this. {unsure}");
     let warning = format!(
         "Warning: The curve uses {BEFORE_A_MISS} places that have not been checked. {unsure}"

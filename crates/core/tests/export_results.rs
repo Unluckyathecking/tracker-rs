@@ -359,12 +359,12 @@ fn to_check(frames: &[usize]) -> Project {
 
 #[test]
 fn places_to_check_are_warned_of_wherever_they_are_drawn_or_listed() {
-    let unsure = "may be wrong, and the ± does not allow for that.";
+    let unsure = "may be wrong, and the uncertainty does not allow for that.";
     let several = format!(
-        "Warning: 2 places near where the object was lost have not been checked. Some {unsure}"
+        "Warning: 2 places on this graph, near where the object was lost, have not been checked. Some {unsure}"
     );
     let one = format!(
-        "Warning: A place near where the object was lost has not been checked. It {unsure}"
+        "Warning: A place on this graph, near where the object was lost, has not been checked. It {unsure}"
     );
     // The last two are not among those that the curve goes through.
     for (frames, warning) in [
@@ -403,7 +403,7 @@ fn places_to_check_are_warned_of_wherever_they_are_drawn_or_listed() {
         let told = about.iter().filter(|line| line[0] == "Check this place");
         let told: Vec<&String> = told.map(|line| &line[1]).collect();
         assert_eq!(told.len(), usize::from(warning.is_some()));
-        let end = "The ± does not allow for that.";
+        let end = "The uncertainty does not allow for that.";
         assert!(told.iter().all(|words| words.ends_with(end)), "{told:?}");
     }
 }
