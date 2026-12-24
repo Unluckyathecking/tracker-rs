@@ -34,6 +34,11 @@ impl Session {
         self.history.settle();
     }
 
+    /// Whether a drag or the like is still changing the project.
+    pub fn is_moving(&self) -> bool {
+        self.history.is_moving()
+    }
+
     pub fn can_undo(&self) -> Option<&'static str> {
         if self.draft.is_some() {
             return Some("line");

@@ -57,8 +57,11 @@ fn ink(ui: &Ui, is_warning: bool) -> Color32 {
 /// As many whole sentences of a remark as fit on one line, but at least the first, so
 /// that in a short window the graph keeps the rest.
 fn beginning(ui: &Ui, remark: &str, more: &str) -> String {
-    let ends = remark.match_indices(". ").map(|(at, _)| at + 1);
+    let ends = [". ", "? "].map(|end| remark.match_indices(end).map(|(at, _)| at + 1));
+    let mut ends: Vec<usize> = ends.into_iter().flatten().collect();
+    ends.sort_unstable();
     let told: Vec<String> = ends
+        .into_iter()
         .chain([remark.len()])
         .map(|end| format!("{} {more}", &remark[..end]).trim_end().to_owned())
         .collect();

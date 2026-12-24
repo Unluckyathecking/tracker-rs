@@ -27,8 +27,8 @@ pub fn note(analysis: &Analysis, motion: &Motion) -> Option<Note> {
     let tiny = width > 0.0 && width < TINY && metres > 0.005;
     (huge || tiny).then(|| Note {
         text: format!(
-            "The object comes out {} wide. If that is wrong, check the length of the scale and \
-             its unit.",
+            "Are the length of the scale and its unit right? The object \
+             comes out {} wide.",
             told(width)
         ),
         frame: None,

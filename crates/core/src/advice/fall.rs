@@ -136,7 +136,7 @@ fn wrong_unit(a: f64, width: f64) -> Option<Note> {
     });
     // Nor are the units given, for the same reason.
     mixed.then(|| Note {
-        text: "Check the length that you typed for the scale. Is its unit right?".into(),
+        text: "Are the length of the scale and its unit right?".into(),
         frame: None,
         fix: Fix::CheckScale,
     })
@@ -162,7 +162,7 @@ pub fn tilted(project: &Project, motion: &Motion) -> Option<Note> {
     };
     let sure = turn.abs() > LEVEL + air + 2.0 * fall.sigma / G;
     (sure && turn.abs() < DOWN).then(|| Note {
-        text: "The camera may have been tilted. Line up the y axis with something upright in the \
+        text: "Was the camera level? Line up the y axis with something upright in the \
                picture, such as a door frame."
             .into(),
         frame: None,

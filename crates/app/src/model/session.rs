@@ -368,6 +368,7 @@ impl Session {
             .chain(self.distance_doubt())
             .chain(self.doubts(true))
             .chain(of_curve.iter().cloned())
+            .chain(self.tools.remarks.iter().cloned())
             .chain(notes.cloned())
             .collect()
     }

@@ -93,6 +93,13 @@ pub trait Plugin {
         Vec::new()
     }
 
+    /// What the user should know or check, under the graph whether the tool is in use
+    /// or not. Asked for when the project has changed or an answer has come, but not
+    /// during a drag or while points are being added.
+    fn remarks(&mut self, _session: &Session) -> Vec<String> {
+        Vec::new()
+    }
+
     /// What [`Session::start_work`] came to, or a sentence on why it came to nothing.
     /// Nothing comes of work that was stopped.
     fn hear(&mut self, _session: &mut Session, _answer: Result<Answer, String>) {}

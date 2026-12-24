@@ -19,6 +19,7 @@ pub(super) struct Tools {
     columns: Vec<Column>,
     /// The frame that each entry of the columns is for, in order.
     frames: Vec<usize>,
+    pub(super) remarks: Vec<String>,
     /// Whose work is being done in the background.
     working: Option<&'static str>,
     answers: Vec<(&'static str, Result<Answer, String>)>,
@@ -99,6 +100,11 @@ impl Session {
         debug_assert!(columns.iter().all(fits), "{rows} rows: {columns:?}");
         self.tools.columns = columns.into_iter().filter(fits).collect();
         self.tools.frames = frames;
+    }
+
+    /// What the tools have to say under the graph.
+    pub fn set_tool_remarks(&mut self, remarks: Vec<String>) {
+        self.tools.remarks = remarks;
     }
 
     /// Every point with the columns of the tools after the others. It also has the points

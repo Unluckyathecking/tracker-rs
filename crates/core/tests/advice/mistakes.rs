@@ -107,7 +107,7 @@ fn a_wrong_unit_is_asked_about_in_the_same_words_whichever_it_is() {
     for by in [0.1, 10.0, 0.01, 100.0, 0.001, 1000.0] {
         let found = notes(&mistyped(&mut rng, &practical, by).project);
         assert_eq!(found.len(), 1, "{found:?}");
-        let text = "Check the length that you typed for the scale. Is its unit right?";
+        let text = "Are the length of the scale and its unit right?";
         assert_eq!(found[0].text, text);
     }
 }
