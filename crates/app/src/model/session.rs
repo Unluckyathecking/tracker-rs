@@ -78,6 +78,8 @@ pub struct Remark {
     pub text: String,
     /// Whether something may be wrong. The others explain.
     pub is_warning: bool,
+    /// Whether it has to be in sight beside the numbers though it is no warning.
+    pub is_advice: bool,
 }
 
 impl Remark {
@@ -85,6 +87,7 @@ impl Remark {
         Self {
             text,
             is_warning: true,
+            is_advice: false,
         }
     }
 }
@@ -356,9 +359,28 @@ impl Session {
         let explains = explains.map(|text| Remark {
             text,
             is_warning: false,
+            is_advice: false,
         });
         let warnings = self.warnings().into_iter().map(Remark::warning);
-        warnings.chain(explains).collect()
+        warnings.chain(self.advice()).chain(explains).collect()
+    }
+
+    /// What to do about a curve through places of an object that only moved fast. Students
+    /// would stop reading warnings if every fall that is right had one.
+    fn advice(&self) -> impl Iterator<Item = Remark> {
+        let own = self.unchecked().filter(|_| self.is_check_advice());
+        let all = own.into_iter().chain(self.advice_on_others());
+        all.map(|text| Remark {
+            text: format!("Note: {text}"),
+            is_warning: false,
+            is_advice: true,
+        })
+    }
+
+    /// What the core says about places that the curve uses and nobody has checked.
+    fn unchecked(&self) -> Option<String> {
+        let is_drawn = matches!(self.fit(), Some((_, Ok(_))));
+        self.worked.unchecked.clone().filter(|_| is_drawn)
     }
 
     /// What the core doubts about the object, and about the curve if there is one.
@@ -375,6 +397,8 @@ impl Session {
 
     /// What could make the numbers wrong or not what they seem, most serious first.
     pub fn warnings(&self) -> Vec<String> {
+        // No doubt about the curve matters more than one about its points.
+        let unchecked = self.unchecked().filter(|_| !self.is_check_advice());
         let no_curve = match self.fit() {
             Some((_, Err(why))) => Some(why.clone()),
             _ => None,
@@ -391,9 +415,6 @@ impl Session {
             Some(_) => self.worked.fit_notes.as_slice(),
             None => &[],
         };
-        // No doubt about the curve matters more than one about its points.
-        let is_drawn = matches!(self.fit(), Some((_, Ok(_))));
-        let unchecked = self.worked.unchecked.clone().filter(|_| is_drawn);
         let refused = self.refused.iter().cloned();
         // If it is the wrong object, nothing else matters.
         refused

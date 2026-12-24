@@ -12,7 +12,7 @@ pub use picture::{FONT_LICENCE, png};
 pub(super) use words::equation;
 
 use crate::fit::{Doubt, FitError};
-use crate::project::may_be_wrong;
+use crate::project::{Reason, not_checked};
 use crate::table::{Table, TableError, Value};
 use thiserror::Error;
 
@@ -115,13 +115,18 @@ fn curve(graph: &Graph) -> Result<&[(f64, f64)], GraphError> {
 pub(super) fn unchecked(table: &Table, graph: &Graph) -> Result<Option<String>, GraphError> {
     let points = points(table, graph)?;
     let count = points.iter().filter(|point| point.to_check).count();
+    let reason = table.reason();
+    let lost = match reason {
+        Reason::Lost => ", near where the object was lost,",
+        Reason::Fast | Reason::LostAndFast => "",
+    };
     let places = match count {
         0 => return Ok(None),
-        1 => "A place on this graph, near where the object was lost, has".to_owned(),
-        n => format!("{n} places on this graph, near where the object was lost, have"),
+        1 => format!("A place on this graph{lost} has not been checked"),
+        n => format!("{n} places on this graph{lost} have not been checked"),
     };
-    let wrong = may_be_wrong(count);
-    Ok(Some(format!("Warning: {places} not been checked. {wrong}")))
+    let told = not_checked(&places, count, reason);
+    Ok(Some(format!("{}: {told}", reason.label())))
 }
 
 /// Rows with a number in both columns.

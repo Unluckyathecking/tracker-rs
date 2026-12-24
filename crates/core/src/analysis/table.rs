@@ -98,7 +98,8 @@ impl Analysis {
         let table = Table::new(columns).expect("every column has an entry for each line");
         let table = table
             .with_coverage(self.coverage())
-            .with_doubts(self.doubts.clone());
+            .with_doubts(self.doubts.clone())
+            .with_reason(self.reason);
         let left_out = (0..lines.len()).filter(|&k| matches!(lines[k], Line::LeftOut(_)));
         let table = left_out.fold(table, |table, k| {
             table.with_left_out(k, true).expect("the line is there")

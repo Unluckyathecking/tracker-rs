@@ -293,7 +293,7 @@ fn a_table_of_several_objects_keeps_what_each_warns_of() {
     let table = lost.clone().with_warnings_of(each);
     let told = [
         format!("Warning: Wall: {}", Doubt::HardlyMoved),
-        format!("Ball: {}", about_to_check()),
+        format!("Ball: {}", about_to_check(Reason::Lost)),
     ];
     let sorted = table.sorted_by(1, Direction::Up).unwrap();
     let chosen = table.choose(&[2]).unwrap();
@@ -303,5 +303,5 @@ fn a_table_of_several_objects_keeps_what_each_warns_of() {
     }
     // With nothing to say of any, it still speaks for itself.
     let table = lost.clone().with_warnings_of([("Cart", &plain)]);
-    assert_eq!(table.about_to_check(), Some(about_to_check()));
+    assert_eq!(table.about_to_check(), Some(about_to_check(Reason::Lost)));
 }

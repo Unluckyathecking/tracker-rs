@@ -1,6 +1,7 @@
 //! What a table of several objects has to say of each of them.
 
 use super::{Table, about_to_check};
+use crate::project::Reason;
 
 impl Table {
     /// Say what the table of each object warns of, after its name. Whatever is made from
@@ -16,7 +17,11 @@ impl Table {
             let to_check = to_check.map(|told| format!("{name}: {told}"));
             doubts.chain(to_check).collect::<Vec<_>>()
         };
+        let objects: Vec<_> = objects.into_iter().collect();
+        let doubted = objects.iter().filter(|(_, table)| table.any_to_check());
+        let reason = doubted.map(|(_, table)| table.reason).reduce(Reason::and);
         Self {
+            reason: reason.unwrap_or(self.reason),
             of_objects: objects.into_iter().flat_map(of_one).collect(),
             ..self
         }
@@ -29,6 +34,7 @@ impl Table {
 
     /// What to say while any row is to check, unless it is said for each object.
     pub(crate) fn about_to_check(&self) -> Option<String> {
-        (self.any_to_check() && self.of_objects.is_empty()).then(about_to_check)
+        let is_unsaid = self.any_to_check() && self.of_objects.is_empty();
+        is_unsaid.then(|| about_to_check(self.reason))
     }
 }
