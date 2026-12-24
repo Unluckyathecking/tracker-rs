@@ -1,20 +1,20 @@
 //! A person at the window, with real video, real tracking and real input events.
 
+mod clips;
 mod person;
 
+use clips::phone;
 use eframe::egui::{Key, Modifiers, Role, Vec2, pos2};
 use egui_kittest::kittest::Queryable;
 use person::{LAPTOP, LAPTOP_AT_200, Person};
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::thread::sleep;
 use std::time::{Duration, Instant};
 use tracker_app::model::{Kind, Step, Tool, Way};
 use tracker_core::demo;
 use tracker_core::fit::Model;
 use tracker_core::geom::Point;
-use tracker_core::synth::{Pose, Scene};
 use tracker_core::track::Miss;
-use tracker_core::video::{Codec, encode};
 
 /// From nothing to a correct graph in at most this many actions. An action is a
 /// click, a drag, a key pressed, a file dropped, or typing into one box.
@@ -179,23 +179,6 @@ fn the_graph_leads_back_to_the_video() {
     person.click("Done");
 }
 
-/// The sample throw, going behind a post for a third of a second.
-fn hidden_throw(folder: &Path) -> PathBuf {
-    let path = folder.join("behind a post.mp4");
-    let scene = Scene {
-        noise: 2.0,
-        post: Some((240.0, 370.0)),
-        ..Scene::default()
-    };
-    let pictures = (0..demo::FRAMES).map(|frame| {
-        let t = frame as f64 / 60.0;
-        let (centre, angle) = (demo::pixel(t), 5.0 * t);
-        scene.render(Pose { centre, angle }, frame as u64)
-    });
-    encode(&path, 60.0, Codec::Mpeg4 { quality: 3 }, None, pictures).unwrap();
-    path
-}
-
 fn new_folder(name: &str) -> PathBuf {
     let name = format!("tracker-app-{name}-{}", std::process::id());
     let folder = std::env::temp_dir().join(name);
@@ -217,7 +200,7 @@ fn once_free(act: impl Fn() -> std::io::Result<()>) {
 fn losing_the_object_stops_and_one_click_carries_on() {
     let folder = new_folder("lost");
     let mut person = Person::at(LAPTOP_AT_200);
-    person.drop_file(&hidden_throw(&folder));
+    person.drop_file(&clips::hidden(&folder));
     person.wait("the clip to open", |p| p.shows_video());
     person.click("Skip");
     person.click_on_video(demo::pixel(0.0));
@@ -306,6 +289,46 @@ fn a_project_whose_video_moved_asks_where_it_is() {
     person.wait("the project to open", |p| p.shows_video());
     assert_eq!(person.session().project().marks, marks);
     assert!(person.is_tracked());
+    drop(person);
+    once_free(|| std::fs::remove_dir_all(&folder));
+}
+
+/// Large upright pictures and hundreds of points, in the smallest window.
+#[test]
+fn a_long_clip_from_a_phone_stays_quick() {
+    let folder = new_folder("phone");
+    let mut person = Person::at(LAPTOP_AT_200);
+    person.drop_file(&phone::write(&folder));
+    person.wait("the clip to open", |p| p.shows_video());
+    let foot = Point::new(900.0, 1700.0);
+    let top = Point::new(foot.x, foot.y - phone::PIXELS_PER_METRE);
+    person.drag_on_video(foot, top);
+    person.type_text("1");
+    person.press(Key::Enter);
+    person.click_on_video(phone::pixel(0.0));
+    let start = Instant::now();
+    person.wait("tracking to end", |p| p.is_tracked());
+    let tracking = start.elapsed();
+    assert_eq!(person.session().trouble(), None);
+    assert_eq!(person.session().project().marks.len(), phone::FRAMES);
+
+    person.click("Parabola");
+    let g = gravity(&person);
+    assert!((g / demo::G - 1.0).abs() < 0.01, "{g}");
+    for name in ["Track from here", "Move point", "Slow motion?", "Menu"] {
+        person.find(name);
+    }
+
+    // With everything worked out again each time, as when a point is moved.
+    let mut slowest = Duration::ZERO;
+    for _ in 0..5 {
+        let start = Instant::now();
+        person.press_with(Modifiers::COMMAND, Key::Z);
+        person.press_with(Modifiers::COMMAND, Key::Y);
+        slowest = slowest.max(start.elapsed());
+    }
+    println!("tracked in {tracking:?}, undone and redone in {slowest:?}, g = {g}");
+    assert!(slowest < Duration::from_secs(1), "{slowest:?}");
     drop(person);
     once_free(|| std::fs::remove_dir_all(&folder));
 }

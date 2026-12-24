@@ -4,7 +4,7 @@ use super::results;
 use super::screen::Screen;
 use super::theme::palette;
 use super::widgets::{Handle, arrows, handle, keep_arrows};
-use crate::model::{Dot, Graph, Kind, Session, told};
+use crate::model::{Dot, Graph, Kind, Session, told, with_scale};
 use eframe::egui::{
     CentralPanel, Color32, ComboBox, Frame, Label, Margin, Panel, Pos2, Rangef, RichText, Role,
     Shape, Stroke, Ui, WidgetInfo, pos2, vec2,
@@ -21,7 +21,8 @@ pub fn show(ui: &mut Ui, session: &mut Session, screen: &Screen) {
     let now = graph.dots.iter().find(|d| Some(d.frame) == shown).copied();
     ui.horizontal(|ui| {
         choose(ui, session);
-        readout(ui, &graph, now);
+        let scale = session.project().calibration.scale_uncertainty();
+        readout(ui, &graph, now, scale);
     });
     let room = ui.available_height();
     Panel::bottom("results")
@@ -68,12 +69,14 @@ fn choose(ui: &mut Ui, session: &mut Session) {
 }
 
 /// The value at the frame on show. Its time is beside the tape.
-fn readout(ui: &mut Ui, graph: &Graph, now: Option<Dot>) {
+fn readout(ui: &mut Ui, graph: &Graph, now: Option<Dot>, scale: f64) {
     // The menus beside it already say what it is.
     let named = ui.available_width() > 190.0;
     let text = match now {
         Some(Dot { value, sigma, .. }) => {
-            let value = told(Measured { value, sigma }, &graph.unit);
+            // The band on the graph leaves this out, since it moves all points together.
+            let whole = with_scale(Measured { value, sigma }, scale);
+            let value = told(whole, &graph.unit);
             if named {
                 format!("{} = {value}", graph.symbol)
             } else {

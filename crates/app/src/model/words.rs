@@ -99,11 +99,15 @@ pub fn parameters(
                 name => name.into(),
             };
             let unit = tidy_unit(&unit(length, *lengths, *seconds));
-            let shared = value.value * scale * f64::from(*lengths);
-            let whole = Measured::new(value.value, value.sigma.hypot(shared));
+            let whole = with_scale(*value, scale * f64::from(*lengths));
             (*words, symbol, told(whole, &unit))
         })
         .collect()
+}
+
+/// Count in the fractional uncertainty that the marked length gives to a value.
+pub fn with_scale(value: Measured, scale: f64) -> Measured {
+    Measured::new(value.value, value.sigma.hypot(value.value * scale))
 }
 
 /// The number most people fit this curve for, by its place in [`parameters`].
@@ -149,6 +153,13 @@ mod tests {
         let told = parameters(&fit, Axis::Y, "m", 0.02);
         assert_eq!(told[2].2, "−9.81 ± 0.39 m/s²");
         assert_eq!(equation(Model::Parabola, Axis::Y), "y = y0 + v0 t + ½ a t²");
+    }
+
+    #[test]
+    fn a_value_shares_the_uncertainty_of_the_length() {
+        let whole = with_scale(Measured::new(-2.0, 0.03), 0.02);
+        assert!((whole.sigma - 0.05).abs() < 1e-12);
+        assert_eq!(whole.value, -2.0);
     }
 
     #[test]
