@@ -79,7 +79,9 @@ pub fn on_key(ui: &Ui, key: Rect, session: &Session, screen: &mut Screen) {
     if session.to_check().is_empty() || !is_optional(ui, session) {
         return;
     }
-    let button = ui.interact(key, ui.scope_id().with("look at places"), Sense::click());
+    // The graph below would take the press as a drag, and go to another moment.
+    let sense = Sense::click_and_drag();
+    let button = ui.interact(key, ui.scope_id().with("look at places"), sense);
     let name = "Show the places to check";
     button.widget_info(|| WidgetInfo::selected(Role::Button, true, screen.checks, name));
     let look = ui.style().interact_selectable(&button, screen.checks);

@@ -398,7 +398,9 @@ fn a_short_window_keeps_the_room_for_the_graph_until_the_bar_is_wanted() {
     see_picture(&mut person);
     person.click("This is right");
     assert_eq!(person.session().to_check()[0], 2);
+    let frame = person.session().frame();
     person.click("Show the places to check");
+    assert_eq!(person.session().frame(), frame);
     assert!(person.window.query_by_label(NEXT).is_none());
     assert_eq!(person.graph_height(), height);
 
