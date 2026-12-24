@@ -276,6 +276,13 @@ impl Session {
         matches!(self.question(), Some(Kind::Is(choice)) if choice.is_chosen)
     }
 
+    /// Which of several outlines the user has turned to, counted from one, and how many
+    /// there are.
+    pub fn which_chosen(&self) -> Option<(usize, usize)> {
+        let (all, shown) = self.choices();
+        (self.is_chosen() && all.len() > 1).then_some((shown + 1, all.len()))
+    }
+
     pub fn has_other_outlines(&self) -> bool {
         self.choices().0.len() > 1
     }
