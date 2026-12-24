@@ -9,6 +9,7 @@ pub mod fit;
 pub mod geom;
 pub mod image;
 pub mod kinematics;
+pub mod project;
 pub mod sequence;
 pub mod synth;
 pub mod table;
