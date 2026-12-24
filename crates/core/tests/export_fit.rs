@@ -24,6 +24,7 @@ fn found(model: Model, start: f64, parameters: &[f64]) -> Fit {
         start,
         parameters: parameters.collect(),
         rms: 0.0,
+        offsets: Vec::new(),
     }
 }
 
