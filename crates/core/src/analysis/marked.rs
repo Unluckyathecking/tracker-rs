@@ -35,6 +35,10 @@ impl Marked {
         Ok(Self { pairs, share })
     }
 
+    pub fn is_empty(&self) -> bool {
+        self.pairs.is_empty()
+    }
+
     /// Something worked out for each pair, or none if any of them lacks it.
     pub fn each<T>(&self, of: impl Fn(&Analysis) -> Option<T>) -> Option<Vec<[T; 2]>> {
         let pairs = self.pairs.iter();

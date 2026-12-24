@@ -242,9 +242,11 @@ impl Calibration {
     pub fn not_covered(&self) -> String {
         const DISTANCE: &str = "a scale nearer to the camera or further away than the object";
         const LENS: &str = "a lens that bends the picture";
-        let limits = match self.scale {
+        let limits: &[&str] = match self.scale {
             None => return String::new(),
-            Some(Scale::Line { .. } | Scale::Rectangle { .. }) => [DISTANCE, LENS],
+            // The uncertainty then covers what the marks leave open about the lens.
+            Some(Scale::Line { .. }) if self.along_marks_uncertainty().is_some() => &[DISTANCE],
+            Some(Scale::Line { .. } | Scale::Rectangle { .. }) => &[DISTANCE, LENS],
         };
         format!("The uncertainty does not cover {}.", limits.join(", or "))
     }

@@ -27,10 +27,66 @@ impl Curve {
         let best = refine(self.model, &runs, self.best.clone());
         let chi2 = Meeting::new(self.model, &runs, &best).chi2();
         let (best, _) = origin::moved(self.model, &best, self.first - self.start);
-        let mut parameters: Vec<Measured> =
-            best.iter().map(|value| Measured::new(*value, 0.0)).collect();
+        let mut parameters: Vec<Measured> = best
+            .iter()
+            .map(|value| Measured::new(*value, 0.0))
+            .collect();
         tidy(self.model, &mut parameters);
         let values: Vec<f64> = parameters.iter().map(|m| m.value).collect();
         (chi2.is_finite() && values.iter().all(|value| value.is_finite())).then_some(values)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::fit::fit_runs_from;
+    use crate::synth::Noise;
+    use std::f64::consts::TAU;
+
+    /// The solver's parameters for each, the last two for less than one swing.
+    const CURVES: [(Model, &[f64]); 7] = [
+        (Model::Line, &[0.2, 0.4]),
+        (Model::Parabola, &[0.2, 1.0, -1.6]),
+        (Model::Exponential, &[0.5, -0.4, 1.5]),
+        (Model::Sine, &[0.1, 0.3, 1.0, 9.0]),
+        (Model::DampedSine, &[0.1, 0.3, 1.0, 9.0, 0.4]),
+        (Model::Sine, &[0.1, 0.3, 1.0, 0.9 * TAU / 2.0]),
+        (Model::Sine, &[0.1, 0.3, 0.0, 0.55 * TAU / 2.0]),
+    ];
+
+    /// As a lens would move them: further out by more.
+    fn moved(value: f64, by: f64) -> f64 {
+        value * (1.0 + by * (1.0 + value * value))
+    }
+
+    #[test]
+    fn it_finds_what_a_fresh_search_does() {
+        let mut rng = Noise::new(12);
+        for (model, truth) in CURVES {
+            let mut runs = vec![Vec::new(), Vec::new()];
+            for k in 0..60 {
+                let time = f64::from(k) / 30.0;
+                let value = model.inner(truth, time) + 0.002 * rng.gaussian();
+                runs[usize::from(k > 39)].push(Datum {
+                    time: 5.0 + time,
+                    value,
+                    sigma: 0.002,
+                });
+            }
+            let find = |runs: &[Vec<Datum>]| fit_runs_from(model, runs, 4.0, None).unwrap();
+            let (_, curve) = find(&runs);
+            for by in [-0.01, 0.01] {
+                let mut runs = runs.clone();
+                for d in runs.iter_mut().flatten() {
+                    d.value = moved(d.value, by);
+                }
+                let near = curve.moved_to(&runs).unwrap();
+                for (near, fresh) in near.iter().zip(find(&runs).0.parameters) {
+                    let apart = (near - fresh.value).abs() / fresh.sigma;
+                    assert!(apart < 1e-3, "{model:?} {truth:?}: {near} {fresh:?}");
+                }
+            }
+        }
     }
 }

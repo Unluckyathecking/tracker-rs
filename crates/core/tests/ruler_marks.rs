@@ -373,6 +373,71 @@ fn known_points_do_not_throw_marks_away() {
     assert_eq!(found.unwrap_err(), KnownError::MarksInUse);
 }
 
+/// From half a swing in the clip to a few.
+#[test]
+fn a_period_is_right_however_little_of_the_swing_is_seen() {
+    let bent = Camera {
+        drop: 0.08,
+        up: 1.0,
+    };
+    for period in [1.9, 1.1, 0.95, 0.45] {
+        for phase in [0.0, 1.0, 2.5] {
+            let turn = |time: f64| TAU * time / period + phase;
+            let mut swing = moving(|time| bent.see(0.25 * turn(time).sin(), -0.1));
+            let found = swing.calibration.with_marks(&bent.marks(8), 0.1).unwrap();
+            swing.calibration = found.calibration;
+            let choice = FitChoice {
+                axis: Axis::X,
+                model: Model::Sine,
+                between: None,
+            };
+            let found = analyse(&swing).fit(choice).unwrap().parameters[3];
+            println!("{period} {phase}: {found:?}");
+            assert!((found.value - period).abs() < 1.96 * found.sigma, "{phase}");
+            assert!(found.sigma < 0.05 * period, "{period} {phase}: {found:?}");
+        }
+    }
+}
+
+/// The marks on the ruler move the zero too, so nothing is uncertain there, and next to it
+/// only the clicks are.
+#[test]
+fn the_zero_and_the_clicks_count_once() {
+    let square = Camera::default();
+    for run in [None, Some(0)] {
+        let mut with = marked(square, &square.marks(8));
+        for mark in with.objects[0].marks.values_mut() {
+            mark.run = run;
+        }
+        let [with, without] = [&with, &plain(&with)].map(analyse);
+        let error = |a: &Analysis, k: usize| a.value(&a.rows[k], Quantity::Y).unwrap().sigma;
+        assert_eq!(error(&with, 0), 0.0);
+        assert!((error(&with, 1) / error(&without, 1) - 1.0).abs() < 0.01);
+        assert!(error(&with, 30) > error(&with, 1));
+    }
+}
+
+#[test]
+fn what_marks_cover_is_said_and_what_they_do_not() {
+    let square = Camera::default();
+    let swing = FitChoice {
+        model: Model::Sine,
+        ..FALL
+    };
+    let settled = analyse(&marked(square, &square.marks(8)));
+    let not_covered = "The uncertainty does not cover a scale nearer to the camera or further away \
+                       than the object.";
+    assert_eq!(settled.not_covered, not_covered);
+    for about in [settled.about_uncertainties(), settled.about_fit(swing)] {
+        assert!(about.contains("placing the marks on the ruler"), "{about}");
+        assert!(about.contains(not_covered) && !about.contains("cannot change"));
+    }
+    // Four do not settle a correction.
+    let few = analyse(&marked(square, &square.marks(4)));
+    assert!(few.not_covered.contains("lens"));
+    assert!(few.about_uncertainties().contains("placing the scale"));
+}
+
 /// The error differs over the picture, so tools that take one number must get none.
 #[test]
 fn there_is_no_one_error_for_a_scale_from_marks() {
@@ -465,7 +530,9 @@ fn motion_far_inside_the_marks_is_pointed_out() {
     };
     let warns = |marks: &[Point]| {
         let notes = analyse(&marked(camera, marks)).notes;
-        notes.iter().any(|n| n.contains("nearer to the middle"))
+        notes
+            .iter()
+            .any(|n| n.contains("nearer to the middle") && n.contains("beside the motion"))
     };
     // The ball falls through the middle. One ruler is beside it, one near the edge.
     assert!(!warns(&along(0.1)));

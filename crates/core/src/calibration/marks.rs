@@ -37,8 +37,13 @@ const EDGE_STAYS: &str = "The straight edge still corrects the lens. The marks b
      ends of the ruler were not used, because they do not settle a correction of their own.";
 /// To show all the time while marks are being placed.
 pub const MARKS_ADVICE: &str = "Keep the ruler flat in the plane of the motion, above all if you \
-     filmed with zoom, and the camera square to it within about 3 degrees. Check the first and \
-     last marks up close: a wrong one looks like a bent lens.";
+     filmed with zoom, and the camera as square to it as you can. Check the first and last \
+     marks up close: a wrong one looks like a bent lens.";
+const FURTHER: &str = "The object went much further from the middle of the picture than the marks \
+     on the ruler. Lengths there could be wrong by more than their uncertainty.";
+const NEARER: &str = "The object went much nearer to the middle of the picture than the marks on \
+     the ruler. Lengths there could be wrong by more than their uncertainty. Film with the ruler \
+     beside the motion.";
 const FEW: &str = "With only five marks on the ruler, a rough click can go unnoticed. More marks \
      are safer.";
 const EDGE_REPLACES_MARKS: &str = "The straight edge now corrects the lens, so the marks between \
@@ -177,8 +182,8 @@ impl Calibration {
                     format!(
                         "{UNEVEN}, {}. Lengths are corrected as far as the marks can tell. A \
                          first or last mark that is out of place looks the same, so check those \
-                         two. If the ruler leaned and you filmed with zoom, lengths could be wrong \
-                         by more than their uncertainty.",
+                         two. If the ruler leaned towards or away from the camera and you \
+                         filmed with zoom, lengths could be wrong by more than their uncertainty.",
                         percent(share)
                     )
                 });
@@ -213,8 +218,8 @@ impl Calibration {
         }
     }
 
-    /// Whether any place is so much further out or in than the marks that they say little
-    /// about the picture there.
+    /// What to tell the user if any place is so much further out or in than the marks that
+    /// they say little about the picture there.
     pub(crate) fn beyond_marks(
         &self,
         places: &mut dyn Iterator<Item = Point>,
@@ -230,9 +235,9 @@ impl Calibration {
         let nearest = marks().fold(f64::INFINITY, f64::min);
         places.map(out).find_map(|place| {
             if place > REACH * REACH * furthest {
-                Some("further from")
+                Some(FURTHER)
             } else if nearest - place > furthest - nearest {
-                Some("nearer to")
+                Some(NEARER)
             } else {
                 None
             }

@@ -213,7 +213,8 @@ fn loose_scale(project: &Project) -> Option<String> {
         if is_marked {
             format!(
                 "The scale could be out by {percent:.1} % in part of the picture, judging by the \
-                 marks on the ruler. Point the camera squarely at it, and mark more of it."
+                 marks on the ruler. Keep the camera as square to it as you \
+                 can, and mark more of it."
             )
         } else {
             format!(
@@ -226,11 +227,10 @@ fn loose_scale(project: &Project) -> Option<String> {
 
 fn beyond_marks(project: &Project, used: &Used) -> Option<String> {
     let mut places = used.points.iter().map(|point| point.mark.pixel);
-    let side = project.calibration.beyond_marks(&mut places)?;
-    Some(format!(
-        "The object went much {side} the middle of the picture than the marks on the ruler. \
-         Lengths there could be wrong by more than their uncertainty."
-    ))
+    project
+        .calibration
+        .beyond_marks(&mut places)
+        .map(Into::into)
 }
 
 /// `run` has at least one row, all placed by one click or each by its own.

@@ -433,6 +433,17 @@ mod tests {
     }
 
     #[test]
+    fn a_period_is_not_looked_for_in_too_many_points() {
+        let mut rng = Noise::new(9);
+        let points = data(MOST_FOR_A_PERIOD + 1, 1e-3, &mut rng, |t| t);
+        for model in [Model::Sine, Model::DampedSine] {
+            let refused = fit(model, &points).unwrap_err();
+            assert_eq!(refused, FitError::TooManyPoints(MOST_FOR_A_PERIOD));
+        }
+        assert!(fit(Model::Line, &points).is_ok());
+    }
+
+    #[test]
     fn hopeless_data_is_refused() {
         let d = |time| Datum {
             time,
