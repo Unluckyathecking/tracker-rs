@@ -2,15 +2,17 @@
 
 use super::Native;
 use super::files::{Dialogs, Question};
+use super::quit::{WouldLose, ask_first};
 use crate::model::Request;
 use crate::ui::{Window, theme};
 use eframe::egui::{Context, Ui, ViewportCommand};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 pub struct Shell {
     window: Window,
     dialogs: Dialogs,
+    would_lose: WouldLose,
 }
 
 impl Shell {
@@ -23,17 +25,25 @@ impl Shell {
         if let Some(file) = file {
             window.desk.open_file(file);
         }
+        let would_lose = WouldLose::default();
+        ask_first(ctx, &would_lose);
         Self {
             window,
             dialogs: Dialogs::new(),
+            would_lose,
         }
     }
 
-    fn name(&self) -> String {
-        let session = self.window.desk.session();
-        let name = session.map(|s| PathBuf::from(&s.clip.name));
-        name.and_then(|n| Some(n.file_stem()?.to_string_lossy().into_owned()))
-            .unwrap_or_else(|| "motion".into())
+    /// A name to suggest for a file.
+    fn name(&self, request: Request) -> String {
+        let stem = |path: &Path| Some(path.file_stem()?.to_string_lossy().into_owned());
+        let name = self.window.desk.session().and_then(|session| {
+            if request == Request::AskWhereToSaveCopy {
+                return Some(format!("{} copy", stem(session.file.as_ref()?)?));
+            }
+            stem(Path::new(&session.clip.name))
+        });
+        name.unwrap_or_else(|| "motion".into())
     }
 }
 
@@ -46,16 +56,18 @@ impl eframe::App for Shell {
                 ctx.send_viewport_cmd(ViewportCommand::Close);
             } else {
                 let question = Question::new(request, &self.window.desk);
-                self.dialogs.ask(question, &self.name(), frame, ctx);
+                self.dialogs.ask(question, &self.name(request), frame, ctx);
             }
         }
         if ctx.input(|i| i.viewport().close_requested()) && !self.window.desk.may_quit() {
             ctx.send_viewport_cmd(ViewportCommand::CancelClose);
             self.window.desk.quit();
         }
+        self.would_lose.set(!self.window.desk.may_quit());
     }
 
     fn ui(&mut self, ui: &mut Ui, _frame: &mut eframe::Frame) {
         self.window.ui(ui);
+        self.would_lose.set(!self.window.desk.may_quit());
     }
 }

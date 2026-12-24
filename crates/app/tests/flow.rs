@@ -6,6 +6,7 @@ mod graph;
 mod person;
 mod saving;
 mod steps;
+mod writing;
 
 use clips::phone;
 use eframe::egui::{Key, Modifiers, Role, Vec2, pos2};

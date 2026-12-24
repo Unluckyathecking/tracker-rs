@@ -34,10 +34,13 @@ pub enum Job {
         run: u32,
     },
     StopFollowing,
+    /// Unless it may `replace` what is there, a file that something else has changed
+    /// is left alone.
     Save {
         project: Box<Project>,
         to: PathBuf,
         version: Version,
+        replace: bool,
     },
     SaveTable {
         text: String,
@@ -68,7 +71,13 @@ pub enum News {
         to: PathBuf,
         version: Version,
     },
+    /// Not saved, because the file is not as this window last read or wrote it.
+    ChangedElsewhere {
+        to: PathBuf,
+        version: Version,
+    },
     TableSaved(PathBuf),
+    /// Something could not be saved.
     Failed(String),
 }
 
