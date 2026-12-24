@@ -211,7 +211,11 @@ fn keys(ui: &mut Ui) {
     ];
     ui.heading("Keyboard shortcuts");
     let room = (ui.ctx().content_rect().height() - 190.0).max(80.0);
-    ScrollArea::vertical().max_height(room).show(ui, |ui| {
+    // With only a greatest height the dialog jumps as it opens.
+    let list = ScrollArea::vertical()
+        .max_height(room)
+        .min_scrolled_height(room);
+    list.show(ui, |ui| {
         Grid::new("keys").spacing([24.0, 5.0]).show(ui, |ui| {
             for (key, does) in keys {
                 ui.label(RichText::new(key).monospace());

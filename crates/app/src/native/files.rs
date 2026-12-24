@@ -116,12 +116,16 @@ impl Dialogs {
         ctx: &Context,
     ) {
         let (out, ctx) = (self.out.clone(), ctx.clone());
-        thread::spawn(move || {
+        let waiting = thread::Builder::new().spawn(move || {
             let path = block_on(answer).map(|file| file.path().to_owned());
             // The window may have closed meanwhile.
             let _ = out.send((question, path));
             ctx.request_repaint();
         });
+        if waiting.is_err() {
+            // As if nothing had been chosen, so that it can be tried again.
+            let _ = self.out.send((question, None));
+        }
     }
 
     /// Pass on what was chosen.
