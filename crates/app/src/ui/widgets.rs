@@ -3,8 +3,8 @@
 use super::signs::{self, Sign};
 use super::theme::{BIG_BUTTON, palette};
 use eframe::egui::{
-    Button, Color32, CursorIcon, EventFilter, FontId, Id, Key, Modifiers, Pos2, Rect, Response,
-    RichText, Role, Sense, Stroke, Ui, Vec2, WidgetInfo, vec2,
+    Button, Color32, CursorIcon, Event, EventFilter, FontId, Id, Key, Modifiers, Pos2, Rect,
+    Response, RichText, Role, Sense, Stroke, Ui, Vec2, WidgetInfo, vec2,
 };
 
 /// Whether a text fits on one line of this width.
@@ -13,6 +13,16 @@ pub fn fits(ui: &Ui, text: &str, font: FontId, width: f32) -> bool {
         .painter()
         .layout_no_wrap(text.into(), font, Color32::PLACEHOLDER);
     line.size().x <= width
+}
+
+/// The longest text to paste, in bytes. Far more would hold the window up while it is
+/// drawn, and no box here needs it.
+const LONGEST_PASTE: usize = 1000;
+
+/// Call this before any box takes the text.
+pub fn drop_long_pastes(ui: &Ui) {
+    let is_long = |event: &Event| matches!(event, Event::Paste(text) if text.len() > LONGEST_PASTE);
+    ui.input_mut(|input| input.events.retain(|event| !is_long(event)));
 }
 
 /// The one button that is the obvious next thing to press.

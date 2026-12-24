@@ -14,6 +14,7 @@ mod steps;
 mod stuck;
 mod to_check;
 mod trust;
+mod typing;
 mod writing;
 
 use clips::phone;
