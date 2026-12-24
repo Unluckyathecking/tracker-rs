@@ -156,6 +156,28 @@ fn a_press_that_waited_while_the_computer_was_busy_settles_nothing() {
     }
 }
 
+/// While the clip plays, the next place and its picture come in one drawing, with nothing in
+/// between.
+#[test]
+fn a_place_that_has_just_come_up_while_playing_has_not_been_seen() {
+    let mut person = person_at_the_first_place();
+    person.tab_to("This is right");
+    let session = person.window.state_mut().desk.session_mut().unwrap();
+    session.play();
+    person.window.step();
+    let session = person.window.state_mut().desk.session_mut().unwrap();
+    session.pause();
+    let at = person.session().frame();
+    assert!(LAST[1..].contains(&at), "{at}");
+    assert!(person.window.state().is_up_to_date());
+    person.window.key_press(Key::Enter);
+    person.window.step();
+    assert_eq!(left(&person), (LAST.to_vec(), at));
+    person.look();
+    person.press(Key::Enter);
+    assert!(!left(&person).0.contains(&at), "after a look");
+}
+
 /// Moving a place says that it is right. The first press of an arrow key shows the last one,
 /// and what comes from the same press, or right after it, comes before a look.
 #[test]
