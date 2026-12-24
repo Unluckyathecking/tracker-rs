@@ -29,6 +29,11 @@ pub fn drop_held(ctx: &Context) {
     });
 }
 
+/// It was for a menu, and says nothing about a tool or about tracking.
+pub fn drop_escape(ctx: &Context) {
+    ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape));
+}
+
 /// It works everywhere, as the window's own button does.
 pub fn quit(ctx: &Context, desk: &mut Desk) {
     if ctx.input_mut(|i| i.consume_shortcut(&QUIT)) {

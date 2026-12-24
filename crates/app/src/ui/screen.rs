@@ -1,6 +1,6 @@
 //! The picture on show.
 
-use super::asking::Pointing;
+use super::asking::{Pointing, is_covered};
 use super::remarks::Headline;
 use super::shown::Shown;
 use super::touch::Drag;
@@ -37,6 +37,11 @@ pub struct Screen {
     pub strip: f32,
     /// How long the keyboard has been free for a yes.
     pub free: Shown,
+    /// Whether the button last went down to close a menu, or for the rest of a double click
+    /// that did. It then means nothing on the video.
+    pub closes: bool,
+    /// How long no menu has been open, once one was.
+    clear: Option<Shown>,
     /// What is being dragged with a tool from the list.
     pub drag: Option<Drag>,
     /// The length has just been drawn and needs a number.
@@ -50,6 +55,21 @@ pub struct Screen {
 }
 
 impl Screen {
+    /// See what the button goes down for. Before anything is drawn, as the menu that a
+    /// click closes is gone by the time the video is.
+    pub fn watch_press(&mut self, ctx: &Context) {
+        let is_covered = is_covered(ctx);
+        if ctx.input(|i| i.pointer.any_pressed()) {
+            self.closes = is_covered || self.clear.is_some_and(|clear| !clear.is_seen());
+        }
+        if is_covered {
+            self.clear = Some(Shown::default());
+        } else if let Some(clear) = &mut self.clear {
+            let double = ctx.options(|options| options.input_options.max_double_click_delay);
+            clear.draw(ctx, double);
+        }
+    }
+
     /// The frame on show. Clicks belong to this one, even if another has been asked
     /// for.
     pub fn shown(&self) -> Option<usize> {
