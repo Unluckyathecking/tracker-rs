@@ -2,6 +2,7 @@
 
 mod doubt;
 mod left_over;
+mod marked;
 mod notes;
 mod runs;
 mod show;
@@ -12,11 +13,13 @@ pub use left_over::LeftOver;
 pub use show::{Quantity, unit};
 
 use crate::calibration::{CLICK_SIGMA, CalibrationError, Mapping};
-use crate::fit::{Datum, Doubt, Fit, FitError, fit_runs_from};
+use crate::fit::{Curve, Datum, Doubt, Fit, FitError, fit_runs_from};
 use crate::geom::{Cov2, Measured, Point};
 use crate::kinematics::{State, Vector};
 use crate::project::{Axis, FitChoice, Mark, Project, TrackedObject, may_be_wrong};
+use marked::Marked;
 use std::collections::BTreeMap;
+use std::f64::consts::TAU;
 use zero::ZeroError;
 
 /// One line of the table.
@@ -66,8 +69,10 @@ pub struct Analysis {
     /// Things the user should know before trusting the numbers, the most serious first.
     pub notes: Vec<String>,
     /// How far out every length may be together, as a fraction, from placing the
-    /// scale.
+    /// scale. Infinite when marks along a ruler set it, as then no one fraction will do.
     pub scale_error: f64,
+    /// Used in its place then.
+    marked: Marked,
     zero: ZeroError,
     /// One sentence on what no uncertainty here covers. Show it in sight beside any value
     /// that a scale changes, and not beside others, such as a period. Empty without a scale.
@@ -86,7 +91,11 @@ impl Project {
             left_out: runs::left_out(self, object, &mapping),
             rows,
             unit: self.calibration.unit().to_owned(),
-            scale_error: self.calibration.scale_uncertainty(),
+            scale_error: self
+                .calibration
+                .scale_uncertainty()
+                .unwrap_or(f64::INFINITY),
+            marked: Marked::new(self, object)?,
             not_covered: self.calibration.not_covered(),
         })
     }
@@ -123,7 +132,24 @@ impl Analysis {
             Quantity::Y => self.placed(row, |v| v.y),
             _ => own,
         };
-        Some(with_scale(placed, self.scale_error, 1))
+        let read = |moved: &Analysis| {
+            // In order of time, so in order of frame.
+            let at = moved.rows.binary_search_by_key(&row.frame, |r| r.frame);
+            Some(quantity.of(&moved.rows[at.ok()?].state)?.value)
+        };
+        Some(self.with_scale(placed, 1, &self.marked.each(read)?))
+    }
+
+    /// Add the error of the scale to a finished value, by the power of length in it.
+    /// All points share it, so it must not go into the errors that a fit weighs them by.
+    /// `moved` is what the value would be for each pair in [`Marked`].
+    fn with_scale(&self, m: Measured, lengths: i32, moved: &[[f64; 2]]) -> Measured {
+        let shared = if moved.is_empty() {
+            m.value * self.scale_error * f64::from(lengths)
+        } else {
+            self.marked.error(moved)
+        };
+        Measured::new(m.value, m.sigma.hypot(shared))
     }
 
     fn placed(&self, row: &Row, along: impl Fn(Vector) -> Measured) -> Measured {
@@ -148,21 +174,9 @@ impl Analysis {
     /// single run gets no note, even if the curve has quite the wrong shape for it.
     pub fn fit_with_notes(&self, choice: FitChoice) -> Result<(Fit, Vec<String>), FitError> {
         let runs = self.runs(choice);
-        let datum = |row: &&Row| {
-            let m = choice.along(row.state.position);
-            Datum {
-                time: row.state.time,
-                value: m.value,
-                sigma: m.sigma,
-            }
-        };
-        let data: Vec<Vec<Datum>> = runs
-            .iter()
-            .map(|run| run.iter().map(datum).collect())
-            .collect();
         let is_zero = |row: &&Row| self.zero.frame == Some(row.frame);
         let zero = runs.first().and_then(|run| run.iter().position(is_zero));
-        let mut found = fit_runs_from(choice.model, &data, 0.0, zero)?;
+        let (mut found, curve) = fit_runs_from(choice.model, &data(choice, &runs), 0.0, zero)?;
         // Separate clicks don't share errors, so few of them hide none. A link that was
         // found still counts: it means the curve is wrong.
         if runs.iter().flatten().all(|row| row.by_hand) {
@@ -175,11 +189,18 @@ impl Analysis {
             Some(_) => clicks,
             None => clicks.hypot(choice.along(self.zero.scatter).sigma),
         };
+        let moved = self.moved_curves(choice, &curve)?;
         let parameters = found.parameters.iter().zip(choice.model.parameters());
-        let parameters = parameters.enumerate().map(|(k, (p, (_, lengths, _)))| {
+        let parameters = parameters.enumerate().map(|(k, (p, (_, lengths, time)))| {
             let shift = if k == 0 { shift } else { 0.0 };
             let placed = Measured::new(p.value, p.sigma.hypot(shift));
-            with_scale(placed, self.scale_error, *lengths)
+            let is_phase = (*lengths, *time) == (0, 0);
+            let near = |q: &Vec<f64>| match q[k] {
+                phase if is_phase => nearest_turn(phase, p.value),
+                other => other,
+            };
+            let moved: Vec<_> = moved.iter().map(|[a, b]| [near(a), near(b)]).collect();
+            self.with_scale(placed, *lengths, &moved)
         });
         let parameters = parameters.collect();
         let notes = self.off_the_curve(choice, &runs, &found);
@@ -219,6 +240,21 @@ impl Analysis {
         Some(format!("The curve uses {places} not been checked. {wrong}"))
     }
 
+    /// The parameters of the same curve for each pair in [`Marked`].
+    fn moved_curves(
+        &self,
+        choice: FitChoice,
+        curve: &Curve,
+    ) -> Result<Vec<[Vec<f64>; 2]>, FitError> {
+        let moved = |moved: &Analysis| {
+            // A place that is lost when the marks move could be anywhere.
+            let is_whole = moved.rows.len() == self.rows.len();
+            let data = data(choice, &moved.runs(choice));
+            is_whole.then(|| curve.moved_to(&data)).flatten()
+        };
+        self.marked.each(moved).ok_or(FitError::Undetermined)
+    }
+
     /// The rows that a curve is drawn through, by run. It goes through the first, the
     /// run that says most about where it is.
     fn runs(&self, choice: FitChoice) -> Vec<Vec<&Row>> {
@@ -247,11 +283,23 @@ impl Analysis {
     }
 }
 
-/// Add the error of the scale to a finished value, by the power of length in it.
-/// All points share it, so it must not go into the errors that a fit weighs them by.
-fn with_scale(m: Measured, scale_error: f64, lengths: i32) -> Measured {
-    let shared = m.value * scale_error * f64::from(lengths);
-    Measured::new(m.value, m.sigma.hypot(shared))
+fn data(choice: FitChoice, runs: &[Vec<&Row>]) -> Vec<Vec<Datum>> {
+    let datum = |row: &&Row| {
+        let m = choice.along(row.state.position);
+        Datum {
+            time: row.state.time,
+            value: m.value,
+            sigma: m.sigma,
+        }
+    };
+    runs.iter()
+        .map(|run| run.iter().map(datum).collect())
+        .collect()
+}
+
+/// A phase just above zero and one just below a whole turn are close.
+fn nearest_turn(phase: f64, to: f64) -> f64 {
+    phase - TAU * ((phase - to) / TAU).round()
 }
 
 impl FitChoice {
