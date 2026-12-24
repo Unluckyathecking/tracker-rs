@@ -19,6 +19,9 @@ const TWO_CLICKS: &str = "The points before and after this gap come from differe
      can be about a pixel apart, and an estimate could be wrong. Place the missing points by hand \
      instead.";
 
+const RULER: &str = "The scale comes from marks along a ruler, and the uncertainty of an estimate \
+     cannot allow for their errors yet. Place the missing points by hand instead.";
+
 const NOT_PLACED: &str =
     "The places in this gap could not be worked out. Check the scale and the axes.";
 
@@ -66,6 +69,9 @@ impl Analysis {
         if gap.missing > LONGEST {
             return Err(TOO_LONG.into());
         }
+        if !self.marked.is_empty() {
+            return Err(RULER.into());
+        }
         let (last, samples) = self.beside(gap)?;
         let frames: Vec<usize> = gap.frames(project, object).collect();
         let (from, scale) = (project.zero().time, project.time_scale());
@@ -103,7 +109,8 @@ impl Analysis {
     }
 
     /// The last point before a gap, and the points to judge the motion by. They must
-    /// share the error of one click.
+    /// share the error of one click, and none of them may be waiting to be checked: one
+    /// wrong place would carry the estimates off with it.
     fn beside(&self, gap: &Gap) -> Result<(&Row, Vec<Sample>), String> {
         let end = self.rows.partition_point(|row| row.frame <= gap.after);
         let (before, after) = self.rows.split_at(end);
@@ -117,8 +124,27 @@ impl Analysis {
         let mut near: Vec<&Row> = before.iter().rev().filter(is_alike).take(SIDE).collect();
         near.reverse();
         near.extend(after.iter().filter(is_alike).take(SIDE));
+        if let Some(why) = unchecked(&near) {
+            return Err(why);
+        }
         Ok((last, near.into_iter().map(sample).collect()))
     }
+}
+
+/// Following often goes wrong just before it loses the object, which is where gaps are.
+fn unchecked(rows: &[&Row]) -> Option<String> {
+    let mut frames = rows.iter().filter(|row| row.to_check).map(|row| row.frame);
+    let first = frames.next()?;
+    Some(match frames.next_back() {
+        None => format!(
+            "The place in frame {first} may be wrong, and nobody has checked it. Check it before \
+             you estimate this gap."
+        ),
+        Some(last) => format!(
+            "Some places from frame {first} to {last} may be wrong, and nobody has checked them. \
+             Check them before you estimate this gap."
+        ),
+    })
 }
 
 fn sample(row: &Row) -> Sample {
