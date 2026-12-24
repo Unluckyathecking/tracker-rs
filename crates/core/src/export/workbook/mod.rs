@@ -4,7 +4,7 @@ mod chart;
 
 use super::{Field, Graph, GraphError, Strip, explanations, strips, warnings};
 use crate::fit::Doubt;
-use crate::table::{CHECK, Table, about_to_check};
+use crate::table::{CHECK, Table};
 use rust_xlsxwriter::{
     Format, FormatAlign, FormatBorder, Workbook, Worksheet, XlsxError, worksheet::ColNum,
     worksheet::RowNum,
@@ -193,7 +193,9 @@ fn write_origin(
     ];
     lines.extend(of_object.iter().map(|words| ("Object", words.as_str())));
     lines.extend(warned.iter().map(|words| ("Best fit", words.as_str())));
-    let to_check = table.any_to_check().then(about_to_check);
+    let of_objects = table.warnings_of_objects().iter();
+    lines.extend(of_objects.map(|words| ("Object", words.as_str())));
+    let to_check = table.about_to_check();
     lines.extend(to_check.iter().map(|words| (CHECK, words.as_str())));
     if let Some(meaning) = &uncertainty {
         lines.push(("Uncertainty", meaning));

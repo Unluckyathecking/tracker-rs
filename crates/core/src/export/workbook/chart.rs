@@ -83,6 +83,7 @@ fn write_words(
     let doubts = doubts_about(table, graph);
     let notes = notes_of([graph.x, graph.y].map(|column| &table.columns()[column]));
     let mut words = warnings(&doubts);
+    words.extend_from_slice(table.warnings_of_objects());
     words.extend(unchecked(table, graph)?);
     words.extend(notes.into_iter().map(str::to_owned));
     words.extend(explanations(&doubts));
