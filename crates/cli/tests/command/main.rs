@@ -149,7 +149,7 @@ fn from_sample_clip_to_g_and_a_table() {
     let covers = [
         "For lengths, speeds and accelerations it",
         "For y0, v0 and a it",
-        "If tracking is off the same way for several frames, values are less certain than stated.",
+        "If tracking is off the same way for several frames, values may be less certain than stated.",
     ];
     assert!(
         covers.iter().all(|text| said.notes.contains(text)),

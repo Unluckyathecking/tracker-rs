@@ -155,7 +155,7 @@ impl Analysis {
     /// too.
     pub fn if_tracking_is_off(&self) -> Option<&'static str> {
         const LESS_CERTAIN: &str = "If tracking is off the same way for several frames, values \
-                                    are less certain than stated.";
+                                    may be less certain than stated.";
         let tracked = self.rows.iter().any(|row| !row.by_hand);
         tracked.then_some(LESS_CERTAIN)
     }

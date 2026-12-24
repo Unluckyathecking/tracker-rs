@@ -157,8 +157,8 @@ fn what_no_uncertainty_covers_is_one_sentence_wherever_there_is_a_scale() {
 
 #[test]
 fn tracking_that_is_off_for_several_frames_is_warned_of_wherever_a_value_is_explained() {
-    let warning = "If tracking is off the same way for several frames, values are less certain \
-                   than stated.";
+    let warning = "If tracking is off the same way for several frames, values may be less \
+                   certain than stated.";
     let by_hand = analyse(&project((0..20).map(|k| (k, mark(k)))));
     let mixed = analyse(&project((0..20).map(|k| {
         let mark = if k < 10 { mark(k) } else { tracked(k, 0) };
