@@ -1,7 +1,7 @@
 //! A table as text that spreadsheets read: tab-separated to paste, CSV to open.
 
 use super::{Field, Strip, explanations, strips, warnings};
-use crate::table::{Decimal, Table};
+use crate::table::{Decimal, Table, about_to_check};
 use unicode_properties::{GeneralCategoryGroup, UnicodeGeneralCategory};
 
 /// Text to copy and paste into a spreadsheet.
@@ -19,9 +19,9 @@ pub fn clipboard(table: &Table, decimal: Decimal) -> String {
 /// set to those languages expect. The mark at the start tells Excel that the
 /// file is UTF-8; without it `±` and `²` come out as other characters.
 ///
-/// What makes a curve doubtful, what the uncertainties mean and the notes of columns are
-/// in the first rows of a last column, so that every line has as many cells. A table
-/// without any of them has no such column.
+/// What makes a curve doubtful, that places are still to be checked, what the
+/// uncertainties mean and the notes of columns are in the first rows of a last column, so
+/// that every line has as many cells. A table without any of them has no such column.
 pub fn csv(table: &Table, decimal: Decimal) -> String {
     let separator = match decimal {
         Decimal::Point => ",",
@@ -42,6 +42,7 @@ fn notes(table: &Table) -> Vec<String> {
     let about = table.about_uncertainties();
     let about = about.filter(|_| !table.coverage().full.is_empty());
     let mut notes = warnings(table.doubts());
+    notes.extend(table.any_to_check().then(about_to_check));
     notes.extend(about);
     notes.extend(table.column_notes().into_iter().map(str::to_owned));
     notes.extend(explanations(table.doubts()));

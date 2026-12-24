@@ -7,6 +7,7 @@ use tracker_core::track::Miss;
 mod by_hand;
 mod following;
 mod settings;
+mod to_check;
 
 fn set_length(s: &mut Session, text: &str) {
     s.draw_line(Point::new(50.0, 100.0), Point::new(50.0, 200.0));
