@@ -6,7 +6,7 @@
 //! taken to be the usual way round, with y a quarter turn anticlockwise from x.
 
 use super::{Ruler, is_in_view, wrapped};
-use crate::calibration::{CLICK_SIGMA, Calibration, CalibrationError, Mapping, Scale};
+use crate::calibration::{Calibration, CalibrationError, Mapping, Scale};
 use crate::geom::{Measured, Point};
 use std::f64::consts::SQRT_2;
 use thiserror::Error;
@@ -98,7 +98,7 @@ pub fn from_two_points(
         return Err(KnownError::SameCoordinates);
     }
     // Both the share of the scale and the turn, in radians, that two slips give.
-    let doubt = CLICK_SIGMA * SQRT_2 / first.pixel.distance(second.pixel);
+    let doubt = now.click_error() * SQRT_2 / first.pixel.distance(second.pixel);
     if doubt > VAGUEST {
         return Err(KnownError::TooClose);
     }
@@ -356,7 +356,7 @@ mod tests {
         for _ in 0..RUNS {
             let mut click = |x, y| {
                 let k = known(x, y);
-                let error = Point::new(rng.gaussian(), rng.gaussian()) * CLICK_SIGMA;
+                let error = Point::new(rng.gaussian(), rng.gaussian()) * plain().click_error();
                 Known {
                     pixel: k.pixel + error,
                     ..k
