@@ -50,6 +50,7 @@ impl Project {
     /// video, and so the same for every object.
     pub fn notes_for_all(&self) -> Vec<String> {
         [
+            self.distance_doubt(),
             unscaled(self),
             unknown_rate(self),
             loose_scale(self),

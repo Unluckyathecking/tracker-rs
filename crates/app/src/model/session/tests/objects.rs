@@ -33,7 +33,7 @@ fn numbers(s: &Session) -> Vec<u32> {
     s.objects().iter().map(|o| o.number).collect()
 }
 
-fn reopened(s: &Session) -> Session {
+pub(super) fn reopened(s: &Session) -> Session {
     let bytes = s.project().to_bytes().unwrap();
     Session::new(Opened {
         project: Project::from_bytes(&bytes).unwrap(),

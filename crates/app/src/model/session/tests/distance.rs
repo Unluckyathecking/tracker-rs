@@ -80,6 +80,27 @@ fn a_no_is_said_wherever_there_are_results_and_changes_no_number() {
 }
 
 #[test]
+fn a_no_is_about_every_object_and_said_once() {
+    let mut s = objects::two();
+    s.set_distance(NEARER).unwrap();
+    s.settle();
+    let doubt = s.project().distance_doubt().unwrap();
+    let is_said_once = |s: &Session| {
+        let told = s.warnings();
+        let said = told.iter().filter(|told| told.contains(&doubt)).count();
+        assert!(said == 1 && told[0] == doubt, "{told:?}");
+    };
+    for place in [0, 1] {
+        s.choose_object(place);
+        is_said_once(&s);
+        assert!(s.table_text().contains(&doubt));
+    }
+    // It has no points and no notes then.
+    s.restart_object(1);
+    is_said_once(&s);
+}
+
+#[test]
 fn without_a_line_there_is_nothing_to_say_about_it() {
     let mut s = session();
     s.skip_length();

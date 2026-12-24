@@ -173,6 +173,72 @@ fn another_unit_changes_the_numbers_and_not_the_lengths() {
     assert_eq!(s.unit(), Some(Unit::Millimetres));
 }
 
+/// All that has a unit and numbers: the columns of the table to save, and the graphs and
+/// curve of each object while it is chosen.
+fn shown(s: &mut Session) -> Vec<(String, String, Vec<Measured>)> {
+    let table = s.table_to_save();
+    let columns = table.columns().iter().map(|column| {
+        let cells = (0..column.len()).filter_map(|row| column.value(row));
+        let cells = cells.map(|cell| Measured::new(cell.value(), cell.half().unwrap_or(0.0)));
+        let name = column.label().to_owned();
+        (name, column.unit.clone(), cells.collect())
+    });
+    let mut all: Vec<_> = columns.collect();
+    for place in [0, 1] {
+        s.choose_object(place);
+        for kind in Kind::ALL {
+            s.draw(kind, Way::Up);
+            let graph = s.graph();
+            let others = s.other_dots().into_iter().flat_map(|(_, dots)| dots);
+            let dots = graph.dots.into_iter().chain(others);
+            let dots = dots.map(|dot| Measured::new(dot.value, dot.sigma));
+            all.push((format!("{kind:?} {place}"), graph.unit, dots.collect()));
+        }
+        let fit = s.fit().unwrap().1.as_ref().unwrap();
+        let unit = s.analysis().unit.clone();
+        all.push((format!("curve {place}"), unit, fit.parameters.to_vec()));
+    }
+    all
+}
+
+/// The unit belongs to the project, but each object has results of its own.
+#[test]
+fn another_unit_is_right_for_every_object() {
+    let mut s = objects::two();
+    s.draw(Kind::Position, Way::Up);
+    for place in [0, 1] {
+        s.choose_object(place);
+        s.set_curve(Some(Model::Parabola));
+    }
+    let (project, text) = (s.project().clone(), s.table_text());
+    let before = shown(&mut s);
+    s.change_unit(Unit::Centimetres);
+    let after = shown(&mut s);
+    assert_eq!(before.len(), after.len());
+    for ((name, unit, one), (_, new, more)) in before.iter().zip(&after) {
+        let (wanted, by) = if unit.starts_with('m') {
+            (format!("c{unit}"), 100.0)
+        } else {
+            (unit.clone(), 1.0)
+        };
+        assert_eq!((new, more.len()), (&wanted, one.len()), "{name}");
+        let same = one.iter().zip(more).all(|(a, b)| is_times(*b, *a, by));
+        assert!(same, "{name}: {one:?} {more:?}");
+    }
+
+    let centimetres = s.table_text();
+    let heading = centimetres.lines().next().unwrap();
+    for name in ["Object A", "Object B"] {
+        assert!(heading.contains(&format!("y ({name}) / cm")), "{heading}");
+    }
+    assert!(!heading.contains("/ m"), "{heading}");
+    assert_eq!(objects::reopened(&s).table_text(), centimetres);
+    s.undo();
+    assert_eq!((s.project(), s.table_text()), (&project, text));
+    s.redo();
+    assert_eq!(s.table_text(), centimetres);
+}
+
 #[test]
 fn the_unit_of_a_rectangle_can_be_changed_too() {
     let mut opened = opened();
