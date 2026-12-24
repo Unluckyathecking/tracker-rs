@@ -318,7 +318,13 @@ fn ask_to_check(project: &Project, stopped: Option<usize>) {
         note(&ask.words);
     }
     let count = project.to_check(0).len();
-    if count > ask.map_or(0, |ask| ask.frames.len()) {
+    let reason = project.objects[0].reason();
+    if let Some(words) = reason.of_run().filter(|_| count > 0) {
+        note(&format!(
+            "{}: {words} Places that have not been checked: {count}.",
+            reason.label()
+        ));
+    } else if count > ask.map_or(0, |ask| ask.frames.len()) {
         note(&not_checked(count));
     }
 }

@@ -196,10 +196,13 @@ impl Session {
             clicked = p.take_back_click(object, following.start);
             if clicked.is_some() {
                 let object = &mut p.objects[object];
-                object.marks.clone_from(&before.marks);
-                object.missed.clone_from(&before.missed);
-                object.left_out.clone_from(&before.left_out);
-                object.to_check.clone_from(&before.to_check);
+                // What the user can set during a run stays.
+                *object = TrackedObject {
+                    name: object.name.clone(),
+                    mass: object.mass,
+                    fit: object.fit,
+                    ..before.clone()
+                };
             }
         });
         if clicked.is_some() {
@@ -253,9 +256,14 @@ impl Session {
             object.marks.retain(|f, m| *f < from || m.run.is_none());
             object.missed.retain(|f| *f < from);
         });
+        self.click_again(self.way_to_mark);
+    }
+
+    /// Be ready for a click where points have just been taken away.
+    pub(super) fn click_again(&mut self, tool: Tool) {
         self.trouble = None;
         self.found_nothing = false;
-        self.use_tool(Some(self.way_to_mark));
+        self.use_tool(Some(tool));
         if !self.is_done(Step::Object) {
             self.step = Step::Object;
         }

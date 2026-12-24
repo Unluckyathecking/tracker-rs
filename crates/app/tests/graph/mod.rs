@@ -422,7 +422,10 @@ fn check(person: &Person<'_>, model: Model, kind: Kind) {
         (Kind::Acceleration, Way::Overall) => "Size of the acceleration (m s⁻²)",
     };
     let points = graph.dots.len();
-    let name = format!("Graph of {named} against time, {points} points");
+    // The sample falls fast, so all but the click are to be checked.
+    let to_check = session.to_check().len();
+    assert_eq!(to_check, session.object().marks.len() - 1, "{what}");
+    let name = format!("Graph of {named} against time, {points} points, {to_check} to check");
     assert!(
         person.window.query_by_label(&name).is_some(),
         "{what}: {name}"

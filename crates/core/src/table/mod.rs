@@ -14,6 +14,7 @@ pub(crate) use unit::superscript;
 pub(crate) use value::scaled;
 
 use crate::fit::Doubt;
+use crate::project::Reason;
 use std::cmp::Ordering;
 use thiserror::Error;
 
@@ -49,6 +50,7 @@ pub struct Table {
     columns: Vec<Column>,
     left_out: Vec<bool>,
     to_check: Vec<bool>,
+    reason: Reason,
     coverage: Coverage,
     doubts: Vec<Doubt>,
     /// Warnings with the names of the objects they are about.
@@ -68,12 +70,13 @@ pub struct Coverage {
 pub const CHECK: &str = "Check this place";
 
 /// What to say beside a table with rows to check.
-pub(crate) fn about_to_check() -> String {
-    format!(
-        "Some places near where the object was lost may be wrong. In a saved table they say yes \
-         under \"{CHECK}\". The uncertainty does not allow \
-         for that."
-    )
+pub(crate) fn about_to_check(reason: Reason) -> String {
+    let wrong = match reason.of_run() {
+        Some(words) => format!("{words} In a saved table, places that have not been checked"),
+        None => "Some places near where the object was lost may be wrong. In a saved table they"
+            .to_owned(),
+    };
+    format!("{wrong} say yes under \"{CHECK}\". The uncertainty does not allow for that.")
 }
 
 #[derive(Clone, Debug, Error, PartialEq, Eq)]
@@ -242,6 +245,7 @@ impl Table {
             columns,
             left_out: vec![false; expected],
             to_check: vec![false; expected],
+            reason: Reason::default(),
             coverage: Coverage::default(),
             doubts: Vec::new(),
             of_objects: Vec::new(),
@@ -345,6 +349,15 @@ impl Table {
         Ok(self)
     }
 
+    /// Say why rows are to check.
+    pub(crate) fn with_reason(self, reason: Reason) -> Self {
+        Self { reason, ..self }
+    }
+
+    pub(crate) fn reason(&self) -> Reason {
+        self.reason
+    }
+
     /// Only these columns, in this order.
     pub fn choose(&self, columns: &[usize]) -> Result<Self, TableError> {
         if columns.is_empty() {
@@ -356,6 +369,7 @@ impl Table {
             columns: chosen?,
             left_out: self.left_out.clone(),
             to_check: self.to_check.clone(),
+            reason: self.reason,
             coverage: self.coverage.clone(),
             doubts: self.doubts.clone(),
             of_objects: self.of_objects.clone(),
@@ -379,6 +393,7 @@ impl Table {
             columns: self.columns.iter().map(|c| c.picked(&rows)).collect(),
             left_out: rows.iter().map(|&r| self.left_out[r]).collect(),
             to_check: rows.iter().map(|&r| self.to_check[r]).collect(),
+            reason: self.reason,
             coverage: self.coverage.clone(),
             doubts: self.doubts.clone(),
             of_objects: self.of_objects.clone(),

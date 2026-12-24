@@ -6,13 +6,13 @@ use super::screen::Screen;
 use super::theme::{is_short, palette};
 use crate::model::{Dot, Session, Tool};
 use eframe::egui::{
-    Button, FontId, Frame, Margin, Painter, Panel, Pos2, Rect, ScrollArea, Sense, Shape, Stroke,
-    Ui, Vec2, containers::menu::MenuButton, pos2, vec2,
+    Button, FontId, Frame, Margin, Painter, Panel, Pos2, Rect, Role, ScrollArea, Sense, Shape,
+    Stroke, StrokeKind, Ui, Vec2, WidgetInfo, containers::menu::MenuButton, pos2, vec2,
 };
 use egui_plot::{PlotPoint, PlotTransform};
 
 /// Room for the controls beside the list, and for each place in it.
-const CONTROLS: f32 = 640.0;
+const CONTROLS: f32 = 680.0;
 const PLACE: f32 = 84.0;
 /// How many buttons the controls are.
 const BUTTONS: usize = 4;
@@ -28,11 +28,11 @@ fn how_many(count: usize) -> String {
 }
 
 /// Says on the graph what the sign means, in the corner that hides the fewest points.
-/// The count is of the chosen object, so with several there is none here.
-pub fn key(ui: &Ui, dots: &[Dot], transform: &PlotTransform, has_several: bool) {
+/// The count is of the chosen object, so with several there is none here. Returns where.
+pub fn key(ui: &Ui, dots: &[Dot], transform: &PlotTransform, has_several: bool) -> Option<Rect> {
     let count = dots.iter().filter(|dot| dot.to_check).count();
     if count == 0 {
-        return;
+        return None;
     }
     let p = palette(ui);
     let painter = ui.painter();
@@ -58,14 +58,36 @@ pub fn key(ui: &Ui, dots: &[Dot], transform: &PlotTransform, has_several: bool) 
         let dots = dots.map(|at| transform.position_from_point(&PlotPoint::from(at)));
         dots.filter(|at| covered.contains(*at)).count()
     };
-    let Some((x, y)) = corners.into_iter().min_by_key(hides) else {
-        return;
-    };
+    let (x, y) = corners.into_iter().min_by_key(hides)?;
     let rect = Rect::from_min_size(pos2(x, y), size);
     painter.rect_filled(rect, 3.0, p.panel.gamma_multiply(0.9));
     let at = rect.left_center() + vec2(13.0, 1.0);
     sign(painter, at, 5.0, Stroke::new(1.5, p.data));
     painter.galley(rect.min + vec2(23.0, 3.0), text, p.ink);
+    Some(rect)
+}
+
+/// In a short window the graph needs the room of the bar. Where nothing worse is known than
+/// that the object moved fast, the bar waits to be asked for.
+fn is_optional(ui: &Ui, session: &Session) -> bool {
+    is_short(ui) && session.is_check_advice() && session.can_check()
+}
+
+/// The key of the graph is the button for the bar, where that is optional.
+pub fn on_key(ui: &Ui, key: Rect, session: &Session, screen: &mut Screen) {
+    // They may all be of another object.
+    if session.to_check().is_empty() || !is_optional(ui, session) {
+        return;
+    }
+    let button = ui.interact(key, ui.scope_id().with("look at places"), Sense::click());
+    let name = "Show the places to check";
+    button.widget_info(|| WidgetInfo::selected(Role::Button, true, screen.checks, name));
+    let look = ui.style().interact_selectable(&button, screen.checks);
+    let edge = Stroke::new(look.bg_stroke.width.max(1.0), look.fg_stroke.color);
+    ui.painter().rect_stroke(key, 3.0, edge, StrokeKind::Inside);
+    if button.on_hover_text(name).clicked() {
+        screen.checks = !screen.checks;
+    }
 }
 
 /// How many there are, where they are, and what to do with the one on show. The buttons come
@@ -75,9 +97,18 @@ pub fn bar(ui: &mut Ui, session: &mut Session, screen: &Screen) {
     if places.is_empty() || !session.can_check() {
         return;
     }
+    if is_optional(ui, session) && !screen.checks {
+        return;
+    }
     let short = is_short(ui);
-    let margin = Margin::symmetric(12, if short { 2 } else { 6 });
-    let frame = Frame::new().fill(palette(ui).alert).inner_margin(margin);
+    let margin = if short {
+        Margin::symmetric(6, 2)
+    } else {
+        Margin::symmetric(12, 6)
+    };
+    let (p, warns) = (palette(ui), !session.is_check_advice());
+    let fill = if warns { p.alert } else { p.card };
+    let frame = Frame::new().fill(fill).inner_margin(margin);
     Panel::bottom("to check")
         .frame(frame)
         .show_separator_line(false)
@@ -86,9 +117,15 @@ pub fn bar(ui: &mut Ui, session: &mut Session, screen: &Screen) {
             if short && !places.contains(&session.frame()) {
                 return brief(ui, session, &places, &words);
             }
-            say(ui, &words, true);
+            say(ui, &words, warns);
             ui.horizontal_wrapped(|ui| {
-                ui.spacing_mut().item_spacing.x = if short { 3.0 } else { 5.0 };
+                let spacing = ui.spacing_mut();
+                spacing.item_spacing.x = 5.0;
+                if short {
+                    // They only just fit in one row, and a second would take from the graph.
+                    spacing.item_spacing.x = 3.0;
+                    spacing.button_padding.x = 4.0;
+                }
                 next(ui, session);
                 controls(ui, session, screen, &places);
                 list(ui, session, &places);
@@ -106,13 +143,19 @@ fn brief(ui: &mut Ui, session: &mut Session, places: &[usize], words: &str) {
         // Nor may it go from a place in the list to one of those buttons.
         ui.skip_ahead_auto_ids(BUTTONS);
         list(ui, session, places);
-        ui.vertical(|ui| say(ui, words, true));
+        let warns = !session.is_check_advice();
+        ui.vertical(|ui| say(ui, words, warns));
     });
 }
 
 /// Every place by its time. They go into a menu if they would not fit.
 fn list(ui: &mut Ui, session: &mut Session, places: &[usize]) {
-    let ink = palette(ui).on_alert;
+    let p = palette(ui);
+    let ink = if session.is_check_advice() {
+        p.ink
+    } else {
+        p.on_alert
+    };
     let (rect, _) = ui.allocate_exact_size(vec2(14.0, 14.0), Sense::hover());
     let at = rect.center() + vec2(0.0, 1.0);
     sign(ui.painter(), at, 6.0, Stroke::new(1.5, ink));
@@ -167,14 +210,14 @@ fn controls(ui: &mut Ui, session: &mut Session, screen: &Screen, places: &[usize
     // place, which the same press may not settle as well. A button that is greyed out would
     // lose the keyboard, so they only ignore a press that comes too soon.
     let is_meant = screen.takes_answers(here);
-    let hint = "Go to a place to check first.";
+    let hint = "First go to a place to check.";
     let mut button = |name: &str, does: &str| {
         let button = ui.add_enabled(can_judge, Button::new(name));
         let button = button.on_hover_text(does).on_disabled_hover_text(hint);
         button.clicked() && is_meant
     };
     if button("This is right", "Keep this place, and go to the next one.") {
-        session.confirm(&[here]);
+        session.confirm();
         session.check_after(here);
     }
     if button("Move", "Then click the middle of the object.") {
@@ -184,12 +227,9 @@ fn controls(ui: &mut Ui, session: &mut Session, screen: &Screen, places: &[usize
         session.remove_point();
         session.check_after(here);
     }
-    let all = ui.button("All are right");
-    if all
-        .on_hover_text("Keep all of them. Look at each one first.")
-        .clicked()
-    {
-        session.confirm(places);
+    let does = "Take away the places to check, from this one on, and click the object in one frame after another.";
+    if button("Remove these and mark by hand", does) {
+        session.mark_to_check();
     }
 }
 
@@ -200,6 +240,14 @@ mod tests {
     use egui_kittest::Harness;
     use egui_kittest::kittest::{NodeT, Queryable};
 
+    /// What only makes sense at a place to check.
+    const JUDGE: [&str; 4] = [
+        "This is right",
+        "Move",
+        "Remove",
+        "Remove these and mark by hand",
+    ];
+
     #[test]
     fn nobody_can_judge_a_place_without_its_picture() {
         let mut session = followed(20..FRAMES);
@@ -208,7 +256,7 @@ mod tests {
         let mut window = Harness::builder()
             .with_size([1366.0, 768.0])
             .build_ui_state(|ui, session| bar(ui, session, &Screen::default()), session);
-        for name in ["This is right", "Move", "Remove"] {
+        for name in JUDGE {
             window.get_by_label(name).click();
             window.run();
             let session = window.state();
@@ -218,11 +266,43 @@ mod tests {
         // Elsewhere there is nothing to judge.
         window.state_mut().show(0);
         window.run();
-        for name in ["This is right", "Move", "Remove"] {
+        for name in JUDGE {
             let button = window.get_by_label(name);
             assert!(button.accesskit_node().is_disabled(), "{name}");
         }
         let next = window.get_by_label("Next place to check");
         assert!(!next.accesskit_node().is_disabled());
+    }
+
+    #[test]
+    fn a_long_list_scrolls_and_leaves_room_for_the_buttons() {
+        let size = [683.0, 384.0];
+        let mut window = Harness::builder().with_size(size).build_ui_state(
+            |ui, session| bar(ui, session, &Screen::default()),
+            followed(1..2),
+        );
+        let all = window.state().to_check();
+        assert_eq!(all.len(), FRAMES - 2);
+        window.state_mut().check_after(0);
+        window.run();
+        window.get_by_label("To check (58)").click();
+        window.run();
+        let places = window.query_all_by_label_contains("Place to check at");
+        let rects: Vec<Rect> = places.map(|place| place.rect()).collect();
+        assert!((3..12).contains(&rects.len()), "{rects:?}");
+        let whole = Rect::from_min_size(Pos2::ZERO, size.into());
+        let button = window.get_by_label("Remove these and mark by hand").rect();
+        assert!(whole.contains_rect(button), "{button:?}");
+        // All of them are in one row.
+        for name in ["Next place to check", "To check (58)"] {
+            let other = window.get_by_label(name).rect();
+            assert!((other.center().y - button.center().y).abs() < 1.0, "{name}");
+        }
+        let third = window.state().clock(all[2]);
+        window
+            .get_by_label(&format!("Place to check at {third}"))
+            .click();
+        window.run();
+        assert_eq!(window.state().frame(), all[2]);
     }
 }

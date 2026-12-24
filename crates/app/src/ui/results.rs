@@ -47,6 +47,9 @@ pub fn show(ui: &mut Ui, session: &mut Session, screen: &mut Screen, room: f32, 
     let headline = screen.headline.as_ref().or(here.as_ref());
     let cut = headline.is_some_and(|headline| headline.is_cut);
     let mut has_button = has_detail(session, &remarks, cut);
+    let is_told = |remark: &Remark| headline.is_some_and(|headline| headline.tells(remark));
+    let rest = remarks.iter().filter(|remark| cut || !is_told(remark));
+    let rest: Vec<&Remark> = rest.collect();
     ui.horizontal_wrapped(|ui| {
         main_number(ui, session);
         // After a long number it would take a row of its own from the graph.
@@ -70,12 +73,10 @@ pub fn show(ui: &mut Ui, session: &mut Session, screen: &mut Screen, room: f32, 
         left_out(ui, session);
     }
     if open {
-        let from = if cut { 0 } else { 1 };
-        let rest = remarks.get(from..).unwrap_or_default();
         let is_asked_for = screen.detail == Some(true);
         let above = ui.cursor().top() - top + names;
         let height = room_for_detail(ui, room, above, is_asked_for);
-        detail(ui, session, rest, height);
+        detail(ui, session, &rest, height);
     }
 }
 
@@ -123,7 +124,7 @@ fn has_detail(session: &Session, remarks: &[Remark], cut: bool) -> bool {
 
 /// What explains the numbers. It scrolls if there is little room, so that the graph
 /// keeps the rest.
-fn detail(ui: &mut Ui, session: &mut Session, remarks: &[Remark], height: f32) {
+fn detail(ui: &mut Ui, session: &mut Session, remarks: &[&Remark], height: f32) {
     // A deeper one would dim the only line that shows in a short window.
     ui.spacing_mut().scroll.fade.size = 6.0;
     ScrollArea::vertical()

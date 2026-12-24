@@ -158,7 +158,9 @@ fn neighbours_that_miss_the_curve_together_are_told() {
 /// The last places before the object was lost may be wrong already.
 #[test]
 fn a_curve_through_places_to_check_says_so_beside_its_number() {
-    const WHY: &str = "The curve uses 5 unchecked places.";
+    // It is fast before it goes behind the post, so this comes before how many there are.
+    const WHY: &str =
+        "The object was lost, and it moved fast for its size, so some places may be wrong.";
     const ASK: &str = "Check the last 5 places before this.";
     let folder = new_folder("unchecked");
     let clip = clips::hidden(&folder);

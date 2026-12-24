@@ -303,6 +303,8 @@ fn all_is_as_before_the_click_when_nothing_was_followed() {
     let ends: [fn(&mut Session); 2] = [Session::follow_ended, Session::stop];
     for end in ends {
         let mut s = with_work();
+        // No place from the click on is to check any more, which takes the reason away.
+        s.edit("", |p| p.objects[0].hard_to_follow = true);
         let before = s.object().clone();
         assert!(before.marks.range(11..).count() > 5 && before.marks[&10].run.is_none());
         lose_at_once(&mut s, circle(place(10)), end);

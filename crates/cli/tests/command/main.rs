@@ -13,7 +13,9 @@ use tracker_core::demo;
 use tracker_core::fit::Model;
 use tracker_core::geom::Point;
 use tracker_core::image::Yuv;
-use tracker_core::project::{Axis, BEFORE_A_MISS, Clip, FitChoice, Mark, Project, TrackedObject};
+use tracker_core::project::{
+    Axis, BEFORE_A_MISS, Clip, FAST, FitChoice, Mark, Project, TrackedObject,
+};
 use tracker_core::synth::{Pose, Scene};
 use tracker_core::video::{Codec, encode};
 
@@ -511,6 +513,21 @@ fn an_object_found_again_leaves_places_to_check() {
 }
 
 #[test]
+fn every_place_of_a_fast_object_is_to_check() {
+    let folder = Folder::with_clip("fast");
+    let said = folder.works(&with(&["--fit", "y=parabola", "--project", "a"]));
+    let project = Project::open(&folder.0.join("a")).unwrap();
+    // All but the click.
+    let count = demo::FRAMES - 1;
+    assert_eq!(project.to_check(0).len(), count);
+    let warning = format!("Note: {FAST} Places that have not been checked: {count}.");
+    assert_eq!(said.notes.matches(&warning).count(), 1, "{}", said.notes);
+    assert!(said.results.contains(FAST), "{}", said.results);
+    let all = said.notes + &said.results;
+    assert!(!all.contains("was lost"), "{all}");
+}
+
+#[test]
 fn places_near_a_loss_are_to_check_until_confirmed() {
     let folder = Folder::new("lost");
     write_rolling(&folder, "a.mkv", 20..40);
@@ -518,10 +535,16 @@ fn places_near_a_loss_are_to_check_until_confirmed() {
     let ask = format!("Check the last {BEFORE_A_MISS} places before this. {unsure}");
     let warning = format!("Warning: The curve uses {BEFORE_A_MISS} unchecked places. {unsure}");
     let track = "track a.mkv --at 100,200 --fit x=line --project a";
-    let said = folder.works(&track.split(' ').collect::<Vec<_>>()).notes;
+    let all = folder.works(&track.split(' ').collect::<Vec<_>>());
+    // Straight under the numbers, even if only the results are kept.
+    assert!(
+        all.results.ends_with(&format!("\n{warning}\n")),
+        "{}",
+        all.results
+    );
+    let said = all.notes;
     let mut after = said.lines().skip_while(|line| !line.starts_with("Stopped"));
     assert_eq!(after.nth(1), Some(ask.as_str()), "{said}");
-    assert_eq!(said.matches(&warning).count(), 1, "{said}");
     // Those places were just pointed out.
     assert!(!said.contains("near where the object was lost"), "{said}");
 

@@ -1,13 +1,13 @@
 //! Places that following may have got wrong: which are marked, for how long, and what is said.
 
 use tracker_core::analysis::Analysis;
-use tracker_core::export::{clipboard, csv};
+use tracker_core::export::{Graph, clipboard, csv, svg};
 use tracker_core::fit::Model;
 use tracker_core::follow::{GIVE_UP, Step};
 use tracker_core::geom::{Cov2, Point};
 use tracker_core::image::Yuv;
 use tracker_core::project::{
-    Axis, BEFORE_A_MISS, Clip, ClipRange, FitChoice, Mark, Project, TrackedObject,
+    Axis, BEFORE_A_MISS, Clip, ClipRange, FAST, FitChoice, Mark, Project, TrackedObject,
 };
 use tracker_core::table::Decimal;
 use tracker_core::track::Miss;
@@ -28,9 +28,10 @@ fn empty() -> Project {
     project
 }
 
+/// It never moves fast for its size, which would be a reason of its own to doubt a run.
 fn by_hand(frame: usize) -> Mark {
     let t = frame as f64 / 30.0;
-    Mark::by_hand(t, Point::new(100.0 + 90.0 * t, 50.0 + 80.0 * t * t), 6.0)
+    Mark::by_hand(t, Point::new(100.0 + 90.0 * t, 50.0 + 80.0 * t * t), 8.0)
 }
 
 /// Click in frame `start` and follow; see [`go_on`].
@@ -172,7 +173,9 @@ fn everything_found_again_after_a_miss_is_to_check() {
         .chain(27..29)
         .collect();
     assert_eq!(project.to_check(0), both);
-    assert_eq!(project.check_before(0, 29).unwrap().frames, both);
+    // It asks for the last of them only.
+    let last = &both[both.len() - BEFORE_A_MISS..];
+    assert_eq!(project.check_before(0, 29).unwrap().frames, last);
     // Places that are right already are not asked for again.
     project.confirm(0, &[24]);
     assert_eq!(project.check_before(0, 29).unwrap().frames, [25, 27, 28]);
@@ -336,4 +339,52 @@ fn every_table_marks_places_to_check_while_there_are_any() {
     let copied = clipboard(&analysis.table(), Decimal::Point);
     let about = analysis.about_uncertainties() + &analysis.csv() + &copied;
     assert!(!about.contains("may be wrong"), "{about}");
+}
+
+#[test]
+fn an_object_that_is_hard_to_follow_has_its_reason_beside_every_value() {
+    let mut project = followed(0, &".".repeat(FRAMES - 1));
+    let object = &mut project.objects[0];
+    object.hard_to_follow = true;
+    // Without a place to check there is nothing to say.
+    assert_eq!(warning(&project, curve(None)), None);
+    project.objects[0].to_check = (0..FRAMES).collect();
+    let count = FRAMES - 1;
+    assert_eq!(project.to_check(0).len(), count);
+    assert_eq!(
+        warning(&project, curve(None)),
+        Some(format!(
+            "{FAST} The curve uses {count} unchecked places, {UNSURE}"
+        ))
+    );
+    let analysis = analyse(&project);
+    let shown = format!(
+        "{FAST} In a saved table, places that have not been checked say yes under \"Check this \
+         place\". The uncertainty does not allow for that."
+    );
+    assert!(analysis.about_uncertainties().ends_with(&shown));
+    for lines in written(&analysis) {
+        let told = lines.iter().filter(|line| line.last() == Some(&shown));
+        assert_eq!(told.count(), 1, "{lines:?}");
+    }
+    // It was never lost, so nothing may say so.
+    let table = analysis.table();
+    let (graph, _) = Graph::of_fit(&analysis, curve(None), Decimal::Point).unwrap();
+    let drawn = svg(&table, &graph, Decimal::Point).unwrap();
+    let all = drawn + &analysis.csv() + &analysis.about_uncertainties();
+    assert!(!all.contains("lost"), "{all}");
+}
+
+/// Nobody looks at forty places when asked for them at once.
+#[test]
+fn no_more_than_the_last_few_places_are_asked_for_at_once() {
+    let mut project = followed(0, &".".repeat(FRAMES - 1));
+    project.objects[0].to_check = (0..FRAMES).collect();
+    let ask = project.check_before(0, FRAMES).unwrap();
+    let last: Vec<usize> = (FRAMES - BEFORE_A_MISS..FRAMES).collect();
+    assert_eq!(ask.frames, last);
+    assert!(
+        ask.words
+            .starts_with("Check the last 5 places before this. ")
+    );
 }
