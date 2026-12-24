@@ -56,7 +56,11 @@ pub enum Miss {
     Tied,
     /// It may be something else that looks the same.
     Ambiguous,
+    /// The outline has reached the edge. An outline taken too big does so while the
+    /// object is still inside, so nothing is said of the object.
     Edge,
+    /// The same, but the outline was already past the edge at the click.
+    Outline,
     Vague,
 }
 
@@ -66,7 +70,8 @@ impl fmt::Display for Miss {
             Self::Unlike => "Nothing here looks enough like the object.",
             Self::Tied => "Two places look equally like the object.",
             Self::Ambiguous => "This could be something else that looks like the object.",
-            Self::Edge => "The object is at the edge of the picture.",
+            Self::Edge => "The outline has reached the edge of the picture.",
+            Self::Outline => "The outline reaches past the edge of the picture.",
             Self::Vague => "The object is too faint to place within a pixel.",
         })
     }
@@ -167,7 +172,7 @@ impl Tracker {
             Ok(fix) => self.accept(image, time, &fix),
             Err(Miss::Unlike) if self.at_edge(&image, expected) => {
                 self.misses += 1;
-                return Err(Miss::Edge);
+                return Err(self.edge());
             }
             Err(_) => self.misses += 1,
         }
@@ -298,6 +303,16 @@ impl Tracker {
         x < r || y < r || x > image.width as f64 - r || y > image.height as f64 - r
     }
 
+    /// Every place accepted has the whole outline inside, so it can only have been past
+    /// the edge where it was last seen if that was the click.
+    fn edge(&self) -> Miss {
+        if self.at_edge(&self.last, self.known.pose) {
+            Miss::Outline
+        } else {
+            Miss::Edge
+        }
+    }
+
     fn look(
         &self,
         image: &Yuv,
@@ -330,7 +345,7 @@ impl Tracker {
         if fix.score < needed || resized {
             Err(Miss::Unlike)
         } else if self.at_edge(image, pose) {
-            Err(Miss::Edge)
+            Err(self.edge())
         } else if fix.cov.sigma_max() > MAX_SIGMA {
             Err(Miss::Vague)
         } else {
