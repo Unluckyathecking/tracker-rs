@@ -1,0 +1,61 @@
+name: Crowded lab
+on:
+  push:
+    branches: [pictures-lab]
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup show active-toolchain || rustup toolchain install
+      - name: The crowded picture
+        run: |
+          mkdir -p out
+          cat >> crates/core/tests/export_results.rs <<'RUST'
+          #[test]
+          fn save_crowded() {
+              use tracker_core::export::FitValue;
+              use tracker_core::table::{Coverage, Value};
+              let analysis = analyse(&bounce());
+              let table = analysis.table();
+              let brief = format!("{} If tracking is off the same way for several frames, values are less certain than stated.", analysis.not_covered);
+              let table = table.clone().with_coverage(Coverage { brief, ..table.coverage().clone() }).with_left_out(3, true).unwrap();
+              let value = |symbol: &str, unit: &str, v: f64, h: f64| FitValue { symbol: symbol.into(), unit: unit.into(), value: Value::new(v, Some(h)).unwrap().at_least() };
+              let graph = Graph {
+                  title: "Velocity of a ball that bounces on the floor of the sports hall".into(),
+                  x: Analysis::TIME_COLUMN,
+                  y: Quantity::Vy.column(),
+                  best_fit: Some(BestFit {
+                      equation: "vy = u + a t".into(),
+                      values: vec![value("u", "m/s", 1.09, 0.02), value("a", "m/s^2", -9.71, 0.21)],
+                      curve: vec![(0.03, 0.8), (0.2, -0.87)],
+                      doubts: vec![Doubt::Misses, Doubt::TooShort],
+                  }),
+              };
+              for width in [200, 400, 1200] {
+                  let file = png(&table, &graph, Decimal::Point, width).unwrap();
+                  nothing_reaches_the_edge(&file);
+                  std::fs::write(format!("../../out/crowded-{width}.png"), file).unwrap();
+              }
+              words_are_above_the_axes(&svg(&table, &graph, Decimal::Point).unwrap());
+          }
+          RUST
+          cargo test -p tracker-core --locked --test export_results save_crowded 2>&1 | grep -E "^error|^test |panicked|-->" -A4
+          git checkout -q crates; ls -l out
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: files
+          path: out
+      - name: The last row
+        if: always()
+        run: |
+          sed -i '/pixels.fill/d; s/{Color, /{/' crates/core/src/export/graph/picture.rs
+          echo "VARIANT last row see-through"; git diff --stat | tail -1
+          cargo test -p tracker-core --locked --test export_graph --no-fail-fast 2>&1 | grep -E "^error|^test .*FAILED|panicked" -A1 || true
+          exit 1 # so that the log is kept
