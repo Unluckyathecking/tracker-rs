@@ -184,6 +184,61 @@ fn what_is_wrong_with_a_curve_stays_in_sight_beside_its_numbers() {
     }
 }
 
+/// A line through a fall says nothing true about it, however small its uncertainty.
+#[test]
+fn a_curve_that_misses_its_points_says_so_and_has_no_plus_or_minus() {
+    const WHY: &str = "The curve misses the points by far";
+    for size in [LAPTOP_AT_200, LAPTOP] {
+        let mut person = Person::at(size);
+        graph_the_sample(&mut person);
+        person.click("Parabola");
+        assert!(!person.sees(WHY), "at {size}");
+        let name = |long: &'static str, short| if size == LAPTOP { long } else { short };
+        assert!(text(&person, name("Acceleration a = ", "a = ")).contains('±'));
+
+        person.click("Straight line");
+        assert!(person.sees(WHY), "at {size}");
+        // Lines cannot end at some of the spaces, but they read the same.
+        let spaced = |text: String| text.replace('\u{a0}', " ");
+        let number = spaced(text(&person, name("Velocity v = ", "v = ")));
+        assert!(!number.contains('±'), "{number}");
+        assert!(number.contains(", uncertainty at least "), "{number}");
+        let scale = LAPTOP.x / size.x;
+        let height = scale * person.graph_height();
+        assert!(height >= 250.0, "{height} at {size}");
+
+        // The strip above is needed for something else now, but the warning stays.
+        person.click("Move point");
+        assert!(person.sees(WHY), "at {size}");
+        person.click("Done");
+
+        if size == LAPTOP_AT_200 {
+            person.click("More detail");
+        }
+        assert!(person.sees("Each uncertainty is only a lower limit."));
+        assert!(!person.sees("± gives a 95 % interval"));
+        let other = spaced(text(&person, "Position at t = 0: y0 = "));
+        assert!(other.contains(", uncertainty at least "), "{other}");
+    }
+}
+
+/// Or "1.3 m s⁻¹" could be read as "1.3 m".
+#[test]
+fn a_number_and_its_unit_stay_on_one_line() {
+    let mut person = Person::at(LAPTOP_AT_200);
+    graph_the_sample(&mut person);
+    person.click("Straight line");
+    let told = shapes(&person).into_iter().find_map(|shape| match shape {
+        Shape::Text(text) if text.galley.text().starts_with("v = ") => Some(text.galley),
+        _ => None,
+    });
+    let lines: Vec<String> = told.unwrap().rows.iter().map(|row| row.text()).collect();
+    assert!(lines.len() > 1, "{lines:?}");
+    let whole = |line: &String| line.trim_end().trim_end_matches(',').ends_with("s⁻¹");
+    assert!(lines.iter().all(whole), "{lines:?}");
+    assert!(lines.iter().all(|line| line.len() > 8), "{lines:?}");
+}
+
 /// Curves are fitted to the positions, whichever graph is on show.
 #[test]
 fn a_curve_has_the_same_numbers_on_every_graph() {
