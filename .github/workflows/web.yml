@@ -2,9 +2,11 @@ name: Web
 
 on:
   push:
+    branches: [main]
     paths: [crates/core/**, crates/web/**, web/**, Cargo.*, rust-toolchain.toml, .github/workflows/web.yml]
   pull_request:
     paths: [crates/core/**, crates/web/**, web/**, Cargo.*, rust-toolchain.toml, .github/workflows/web.yml]
+  # For a branch that has no pull request yet.
   workflow_dispatch:
 
 permissions:
@@ -17,8 +19,6 @@ concurrency:
 jobs:
   # A browser has no files, threads or processes, so the core must do without.
   core:
-    # Branches of this repository are checked when they are pushed.
-    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.fork
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
