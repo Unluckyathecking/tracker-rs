@@ -81,7 +81,22 @@ impl<'a> Scatter<'a> {
     }
 
     /// Uncertainty of a sum of such shares, never less than for separate errors.
+    ///
+    /// If the points miss the curve by far, it is only a lower limit. What they leave is then
+    /// the wrong shape and not noise, so it can't be judged as noise, and allowing for that
+    /// would make the limit too high to be true. An ordinary fit gives the least it can be.
     pub fn of(&self, shares: &DVector<f64>) -> Spread {
+        let seen = self.seen(shares);
+        if !self.misses_by_far() {
+            return seen;
+        }
+        Spread {
+            sigma: shares.norm() * (self.meeting.chi2() / self.freedom as f64).sqrt(),
+            ..seen
+        }
+    }
+
+    fn seen(&self, shares: &DVector<f64>) -> Spread {
         let size = shares.norm();
         let separate = Spread {
             sigma: size * self.separate(),

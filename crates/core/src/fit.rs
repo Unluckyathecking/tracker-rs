@@ -211,7 +211,8 @@ pub(crate) fn fit_runs_from<R: AsRef<[Datum]>>(
     let (best, change) = origin::moved(model, &best, first - start);
     let spread = |k| {
         let mut shares = scatter.shares(&change.row(k).transpose());
-        if let (0, Some(zero)) = (k, zero) {
+        // Points that miss the curve by far don't show how far off a single one of them is.
+        if let (0, Some(zero), false) = (k, zero, scatter.misses_by_far()) {
             shares[zero] -= runs[0][zero].sigma;
         }
         scatter.of(&shares)
