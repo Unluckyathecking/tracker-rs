@@ -46,6 +46,8 @@ struct Case {
     shutter: f64,
     /// Click up to a pixel out, and let the tracker judge the size.
     rough_click: bool,
+    /// How far from the middle the click is, in pixels, in a direction drawn for each clip.
+    click_off: f64,
 }
 
 const BASE: Case = Case {
@@ -59,6 +61,7 @@ const BASE: Case = Case {
     marked: true,
     shutter: 0.0,
     rough_click: false,
+    click_off: 0.0,
 };
 
 impl Case {
@@ -73,7 +76,13 @@ impl Case {
             self.noise,
             self.spin,
             self.shutter,
-            if self.rough_click { "rough" } else { "exact" },
+            if self.rough_click {
+                "rough".to_string()
+            } else if self.click_off > 0.0 {
+                format!("{}px", self.click_off)
+            } else {
+                "exact".to_string()
+            },
             if self.marked { "" } else { " plain ball" },
         )
     }
@@ -156,6 +165,10 @@ impl Case {
         if self.rough_click {
             target.at = target.at + Point::new(rng.uniform() - 0.5, rng.uniform() - 0.5) * 2.0;
             target.radius = None;
+        }
+        if self.click_off > 0.0 {
+            let way = std::f64::consts::TAU * rng.uniform();
+            target.at = target.at + Point::new(way.cos(), way.sin()) * self.click_off;
         }
         let name = self.name();
         let video = Video::open(file).expect("a clip just written opens");
@@ -333,6 +346,30 @@ fn plain_cases() -> Vec<Case> {
     cases
 }
 
+/// Clicks further and further from the middle of the ball.
+fn click_cases() -> Vec<Case> {
+    let mut cases = Vec::new();
+    for codec in [("exact", EXACT), ("phone", PHONE)] {
+        for radius in [12.0, 24.0] {
+            for click_off in [0.0, 0.1, 0.3, 1.0] {
+                let base = Case {
+                    codec,
+                    radius,
+                    click_off,
+                    ..BASE
+                };
+                cases.push(base);
+                cases.push(Case {
+                    spin: 0.0,
+                    marked: false,
+                    ..base
+                });
+            }
+        }
+    }
+    cases
+}
+
 /// Every clip, over all the processors, printed in order.
 fn made(cases: &[Case]) {
     let total = cases.len() * REPEATS;
@@ -366,6 +403,7 @@ fn main() {
     match args[..] {
         ["made"] => made(&cases()),
         ["made", "more"] => made(&more_cases()),
+        ["made", "clicks"] => made(&click_cases()),
         ["made", "plain"] => made(&plain_cases()),
         ["follow", file, frame, x, y, radius, end] => {
             let number = |text: &str| text.parse::<f64>().expect("a number");

@@ -1,7 +1,7 @@
 name: Links
 on:
   push:
-    branches: [link-lab]
+    branches: [link-lab-click]
 permissions:
   contents: read
 concurrency:
@@ -27,11 +27,11 @@ jobs:
           /usr/bin/python3 measure/links.py known.csv | tee known.txt
       - run: |
           ffmpeg -version | head -1
-          time target/release/examples/links made plain >made.csv
+          time target/release/examples/links made clicks >made.csv
           wc -l made.csv
       - run: |
           /usr/bin/python3 measure/links.py made.csv | tee made.txt
-          /usr/bin/python3 measure/summary.py made.csv "rate=30 noise=2 spin=0 shutter=0 click=exact plain ball" | tee summary.txt
+          /usr/bin/python3 measure/cause.py made.csv | tee cause.txt
       - if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -39,6 +39,6 @@ jobs:
           path: |
             known.txt
             made.txt
-            summary.txt
+            cause.txt
             made.csv
           retention-days: 7
