@@ -34,8 +34,8 @@ const LEAST: f64 = 0.1;
 
 /// The errors of single places.
 pub(super) struct Noise {
-    /// Real scatter over the stated.
-    level: f64,
+    /// Real scatter over the stated, or each point's own if there are too few to see links.
+    level: Option<f64>,
     /// Correlation between the errors of neighbouring frames.
     link: f64,
     /// Usual time between frames.
@@ -47,11 +47,11 @@ pub(super) struct Noise {
 }
 
 impl Noise {
-    /// Separate errors of a known size.
-    pub(super) fn separate(runs: &[Vec<Datum>], level: f64) -> Self {
+    /// Separate errors, of the size that each point has.
+    pub(super) fn separate(runs: &[Vec<Datum>]) -> Self {
         let steps = runs.iter().flat_map(|run| run.windows(2));
         Self {
-            level,
+            level: None,
             link: 0.0,
             step: median(steps.map(|p| p[1].time - p[0].time).collect()),
             fair: 1.0,
@@ -59,9 +59,9 @@ impl Noise {
         }
     }
 
-    /// `few` is the scatter to use when there are too few points to see links.
-    pub(super) fn judge(runs: &[Vec<Datum>], few: f64) -> Self {
-        let separate = Self::separate(runs, few);
+    /// Errors that may be linked, or separate ones if there are too few points to see.
+    pub(super) fn judge(runs: &[Vec<Datum>]) -> Self {
+        let separate = Self::separate(runs);
         let step = separate.step;
         let stretches: Vec<Vec<Stretch>> = runs.iter().map(|run| cut(run, STRETCH)).collect();
         let usual = usual_half(stretches.iter().flatten(), STRETCH, step);
@@ -92,9 +92,9 @@ impl Noise {
             .filter(|link| *link > CLEAR_LINK / (points as f64).sqrt())
             .unwrap_or(0.0);
         let left = EXPECTED.own(link);
+        let level = (own / (count * left)).sqrt().max(LEAST);
         Self {
-            level: (own / (count * left)).sqrt().max(LEAST)
-                * small_sample_widening_between(spare_points(&good)),
+            level: Some(level * small_sample_widening_between(spare_points(&good))),
             link,
             step,
             fair: left / (STRETCH - POWERS) as f64,
@@ -114,12 +114,16 @@ impl Noise {
     fn variance(&self, points: &[Datum], fades: &[f64], weights: impl Iterator<Item = f64>) -> f64 {
         let (mut sum, mut last, mut carried) = (0.0, 0.0, 0.0);
         for ((weight, point), fade) in weights.zip(points).zip(fades) {
-            let part = weight * point.sigma;
+            let part = weight * point.sigma * self.level_at(point);
             carried = (carried + last) * fade;
             sum += part * (part + 2.0 * carried);
             last = part;
         }
-        sum.max(0.0) * self.level * self.level
+        sum.max(0.0)
+    }
+
+    fn level_at(&self, point: &Datum) -> f64 {
+        self.level.unwrap_or(point.noise)
     }
 }
 
@@ -151,6 +155,7 @@ impl Expected {
                 time: i as f64,
                 value: 0.0,
                 sigma: 1.0,
+                noise: 1.0,
             })
             .collect();
         let half = (STRETCH - 1) as f64 / 2.0;
@@ -281,7 +286,7 @@ impl<'a> Bends<'a> {
         let misfit = holding.map_or(0.0, |first| self.stretches[first].misfit());
         // Nothing smooth fits near a bounce, so its misfit counts as scatter there.
         let rougher = if misfit > self.noise.worst {
-            (misfit / self.noise.fair / self.noise.level.powi(2)).max(1.0)
+            (misfit / self.noise.fair / self.noise.level_at(&self.points[i]).powi(2)).max(1.0)
         } else {
             1.0
         };
