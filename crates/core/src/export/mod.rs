@@ -10,6 +10,7 @@ pub use graph::{BestFit, FONT_LICENCE, FitValue, Graph, GraphError, png, svg};
 pub use text::{clipboard, csv};
 pub use workbook::{Origin, WorkbookError, xlsx};
 
+use crate::fit::Doubt;
 use crate::table::{Cells, Column, Table, Value};
 
 /// One cell of a spreadsheet.
@@ -25,6 +26,19 @@ enum Field<'a> {
 struct Strip<'a> {
     heading: String,
     fields: Vec<Field<'a>>,
+}
+
+/// Doubts that mean the values of a curve may be worth little.
+fn warnings(doubts: &[Doubt]) -> Vec<String> {
+    let serious = doubts.iter().filter(|doubt| doubt.is_warning());
+    serious.map(|doubt| format!("Warning: {doubt}")).collect()
+}
+
+/// The other doubts, which belong with what is said about uncertainties.
+fn explanations(doubts: &[Doubt]) -> Vec<String> {
+    let others = doubts.iter().filter(|doubt| !doubt.is_warning());
+    let others = others.filter(|doubt| doubt.is_worth_saying(doubts));
+    others.map(Doubt::to_string).collect()
 }
 
 /// Lay a table out as a spreadsheet. Uncertainties get a column of their own, and

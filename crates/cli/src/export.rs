@@ -8,7 +8,9 @@ use crate::{parse, report};
 use anyhow::{Context, Result, anyhow, bail, ensure};
 use clap::Args;
 use std::path::PathBuf;
+use tracker_core::export::csv as csv_file;
 use tracker_core::project::{Project, ProjectError, TrackedObject, quoted};
+use tracker_core::table::Decimal;
 
 #[derive(Args)]
 pub struct Options {
@@ -38,25 +40,25 @@ pub fn run(options: &Options) -> Result<()> {
     );
     report::notes(&analysis.notes);
     report::notes(&[analysis.about_uncertainties()]);
-    let curve = match object.fit.map(|choice| report::curve(&analysis, choice)) {
+    let (curve, table) = match object.fit.map(|choice| report::curve(&analysis, choice)) {
         Some(Ok(curve)) => {
             curve.print_notes();
-            curve.text
+            (curve.text, curve.table)
         }
         Some(Err(why)) => {
             note(&format!("Note: The curve does not fit. {why}"));
-            String::new()
+            (String::new(), analysis.table())
         }
-        None => String::new(),
+        None => (String::new(), analysis.table()),
     };
     let Some(csv) = &options.csv else {
         // Only the table, so that it can go straight into another program.
         if !curve.is_empty() {
             note(curve.trim_end());
         }
-        return print(&report::piped(&analysis));
+        return print(&report::piped(&table));
     };
-    write_new(csv, analysis.csv().as_bytes())?;
+    write_new(csv, csv_file(&table, Decimal::Point).as_bytes())?;
     note(&format!("Wrote {}", name(csv)));
     print(&curve)
 }

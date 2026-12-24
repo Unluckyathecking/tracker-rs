@@ -8,10 +8,12 @@ use std::num::NonZeroUsize;
 use std::path::{Path, PathBuf, absolute};
 use std::time::Instant;
 use tracker_core::calibration::Scale;
+use tracker_core::export::csv as csv_file;
 use tracker_core::follow::{FollowError, Run, Target};
 use tracker_core::geom::{Measured, Point};
 use tracker_core::kinematics::DEFAULT_WINDOW;
 use tracker_core::project::{Clip, ClipRange, FitChoice, Project, ProjectError, TrackedObject};
+use tracker_core::table::Decimal;
 use tracker_core::video::Video;
 
 #[derive(Args)]
@@ -105,10 +107,16 @@ pub fn run(options: &Options) -> Result<()> {
     let analysing = Instant::now();
     let analysis = project.analyse(&project.objects[0])?;
     let analysed = Instant::now();
+    let curve = options.fit.map(|choice| report::curve(&analysis, choice));
+    let curve = curve.transpose();
     report::notes(&analysis.notes);
     if let Some(path) = &options.csv {
         report::notes(&[analysis.about_uncertainties()]);
-        match write_new(path, analysis.csv().as_bytes()) {
+        let table = match &curve {
+            Ok(Some(curve)) => &curve.table,
+            _ => &analysis.table(),
+        };
+        match write_new(path, csv_file(table, Decimal::Point).as_bytes()) {
             Ok(()) => note(&format!("Wrote {}", name(path))),
             Err(why) => {
                 problems.push(format!("{why:#}"));
@@ -122,13 +130,13 @@ pub fn run(options: &Options) -> Result<()> {
         }
     }
     let mut results = format!("{} positions.\n", analysis.rows.len());
-    match options.fit.map(|choice| report::curve(&analysis, choice)) {
-        Some(Ok(curve)) => {
+    match curve {
+        Ok(Some(curve)) => {
             curve.print_notes();
             results += &curve.text;
         }
-        Some(Err(why)) => problems.push(format!("The curve does not fit. {why}")),
-        None => {}
+        Err(why) => problems.push(format!("The curve does not fit. {why}")),
+        Ok(None) => {}
     }
     if options.timings {
         note(&format!(
