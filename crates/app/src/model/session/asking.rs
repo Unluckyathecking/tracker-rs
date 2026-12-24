@@ -7,7 +7,7 @@ use crate::model::{Job, Pictures};
 use tracker_core::follow::Circle;
 use tracker_core::geom::Point;
 use tracker_core::project::Mark;
-use tracker_core::track::{Guess, Object};
+use tracker_core::track::{Guess, Miss, Object};
 
 /// A click this share of the radius outside an outline still means it.
 const NEAR: f64 = 0.35;
@@ -58,7 +58,7 @@ enum Kind {
     Is(Choice),
     Draw,
     /// Tracking lost the object at once with this circle.
-    DrawAgain(Point, f64),
+    DrawAgain(Point, f64, Miss),
 }
 
 /// Whether the outline on show is the object.
@@ -224,9 +224,10 @@ impl Session {
     }
 
     /// The object was lost at once with the circle of this mark, which is gone again.
-    pub(super) fn ask_again(&mut self, frame: usize, clicked: Mark) {
+    pub(super) fn ask_again(&mut self, frame: usize, clicked: Mark, why: Miss) {
         self.show(frame);
-        self.open(frame, None, Kind::DrawAgain(clicked.pixel, clicked.radius));
+        let again = Kind::DrawAgain(clicked.pixel, clicked.radius, why);
+        self.open(frame, None, again);
     }
 
     /// The question in the frame asked for.
@@ -261,7 +262,14 @@ impl Session {
 
     /// Whether tracking has just lost the object at once, so that nothing was kept.
     pub fn was_lost_at_once(&self) -> bool {
-        matches!(self.question(), Some(Kind::DrawAgain(..)))
+        self.why_lost_at_once().is_some()
+    }
+
+    pub(super) fn why_lost_at_once(&self) -> Option<Miss> {
+        match self.question()? {
+            Kind::DrawAgain(.., why) => Some(*why),
+            _ => None,
+        }
     }
 
     /// The outlines that the object may have, and which of them is on show.
@@ -380,7 +388,7 @@ impl Session {
     /// The circle being drawn, or else the one that lost the object.
     pub fn circle(&self) -> Option<(Point, f64)> {
         self.asking.circle.or(match self.question() {
-            Some(Kind::DrawAgain(middle, radius)) => Some((*middle, *radius)),
+            Some(Kind::DrawAgain(middle, radius, _)) => Some((*middle, *radius)),
             _ => None,
         })
     }
