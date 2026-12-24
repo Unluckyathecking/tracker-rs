@@ -1,0 +1,55 @@
+name: The window on a Wayland desktop
+
+on:
+  push:
+    branches: [linux-window-lab]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: linux-window-lab
+  cancel-in-progress: true
+
+jobs:
+  wayland:
+    # Whose weston the script was written for.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 50
+    env:
+      # The new tests, without the change.
+      BEFORE: 1a03676e5ef1260d85c76b93d8a0895eb9f489b4
+      CARGO_TARGET_DIR: ${{ github.workspace }}/target
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - run: rustup show active-toolchain || rustup toolchain install
+      - name: Install a Wayland desktop with XWayland, and a screen to show it on
+        timeout-minutes: 8
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends ffmpeg libwayland-dev \
+            weston xwayland xvfb xdotool x11-utils libgl1-mesa-dri libglx-mesa0 libegl1 libgles2 \
+            libxkbcommon-x11-0 libxcursor1 libxi6 libx11-xcb1
+      - name: Build the program before and after the change
+        run: |
+          mkdir -p programs
+          git worktree add --detach ../before "$BEFORE"
+          (cd ../before && cargo build --locked -p tracker-app)
+          cp target/debug/tracker-app programs/before
+          (cd ../before && cargo test --locked -p tracker-app --test display) 2>&1 | tee before.log || true
+          grep -q '0 passed; 2 failed' before.log
+          # So that the second build cannot be mistaken for the first.
+          rm target/debug/tracker-app
+          cargo build --locked -p tracker-app
+          cp target/debug/tracker-app programs/after
+          if cmp -s programs/before programs/after; then exit 1; fi
+          cargo test --locked -p tracker-app --test display
+      - run: timeout 600 bash .github/lab/wayland.sh
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: wayland
+          path: shots
