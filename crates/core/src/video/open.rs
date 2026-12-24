@@ -14,18 +14,22 @@ impl Video {
         if !path.is_file() {
             return Err(VideoError::NoFile(path.display().to_string()));
         }
-        let (first, full_range) = first_frame(path)?;
-        let size = shown_size(first.width, first.height, first.pixel_shape)?;
+        let First {
+            info,
+            time,
+            full_range,
+        } = first_frame(path)?;
+        let size = shown_size(info.width, info.height, info.pixel_shape)?;
         // Times the file does not state are worked out by decoding from the start,
         // and decoding from anywhere else could give others.
         let (listed, stated) = match stated_times(path)? {
-            Some(listed) => (listed, true),
+            Some(listed) => (listed.starting(time), true),
             None => (decoded_times(path)?, false),
         };
         let times = Times::new(listed.base, listed.pts)
             .ok_or_else(|| VideoError::Unreadable("It holds no frames.".into()))?;
         let source = Ffmpeg {
-            stretched: size.0 != first.width,
+            stretched: size.0 != info.width,
             full_range,
             can_seek: stated,
         };
@@ -37,6 +41,29 @@ impl Video {
 struct Listed {
     base: Ratio,
     pts: Vec<i64>,
+}
+
+impl Listed {
+    /// Without those shown before the first picture that can be decoded. A clip cut from
+    /// a longer one may begin with some that need pictures left behind.
+    fn starting(self, time: Option<f64>) -> Self {
+        let tick = self.base.value();
+        let earliest = time.map_or(f64::NEG_INFINITY, |time| time - tick / 2.0);
+        let shown = self.pts.into_iter().filter(|p| *p as f64 * tick > earliest);
+        Self {
+            base: self.base,
+            pts: shown.collect(),
+        }
+    }
+}
+
+/// What decoding one frame shows.
+struct First {
+    info: FrameInfo,
+    /// The file's own time of it, in seconds.
+    time: Option<f64>,
+    /// Whether brightness runs from 0 to 255.
+    full_range: bool,
 }
 
 fn last_line(text: &str) -> String {
@@ -116,20 +143,28 @@ fn decoded_times(path: &Path) -> Result<Listed, VideoError> {
     }
 }
 
-/// The first frame, and whether its brightness runs from 0 to 255.
-fn first_frame(path: &Path) -> Result<(FrameInfo, bool), VideoError> {
+fn first_frame(path: &Path) -> Result<First, VideoError> {
     let output = reading(path, "info")?
         .args(["-vf", "showinfo=checksum=0", "-frames:v", "1"])
         .args(["-f", "null", "-"])
         .output()?;
     let text = String::from_utf8_lossy(&output.stderr);
-    let full_range = text.lines().any(says_full_range);
-    text.lines()
-        .find_map(|l| match parse(l)? {
-            Line::Frame(info) => Some((info, full_range)),
-            Line::TimeBase(_) => None,
-        })
-        .ok_or_else(|| VideoError::Unreadable(last_line(&text)))
+    let (mut base, mut first) = (None, None);
+    for line in text.lines().filter_map(parse) {
+        match line {
+            Line::TimeBase(ratio) => base = Some(ratio),
+            Line::Frame(info) => first = first.or(Some(info)),
+        }
+    }
+    let info = first.ok_or_else(|| VideoError::Unreadable(last_line(&text)))?;
+    Ok(First {
+        info,
+        time: info
+            .pts
+            .zip(base)
+            .map(|(pts, base)| pts as f64 * base.value()),
+        full_range: text.lines().any(says_full_range),
+    })
 }
 
 #[cfg(test)]
