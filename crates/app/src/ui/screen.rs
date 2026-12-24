@@ -1,6 +1,7 @@
 //! The picture on show.
 
 use super::remarks::Headline;
+use super::touch::Drag;
 use crate::model::{Pictures, Session, for_screen};
 use eframe::egui::{ColorImage, Context, TextureHandle, TextureId, TextureOptions, Vec2, vec2};
 use tracker_core::geom::Point;
@@ -17,6 +18,8 @@ pub struct Screen {
     pub cross: Option<Point>,
     /// The first end of a line, while the second is being chosen.
     pub first_end: Option<Point>,
+    /// What is being dragged with a tool from the list.
+    pub drag: Option<Drag>,
     /// The length has just been drawn and needs a number.
     pub wants_length: bool,
     /// The box for the length has just been gone to, so typing replaces what it says.

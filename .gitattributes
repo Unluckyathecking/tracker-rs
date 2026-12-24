@@ -1,0 +1,2 @@
+# Tools are added on many branches at once, one line each. Keep the lines of both.
+crates/app/src/tools/mod.rs merge=union

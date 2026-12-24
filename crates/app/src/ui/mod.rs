@@ -3,6 +3,7 @@
 //! Each part draws one piece of the model and turns what the user does into calls
 //! on it. Nothing here waits for anything.
 
+mod canvas;
 mod chart;
 mod dialogs;
 mod header;
@@ -15,15 +16,21 @@ mod screen;
 mod signs;
 pub mod theme;
 mod timeline;
+mod toolbox;
+mod touch;
 mod video;
 mod view;
 mod welcome;
 mod widgets;
 
+pub use canvas::{Canvas, Grip};
+
 use crate::model::{Desk, Engine, Pictures, Step};
+use crate::tools::{self, Plugin};
 use dialogs::Dialog;
 use eframe::egui::{CentralPanel, Color32, Context, Frame, Panel, Ui};
 use screen::Screen;
+use toolbox::Toolbox;
 
 pub struct Window {
     pub desk: Desk,
@@ -31,18 +38,25 @@ pub struct Window {
     pictures: Pictures,
     screen: Screen,
     dialog: Option<Dialog>,
+    tools: Toolbox,
     /// Which opened clip the screen belongs to.
     clip: u64,
 }
 
 impl Window {
     pub fn new(engine: Box<dyn Engine>) -> Self {
+        Self::with_tools(engine, tools::all)
+    }
+
+    /// With other tools than those in the list. `make` is called for each clip.
+    pub fn with_tools(engine: Box<dyn Engine>, make: fn() -> Vec<Box<dyn Plugin>>) -> Self {
         Self {
             desk: Desk::default(),
             engine,
             pictures: Pictures::default(),
             screen: Screen::default(),
             dialog: None,
+            tools: Toolbox::new(make),
             clip: 0,
         }
     }
@@ -64,7 +78,9 @@ impl Window {
         if self.clip != self.desk.opened() {
             self.clip = self.desk.opened();
             self.screen = Screen::default();
+            self.tools.reset();
         }
+        self.tell_tools();
         if let Some(session) = self.desk.session_mut()
             && session.is_playing()
         {
@@ -85,9 +101,9 @@ impl Window {
         if theme::is_short(ui) {
             theme::tighten(ui);
         }
-        header::show(ui, &mut self.desk, &mut self.dialog);
+        header::show(ui, &mut self.desk, &mut self.dialog, &mut self.tools);
         if self.desk.session_mut().is_some() {
-            prompt::show(ui, &mut self.desk, &mut self.screen);
+            prompt::show(ui, &mut self.desk, &mut self.screen, &self.tools);
             self.work(ui);
         } else {
             welcome::show(ui, &mut self.desk);
@@ -97,9 +113,17 @@ impl Window {
             || self.desk.changed().is_some()
             || self.desk.leaving().is_some()
             || self.desk.missing().is_some();
-        dialogs::show(ui.ctx(), &mut self.desk, &mut self.dialog);
+        dialogs::show(ui.ctx(), &mut self.desk, &mut self.dialog, &mut self.tools);
         if !asking {
-            keys::act(ui.ctx(), &mut self.desk);
+            keys::act(ui.ctx(), &mut self.desk, &mut self.dialog, &mut self.tools);
+        }
+        self.tell_tools();
+    }
+
+    /// Before anything can be saved, so that a table never holds old columns.
+    fn tell_tools(&mut self) {
+        if let Some(session) = self.desk.session_mut() {
+            self.tools.catch_up(session);
         }
     }
 
@@ -109,12 +133,18 @@ impl Window {
             return;
         };
         timeline::show(ui, session, &self.screen);
-        if session.step() == Step::Graph {
-            let width = ui.available_width();
-            let margin = if theme::is_short(ui) { 5 } else { 12 };
-            let card = Frame::new()
-                .fill(theme::palette(ui).panel)
-                .inner_margin(margin);
+        let width = ui.available_width();
+        let margin = if theme::is_short(ui) { 5 } else { 12 };
+        let card = Frame::new()
+            .fill(theme::palette(ui).panel)
+            .inner_margin(margin);
+        if self.tools.has_panel(session) {
+            Panel::right("tool")
+                .frame(card)
+                .default_size(300.0_f32.min(0.45 * width))
+                .size_range(200.0..=0.6 * width)
+                .show(ui, |ui| self.tools.panel(ui, session));
+        } else if session.step() == Step::Graph {
             Panel::right("graph")
                 .frame(card)
                 .default_size(0.5 * width)
@@ -124,7 +154,9 @@ impl Window {
         let surround = Color32::from_rgb(0x0B, 0x10, 0x12);
         CentralPanel::default()
             .frame(Frame::new().fill(surround).inner_margin(6))
-            .show(ui, |ui| video::show(ui, session, &mut self.screen));
+            .show(ui, |ui| {
+                video::show(ui, session, &mut self.screen, &mut self.tools)
+            });
     }
 
     fn take_files(&mut self, ui: &Ui) {

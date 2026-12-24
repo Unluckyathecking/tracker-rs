@@ -23,7 +23,7 @@ pub fn show(ui: &Ui, session: &mut Session, screen: &Screen, view: View) {
 }
 
 /// A line that shows on any picture: dark at the edges and coloured inside.
-fn outlined(painter: &Painter, ends: [Pos2; 2], width: f32, colour: Color32) {
+pub fn outlined(painter: &Painter, ends: [Pos2; 2], width: f32, colour: Color32) {
     painter.line_segment(
         ends,
         Stroke::new(width + 2.0, Color32::from_black_alpha(170)),
@@ -32,7 +32,7 @@ fn outlined(painter: &Painter, ends: [Pos2; 2], width: f32, colour: Color32) {
 }
 
 /// Text on a dark plate, kept inside the picture.
-fn plate(painter: &Painter, inside: Rect, at: Pos2, text: &str) {
+pub fn plate(painter: &Painter, inside: Rect, at: Pos2, text: &str) {
     let font = FontId::proportional(13.5);
     let text = painter.layout_no_wrap(text.into(), font, Color32::WHITE);
     let room = inside.shrink(2.0);
@@ -54,7 +54,7 @@ fn line(ui: &Ui, session: &mut Session, screen: &Screen, view: View) {
     let Some((a, b)) = session.line() else {
         return;
     };
-    let active = session.step() == Step::Length;
+    let active = session.aim() == Aim::Length;
     let (a, b) = (view.to_screen(a), view.to_screen(b));
     let colour = palette(ui).now;
     let painter = ui.painter().with_clip_rect(view.rect.expand(2.0));
