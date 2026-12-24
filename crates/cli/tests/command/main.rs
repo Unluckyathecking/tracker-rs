@@ -200,6 +200,26 @@ fn from_sample_clip_to_g_and_a_table() {
     assert_eq!((mass.value, mass.sigma), (0.058, 0.002 / 1.96));
 }
 
+/// The marking on the ball could be the thing to follow, or the ball itself.
+#[test]
+fn an_unclear_place_lists_what_to_type() {
+    let folder = Folder::with_clip("unclear");
+    let said = folder.fails(1, &["track", CLIP, "--at", "87,400"]);
+    assert!(!said.contains(CLIP), "{said}");
+    let options: Vec<Vec<&str>> = said
+        .lines()
+        .filter(|line| line.starts_with("  --at "))
+        .map(|line| line.split_whitespace().collect())
+        .collect();
+    let ball = options.iter().find(|option| {
+        let radius: f64 = option[3].parse().unwrap();
+        (13.0..15.0).contains(&radius)
+    });
+    let ball = ball.unwrap_or_else(|| panic!("{said}"));
+    let said = folder.works(&[&["track", CLIP], &ball[..]].concat());
+    assert!(said.results.starts_with("60 positions."), "{}", said.notes);
+}
+
 #[test]
 fn nothing_is_overwritten() {
     let folder = Folder::with_clip("overwrite");
