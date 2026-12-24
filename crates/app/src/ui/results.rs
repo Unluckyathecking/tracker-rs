@@ -62,6 +62,9 @@ pub fn show(ui: &mut Ui, session: &mut Session, screen: &mut Screen, room: f32, 
     if let Some(headline) = here {
         if has_button {
             ui.horizontal(|ui| {
+                // A little more room for the words can save a line, which the graph gets.
+                ui.spacing_mut().button_padding.x = 4.0;
+                ui.spacing_mut().item_spacing.x = 5.0;
                 more_detail(ui, screen, open);
                 headline.show(ui);
             });

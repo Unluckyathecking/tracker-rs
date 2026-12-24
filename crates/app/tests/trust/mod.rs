@@ -59,6 +59,15 @@ fn explanations_get_more_room_when_they_are_asked_for() {
     graph_the_sample(&mut person);
     person.click("Parabola");
     draw(&mut person, Kind::Velocity);
+    // The bar for the places to check takes the room in which they would show unasked.
+    assert!(person.graph_height() >= 250.0);
+    let session = person.window.state_mut().desk.session_mut().unwrap();
+    for frame in session.to_check() {
+        session.show(frame);
+        session.confirm();
+    }
+    assert!(session.to_check().is_empty());
+    person.look();
     let by_itself = person.graph_height();
     // Closed, and opened again.
     person.click("More detail");
@@ -173,7 +182,9 @@ fn a_curve_through_places_to_check_says_so_beside_its_number() {
         person.wait("tracking to stop", |p| p.is_tracked());
         person.session().trouble().expect("the post hides it");
         assert!(person.sees(ASK), "at {size}");
-        assert_eq!(count(&person, WHY), 0, "at {size}");
+        // Without a curve it only stands with what ± means, which a short window leaves out.
+        let with_the_meaning = usize::from(size == LAPTOP);
+        assert_eq!(count(&person, WHY), with_the_meaning, "at {size}");
 
         person.click("Parabola");
         assert!(person.sees(ASK), "at {size}");
