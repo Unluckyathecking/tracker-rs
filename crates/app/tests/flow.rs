@@ -8,6 +8,7 @@ mod late;
 mod person;
 mod same;
 mod saving;
+mod speed;
 mod steps;
 mod stuck;
 mod trust;

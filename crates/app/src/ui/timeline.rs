@@ -8,8 +8,10 @@ use super::theme::{is_short, palette};
 use super::widgets::{arrows, keep_arrows, sign_button};
 use crate::model::{Session, Step};
 use eframe::egui::{
-    Align, Color32, CursorIcon, DragValue, Frame, Label, Layout, Margin, Painter, Panel, Rect,
-    RichText, Sense, Stroke, StrokeKind, Ui, WidgetInfo, containers::menu::MenuButton, pos2, vec2,
+    Align, Color32, CursorIcon, DragValue, Frame, Key, Label, Layout, Margin, Painter, Panel,
+    PopupCloseBehavior, Rect, RichText, Sense, Stroke, StrokeKind, Ui, WidgetInfo,
+    containers::menu::{MenuButton, MenuConfig},
+    pos2, vec2,
 };
 
 /// Width of the time beside the tape.
@@ -193,7 +195,9 @@ fn slow_motion(ui: &mut Ui, session: &mut Session, told: &Told, is_short: bool) 
     let filmed_at = session.project().filmed_at;
     let settled = session.is_settled();
     ui.add_enabled_ui(settled, |ui| {
-        let menu = MenuButton::from_button(told.button(is_short));
+        // Or a click in the box for another speed would close the list.
+        let stay = MenuConfig::new().close_behavior(PopupCloseBehavior::CloseOnClickOutside);
+        let menu = MenuButton::from_button(told.button(is_short)).config(stay);
         let (button, _) = menu.ui(ui, |ui| speeds(ui, session, filmed_at));
         told.explain(button, is_short);
     });
@@ -209,6 +213,7 @@ fn speeds(ui: &mut Ui, session: &mut Session, filmed_at: Option<f64>) {
     if plain.clicked() {
         session.set_filmed_at(None);
         session.settle();
+        ui.close();
     }
     ui.horizontal(|ui| {
         for speed in SPEEDS {
@@ -216,6 +221,7 @@ fn speeds(ui: &mut Ui, session: &mut Session, filmed_at: Option<f64>) {
             if ui.selectable_label(chosen, format!("{speed:.0}")).clicked() {
                 session.set_filmed_at(Some(speed));
                 session.settle();
+                ui.close();
             }
         }
     });
@@ -229,13 +235,20 @@ fn speeds(ui: &mut Ui, session: &mut Session, filmed_at: Option<f64>) {
             // Or only opening this would change a slower clip.
             .clamp_existing_to_range(false)
             .max_decimals(2)
+            // The first digits of a speed are another speed.
+            .update_while_editing(false)
             .suffix(" a second");
         let field = ui.add(field).labelled_by(label.id);
-        if field.changed() {
+        // Left in any other way, it may be half typed.
+        let entered = field.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter));
+        if field.changed() && (entered || !field.lost_focus()) {
             session.set_filmed_at(Some(rate));
         }
         if field.drag_stopped() || field.lost_focus() {
             session.settle();
+        }
+        if field.changed() && entered {
+            ui.close();
         }
     });
 }
