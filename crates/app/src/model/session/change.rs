@@ -53,7 +53,8 @@ impl Session {
     }
 
     pub fn undo(&mut self) {
-        if self.draft.take().is_some() {
+        if self.is_drafting() {
+            self.drop_line();
             return;
         }
         if self.is_starting() {
@@ -72,7 +73,7 @@ impl Session {
             // Nor may it stop what is going on.
             return;
         }
-        self.draft = None;
+        self.drop_line();
         self.travel(Travel::Forward);
     }
 
