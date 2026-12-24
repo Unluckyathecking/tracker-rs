@@ -7,6 +7,7 @@ use throw::{
 };
 use tracker_core::analysis::{Quantity, Row};
 use tracker_core::calibration::Scale;
+use tracker_core::fit::{Doubt, Model};
 use tracker_core::geom::Point;
 use tracker_core::project::{Axis, ClipRange, FitChoice, Mark, Project};
 use tracker_core::synth::Noise;
@@ -284,4 +285,46 @@ fn a_file_full_of_runs_is_still_quick() {
     assert!(analysis.fit(HEIGHT).is_ok());
     println!("10,000 runs in {:.2} s", began.elapsed().as_secs_f64());
     assert!(began.elapsed().as_secs() < 20);
+}
+
+/// Textbook uncertainties, for separate errors, of a line through a throw of `n` frames: of its
+/// height at the first point and of its slope.
+fn textbook(n: usize) -> [f64; 2] {
+    let times: Vec<f64> = (0..n).map(time).collect();
+    let count = n as f64;
+    let middle = times.iter().sum::<f64>() / count;
+    let square: f64 = times.iter().map(|t| (t - middle).powi(2)).sum();
+    let heights: Vec<f64> = times.iter().map(|t| place(*t).y).collect();
+    let mean = heights.iter().sum::<f64>() / count;
+    let pairs = times.iter().zip(&heights);
+    let slope = pairs.clone().map(|(t, y)| (t - middle) * y).sum::<f64>() / square;
+    let left: f64 = pairs
+        .map(|(t, y)| (y - mean - slope * (t - middle)).powi(2))
+        .sum();
+    let noise = (left / (count - 2.0)).sqrt();
+    let own = 1.0 / count + middle * middle / square;
+    [noise * own.sqrt(), noise / square.sqrt()]
+}
+
+/// When a curve misses its points, its uncertainties are given as "at least". That has to be
+/// true, so they are no more than an ordinary fit gives.
+#[test]
+fn a_line_through_a_throw_has_a_true_lower_limit() {
+    let line = FitChoice {
+        model: Model::Line,
+        ..HEIGHT
+    };
+    for n in [20, 40, 60] {
+        let mut rng = Noise::new(9_500);
+        let marks = follow_linked(0..n, 0, 0.0, &mut rng);
+        let found = analyse(&project(marks)).fit(line).unwrap();
+        assert!(found.doubts.contains(&Doubt::Misses));
+        for (found, expected) in found.parameters.iter().zip(textbook(n)) {
+            let ratio = found.sigma / expected;
+            println!(
+                "PASSMARK a line through {n} frames of a throw: {ratio:.3} times the textbook"
+            );
+            assert!((0.98..1.02).contains(&ratio), "{n}: {ratio}");
+        }
+    }
 }
