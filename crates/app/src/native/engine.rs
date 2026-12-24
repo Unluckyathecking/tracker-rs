@@ -5,12 +5,11 @@ use super::open::{Found, Opener};
 use super::orders::{Follow, Orders, Show};
 use super::reader::Reader;
 use super::tell::{Message, Teller, Ticket, Turn, Wake, What};
-use super::{BROKEN, guarded};
+use super::{BROKEN, Start, guarded, start_thread};
 use crate::model::{Engine, Job, News};
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, Sender, channel};
-use std::thread;
 use std::time::Duration;
 use tracker_core::project::{Project, ProjectError, write_whole};
 use tracker_core::video::Video;
@@ -24,6 +23,7 @@ const STOPPING: Duration = Duration::from_secs(2);
 type Writing = Box<dyn FnOnce() -> News + Send>;
 
 pub struct Native {
+    start: Start,
     out: Sender<Message>,
     inbox: Receiver<Message>,
     wake: Wake,
@@ -45,15 +45,21 @@ pub struct Native {
 
 impl Native {
     pub fn new(wake: Wake) -> Self {
+        Self::starting_with(start_thread, wake)
+    }
+
+    fn starting_with(start: Start, wake: Wake) -> Self {
         let (out, inbox) = channel();
         let (writer, writings) = channel();
         let (finished, written) = channel();
         let (tell, wake_up) = (out.clone(), wake.clone());
-        thread::spawn(move || {
+        start(Box::new(move || {
             let _finished: Sender<()> = finished;
             write_in_order(&writings, &tell, &wake_up);
-        });
+        }))
+        .unwrap();
         Self {
+            start,
             out,
             inbox,
             wake,
@@ -89,13 +95,14 @@ impl Native {
         self.opening = Some(job);
         let teller = self.teller(self.open_turn.next());
         let opener = self.opener.clone();
-        thread::spawn(move || {
+        (self.start)(Box::new(move || {
             let found = guarded(|| work(&opener));
             match found.unwrap_or_else(|| Err(News::NotOpened(BROKEN.into()))) {
                 Ok((video, opened)) => teller.opened(video, opened),
                 Err(news) => teller.tell(news),
-            }
-        });
+            };
+        }))
+        .unwrap();
     }
 
     /// Read this clip from now on, and leave the one before.
@@ -111,10 +118,11 @@ impl Native {
         let reader = Reader::new(video, orders, self.opener.files.clone(), teller);
         let (finished, reading) = channel();
         self.reading = Some(reading);
-        thread::spawn(move || {
+        (self.start)(Box::new(move || {
             let _finished: Sender<()> = finished;
             reader.run();
-        });
+        }))
+        .unwrap();
     }
 
     fn write(&self, work: impl FnOnce() -> News + Send + 'static) {
@@ -251,6 +259,9 @@ fn not_written(why: &std::io::Error) -> News {
 mod tests {
     use super::*;
     use crate::model::testing::{step, tracked};
+    use std::io::ErrorKind;
+    use std::thread;
+    use tracker_core::demo;
 
     fn native() -> Native {
         Native::new(Arc::new(|| {}))
@@ -307,6 +318,57 @@ mod tests {
         assert!(some(|n| matches!(n, News::TableSaved(_))));
         assert!(some(|n| matches!(n, News::NotOpened(_))));
         assert!(native.opening.is_none());
+    }
+
+    /// As when the computer is out of memory.
+    const NO_ROOM: Start = |_| Err(ErrorKind::WouldBlock.into());
+
+    #[test]
+    fn work_that_gets_no_thread_is_answered_and_can_be_tried_again() {
+        let mut native = Native::starting_with(NO_ROOM, Arc::new(|| {}));
+        for _ in 0..2 {
+            native.start(Job::Sample);
+            let told = native.news();
+            assert!(matches!(told, Some(News::NotOpened(why)) if why.contains("Close")));
+            native.start(Job::SaveTable {
+                text: String::new(),
+                to: "nowhere/a.csv".into(),
+            });
+            let told = native.news();
+            assert!(matches!(told, Some(News::Failed(why)) if why.contains("Close")));
+        }
+        native.start = start_thread;
+        native.write(|| News::TableSaved("next.csv".into()));
+        assert!(matches!(next(&mut native), News::TableSaved(_)));
+    }
+
+    #[test]
+    fn the_clip_on_show_stays_if_the_next_gets_no_thread() {
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join("a.mp4");
+        demo::write(&path).unwrap();
+        let mut native = native();
+        native.start(Job::Open(path.clone()));
+        assert!(matches!(next(&mut native), News::Opened(_)));
+        native.start(Job::Open(path));
+        // The thread that opens it has started, but not the one that will read it.
+        native.start = NO_ROOM;
+        assert!(matches!(next(&mut native), News::NotOpened(_)));
+        native.start(Job::Show {
+            request: 1,
+            from: 0,
+            to: 0,
+        });
+        assert!(matches!(next(&mut native), News::Picture(_)));
+    }
+
+    fn next(native: &mut Native) -> News {
+        loop {
+            if let Some(news) = native.news() {
+                return news;
+            }
+            thread::sleep(Duration::from_millis(1));
+        }
     }
 
     fn follow() -> Job {
