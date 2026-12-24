@@ -1,6 +1,7 @@
 //! Following the object from one circle.
 
 use super::change::TAKE_BACK;
+use super::zero::Basis;
 use super::{Aim, Session, Step, Tool};
 use crate::model::Job;
 use tracker_core::follow::{self, Circle};
@@ -15,6 +16,8 @@ pub(super) struct Following {
     is_drawn: bool,
     /// The object before the click, and where tracking had stopped then.
     before: (TrackedObject, Option<Trouble>),
+    /// What was measured from somewhere else before the click, if that was being told.
+    basis: Option<Basis>,
     /// Whether the object has been found where it was clicked.
     begun: bool,
     /// Whether it has been found in any frame after that.
@@ -78,6 +81,7 @@ impl Session {
             start,
             is_drawn: matches!(circle, Circle::Drawn { .. }),
             before: (self.object().clone(), self.trouble),
+            basis: self.worked.before.clone(),
             begun: false,
             found: false,
             points,
@@ -206,6 +210,9 @@ impl Session {
                 object.to_check.clone_from(&before.to_check);
             }
         });
+        if clicked.is_some() {
+            self.worked.before.clone_from(&following.basis);
+        }
         clicked
     }
 

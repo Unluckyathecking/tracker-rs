@@ -16,6 +16,7 @@ mod tests;
 mod tools;
 mod uncertainty;
 mod worked;
+mod zero;
 
 use super::graph::{Kind, Way};
 use super::history::History;
@@ -369,6 +370,7 @@ impl Session {
         // If it is the wrong object, nothing else matters.
         refused
             .chain(self.doubts(Doubt::is_about_object))
+            .chain(self.worked.moved())
             .chain(no_curve)
             .chain(unchecked)
             .chain(self.doubts(|doubt| doubt.is_warning() && !doubt.is_about_object()))

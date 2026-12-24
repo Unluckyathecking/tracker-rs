@@ -13,7 +13,7 @@ fn put(s: &mut Session, frame: usize, right: f64) {
 }
 
 /// The throw followed in every frame, and a second object marked in frames 0 to 9.
-fn two() -> Session {
+pub(super) fn two() -> Session {
     let mut s = finished();
     s.add_object();
     s.use_tool(Some(Tool::Mark));
