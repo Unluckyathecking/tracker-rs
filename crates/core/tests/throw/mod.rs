@@ -103,8 +103,9 @@ pub fn project(marks: impl IntoIterator<Item = (usize, Mark)>) -> Project {
     project
 }
 
+/// Of the last object, which others may stand before.
 pub fn analyse(project: &Project) -> Analysis {
-    project.analyse(&project.objects[0]).unwrap()
+    project.analyse(project.objects.last().unwrap()).unwrap()
 }
 
 /// Counts how often 95 % intervals hold the truth.
