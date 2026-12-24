@@ -8,7 +8,8 @@ download=$1 clip=$PWD/$2 picture=$3
 name="Open Physics Tracker"
 here=$(dirname "$0")
 
-if command -v ffmpeg || ls /{opt/homebrew,usr/local,usr}/bin/ffmpeg 2>/dev/null; then
+if command -v ffmpeg || [ -e /opt/homebrew/bin/ffmpeg ] ||
+  [ -e /usr/local/bin/ffmpeg ] || [ -e /usr/bin/ffmpeg ]; then
   echo "This computer has an ffmpeg of its own, so the test would prove nothing" >&2
   exit 1
 fi

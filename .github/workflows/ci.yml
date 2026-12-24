@@ -27,7 +27,41 @@ env:
 
 # Actions are pinned to commits, because a tag can be moved to other code.
 jobs:
+  # Several reviewed branches are tested together and then merged one by one. The last
+  # merge gives main the files that were tested, so they need no second run.
+  earlier:
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      passed: ${{ steps.earlier.outputs.passed }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: earlier
+        env:
+          GH_TOKEN: ${{ github.token }}
+          JOBS: |-
+            lint
+            test (ubuntu-latest)
+            test (ubuntu-22.04)
+            test (windows-latest)
+            test (macos-latest)
+          CACHES: |-
+            ${{ env.CACHE }}-lint-
+            ${{ env.CACHE }}-ubuntu-latest-test-
+            ${{ env.CACHE }}-ubuntu-22.04-test-
+            ${{ env.CACHE }}-windows-latest-test-
+            ${{ env.CACHE }}-macos-latest-test-
+        run: .github/passed.sh ci.yml "$JOBS" "$CACHES"
+
   lint:
+    needs: earlier
+    if: ${{ !cancelled() && needs.earlier.outputs.passed != 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     env:
@@ -109,6 +143,8 @@ jobs:
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
 
   test:
+    needs: earlier
+    if: ${{ !cancelled() && needs.earlier.outputs.passed != 'true' }}
     strategy:
       fail-fast: false
       matrix:
