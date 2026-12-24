@@ -27,6 +27,18 @@ RULES = [
     ("project taken over", M + "desk.rs", "Some(next) if opened.file.is_none() =>", "Some(next) =>"),
     ("any clip takes over", M + "desk.rs", "    pub fn open_file(&mut self, path: PathBuf) {\n        self.another = None;", "    pub fn open_file(&mut self, path: PathBuf) {"),
     ("sample takes over", M + "desk.rs", "    pub fn open_sample(&mut self) {\n        self.another = None;", "    pub fn open_sample(&mut self) {"),
+    ("axes not mentioned with a line", M + "session/another.rs", "let hint = if self.moved_axes {", "let hint = if self.moved_axes && false {"),
+    ("axes not mentioned without one", M + "session/another.rs", "(true, true) => KEPT_AXES,\n            (true, false)", "(true, _)"),
+    ("axes alone not asked about", M + "session/another.rs", "None if !self.moved_axes => return None,", "None if self.same_size || !self.moved_axes => return None,"),
+    ("axes hidden by slow motion", M + "session/another.rs", "(true, true) => KEPT_AXES,\n            (false, true)", "(true, true) => \"The filming speed is from the last clip.\",\n            (false, true)"),
+    ("warnings of runs not named", T + "words.rs", "own_warnings(list).into_iter().collect()", "own_warnings(list).into_iter().filter(|_| false).collect()"),
+    ("run left out is named", T + "words.rs", "let warned = counted.iter()", "let all: Vec<usize> = (0..list.len()).collect();\n    let warned = all.iter()"),
+    ("one run warned of as an average", T + "words.rs", "_ if counted.len() < 2 => None,", ""),
+    ("closing says it is a run", M + "desk.rs", "matches!(self.leaving, Some(Leaving::Open(_)))", "self.leaving.is_some()"),
+    ("saved run said to be lost", M + "desk.rs", "is_open && !has_file", "is_open && (has_file || !has_file)"),
+    ("wrong clip said to be a run", M + "session/another.rs", "if self.is_instead {", "if self.is_instead && false {"),
+    ("long question pushes the button out", "crates/app/src/ui/prompt.rs", "LENGTH_ROOM: f32 = 310.0", "LENGTH_ROOM: f32 = 0.0"),
+    ("dialog does not say it", "crates/app/src/ui/dialogs.rs", "desk.leaves_behind().map_or_else", "desk.leaves_behind().filter(|_| false).map_or_else"),
 ]
 missed = 0
 for name, path, old, new in RULES:
@@ -34,7 +46,7 @@ for name, path, old, new in RULES:
     if text.count(old) != 1:
         print("BAD RULE", name); missed += 1; continue
     open(path, "w").write(text.replace(old, new))
-    done = subprocess.run(["cargo", "test", "--locked", "-p", "tracker-app", "--lib", "--", "repeats", "another"], capture_output=True, text=True)
+    done = subprocess.run(["cargo", "test", "--locked", "-p", "tracker-app"] + (["--test", "repeats"] if "/ui/" in path else ["--lib", "--", "repeats", "another"]), capture_output=True, text=True)
     open(path, "w").write(text)
     failed = sorted(set(re.findall(r"^test (\S+) \.\.\. FAILED", done.stdout, re.M)))
     if not failed:

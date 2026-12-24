@@ -167,8 +167,66 @@ fn wrong(name: &'static str, scale: f32) {
     std::fs::write(shots().join(format!("{name}.plan")), plan.lines.join("\n") + "\n").unwrap();
 }
 
+/// The ball is out of the picture at the end.
+fn lost() -> PathBuf {
+    let path = shots().join("ball-gone.mp4");
+    let scene = Scene { noise: 2.0, ..Scene::default() };
+    let pictures = (0..demo::FRAMES).map(|frame| {
+        let t = 1.02 * frame as f64 / 60.0;
+        let centre = if frame + 12 > demo::FRAMES { tracker_core::geom::Point::new(-300.0, -300.0) } else { demo::pixel(t) };
+        let mut picture = scene.render(Pose { centre, angle: 5.0 * t }, frame as u64);
+        let rows = picture.data.chunks_mut(scene.width);
+        for row in rows.take(430).skip(170) {
+            row[18..44].fill(230);
+        }
+        picture
+    });
+    encode(&path, 60.0, Codec::Mpeg4 { quality: 3 }, None, pictures).unwrap();
+    path
+}
+
+fn axes(name: &'static str, scale: f32) {
+    let size = std::fs::read_to_string(shots().join("size")).unwrap();
+    let size: Vec<f32> = size.split_whitespace().map(|n| n.parse().unwrap()).collect();
+    let mut plan = Plan {
+        name,
+        person: Person::at(vec2(size[0], size[1]) / scale),
+        lines: vec![format!("window {} {} {scale}", size[0], size[1])],
+        seen: 0,
+    };
+    graph_the_sample(&mut plan.person);
+    let open = plan.person.did.iter().position(|did| did.starts_with("drag")).unwrap();
+    plan.person.did.insert(open, "wait 6".into());
+    plan.line("wait 6".into());
+    plan.person.click("Slow motion?");
+    plan.person.click("240");
+    plan.person.press(Key::Escape);
+    let tip = plan.person.find("Direction of the axes");
+    plan.person.drag(tip, tip - vec2(0.0, 12.0));
+    plan.person.click("Parabola");
+    plan.take_tool();
+    let clip = lost();
+    plan.line(format!("answer {}", clip.display()));
+    plan.person.click("Another run like this");
+    let question = plan.person.question();
+    plan.person.answer(question, &clip);
+    plan.line("wait 3".into());
+    plan.shot("1-leaves");
+    plan.person.click("Open without saving");
+    plan.person.wait("the next clip", |p| p.shows_video() && p.session().clip.name == "ball-gone.mp4");
+    plan.line("wait 6".into());
+    plan.shot("2-question");
+    plan.person.click("Set length");
+    plan.person.click_on_video(demo::pixel(0.0));
+    plan.person.wait("tracking to end", |p| p.is_tracked());
+    plan.line("wait 6".into());
+    plan.take_tool();
+    plan.shot("3-warned");
+    std::fs::write(shots().join(format!("{name}.plan")), plan.lines.join("\n") + "\n").unwrap();
+}
+
 #[test]
 fn plans() {
-    wrong("wrong", 1.0);
-    wrong("wrong-double", 2.0);
+    axes("axes", 1.0);
+    axes("axes-double", 2.0);
 }

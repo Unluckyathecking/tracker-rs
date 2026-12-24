@@ -14,7 +14,7 @@ concurrency:
 jobs:
   linux:
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -33,9 +33,9 @@ jobs:
       - run: mkdir -p shots && timeout 120 bash .github/shots/linux.sh probe
       - run: cargo test --locked -p tracker-app --test shots
       - run: timeout 1200 bash .github/shots/linux.sh
+      - run: timeout 2100 python3 .github/shots/broken.py
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
           name: linux
           path: shots
-
