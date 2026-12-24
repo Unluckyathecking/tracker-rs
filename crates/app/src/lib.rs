@@ -2,6 +2,7 @@
 
 pub mod model;
 pub mod native;
+pub mod tools;
 pub mod ui;
 
 pub use tracker_core::NAME;
