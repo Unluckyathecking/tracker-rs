@@ -18,14 +18,15 @@ type Moment = (u64, u64);
 
 impl Session {
     /// With one object it is [`Session::table`]. With several, each has columns of its
-    /// own, and those of the tools stand after the ones of the object chosen.
+    /// own under its name, even if no other has points now, and those of the tools stand
+    /// after the ones of the object chosen.
     pub(super) fn table_to_save(&self) -> Table {
         let others = self.worked.others.iter();
         let others = others.map(|other| (other.place, other.analysis.table()));
         let mut all: Vec<(usize, Table)> = others.chain([(self.object, self.table())]).collect();
         all.retain(|(_, table)| table.rows() > 0);
-        if all.len() < 2 {
-            return all.pop().map_or_else(|| self.table(), |(_, table)| table);
+        if !self.has_several() || all.is_empty() {
+            return self.table();
         }
         all.sort_by_key(|(place, _)| *place);
         let parts = all.into_iter().map(|(place, table)| Part {
