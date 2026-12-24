@@ -32,6 +32,16 @@ pub enum Request {
     Quit,
 }
 
+impl Request {
+    /// Whether it asks for a file to write what is open now.
+    pub fn is_to_save(self) -> bool {
+        matches!(
+            self,
+            Self::AskWhereToSave | Self::AskWhereToSaveCopy | Self::AskWhereToPutTable
+        )
+    }
+}
+
 #[derive(Debug, Default)]
 pub struct Desk {
     open: Option<Session>,
@@ -334,6 +344,12 @@ impl Desk {
                 if let Some(file) = self.changed.take() {
                     self.stay();
                     self.problem = Some(not_saved(&file));
+                }
+                // The dialog would ask where to save the new clip instead.
+                let asked = self.requests.len();
+                self.requests.retain(|request| !request.is_to_save());
+                if self.requests.len() < asked {
+                    self.refuse_to_save("Not saved: another clip has been opened since.".into());
                 }
                 self.opened += 1;
                 self.open = Some(Session::new(*opened));
@@ -667,6 +683,25 @@ mod tests {
         // The window was to close after that.
         assert!(desk.may_quit() && desk.changed().is_none());
         assert_eq!(desk.take_requests(), [Request::Quit]);
+    }
+
+    /// The dialog opens a moment after it is asked for, and then saves what is open.
+    #[test]
+    fn a_name_asked_for_one_clip_is_not_for_the_next() {
+        let (mut desk, mut engine) = desk_with_clip();
+        for request in [
+            Request::AskWhereToSave,
+            Request::AskWhereToSaveCopy,
+            Request::AskWhereToPutTable,
+        ] {
+            desk.request(Request::AskWhatToOpen);
+            desk.request(request);
+            engine.news.push_back(News::Opened(Box::new(opened())));
+            desk.exchange(&mut engine, &mut Pictures::default());
+            assert_eq!(desk.take_requests(), [Request::AskWhatToOpen]);
+            let why = desk.problem.take().expect("it is said");
+            assert!(why.starts_with("Not saved"), "{why}");
+        }
     }
 
     #[test]
