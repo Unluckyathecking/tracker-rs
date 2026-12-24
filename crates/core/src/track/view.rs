@@ -1,0 +1,135 @@
+//! What the object looked like at one moment, and how to find that look again.
+
+use super::crop::{Crop, GRID, Region};
+use super::kernel::{Candidate, Kernel};
+use super::pattern::{NONE, Pattern};
+use crate::geom::{Cov2, Point};
+use crate::image::Yuv;
+
+/// Position, turn and size of the object. Angles run clockwise as seen, since
+/// picture y runs down.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Pose {
+    pub centre: Point,
+    pub angle: f64,
+    pub size: f64,
+}
+
+impl Pose {
+    pub fn at(centre: Point) -> Self {
+        Self {
+            centre,
+            angle: 0.0,
+            size: 1.0,
+        }
+    }
+
+    /// Where a point fixed to the object lands in the picture.
+    pub fn place(&self, offset: Point) -> Point {
+        self.centre + offset.rotated(self.angle) * self.size
+    }
+
+    /// The uncertainty of a point fixed to the object, as it is in the picture.
+    pub fn carry(&self, cov: Cov2) -> Cov2 {
+        let (sin, cos) = self.angle.sin_cos();
+        cov.through([[cos, -sin], [sin, cos]].map(|row| row.map(|v| v * self.size)))
+    }
+}
+
+/// Coarsest level: the radius still covers this many pixels.
+const COARSE_RADIUS: f64 = 4.0;
+
+/// Finest level used for a large object: more samples than this radius gives
+/// cost time and add nothing.
+const FINE_RADIUS: f64 = 48.0;
+
+pub struct View {
+    /// Pixel-aligned middle of the disc.
+    middle: Point,
+    radius: f64,
+    levels: Vec<Crop>,
+    /// The level that `pattern` was cut from.
+    fine: usize,
+    pattern: Pattern,
+}
+
+/// The view found again in another picture.
+#[derive(Clone, Copy, Debug)]
+pub struct Match {
+    pub pose: Pose,
+    /// Correlation of the two looks, 1 for identical up to light and contrast.
+    pub score: f64,
+    pub cov: Cov2,
+}
+
+impl View {
+    /// `None` if there is nothing to see: a flat patch cannot be followed.
+    pub fn new(image: &Yuv, plane: usize, centre: Point, radius: f64) -> Option<Self> {
+        let region = Region {
+            centre,
+            half: NONE * radius + 8.0,
+        };
+        let step = |level: usize| f64::from(if plane == 0 { 1 } else { 2 } << level);
+        let count = (1..)
+            .find(|n| radius / step(*n) < COARSE_RADIUS || step(*n) > f64::from(GRID))
+            .unwrap_or(1);
+        let levels = Crop::pyramid(image, plane, region, count);
+        let fine = (0..count)
+            .find(|n| radius / step(*n) <= FINE_RADIUS)
+            .unwrap_or(count - 1);
+        let base = &levels[fine];
+        let (x, y) = base.inside(centre);
+        let nearest = |v: f32, size: usize| (v.round().max(0.0) as usize).min(size - 1);
+        let (i, j) = (nearest(x, base.width), nearest(y, base.height));
+        let pattern = Pattern::new(base, i, j, radius)?;
+        Some(Self {
+            middle: base.centre_of(i, j),
+            radius,
+            fine,
+            pattern,
+            levels,
+        })
+    }
+
+    pub fn middle(&self) -> Point {
+        self.middle
+    }
+
+    pub fn radius(&self) -> f64 {
+        self.radius
+    }
+
+    /// How many levels a picture needs to be searched for this view.
+    pub fn level_count(&self) -> usize {
+        self.levels.len()
+    }
+
+    /// Likely places within `reach` of `near`, best first. The turn and size of
+    /// `near` say how the object should look compared with this view.
+    pub fn search(&self, crops: &[Crop], near: Pose, reach: f64) -> Vec<Candidate> {
+        let top = self.levels.len().min(crops.len()) - 1;
+        let kernel = Kernel::new(&self.levels[top], self.middle, self.radius, near);
+        let mut found = kernel.search(&crops[top], near.centre, reach, self.radius * near.size);
+        for level in (0..top).rev() {
+            // Refining by least squares can take over once within a pixel or two.
+            if crops[level].step < 2 {
+                break;
+            }
+            let kernel = Kernel::new(&self.levels[level], self.middle, self.radius, near);
+            let reach = 1.5 * f64::from(crops[level + 1].step);
+            for c in &mut found {
+                let finer = kernel.search(&crops[level], c.centre, reach, f64::INFINITY);
+                if let Some(better) = finer.first() {
+                    *c = *better;
+                }
+            }
+        }
+        found.sort_by(|a, b| b.score.total_cmp(&a.score));
+        found
+    }
+
+    /// The exact match close to a candidate.
+    pub fn refine(&self, crops: &[Crop], from: Pose) -> Option<Match> {
+        self.pattern.fit(crops.get(self.fine)?, from)
+    }
+}
