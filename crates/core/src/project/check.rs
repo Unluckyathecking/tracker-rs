@@ -83,6 +83,16 @@ fn check_text(text: &str, what: &str) -> Result<(), String> {
     Ok(())
 }
 
+/// A name in quotes, cut short so that it stays on one line.
+pub fn quoted(text: &str) -> String {
+    const MOST: usize = 30;
+    let whole = format!("{text:?}");
+    match whole.char_indices().nth(MOST) {
+        Some((end, _)) => format!("{}…\"", &whole[..end]),
+        None => whole,
+    }
+}
+
 /// Text from elsewhere with whatever [`check_text`] refuses replaced or cut off.
 pub(super) fn cleaned(text: &str) -> String {
     let clean = |c| if is_unseen(c) { '\u{fffd}' } else { c };

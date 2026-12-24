@@ -4,6 +4,7 @@ mod check;
 mod file;
 mod write;
 
+pub use check::quoted;
 pub use file::ProjectError;
 pub use write::write_whole;
 
@@ -236,17 +237,24 @@ impl Project {
     /// in the list counts. Without any marks it is the start of the video and the
     /// bottom left corner.
     pub fn zero(&self) -> Zero {
-        let is_used = |frame: usize| self.range.is_none_or(|range| range.uses(frame));
-        let objects = self.objects.iter();
-        let firsts = objects.filter_map(|o| o.marks.iter().find(|(f, _)| is_used(**f)));
-        let first = firsts
-            .min_by_key(|(frame, _)| **frame)
-            .map(|(_, mark)| mark);
+        let first = self.first_mark().map(|(_, _, mark)| mark);
         let corner = Point::new(0.0, self.clip.height as f64);
         Zero {
             time: (self.time_origin).unwrap_or(first.map_or(0.0, |mark| mark.time)),
             place: (self.calibration.origin).unwrap_or(first.map_or(corner, |mark| mark.pixel)),
         }
+    }
+
+    /// The mark that [`Project::zero`] goes by, with its object and frame.
+    pub(crate) fn first_mark(&self) -> Option<(&TrackedObject, usize, &Mark)> {
+        let is_used = |frame: usize| self.range.is_none_or(|range| range.uses(frame));
+        let first = |object: &TrackedObject| {
+            let mut frames = object.marks.keys().copied();
+            frames.find(|frame| is_used(*frame))
+        };
+        let firsts = self.objects.iter().filter_map(|o| Some((o, first(o)?)));
+        let (object, frame) = firsts.min_by_key(|(_, frame)| *frame)?;
+        Some((object, frame, &object.marks[&frame]))
     }
 
     /// From pixels to real units, counting from [`Project::zero`].

@@ -312,7 +312,11 @@ fn a_project_with_several_objects_needs_a_choice() {
         let first = table.lines().nth(1).unwrap().to_owned();
         first.split(',').nth(5).unwrap().to_owned()
     };
-    // Both count from the first of them.
+    // Both count from the first of them, and the other says so.
+    let note = "from the first mark of another object, \"Red\"";
+    let said = |object: &str| folder.works(&["export", "two", "--object", object]).notes;
+    assert!(said("Blue").contains(note), "{}", said("Blue"));
+    assert!(!said("Red").contains(note), "{}", said("Red"));
     assert_eq!(height("two", "--object", "Red"), "0");
     assert_eq!(height("two", "--object", "Blue"), "-100");
     assert_eq!(height("two", "--object-number", "2"), "-100");
