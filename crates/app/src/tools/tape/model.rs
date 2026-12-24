@@ -112,6 +112,9 @@ pub fn reading(session: &Session, tape: &Tape) -> String {
     length(session, tape).map_or_else(|why| why, |length| told(length, unit(session)))
 }
 
+/// Or the doubt about every length would spoil the right ones.
+pub const AS_FAR: &str = "A tape on something as far away as the line is right as it reads.";
+
 /// What the uncertainty covers and what it does not.
 pub fn about_uncertainty(session: &Session) -> &'static str {
     if session.project().calibration.scale.is_some() {
@@ -126,7 +129,11 @@ pub fn about_uncertainty(session: &Session) -> &'static str {
 pub fn columns(session: &Session) -> Vec<Column> {
     let rows = session.analysis().rows.len();
     let tapes = Tapes::of(session).unwrap_or_default();
-    let note = format!("Tape measure: {}", about_uncertainty(session));
+    let as_far = match session.project().distance_doubt() {
+        Some(_) => format!("{AS_FAR} "),
+        None => String::new(),
+    };
+    let note = format!("Tape measure: {as_far}{}", about_uncertainty(session));
     let column = |tape: &Tape| {
         let length = length(session, tape).ok().and_then(Value::measured);
         let lengths = std::iter::repeat_n(length, rows);
@@ -139,6 +146,7 @@ pub fn columns(session: &Session) -> Vec<Column> {
 mod tests {
     use super::*;
     use crate::model::testing::session;
+    use tracker_core::analysis::Distance;
 
     fn tapes(session: &Session) -> Vec<Tape> {
         Tapes::of(session).unwrap().all
@@ -170,6 +178,23 @@ mod tests {
             "{length:?}"
         );
         assert_eq!(unit(&session), "m");
+    }
+
+    /// One along the line itself is right, whatever every other length is.
+    #[test]
+    fn only_after_a_no_the_table_tells_which_tapes_are_right() {
+        let mut session = scaled();
+        let (a, b) = (Point::new(50.0, 100.0), Point::new(50.0, 300.0));
+        Tapes::add(&mut session, a, b).unwrap();
+        let note = |session: &Session| columns(session)[0].note.clone();
+        assert!(!note(&session).contains(AS_FAR));
+        let (line, motion) = (2.5, 2.0);
+        session
+            .set_distance(Distance::Other { line, motion })
+            .unwrap();
+        assert!(note(&session).contains(AS_FAR));
+        let length = length(&session, &tapes(&session)[0]).unwrap();
+        assert!((length.value - 2.0).abs() < 1e-9);
     }
 
     #[test]

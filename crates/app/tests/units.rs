@@ -204,7 +204,7 @@ fn another_unit_in_the_box_says_what_it_does() {
         person.click("cm");
         assert!(person.sees(warning) && person.sees(elsewhere), "at {size}");
         assert_eq!(person.session().unit(), Some(Unit::Metres));
-        let right = person.window.get_by_label("Set length").rect();
+        let right = person.window.get_by_label("Same distance away?").rect();
         assert!(right.right() <= size.x, "{right:?} at {size}");
         // The line really is that long then.
         person.press(Key::Enter);
