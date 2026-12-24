@@ -84,6 +84,12 @@ impl Session {
         let mut each: Vec<String> = Vec::new();
         for other in &self.worked.others {
             let name = &self.worked.objects[other.place].name;
+            let doubts = other
+                .analysis
+                .doubts
+                .iter()
+                .filter(|doubt| doubt.is_warning());
+            each.extend(doubts.map(|doubt| format!("{name}: {doubt}")));
             let notes = other.unchecked.iter().chain(&other.analysis.notes);
             let new = notes.filter(|note| !told.contains(note) && !note.contains(ELSEWHERE));
             each.extend(new.map(|note| format!("{name}: {note}")));

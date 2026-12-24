@@ -358,6 +358,19 @@ fn what_to_be_wary_of_names_the_other_object() {
     );
 }
 
+/// It may be what is behind the right one, and its numbers are on the graph and in the table.
+#[test]
+fn another_object_that_hardly_moved_is_a_warning_with_its_name() {
+    let mut s = two();
+    s.edit("", |p| {
+        for mark in p.objects[0].marks.values_mut() {
+            mark.pixel = place(0);
+        }
+    });
+    let told = format!("Object A: {}", Doubt::HardlyMoved);
+    assert!(s.warnings().contains(&told), "{:?}", s.warnings());
+}
+
 /// The next click would put a point of the object before on the one chosen.
 #[test]
 fn choosing_an_object_puts_down_what_was_in_hand() {
