@@ -60,6 +60,8 @@ pub struct Frames {
 }
 
 impl Frames {
+    /// For a [`Source`](super::Source) to return. [`Video::frames`](super::Video::frames)
+    /// then says which to expect, and any others are left out.
     pub fn new(pictures: impl Iterator<Item = Result<Frame, VideoError>> + Send + 'static) -> Self {
         Self {
             pictures: Box::new(pictures),
@@ -69,6 +71,13 @@ impl Frames {
     }
 
     pub(super) fn expecting(self, expected: Range<usize>) -> Self {
+        Self { expected, ..self }
+    }
+
+    /// Stop before frame `end`, and count nothing from there on as missing.
+    pub(crate) fn until(self, end: usize) -> Self {
+        let end = end.min(self.expected.end);
+        let expected = self.expected.start..end;
         Self { expected, ..self }
     }
 
@@ -96,14 +105,15 @@ impl Iterator for Frames {
 
     fn next(&mut self) -> Option<Self::Item> {
         let next = self.pictures.next();
+        let end = self.expected.end;
         let reached = match &next {
-            Some(Ok(frame)) => frame.index,
+            Some(Ok(frame)) => frame.index.min(end),
             Some(Err(_)) => return next,
-            None => self.expected.end,
+            None => end,
         };
         self.missing += reached.saturating_sub(self.expected.start);
         self.expected.start = self.expected.start.max(reached + 1);
-        next
+        next.filter(|_| reached < end)
     }
 }
 
@@ -146,5 +156,11 @@ mod tests {
         assert!(frames.next().is_none() && frames.missing() == 3);
         let note = "3 pictures could not be read and were skipped.";
         assert_eq!(frames.note().unwrap(), note);
+        // Only 4 matters to someone who stops there, and 5 is not what they asked for.
+        let pictures = vec![frame(2), frame(3), frame(6), frame(7)];
+        let frames = Frames::new(pictures.into_iter()).expecting(2..10);
+        let mut frames = frames.until(5);
+        assert_eq!(frames.by_ref().count(), 2);
+        assert!(frames.next().is_none() && frames.missing() == 1);
     }
 }
