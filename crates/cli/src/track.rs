@@ -12,6 +12,7 @@ use tracker_core::follow::{FollowError, Run, Target};
 use tracker_core::geom::{Measured, Point};
 use tracker_core::kinematics::DEFAULT_WINDOW;
 use tracker_core::project::{Clip, ClipRange, FitChoice, Project, ProjectError, TrackedObject};
+use tracker_core::track::Object;
 use tracker_core::video::Video;
 
 #[derive(Args)]
@@ -205,6 +206,27 @@ fn set_up(video: &Video, options: &Options) -> Result<Project> {
     Ok(project)
 }
 
+/// Everything that could have been clicked, and what to type for each.
+fn unclear(choices: &[Object]) -> String {
+    let ask = match choices {
+        [_] => {
+            "The place given looks different from the rest of the outline around it. If this \
+             is the object, give its middle and radius. If not, give those of the one you want."
+        }
+        _ => {
+            "More than one object could be at the place given. Give the middle and radius of \
+             the one you want."
+        }
+    };
+    let options = choices.iter().map(|o| {
+        format!(
+            "\n  --at {:.1},{:.1} --radius {:.1}",
+            o.centre.x, o.centre.y, o.radius
+        )
+    });
+    std::iter::once(ask.to_owned()).chain(options).collect()
+}
+
 /// Fill in the marks. Gives what went wrong if the video could not be read to the end.
 fn follow(video: &Video, project: &mut Project, options: &Options) -> Result<Option<String>> {
     let last = video.frame_count() - 1;
@@ -219,6 +241,7 @@ fn follow(video: &Video, project: &mut Project, options: &Options) -> Result<Opt
             video.width,
             video.height
         ),
+        FollowError::Unclear(choices) => anyhow!("{}", unclear(&choices)),
         why => anyhow!(shown(&why.to_string())),
     })?;
     let mut reached = start;
