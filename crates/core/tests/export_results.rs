@@ -391,12 +391,18 @@ fn places_to_check_are_warned_of_wherever_they_are_drawn_or_listed() {
             sheet.rows().map(line).collect()
         };
         let beside = sheet("Graph").concat().join("\n");
-        for text in [&words, &beside] {
+        // In a workbook it is above the graph, and again under the values.
+        for (text, times) in [(&words, 1), (&beside, 2)] {
             let expected = warning.map_or(0, |warning| text.matches(warning).count());
-            assert_eq!(expected, usize::from(warning.is_some()), "{text}");
+            assert_eq!(expected, times * usize::from(warning.is_some()), "{text}");
             let any = text.matches("near where the object was lost").count();
             assert_eq!(any, expected, "{text}");
         }
+        let lines = sheet("Graph");
+        let values = lines.iter().position(|line| line[1] == "value").unwrap();
+        let count = graph.best_fit.as_ref().unwrap().values.len();
+        let under = lines.get(values + count + 1).map_or("", |line| &line[0]);
+        assert_eq!(under, warning.map_or("", |warning| warning));
 
         let data = sheet("Data");
         let column = data[0].iter().position(|name| name == "Check this place");

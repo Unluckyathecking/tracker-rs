@@ -359,8 +359,10 @@ impl Session {
         };
         no_curve
             .into_iter()
-            .chain(self.doubts(true))
+            // The only one that a short window has room for. The numbers of a curve that
+            // misses its points show that by themselves.
             .chain(unchecked)
+            .chain(self.doubts(true))
             .chain(of_curve.iter().cloned())
             .chain(notes.cloned())
             .collect()

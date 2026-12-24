@@ -99,3 +99,26 @@ fn nothing_is_confirmed_while_more_may_come() {
     s.follow_ended();
     assert!(s.can_check() && s.to_check().contains(&21));
 }
+
+/// A short window has room for one of them.
+#[test]
+fn unchecked_places_are_told_before_a_curve_that_misses() {
+    let mut s = lost();
+    s.set_curve(Some(Model::Line));
+    let told = s.warnings();
+    assert!(told[0].starts_with("The curve uses 5 places"), "{told:?}");
+    assert!(told[1].starts_with("The curve misses"), "{told:?}");
+}
+
+#[test]
+fn going_on_without_an_answer_passes_every_place_and_confirms_none() {
+    let mut s = lost();
+    let all = s.to_check();
+    let mut seen = Vec::new();
+    for _ in 0..=all.len() {
+        assert!(s.check_after(s.frame()));
+        seen.push(s.frame());
+    }
+    assert_eq!(seen, [15, 16, 17, 18, 19, 15]);
+    assert_eq!(s.to_check(), all);
+}

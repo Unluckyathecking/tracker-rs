@@ -130,7 +130,8 @@ fn controls(ui: &mut Ui, session: &mut Session, screen: &Screen, places: &[usize
         session.check_after(here);
     }
     // Nobody can judge a place before its picture is on show.
-    let is_seen = screen.is_ready(here) && places.contains(&here);
+    let has_picture = screen.is_ready(here) && !screen.is_blank();
+    let is_seen = has_picture && places.contains(&here);
     ui.add_enabled_ui(is_seen, |ui| {
         let hint = "Go to a place to check first.";
         let mut button = |name: &str, does: &str| {
@@ -155,5 +156,28 @@ fn controls(ui: &mut Ui, session: &mut Session, screen: &Screen, places: &[usize
         .clicked()
     {
         session.confirm(places);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::model::testing::{FRAMES, followed};
+    use egui_kittest::Harness;
+    use egui_kittest::kittest::{NodeT, Queryable};
+
+    #[test]
+    fn nobody_can_judge_a_place_without_its_picture() {
+        let mut session = followed(20..FRAMES);
+        assert!(session.check_after(20));
+        let window = Harness::builder()
+            .with_size([1366.0, 200.0])
+            .build_ui(move |ui| bar(ui, &mut session, &Screen::default()));
+        for name in ["This is right", "Move", "Remove"] {
+            let button = window.get_by_label(name);
+            assert!(button.accesskit_node().is_disabled(), "{name}");
+        }
+        let next = window.get_by_label("Next place to check");
+        assert!(!next.accesskit_node().is_disabled());
     }
 }
