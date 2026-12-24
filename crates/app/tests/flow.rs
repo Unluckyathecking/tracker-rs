@@ -341,6 +341,9 @@ fn more_detail_says_nothing_twice_and_keeps_each_number_on_one_line() {
         let window = &person.window;
         let more = window.query_by_label("More detail");
         assert!(more.is_none(), "at {size} there is nothing more to say");
+        // There is no room for all of it beside the buttons in the smaller window.
+        let hint = window.query_by_label("Click a point to see that moment.");
+        assert_eq!(hint.is_some(), size == LAPTOP, "at {size}");
 
         person.click("Parabola");
         if size == LAPTOP_AT_200 {

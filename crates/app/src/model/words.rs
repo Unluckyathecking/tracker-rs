@@ -176,7 +176,9 @@ mod tests {
             (1.42e-4, 0.38e-4, "m", "0.142 ± 0.038 mm"),
             (-1.42e-4, 0.38e-4, "m s⁻¹", "−0.142 ± 0.038 mm s⁻¹"),
             (1.0e-5, 4.6e-4, "m", "0.01 ± 0.46 mm"),
-            (3.0e-4, 1.0e-4, "cm", "3.0 ± 1.0 µm"),
+            // Nothing smaller, or it could not be compared with a graph in metres.
+            (4.5e-5, 4.6e-5, "m", "0.045 ± 0.046 mm"),
+            (3.0e-4, 1.0e-4, "cm", "0.0030 ± 0.0010 mm"),
             (2.5e6, 1.0e4, "m", "2500 ± 10 km"),
             // These read well as they are.
             (0.0855, 0.00046, "m", "0.08550 ± 0.00046 m"),
