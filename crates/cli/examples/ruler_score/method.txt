@@ -1,0 +1,28 @@
+How g is worked out from 12 filmed drops, written before it is worked out.
+
+Clips: six from a camera and six from a phone, by Oziane Lima de Andrade and Jackson
+Martins de Souza, CC BY 4.0, https://zenodo.org/records/23146349. The camera and phone
+clips are two parts of that one source.
+
+The ball: its places are the authors' own, to a whole pixel, and are the same for every
+scale. A parabola is fitted along the fall, with the times that the program reads from
+the clip.
+
+The ruler, each time with marks 100 mm apart, once from the two ends and once from every
+mark:
+1. Our own clicks: 8 marks on the tape beside the fall. This is the main result.
+2. The authors' marks: the first inside the picture, then every fifth. The camera did not
+   move, so its clips share one set. The phone's are one set stretched to each clip.
+3. The wrong distance: our clicks on 9 marks of a rule further back.
+
+How the clicks were made: by eye on enlarged strips of one camera clip and two phone
+clips. The rest carry the same marks over, by matching the picture near each one. So
+clicks in one clip are not independent of those in the next.
+
+How rough they are: against the authors' marks, after taking off the mean, 0.9 to 1.0 px
+rms for the camera and 0.3 to 2.2 px for the phone. No mark was moved after that.
+
+Reported for every clip: g and its 95 % range for both scales, every note, and every
+refusal. For camera and phone apart: the middle error, the largest, and how many ranges
+hold 9.78 m/s2, which is our estimate for the place. No clip is left out. A clip is worse
+if its error grows, and those come first. There is one run.
