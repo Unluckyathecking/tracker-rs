@@ -756,8 +756,8 @@ fn student(
             off(mark.pixel, from)
         );
         let mut last = from;
-        for k in from + 1..pictures.len() {
-            let found = follower.step(pictures[k].clone(), time(k));
+        for (k, picture) in pictures.iter().enumerate().skip(from + 1) {
+            let found = follower.step(picture.clone(), time(k));
             if k == from + 1 {
                 let spent = yes.elapsed().as_micros();
                 println!("SPENT|{head}|{from}|{settling}|{spent}");
@@ -792,9 +792,9 @@ fn student(
         if let (true, Some(scatter)) = (last + 1 < pictures.len(), by_hand) {
             let next = if last == from { from } else { last + 1 };
             let mut hand = Noise::new(head.len() as u64 * 7919 + (truths[0].x * 1e6) as u64);
-            for k in next..pictures.len() {
+            for (k, truth) in truths.iter().enumerate().take(pictures.len()).skip(next) {
                 let off = Point::new(hand.gaussian(), hand.gaussian()) * scatter;
-                project.put(0, k, Mark::by_hand(time(k), truths[k] + off, radius));
+                project.put(0, k, Mark::by_hand(time(k), *truth + off, radius));
             }
             println!("HAND|{head}|{next}|{}", pictures.len());
             break;

@@ -50,7 +50,7 @@ pub fn clips(part: u64) {
 
 fn follow(behind: &'static str, marked: bool, small: bool, seed: u64, from: u64) {
     let mut rng = Noise::new(from);
-    let clip = Passing::new(behind, marked, small, seed % 2 == 0, &mut rng);
+    let clip = Passing::new(behind, marked, small, seed.is_multiple_of(2), &mut rng);
     let pictures: Vec<Yuv> = (0..PICTURES)
         .map(|k| clip.picture(k, 1_000 * from + k as u64))
         .collect();
