@@ -5,10 +5,12 @@
 
 mod carry;
 mod collision;
+mod contact;
 mod lines;
 mod steady;
 
 pub use collision::{Collision, Comparison, Restitution, Verdict, collide};
+pub use contact::{Contact, find_contact};
 pub use steady::{Moving, Span, Steady, steady};
 
 use crate::geom::Measured;
@@ -78,6 +80,8 @@ pub enum BodyError {
     NotMetres(String),
     #[error("The frames before the contact must end before the frames after it begin.")]
     SpansOverlap,
+    #[error("No clear collision was found. Mark the frames before and after the contact yourself.")]
+    NoContact,
     #[error("Choose at least one object.")]
     NoObjects,
     #[error(
