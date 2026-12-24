@@ -66,6 +66,10 @@ pub enum Doubt {
     /// doubt, and 9.7 % if the object was clicked again part-way. Links that die away
     /// slowly are harder to notice. Straight lines of 60 to 1800 points with such links
     /// held 66 to 84 % of the time, and up to 23 % were wrong with no doubt.
+    ///
+    /// [`Analysis::fit`](crate::analysis::Analysis::fit) leaves this out when every point
+    /// was marked by hand. That rests on the errors of separate clicks being independent,
+    /// which has not been checked on people clicking.
     #[error(
         "The uncertainty may be too small. There may be too few points, or the curve may be the wrong shape. Look at how the points lie around the curve."
     )]

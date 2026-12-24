@@ -8,7 +8,7 @@ mod zero;
 pub use show::{Quantity, unit};
 
 use crate::calibration::{CLICK_SIGMA, CalibrationError, Mapping};
-use crate::fit::{Datum, Fit, FitError, fit_runs_from};
+use crate::fit::{Datum, Doubt, Fit, FitError, fit_runs_from};
 use crate::geom::{Cov2, Measured, Point};
 use crate::kinematics::{State, Vector};
 use crate::project::{Axis, FitChoice, Mark, Project, TrackedObject};
@@ -132,7 +132,11 @@ impl Analysis {
             .collect();
         let is_zero = |row: &&Row| self.zero.frame == Some(row.frame);
         let zero = runs.first().and_then(|run| run.iter().position(is_zero));
-        let found = fit_runs_from(choice.model, &data, 0.0, zero)?;
+        let mut found = fit_runs_from(choice.model, &data, 0.0, zero)?;
+        // Separate clicks don't share errors, so few of them hide none.
+        if runs.iter().flatten().all(|row| row.by_hand) {
+            found.doubts.retain(|doubt| *doubt != Doubt::TooShort);
+        }
         // Every model starts with the height it is drawn at. The click of that run and
         // the zero move it up or down, however many points there are.
         let clicks = choice.along(self.zero.clicks(runs[0][0])).sigma;
