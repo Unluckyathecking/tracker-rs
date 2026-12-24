@@ -25,6 +25,7 @@ mod signs;
 mod speed;
 pub mod theme;
 mod timeline;
+mod to_check;
 mod toolbox;
 mod touch;
 mod units;
@@ -35,7 +36,7 @@ mod widgets;
 
 pub use canvas::{Canvas, Grip};
 
-use crate::model::{Desk, Engine, Pictures, Step};
+use crate::model::{Desk, Engine, Pictures, Session, Step};
 use crate::tools::{self, Plugin};
 use dialogs::Dialog;
 use eframe::egui::{CentralPanel, Color32, Context, Frame, Panel, Ui};
@@ -149,9 +150,13 @@ impl Window {
             if let Some(session) = self.desk.session_mut() {
                 asking::answer(ui.ctx(), session, &self.screen);
             }
-            keys::act(ui.ctx(), &mut self.desk, &mut self.dialog, &mut self.tools);
+            let (dialog, tools) = (&mut self.dialog, &mut self.tools);
+            keys::act(ui.ctx(), &mut self.desk, dialog, tools, &self.screen);
         }
         asking::watch_keyboard(ui.ctx(), &mut self.screen, !asking);
+        let to_judge = self.desk.session().filter(|_| !asking);
+        let to_judge = to_judge.and_then(Session::place_to_judge);
+        self.screen.watch_place(ui.ctx(), to_judge);
         self.tell_tools();
     }
 
@@ -168,6 +173,7 @@ impl Window {
             return;
         };
         timeline::show(ui, session, &self.screen);
+        to_check::bar(ui, session, &self.screen);
         let width = ui.available_width();
         let margin = if theme::is_short(ui) { 5 } else { 12 };
         let card = Frame::new()

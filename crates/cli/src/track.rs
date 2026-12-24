@@ -292,14 +292,9 @@ fn follow(video: &Video, project: &mut Project, options: &Options) -> Result<Opt
         project.record(0, &step);
     }
     let led_nowhere = run.led_nowhere();
+    let stopped = run.gave_up().then_some(reached);
     match lost {
-        Some(why) if run.gave_up() => {
-            note(&format!("Stopped at frame {reached}. {why}"));
-            let ask = project.check_before(0, reached);
-            if let Some(ask) = ask.filter(|_| !led_nowhere) {
-                note(&ask.words);
-            }
-        }
+        Some(why) if stopped.is_some() => note(&format!("Stopped at frame {reached}. {why}")),
         _ if reached < end && damaged.is_none() => note(&format!(
             "Note: The video has no pictures after frame {reached}, though it lists more."
         )),
@@ -310,6 +305,23 @@ fn follow(video: &Video, project: &mut Project, options: &Options) -> Result<Opt
         note(&format!(
             "{TAKEN_BACK} To mark it by hand, open the clip in the window."
         ));
+    } else {
+        ask_to_check(project, stopped);
     }
     Ok(damaged)
+}
+
+/// Point out the places just before following stopped, and say if there are more to check.
+fn ask_to_check(project: &Project, stopped: Option<usize>) {
+    let ask = stopped.and_then(|frame| project.check_before(0, frame));
+    if let Some(ask) = &ask {
+        note(&ask.words);
+    }
+    let count = project.to_check(0).len();
+    if count > ask.map_or(0, |ask| ask.frames.len()) {
+        note(&format!(
+            "Warning: {count} places near where the object was lost have not been checked. \
+             Some may be wrong."
+        ));
+    }
 }

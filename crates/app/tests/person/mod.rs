@@ -21,6 +21,8 @@ use tracker_core::geom::Point;
 /// A 1366 by 768 screen where everything is twice the size.
 pub const LAPTOP_AT_200: Vec2 = vec2(683.0, 384.0);
 pub const LAPTOP: Vec2 = vec2(1366.0, 768.0);
+/// No window can be made smaller.
+pub const SMALLEST: Vec2 = vec2(480.0, 320.0);
 
 pub struct Person<'a> {
     pub window: Harness<'a, Window>,
@@ -145,6 +147,43 @@ impl Person<'_> {
         self.did.push(format!("click {} {}", at.x, at.y));
         self.press_at(at);
         self.button(at, false);
+        self.look();
+    }
+
+    /// Two clicks as fast as a hand makes them.
+    pub fn double_click(&mut self, at: Pos2) {
+        self.did.push(format!("double click {} {}", at.x, at.y));
+        self.window.event(Event::PointerMoved(at));
+        self.window.step();
+        for _ in 0..2 {
+            // In one frame, as each would take a quarter of a second here.
+            let click = [true, false].map(|pressed| Event::PointerButton {
+                pos: at,
+                button: PointerButton::Primary,
+                pressed,
+                modifiers: Modifiers::NONE,
+            });
+            self.window.input_mut().events.extend(click);
+            self.window.step();
+        }
+        self.look();
+    }
+
+    /// Press a key, and let go of it two seconds later.
+    pub fn hold(&mut self, key: Key) {
+        self.did.push(format!("hold {key:?}"));
+        let event = |pressed| Event::Key {
+            key,
+            physical_key: None,
+            pressed,
+            repeat: false,
+            modifiers: Modifiers::NONE,
+        };
+        for _ in 0..8 {
+            self.window.event(event(true));
+            self.window.step();
+        }
+        self.window.event(event(false));
         self.look();
     }
 

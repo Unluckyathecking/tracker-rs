@@ -248,15 +248,17 @@ fn marking(session: &Session) -> (String, String) {
 
 fn stopped(session: &Session, trouble: Trouble) -> (String, String) {
     let time = session.clock(trouble.frame);
-    let hint = if session.is_stuck() {
+    // The bar below says what to check, and what to do with a place that is on show.
+    let hint = if session.to_check().contains(&session.frame()) {
+        ""
+    } else if session.is_stuck() {
         STUCK
     } else {
         advice(trouble.why)
     };
-    let check = session.check_before().unwrap_or_default();
     (
         format!("Tracking stopped at {time}. {}", trouble.why),
-        format!("{hint} {check}").trim_end().to_owned(),
+        hint.to_owned(),
     )
 }
 

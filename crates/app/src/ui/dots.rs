@@ -4,7 +4,7 @@ use super::chart::unbroken;
 use super::looks;
 use crate::model::{Dot, Graph, Listed};
 use eframe::egui::{Color32, Pos2};
-use egui_plot::{FilledArea, PlotPoint, PlotPoints, PlotTransform, PlotUi, Points};
+use egui_plot::{FilledArea, MarkerShape, PlotPoint, PlotPoints, PlotTransform, PlotUi, Points};
 
 /// What is drawn of an object that is not chosen.
 pub struct Others {
@@ -43,12 +43,19 @@ pub fn band(plot: &mut PlotUi<'_>, dots: &[Dot], colour: Color32) {
 }
 
 pub fn points(plot: &mut PlotUi<'_>, dots: &[Dot], look: usize, colour: Color32) {
-    for by_hand in [false, true] {
-        let dots = dots.iter().filter(|d| d.by_hand == by_hand);
-        let dots: PlotPoints<'_> = dots.map(|d| [d.time, d.value]).collect();
+    let (doubted, sure): (Vec<&Dot>, Vec<&Dot>) = dots.iter().partition(|d| d.to_check);
+    let (by_hand, followed): (Vec<&Dot>, Vec<&Dot>) = sure.into_iter().partition(|d| d.by_hand);
+    // A point to check has the same sign as on the video, whatever the object.
+    for (dots, shape, radius, is_sure) in [
+        (followed, looks::marker(look, false), 3.0, true),
+        (by_hand, looks::marker(look, true), 3.0, true),
+        (doubted, MarkerShape::Up, 5.5, false),
+    ] {
+        let dots: PlotPoints<'_> = dots.iter().map(|d| [d.time, d.value]).collect();
         let points = Points::new("points", dots)
-            .shape(looks::marker(look, by_hand))
-            .radius(3.0)
+            .shape(shape)
+            .radius(radius)
+            .filled(is_sure)
             .color(colour);
         plot.points(points.allow_hover(false));
     }

@@ -4,6 +4,7 @@ use super::lens::Lens;
 use super::looks;
 use super::screen::Screen;
 use super::theme::palette;
+use super::to_check::sign;
 use super::view::View;
 use super::widgets::handle;
 use crate::model::{Aim, End, Session, Step, Tool};
@@ -140,8 +141,14 @@ fn points(ui: &Ui, session: &Session, screen: &Screen, view: View) {
     let edge = Color32::from_white_alpha(edge);
     for (object, marks) in session.marks() {
         let fill = looks::colour(ui, object.look).gamma_multiply(strength);
-        for mark in marks.values() {
+        let to_check = session.project().to_check(object.place);
+        for (frame, mark) in marks {
             let at = view.to_screen(mark.pixel);
+            if to_check.binary_search(frame).is_ok() {
+                sign(&painter, at, 6.0, Stroke::new(4.0, edge));
+                sign(&painter, at, 6.0, Stroke::new(2.0, fill));
+                continue;
+            }
             looks::paint(&painter, object.look, at, 3.4, edge);
             looks::paint(&painter, object.look, at, 2.4, fill);
         }

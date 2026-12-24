@@ -46,8 +46,6 @@ fn a_curve_through_places_to_check_says_so_before_anything_else() {
     const WHY: &str = "The curve uses 5 unchecked places. ";
     let mut s = lost();
     let says = |s: &Session| s.warnings().iter().any(|w| w.starts_with(WHY));
-    let ask = "Check the last 5 places before this.";
-    assert_eq!(s.check_before().as_deref(), Some(ask));
     assert!(!says(&s));
     s.set_curve(Some(Model::Parabola));
     assert!(matches!(s.fit(), Some((_, Ok(_)))));
@@ -81,4 +79,90 @@ fn the_curve_of_another_object_through_places_to_check_is_told_with_its_name() {
     let places = s.project().to_check(0);
     s.edit("checking", |p| p.confirm(0, &places));
     assert!(!says(&s));
+}
+
+#[test]
+fn each_place_can_be_kept_moved_or_removed_and_brought_back() {
+    let mut s = lost();
+    let all = [15, 16, 17, 18, 19];
+    assert_eq!((s.to_check(), s.frame()), (all.to_vec(), 20));
+    let words = s.about_to_check();
+    assert!(words.starts_with("Check the last 5 places before this. "));
+    assert!(s.check_after(20) && s.frame() == 15);
+    assert!(s.about_to_check().starts_with("Is the ring"));
+    s.confirm(&[15]);
+    assert!(s.check_after(15) && s.frame() == 16);
+    // One click puts it right and goes on to the next one, however far apart points
+    // by hand usually are.
+    s.use_tool(Some(Tool::Mark));
+    s.click(16, place(17));
+    assert_eq!((s.to_check(), s.frame()), (all[2..].to_vec(), 17));
+    s.remove_point();
+    assert!(!frames(&s).contains(&17));
+    assert!(s.check_after(17) && s.frame() == 18);
+    s.confirm(&all);
+    assert!(!s.check_after(18) && s.to_check().is_empty());
+    for left in (1..4).rev() {
+        s.undo();
+        assert_eq!(s.to_check(), all[left..]);
+    }
+    s.undo();
+    assert_eq!(s.to_check(), all);
+}
+
+#[test]
+fn the_graph_and_the_curve_say_how_many_there_are() {
+    let mut s = lost();
+    s.finish();
+    s.set_curve(Some(Model::Parabola));
+    let warning = "The curve uses 5 unchecked places. ";
+    let warns = |s: &Session| s.warnings().iter().any(|w| w.starts_with(warning));
+    let marked = |s: &Session| s.graph().dots.iter().filter(|dot| dot.to_check).count();
+    assert!(warns(&s) && marked(&s) == 5);
+    // It ends on the last point, which is one of them.
+    assert!(s.about_to_check().starts_with("Is the ring"));
+    s.show(0);
+    assert!(s.about_to_check().contains("where the object was lost"));
+    s.confirm(&s.to_check());
+    assert!(!warns(&s) && marked(&s) == 0);
+}
+
+#[test]
+fn nothing_is_confirmed_while_more_may_come() {
+    let mut s = session();
+    s.skip_length();
+    let run = follow(&mut s, 0, 20);
+    missed(&mut s, 20, Miss::Unlike);
+    let doubted = s.to_check();
+    s.confirm(&doubted);
+    assert_eq!((s.to_check(), s.can_check()), (doubted, false));
+    s.follow_step(&step(21, Ok(tracked(21, 0, run))));
+    s.follow_ended();
+    assert!(s.can_check() && s.to_check().contains(&21));
+}
+
+/// A short window has room for one of them.
+#[test]
+fn unchecked_places_are_told_before_a_curve_that_misses() {
+    let mut s = lost();
+    s.set_curve(Some(Model::Line));
+    let told = s.warnings();
+    assert!(
+        told[0].starts_with("The curve uses 5 unchecked places"),
+        "{told:?}"
+    );
+    assert!(told[1].starts_with("The curve misses"), "{told:?}");
+}
+
+#[test]
+fn going_on_without_an_answer_passes_every_place_and_confirms_none() {
+    let mut s = lost();
+    let all = s.to_check();
+    let mut seen = Vec::new();
+    for _ in 0..=all.len() {
+        assert!(s.check_after(s.frame()));
+        seen.push(s.frame());
+    }
+    assert_eq!(seen, [15, 16, 17, 18, 19, 15]);
+    assert_eq!(s.to_check(), all);
 }

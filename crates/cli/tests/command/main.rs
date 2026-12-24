@@ -5,6 +5,7 @@ mod still;
 mod strangers;
 
 use std::fs;
+use std::ops::Range;
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
 use tracker_core::calibration::Scale;
@@ -477,28 +478,43 @@ fn positions_alone_need_no_warning_about_speeds() {
     }
 }
 
-#[test]
-fn places_near_a_loss_are_to_check_until_confirmed() {
-    let folder = Folder::new("lost");
+/// A clip of a ball that rolls along, except that it is not there in some frames.
+fn write_rolling(folder: &Folder, name: &str, gone: Range<u64>) {
     let pictures = (0..40).map(|k| {
-        // It rolls along, and then it is not there.
-        let x = if k < 20 {
-            100.0 + 5.0 * k as f64
-        } else {
+        let x = if gone.contains(&k) {
             -500.0
+        } else {
+            100.0 + 5.0 * k as f64
         };
         let centre = Point::new(x, 200.0);
         Scene::default().render(Pose { centre, angle: 0.0 }, k)
     });
-    encode(
-        &folder.0.join("a.mkv"),
-        30.0,
-        Codec::Lossless,
-        None,
-        pictures,
-    )
-    .unwrap();
-    let unsure = "Some may be wrong, and the ± does not allow for that.";
+    encode(&folder.0.join(name), 30.0, Codec::Lossless, None, pictures).unwrap();
+}
+
+#[test]
+fn an_object_found_again_leaves_places_to_check() {
+    let folder = Folder::new("again");
+    write_rolling(&folder, "a.mkv", 15..18);
+    let track = "track a.mkv --at 100,200 --project a";
+    let said = folder.works(&track.split(' ').collect::<Vec<_>>()).notes;
+    let project = Project::open(&folder.0.join("a")).unwrap();
+    let count = project.to_check(0).len();
+    // Those before it was gone, and all from where it was found again.
+    assert!(count > BEFORE_A_MISS + 10, "{count}: {said}");
+    assert!(!said.contains("Stopped"), "{said}");
+    let warning = format!(
+        "Warning: {count} places near where the object was lost have not been checked. \
+         Some may be wrong."
+    );
+    assert_eq!(said.matches(&warning).count(), 1, "{said}");
+}
+
+#[test]
+fn places_near_a_loss_are_to_check_until_confirmed() {
+    let folder = Folder::new("lost");
+    write_rolling(&folder, "a.mkv", 20..40);
+    let unsure = "Some may be wrong, and the uncertainty does not allow for that.";
     let ask = format!("Check the last {BEFORE_A_MISS} places before this. {unsure}");
     let warning = format!("Warning: The curve uses {BEFORE_A_MISS} unchecked places. {unsure}");
     let track = "track a.mkv --at 100,200 --fit x=line --project a";
@@ -506,6 +522,8 @@ fn places_near_a_loss_are_to_check_until_confirmed() {
     let mut after = said.lines().skip_while(|line| !line.starts_with("Stopped"));
     assert_eq!(after.nth(1), Some(ask.as_str()), "{said}");
     assert_eq!(said.matches(&warning).count(), 1, "{said}");
+    // Those places were just pointed out.
+    assert!(!said.contains("near where the object was lost"), "{said}");
 
     let mut project = Project::open(&folder.0.join("a")).unwrap();
     project.confirm(0, &project.to_check(0));
