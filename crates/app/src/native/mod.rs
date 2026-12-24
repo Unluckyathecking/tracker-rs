@@ -11,10 +11,20 @@ mod tell;
 pub use engine::Native;
 pub use tell::Wake;
 
+use std::io;
 use std::panic::{AssertUnwindSafe, catch_unwind};
+use std::thread;
 
 /// What to say if a thread fails in a way nobody thought of.
 const BROKEN: &str = "Something went wrong inside the program. Save your work, then try again.";
+
+/// Starts some work on a thread of its own. Fails if the computer has no room for
+/// one.
+type Start = fn(Box<dyn FnOnce() + Send>) -> io::Result<()>;
+
+fn start_thread(work: Box<dyn FnOnce() + Send>) -> io::Result<()> {
+    thread::Builder::new().spawn(work).map(drop)
+}
 
 /// Do some work, and carry on if it panics. The window waits for an answer to every
 /// job, so a thread must never end without one. Gives `None` after a panic.

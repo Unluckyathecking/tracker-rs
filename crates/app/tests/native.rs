@@ -558,11 +558,20 @@ mod faulty {
         }
         assert_eq!(started(), before + 2);
 
-        // Any other file still opens.
+        // While making the sample.
+        bench.native.start(Job::Sample);
+        assert!(bench.is_quiet());
+        bench.native.start(Job::StopOpening);
+
+        // Any other file still opens, and so does the sample.
         fs::remove_file(&stall).unwrap();
         let c = bench.path("c.mp4");
         fs::copy(&a, &c).unwrap();
-        assert_eq!(bench.opened(Job::Open(c)).clip.name, "c.mp4");
+        let began = Instant::now();
+        assert_eq!(bench.opened(Job::Open(c.clone())).clip.name, "c.mp4");
+        assert!(bench.opened(Job::Sample).clip.sample);
+        assert!(began.elapsed() < Duration::from_secs(20));
+        bench.opened(Job::Open(c));
         assert_eq!(bench.show(1, 0, 9).len(), 10);
     }
 }
