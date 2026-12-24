@@ -102,7 +102,7 @@ fn is_letter(x: usize, y: usize) -> bool {
 mod tests {
     use super::*;
     use tracker_core::demo;
-    use tracker_core::track::Object;
+    use tracker_core::track::{Guess, Object};
 
     fn frame(n: usize) -> (Pose, Yuv) {
         let pose = demo::pose(n);
@@ -147,7 +147,13 @@ mod tests {
                 if off.length() > 0.8 * real {
                     continue;
                 }
-                let found = Object::under(&image, centre + off);
+                // The ball, if its marking is offered too.
+                let larger = |a: &Object, b: &Object| a.radius.total_cmp(&b.radius);
+                let found = match Object::outlined(&image, centre + off) {
+                    Guess::Clear(found) => found,
+                    Guess::Unclear(offered) => offered.into_iter().max_by(larger).unwrap(),
+                    other => panic!("{n}, {off:?}: {other:?}"),
+                };
                 let far = found.centre.distance(centre);
                 if far > 1.0 || (found.radius / real - 1.0).abs() > 0.15 {
                     wrong.push((n, off, found));
