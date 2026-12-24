@@ -48,6 +48,7 @@ pub fn act(
     }
     let at = if by_pointer { pointer } else { screen.cross };
     if response.clicked()
+        && !(by_pointer && screen.closes)
         && let (Some(frame), Some(at)) = (seen(screen), at)
     {
         tools.touch(session, Touch::Click { frame, at });
