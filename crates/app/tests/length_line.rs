@@ -277,6 +277,60 @@ fn a_new_line_goes_from_where_the_button_went_down_to_where_it_was_let_go() {
     }
 }
 
+/// The number in the box was for the new line. The old one would be as long as that, and
+/// every result wrong.
+#[test]
+fn a_new_line_that_is_undone_takes_its_length_with_it() {
+    let aside = Point::new(120.0, 0.0);
+    for size in [LAPTOP_AT_200, LAPTOP] {
+        for way_back in ["Undo", "Redo"] {
+            let mut person = graph_at(size);
+            // So that there is something to do again. The line can be seen at its step.
+            person.click("Menu");
+            person.click("Show the length line");
+            person.press(Key::Escape);
+            person.click("Undo");
+            person.click(NUMBER);
+            let before = line(&person);
+            person.drag_on_video(RULE.0 + aside, RULE.1 + aside);
+            assert!(person.session().is_drafting());
+            person.type_text("200 cm");
+            person.click(way_back);
+            assert_eq!(line(&person), before);
+            person.click("Set length");
+            assert_eq!(person.session().step(), Step::Graph);
+            assert_eq!(person.session().unit(), Some(Unit::Metres), "{way_back}");
+            let g = share_of_gravity(&person);
+            assert!(is_near(g, 1.0), "{g} after {way_back} at {size}");
+        }
+    }
+}
+
+/// Two clicks at one place are too short for a line.
+#[test]
+fn a_slip_on_the_video_leaves_the_right_number_in_the_box() {
+    let aside = Point::new(120.0, 0.0);
+    for size in [LAPTOP_AT_200, LAPTOP] {
+        for (is_new, share) in [(true, 1.0), (false, 2.0)] {
+            let mut person = graph_at(size);
+            person.click(NUMBER);
+            let before = line(&person);
+            if is_new {
+                person.drag_on_video(RULE.0 + aside, RULE.1 + aside);
+            }
+            person.type_text("2");
+            let slip = RULE.0 + aside + aside;
+            person.click_on_video(slip);
+            person.click_on_video(slip);
+            assert!(!person.session().is_drafting());
+            assert_eq!(line(&person), before);
+            person.click("Set length");
+            let g = share_of_gravity(&person);
+            assert!(is_near(g, share), "{g} and not {share} at {size}");
+        }
+    }
+}
+
 /// Too short for a handle in the middle, and without a length yet.
 #[test]
 fn a_short_line_can_be_moved_too() {
