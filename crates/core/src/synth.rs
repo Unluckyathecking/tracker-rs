@@ -4,37 +4,16 @@
 //! Nothing here uses the tracker's own interpolation, so a tracker cannot look
 //! good by sharing its mistakes with the test picture.
 
+mod drawing;
+mod noise;
+mod ripples;
+
+pub use noise::Noise;
+
 use crate::geom::Point;
 use crate::image::Yuv;
-
-/// Small repeatable random source (SplitMix64, Steele and others 2014).
-#[derive(Clone, Debug)]
-pub struct Noise(u64);
-
-impl Noise {
-    pub fn new(seed: u64) -> Self {
-        Self(seed)
-    }
-
-    fn next(&mut self) -> u64 {
-        self.0 = self.0.wrapping_add(0x9E37_79B9_7F4A_7C15);
-        let mut z = self.0;
-        z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
-        z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
-        z ^ (z >> 31)
-    }
-
-    /// Even over `[0, 1)`.
-    pub fn uniform(&mut self) -> f64 {
-        (self.next() >> 11) as f64 / (1u64 << 53) as f64
-    }
-
-    /// Mean 0, standard deviation 1 (Box and Muller 1958).
-    pub fn gaussian(&mut self) -> f64 {
-        let r = (-2.0 * (1.0 - self.uniform()).ln()).sqrt();
-        r * (std::f64::consts::TAU * self.uniform()).cos()
-    }
-}
+use drawing::Drawing;
+use noise::Grain;
 
 /// Brightness and the two colour values, 0 to 255.
 pub type Colour = [f64; 3];
@@ -79,69 +58,17 @@ impl Default for Scene {
     }
 }
 
-/// Samples along each side of a pixel.
-const SUB: usize = 6;
-
-/// Ripples that make up the background: how fast each climbs along x and y, and
-/// where it starts.
-const RIPPLES: [(f64, f64, f64); 3] = [(0.11, 0.05, 0.3), (-0.04, 0.13, 1.1), (0.29, -0.21, 2.0)];
-
-/// Sines and cosines of the ripples along each edge of a picture. Those at every
-/// pixel follow from `sin(a + b)`, which saves working out a sine for each.
-struct Ripples {
-    across: Vec<[(f64, f64); 3]>,
-    down: Vec<[(f64, f64); 3]>,
-}
-
-impl Ripples {
-    fn new(width: usize, height: usize) -> Self {
-        let middle = |k: usize| k as f64 + 0.5;
-        Self {
-            across: (0..width)
-                .map(|i| RIPPLES.map(|(fx, _, start)| (fx * middle(i) + start).sin_cos()))
-                .collect(),
-            down: (0..height)
-                .map(|j| RIPPLES.map(|(_, fy, _)| (fy * middle(j)).sin_cos()))
-                .collect(),
-        }
-    }
-
-    /// Their sum at the middle of a pixel.
-    fn at(&self, i: usize, j: usize) -> f64 {
-        let pairs = self.across[i].iter().zip(&self.down[j]);
-        pairs.map(|(a, b)| a.0 * b.1 + a.1 * b.0).sum()
-    }
-}
-
 impl Scene {
     pub fn render(&self, pose: Pose, seed: u64) -> Yuv {
-        let (w, h) = (self.width, self.height);
-        let mut noise = Noise::new(seed);
-        let ripples = Ripples::new(w, h);
-        let mut data = Vec::with_capacity(Yuv::byte_len(w, h));
+        let mut grain = Grain::new(seed, self.noise);
+        let drawing = Drawing::new(self, pose);
+        let mut data = Vec::with_capacity(Yuv::byte_len(self.width, self.height));
         for (plane, size) in [(0, 1), (1, 2), (2, 2)] {
-            for j in 0..h.div_ceil(size) {
-                for i in 0..w.div_ceil(size) {
-                    let (x, y) = ((i * size) as f64, (j * size) as f64);
-                    let value = if !self.is_open(pose, x, y, size) {
-                        self.pixel(pose, plane, x, y, size)
-                    } else if plane == 0 {
-                        self.background[0] + self.texture * ripples.at(i, j) / 1.5
-                    } else {
-                        self.background[plane]
-                    };
-                    let grain = if self.noise > 0.0 {
-                        self.noise * noise.gaussian()
-                    } else {
-                        0.0
-                    };
-                    data.push((value + grain).round().clamp(0.0, 255.0) as u8);
-                }
-            }
+            drawing.each(plane, size, |value| data.push(grain.add(value)));
         }
         Yuv {
-            width: w,
-            height: h,
+            width: self.width,
+            height: self.height,
             data,
         }
     }
@@ -159,13 +86,10 @@ impl Scene {
                 *sum += u32::from(v);
             }
         }
-        let mut noise = Noise::new(seed);
+        let mut grain = Grain::new(seed, self.noise);
         let data = sums
             .iter()
-            .map(|sum| {
-                let mean = f64::from(*sum) / poses.len() as f64;
-                (mean + self.noise * noise.gaussian()).round() as u8
-            })
+            .map(|sum| grain.add(f64::from(*sum) / poses.len() as f64))
             .collect();
         Yuv {
             width: self.width,
@@ -173,72 +97,11 @@ impl Scene {
             data,
         }
     }
-
-    /// Whether this square is well clear of the ball and the post.
-    fn is_open(&self, pose: Pose, x: f64, y: f64, size: usize) -> bool {
-        let size = size as f64;
-        let middle = Point::new(x + size / 2.0, y + size / 2.0);
-        let away = middle - pose.centre;
-        let reach = self.radius + 2.0 * size;
-        (away.x.abs() >= reach || away.y.abs() >= reach)
-            && self.post.is_none_or(|(a, b)| {
-                middle.x <= a.min(b) - 2.0 * size || middle.x >= a.max(b) + 2.0 * size
-            })
-    }
-
-    /// Mean colour over a square of side `size` with its corner at `(x, y)`.
-    fn pixel(&self, pose: Pose, plane: usize, x: f64, y: f64, size: usize) -> f64 {
-        let size = size as f64;
-        let middle = Point::new(x + size / 2.0, y + size / 2.0);
-        let near = middle.distance(pose.centre) < self.radius + 2.0 * size;
-        let at_post = self.post.is_some_and(|(a, b)| {
-            (middle.x - a).abs() < 2.0 * size || (middle.x - b).abs() < 2.0 * size
-        });
-        if !near && !at_post {
-            return self.colour(pose, plane, middle);
-        }
-        let step = size / SUB as f64;
-        let mut sum = 0.0;
-        for j in 0..SUB {
-            for i in 0..SUB {
-                let p = Point::new(x + (i as f64 + 0.5) * step, y + (j as f64 + 0.5) * step);
-                sum += self.colour(pose, plane, p);
-            }
-        }
-        sum / (SUB * SUB) as f64
-    }
-
-    fn colour(&self, pose: Pose, plane: usize, p: Point) -> f64 {
-        let texture = if plane == 0 {
-            let ripple = |(fx, fy, start): (f64, f64, f64)| (fx * p.x + fy * p.y + start).sin();
-            self.texture * RIPPLES.map(ripple).iter().sum::<f64>() / 1.5
-        } else {
-            0.0
-        };
-        if self.post.is_some_and(|(a, b)| p.x >= a && p.x < b) {
-            return if plane == 0 {
-                140.0 - 2.0 * texture
-            } else {
-                128.0
-            };
-        }
-        let local = (p - pose.centre).rotated(-pose.angle);
-        if local.length() >= self.radius {
-            return self.background[plane] + texture;
-        }
-        let r = self.radius;
-        let spot = local.distance(Point::new(0.45 * r, 0.0)) < 0.28 * r;
-        let bar = local.x < -0.2 * r && local.y.abs() < 0.12 * r;
-        if spot || bar {
-            self.marking[plane]
-        } else {
-            self.ball[plane]
-        }
-    }
 }
 
 #[cfg(test)]
 mod tests {
+    use super::ripples::RIPPLES;
     use super::*;
 
     #[test]
@@ -263,8 +126,42 @@ mod tests {
         assert!((sum / 110.0 / area - 1.0).abs() < 0.01);
     }
 
+    /// Mean colour of a pixel of side `size`, straight from the shapes.
+    fn slow(scene: &Scene, pose: Pose, plane: usize, corner: Point, size: f64) -> f64 {
+        let colour = |p: Point| {
+            let ripple = |(fx, fy, start): (f64, f64, f64)| (fx * p.x + fy * p.y + start).sin();
+            let texture = if plane == 0 {
+                scene.texture * RIPPLES.map(ripple).iter().sum::<f64>() / 1.5
+            } else {
+                0.0
+            };
+            let local = (p - pose.centre).rotated(-pose.angle);
+            let r = scene.radius;
+            let spot = local.distance(Point::new(0.45 * r, 0.0)) < 0.28 * r;
+            let bar = local.x < -0.2 * r && local.y.abs() < 0.12 * r;
+            if scene.post.is_some_and(|(a, b)| p.x >= a && p.x < b) {
+                [140.0 - 2.0 * texture, 128.0, 128.0][plane]
+            } else if local.length() >= r {
+                scene.background[plane] + texture
+            } else if spot || bar {
+                scene.marking[plane]
+            } else {
+                scene.ball[plane]
+            }
+        };
+        let middle = corner + Point::new(size / 2.0, size / 2.0);
+        let beside = |x: f64| (middle.x - x).abs() < 2.0 * size;
+        let near = middle.distance(pose.centre) < scene.radius + 2.0 * size;
+        if !near && !scene.post.is_some_and(|(a, b)| beside(a) || beside(b)) {
+            return colour(middle);
+        }
+        let step = |k: usize| (k as f64 + 0.5) * size / 6.0;
+        let samples = (0..36).map(|k| colour(corner + Point::new(step(k % 6), step(k / 6))));
+        samples.sum::<f64>() / 36.0
+    }
+
     #[test]
-    fn open_background_is_drawn_as_the_slow_way_would() {
+    fn a_picture_is_drawn_as_the_slow_way_would() {
         let sides = [(641, 479), (64, 48), (1, 1)];
         let posts = [None, Some((20.4, 41.7)), Some((-5.0, 3.0))];
         for (k, (width, height)) in sides.into_iter().enumerate() {
@@ -281,22 +178,12 @@ mod tests {
                 for (plane, size) in [(0, 1), (1, 2), (2, 2)] {
                     let (seen, w, _) = image.plane(plane);
                     for (n, value) in seen.iter().enumerate() {
-                        let (x, y) = ((n % w * size) as f64, (n / w * size) as f64);
-                        let slow = scene.pixel(pose, plane, x, y, size);
+                        let corner = Point::new((n % w * size) as f64, (n / w * size) as f64);
+                        let slow = slow(&scene, pose, plane, corner, size as f64);
                         assert_eq!(*value, slow.round().clamp(0.0, 255.0) as u8);
                     }
                 }
             }
         }
-    }
-
-    #[test]
-    fn noise_has_the_stated_spread_and_repeats() {
-        let mut rng = Noise::new(9);
-        let draws: Vec<f64> = (0..20_000).map(|_| rng.gaussian()).collect();
-        let mean = draws.iter().sum::<f64>() / 20_000.0;
-        let var = draws.iter().map(|d| (d - mean).powi(2)).sum::<f64>() / 20_000.0;
-        assert!(mean.abs() < 0.03 && (var - 1.0).abs() < 0.04);
-        assert_eq!(Noise::new(4).next(), Noise::new(4).next());
     }
 }

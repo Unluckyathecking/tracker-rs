@@ -146,14 +146,27 @@ fn cast(balls: &[Ball], post: Option<(usize, usize)>, seed: u64) -> Yuv {
             centre: ball.at,
             angle: ball.angle,
         };
-        let alone = scene.render(pose, seed + 1000 * n);
+        // Pictures are drawn from the top, so the rows below the ball can be left out.
+        let low = (ball.at.y + scene.radius) as usize + 3;
+        let shorter = Scene {
+            height: low.min(scene.height),
+            ..scene.clone()
+        };
+        let alone = shorter.render(pose, seed + 1000 * n);
         let spot = ball.at + Point::new(3.0, -5.0);
-        for (k, value) in picture.data[..640 * 480].iter_mut().enumerate() {
-            let pixel = Point::new((k % 640) as f64 + 0.5, (k / 640) as f64 + 0.5);
-            if pixel.distance(spot) < ball.spot {
-                *value = 20;
-            } else if pixel.distance(ball.at) < scene.radius + 1.0 {
-                *value = alone.data[k];
+        let reach = (scene.radius + 1.0).max(ball.spot + 5.0);
+        let near = |middle: f64, size| {
+            (middle - reach).max(0.0) as usize..((middle + reach) as usize + 1).min(size)
+        };
+        for row in near(ball.at.y, 480) {
+            for column in near(ball.at.x, 640) {
+                let pixel = Point::new(column as f64 + 0.5, row as f64 + 0.5);
+                let k = row * 640 + column;
+                if pixel.distance(spot) < ball.spot {
+                    picture.data[k] = 20;
+                } else if pixel.distance(ball.at) < scene.radius + 1.0 {
+                    picture.data[k] = alone.data[k];
+                }
             }
         }
     }
@@ -280,16 +293,19 @@ impl Collision {
         })
     }
 
-    /// Follow each ball in turn. Returns how many pictures were refused.
+    /// Follow each ball by itself. Returns how many pictures were refused.
     fn follow_each(&self, pictures: usize) -> usize {
-        let mut refused = 0;
-        for followed in [0, 1] {
-            let first = cast(&self.at(0.0), None, 0);
+        let first = cast(&self.at(0.0), None, 0);
+        let mut trackers = [0, 1].map(|followed| {
             let object = Object::sized(&first, self.at(0.0)[followed].at, self.radius);
-            let mut tracker = Tracker::new(&first, object, 0.0).unwrap();
-            for k in 1..=pictures {
-                let balls = self.at(k as f64);
-                match tracker.step(cast(&balls, None, k as u64), k as f64 / 30.0) {
+            Tracker::new(&first, object, 0.0).unwrap()
+        });
+        let mut refused = 0;
+        for k in 1..=pictures {
+            let balls = self.at(k as f64);
+            let picture = cast(&balls, None, k as u64);
+            for (followed, tracker) in trackers.iter_mut().enumerate() {
+                match tracker.step(picture.clone(), k as f64 / 30.0) {
                     Ok(fix) => {
                         let off = fix.centre.distance(balls[followed].at);
                         assert!(
