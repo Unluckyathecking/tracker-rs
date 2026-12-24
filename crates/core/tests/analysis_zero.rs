@@ -137,8 +137,8 @@ fn the_start_of_a_curve_is_as_certain_as_it_says_whatever_it_is_measured_from() 
     for (name, coverage) in &held {
         if name == "height of the curve, by hand" {
             // How far the curve lies from its zero is then a good part of the scatter
-            // that it is judged by, so the allowance for few points is too large. It holds
-            // 98.8 % of the time, whatever the draw.
+            // that it is judged by, so the allowance for few points is too large. For these
+            // 12 marks it holds 98.8 % of the time. For fewer it is wider still.
             assert!((0.92..=0.995).contains(&coverage.share(name)));
         } else {
             coverage.check(name);
@@ -186,7 +186,10 @@ fn linked_errors_make_some_uncertainties_too_small_by_no_more_than_is_known() {
     let held = [last_places(LINK), curves(LINK)].concat();
     let shares: Vec<(&str, f64)> = held
         .iter()
-        .map(|(name, coverage)| (name.as_str(), coverage.share(name)))
+        .map(|(name, coverage)| {
+            let label = format!("{name}, with a link of {LINK}");
+            (name.as_str(), coverage.share(&label))
+        })
         .collect();
     let floors = BTreeMap::from(KNOWN_SHORTFALLS);
     for name in floors.keys().chain(&TOO_WIDE) {
