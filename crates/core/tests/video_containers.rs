@@ -56,6 +56,14 @@ fn check(file: &Clip, first_shown: usize) {
     assert_eq!(all.map(Result::unwrap).count(), count);
 }
 
+/// Its times cannot be trusted, and the reason says so.
+fn refused(file: &Clip) {
+    let Err(VideoError::Unreadable(why)) = Video::open(&file.0) else {
+        panic!("it was opened");
+    };
+    assert!(why.contains("repeat") && why.contains("original"), "{why}");
+}
+
 /// Good quality, with a whole picture only once in thirty. Left to itself the
 /// encoder stores each of these flat pictures whole, and seeking is then trivial.
 const FINE: [&str; 6] = ["-q:v", "2", "-g", "30", "-sc_threshold", "1000000000"];
@@ -186,7 +194,50 @@ fn mpeg_files_that_time_only_a_few_pictures() {
     check(&convert(&[], &from.0, &first, "one.mpg"), 0);
     check(&convert(&[], &from.0, &reordered, "two.mpg"), 0);
     let both = [&sound[..], &second].concat();
-    check(&convert(&[], &from.0, &both, "sound.mpg"), 0);
+    let shorter = [&both[..], &["-ss", "0.333"]].concat();
+    check(&convert(&[], &from.0, &shorter, "shorter.mpg"), 10);
+    // No picture is missing here either. But the file ends before a time that would
+    // close its last gap, so the times cannot show that.
+    refused(&convert(&[], &from.0, &both, "sound.mpg"));
+}
+
+/// ffmpeg puts all but the first few of these a frame late, and nothing after shows
+/// that. The times only ever increase.
+#[test]
+fn an_mpeg_file_with_a_gap_and_no_repeat_is_refused() {
+    let from = clip("gap-source.mkv");
+    let flat = |_| Yuv::new(WIDTH, HEIGHT, vec![128; Yuv::byte_len(WIDTH, HEIGHT)]).unwrap();
+    encode(&from.0, 50.0, Codec::Lossless, None, (0..300).map(flat)).unwrap();
+    let codec = ["-c:v", "mpeg1video", "-q:v", "2", "-f", "vob"];
+    refused(&convert(&[], &from.0, &codec, "gap.mpg"));
+}
+
+/// To fill a television's sixty fields a second, film holds its frames for two fields
+/// and three in turn. The file marks those to hold for longer.
+#[test]
+fn an_mpeg_file_made_from_film_keeps_its_uneven_times() {
+    let from = source("film-source.mkv");
+    let codec = ["-c:v", "mpeg2video", "-flags", "+ildct"];
+    let codec = [&codec[..], &FINE].concat();
+    let film = convert(&[], &from.0, &codec, "film.m2v");
+    let mut data = std::fs::read(&film.0).unwrap();
+    // The start of what MPEG-2 adds about each picture.
+    let starts: Vec<usize> = (0..data.len())
+        .filter(|&i| data[i..].starts_with(&[0, 0, 1, 0xB5]) && data[i + 4] >> 4 == 8)
+        .collect();
+    assert_eq!(starts.len(), COUNT);
+    for (n, start) in starts.into_iter().enumerate() {
+        // Not the last, whose own length ffmpeg 4.4 adds to its time.
+        let is_held = n % 2 == 1 && n + 1 < COUNT;
+        data[start + 7] |= if is_held { 2 } else { 0 };
+        // It must also say that both fields were filmed at once.
+        data[start + 8] |= 0x80;
+    }
+    std::fs::write(&film.0, data).unwrap();
+    let before = ["-fflags", "+genpts"];
+    let file = convert(&before, &film.0, &["-c", "copy"], "film.mpg");
+    let times = (0..COUNT).map(|n| (n as f64 + (n / 2) as f64 / 2.0) / 30.0);
+    check_order(&file, &times.collect::<Vec<_>>());
 }
 
 #[test]
@@ -280,10 +331,7 @@ fn more_pictures_than_the_clock_can_tell_apart_are_refused() {
     let from = source("fast-source.mkv");
     let codec = ["-c:v", "libvpx", "-b:v", "1M"];
     let file = convert(&["-r", "2000"], &from.0, &codec, "fast.webm");
-    let Err(VideoError::Unreadable(why)) = Video::open(&file.0) else {
-        panic!("it was opened");
-    };
-    assert!(why.contains("repeat"), "{why}");
+    refused(&file);
 }
 
 /// The fourth picture was dropped, and two later ones share a time. Spacing them
@@ -298,10 +346,7 @@ fn a_dropped_picture_is_not_hidden_by_a_repeated_time() {
     let codec = ["-c:v", "ffv1", "-enc_time_base", "1:10000"];
     let rest = ["-vf", &filters, "-frames:v", "11"];
     let file = convert(&[], &from.0, &[codec, rest].concat(), "dropped.mkv");
-    let Err(VideoError::Unreadable(why)) = Video::open(&file.0) else {
-        panic!("it was opened");
-    };
-    assert!(why.contains("repeat") && why.contains("original"), "{why}");
+    refused(&file);
 }
 
 /// VP8 may hold pictures that are never shown and only help to decode others.

@@ -112,9 +112,11 @@ fn packet(line: &str) -> Option<Packet> {
 }
 
 /// Which packets hold a picture to show. VP8 has others, which only help to decode
-/// those after them, and nothing says so but a bit in their first byte.
+/// those after them, and nothing says so but a bit in their first byte. Those are
+/// never whole pictures. One that claims to be is damaged, as all zeros would be.
 fn shown_in_vp8(path: &Path, packets: &[Packet]) -> Result<Vec<bool>, VideoError> {
     const SHOWN: u8 = 0x10;
+    const NOT_WHOLE: u8 = 0x01;
     let mut child = reading(path, "quiet")?
         .args(["-c", "copy", "-f", "rawvideo", "-"])
         .stderr(Stdio::null())
@@ -129,7 +131,7 @@ fn shown_in_vp8(path: &Path, packets: &[Packet]) -> Result<Vec<bool>, VideoError
             let first = rest.by_ref().bytes().next().transpose()?;
             io::copy(&mut rest, &mut io::sink())?;
             // An empty packet repeats the picture before it.
-            Ok(first.is_none_or(|byte| byte & SHOWN != 0))
+            Ok(first.is_none_or(|byte| byte & (SHOWN | NOT_WHOLE) != NOT_WHOLE))
         })
         .collect();
     // It cannot be stuck writing once there is nobody to write to.
@@ -138,28 +140,69 @@ fn shown_in_vp8(path: &Path, packets: &[Packet]) -> Result<Vec<bool>, VideoError
     Ok(shown?)
 }
 
-/// Times for the frames of an `.mpg` file, no two the same. `None` if that cannot be
-/// done.
+/// What `.mpg` files do between one frame and the next.
+#[derive(Clone, Copy, PartialEq)]
+enum Step {
+    Repeat,
+    One,
+    /// Film shown on television holds every other frame for half as long again.
+    OneAndAHalf,
+    Two,
+}
+
+/// The steps between the frames of an `.mpg` file. `None` if there are any others.
+fn steps(pts: &[i64]) -> Option<Vec<Step>> {
+    let steps: Vec<f64> = pts.windows(2).map(|p| p[1] as f64 - p[0] as f64).collect();
+    let mut sorted = steps.clone();
+    sorted.sort_unstable_by(f64::total_cmp);
+    // Half of the steps in a film are longer than one.
+    let one = sorted.get(sorted.len() / 4).copied().unwrap_or(1.0);
+    if one <= 0.0 {
+        return None;
+    }
+    let near = |step: f64, size: f64| (step / one - size).abs() < 0.25;
+    let name = |step: f64| match step {
+        s if near(s, 0.0) => Some(Step::Repeat),
+        s if near(s, 1.0) => Some(Step::One),
+        s if near(s, 1.5) => Some(Step::OneAndAHalf),
+        s if near(s, 2.0) => Some(Step::Two),
+        _ => None,
+    };
+    steps.into_iter().map(name).collect()
+}
+
+/// Times for the frames of an `.mpg` file, no two the same. `None` if a picture may
+/// be missing.
 ///
 /// Such a file may give a time to only a few of its frames. If a frame begins right
 /// at the end of a packet, ffmpeg gives it the time meant for the next one. It counts
 /// on from there, one frame late, until the next time given, which two frames then
 /// share. Such frames are really evenly spaced.
-fn spaced_evenly(pts: &[i64]) -> Option<Vec<i64>> {
-    let steps: Vec<f64> = pts.windows(2).map(|p| p[1] as f64 - p[0] as f64).collect();
-    let mut sorted = steps.clone();
-    sorted.sort_unstable_by(f64::total_cmp);
-    let usual = sorted[sorted.len() / 2];
-    // A gap counts as two steps and a repeat as none.
-    let count: f64 = steps.iter().map(|step| (step / usual).round()).sum();
-    let step = steps.iter().sum::<f64>() / count;
+///
+/// So each gap is of two steps, and a repeat closes it before the next begins. After
+/// any other gap the times may be late, or a picture may have been dropped.
+fn times_in_mpg(pts: Vec<i64>) -> Option<Vec<i64>> {
+    let steps = steps(&pts)?;
+    let as_given = |step: &Step| matches!(step, Step::One | Step::OneAndAHalf);
+    if steps.iter().all(as_given) {
+        return Some(pts);
+    }
+    let mut is_late = false;
+    for step in &steps {
+        is_late = match (step, is_late) {
+            (Step::One, _) => is_late,
+            (Step::Two, false) => true,
+            (Step::Repeat, true) => false,
+            _ => return None,
+        };
+    }
+    if is_late {
+        return None;
+    }
     let first = *pts.first()? as f64;
-    let even: Vec<f64> = (0..pts.len()).map(|n| first + n as f64 * step).collect();
-    let near = |(even, pts): (&f64, &i64)| (even - *pts as f64).abs() < 1.5 * step;
-    even.iter()
-        .zip(pts)
-        .all(near)
-        .then(|| even.iter().map(|time| time.round() as i64).collect())
+    let step = (*pts.last()? as f64 - first) / steps.len() as f64;
+    let even = |n| (first + n as f64 * step).round() as i64;
+    Some((0..pts.len()).map(even).collect())
 }
 
 /// Decode everything and note when each frame is shown.
@@ -185,19 +228,18 @@ fn decoded_times(path: &Path) -> Result<Listed, VideoError> {
     let (Some(base), Some(pts)) = (base, pts) else {
         return Err(refused("It does not say when its frames are shown."));
     };
-    let pts = if pts.is_sorted_by(|a, b| a < b) {
-        Some(pts)
-    } else if format(&text) == Some("mpeg") {
-        spaced_evenly(&pts)
+    let pts = if format(&text) == Some("mpeg") {
+        times_in_mpg(pts)
     } else {
         // A repeat may come with a picture that was dropped, so no times are safe.
-        None
+        Some(pts).filter(|pts| pts.is_sorted_by(|a, b| a < b))
     };
     let pts = pts.ok_or_else(|| {
         refused(
-            "The times of its pictures repeat or go backwards, so any speed measured \
-             from it would be wrong. Use the original file from the camera, or save \
-             it as an MP4 from the program that made it.",
+            "The times of its pictures repeat, go backwards or leave a gap, so speeds \
+             measured from it could be wrong. Use the original file from the camera, \
+             or save it as an MP4 from the program that made it. Converting this file \
+             would keep the wrong times.",
         )
     })?;
     Ok(Listed { base, pts })
@@ -252,16 +294,51 @@ mod tests {
     }
 
     #[test]
-    fn frames_that_share_a_time_are_spaced_evenly_or_refused() {
+    fn times_one_late_are_spaced_evenly() {
         // The third and fourth are one late, up to a time shared by two. At 23.976 a
         // second frames are 3753.75 ticks apart.
         let late = vec![100, 3854, 11361, 15115, 15115, 18869, 22623];
-        for (n, time) in spaced_evenly(&late).unwrap().into_iter().enumerate() {
+        for (n, time) in times_in_mpg(late).unwrap().into_iter().enumerate() {
             let really = 100.0 + 3753.75 * n as f64;
             assert!((time as f64 - really).abs() <= 1.0, "{n} at {time}");
         }
-        // Two recordings joined, each with its own clock, and no clock at all.
-        assert_eq!(spaced_evenly(&[0, 10, 20, 30, 0, 10, 20, 30]), None);
-        assert_eq!(spaced_evenly(&[5, 5, 5]), None);
+        // Twice over, and a gap closed at once.
+        let twice = vec![0, 1, 3, 4, 4, 5, 7, 7, 8];
+        assert_eq!(times_in_mpg(twice), Some((0..9).collect()));
+    }
+
+    #[test]
+    fn times_of_film_and_of_one_frame_are_kept() {
+        // Frames last 3003 and 4504.5 ticks in turn.
+        let film = vec![0, 3003, 7508, 10511, 15015, 18018, 22523, 25526, 30030];
+        assert_eq!(times_in_mpg(film.clone()), Some(film));
+        assert_eq!(times_in_mpg(vec![7]), Some(vec![7]));
+    }
+
+    #[test]
+    fn times_that_may_hide_a_missing_picture_are_refused() {
+        let cases: [&[i64]; 9] = [
+            // After a gap that is closed, one where the ninth was dropped.
+            &[0, 1, 2, 4, 5, 5, 6, 7, 9, 10, 11, 12],
+            // A gap still open at the end, with a repeat before it and without, and
+            // at the start of another.
+            &[0, 1, 2, 3, 5, 5, 6, 7, 8, 10, 11],
+            &[0, 1, 2, 3, 5, 6, 7, 8],
+            &[0, 1, 2, 3, 5, 6, 8, 8, 8, 9, 10, 11, 12],
+            // A repeat with no gap before it, and one too many.
+            &[0, 1, 2, 2, 3, 5, 6, 7],
+            &[0, 1, 3, 3, 3, 4, 5, 6, 7, 8, 9],
+            // A longer gap, even with enough repeats after it.
+            &[0, 1, 2, 5, 5, 5, 6, 7, 8, 9, 10],
+            // Two recordings joined, each with its own clock, and no clock at all.
+            &[0, 10, 20, 30, 0, 10, 20, 30],
+            &[5, 5, 5],
+        ];
+        for times in cases {
+            assert_eq!(times_in_mpg(times.to_vec()), None, "{times:?}");
+        }
+        // Film, with a picture dropped.
+        let film = vec![0, 2, 5, 7, 10, 12, 17, 20, 22, 25];
+        assert_eq!(times_in_mpg(film), None);
     }
 }
