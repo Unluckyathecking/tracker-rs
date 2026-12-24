@@ -326,12 +326,12 @@ fn a_faint_smear_all_over_a_small_disc_passes_for_shading() {
         let moments: Vec<&[Layer]> = moments.iter().map(|m| &m[..]).collect();
         Object::outlined(&paint_moving(&moments, 2.0, 5), BALL)
     };
-    let faint = smeared(170.0);
+    let faint = smeared(160.0);
     assert!(
         matches!(&faint, Guess::Clear(o) if is(o, BALL, 17.0)),
         "{faint:?}"
     );
-    let stronger = smeared(130.0);
+    let stronger = smeared(150.0);
     assert!(matches!(stronger, Guess::Unclear(_)), "{stronger:?}");
 }
 
