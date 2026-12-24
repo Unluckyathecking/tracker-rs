@@ -4,6 +4,7 @@ mod check;
 mod file;
 mod write;
 
+pub(crate) use check::is_near;
 pub use check::quoted;
 pub use file::ProjectError;
 pub use write::write_whole;
@@ -12,6 +13,7 @@ use crate::calibration::{CLICK_SIGMA, Calibration, CalibrationError, Mapping};
 use crate::fit::Model;
 use crate::geom::{Cov2, Measured, Point};
 use crate::kinematics::DEFAULT_WINDOW;
+use crate::motion::Motions;
 use crate::video::Video;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
@@ -38,6 +40,9 @@ pub struct Project {
     /// How many points each speed and acceleration is worked out from.
     pub window: usize,
     pub objects: Vec<TrackedObject>,
+    /// Worked out from equations, not measured.
+    #[serde(default)]
+    pub motions: Motions,
 }
 
 /// What identifies the video. Only its name is kept, so a project that is passed
@@ -216,6 +221,7 @@ impl Project {
             time_origin: None,
             window: DEFAULT_WINDOW,
             objects: Vec::new(),
+            motions: Motions::default(),
         }
     }
 

@@ -3,6 +3,8 @@
 //! The limits are far wider than anything filmed. They are there because larger
 //! numbers overflow when squared, and a result made from one looks like any other.
 
+mod motions;
+
 use super::{Clip, FitChoice, Mark, Project, TrackedObject};
 use crate::calibration::{Calibration, Scale};
 use crate::geom::{Cov2, Point};
@@ -64,7 +66,8 @@ pub(super) fn check(project: &Project) -> Result<(), String> {
     project
         .objects
         .iter()
-        .try_for_each(|object| check_object(object, clip))
+        .try_for_each(|object| check_object(object, clip))?;
+    motions::check(&project.motions, clip)
 }
 
 fn need(good: bool, problem: &str) -> Result<(), String> {
@@ -74,7 +77,11 @@ fn need(good: bool, problem: &str) -> Result<(), String> {
 /// Every text that a project holds has to pass this, because it may end up on a
 /// screen or in a table. The message must not repeat it.
 fn check_text(text: &str, what: &str) -> Result<(), String> {
-    if text.chars().count() > LONGEST {
+    check_long_text(text, what, LONGEST)
+}
+
+fn check_long_text(text: &str, what: &str, longest: usize) -> Result<(), String> {
+    if text.chars().count() > longest {
         return Err(format!("{what} is too long."));
     }
     if text.contains(is_unseen) {
@@ -178,7 +185,8 @@ fn is_sound_choice(choice: FitChoice) -> bool {
         .is_none_or(|(from, to)| TIMES.contains(&from) && TIMES.contains(&to) && from <= to)
 }
 
-fn is_near(point: Point, clip: &Clip) -> bool {
+/// Whether a point is close enough to the picture to be kept.
+pub(crate) fn is_near(point: Point, clip: &Clip) -> bool {
     let within = |at: f64, side: usize| {
         let side = side as f64;
         (-OUTSIDE * side..=(1.0 + OUTSIDE) * side).contains(&at)

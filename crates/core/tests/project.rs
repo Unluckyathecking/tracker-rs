@@ -7,6 +7,9 @@ use tracker_core::calibration::Scale;
 use tracker_core::fit::Model;
 use tracker_core::geom::{Cov2, Measured, Point};
 use tracker_core::image::Yuv;
+use tracker_core::motion::{
+    Axes, Body, Forces, Law, ModelPlace, ModelTrack, Motion, MotionModel, Motions, Number, Start,
+};
 use tracker_core::project::{
     Axis, Clip, ClipRange, FitChoice, Mark, Project, ProjectError, TrackedObject,
 };
@@ -73,7 +76,46 @@ fn full() -> Project {
         model: Model::Parabola,
         between: Some((0.1, 0.3)),
     });
+    let place = ModelPlace {
+        time: 0.1,
+        pixel: Point::new(100.0 / 3.0, 200.0),
+    };
+    project.motions.models = vec![model()];
+    project.motions.tracks = vec![ModelTrack {
+        name: "Ball".into(),
+        places: [(3, place), (4, ModelPlace { time: 0.2, ..place })].into(),
+        model: model(),
+    }];
     project
+}
+
+/// Two bodies, one from an object and one with a typed start.
+fn model() -> MotionModel {
+    let body = |name: &str, start| Body {
+        name: name.into(),
+        formulas: ["-k*x".into(), "-m*g".into()],
+        mass: None,
+        start,
+    };
+    let typed = Start::Typed {
+        place: ["1".into(), "0".into()],
+        velocity: ["0".into(), "2*k".into()],
+    };
+    MotionModel {
+        name: "Two balls".into(),
+        numbers: vec![Number {
+            name: "k".into(),
+            value: 1.0 / 3.0,
+        }],
+        motion: Motion::Forces(Forces {
+            axes: Axes::Polar,
+            law: Law::Acceleration,
+            bodies: vec![body("A", Start::Object("Ball".into())), body("B", typed)],
+            between: Some("-k/d^2".into()),
+        }),
+        first: 2,
+        last: 40,
+    }
 }
 
 #[test]
@@ -119,7 +161,7 @@ fn read(value: &Value) -> Result<Project, ProjectError> {
 fn a_file_without_the_optional_parts_still_opens() {
     let mut value = written();
     let top = value.as_object_mut().unwrap();
-    for name in ["filmed_at", "range", "time_origin"] {
+    for name in ["filmed_at", "range", "time_origin", "motions"] {
         assert!(top.remove(name).is_some(), "{name}");
     }
     for object in top["objects"].as_array_mut().unwrap() {
@@ -134,6 +176,7 @@ fn a_file_without_the_optional_parts_still_opens() {
     assert_eq!(project.calibration.origin, None);
     assert_eq!(project.objects[0].marks, full().objects[0].marks);
     assert_eq!((project.range, project.time_origin), (None, None));
+    assert_eq!(project.motions, Motions::default());
 }
 
 #[test]
@@ -163,6 +206,7 @@ fn a_huge_file_is_refused_without_reading_it_all() {
 #[test]
 fn impossible_numbers_are_refused() {
     let mark = &written()["objects"][0]["marks"]["11"];
+    let place = &written()["motions"]["tracks"][0]["places"]["4"];
     for (place, value) in [
         ("/clip/width", json!(0)),
         ("/clip/height", json!(100_000)),
@@ -196,6 +240,28 @@ fn impossible_numbers_are_refused() {
         ("/objects/0/mass/sigma", json!(1e300)),
         ("/objects/0/fit/between", json!([0.3, 0.1])),
         ("/objects/0/fit/between", json!([0.3, 1e300])),
+        ("/motions/models/0/last", json!(60)),
+        ("/motions/models/0/first", json!(41)),
+        ("/motions/models/0/numbers/0/value", json!(1e300)),
+        ("/motions/models/0/numbers/0/name", json!("k\u{202e}")),
+        ("/motions/models/0/name", json!("a".repeat(256))),
+        (
+            "/motions/models/0/motion/Forces/between",
+            json!("1".repeat(1001)),
+        ),
+        (
+            "/motions/models/0/motion/Forces/bodies/1/formulas/0",
+            json!("1\n"),
+        ),
+        (
+            "/motions/models/0/motion/Forces/bodies/0/start/Object",
+            json!("\u{1b}"),
+        ),
+        ("/motions/models", json!(vec![model(); 51])),
+        ("/motions/tracks/0/places/4/time", json!(0.1)),
+        ("/motions/tracks/0/places/4/pixel/x", json!(1e300)),
+        ("/motions/tracks/0/places", json!({"60": place})),
+        ("/motions/tracks/0/model/last", json!(60)),
     ] {
         refuses(place, value);
     }
