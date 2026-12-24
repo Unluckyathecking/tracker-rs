@@ -1,0 +1,44 @@
+name: Plane
+on:
+  push:
+    branches: [plane-lab]
+permissions:
+  contents: read
+concurrency:
+  group: plane-lab
+  cancel-in-progress: true
+jobs:
+  plane:
+    strategy:
+      fail-fast: false
+      matrix:
+        rule: [before, out, ring]
+        part: [scenes, tests, answers]
+        include:
+          - { rule: before, commit: 2ab3aac7698d50a35697bf7baa41cddcda412af6 }
+          - { rule: out, commit: f5e35e0f702214bbc21ca55d70f0f5c9f02d95a8 }
+          - { rule: ring, commit: 3faa0bfcad87da417a774489faf81bb0eb2efef2 }
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      RUST_BACKTRACE: 0
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - run: rustup show active-toolchain || rustup toolchain install
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          prefix-key: v1-rust
+          shared-key: ubuntu-latest-test
+          save-if: false
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg libwayland-dev
+        timeout-minutes: 8
+      - run: lscpu | grep -E "Model name|^CPU\(s\)"; ffmpeg -version | head -1; git checkout ${{ matrix.commit }} -- crates/core/src/track/find.rs crates/core/src/track/outline.rs
+      - if: matrix.part == 'scenes'
+        run: cargo test --release -p tracker-core --locked --no-fail-fast --test risk_lab -- --nocapture 2>&1
+      - if: matrix.part == 'tests'
+        run: cargo test --release -p tracker-core --locked --no-fail-fast --test tracking_click --test tracking_colour --test tracking_objects --test tracking_physics --test tracking --test follow -- --nocapture 2>&1
+      - if: matrix.part == 'answers'
+        run: python3 -I lab/why.py && bash lab/answers.sh
