@@ -194,7 +194,7 @@ fn left_behind(ctx: &Context, desk: &mut Desk) {
         });
         ui.add_space(8.0);
         ui.label(
-            "What you leave now is offered again the next time the program starts, to anyone who uses this login on this computer.",
+            "What you leave now is offered again the next time the program starts. Anyone who uses this login can see it.",
         );
         ui.button("Not now").clicked()
     });
@@ -240,12 +240,13 @@ fn are_you_sure(ui: &mut Ui, desk: &mut Desk, id: u64, sure: Id) {
     });
 }
 
-/// What a careful reader of the numbers should know.
-const LIMITS: [&str; 4] = [
+/// What a careful user should know.
+const LIMITS: [&str; 5] = [
     "One camera sees one flat sheet of space. Something 10 % nearer the camera than your known length reads about 10 % too large.",
     "The camera must not move or zoom while filming.",
     "Phone cameras read the picture row by row, so very fast motion is slightly stretched or squeezed.",
     "The uncertainties come from placing the points, the fit and marking the line. They cannot know of a wrong length or a tilted camera.",
+    "If the program stops without warning, it offers your unsaved work the next time it starts. Some school computers delete that work when you sign out, so save it to a file to be safe.",
 ];
 
 fn about(ui: &mut Ui) {
