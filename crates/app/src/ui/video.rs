@@ -149,7 +149,7 @@ fn click(ui: &Ui, session: &mut Session, screen: &mut Screen, aim: Aim, at: Poin
         // Nobody can see where the object is in a frame without a picture.
         if let Some(frame) = screen.shown().filter(|_| !screen.is_blank()) {
             // One click settles a place to check and goes on to the next.
-            let is_early = session.to_check().contains(&frame) && !screen.takes_answers(ui);
+            let is_early = session.to_check().contains(&frame) && !screen.takes_answers(ui.ctx());
             if !is_early {
                 session.click(frame, at);
             }
