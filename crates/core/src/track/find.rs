@@ -57,6 +57,23 @@ const AIM: f64 = 0.01;
 const WITHIN: f64 = 0.75;
 
 impl Object {
+    /// Lab only: the least room in each plane.
+    pub fn room(image: &Yuv, click: Point) -> [f64; 3] {
+        let view = View::new(image, click);
+        [0, 1, 2].map(|plane| {
+            let crop = &view.crops[plane];
+            closed(crop, Clicked::On(click), view.biggest, FAINT)
+                .iter()
+                .filter(|o| o.radius >= MEASURED)
+                .map(|o| {
+                    let room = o.room(crop, click);
+                    assert_eq!(room > 0.0, o.is_like(crop, click));
+                    room
+                })
+                .fold(f64::INFINITY, f64::min)
+        })
+    }
+
     /// What a click means. Only a clear answer may be followed without asking. To follow it
     /// or one that was chosen, give its centre and radius as the
     /// [`Target`](crate::follow::Target).

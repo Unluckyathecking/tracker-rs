@@ -1,0 +1,27 @@
+name: Room
+on:
+  push:
+    branches: [room-lab]
+permissions:
+  contents: read
+jobs:
+  room:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      RUST_BACKTRACE: 0
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - run: rustup show active-toolchain || rustup toolchain install
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          prefix-key: v1-rust
+          shared-key: ubuntu-latest-test
+          save-if: false
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg libwayland-dev
+      - run: git checkout -q 3ff7a625655f4c2ff06991eb8d98442a04b3331d && bash lab/room.sh
+      - if: ${{ !cancelled() }}
+        run: git checkout -q $GITHUB_SHA && bash lab/room.sh

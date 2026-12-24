@@ -175,4 +175,78 @@ mod tests {
             assert!(wall - ball > 60.0, "{ball} on {wall}");
         }
     }
+
+    fn sum(data: &[u8]) -> u64 {
+        use std::hash::{DefaultHasher, Hasher};
+        let mut hasher = DefaultHasher::new();
+        hasher.write(data);
+        hasher.finish()
+    }
+
+    fn least(room: [f64; 3]) -> f64 {
+        room.into_iter().fold(f64::INFINITY, f64::min)
+    }
+
+    /// Prints only.
+    #[test]
+    fn what_a_click_on_the_sample_means() {
+        use tracker_core::video::{Picture, Stop, Video};
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join("sample.mp4");
+        demo::film(&path, picture, &Stop::default()).unwrap();
+        let video = Video::open(&path).unwrap();
+        let (mut sums, mut rooms, mut refused) = (Vec::new(), Vec::new(), Vec::new());
+        // Clear, unclear, far, nothing, and clear with less than one grey level to spare.
+        let mut near = [0; 5];
+        let mut near_rooms = Vec::new();
+        for one in video.frames(0, Picture::Yuv).unwrap() {
+            let one = one.unwrap();
+            let (n, at) = (one.index, demo::pixel(one.time));
+            let image = one.into_yuv().unwrap();
+            sums.extend(sum(&image.data).to_le_bytes());
+            let guess = Object::guess(&image, at);
+            let room = Object::room(&image, at);
+            let [y, u, v] = room;
+            println!("ROOM {n:2} brightness {y:.1} colour {u:.1} {v:.1}");
+            if matches!(guess, Guess::Clear(_)) {
+                rooms.push(least(room));
+            } else {
+                refused.push(n);
+                println!("WHY {n} click {at:?}: {guess:?}");
+            }
+            if std::env::var_os("NEAR").is_none() {
+                continue;
+            }
+            for (i, j) in (-2i32..=2).flat_map(|j| (-2i32..=2).map(move |i| (i, j))) {
+                let click = at + Point::new(f64::from(i), f64::from(j)) * 2.0;
+                match Object::guess(&image, click) {
+                    Guess::Clear(_) => {
+                        near[0] += 1;
+                        let room = least(Object::room(&image, click));
+                        near[4] += usize::from(room < 1.0);
+                        near_rooms.push(room);
+                    }
+                    Guess::Unclear(_) => near[1] += 1,
+                    Guess::Far(_) => near[2] += 1,
+                    Guess::Nothing => near[3] += 1,
+                }
+            }
+        }
+        rooms.sort_by(f64::total_cmp);
+        near_rooms.sort_by(f64::total_cmp);
+        println!(
+            "MIDDLE pictures {:016x}: refused {} {refused:?}, accepted {} with room least {:.2} middle {:.2}, under one level {}",
+            sum(&sums),
+            refused.len(),
+            rooms.len(),
+            rooms[0],
+            rooms[rooms.len() / 2],
+            rooms.iter().filter(|r| **r < 1.0).count()
+        );
+        if let Some(first) = near_rooms.first() {
+            println!(
+                "NEAR clear, unclear, far, nothing, clear with room under one level {near:?}, least room {first:.2}"
+            );
+        }
+    }
 }
