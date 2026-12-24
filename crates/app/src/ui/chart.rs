@@ -57,7 +57,10 @@ pub fn show(ui: &mut Ui, session: &mut Session, screen: &mut Screen) {
         let plot = plot(ui, &graph, &others, look, now);
         let all = others.iter().flat_map(|other| &other.dots);
         let all: Vec<Dot> = graph.dots.iter().chain(all).copied().collect();
-        to_check::key(ui, &all, &plot.transform, session.has_several());
+        let key = to_check::key(ui, &all, &plot.transform, session.has_several());
+        if let Some(key) = key {
+            to_check::on_key(ui, key, session, screen);
+        }
         point(ui, session, &graph, &others, &plot);
         stretch(ui, session, &plot.transform);
         units::beside_axes(ui, session, *plot.transform.frame());

@@ -336,7 +336,13 @@ fn follow(video: &Video, project: &mut Project, options: &Options) -> Result<Opt
 /// Say if there are more places to check than those just before the object was lost.
 fn tell_of_others(project: &Project, asked: usize) {
     let count = project.to_check(0).len();
-    if count > asked {
+    let reason = project.objects[0].reason();
+    if let Some(words) = reason.of_run().filter(|_| count > 0) {
+        note(&format!(
+            "{}: {words} Places that have not been checked: {count}.",
+            reason.label()
+        ));
+    } else if count > asked {
         note(&not_checked(count));
     }
 }
