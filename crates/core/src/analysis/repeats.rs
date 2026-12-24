@@ -22,19 +22,17 @@ pub(super) fn note(points: &[Point]) -> Option<String> {
         .filter(|four| is_still_between(four))
         .map(|four| four[2].frame)
         .collect();
-    let is_series = still
+    // One far ahead of the rest says nothing about the times there.
+    let first = still
         .windows(SEVERAL)
-        .any(|frames| frames[SEVERAL - 1] - frames[0] <= FRAMES);
-    is_series.then(|| {
-        format!(
-            "The object stands still for one frame and then moves on {} times, first in frame \
-             {}. The video probably repeats pictures there. If so, speeds near them are wrong, \
-             and times after them may be one frame out. No uncertainty covers this, not even \
-             that of a period.",
-            still.len(),
-            still[0]
-        )
-    })
+        .find(|frames| frames[SEVERAL - 1] - frames[0] <= FRAMES)?[0];
+    Some(format!(
+        "The object stands still for one frame and then moves on {} times. Several of these come \
+         close together from frame {first}. The video probably repeats pictures there. If so, \
+         speeds near them are wrong, and times after them may be one frame out. No uncertainty \
+         covers this, not even that of a period.",
+        still.len()
+    ))
 }
 
 /// Whether the object stood still from the second of four points to the third, and went on

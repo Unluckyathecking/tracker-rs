@@ -63,17 +63,28 @@ fn repeating(frames: &[usize]) -> impl Fn(usize) -> f64 {
 #[test]
 fn a_series_of_repeated_pictures_is_pointed_out() {
     let mut rng = Noise::new(1);
-    for by_hand in [false, true] {
-        let note = Clicks {
-            place: &swing,
-            shows: &repeating(&[24, 28, 50, 52, 54, 75, 78]),
-            time: &even,
-            by_hand,
+    // The second has one by itself long before the others.
+    for (frames, start) in [
+        (
+            &[24, 28, 50, 52, 54, 75, 78][..],
+            "7 times. Several of these come close together from frame 24.",
+        ),
+        (
+            &[24, 75, 78, 81],
+            "4 times. Several of these come close together from frame 75.",
+        ),
+    ] {
+        for by_hand in [false, true] {
+            let clicks = Clicks {
+                place: &swing,
+                shows: &repeating(frames),
+                time: &even,
+                by_hand,
+            };
+            let note = clicks.note(&mut rng).unwrap();
+            assert!(note.contains(start), "{note}");
+            assert!(note.contains("one frame out") && note.contains("period"));
         }
-        .note(&mut rng)
-        .unwrap();
-        assert!(note.contains("7 times, first in frame 24."), "{note}");
-        assert!(note.contains("one frame out") && note.contains("period"));
     }
 }
 
