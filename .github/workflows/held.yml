@@ -1,0 +1,46 @@
+name: Held
+on:
+  push:
+    branches: [held-lab]
+permissions:
+  contents: read
+concurrency:
+  group: held-lab
+  cancel-in-progress: true
+jobs:
+  lab:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup show active-toolchain || rustup toolchain install
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          save-if: false
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
+        timeout-minutes: 8
+      - run: |
+          cargo test --release -p tracker-core --locked --no-run --test tracking_apart --test tracking_costs
+          run() {
+            FROM=7000 cargo test --release -p tracker-core --locked --test tracking_apart lab -- --nocapture > $1-blocks.txt 2>&1 &
+            for which in small-grey large-grey small-colour large-colour; do
+              LAB=$which FROM=7000 cargo test --release -p tracker-core --locked --test tracking_costs -- --nocapture > $1-$which.txt 2>&1 &
+            done
+            wait
+          }
+          run with
+          cargo test --release -p tracker-core --locked --test tracking_apart a_time -- --nocapture > with-time.txt 2>&1
+          NOCHECK=1 cargo test --release -p tracker-core --locked --test tracking_apart a_time -- --nocapture > without-time.txt 2>&1
+          (export NOCHECK=1; run without)
+          grep -h LAB with*.txt; grep -h LAB without*.txt; tail -n 3 *.txt
+        if: always()
+      - run: cargo test --release -p tracker-core --locked --no-fail-fast --test tracking_apart --test tracking_click --test tracking --test tracking_twins --test tracking_objects --test tracking_physics --test follow -- --skip lab --skip a_time
+        if: always()
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: held
+          path: "*.txt"
+          retention-days: 1
