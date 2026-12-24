@@ -22,17 +22,18 @@ impl Sample {
 
     /// The clip, made now if it is not there.
     pub fn clip(&self) -> Result<PathBuf, VideoError> {
-        let mut folder = self.folder();
-        if let Some(path) = folder.as_ref().map(|f| f.path().join(NAME))
-            && path.is_file()
-        {
+        if let Some(path) = there(self.folder().as_ref()) {
             return Ok(path);
         }
+        // Nothing may wait for this, as ffmpeg can take for ever.
         let new = private_folder()?;
-        let path = new.path().join(NAME);
-        demo::write(&path)?;
-        *folder = Some(new);
-        Ok(path)
+        demo::write(&new.path().join(NAME))?;
+        let mut folder = self.folder();
+        // One made meanwhile may be open by now, so it stays.
+        if let Some(path) = there(folder.as_ref()) {
+            return Ok(path);
+        }
+        Ok(folder.insert(new).path().join(NAME))
     }
 
     /// Whether this is the clip made here. A name alone does not say so.
@@ -40,6 +41,12 @@ impl Sample {
         let folder = self.folder();
         folder.as_ref().is_some_and(|f| path == f.path().join(NAME))
     }
+}
+
+/// The clip in this folder, unless it has been cleared away.
+fn there(folder: Option<&TempDir>) -> Option<PathBuf> {
+    let path = folder?.path().join(NAME);
+    path.is_file().then_some(path)
 }
 
 /// The folder for temporary files can be shared with others, who could put a file

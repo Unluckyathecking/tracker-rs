@@ -5,8 +5,9 @@ use super::open::{Found, Opener};
 use super::orders::{Follow, Orders, Show};
 use super::reader::Reader;
 use super::tell::{Message, Teller, Ticket, Turn, Wake, What};
-use super::{BROKEN, Start, guarded, start_thread};
+use super::{BROKEN, NO_ROOM, Start, guarded, start_thread};
 use crate::model::{Engine, Job, News};
+use std::io;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, Sender, channel};
@@ -38,7 +39,12 @@ pub struct Native {
     orders: Option<Arc<Orders>>,
     /// Closes when that thread has ended, and its ffmpeg with it.
     reading: Option<Receiver<()>>,
-    writer: Option<Sender<Writing>>,
+    writer: Option<Writer>,
+}
+
+/// The thread that writes files.
+struct Writer {
+    work: Sender<Writing>,
     /// Closes when everything has been written.
     written: Receiver<()>,
 }
@@ -50,14 +56,6 @@ impl Native {
 
     fn starting_with(start: Start, wake: Wake) -> Self {
         let (out, inbox) = channel();
-        let (writer, writings) = channel();
-        let (finished, written) = channel();
-        let (tell, wake_up) = (out.clone(), wake.clone());
-        start(Box::new(move || {
-            let _finished: Sender<()> = finished;
-            write_in_order(&writings, &tell, &wake_up);
-        }))
-        .unwrap();
         Self {
             start,
             out,
@@ -70,8 +68,7 @@ impl Native {
             follow_turn: Turn::default(),
             orders: None,
             reading: None,
-            writer: Some(writer),
-            written,
+            writer: None,
         }
     }
 
@@ -95,18 +92,29 @@ impl Native {
         self.opening = Some(job);
         let teller = self.teller(self.open_turn.next());
         let opener = self.opener.clone();
-        (self.start)(Box::new(move || {
+        let started = (self.start)(Box::new(move || {
             let found = guarded(|| work(&opener));
             match found.unwrap_or_else(|| Err(News::NotOpened(BROKEN.into()))) {
                 Ok((video, opened)) => teller.opened(video, opened),
                 Err(news) => teller.tell(news),
             };
-        }))
-        .unwrap();
+        }));
+        if started.is_err() {
+            self.answer(News::NotOpened(NO_ROOM.into()));
+        }
     }
 
-    /// Read this clip from now on, and leave the one before.
-    fn use_video(&mut self, video: Video) {
+    /// Read this clip from now on, and leave the one before. If that cannot be, the
+    /// one before stays.
+    fn use_video(&mut self, video: Video) -> io::Result<()> {
+        let (reader, take) = channel::<Reader>();
+        let (finished, reading) = channel();
+        (self.start)(Box::new(move || {
+            let _finished: Sender<()> = finished;
+            if let Ok(reader) = take.recv() {
+                reader.run();
+            }
+        }))?;
         // Whatever was being followed was in the clip before.
         self.follow_turn.next();
         if let Some(before) = self.orders.take() {
@@ -115,21 +123,40 @@ impl Native {
         let orders = Arc::new(Orders::default());
         self.orders = Some(orders.clone());
         let teller = self.teller(self.clip_turn.next());
-        let reader = Reader::new(video, orders, self.opener.files.clone(), teller);
-        let (finished, reading) = channel();
         self.reading = Some(reading);
-        (self.start)(Box::new(move || {
-            let _finished: Sender<()> = finished;
-            reader.run();
-        }))
-        .unwrap();
+        // The thread waits for it, so this cannot fail.
+        let _ = reader.send(Reader::new(
+            video,
+            orders,
+            self.opener.files.clone(),
+            teller,
+        ));
+        Ok(())
     }
 
-    fn write(&self, work: impl FnOnce() -> News + Send + 'static) {
-        let sent = self.writer.as_ref().map(|w| w.send(Box::new(work)));
-        if !matches!(sent, Some(Ok(()))) {
+    fn write(&mut self, work: impl FnOnce() -> News + Send + 'static) {
+        let writer = match self.writer.take() {
+            Some(writer) => writer,
+            None => match self.start_writer() {
+                Ok(writer) => writer,
+                Err(_) => return self.answer(News::Failed(NO_ROOM.into())),
+            },
+        };
+        if writer.work.send(Box::new(work)).is_err() {
             self.answer(News::Failed(BROKEN.into()));
         }
+        self.writer = Some(writer);
+    }
+
+    fn start_writer(&self) -> io::Result<Writer> {
+        let (work, writings) = channel();
+        let (finished, written) = channel();
+        let (tell, wake) = (self.out.clone(), self.wake.clone());
+        (self.start)(Box::new(move || {
+            let _finished: Sender<()> = finished;
+            write_in_order(&writings, &tell, &wake);
+        }))?;
+        Ok(Writer { work, written })
     }
 }
 
@@ -194,8 +221,10 @@ impl Engine for Native {
                 What::News(news) => news,
                 What::Opened(found) => {
                     let (video, opened) = *found;
-                    self.use_video(video);
-                    News::Opened(Box::new(opened))
+                    match self.use_video(video) {
+                        Ok(()) => News::Opened(Box::new(opened)),
+                        Err(_) => News::NotOpened(NO_ROOM.into()),
+                    }
                 }
             };
             if matches!(
@@ -217,8 +246,10 @@ impl Drop for Native {
         if let Some(orders) = &self.orders {
             orders.close();
         }
-        self.writer = None;
-        let _ = self.written.recv_timeout(PATIENCE);
+        if let Some(Writer { work, written }) = self.writer.take() {
+            drop(work);
+            let _ = written.recv_timeout(PATIENCE);
+        }
         if let Some(reading) = &self.reading {
             let _ = reading.recv_timeout(STOPPING);
         }
@@ -321,11 +352,11 @@ mod tests {
     }
 
     /// As when the computer is out of memory.
-    const NO_ROOM: Start = |_| Err(ErrorKind::WouldBlock.into());
+    const FULL: Start = |_| Err(ErrorKind::WouldBlock.into());
 
     #[test]
     fn work_that_gets_no_thread_is_answered_and_can_be_tried_again() {
-        let mut native = Native::starting_with(NO_ROOM, Arc::new(|| {}));
+        let mut native = Native::starting_with(FULL, Arc::new(|| {}));
         for _ in 0..2 {
             native.start(Job::Sample);
             let told = native.news();
@@ -352,7 +383,7 @@ mod tests {
         assert!(matches!(next(&mut native), News::Opened(_)));
         native.start(Job::Open(path));
         // The thread that opens it has started, but not the one that will read it.
-        native.start = NO_ROOM;
+        native.start = FULL;
         assert!(matches!(next(&mut native), News::NotOpened(_)));
         native.start(Job::Show {
             request: 1,
