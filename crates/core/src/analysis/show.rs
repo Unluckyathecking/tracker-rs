@@ -4,7 +4,7 @@ use super::{Analysis, Row};
 use crate::geom::Measured;
 use crate::kinematics::State;
 use crate::project::FitChoice;
-use crate::table::{Column, Table, Value};
+use crate::table::{CHECK, Column, Table, Value};
 
 /// Something that can be drawn against time.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -119,12 +119,34 @@ impl Analysis {
             .iter()
             .map(|row| if row.by_hand { "yes" } else { "no" });
         columns.push(Column::text("Placed by hand", by_hand));
-        Table::new(columns).expect("every column has an entry for each row")
+        let table = Table::new(columns).expect("every column has an entry for each row");
+        let numbered = self.rows.iter().enumerate();
+        numbered.fold(table, |table, (k, row)| {
+            let marked = table.with_to_check(k, row.to_check);
+            marked.expect("the row is there")
+        })
+    }
+
+    fn any_to_check(&self) -> bool {
+        self.rows.iter().any(|row| row.to_check)
+    }
+
+    /// What to say beside a table with places to check. `errors_do` is `The ± does`, or the
+    /// same in plain ASCII.
+    fn about_to_check(&self, errors_do: &str) -> String {
+        if !self.any_to_check() {
+            return String::new();
+        }
+        format!(
+            " Some places near where the object was lost may be wrong. They say yes under \
+             \"{CHECK}\". {errors_do} not allow for that."
+        )
     }
 
     /// What the uncertainties in [`Analysis::table`] stand for.
     pub fn about_uncertainties(&self) -> String {
-        format!("± gives a 95 % interval.{}", self.about_table())
+        let to_check = self.about_to_check("The ± does");
+        format!("± gives a 95 % interval.{}{to_check}", self.about_table())
     }
 
     fn about_table(&self) -> String {
@@ -187,8 +209,13 @@ impl Analysis {
                 quoted(&error)
             );
         }
-        text += ",placed by hand,notes\n";
-        let about = self.about_table();
+        text += ",placed by hand";
+        let any_to_check = self.any_to_check();
+        if any_to_check {
+            text += &format!(",{CHECK}");
+        }
+        text += ",notes\n";
+        let about = self.about_table() + &self.about_to_check("The uncertainties do");
         let mut about = quoted(&format!(
             "Each uncertainty is half the width of a 95 % interval.{about}"
         ));
@@ -201,7 +228,13 @@ impl Analysis {
                 }
             }
             let by_hand = if row.by_hand { "yes" } else { "no" };
-            text += &format!(",{by_hand},{}\n", std::mem::take(&mut about));
+            // Empty rather than "no": a place that is not marked may be wrong too.
+            let check = match (any_to_check, row.to_check) {
+                (false, _) => "",
+                (true, false) => ",",
+                (true, true) => ",yes",
+            };
+            text += &format!(",{by_hand}{check},{}\n", std::mem::take(&mut about));
         }
         text
     }

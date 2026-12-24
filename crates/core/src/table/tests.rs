@@ -221,3 +221,17 @@ fn columns_must_be_the_same_length() {
     );
     assert_eq!(Table::new(vec![]), Err(TableError::NoColumns));
 }
+
+#[test]
+fn a_row_to_check_keeps_its_mark_when_columns_and_rows_move() {
+    let table = sample().with_to_check(2, true).unwrap();
+    assert!(table.is_to_check(2) && !sample().any_to_check());
+    let sorted = table.sorted_by(1, Direction::Up).unwrap();
+    let chosen = sorted.choose(&[2]).unwrap();
+    let marked: Vec<usize> = (0..4).filter(|&row| chosen.is_to_check(row)).collect();
+    assert_eq!(marked, [0]);
+    // A row that is not used needs no checking.
+    assert!(!chosen.with_left_out(0, true).unwrap().any_to_check());
+    let missing = sample().with_to_check(4, true);
+    assert_eq!(missing, Err(TableError::NoSuchRow(4)));
+}
