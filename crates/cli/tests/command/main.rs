@@ -129,7 +129,11 @@ fn from_sample_clip_to_g_and_a_table() {
         assert!(said.notes.contains(note), "{}", said.notes);
         assert!(!said.results.contains(note), "{}", said.results);
     }
-    assert!(!said.notes.contains("exact"), "{}", said.notes);
+    assert!(
+        !said.notes.contains("mass is treated as exact"),
+        "{}",
+        said.notes
+    );
     // A full disk can then only cost the table.
     let place = |note: &str| said.notes.find(note);
     assert!(place("Saved a.motion") < place("Wrote a.csv"));
@@ -141,7 +145,19 @@ fn from_sample_clip_to_g_and_a_table() {
     let (value, half): (f64, f64) = (value.parse().unwrap(), half.parse().unwrap());
     assert!((value + demo::G).abs() <= half && half < 0.2, "{words:?}");
 
+    // What each ± covers, beside the curve and with the table.
+    let covers = [
+        "For lengths, speeds and accelerations it",
+        "For y0, v0 and a it",
+    ];
+    assert!(
+        covers.iter().all(|text| said.notes.contains(text)),
+        "{}",
+        said.notes
+    );
+
     let table = folder.read("a.csv");
+    assert!(table.contains(covers[0]));
     assert_eq!(table.lines().count(), 1 + demo::FRAMES);
     for (frame, line) in table.lines().skip(1).enumerate() {
         let cells: Vec<&str> = line.split(',').collect();
@@ -158,6 +174,11 @@ fn from_sample_clip_to_g_and_a_table() {
     let said = folder.works(&["export", "a.motion"]);
     assert_eq!(said.results, table);
     assert!(said.notes.contains("  a = "), "{}", said.notes);
+    assert!(
+        covers.iter().all(|text| said.notes.contains(text)),
+        "{}",
+        said.notes
+    );
     let project = Project::open(&folder.0.join("a.motion")).unwrap();
     // As for every interval shown, 95 % of the time it is within this.
     let mass = project.objects[0].mass.unwrap();
