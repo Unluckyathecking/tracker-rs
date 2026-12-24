@@ -121,6 +121,8 @@ impl Window {
 
     pub fn ui(&mut self, ui: &mut Ui) {
         self.take_files(ui);
+        // Drawing it closes it, and does not take the key.
+        let has_menu = asking::is_covered(ui.ctx());
         self.screen.watch_press(ui.ctx());
         keys::drop_held(ui.ctx());
         if theme::is_short(ui) {
@@ -140,6 +142,9 @@ impl Window {
             || self.desk.missing().is_some()
             || !self.desk.offered().is_empty();
         dialogs::show(ui.ctx(), &mut self.desk, &mut self.dialog, &mut self.tools);
+        if has_menu {
+            keys::drop_escape(ui.ctx());
+        }
         if !asking {
             if let Some(session) = self.desk.session_mut() {
                 asking::answer(ui.ctx(), session, &self.screen);

@@ -249,3 +249,27 @@ fn tracking_goes_on_after_a_click_that_closes_a_menu() {
         assert_eq!(state(&person), before);
     }
 }
+
+#[test]
+fn escape_closes_a_menu_before_it_ends_anything_else() {
+    for what in ["Mark by hand", "Move point", "Add point", "tape", "run"] {
+        let (mut person, held) = person_with(if what == "run" { "Track it" } else { what });
+        if what == "run" {
+            let (at, _) = show_circle(&mut person, &held, 0.6);
+            quick_click(&mut person, at);
+        }
+        let now = |person: &Person<'_>| (state(person), person.session().is_following());
+        open_menu(&mut person);
+        let before = now(&person);
+        assert_eq!(before.1, what == "run");
+        person.press(Key::Escape);
+        assert!(!is_open(&person), "{what}");
+        assert_eq!(now(&person), before, "{what}");
+        person.press(Key::Escape);
+        let after = now(&person);
+        assert!(
+            !after.1 && (what == "run" || after.0.aim != before.0.aim),
+            "{what}"
+        );
+    }
+}
