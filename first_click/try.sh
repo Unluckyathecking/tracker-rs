@@ -52,6 +52,16 @@ for t, want in (
     with contextlib.redirect_stdout(out):
         count.several("x", [t])
     assert [int(n) for n in out.getvalue().splitlines()[0].split()[2:]] == want, (t, out.getvalue())
+for circle, want in (((200, 140, 45), "right"), ((230, 140, 45), "rough"), ((245, 140, 45), "WRONG")):
+    assert count.grade(square, count.pixels(square, notes), *circle) == want, circle
+one = {"film": "a", "setup": "s", "kind": "off", "cost": None, "yes": None}
+told = [one | {"got": "WRONG"}, one | {"got": "none", "cost": "drawn"}, one | {"got": "right"}]
+told += [one | {"got": "picks", "cost": cost, "yes": yes} for cost, yes in (("first", "right"), ("later", "WRONG"), ("drawn", "WRONG"), ("drawn", "rough"))]
+out = io.StringIO()
+with contextlib.redirect_stdout(out):
+    count.hurried("x", told)
+said = out.getvalue().splitlines()
+assert said[0] == "x: 1 films, 1 set-up(s)" and [int(n) for n in said[1].split()[2:]] == [7, 4, 2, 1, 1, 2, 1, 3, 1], said
 part = {"long": False, "kind": "middle"}
 told = [part | {"film": "a", "known": "name", "got": "right"}] * 3 + [part | {"film": "b", "known": "no", "got": g} for g in ("WRONG", "right")]
 out = io.StringIO()

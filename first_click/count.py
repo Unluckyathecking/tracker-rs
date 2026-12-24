@@ -43,6 +43,12 @@ Several outlines, also asked for before that count. Of the questions, how many o
 one outline. These are split by whether the click lies inside two or more of the offered
 circles, and in each part it says how often the first one was wrong, by the same limits.
 
+A hurried student, asked for before any answer of the new rule on a real film was seen. Someone who says yes to the
+first outline of every question gets that one, so it is judged as a mark: right, rough or WRONG (its middle is
+off the object). "both" adds the marks that are WRONG without a question. "never" says how many questions with
+outlines don't offer the right one at all, by the limits of a right mark. Set-ups with something falling or
+thrown have lines of their own, on and beside the object.
+
 Held-back films: they were fixed in two steps, second.json and later second-addition.json, both
 before any program ran on them; nothing is added after that. Each set-up with balls has its own line,
 and they are never added up, so that one cannot hide the other.
@@ -173,14 +179,23 @@ def outlines(answer):
     return [tuple(map(float, circle)) for circle in found]
 
 
+def pixels(t, notes):
+    return np.unpackbits(np.load(notes / f"{t['film']}-{t['frame']}.npy"), axis=1)[:, :t["wide"]]
+
+
+def grade(t, shown, x, y, radius):
+    """What a circle is worth as a mark."""
+    if is_right(t, shown, x, y, radius):
+        return "right"
+    return "rough" if inside(shown, x, y) else "WRONG"
+
+
 def judge(t, answer, notes):
     """What happened, what a question costs, and the mark placed."""
-    shown = np.unpackbits(np.load(notes / f"{t['film']}-{t['frame']}.npy"), axis=1)[:, :t["wide"]]
+    shown = pixels(t, notes)
     if answer.startswith("Placed "):
         x, y, radius = map(float, answer[7:].split(","))
-        if is_right(t, shown, x, y, radius):
-            return "right", None, (x, y, radius)
-        return "rough" if inside(shown, x, y) else "WRONG", None, (x, y, radius)
+        return grade(t, shown, x, y, radius), None, (x, y, radius)
     offered = outlines(answer)
     if offered:
         good = [is_right(t, shown, *circle) for circle in offered]
@@ -216,6 +231,19 @@ def several(name, those):
         wrong = [sum(t["cost"] != "first" for t in group) for group in (shared, apart)]
         counts = " ".join(f"{n:>6}" for n in (sum(bool(t["offered"]) for t in part), len(many), len(shared), wrong[0], len(apart), wrong[1]))
         print(f"{name + ', ' + title:42} {counts}")
+
+
+def hurried(name, those):
+    """What someone gets who says yes to the first outline of every question."""
+    if not those:
+        return
+    print(f"{name}: {len({t['film'] for t in those})} films, {len({t['setup'] for t in those})} set-up(s)")
+    for title, part in (("all clicks", those), ("on the object", [t for t in those if t["kind"] != "off"]), ("beside it", [t for t in those if t["kind"] == "off"])):
+        yes = Counter(t["yes"] for t in part if t["yes"])
+        silent = sum(t["got"] == "WRONG" for t in part)
+        never = sum(t["cost"] == "drawn" for t in part if t["yes"])
+        counts = (len(part), yes.total(), never, yes["right"], yes["rough"], yes["WRONG"], silent, silent + yes["WRONG"], sum(t["got"] == "none" for t in part))
+        print(f"  {title:32} " + " ".join(f"{n:>6}" for n in counts))
 
 
 def leak(truth):
@@ -261,6 +289,7 @@ def table(half, notes, answers, commit):
         t["answer"] = told[str(k)]
         t["got"], t["cost"], t["mark"] = judge(t, t["answer"], notes)
         t["offered"] = [] if t["mark"] else outlines(t["answer"])
+        t["yes"] = grade(t, pixels(t, notes), *t["offered"][0]) if t["offered"] else None
         names[t["answer"].split("(")[0].split(" ")[0]] += 1
     (notes / "judged.json").write_text(json.dumps(truth, default=float))
     own = {t["film"] for t in truth}
@@ -291,6 +320,14 @@ def table(half, notes, answers, commit):
         several("longer objects" if long else "compact objects", [t for t in truth if t["long"] == long])
     for setup in setups:
         several(setup, [t for t in truth if t["setup"] == setup])
+    print(f"{'yes to the first outline':34} {'clicks':>6} {'asked':>6} {'never':>6} {'right':>6} {'rough':>6} {'WRONG':>6} {'silent':>6} {'both':>6} {'empty':>6}")
+    for long in sorted({t["long"] for t in truth}):
+        hurried("longer objects" if long else "compact objects", [t for t in truth if t["long"] == long])
+        falls = [t for t in truth if t["long"] == long and t["falling"]]
+        hurried("falls and throws" + (", longer" if long else ""), falls)
+        line("  the same, each answer", falls) if falls else None
+    for setup in setups:
+        hurried(setup, [t for t in truth if t["setup"] == setup])
     for way in WAYS | SLANTS:
         line(f"off, {way}", [t for t in truth if t["kind"] == "off" and t["way"] == way])
     for title, picked in (("is wrong", ("WRONG",)), ("asks or finds nothing", ASKS)):
