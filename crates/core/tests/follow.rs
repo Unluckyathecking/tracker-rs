@@ -234,15 +234,20 @@ impl Source for Damaged {
     }
 }
 
-#[test]
-fn a_click_is_never_moved_to_another_picture() {
-    let folder = Folder::new("damaged");
+/// Six pictures, without the third.
+fn damaged(folder: &Folder) -> Video {
     let whole = folder.rolling(6, 6);
     let base = Ratio { top: 1, bottom: 30 };
     let times = Times::new(base, (0..6).collect()).unwrap();
     let size = (whole.width, whole.height);
     let source = Arc::new(Damaged { whole, lost: 2 });
-    let video = Video::new("damaged.mkv".into(), size, times, source);
+    Video::new("damaged.mkv".into(), size, times, source)
+}
+
+#[test]
+fn a_click_is_never_moved_to_another_picture() {
+    let folder = Folder::new("damaged");
+    let video = damaged(&folder);
     let start = |frame: usize| {
         let target = click(rolled(frame as u64));
         Run::start(&video, frame, usize::MAX, target, 0)
@@ -253,6 +258,23 @@ fn a_click_is_never_moved_to_another_picture() {
     // It does not matter further on.
     let frames: Vec<usize> = start(1).unwrap().map(|s| s.unwrap().frame).collect();
     assert_eq!(frames, [1, 3, 4, 5]);
+}
+
+#[test]
+fn pictures_passed_over_are_mentioned_if_they_were_to_be_searched() {
+    let folder = Folder::new("passed-over");
+    let video = damaged(&folder);
+    let note = |start: usize, end| {
+        let target = click(rolled(start as u64));
+        let mut run = Run::start(&video, start, end, target, 0).unwrap();
+        assert!(run.by_ref().all(|step| step.is_ok()));
+        run.note()
+    };
+    let one = Some("1 picture could not be read and was skipped.".to_owned());
+    assert_eq!(note(1, usize::MAX), one);
+    assert_eq!(note(1, 2), one);
+    assert_eq!(note(1, 1), None);
+    assert_eq!(note(3, 5), None);
 }
 
 #[test]

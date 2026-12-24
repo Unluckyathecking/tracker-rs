@@ -132,7 +132,8 @@ impl Run {
         if end < start {
             return Err(FollowError::Order);
         }
-        let mut frames = video.frames(start, Picture::Yuv)?;
+        let end = end.min(video.frame_count() - 1);
+        let mut frames = video.frames(start, Picture::Yuv)?.until(end + 1);
         let frame = frames.next().ok_or(FollowError::NoPicture(start))??;
         // A damaged clip can begin later than asked. The click was not made there.
         if frame.index != start {
@@ -141,7 +142,6 @@ impl Run {
         let time = frame.time;
         let picture = frame.into_yuv().ok_or_else(ended)?;
         let (follower, mark) = Follower::start(&picture, time, target, run)?;
-        let end = end.min(video.frame_count() - 1);
         let clicked = Step {
             frame: start,
             found: Ok(mark),
@@ -159,6 +159,12 @@ impl Run {
     /// Whether it stopped because the object was lost.
     pub fn gave_up(&self) -> bool {
         self.follower.gave_up()
+    }
+
+    /// What to tell the user about pictures it had to pass over so far, so ask once
+    /// it has ended.
+    pub fn note(&self) -> Option<String> {
+        self.frames.note()
     }
 
     fn step(&mut self, frame: Frame) -> Result<Step, VideoError> {
@@ -188,7 +194,6 @@ impl Iterator for Run {
             return None;
         }
         match self.frames.next()? {
-            Ok(frame) if frame.index > self.end => None,
             Ok(frame) => Some(self.step(frame)),
             Err(why) => Some(Err(why)),
         }
