@@ -1,0 +1,70 @@
+name: A person with a real clip
+
+# Uses the packaged window on two published clips. The clips stay on the runner. Pictures
+# of the window are kept for one day, locked so that only the tester can open them.
+on:
+  push:
+    branches: [student-clip]
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: student-clip
+  cancel-in-progress: true
+
+env:
+  RUN: 51612976385
+  DISPLAY: ':99'
+  LC_ALL: C.UTF-8
+
+jobs:
+  linux:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: unsigned-linux
+          path: download
+          run-id: ${{ env.RUN }}
+          github-token: ${{ github.token }}
+      - name: Install a screen, and what reads and drives it
+        run: |
+          sudo apt-get update -q > /dev/null
+          sudo apt-get install -qy --no-install-recommends xvfb openbox xdotool wmctrl x11-utils zenity dbus \
+            libgl1-mesa-dri libglx-mesa0 libegl1 libxkbcommon-x11-0 tesseract-ocr tesseract-ocr-eng \
+            python3-numpy python3-pil python3-opencv > /dev/null
+          mkdir unpacked && tar -C unpacked -xzf download/*.tar.gz
+          ls unpacked/*
+      - run: bash person/fetch.sh "$RUNNER_TEMP/clips"
+      - name: Use it on both clips
+        run: |
+          Xvfb :99 -screen 0 1366x768x24 > /dev/null 2>&1 &
+          for i in $(seq 50); do xdpyinfo > /dev/null 2>&1 && break; sleep 0.2; done
+          openbox > /dev/null 2>&1 &
+          sleep 1
+          folder=$(echo "$PWD"/unpacked/*)
+          for kind in swing drop; do
+            /usr/bin/python3 person/trial.py $kind "$folder/Open Physics Tracker" \
+              "$RUNNER_TEMP/clips/$kind.mp4" "$RUNNER_TEMP/seen/$kind" 2> "$RUNNER_TEMP/$kind.err" ||
+              { echo "$kind stopped early"; tail -1 "$RUNNER_TEMP/$kind.err"; }
+            pkill -f 'Open Physics Tracker' || true
+            mkdir -p "$RUNNER_TEMP/seen/$kind" && cp "$RUNNER_TEMP/$kind.err" "$RUNNER_TEMP/seen/$kind/"
+          done
+      - name: Lock the pictures
+        if: always()
+        run: |
+          mkdir locked
+          tar -C "$RUNNER_TEMP" -cf - seen |
+            openssl cms -encrypt -binary -stream -aes256 -outform DER -out locked/seen.cms person/cert.pem
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: seen
+          path: locked
+          retention-days: 1
