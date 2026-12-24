@@ -200,38 +200,44 @@ fn what_to_know_first_is_on_the_page_with_the_graph() {
     columns[1].note = "What to know before using these heights. ".repeat(7);
     columns[2].note = "About a column that is not drawn.".into();
     let table = Table::new(columns).unwrap();
-    let mut graph = graph();
-    graph.best_fit.as_mut().unwrap().doubts = vec![Doubt::Linked, Doubt::Misses];
-    let file = xlsx(&table, &origin(), Some(&graph)).unwrap();
-    let sheet = sheet(&file, "Graph");
-    let words = [
-        format!("Warning: {}", Doubt::Misses),
-        table.columns()[1].note.clone(),
-        Doubt::Linked.to_string(),
-    ];
-    let page = part(&file, "xl/worksheets/sheet2.xml");
-    let page = roxmltree::Document::parse(&page).unwrap();
-    for (row, words) in words.iter().enumerate() {
-        assert_eq!(at(&sheet, row, 0).to_string(), *words);
-        // As wide as the graph, with a line for each 100 characters.
-        let number = (row + 1).to_string();
-        let across = format!("A{number}:N{number}");
-        let mut nodes = page.descendants();
-        assert!(nodes.any(|n| n.attribute("ref") == Some(&across)));
-        let is_row =
-            |n: &roxmltree::Node| n.tag_name().name() == "row" && n.attribute("r") == Some(&number);
-        let height = page.descendants().find(is_row).unwrap().attribute("ht");
-        let height: f64 = height.unwrap().parse().unwrap();
-        assert!(height / 15.0 * 100.0 >= words.chars().count() as f64);
+    let note = table.columns()[1].note.clone();
+    let warning = format!("Warning: {}", Doubt::Misses);
+    for (doubts, words) in [
+        (
+            vec![Doubt::Linked],
+            [note.clone(), Doubt::Linked.to_string()],
+        ),
+        (vec![Doubt::Linked, Doubt::Misses], [warning, note]),
+    ] {
+        let mut graph = graph();
+        graph.best_fit.as_mut().unwrap().doubts = doubts;
+        let file = xlsx(&table, &origin(), Some(&graph)).unwrap();
+        let sheet = sheet(&file, "Graph");
+        let page = part(&file, "xl/worksheets/sheet2.xml");
+        let page = roxmltree::Document::parse(&page).unwrap();
+        for (row, words) in words.iter().enumerate() {
+            assert_eq!(at(&sheet, row, 0).to_string(), *words);
+            // As wide as the graph, with a line for each 100 characters.
+            let number = (row + 1).to_string();
+            let across = format!("A{number}:N{number}");
+            let mut nodes = page.descendants();
+            assert!(nodes.any(|n| n.attribute("ref") == Some(&across)));
+            let is_row = |n: &roxmltree::Node| {
+                n.tag_name().name() == "row" && n.attribute("r") == Some(&number)
+            };
+            let height = page.descendants().find(is_row).unwrap().attribute("ht");
+            let height: f64 = height.unwrap().parse().unwrap();
+            assert!(height / 15.0 * 100.0 >= words.chars().count() as f64);
+        }
+        // The graph and the values of the fit move down, and are still on the paper.
+        let place = part(&file, "xl/drawings/drawing1.xml");
+        let from = place.split("</xdr:from>").next().unwrap();
+        assert!(from.contains("<xdr:row>2</xdr:row>"), "{from}");
+        assert_eq!(at(&sheet, 31, 0).to_string(), "y₀");
+        assert!(part(&file, "xl/workbook.xml").contains("Graph!$A$1:$N$32"));
+        // The numbers that are drawn stay where the graph looks for them.
+        assert_eq!(at(&sheet, 1, 14), at(&self::sheet(&file, "Data"), 1, 1));
     }
-    // The graph and the values of the fit move down, and are still on the paper.
-    let place = part(&file, "xl/drawings/drawing1.xml");
-    let from = place.split("</xdr:from>").next().unwrap();
-    assert!(from.contains("<xdr:row>3</xdr:row>"), "{from}");
-    assert_eq!(at(&sheet, 32, 0).to_string(), "y₀");
-    assert!(part(&file, "xl/workbook.xml").contains("Graph!$A$1:$N$33"));
-    // The numbers that are drawn stay where the graph looks for them.
-    assert_eq!(at(&sheet, 1, 14), at(&self::sheet(&file, "Data"), 1, 1));
 }
 
 #[test]

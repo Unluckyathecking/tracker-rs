@@ -216,7 +216,7 @@ fn key(
 /// `(1.234 ± 0.012) m`, with a true minus sign.
 fn amount(found: &FitValue, decimal: Decimal) -> String {
     let unit = crate::table::unit_text(&found.unit);
-    if found.value.is_at_least() {
+    if found.value.is_not_known() {
         let text = found.value.with_unit(decimal, &unit);
         return match text.strip_prefix('-') {
             Some(size) => format!("−{size}"),

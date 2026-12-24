@@ -8,7 +8,7 @@ use crate::geom::Measured;
 pub struct Value {
     value: f64,
     half: Option<f64>,
-    at_least: bool,
+    not_known: bool,
 }
 
 /// What separates whole numbers from tenths. Much of Europe writes `9,81`.
@@ -47,7 +47,7 @@ impl Value {
         value.is_finite().then_some(Self {
             value,
             half: half.filter(|h| h.is_finite() && *h > 0.0),
-            at_least: false,
+            not_known: false,
         })
     }
 
@@ -55,19 +55,20 @@ impl Value {
         Self::new(m.value, Some(1.96 * m.sigma))
     }
 
-    /// The same number, if its uncertainty is known to be too small. It is then written in
-    /// words, never after a ±.
-    pub fn at_least(self) -> Self {
+    /// The same number, if what was worked out for its uncertainty means nothing. That is
+    /// then said in words, so that it is not taken for exact.
+    pub fn not_known(self) -> Self {
         Self {
-            at_least: true,
+            half: None,
+            not_known: true,
             ..self
         }
     }
 
-    /// Whether [`Value::half`] is only a lower limit. Where it stands by itself, say so
-    /// in its heading.
-    pub fn is_at_least(self) -> bool {
-        self.at_least && self.half.is_some()
+    /// Whether to say that the uncertainty is not known. Where [`Value::half`] stands by
+    /// itself, say it there.
+    pub fn is_not_known(self) -> bool {
+        self.not_known
     }
 
     pub fn value(self) -> f64 {
@@ -80,13 +81,17 @@ impl Value {
     }
 
     /// Power of ten of the last digit worth showing. The uncertainty keeps two
-    /// figures, and the value stops at the same place. `None` without one.
+    /// figures, and the value stops at the same place. If it is not known the value has
+    /// three, which says nothing of how good it is. `None` without one.
     pub fn last_place(self) -> Option<i32> {
-        self.half.map(|half| {
-            let last = exponent(half) - 1;
-            // 0.0996 becomes 0.10, not 0.100.
-            last + i32::from(scaled(half, -last).round() >= 100.0)
-        })
+        let (number, figures) = match self.half {
+            Some(half) => (half, 2),
+            None if self.not_known => (self.value.abs(), 3),
+            None => return None,
+        };
+        let last = exponent(number) + 1 - figures;
+        // 0.0996 becomes 0.10, not 0.100.
+        Some(last + i32::from(scaled(number, -last).round() >= 10f64.powi(figures)))
     }
 
     /// For reading: `1.234 ± 0.012`, or `(6.67430 ± 0.00015) × 10⁻¹¹`. Without an
@@ -95,23 +100,22 @@ impl Value {
         self.with_unit(decimal, "")
     }
 
-    /// As [`Value::rounded`], with a unit: `1.406 ± 0.012 s`. A lower limit has the same
-    /// digits: `1.406 s, uncertainty at least 0.012 s`.
+    /// As [`Value::rounded`], with a unit: `1.406 ± 0.012 s`, or
+    /// `1.41 s, uncertainty not known`.
     pub fn with_unit(self, decimal: Decimal, unit: &str) -> String {
         let unit = match unit.trim() {
             "" => String::new(),
             unit => format!(" {unit}"),
         };
         // Beyond sixteen figures there are no more digits to show.
-        let shown = self.half.zip(self.last_place());
-        let Some((half, last)) = shown.filter(|(_, last)| scaled(self.value, -last).abs() < 1e16)
-        else {
+        let shown = self.last_place();
+        let Some(last) = shown.filter(|last| scaled(self.value, -last).abs() < 1e16) else {
             return decimal.write(&plain(self.value)) + &unit;
         };
-        let (value, half, power) = digits(self.value, half, last);
+        let (value, half, power) = digits(self.value, self.half.unwrap_or(0.0), last);
         let (value, half) = (decimal.write(&value), decimal.write(&half));
-        if self.at_least {
-            format!("{value}{power}{unit}, uncertainty at least {half}{power}{unit}")
+        if self.not_known {
+            format!("{value}{power}{unit}, uncertainty not known")
         } else if power.is_empty() {
             format!("{value} ± {half}{unit}")
         } else {

@@ -216,13 +216,7 @@ fn write_fit(sheet: &mut Worksheet, fit: &BestFit, under: RowNum) -> Result<(), 
     if fit.values.is_empty() {
         return Ok(());
     }
-    let is_limit = fit.values.iter().any(|found| found.value.is_at_least());
-    let uncertainty = if is_limit {
-        "uncertainty at least"
-    } else {
-        "± (95 %)"
-    };
-    for (column, heading) in ["", "value", uncertainty, "unit"].into_iter().enumerate() {
+    for (column, heading) in ["", "value", "± (95 %)", "unit"].into_iter().enumerate() {
         sheet.write_string_with_format(under, column_number(column)?, heading, &bold)?;
     }
     for (index, found) in fit.values.iter().enumerate() {
@@ -239,6 +233,8 @@ fn write_fit(sheet: &mut Worksheet, fit: &BestFit, under: RowNum) -> Result<(), 
         put(1, found.value.value())?;
         if let Some(half) = found.value.half() {
             put(2, half)?;
+        } else if found.value.is_not_known() {
+            sheet.write_string(row, 2, super::super::NOT_KNOWN)?;
         }
         sheet.write_string_with_format(row, 3, unit_text(&found.unit), &words_format())?;
     }

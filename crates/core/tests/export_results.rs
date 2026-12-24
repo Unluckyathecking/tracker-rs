@@ -211,7 +211,6 @@ fn doubts_are_said_once_wherever_the_curve_is() {
     let project = bounce();
     let analysis = analyse(&project);
     let mut fit = analysis.fit(RISE).unwrap();
-    // The first says no more than the last.
     fit.doubts = vec![Doubt::TooShort, Doubt::Linked, Doubt::Misses];
     let table = analysis.table_with_fit(RISE, &fit);
     let mut graph = drawn(&project, RISE);
@@ -230,19 +229,26 @@ fn doubts_are_said_once_wherever_the_curve_is() {
         (draw(&graph), "Error bars show"),
         (draw(&left_over), "Error bars show"),
     ] {
-        // The warning, what ± means, and then what helps to read it.
-        let order = [warning.as_str(), uncertainty, &Doubt::Linked.to_string()];
+        // The warning, and what ± means for the points.
+        let order = [warning.as_str(), uncertainty];
         let places = order.map(|words| text.find(words));
         assert!(places.iter().all(Option::is_some), "{order:?} in {text}");
         assert!(places.is_sorted(), "{places:?} in {text}");
         assert_eq!(text.matches(&Doubt::Misses.to_string()).count(), 1);
-        assert_eq!(text.matches(order[2]).count(), 1);
-        assert!(!text.contains(&Doubt::TooShort.to_string()), "{text}");
+        assert!(!text.contains("may be too small"), "{text}");
     }
-    // Without the warning, too few points is worth saying.
-    fit.doubts = vec![Doubt::TooShort];
-    let text = csv(&analysis.table_with_fit(RISE, &fit), Decimal::Point);
-    assert!(text.contains(&Doubt::TooShort.to_string()), "{text}");
+    // Without the warning, the others help to read the uncertainties.
+    for doubt in [Doubt::TooShort, Doubt::Linked] {
+        fit.doubts = vec![doubt];
+        let table = analysis.table_with_fit(RISE, &fit);
+        let text = csv(&table, Decimal::Point);
+        let order = ["± is half the width", &doubt.to_string()].map(|words| text.find(words));
+        assert!(
+            order[0].is_some() && order.is_sorted(),
+            "{order:?} in {text}"
+        );
+        assert_eq!(text.matches(&doubt.to_string()).count(), 1);
+    }
     // A sound fit raises none, and results without a curve have none to raise.
     for table in [
         analysis.table(),

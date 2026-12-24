@@ -160,14 +160,12 @@ impl Column {
         with_unit(self.label(), &self.unit)
     }
 
-    /// Heading for the uncertainties, if any value has one.
+    /// Heading for the uncertainties, if any value has one or needs to say that it is not
+    /// known.
     pub fn uncertainty_heading(&self) -> Option<String> {
-        let any =
-            |is: fn(Value) -> bool| (0..self.len()).any(|row| self.value(row).is_some_and(is));
-        if any(Value::is_at_least) {
-            return Some(format!("uncertainty at least, {}", self.heading()));
-        }
-        any(|v| v.half().is_some()).then(|| format!("± {} (95 %)", self.heading()))
+        let mut values = (0..self.len()).filter_map(|row| self.value(row));
+        let any = values.any(|v| v.half().is_some() || v.is_not_known());
+        any.then(|| format!("± {} (95 %)", self.heading()))
     }
 
     fn picked(&self, rows: &[usize]) -> Self {
