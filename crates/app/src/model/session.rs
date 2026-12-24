@@ -304,7 +304,7 @@ impl Session {
             is_warning: false,
         });
         let warnings = self.warnings().into_iter().map(Remark::warning);
-        warnings.chain(explains).collect()
+        warnings.chain(explains.take(0)).collect()
     }
 
     /// What the core doubts about the curve: as warnings, or to explain its
