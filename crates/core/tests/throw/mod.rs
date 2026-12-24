@@ -141,12 +141,18 @@ impl Coverage {
     /// together is not known, so a strong link is allowed for. Without one, the interval
     /// is too wide, by up to about four times. For a height measured from a place that the
     /// curve itself goes through it is five.
+    #[allow(dead_code)]
     pub fn check_followed(&self, name: &str) {
-        const WIDEST: f64 = 6.0;
+        self.check_width(name, 6.0);
+    }
+
+    /// That it holds, and is no more than so many times wider than the real error.
+    #[allow(dead_code)]
+    pub fn check_width(&self, name: &str, most: f64) {
         let share = self.share(name);
         let wide = (self.stated / self.missed).sqrt();
         println!("PASSMARK {name}: {wide:.2} times the real error");
         assert!(share >= 0.92, "{name}: {share}");
-        assert!(wide < WIDEST, "{name}: {wide}");
+        assert!(wide < most, "{name}: {wide}");
     }
 }

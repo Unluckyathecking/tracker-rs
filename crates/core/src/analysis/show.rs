@@ -150,9 +150,9 @@ impl Analysis {
         format!("± gives a 95 % interval.{about}")
     }
 
-    /// What no uncertainty here covers, for objects that were tracked. Clicks are made one
-    /// at a time, so places marked by hand don't have it. In one line, to go under a graph
-    /// too.
+    /// What the uncertainties of objects that were tracked don't cover, although they allow
+    /// for errors that mostly pass within a few frames. Clicks are made one at a time, so
+    /// places marked by hand don't have it. In one line, to go under a graph too.
     pub fn if_tracking_is_off(&self) -> Option<&'static str> {
         const LESS_CERTAIN: &str = "If tracking is off the same way for several frames, values \
                                     may be less certain than stated.";
