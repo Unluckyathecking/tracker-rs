@@ -16,6 +16,10 @@ const ONE: &str = "If so, click in it. If not, drag from the object's middle to 
 const TWO: &str = "Click in it. If neither, drag from the object's middle to its edge.";
 const MORE: &str = "Click in it. If none, drag from the object's middle to its edge.";
 
+/// The same for somebody who got here with the keyboard.
+const BY_KEY: &str = "If so, press Enter. If not, choose Draw it.";
+const CHOOSE_BY_KEY: &str = "Arrow keys show each, Enter takes it. If none, choose Draw it.";
+
 pub const BY_HAND: &str = "Mark by hand";
 const DRAW: &str = "Draw it";
 const NEXT: &str = "Next circle";
@@ -72,6 +76,9 @@ pub fn words(session: &Session, screen: &Screen) -> (String, String) {
     let how = "Press on its middle and drag to its edge.";
     match session.offered() {
         Some(_) => match session.other_outlines().count() {
+            // Moving the pointer takes the cross away.
+            0 if screen.cross.is_some() => own("Is this the object?", BY_KEY),
+            _ if screen.cross.is_some() => own(WHICH, CHOOSE_BY_KEY),
             0 => own("Is this the object?", ONE),
             1 => own(WHICH, TWO),
             _ => own(WHICH, MORE),

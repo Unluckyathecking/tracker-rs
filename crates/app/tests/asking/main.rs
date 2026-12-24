@@ -253,6 +253,29 @@ fn a_held_key_says_yes_to_nothing() {
     assert_eq!(held.followed(), [Circle::Found(ball)]);
 }
 
+/// Whoever came with the keyboard is told how to go on with it.
+#[test]
+fn the_words_fit_the_way_the_question_was_asked() {
+    let middle = Point::new(160.0, 120.0);
+    let (ball, wall) = (object(middle, 20.0), object(middle, 80.0));
+    let one = "If so, press Enter. If not, choose Draw it.";
+    let more = "Arrow keys show each, Enter takes it. If none, choose Draw it.";
+    for size in SIZES {
+        for (all, words) in [(vec![ball], one), (vec![ball, wall], more)] {
+            let (mut person, held) = person_at(size);
+            enter_in_the_middle(&mut person, &held, Guess::Unclear(all));
+            assert!(person.sees(words), "at {size}");
+            person.find("Draw it");
+            for x in [3.0, 9.0, 15.0] {
+                move_to(&mut person, Pos2::new(x, 3.0));
+            }
+            pass(&mut person, 0.1);
+            assert!(!person.sees(words), "at {size}");
+            assert!(person.sees("drag from the object's middle to its edge."));
+        }
+    }
+}
+
 /// A box gives up the keyboard with the Enter that ends the typing, and its list closes.
 /// Neither that one nor the second of two quick ones is about the circle.
 #[test]
