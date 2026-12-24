@@ -37,8 +37,21 @@ fn the_nearest_mark_tells_how_far_the_object_may_be() {
     s.click(12, at(130.0));
     assert_eq!(s.near(12), Some((at(130.0), 0.0)));
     assert_eq!(s.near(14), Some((at(130.0), 30.0)));
-    assert_eq!(s.near(11), Some((at(100.0), 15.0)));
-    assert_eq!(s.near(6), Some((at(100.0), 60.0)));
+    assert_eq!(s.near(8), Some((at(100.0), 30.0)));
+    // A frame without a mark in between, as when the object could not be seen there.
+    assert_eq!((s.near(6), s.near(16)), (None, None));
+}
+
+/// It stood still, and then went off while nobody could say how fast.
+#[test]
+fn between_two_marks_the_object_may_be_at_either() {
+    let mut s = by_hand();
+    let at = |x| Point::new(x, 50.0);
+    for frame in [10, 12] {
+        s.click(frame, at(100.0));
+    }
+    s.click(16, at(400.0));
+    assert_eq!(s.near(14), Some((at(100.0), 300.0)));
 }
 
 #[test]
