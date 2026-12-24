@@ -1,6 +1,7 @@
 //! Quantities, units and numbers as text.
 
 use super::Analysis;
+use super::runs::in_hundredths;
 use crate::fit::Fit;
 use crate::geom::Measured;
 use crate::kinematics::State;
@@ -183,9 +184,10 @@ impl Analysis {
         format!(
             "{scale}{linked} Times are taken as exact. Any error in {length}where you put the zero \
              point or how the axes were turned is not included. The uncertainty of a position \
-             includes the error of your clicks where it matters, taken as 0.5 px for a followed \
+             includes the error of your clicks where it matters, taken as {} px for a followed \
              object. Points followed from one click share it, so distances between them are known \
-             better."
+             better.",
+            in_hundredths(self.click_error)
         )
     }
 }

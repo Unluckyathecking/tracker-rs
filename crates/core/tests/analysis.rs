@@ -7,6 +7,9 @@ use tracker_core::geom::{Cov2, Point};
 use tracker_core::project::{Axis, Clip, ClipRange, FitChoice, Mark, Project, TrackedObject};
 use tracker_core::table::Cells;
 
+/// The error of a click in a picture this wide, in pixels.
+const CLICK: f64 = 640.0 / 800.0;
+
 /// A mark every thirtieth of a second, 10 pixels further right each time.
 fn mark(frame: usize) -> Mark {
     let place = Point::new(10.0 * frame as f64, 100.0);
@@ -92,7 +95,7 @@ fn the_table_has_every_quantity_with_its_whole_uncertainty() {
     assert_eq!((by_hand[3].as_str(), by_hand[4].as_str()), ("no", "yes"));
     // One click is too few to judge from. Tracking has nothing to do with it.
     let assumed = |row: usize| table.column(12).unwrap().value(row).map(|v| v.value());
-    assert_eq!((assumed(3), assumed(4)), (None, Some(0.5)));
+    assert_eq!((assumed(3), assumed(4)), (None, Some(CLICK)));
 }
 
 #[test]
@@ -121,7 +124,7 @@ fn what_an_uncertainty_covers_is_said_beside_the_table_and_the_curve() {
                  or T, so its error is not in them.";
     let end = "Times are taken as exact. Any error in the length given for the scale, where you \
                put the zero point or how the axes were turned is not included. The uncertainty \
-               of a position includes the error of your clicks where it matters, taken as 0.5 px \
+               of a position includes the error of your clicks where it matters, taken as 0.8 px \
                for a followed object. Points followed from one click share it, so distances \
                between them are known better.";
     let sound = Fit {
@@ -261,7 +264,7 @@ fn a_table_has_a_line_for_each_mark() {
     // Two points give a position but no speed, so nothing has an uncertainty there.
     assert!(lines[2].starts_with("1,0.03333333333333333,0.03333333333333333,0.1,"));
     assert_eq!(lines[0].matches('±').count(), 2);
-    assert!(lines[2].ends_with(",,,,,,,\"yes\",0.5,"), "{}", lines[2]);
+    assert!(lines[2].ends_with(",,,,,,,\"yes\",0.8,"), "{}", lines[2]);
 }
 
 /// A project from someone else can have any unit, and a spreadsheet set to another language
@@ -307,7 +310,7 @@ fn a_table_says_what_its_uncertainties_cover() {
     );
     // In quotation marks for its commas. None of the signs that start a formula.
     assert!(
-        lines[1].ends_with(&format!(",\"yes\",0.5,\"{about}\"")),
+        lines[1].ends_with(&format!(",\"yes\",0.8,\"{about}\"")),
         "{}",
         lines[1]
     );
@@ -315,11 +318,11 @@ fn a_table_says_what_its_uncertainties_cover() {
     // Then the note of the speeds, and nothing after it.
     let (second, rest) = lines[2..].split_first().unwrap();
     assert!(
-        second.contains(",\"yes\",0.5,\"Neighbouring speeds are "),
+        second.contains(",\"yes\",0.8,\"Neighbouring speeds are "),
         "{second}"
     );
     assert_eq!(rest.len(), 1);
-    assert!(rest.iter().all(|line| line.ends_with(",\"yes\",0.5,")));
+    assert!(rest.iter().all(|line| line.ends_with(",\"yes\",0.8,")));
     // Without rows there is nothing to say it about.
     let none = analyse(&project([])).csv();
     assert_eq!(none.lines().count(), 1);
@@ -331,8 +334,8 @@ fn the_error_of_the_scale_is_added_once_at_the_end() {
     let loose = analyse(&scaled(project(marks()), 40.0));
     let mut exact = loose.clone();
     exact.scale_error = 0.0;
-    // Two clicks half a pixel out, over 40 pixels.
-    let share = 0.5 * 2f64.sqrt() / 40.0;
+    // Two clicks, over 40 pixels.
+    let share = CLICK * 2f64.sqrt() / 40.0;
     assert!((loose.scale_error - share).abs() < 1e-12);
     let row = &loose.rows[12];
     for q in [Quantity::X, Quantity::Vx, Quantity::Speed] {
@@ -466,7 +469,7 @@ fn notes_warn_about_scale_gaps_and_growth() {
     assert!(text.lines().any(|line| line == grown), "{text}");
     assert_eq!(notes(&project([])), "");
     let short = scaled(project((0..9).map(|k| (k, tracked(k, 0)))), 20.0);
-    assert!(notes(&short).contains("6.9 %"), "{}", notes(&short));
+    assert!(notes(&short).contains("11.1 %"), "{}", notes(&short));
     let good = scaled(project((0..9).map(|k| (k, tracked(k, 0)))), 300.0);
     assert_eq!(notes(&good), "");
 }

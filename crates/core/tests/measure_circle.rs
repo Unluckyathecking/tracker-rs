@@ -20,14 +20,14 @@ fn evenly([from, to]: [f64; 2], count: u32) -> Vec<f64> {
 }
 
 /// Places in the given directions on a circle of `radius` pixels, shaken by
-/// `sigma`.
+/// `sigma`. They are stated to be as good as clicks can be.
 fn places(radius: f64, degrees: &[f64], sigma: f64, rng: &mut Noise) -> Vec<Place> {
     degrees
         .iter()
         .map(|turn| {
             let turn = turn.to_radians();
             let at = Point::new(turn.cos(), -turn.sin()) * radius;
-            Place::click(CENTRE + at + shake(rng) * sigma)
+            Place::click(CENTRE + at + shake(rng) * sigma, CLICK_SIGMA)
         })
         .collect()
 }
@@ -40,7 +40,8 @@ fn shake(rng: &mut Noise) -> Point {
 fn ruler(rng: Option<&mut Noise>) -> Ruler {
     let mut ends = [Point::new(100.0, 100.0), Point::new(100.0, 300.0)];
     if let Some(rng) = rng {
-        ends = ends.map(|p| p + shake(rng) * CLICK_SIGMA);
+        let error = Calibration::pixels(1280, 720).click_error();
+        ends = ends.map(|p| p + shake(rng) * error);
     }
     let origin = CENTRE + Point::new(-100.0, 50.0);
     Ruler::new(&project(ends, Some(origin))).unwrap()
@@ -214,7 +215,7 @@ fn short_arcs_are_refused_before_they_mislead() {
 
 #[test]
 fn clicks_that_nearly_touch_do_not_make_a_confident_circle() {
-    let at = |x: f64, y: f64| Place::click(Point::new(300.0 + x, 300.0 + y));
+    let at = |x: f64, y: f64| Place::click(Point::new(300.0 + x, 300.0 + y), CLICK_SIGMA);
     let corner = [at(0.0, 0.0), at(0.0, 1.0), at(300.0, 0.0)];
     assert_eq!(ruler(None).circle(&corner), Err(MeasureError::TooCrowded));
 
@@ -280,7 +281,10 @@ fn a_circle_rides_on_moving_points() {
                 .map(|frame| {
                     let turn = 1.4 * f64::from(mark) + 0.12 * frame as f64;
                     let at = Point::new(turn.cos(), turn.sin()) * 100.0;
-                    (frame, Place::tracked(middle(frame) + at, Cov2::round(0.05)))
+                    (
+                        frame,
+                        Place::tracked(middle(frame) + at, Cov2::round(0.05), CLICK_SIGMA),
+                    )
                 })
                 .collect()
         })
@@ -306,7 +310,7 @@ fn points_that_make_no_circle_are_refused() {
     let two = places(200.0, &[0.0, 90.0], 0.0, &mut rng);
     assert_eq!(ruler.circle(&two), Err(MeasureError::TooFewPoints));
 
-    let line = |y: f64| Place::click(Point::new(100.0 + y, 200.0 + 2.0 * y));
+    let line = |y: f64| Place::click(Point::new(100.0 + y, 200.0 + 2.0 * y), CLICK_SIGMA);
     let straight = [0.0, 50.0, 90.0, 200.0].map(line);
     assert_eq!(ruler.circle(&straight), Err(MeasureError::TooStraight));
     assert_eq!(ruler.circle(&[line(3.0); 5]), Err(MeasureError::TooCrowded));
@@ -316,7 +320,7 @@ fn points_that_make_no_circle_are_refused() {
     for _ in 0..RUNS {
         let edge: Vec<Place> = (0..6)
             .map(|i| Point::new(100.0 + 60.0 * f64::from(i), 300.0) + shake(&mut rng) * CLICK_SIGMA)
-            .map(Place::click)
+            .map(|at| Place::click(at, CLICK_SIGMA))
             .collect();
         found += u32::from(ruler.circle(&edge).is_ok());
     }

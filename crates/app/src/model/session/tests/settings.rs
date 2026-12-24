@@ -23,8 +23,8 @@ fn free_fall_is_measured_and_told() {
 fn the_error_of_the_scale_is_counted_once() {
     let mut s = finished();
     s.set_curve(Some(Model::Parabola));
-    // Two clicks half a pixel out, over 100 pixels.
-    let share = 0.5 * 2f64.sqrt() / 100.0;
+    // Two clicks 0.8 pixels out, over 100 pixels.
+    let share = 0.8 * 2f64.sqrt() / 100.0;
     let g = parameter(&s, 2);
     assert!(
         (g.sigma / g.value.abs() - share).abs() < 0.05 * share,

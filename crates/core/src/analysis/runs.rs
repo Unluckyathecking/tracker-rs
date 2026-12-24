@@ -1,7 +1,7 @@
 //! Which marks are used, and how certain each one is.
 
 use super::{LeftOut, Row, click_error};
-use crate::calibration::{CLICK_SIGMA, Mapping};
+use crate::calibration::Mapping;
 use crate::geom::Cov2;
 use crate::kinematics::{NOISE_WINDOW, Sample, Vector, differentiate_runs, is_usable};
 use crate::project::{Mark, Project, TrackedObject};
@@ -64,10 +64,14 @@ pub(super) fn used(project: &Project, object: &TrackedObject, mapping: &Mapping)
         .filter(|(frame, _)| is_wanted(project, object, **frame))
         .map(|(frame, mark)| (*frame, *mark))
         .collect();
-    let zero = project.zero();
+    let (zero, click) = (project.zero(), mapping.click_error());
     let mut latest = f64::NEG_INFINITY;
     let mut points = Vec::new();
-    for (frame, (mark, run)) in wanted.iter().map(|(f, _)| *f).zip(own_errors(&wanted)) {
+    for (frame, (mark, run)) in wanted
+        .iter()
+        .map(|(f, _)| *f)
+        .zip(own_errors(&wanted, click))
+    {
         let sample = Sample {
             time: (mark.time - zero.time) * project.time_scale(),
             position: mapping.to_world(mark.pixel),
@@ -90,8 +94,24 @@ pub(super) fn used(project: &Project, object: &TrackedObject, mapping: &Mapping)
     }
 }
 
+/// The error of a mark apart from any click that it was followed from. `click` is the error
+/// of one, and no place put by hand is better than that, whatever its file says.
+pub(super) fn own_error(mark: &Mark, click: f64) -> Cov2 {
+    let Cov2 { xx, xy, yy } = mark.cov;
+    let least = if mark.run.is_none() {
+        click * click
+    } else {
+        0.0
+    };
+    Cov2 {
+        xx: xx.max(least),
+        xy,
+        yy: yy.max(least),
+    }
+}
+
 /// Each mark with the error that is its own, and the run it shares another with.
-fn own_errors(marks: &[(usize, Mark)]) -> Vec<(Mark, Option<u32>)> {
+fn own_errors(marks: &[(usize, Mark)], click: f64) -> Vec<(Mark, Option<u32>)> {
     let mut sizes: BTreeMap<u32, usize> = BTreeMap::new();
     for run in marks.iter().filter_map(|(_, m)| m.run) {
         *sizes.entry(run).or_default() += 1;
@@ -107,10 +127,10 @@ fn own_errors(marks: &[(usize, Mark)]) -> Vec<(Mark, Option<u32>)> {
             // is as uncertain as a place put by hand.
             let run = mark.run.filter(|run| sizes[run] > 1);
             if run.is_none() && mark.run.is_some() {
-                let cov = plus(mark.cov, Cov2::round(CLICK_SIGMA));
+                let cov = plus(mark.cov, Cov2::round(click));
                 return (Mark { cov, ..*mark }, None);
             }
-            let known = Some(mark.cov).filter(|cov| *cov != Cov2::default());
+            let known = Some(own_error(mark, click)).filter(|cov| *cov != Cov2::default());
             // The clicked place is where its run counts from, so tracking gives it no
             // error. It is no better than the next.
             let cov = known.or_else(|| following.get(&run?).copied());
@@ -120,7 +140,7 @@ fn own_errors(marks: &[(usize, Mark)]) -> Vec<(Mark, Option<u32>)> {
             let cov = match cov {
                 Some(cov) if run.is_some() && short => times(cov, UNDERSTATED * UNDERSTATED),
                 Some(cov) => cov,
-                None => Cov2::round(CLICK_SIGMA),
+                None => Cov2::round(click),
             };
             (Mark { cov, ..*mark }, run)
         })
@@ -138,8 +158,8 @@ fn plus(a: Cov2, b: Cov2) -> Cov2 {
 }
 
 /// The error of a place in pixels, as far as it means anything.
-fn hundredths(cov: Cov2) -> f64 {
-    (100.0 * cov.sigma_max()).round() / 100.0
+pub(super) fn in_hundredths(error: f64) -> f64 {
+    (100.0 * error).round() / 100.0
 }
 
 fn times(cov: Cov2, k: f64) -> Cov2 {
@@ -179,7 +199,8 @@ pub(super) fn rows(
                 video_time: point.mark.time,
                 state,
                 by_hand: point.mark.run.is_none(),
-                assumed: (point.run.is_none() && !judged).then(|| hundredths(point.mark.cov)),
+                assumed: (point.run.is_none() && !judged)
+                    .then(|| in_hundredths(point.mark.cov.sigma_max())),
                 to_check: object.is_to_check(point.frame),
                 run: point.run,
                 click: point
