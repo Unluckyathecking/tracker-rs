@@ -18,6 +18,10 @@ use std::thread;
 /// What to say if a thread fails in a way nobody thought of.
 const BROKEN: &str = "Something went wrong inside the program. Save your work, then try again.";
 
+/// What to say if the computer cannot start another thread.
+const NO_ROOM: &str =
+    "The computer has no room to do this now. Close some other programs, then try again.";
+
 /// Starts some work on a thread of its own. Fails if the computer has no room for
 /// one.
 type Start = fn(Box<dyn FnOnce() + Send>) -> io::Result<()>;
