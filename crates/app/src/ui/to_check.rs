@@ -162,7 +162,8 @@ fn list(ui: &mut Ui, session: &mut Session, places: &[usize]) {
     let at = rect.center() + vec2(0.0, 1.0);
     sign(ui.painter(), at, 6.0, Stroke::new(1.5, ink));
     let name = how_many(places.len());
-    if places.len() as f32 * PLACE < ui.available_width() - CONTROLS {
+    // Of the whole row, so that the list stays as it is when the other buttons come and go.
+    if places.len() as f32 * PLACE < ui.max_rect().width() - CONTROLS {
         ui.colored_label(ink, name);
         for frame in places {
             place(ui, session, *frame);
