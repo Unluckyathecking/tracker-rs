@@ -76,13 +76,50 @@ fn what_could_not_be_saved_is_refused_at_once() {
     }
 }
 
+/// A number that is not finite is written as `null`, which reads as no number.
+#[test]
+fn what_would_come_back_as_something_else_is_refused() {
+    #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+    struct Lamp {
+        on: bool,
+        angle: Option<f64>,
+        #[serde(skip)]
+        lit: bool,
+    }
+    let good = Lamp {
+        on: true,
+        angle: Some(0.5),
+        lit: false,
+    };
+    let mut project = project();
+    project.set_part(KEY, &good).unwrap();
+    for bad in [
+        Lamp {
+            angle: Some(f64::NAN),
+            ..good.clone()
+        },
+        Lamp {
+            angle: Some(f64::INFINITY),
+            ..good.clone()
+        },
+        Lamp {
+            lit: true,
+            ..good.clone()
+        },
+    ] {
+        let why = project.set_part(KEY, &bad).unwrap_err();
+        assert!(why.ends_with("nothing has changed."), "{why}");
+        assert_eq!(project.part(KEY), Ok(good.clone()));
+    }
+}
+
 #[test]
 fn a_part_that_its_tool_cannot_read_is_kept() {
     let part = json!({"from a": ["later", "version", 7, null, true]});
     let project = opened(part.clone()).unwrap();
     assert!(project.part::<Lamps>(KEY).is_err());
     let again = Project::from_bytes(&project.to_bytes().unwrap()).unwrap();
-    assert_eq!(again.tools[KEY], part);
+    assert_eq!(*again.tools[KEY], part);
 }
 
 #[test]
@@ -99,4 +136,57 @@ fn a_harmful_part_is_refused() {
         let why = opened(bad).unwrap_err();
         assert!(matches!(why, ProjectError::Damaged(_)), "{why}");
     }
+}
+
+/// A project file with this in `tools`. What comes after that is wrong as well, so
+/// only a reader that stops within `tools` can say that there is too much in it.
+fn unread_after(tools: &str) -> String {
+    let text = String::from_utf8(project().to_bytes().unwrap()).unwrap();
+    let rest = text.strip_prefix('{').unwrap();
+    let bytes = format!("{{\"tools\":{{{tools}}},\"clip\":7,{rest}");
+    Project::from_bytes(bytes.as_bytes())
+        .unwrap_err()
+        .to_string()
+}
+
+fn zeros(count: usize) -> String {
+    vec!["0"; count].join(",")
+}
+
+/// Each `0,` in a file takes sixteen times its size once it is read.
+#[test]
+fn a_file_with_too_much_in_it_is_refused_while_it_is_read() {
+    let too_much = "This is not a project file, or it is damaged. \
+                    The tools keep too much in this project.";
+    let many = |count: usize, part: &str| -> String {
+        let parts: Vec<String> = (0..count).map(|k| format!("\"t{k}\":{part}")).collect();
+        parts.join(",")
+    };
+    let small = vec!["{\"a\":0}"; 1 << 17].join(",");
+    let deep = format!("{}{}", "[".repeat(40), "]".repeat(40));
+    for (what, tools) in [
+        ("one tool", many(1, &format!("[{}]", zeros(1 << 21)))),
+        ("many tools", many(100, &format!("[{}]", zeros(1 << 15)))),
+        ("small groups", many(1, &format!("[{small}]"))),
+        ("a tool for each piece", many(10_000, "0")),
+        ("lists within lists", many(1, &deep)),
+    ] {
+        assert_eq!(unread_after(&tools), too_much, "{what}");
+    }
+    // What fits is read to the end, where the other mistake is.
+    let why = unread_after(&many(100, &format!("[{}]", zeros(1000))));
+    assert!(why.contains("clip") || why.contains("Clip"), "{why}");
+}
+
+/// Or a project that opened, and took more from each tool, could not be saved.
+#[test]
+fn the_tools_share_one_room() {
+    let mut project = project();
+    let large = lamps("", &vec![1.0; 600_000]);
+    project.set_part("a", &large).unwrap();
+    let why = project.set_part("b", &large).unwrap_err();
+    assert_eq!(why, "The tools keep too much in this project.");
+    assert!(project.part::<Lamps>("b") == Ok(Lamps::default()));
+    let again = Project::from_bytes(&project.to_bytes().unwrap()).unwrap();
+    assert!(again == project);
 }

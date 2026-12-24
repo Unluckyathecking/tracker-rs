@@ -15,6 +15,7 @@ mod session;
 #[cfg(test)]
 pub(crate) mod testing;
 mod words;
+mod work;
 
 pub use colour::{Shown, for_screen};
 pub use desk::{Busy, Desk, Leaving, Request};
@@ -27,3 +28,4 @@ pub use session::{Aim, End, Remark, Session, Step, Tool, Trouble};
 pub use words::{
     advice, curve_hint, curve_name, equation, main_parameter, parameters, tidy_unit, told,
 };
+pub use work::{Answer, Work};

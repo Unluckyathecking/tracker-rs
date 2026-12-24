@@ -1,5 +1,7 @@
 //! Keys that work wherever the keyboard is, except in a text box.
 
+use super::dialogs::Dialog;
+use super::toolbox::Toolbox;
 use crate::model::{Aim, Desk, Request, Session, Step, Tool};
 use eframe::egui::{Context, Key, KeyboardShortcut, Modifiers};
 use tracker_core::geom::Point;
@@ -7,6 +9,7 @@ use tracker_core::geom::Point;
 const OPEN: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::O);
 const SAVE: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::S);
 const QUIT: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::Q);
+const TOOLS: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::T);
 const UNDO: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::Z);
 const REDO: KeyboardShortcut =
     KeyboardShortcut::new(Modifiers::COMMAND.plus(Modifiers::SHIFT), Key::Z);
@@ -19,13 +22,26 @@ pub fn quit(ctx: &Context, desk: &mut Desk) {
     }
 }
 
-pub fn act(ctx: &Context, desk: &mut Desk) {
+pub fn act(ctx: &Context, desk: &mut Desk, dialog: &mut Option<Dialog>, tools: &mut Toolbox) {
     let pressed = |keys: KeyboardShortcut| ctx.input_mut(|i| i.consume_shortcut(&keys));
     if pressed(OPEN) {
         desk.request(Request::AskWhatToOpen);
     }
     if pressed(SAVE) {
         desk.save();
+    }
+    if pressed(TOOLS) && desk.session_mut().is_some() {
+        tools.open();
+        *dialog = Some(Dialog::Tools);
+    }
+    if let Some(session) = desk.session_mut()
+        && session.in_hand().is_some()
+        && ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape))
+    {
+        // Or the rest of a drag would mean something else.
+        ctx.stop_dragging();
+        session.put_away();
+        return;
     }
     // A text box undoes its own typing.
     if ctx.text_edit_focused() {
@@ -104,7 +120,8 @@ fn travel(ctx: &Context, session: &mut Session) {
         session.pause();
         session.show(end);
     }
-    if delete {
+    // Whoever has a tool in hand means something of that tool.
+    if delete && session.in_hand().is_none() {
         session.remove_point();
     }
     if toggle && session.is_playing() {

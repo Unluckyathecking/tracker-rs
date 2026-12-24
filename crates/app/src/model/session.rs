@@ -9,6 +9,7 @@ mod settings;
 mod size;
 #[cfg(test)]
 mod tests;
+mod tools;
 
 use super::graph::{Kind, Way};
 use super::history::History;
@@ -49,6 +50,8 @@ pub enum Aim {
     Nothing,
     Length,
     Object(Tool),
+    /// Whatever it means to the tool from the list that is in hand.
+    InHand,
 }
 
 /// The graph's numbers, kept until something they depend on changes.
@@ -116,6 +119,7 @@ pub struct Session {
     /// The quantity chosen to draw. Until then the clearest one is drawn.
     chosen: Option<(Kind, Way)>,
     worked: Worked,
+    tools: tools::Tools,
     jobs: Vec<Job>,
 }
 
@@ -164,6 +168,7 @@ impl Session {
             length_unit: Unit::default(),
             chosen,
             worked: Worked::default(),
+            tools: tools::Tools::default(),
             jobs: Vec::new(),
         };
         session.prefill_length();
@@ -213,6 +218,7 @@ impl Session {
             return;
         }
         self.step = step;
+        self.put_away();
         self.put_down();
         self.draft = None;
         self.pause();
@@ -231,6 +237,7 @@ impl Session {
     /// next click that is needed means the same.
     pub fn use_tool(&mut self, tool: Option<Tool>) {
         self.pause();
+        self.put_away();
         self.tool = tool;
         self.marking = tool == Some(Tool::Mark);
         if let Some(tool) = tool {
@@ -254,6 +261,9 @@ impl Session {
                 _ => Aim::Nothing,
             };
         }
+        if self.in_hand().is_some() {
+            return Aim::InHand;
+        }
         match (self.tool, self.step) {
             (Some(tool), _) => Aim::Object(tool),
             (None, Step::Length) => Aim::Length,
@@ -268,7 +278,7 @@ impl Session {
         match self.aim() {
             Aim::Object(Tool::Follow) => self.follow_click(frame, at),
             Aim::Object(Tool::Mark) => self.mark(frame, at),
-            Aim::Length | Aim::Nothing => {}
+            Aim::Length | Aim::Nothing | Aim::InHand => {}
         }
     }
 

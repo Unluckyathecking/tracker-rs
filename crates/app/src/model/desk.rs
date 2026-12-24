@@ -167,7 +167,10 @@ impl Desk {
         self.problem = None;
         self.notice = None;
         // What is found from now on would be lost.
-        self.with_session(Session::stop);
+        self.with_session(|s| {
+            s.stop();
+            s.stop_all_work();
+        });
         match to {
             Leaving::Open(path) => {
                 self.busy = Some(Busy::Opening);
@@ -263,7 +266,7 @@ impl Desk {
 
     pub fn save_table_to(&mut self, to: PathBuf) {
         if let Some(session) = &self.open {
-            let text = session.analysis().csv();
+            let text = session.table_text();
             self.jobs.push(Job::SaveTable { text, to });
             self.writing += 1;
         }
@@ -369,6 +372,7 @@ impl Desk {
                 }
                 self.with_session(|s| s.follow_step(&step));
             }
+            News::WorkDone { tool, answer } => self.with_session(|s| s.work_done(tool, answer)),
             News::FollowingEnded => self.with_session(Session::follow_ended),
             News::Picture(_) | News::Shown { .. } => {}
         }
