@@ -291,7 +291,7 @@ fn a_curve_has_the_same_numbers_on_every_graph() {
 }
 
 /// Every shape on show, one by one.
-fn shapes(person: &Person<'_>) -> Vec<Shape> {
+pub fn shapes(person: &Person<'_>) -> Vec<Shape> {
     fn open(shape: &Shape, all: &mut Vec<Shape>) {
         match shape {
             Shape::Vec(shapes) => shapes.iter().for_each(|shape| open(shape, all)),
@@ -305,7 +305,7 @@ fn shapes(person: &Person<'_>) -> Vec<Shape> {
     all
 }
 
-fn graph_rect(person: &Person<'_>) -> Rect {
+pub fn graph_rect(person: &Person<'_>) -> Rect {
     let is_graph = |label: String| label.starts_with("Graph of");
     let graph = person
         .window

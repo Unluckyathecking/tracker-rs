@@ -102,6 +102,8 @@ pub struct Dot {
     pub value: f64,
     pub sigma: f64,
     pub by_hand: bool,
+    /// Whether it may be wrong and nobody has looked at it.
+    pub to_check: bool,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -166,6 +168,7 @@ impl Session {
                     value,
                     sigma,
                     by_hand: row.by_hand,
+                    to_check: row.to_check,
                 })
             })
             .collect();

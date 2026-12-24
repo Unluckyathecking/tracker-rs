@@ -9,8 +9,8 @@ use tracker_core::image::Yuv;
 use tracker_core::project::Mark;
 
 /// The gap in the clip is before this frame.
-const START: usize = gap::MISSING + 1;
-const BALL: Point = Point { x: 30.0, y: 20.0 };
+pub const START: usize = gap::MISSING + 1;
+pub const BALL: Point = Point { x: 30.0, y: 20.0 };
 
 /// Answers one click after another: with how many frames the object is found in, from
 /// the one that was clicked, or with why it cannot be followed at all.
@@ -67,7 +67,7 @@ impl Engine for Stuck {
 }
 
 /// With the clip open at the frame where the object is first clicked.
-fn person_at_start<'a>(size: Vec2, answers: &[Result<usize, &'static str>]) -> Person<'a> {
+pub fn person_at_start<'a>(size: Vec2, answers: &[Result<usize, &'static str>]) -> Person<'a> {
     let mut person = Person::with(size, Box::new(Stuck::new(answers)));
     person.wait("the clip to open", |p| p.shows_video());
     person.click("Skip");
@@ -77,7 +77,7 @@ fn person_at_start<'a>(size: Vec2, answers: &[Result<usize, &'static str>]) -> P
     person
 }
 
-fn click_the_ball(person: &mut Person<'_>) {
+pub fn click_the_ball(person: &mut Person<'_>) {
     person.wait("its picture", |p| p.window.state().is_up_to_date());
     person.click_on_video(BALL);
     person.wait("tracking to end", |p| p.session().is_settled());

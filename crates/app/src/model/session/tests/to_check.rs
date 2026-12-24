@@ -39,3 +39,60 @@ fn an_arrow_key_shows_a_place_to_check_before_it_moves_it() {
     assert_ne!(s.object().marks[&19], at);
     assert!(!s.project().to_check(0).contains(&19));
 }
+
+#[test]
+fn each_place_can_be_kept_moved_or_removed_and_brought_back() {
+    let mut s = lost();
+    let all = [15, 16, 17, 18, 19];
+    assert_eq!((s.to_check(), s.frame()), (all.to_vec(), 20));
+    let words = s.about_to_check();
+    assert!(words.starts_with("Check the last 5 places before this. "));
+    assert!(s.check_after(20) && s.frame() == 15);
+    assert!(s.about_to_check().starts_with("Is the ring"));
+    s.confirm(&[15]);
+    assert!(s.check_after(15) && s.frame() == 16);
+    // One click puts it right and goes on to the next one, however far apart points
+    // by hand usually are.
+    s.use_tool(Some(Tool::Mark));
+    s.click(16, place(17));
+    assert_eq!((s.to_check(), s.frame()), (all[2..].to_vec(), 17));
+    s.remove_point();
+    assert!(!frames(&s).contains(&17));
+    assert!(s.check_after(17) && s.frame() == 18);
+    s.confirm(&all);
+    assert!(!s.check_after(18) && s.to_check().is_empty());
+    for left in (1..4).rev() {
+        s.undo();
+        assert_eq!(s.to_check(), all[left..]);
+    }
+    s.undo();
+    assert_eq!(s.to_check(), all);
+}
+
+#[test]
+fn the_graph_and_the_curve_say_how_many_there_are() {
+    let mut s = lost();
+    s.finish();
+    s.set_curve(Some(Model::Parabola));
+    let warning = "The curve uses 5 places that have not been checked. ";
+    let warns = |s: &Session| s.warnings().iter().any(|w| w.starts_with(warning));
+    let marked = |s: &Session| s.graph().dots.iter().filter(|dot| dot.to_check).count();
+    assert!(warns(&s) && marked(&s) == 5);
+    assert!(s.about_to_check().contains("where the object was lost"));
+    s.confirm(&s.to_check());
+    assert!(!warns(&s) && marked(&s) == 0);
+}
+
+#[test]
+fn nothing_is_confirmed_while_more_may_come() {
+    let mut s = session();
+    s.skip_length();
+    let run = follow(&mut s, 0, 20);
+    missed(&mut s, 20, Miss::Unlike);
+    let doubted = s.to_check();
+    s.confirm(&doubted);
+    assert_eq!((s.to_check(), s.can_check()), (doubted, false));
+    s.follow_step(&step(21, Ok(tracked(21, 0, run))));
+    s.follow_ended();
+    assert!(s.can_check() && s.to_check().contains(&21));
+}
