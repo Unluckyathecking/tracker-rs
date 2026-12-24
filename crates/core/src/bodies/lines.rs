@@ -9,7 +9,7 @@ pub const MIN_FRAMES: usize = 5;
 
 /// The least scatter to believe, as a fraction of the stated uncertainty. No
 /// track is free of error, even one that never moves.
-const LEAST: f64 = 0.1;
+pub const LEAST: f64 = 0.1;
 
 /// Speeding up or slowing down to allow for, in m/s^2, whether or not it shows.
 /// Trolleys, gliders and pucks on a level bench mostly slow by less than this.
