@@ -68,6 +68,7 @@ fn full() -> Project {
     ball.mass = Some(Measured::new(0.058, 0.0005));
     ball.missed = [12, 13].into();
     ball.left_out = [4].into();
+    ball.to_check = [8, 10].into();
     ball.fit = Some(FitChoice {
         axis: Axis::Y,
         model: Model::Parabola,
@@ -124,7 +125,7 @@ fn a_file_without_the_optional_parts_still_opens() {
     }
     for object in top["objects"].as_array_mut().unwrap() {
         let object = object.as_object_mut().unwrap();
-        for name in ["mass", "missed", "left_out", "fit"] {
+        for name in ["mass", "missed", "left_out", "to_check", "fit"] {
             assert!(object.remove(name).is_some(), "{name}");
         }
     }
@@ -132,8 +133,48 @@ fn a_file_without_the_optional_parts_still_opens() {
     assert!(calibration.remove("origin").is_some());
     let project = read(&value).unwrap();
     assert_eq!(project.calibration.origin, None);
+    assert!(project.to_check(0).is_empty());
     assert_eq!(project.objects[0].marks, full().objects[0].marks);
     assert_eq!((project.range, project.time_origin), (None, None));
+}
+
+#[test]
+fn places_to_check_come_back_and_odd_frames_do_no_harm() {
+    assert_eq!(read(&written()).unwrap().to_check(0), [8, 10]);
+    // Frames without a place, missed, left out, or named twice.
+    let mut changed = written();
+    changed["objects"][0]["to_check"] = json!([59, 12, 8, 8, 10, 4, 0]);
+    // This one was put by hand.
+    changed["objects"][1]["to_check"] = json!([5]);
+    let project = read(&changed).unwrap();
+    assert_eq!(project.to_check(0), [8, 10]);
+    assert!(project.to_check(1).is_empty());
+    assert_eq!(project.objects[0].marks, full().objects[0].marks);
+    let again = Project::from_bytes(&project.to_bytes().unwrap()).unwrap();
+    assert_eq!(again, project);
+    let analysis = project.analyse(&project.objects[0]).unwrap();
+    assert_eq!(analysis.rows.iter().filter(|row| row.to_check).count(), 2);
+}
+
+#[test]
+fn a_damaged_or_huge_list_of_places_to_check_is_refused() {
+    let huge: Vec<usize> = (0..1_000_000).collect();
+    for wrong in [
+        json!([8, 60]),
+        json!([u64::MAX]),
+        json!(huge),
+        json!([-1]),
+        json!([8.5]),
+        json!("all"),
+        json!(null),
+    ] {
+        refuses("/objects/0/to_check", wrong);
+    }
+    // The limit on the size of a file holds for a list that names one frame over and over.
+    let (start, end) = (r#"{"version":1,"objects":[{"to_check":["#, "0]}]}");
+    let long = start.to_owned() + &"0,".repeat(65 << 20) + end;
+    let error = Project::from_bytes(long.as_bytes()).unwrap_err();
+    assert!(matches!(error, ProjectError::TooLarge), "{error}");
 }
 
 #[test]

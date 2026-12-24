@@ -265,3 +265,17 @@ fn a_column_with_a_lower_limit_is_not_headed_as_an_interval() {
     assert_eq!(heading([known, known]), "± T / s (95 %)");
     assert_eq!(heading([known, limit]), "uncertainty at least, T / s");
 }
+
+#[test]
+fn a_row_to_check_keeps_its_mark_when_columns_and_rows_move() {
+    let table = sample().with_to_check(2, true).unwrap();
+    assert!(table.is_to_check(2) && !sample().any_to_check());
+    let sorted = table.sorted_by(1, Direction::Up).unwrap();
+    let chosen = sorted.choose(&[2]).unwrap();
+    let marked: Vec<usize> = (0..4).filter(|&row| chosen.is_to_check(row)).collect();
+    assert_eq!(marked, [0]);
+    // A row that is not used needs no checking.
+    assert!(!chosen.with_left_out(0, true).unwrap().any_to_check());
+    let missing = sample().with_to_check(4, true);
+    assert_eq!(missing, Err(TableError::NoSuchRow(4)));
+}

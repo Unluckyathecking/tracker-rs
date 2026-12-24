@@ -47,6 +47,7 @@ pub enum Direction {
 pub struct Table {
     columns: Vec<Column>,
     left_out: Vec<bool>,
+    to_check: Vec<bool>,
     coverage: Coverage,
     doubts: Vec<Doubt>,
 }
@@ -58,6 +59,17 @@ pub struct Coverage {
     pub full: String,
     /// One line, for where there is little room.
     pub brief: String,
+}
+
+/// The heading of the column that exports add for [`Table::is_to_check`].
+pub const CHECK: &str = "Check this place";
+
+/// What to say beside a table with rows to check.
+pub(crate) fn about_to_check() -> String {
+    format!(
+        "Some places near where the object was lost may be wrong. They say yes under \"{CHECK}\". \
+         The ± does not allow for that."
+    )
 }
 
 #[derive(Clone, Debug, Error, PartialEq, Eq)]
@@ -227,6 +239,7 @@ impl Table {
         Ok(Self {
             columns,
             left_out: vec![false; expected],
+            to_check: vec![false; expected],
             coverage: Coverage::default(),
             doubts: Vec::new(),
         })
@@ -311,6 +324,24 @@ impl Table {
         Ok(self)
     }
 
+    /// Whether following may have got a row wrong and nobody has looked. Rows left out
+    /// need no checking.
+    pub fn is_to_check(&self, row: usize) -> bool {
+        self.to_check.get(row).copied().unwrap_or(false) && !self.is_left_out(row)
+    }
+
+    pub fn any_to_check(&self) -> bool {
+        (0..self.rows()).any(|row| self.is_to_check(row))
+    }
+
+    pub fn with_to_check(mut self, row: usize, to_check: bool) -> Result<Self, TableError> {
+        *self
+            .to_check
+            .get_mut(row)
+            .ok_or(TableError::NoSuchRow(row))? = to_check;
+        Ok(self)
+    }
+
     /// Only these columns, in this order.
     pub fn choose(&self, columns: &[usize]) -> Result<Self, TableError> {
         if columns.is_empty() {
@@ -321,6 +352,7 @@ impl Table {
         Ok(Self {
             columns: chosen?,
             left_out: self.left_out.clone(),
+            to_check: self.to_check.clone(),
             coverage: self.coverage.clone(),
             doubts: self.doubts.clone(),
         })
@@ -335,13 +367,14 @@ impl Table {
         Ok(rows)
     }
 
-    /// The whole table in order of one column. Marks for left-out rows move with
-    /// their rows.
+    /// The whole table in order of one column. Marks for rows left out or to check move
+    /// with their rows.
     pub fn sorted_by(&self, column: usize, direction: Direction) -> Result<Self, TableError> {
         let rows = self.order_by(column, direction)?;
         Ok(Self {
             columns: self.columns.iter().map(|c| c.picked(&rows)).collect(),
             left_out: rows.iter().map(|&r| self.left_out[r]).collect(),
+            to_check: rows.iter().map(|&r| self.to_check[r]).collect(),
             coverage: self.coverage.clone(),
             doubts: self.doubts.clone(),
         })
