@@ -6,7 +6,7 @@ use crate::model::{Answer, Job, Work};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use tracker_core::export;
-use tracker_core::table::{Column, Decimal, Table};
+use tracker_core::table::{Cells, Column, Decimal, Table};
 
 /// Said if a tool tries to change something while points are arriving.
 const WAIT: &str = "Wait until tracking has finished, or stop it first.";
@@ -17,6 +17,8 @@ pub(super) struct Tools {
     /// The key of the tool in hand.
     in_hand: Option<&'static str>,
     columns: Vec<Column>,
+    /// The frame that each entry of the columns is for, in order.
+    frames: Vec<usize>,
     /// Whose work is being done in the background.
     working: Option<&'static str>,
     answers: Vec<(&'static str, Result<Answer, String>)>,
@@ -91,26 +93,36 @@ impl Session {
     /// Any that does not fit the rows is left out, as its numbers would stand beside
     /// the wrong times.
     pub fn set_tool_columns(&mut self, columns: Vec<Column>) {
-        let rows = self.analysis().rows.len();
+        let frames: Vec<usize> = self.analysis().rows.iter().map(|row| row.frame).collect();
+        let rows = frames.len();
         let fits = |column: &Column| column.len() == rows;
         debug_assert!(columns.iter().all(fits), "{rows} rows: {columns:?}");
         self.tools.columns = columns.into_iter().filter(fits).collect();
+        self.tools.frames = frames;
     }
 
-    /// The table for a spreadsheet, with the columns of the tools after the others and
-    /// a note on what the uncertainties cover.
+    /// Every point with the columns of the tools after the others. It also has the points
+    /// that are left out, for which tools have nothing, so entries go by frame.
+    pub fn table(&self) -> Table {
+        let table = self.analysis().table();
+        let frames = &table.columns()[0];
+        let entries: Vec<Option<usize>> = (0..table.rows())
+            .map(|line| {
+                let frame = frames.value(line)?.value() as usize;
+                self.tools.frames.binary_search(&frame).ok()
+            })
+            .collect();
+        let columns = self.tools.columns.iter().map(|c| placed(c, &entries));
+        columns.fold(table, |table, column| {
+            let wider = table.with_column(column);
+            wider.expect("the column has an entry for each line")
+        })
+    }
+
+    /// The same for a spreadsheet, with notes on what the uncertainties cover.
     pub fn table_text(&self) -> String {
-        let analysis = self.analysis();
-        let rows = analysis.rows.len();
-        let mut columns = analysis.table().columns().to_vec();
-        let added = self.tools.columns.iter();
-        columns.extend(added.filter(|column| column.len() == rows).cloned());
-        let about = analysis.about_uncertainties();
-        let notes = (0..rows).map(|row| if row == 0 { about.as_str() } else { "" });
-        columns.push(Column::text("Notes", notes));
-        let table = Table::new(columns).expect("every column has an entry for each row");
         // Units come from the project. This stops them from running as formulas.
-        export::csv(&table, Decimal::Point)
+        export::csv(&self.table(), Decimal::Point)
     }
 
     /// Do slow work in the background. It takes the place of any that is still going.
@@ -154,6 +166,24 @@ impl Session {
     /// What work has come to, once.
     pub fn take_answers(&mut self) -> Vec<(&'static str, Result<Answer, String>)> {
         std::mem::take(&mut self.tools.answers)
+    }
+}
+
+/// The column with these of its entries, and nothing where there is none.
+fn placed(column: &Column, entries: &[Option<usize>]) -> Column {
+    let cells = match &column.cells {
+        Cells::Numbers(values) => {
+            let values = entries.iter().map(|entry| entry.and_then(|k| values[k]));
+            Cells::Numbers(values.collect())
+        }
+        Cells::Text(words) => {
+            let words = entries.iter().map(|entry| entry.map(|k| words[k].clone()));
+            Cells::Text(words.map(Option::unwrap_or_default).collect())
+        }
+    };
+    Column {
+        cells,
+        ..column.clone()
     }
 }
 
@@ -230,7 +260,12 @@ mod tests {
             assert!(bad.is_empty(), "{unit}: {bad:?}");
 
             let rows = cells(&text, b',');
-            assert!(!rows[0].concat().contains("px"), "{:?}", rows[0]);
+            // The unit is really there, with nothing but apostrophes added.
+            let headings: Vec<_> = rows[0].iter().map(|cell| cell.replace('\'', "")).collect();
+            for name in ["x", "y", "Tape 1"] {
+                let heading = format!("{name} / {unit}");
+                assert!(headings.contains(&heading), "{heading} in {headings:?}");
+            }
             let wide = rows[0].len();
             assert!(rows.len() == 6 && rows.iter().all(|row| row.len() == wide));
         }
@@ -250,8 +285,13 @@ mod tests {
         let halves: Vec<&str> = column("± Tape 1 / m (95 %)");
         assert_eq!(halves, ["0.5"; 5]);
         let notes: Vec<&str> = column("Notes");
-        assert_eq!(notes[0], session.analysis().about_uncertainties());
-        assert_eq!(notes[1..], [""; 4]);
+        let covered = session.analysis().coverage().full;
+        assert!(
+            !covered.is_empty() && notes[0].ends_with(&covered),
+            "{notes:?}"
+        );
+        let headings = rows[0].iter().filter(|heading| *heading == "Notes");
+        assert_eq!(headings.count(), 1);
     }
 
     #[test]
@@ -277,10 +317,22 @@ mod tests {
         let used: Vec<usize> = session.analysis().rows.iter().map(|r| r.frame).collect();
         assert_eq!(used, [0, 1, 3, 4]);
         let frames = used.iter().map(|&frame| Value::new(frame as f64, None));
-        session.set_tool_columns(vec![Column::numbers("Seen in", "", "", frames)]);
+        let words = used.iter().map(|frame| format!("frame {frame}"));
+        session.set_tool_columns(vec![
+            Column::numbers("Seen in", "", "", frames),
+            Column::text("In words", words),
+        ]);
         let rows = cells(&session.table_text(), b',');
         let at = |name: &str| rows[0].iter().position(|heading| heading == name).unwrap();
         let (frame, seen) = (at("Frame"), at("Seen in"));
+        // The point is still shown, and marked. The tool has nothing for it.
+        assert_eq!(rows.len(), 6);
+        assert_eq!(
+            (rows[3][frame].as_str(), &rows[3][at("left out")][..]),
+            ("2", "yes")
+        );
+        let words: Vec<_> = rows[1..].iter().map(|row| &row[at("In words")]).collect();
+        assert_eq!(words, ["frame 0", "frame 1", "", "frame 3", "frame 4"]);
         let beside = rows[1..].iter().filter(|row| !row[seen].is_empty());
         let beside: Vec<_> = beside.map(|row| (&row[frame], &row[seen])).collect();
         assert_eq!(beside.len(), 4);
