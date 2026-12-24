@@ -1,25 +1,18 @@
 //! Clicks and drags on the video for the tool in hand.
 
+use super::cross;
 use super::screen::Screen;
+use super::sight::{Act, Press, Why};
 use super::toolbox::Toolbox;
-use super::video::move_cross;
+use super::video::with_picture;
 use super::view::View;
 use crate::model::Session;
 use crate::tools::Touch;
-use eframe::egui::{Response, Ui};
+use eframe::egui::{Pos2, Response, Ui};
 use tracker_core::geom::Point;
 
 /// A button held down for long is a drag even if it never moved this far, in points.
-const LEAST: f64 = 4.0;
-
-#[derive(Clone, Copy, Debug)]
-pub struct Drag {
-    /// The frame on show when it began.
-    frame: usize,
-    from: Point,
-    to: Point,
-    is_far: bool,
-}
+const LEAST: f32 = 4.0;
 
 /// Pass on what is done to the video. Returns the place aimed at, if any.
 pub fn act(
@@ -31,72 +24,122 @@ pub fn act(
     tools: &mut Toolbox,
 ) -> Option<Point> {
     screen.first_end = None;
+    let ended = screen.sight.listen(ui, session);
     if !tools.takes_touches(session) {
-        screen.cross = None;
-        screen.drag = None;
+        screen.put_cross(ui.ctx(), None);
+        screen.is_dragging = false;
         return None;
     }
     let by_pointer = ui.input(|i| i.pointer.any_released());
     let pointer = response.interact_pointer_pos().or(response.hover_pos());
     let pointer = pointer.map(|p| view.to_video(p));
-    move_cross(ui, response, session, screen);
-    if ui.input(|i| i.pointer.is_moving()) {
-        screen.cross = None;
-    }
-    if let Some(touch) = drag(ui, response, screen, view) {
-        tools.touch(session, touch);
-    }
-    let at = if by_pointer { pointer } else { screen.cross };
-    if response.clicked()
-        && let (Some(frame), Some(at)) = (seen(screen), at)
+    hold(ui, response, session, screen, view, tools);
+    let keyed = cross::listen(ui, response, session, screen);
+    if keyed.is_empty()
+        && ended.is_empty()
+        && response.clicked()
+        && !by_pointer
+        && let Some(at) = screen.cross
     {
-        tools.touch(session, Touch::Click { frame, at });
+        // A screen reader asked for it.
+        let act = screen.sight.act_at_cross(session, false);
+        click(ui, session, screen, tools, act, at);
+    }
+    for (act, at) in keyed {
+        click(ui, session, screen, tools, act, at);
+    }
+    for (press, to) in ended {
+        let_go(ui, response, session, screen, tools, press, to);
     }
     screen.cross.or(pointer)
 }
 
-/// The frame that can be seen, if any.
-fn seen(screen: &Screen) -> Option<usize> {
-    screen.shown().filter(|_| !screen.is_blank())
+/// The button is down. It may be dragging something out.
+fn hold(
+    ui: &Ui,
+    response: &Response,
+    session: &mut Session,
+    screen: &mut Screen,
+    view: View,
+    tools: &mut Toolbox,
+) {
+    let Some(press) = screen.sight.press() else {
+        return;
+    };
+    let Some(on) = with_picture(ui, session, screen, press.act) else {
+        give_up(session, screen, tools);
+        return;
+    };
+    session.pause();
+    let to = ui.input(|i| i.pointer.interact_pos());
+    let Some(to) = to.filter(|_| response.dragged()) else {
+        return;
+    };
+    screen.is_dragging |= press.from.distance(to) >= LEAST;
+    if screen.is_dragging {
+        screen.sight.moves(ui.ctx(), session);
+        let (from, to) = (on.view.to_video(press.from), view.to_video(to));
+        let frame = on.frame;
+        tools.touch(session, Touch::Drag { frame, from, to });
+    }
 }
 
-fn drag(ui: &Ui, response: &Response, screen: &mut Screen, view: View) -> Option<Touch> {
-    let (origin, now) = ui.input(|i| (i.pointer.press_origin(), i.pointer.interact_pos()));
-    let shown = seen(screen);
-    let mut drag = screen.drag.take();
-    if response.drag_started() {
-        drag = origin.zip(shown).map(|(from, frame)| {
-            let from = view.to_video(from);
-            Drag {
-                frame,
-                from,
-                to: from,
-                is_far: false,
-            }
-        });
-    }
-    let has_ended = response.drag_stopped();
-    let mut drag = drag.filter(|_| has_ended || response.dragged())?;
-    // Once another picture has come, the pointer means something in that one.
-    if let Some(now) = now
-        && shown == Some(drag.frame)
-    {
-        drag.to = view.to_video(now);
-        drag.is_far |= drag.from.distance(drag.to) * f64::from(view.scale) >= LEAST;
-    }
-    let Drag {
-        frame,
-        from,
-        to,
-        is_far,
-    } = drag;
-    if !has_ended {
-        screen.drag = Some(drag);
-        return is_far.then_some(Touch::Drag { frame, from, to });
-    }
-    Some(if is_far {
-        Touch::Drop { frame, from, to }
+/// The button was let go: that was a click, or the end of a drag.
+fn let_go(
+    ui: &Ui,
+    response: &Response,
+    session: &mut Session,
+    screen: &mut Screen,
+    tools: &mut Toolbox,
+    press: Press,
+    to: Pos2,
+) {
+    let Some(on) = with_picture(ui, session, screen, press.act) else {
+        give_up(session, screen, tools);
+        return;
+    };
+    let was_dragging = std::mem::take(&mut screen.is_dragging);
+    let limit = ui.options(|o| o.input_options.max_click_dist);
+    let is_far = press.from.distance(to) > limit;
+    // The window lets a handle have a click this far beside it.
+    let near = ui.style().interaction.interact_radius;
+    let is_ours = response.clicked() || response.drag_stopped();
+    // Handles are there to be moved, and that is not for here.
+    let has_moved_handle = press.has_moved && !was_dragging;
+    if !is_ours && (has_moved_handle || tools.has_handle_at(press.from, near)) {
+        if is_far && ui.ctx().drag_stopped_id().is_none() {
+            // It came and went too quickly for the handle to be moved.
+            let sight = &mut screen.sight;
+            sight.refuse(ui.ctx(), session, press.act, Why::Early);
+        }
+    } else if was_dragging || is_far {
+        let (from, to) = (on.view.to_video(press.from), on.view.to_video(to));
+        let frame = on.frame;
+        tools.touch(session, Touch::Drop { frame, from, to });
     } else {
-        Touch::Click { frame, at: from }
-    })
+        let at = on.view.to_video(to);
+        click(ui, session, screen, tools, press.act, at);
+    }
+}
+
+/// The picture has changed under a drag, so it is for neither.
+fn give_up(session: &mut Session, screen: &mut Screen, tools: &mut Toolbox) {
+    if std::mem::take(&mut screen.is_dragging) {
+        tools.forget(session);
+    }
+}
+
+fn click(
+    ui: &Ui,
+    session: &mut Session,
+    screen: &mut Screen,
+    tools: &mut Toolbox,
+    act: Act,
+    at: Point,
+) {
+    let act = act.unless_another_is_asked_for(session);
+    if let Some(on) = with_picture(ui, session, screen, act) {
+        let frame = on.frame;
+        tools.touch(session, Touch::Click { frame, at });
+    }
 }

@@ -5,6 +5,7 @@ use super::theme::palette;
 use super::view::View;
 use super::widgets::handle;
 use eframe::egui::{Color32, Painter, Pos2, Ui};
+use std::cell::{Cell, RefCell};
 use tracker_core::geom::Point;
 
 pub struct Canvas<'a> {
@@ -18,6 +19,20 @@ pub struct Canvas<'a> {
     /// Whether the tool is in use. If not, it should draw only what it has found, and
     /// thinly.
     pub is_active: bool,
+    pub(super) handles: Handles,
+}
+
+/// The handles of a tool in one pass.
+#[derive(Debug, Default)]
+pub(super) struct Handles {
+    /// Whether they may be dragged, and moved with keys, as the picture that they are
+    /// on can be seen.
+    pub can_drag: bool,
+    pub can_nudge: bool,
+    /// Where they are on the screen.
+    pub places: RefCell<Vec<Pos2>>,
+    /// Someone tried to move one, by dragging it or not.
+    pub moved: Cell<Option<bool>>,
 }
 
 /// What was done to a handle.
@@ -72,8 +87,20 @@ impl Canvas<'_> {
         let place = self.to_screen(at);
         let handle = handle(self.ui, place, name, self.view.scale);
         handle.paint(self.ui, place, self.colour());
+        let handles = &self.handles;
+        handles.places.borrow_mut().push(place);
+        let is_dragged = handle.response.dragged();
+        if handle.moved.is_some() {
+            handles.moved.set(Some(is_dragged));
+        }
+        let can_move = if is_dragged {
+            handles.can_drag
+        } else {
+            handles.can_nudge
+        };
+        let moved = handle.moved.filter(|_| can_move);
         Grip {
-            to: handle.moved.map(|by| self.view.to_video(place + by)),
+            to: moved.map(|by| self.view.to_video(place + by)),
             is_let_go: handle.is_let_go(),
         }
     }

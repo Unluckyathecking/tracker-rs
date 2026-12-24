@@ -29,7 +29,7 @@ pub fn changes(event: &Event) -> bool {
         return false;
     };
     match key {
-        Key::Z | Key::Y => modifiers.command,
+        Key::Z | Key::Y | Key::T => modifiers.command,
         Key::Escape
         | Key::Backspace
         | Key::Delete

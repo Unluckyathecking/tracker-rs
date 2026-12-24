@@ -1,12 +1,13 @@
 //! The tools of the list in the window: finding one, using it and leaving it.
 
-use super::canvas::Canvas;
+use super::canvas::{Canvas, Handles};
 use super::screen::Screen;
 use super::theme::palette;
 use super::view::View;
+use super::widgets::REACH;
 use crate::model::Session;
 use crate::tools::{Plugin, Touch};
-use eframe::egui::{Button, Key, RichText, ScrollArea, TextEdit, Ui, vec2};
+use eframe::egui::{Button, Key, Pos2, Rect, RichText, ScrollArea, TextEdit, Ui, Vec2, vec2};
 use tracker_core::geom::Point;
 
 pub struct Toolbox {
@@ -17,6 +18,8 @@ pub struct Toolbox {
     told: Option<&'static str>,
     /// The state of the project that the columns are from.
     columns_of: Option<u64>,
+    /// Where the handles on the video were painted last.
+    handles: Vec<Pos2>,
     search: String,
     /// The box to search in has just been shown.
     is_new: bool,
@@ -31,6 +34,7 @@ impl Toolbox {
             tools,
             told: None,
             columns_of: None,
+            handles: Vec::new(),
             search: String::new(),
             is_new: false,
         }
@@ -93,27 +97,57 @@ impl Toolbox {
         }
     }
 
+    /// What was half done does not count.
+    pub fn forget(&mut self, session: &mut Session) {
+        let key = session.in_hand();
+        for tool in self.tools.iter_mut().filter(|t| key == Some(t.key())) {
+            tool.leave(session);
+            tool.enter(session);
+        }
+    }
+
+    /// Whether there is a handle here, or one as `near` as this, in points.
+    pub fn has_handle_at(&self, at: Pos2, near: f32) -> bool {
+        let is_near = |handle: &Pos2| {
+            let area = Rect::from_center_size(*handle, Vec2::splat(REACH));
+            area.distance_to_pos(at) <= near
+        };
+        self.handles.iter().any(is_near)
+    }
+
     pub fn paint(
         &mut self,
         ui: &Ui,
         view: View,
         session: &mut Session,
-        screen: &Screen,
+        screen: &mut Screen,
         aim: Option<Point>,
     ) {
         let can_use = |tool: &dyn Plugin, session: &Session| {
             session.in_hand() == Some(tool.key()) && tool.why_not(session).is_none()
         };
+        self.handles.clear();
         for tool in &mut self.tools {
             let is_active = can_use(&**tool, session);
+            let handles = Handles {
+                can_drag: screen.sight.can_move(session, true),
+                can_nudge: screen.sight.can_move(session, false),
+                ..Handles::default()
+            };
             let canvas = Canvas {
                 ui,
                 view,
                 frame: screen.shown(),
                 aim: aim.filter(|_| is_active),
                 is_active,
+                handles,
             };
             tool.paint(&canvas, session);
+            let handles = canvas.handles;
+            self.handles.extend(handles.places.into_inner());
+            if let Some(is_dragged) = handles.moved.get() {
+                screen.sight.lets_move(ui.ctx(), session, is_dragged);
+            }
         }
     }
 

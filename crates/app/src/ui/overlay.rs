@@ -91,14 +91,9 @@ fn known_length(session: &Session) -> String {
 /// could be seen.
 fn moved(ui: &Ui, handle: &Handle, session: &mut Session, screen: &mut Screen) -> Option<Vec2> {
     let by = handle.moved?;
+    let is_dragged = handle.response.dragged();
     let sight = &mut screen.sight;
-    let on = if handle.response.dragged() {
-        sight.moves(ui.ctx(), session)
-    } else {
-        let act = sight.act(session);
-        sight.allows(ui.ctx(), session, act)
-    };
-    on.map(|_| by)
+    sight.lets_move(ui.ctx(), session, is_dragged).then_some(by)
 }
 
 fn ends(ui: &Ui, session: &mut Session, screen: &mut Screen, view: View) {

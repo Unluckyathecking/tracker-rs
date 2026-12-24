@@ -74,7 +74,9 @@ pub fn show(ui: &mut Ui, desk: &mut Desk, screen: &mut Screen, tools: &Toolbox) 
                 (problem, hint.unwrap_or_default())
             } else if let Some(session) = desk.session_mut() {
                 controls(ui, session);
-                of_tool.unwrap_or_else(|| words(session, screen))
+                // What did not count is said before the words of a tool too.
+                let own = of_tool.filter(|_| !screen.sight.has_refused());
+                own.unwrap_or_else(|| words(session, screen))
             } else {
                 return;
             };

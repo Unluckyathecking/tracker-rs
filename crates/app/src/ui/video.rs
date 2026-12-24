@@ -1,10 +1,9 @@
 //! The video, and everything that can be done by pointing at it.
 
 use super::screen::Screen;
-use super::sight::{Act, Press, Why};
+use super::sight::{Act, Press, Sent, Why};
 use super::toolbox::Toolbox;
 use super::view::View;
-use super::widgets::{arrows, keep_arrows};
 use super::{cross, overlay, touch};
 use crate::model::{Aim, Session, Tool};
 use eframe::egui::{
@@ -36,7 +35,7 @@ pub fn show(ui: &mut Ui, session: &mut Session, screen: &mut Screen, tools: &mut
     let target = if in_hand {
         touch::act(ui, &response, session, screen, view, tools)
     } else {
-        screen.drag = None;
+        screen.is_dragging = false;
         point(ui, &response, session, screen, view)
     };
     overlay::show(ui, session, screen, view);
@@ -196,47 +195,38 @@ fn let_go(
     }
 }
 
-pub fn move_cross(ui: &Ui, response: &Response, session: &Session, screen: &mut Screen) {
-    if !response.has_focus() {
-        screen.cross = None;
-        return;
+/// Go on with something done to what is in the picture, or refuse it if it was not
+/// certain which could be seen, or there was none.
+pub fn with_picture(ui: &Ui, session: &mut Session, screen: &mut Screen, act: Act) -> Option<Sent> {
+    let on = screen.sight.allows(ui.ctx(), session, act)?;
+    if !on.is_blank {
+        return Some(on);
     }
-    keep_arrows(ui, response.id);
-    let (w, h) = (session.clip.width as f64, session.clip.height as f64);
-    let by_keyboard = !ui.input(|i| i.pointer.any_down() || i.pointer.any_released());
-    if by_keyboard {
-        let at = screen.cross.unwrap_or(Point::new(w / 2.0, h / 2.0));
-        let by = arrows(ui).unwrap_or_default();
-        let (x, y) = (at.x + f64::from(by.x), at.y + f64::from(by.y));
-        screen.cross = Some(Point::new(x.clamp(0.0, w), y.clamp(0.0, h)));
-    }
+    // The picture may have come since.
+    let why = if screen.is_blank() {
+        Why::Blank
+    } else {
+        Why::Early
+    };
+    screen.sight.refuse(ui.ctx(), session, act, why);
+    None
 }
 
 /// Something was pointed out in a picture.
-fn click(ui: &Ui, session: &mut Session, screen: &mut Screen, mut act: Act, at: Point) {
-    // An earlier click in this pass may have asked for another frame.
-    act.on = act
-        .on
-        .filter(|on| on.frame == session.frame() || session.is_following());
-    let Some(on) = screen.sight.allows(ui.ctx(), session, act) else {
-        return;
-    };
+fn click(ui: &Ui, session: &mut Session, screen: &mut Screen, act: Act, at: Point) {
+    let act = act.unless_another_is_asked_for(session);
     if session.aim() != Aim::Length {
-        if on.is_blank {
-            // Nobody could see where the object is. The picture may have come since.
-            let why = if screen.is_blank() {
-                Why::Blank
-            } else {
-                Why::Early
-            };
-            screen.sight.refuse(ui.ctx(), session, act, why);
+        let Some(on) = with_picture(ui, session, screen, act) else {
             return;
-        }
+        };
         let is_mark = session.aim() == Aim::Object(Tool::Mark);
         session.click(on.frame, at);
         if is_mark && !session.object().marks.contains_key(&on.frame) {
             screen.sight.refuse(ui.ctx(), session, act, Why::Unused);
         }
+        return;
+    }
+    if screen.sight.allows(ui.ctx(), session, act).is_none() {
         return;
     }
     // Two clicks draw a line as well as a drag does.

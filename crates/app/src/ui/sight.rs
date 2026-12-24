@@ -52,6 +52,17 @@ pub struct Act {
     nth: u64,
 }
 
+impl Act {
+    /// An earlier click in the same pass may have asked for another frame.
+    pub fn unless_another_is_asked_for(self, session: &Session) -> Self {
+        let is_asked_for = |on: &Sent| on.frame == session.frame() || session.is_following();
+        Self {
+            on: self.on.filter(is_asked_for),
+            ..self
+        }
+    }
+}
+
 /// Why something done to a picture did not count.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Why {
@@ -405,6 +416,27 @@ impl Sight {
         self.allows(ctx, session, act)
     }
 
+    /// Whether a handle on the picture may be moved, with the button or with a key.
+    pub fn can_move(&self, session: &Session, is_dragged: bool) -> bool {
+        if is_dragged {
+            let act = self.press.map(|press| press.act);
+            act.is_some_and(|act| act.on.is_some() && act.aim == session.aim())
+        } else {
+            self.now(session).is_some()
+        }
+    }
+
+    /// The same, and it is about to be moved, or this says why not.
+    pub fn lets_move(&mut self, ctx: &Context, session: &mut Session, is_dragged: bool) -> bool {
+        let on = if is_dragged {
+            self.moves(ctx, session)
+        } else {
+            let act = self.act(session);
+            self.allows(ctx, session, act)
+        };
+        on.is_some()
+    }
+
     /// Something does not count. Say so, and hold the picture still, so that it can be
     /// done again.
     pub fn refuse(&mut self, ctx: &Context, session: &mut Session, act: Act, why: Why) {
@@ -457,7 +489,7 @@ impl Sight {
             // Something after it counted.
             (
                 "Not every click was used.",
-                "One click or key was not used. Check the points so far.",
+                "One click or key was not used. Check what you have so far.",
             )
         } else {
             match refused.why {
@@ -471,7 +503,7 @@ impl Sight {
                 ),
                 Why::Changed => (
                     "Your last click or key was not used.",
-                    "Something else came at the same moment. Check the points so far.",
+                    "Something else came at the same moment. Check what you have so far.",
                 ),
                 Why::Dragged => (
                     "Click without moving the mouse.",

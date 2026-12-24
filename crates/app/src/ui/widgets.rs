@@ -50,6 +50,9 @@ pub fn paint_sign(ui: &Ui, button: &Response, sign: Sign) {
     signs::paint(ui.painter(), sign, button.rect.center(), ink);
 }
 
+/// How wide and high the area is that takes hold of a handle, in points.
+pub const REACH: f32 = 22.0;
+
 /// Something small to drag, or to move with the arrow keys once it has the
 /// keyboard. Returns how far to move it, in points.
 pub struct Handle {
@@ -58,7 +61,6 @@ pub struct Handle {
 }
 
 pub fn handle(ui: &Ui, at: Pos2, name: &str, nudge: f32) -> Handle {
-    const REACH: f32 = 22.0;
     let id = Id::unique(name);
     let area = Rect::from_center_size(at, Vec2::splat(REACH));
     let response = ui.interact(area, id, Sense::click_and_drag());
