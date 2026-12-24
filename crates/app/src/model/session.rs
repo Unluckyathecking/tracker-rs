@@ -129,6 +129,9 @@ pub struct Session {
     jobs: Vec<Job>,
 }
 
+const MOSTLY_LEFT_OUT: &str =
+    "Most of the points are left out. Move an end on the tape to use them.";
+
 impl Session {
     pub fn new(opened: Opened) -> Self {
         let Opened {
@@ -375,6 +378,7 @@ impl Session {
         refused
             .chain(self.doubts(Doubt::is_about_object))
             .chain(self.worked.moved())
+            .chain(self.left_out_beside_others())
             .chain(no_curve)
             .chain(unchecked)
             .chain(self.doubts(|doubt| doubt.is_warning() && !doubt.is_about_object()))
@@ -384,6 +388,12 @@ impl Session {
             .collect()
     }
 
+    /// The graph itself says this if it is empty, but not while it shows other objects.
+    fn left_out_beside_others(&self) -> Option<String> {
+        let is_told = self.points_used() < 2 && self.has_several() && self.is_mostly_left_out();
+        is_told.then(|| format!("{}: {MOSTLY_LEFT_OUT}", self.chosen_object().name))
+    }
+
     /// Why there are no numbers, if there are none.
     pub fn problem(&self) -> Option<&str> {
         self.worked.problem.as_deref()
@@ -391,9 +401,8 @@ impl Session {
 
     /// Why there is no graph yet.
     pub fn too_few_points(&self) -> &'static str {
-        let is_most = 2 * self.points_used() < self.object().marks.len();
-        if self.is_trimmed() && is_most {
-            "Most of the points are left out. Move an end on the tape to use them."
+        if self.is_mostly_left_out() {
+            MOSTLY_LEFT_OUT
         } else {
             "The graph starts after a few points."
         }

@@ -1,5 +1,6 @@
 //! Using a part of the clip, and choosing where time counts from.
 
+use super::objects::two;
 use super::*;
 use std::num::NonZeroUsize;
 use tracker_core::project::ClipRange;
@@ -328,4 +329,81 @@ fn a_click_that_waits_is_forgotten_when_an_end_shows_another_frame() {
     assert!(s.is_looking());
     s.move_part(End::First, 12);
     assert!(!s.is_looking());
+}
+
+fn others(s: &Session) -> Vec<usize> {
+    let all = s.other_dots();
+    all[0].1.iter().map(|dot| dot.frame).collect()
+}
+
+#[test]
+fn the_part_and_time_zero_hold_for_every_object() {
+    // The first has points in every frame, and the second in the first ten.
+    let mut s = two();
+    s.move_part(End::First, 4);
+    s.move_part(End::Second, 40);
+    assert_eq!(
+        (used(&s), others(&s)),
+        (Vec::from_iter(4..10), Vec::from_iter(4..=40))
+    );
+    assert_eq!((s.points_used(), s.clock(4)), (6, "0.000 s".into()));
+    s.show(8);
+    s.time_zero_here();
+    let zero = |dots: &[crate::model::Dot]| dots.iter().find(|dot| dot.time == 0.0).unwrap().frame;
+    assert_eq!((zero(&s.graph().dots), zero(&s.other_dots()[0].1)), (8, 8));
+    s.use_whole_clip();
+    assert_eq!((used(&s).len(), others(&s).len()), (10, FRAMES));
+}
+
+#[test]
+fn what_is_said_about_left_out_points_is_about_the_object_chosen() {
+    let mut s = two();
+    let told = |s: &Session| {
+        let mut all = s.warnings().into_iter();
+        all.any(|w| w.starts_with("Object B: Most of the points are left out"))
+    };
+    s.move_part(End::First, 8);
+    assert_eq!((s.points_used(), told(&s)), (2, false));
+    s.move_part(End::First, 9);
+    assert_eq!((s.points_used(), told(&s)), (1, true));
+    s.settle();
+    s.choose_object(0);
+    assert_eq!((s.points_used(), told(&s)), (FRAMES - 9, false));
+    assert!(!s.too_few_points().contains("left out"));
+}
+
+#[test]
+fn time_zero_goes_back_to_the_first_object_with_points_in_the_part() {
+    let mut s = two();
+    s.choose_object(1);
+    s.move_part(End::First, 5);
+    s.settle();
+    s.show(20);
+    s.time_zero_here();
+    assert_eq!(s.clock(20), "0.000 s");
+    s.time_zero_at_first_point();
+    assert_eq!(s.clock(5), "0.000 s");
+    // Now the first object has none there.
+    s.remove_object(0);
+    s.add_object();
+    s.use_tool(Some(Tool::Mark));
+    s.click(20, place(20));
+    s.move_part(End::First, 15);
+    s.settle();
+    s.show(30);
+    s.time_zero_here();
+    s.time_zero_at_first_point();
+    assert_eq!(s.clock(20), "0.000 s");
+}
+
+#[test]
+fn another_object_starts_where_the_part_does() {
+    let mut s = two();
+    s.move_part(End::First, 12);
+    s.move_part(End::Second, 40);
+    s.settle();
+    s.add_object();
+    assert_eq!((s.frame(), s.is_in_part(s.frame())), (12, true));
+    s.track(12, circle(place(12)));
+    assert_eq!(following(&mut s), (12, 40));
 }

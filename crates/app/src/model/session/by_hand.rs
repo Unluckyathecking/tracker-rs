@@ -152,7 +152,7 @@ impl Session {
     }
 
     /// The frame that is used, closest to this one.
-    fn nearest_used(&self, frame: usize) -> usize {
+    pub(super) fn nearest_used(&self, frame: usize) -> usize {
         self.project().range.map_or(frame, |range| {
             let (start, step) = (range.start, step(range));
             let last = (range.end - start) / step;

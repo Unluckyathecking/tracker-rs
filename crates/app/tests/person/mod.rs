@@ -3,8 +3,8 @@
 pub mod sample;
 
 use eframe::egui::{
-    DroppedFile, Event, Key, Modifiers, PointerButton, Pos2, Rect, Role, UiBuilder, Vec2, pos2,
-    vec2,
+    Color32, DroppedFile, Event, Key, Modifiers, PointerButton, Pos2, Rect, Role, Shape, UiBuilder,
+    Vec2, pos2, vec2,
 };
 use egui_kittest::Harness;
 use egui_kittest::kittest::{AccessKitNode, NodeT, Queryable};
@@ -305,6 +305,30 @@ impl Person<'_> {
             rect.min.x + x * rect.width(),
             rect.min.y + y * rect.height(),
         )
+    }
+
+    /// The frames whose points of an object, by its place, are drawn on the video filled
+    /// in, or else empty in the middle.
+    pub fn points_drawn(&self, object: usize, is_filled: bool) -> Vec<usize> {
+        let shapes = &self.window.output().shapes;
+        // The middle is drawn after the edge.
+        let fill = |at: Pos2| {
+            let small = shapes.iter().rev().filter_map(|shape| match &shape.shape {
+                Shape::Circle(dot) if dot.radius < 3.0 => Some((dot.center, dot.fill)),
+                Shape::Path(path) if path.closed && path.points.len() == 4 => {
+                    Some((Rect::from_points(&path.points).center(), path.fill))
+                }
+                _ => None,
+            });
+            let mut there = small.filter(|(middle, _)| middle.distance(at) < 0.5);
+            there.next().map(|(_, fill)| fill)
+        };
+        let marks = self.session().project().objects[object].marks.iter();
+        let drawn = marks.filter(|(_, mark)| {
+            let fill = fill(self.on_screen(mark.pixel));
+            fill.is_some_and(|fill| (fill != Color32::WHITE) == is_filled)
+        });
+        drawn.map(|(frame, _)| *frame).collect()
     }
 
     fn press_at(&mut self, at: Pos2) {

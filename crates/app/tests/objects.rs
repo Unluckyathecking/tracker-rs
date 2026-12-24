@@ -334,3 +334,67 @@ fn objects_can_be_chosen_and_changed_with_the_keyboard() {
     assert_eq!(person.session().step(), Step::Object);
     std::fs::remove_dir_all(&folder).unwrap();
 }
+
+fn choose_here(person: &mut Person<'_>, frame: usize, name: &str) {
+    let tape = person.window.get_by_label("Frame").rect();
+    let part = frame as f32 / (FRAMES - 1) as f32;
+    let x = tape.left() + 8.0 + part * (tape.width() - 16.0);
+    person.click_at(pos2(x, tape.center().y));
+    assert_eq!(person.session().frame(), frame);
+    person.click("Start, end and time zero");
+    person.click(name);
+}
+
+/// The frames of the points on the graph, for the object chosen and the other one.
+fn on_graph(person: &Person<'_>) -> [Vec<usize>; 2] {
+    let session = person.session();
+    let (own, other) = (session.graph().dots, session.other_dots().remove(0).1);
+    [own, other].map(|dots| dots.iter().map(|dot| dot.frame).collect())
+}
+
+#[test]
+fn a_part_of_the_clip_holds_for_both_objects() {
+    let folder = new_folder("part");
+    let clip = balls::two_balls(&folder, FRAMES, places);
+    for size in [LAPTOP_AT_200, LAPTOP] {
+        let mut person = Person::at(size);
+        follow_one(&mut person, &clip);
+        choose_here(&mut person, 10, "Start here");
+        choose_here(&mut person, 30, "End here");
+        // The second one is looked for in the part only.
+        person.click("Add another object");
+        assert_eq!(person.session().frame(), 10, "at {size}");
+        person.wait("its picture", |p| p.window.state().is_up_to_date());
+        person.click_the_circle_at(places(10.0 / 60.0)[1]);
+        person.wait("tracking to end", |p| p.is_tracked());
+        let objects = &person.session().project().objects;
+        let frames = |k: usize| Vec::from_iter(objects[k].marks.keys().copied());
+        assert_eq!(frames(0), Vec::from_iter(0..FRAMES), "at {size}");
+        assert_eq!(frames(1), Vec::from_iter(10..=30), "at {size}");
+        assert_eq!(on_graph(&person), [frames(1), frames(1)], "at {size}");
+
+        choose_here(&mut person, 20, "Start here");
+        let part = Vec::from_iter(20..=30);
+        assert_eq!(on_graph(&person), [part.clone(), part.clone()]);
+        assert_eq!(person.session().clock(20), "0.000 s");
+        for (object, left_out) in [(0, (0..20).chain(31..FRAMES)), (1, (10..20).chain(0..0))] {
+            assert_eq!(
+                person.points_drawn(object, true),
+                part,
+                "{object} at {size}"
+            );
+            let left_out = Vec::from_iter(left_out);
+            assert_eq!(person.points_drawn(object, false), left_out, "{object}");
+        }
+        let table = folder.join(format!("{}.csv", size.x));
+        person.window.state_mut().desk.save_table_to(table.clone());
+        person.wait("the table", |_| {
+            std::fs::read_to_string(&table).is_ok_and(|text| text.lines().count() > part.len())
+        });
+        let text = std::fs::read_to_string(&table).unwrap();
+        assert_eq!(text.lines().count(), part.len() + 1);
+        person.click("Undo");
+        assert_eq!(on_graph(&person)[1], Vec::from_iter(10..=30), "at {size}");
+    }
+    std::fs::remove_dir_all(&folder).unwrap();
+}

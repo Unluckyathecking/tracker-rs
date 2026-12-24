@@ -316,11 +316,13 @@ impl Session {
         self.work();
     }
 
-    /// The frame of the first mark of any object, or else the one on show.
+    /// The frame of the first mark in use of any object, or else the one on show, if that
+    /// is in use.
     fn first_frame(&self) -> usize {
         let objects = self.project().objects.iter();
-        let firsts = objects.filter_map(|object| object.marks.keys().next());
-        firsts.min().copied().unwrap_or(self.frame)
+        let firsts = objects.filter_map(|o| o.marks.keys().find(|frame| self.uses(**frame)));
+        let first = firsts.min().copied();
+        first.unwrap_or_else(|| self.nearest_used(self.frame))
     }
 
     /// An object that there is something to see of.
