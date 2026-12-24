@@ -64,7 +64,13 @@ function compare(blocks, truth, index) {
 /** Read `most` frames from `start` and compare each. */
 async function check(clip, truth, start, most, picture) {
   const seen = { frames: 0, misplaced: 0, off: [0, 0, 0], wrongTimes: 0 };
-  for await (const frame of clip.frames(start, picture)) {
+  const frames = clip.frames(start, picture);
+  for (;;) {
+    const frame = await frames.next().catch((error) => {
+      if (!(error instanceof Problem)) throw error;
+      seen.problem = error.message;
+    });
+    if (!frame) break;
     if (frame.index !== start + seen.frames) throw new Error(`Frame ${frame.index} out of order`);
     const blocks = picture.kind === "yuv" ? planes(frame) : unmixed(frame, clip.height >= 720);
     const { off, misplaced } = compare(blocks, truth.blocks, frame.index);
@@ -74,6 +80,7 @@ async function check(clip, truth, start, most, picture) {
     seen.wrongTimes += Math.abs(frame.time - truth.times[frame.index]) > 1e-9;
     if (seen.frames === most) break;
   }
+  frames.stop();
   return seen;
 }
 
@@ -113,12 +120,16 @@ async function prove(name) {
   try {
     const yuv = { kind: "yuv" };
     const count = truth.times.length;
-    return {
+    const seen = {
       noLight: clip.noLight,
       size: clip.width === truth.width && clip.height === truth.height,
       count: clip.times.length === count,
       times: Math.max(...truth.times.map((time, i) => Math.abs(time - clip.times[i]))),
       all: await check(clip, truth, 0, Infinity, yuv),
+    };
+    if (seen.all.problem) return seen;
+    return {
+      ...seen,
       middle: await check(clip, truth, Math.floor(count / 2) + 3, 5, yuv),
       last: await check(clip, truth, count - 1, 5, yuv),
       shown: await check(clip, truth, 20, 10, { kind: "rgba", maxWidth: 640 }),
