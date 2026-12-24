@@ -94,7 +94,8 @@ impl Answer {
     }
 
     fn says_too_short(&self) -> bool {
-        self.doubts.contains(&Doubt::TooShort)
+        let says = |doubt| self.doubts.contains(&doubt);
+        says(Doubt::TooShort) || says(Doubt::Linked)
     }
 }
 
