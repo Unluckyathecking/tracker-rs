@@ -1,6 +1,7 @@
 //! The known length, the axes and the filming speed.
 
 use super::*;
+use tracker_core::calibration::Scale;
 
 /// Whether the line on show runs between these places, give or take a pixel.
 fn has_line(person: &Person<'_>, from: Point, to: Point) -> bool {
@@ -40,6 +41,53 @@ fn opening_the_menu_for_slow_motion_changes_nothing() {
         assert_eq!(person.session().project().filmed_at, None, "{rate}");
         assert!(!person.session().is_unsaved());
     }
+}
+
+/// Whether the unit comes before the number or after it.
+#[test]
+fn the_keyboard_goes_back_to_the_length_once_a_unit_is_chosen() {
+    for is_first in [true, false] {
+        let mut person = Person::at(LAPTOP);
+        open_sample(&mut person);
+        person.drag_on_video(RULE.0, RULE.1);
+        if !is_first {
+            person.type_text("100");
+        }
+        person.click("Unit of length");
+        person.click("cm");
+        if is_first {
+            person.type_text("100");
+        }
+        person.press(Key::Enter);
+        assert_eq!(person.session().step(), Step::Object, "{is_first}");
+        assert_eq!(length(&person), (100.0, "cm"), "{is_first}");
+    }
+}
+
+/// The length of the line, and its unit.
+fn length<'a>(person: &'a Person<'_>) -> (f64, &'a str) {
+    let calibration = &person.session().project().calibration;
+    match calibration.scale {
+        Some(Scale::Line { length, .. }) => (length, calibration.unit.as_str()),
+        _ => panic!("{calibration:?}"),
+    }
+}
+
+/// Or 30 typed over 1 would be 130.
+#[test]
+fn a_number_typed_after_choosing_a_unit_takes_the_place_of_the_old_one() {
+    let mut person = Person::at(LAPTOP);
+    open_sample(&mut person);
+    person.drag_on_video(RULE.0, RULE.1);
+    person.type_text("1");
+    person.press(Key::Enter);
+    assert_eq!(length(&person), (1.0, "m"));
+    person.click("Step: Length, done");
+    person.click("Unit of length");
+    person.click("cm");
+    person.type_text("30");
+    person.press(Key::Enter);
+    assert_eq!(length(&person), (30.0, "cm"));
 }
 
 #[test]
