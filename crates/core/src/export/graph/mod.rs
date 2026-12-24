@@ -117,8 +117,8 @@ pub(super) fn unchecked(table: &Table, graph: &Graph) -> Result<Option<String>, 
     let count = points.iter().filter(|point| point.to_check).count();
     let places = match count {
         0 => return Ok(None),
-        1 => "A place near where the object was lost has".to_owned(),
-        n => format!("{n} places near where the object was lost have"),
+        1 => "A place on this graph, near where the object was lost, has".to_owned(),
+        n => format!("{n} places on this graph, near where the object was lost, have"),
     };
     let wrong = may_be_wrong(count);
     Ok(Some(format!("Warning: {places} not been checked. {wrong}")))

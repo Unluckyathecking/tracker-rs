@@ -23,7 +23,7 @@ const REST: f64 = 0.05;
 
 /// A yes counts only for what has been on show this long, in seconds. The second half of
 /// a double click comes sooner.
-const SEEN: f64 = 0.4;
+pub const SEEN: f64 = 0.4;
 
 /// Nobody draws a circle on purpose in less than this, in seconds.
 const DRAWN: f64 = 0.2;
