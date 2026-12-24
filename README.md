@@ -1,2 +1,5 @@
-# tracker-rs
-Video motion analysis: track an object, get position, speed and acceleration with uncertainties
+# Tracker
+
+Follow an object in a video and get its position, speed and acceleration, with uncertainties.
+
+In progress. See [docs/PLAN.md](docs/PLAN.md).
