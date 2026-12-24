@@ -482,9 +482,7 @@ fn places_near_a_loss_are_to_check_until_confirmed() {
     .unwrap();
     let unsure = "Some may be wrong, and the ± does not allow for that.";
     let ask = format!("Check the last {BEFORE_A_MISS} places before this. {unsure}");
-    let warning = format!(
-        "Warning: The curve uses {BEFORE_A_MISS} places that have not been checked. {unsure}"
-    );
+    let warning = format!("Warning: The curve uses {BEFORE_A_MISS} unchecked places. {unsure}");
     let track = "track a.mkv --at 100,200 --fit x=line --project a";
     let said = folder.works(&track.split(' ').collect::<Vec<_>>()).notes;
     let mut after = said.lines().skip_while(|line| !line.starts_with("Stopped"));
