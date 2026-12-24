@@ -60,6 +60,9 @@ pub enum Miss {
     Ambiguous,
     Edge,
     Vague,
+    /// It moves so far between pictures that it may be placed wrongly. Only
+    /// [`Follower`](crate::follow::Follower) gives this.
+    Fast,
     /// Part of what is in the circle has moved without the rest. The places given for
     /// this many pictures just before cannot be trusted either.
     Apart {
@@ -75,6 +78,9 @@ impl fmt::Display for Miss {
             Self::Ambiguous => "This could be something else that looks like the object.",
             Self::Edge => "The object is at the edge of the picture.",
             Self::Vague => "The object is too faint to place within a pixel.",
+            Self::Fast => {
+                "The object moves too far from one picture to the next to be followed safely."
+            }
             Self::Apart { .. } => {
                 "Part of what is in the circle has moved without the rest. Draw the circle so that it holds the whole object, or mark this one by hand."
             }
