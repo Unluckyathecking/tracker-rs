@@ -26,6 +26,9 @@ const LONG: f64 = 430.0;
 const HIGH: f64 = 60.0;
 const TAPE_HIGH: f64 = 18.0;
 
+/// How dark the shadow of the ball is, from 0 to 1.
+const SHADE: f64 = 0.32;
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Ball {
     /// Polished steel.
@@ -34,6 +37,8 @@ pub enum Ball {
     Light,
     /// A disc of white paper, as bright at its edge as in its middle.
     Flat,
+    /// The same in grey paper, which stands out no more than its own shadow.
+    Pale,
 }
 
 /// Brightness of a ball. The light in the room comes on top.
@@ -52,6 +57,7 @@ impl Ball {
             Self::Dark => (95.0, 50.0, 12.0, 150.0),
             Self::Light => (225.0, 185.0, 12.0, 25.0),
             Self::Flat => (225.0, 225.0, 0.0, 0.0),
+            Self::Pale => (170.0, 170.0, 0.0, 0.0),
         };
         Look {
             middle,
@@ -67,9 +73,20 @@ impl Ball {
         look.shine > (look.middle - look.rim).abs()
     }
 
+    /// Whether it gets smoothly darker, without a highlight.
     pub fn is_shaded(self) -> bool {
         let look = self.look();
-        (look.middle - look.rim).abs() + look.below > 0.0
+        !self.has_highlight() && (look.middle - look.rim).abs() + look.below > 0.0
+    }
+
+    /// Whether its edge stands out hardly more than that of its shadow.
+    pub fn is_faint(self, behind: Behind) -> bool {
+        let ground = match behind {
+            Behind::Board => BOARD[0],
+            Behind::Wall => WALL[0],
+        };
+        let shade = SHADE * (ground - DARK[0]);
+        (self.look().rim - ground).abs() < 1.5 * shade
     }
 }
 
@@ -77,7 +94,8 @@ impl Ball {
 #[derive(Clone, Copy, Debug)]
 pub enum Behind {
     Board,
-    /// A corner without shadows, wires or anything else.
+    /// A corner without wires or shadows, other than its own. Only laboratories 1 to 4 were
+    /// looked at for this.
     Wall,
 }
 
@@ -267,7 +285,7 @@ impl Bench {
     fn ball(&mut self, at: Point, radius: f64, ball: Ball) {
         let behind = at + Point::new(-1.0, 1.1) * radius;
         let edge = (0.3 * radius).max(3.0);
-        let cover = shadow(edge, 0.32);
+        let cover = shadow(edge, SHADE);
         self.canvas.disc(behind, 0.85 * radius, cover, |_| DARK);
         let look = ball.look();
         self.canvas.disc(at, radius, SOLID, |q| {
