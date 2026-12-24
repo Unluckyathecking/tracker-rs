@@ -203,6 +203,39 @@ fn the_picture_stays_when_a_drag_leaves_the_window() {
     assert_tape(&person);
 }
 
+/// A handle has the button then, and not the video under it.
+#[test]
+fn the_picture_stays_while_a_handle_is_held() {
+    for (is_tape, name) in [
+        (false, "Second end of the line"),
+        (true, "Tape 1, second end"),
+    ] {
+        let (mut person, is_through) = waiting_for_a_picture();
+        if is_tape {
+            person.click("Skip");
+            take_tape(&mut person);
+        }
+        let short = Point::new(40.0, 20.0);
+        person.drag_on_video(HERE, short);
+        assert!(person.on_screen(short).distance(person.find(name)) < 1.0);
+        button(&mut person, short, true);
+        is_through.set(true);
+        person.window.step();
+        let to = person.on_screen(THERE);
+        person.window.event(Event::PointerMoved(to));
+        person.window.step();
+        assert!(!person.window.state().is_up_to_date(), "{name}");
+        button(&mut person, THERE, false);
+        person.look();
+        assert!(person.window.state().is_up_to_date(), "{name}");
+        if is_tape {
+            assert_tape(&person);
+        } else {
+            assert!(has_line(&person));
+        }
+    }
+}
+
 /// Ways to click on the video.
 #[derive(Clone, Copy, Debug)]
 enum Click {

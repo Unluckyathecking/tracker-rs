@@ -149,6 +149,26 @@ impl Person<'_> {
         self.look();
     }
 
+    /// As a slow computer hears of it: the last movement comes with the release.
+    pub fn drag_heard_late(&mut self, from: Pos2, to: Pos2) {
+        self.did
+            .push(format!("drag {} {} {} {}", from.x, from.y, to.x, to.y));
+        self.press_at(from);
+        self.window.event(Event::PointerMoved(from.lerp(to, 0.5)));
+        self.window.step();
+        let let_go = Event::PointerButton {
+            pos: to,
+            button: PointerButton::Primary,
+            pressed: false,
+            modifiers: Modifiers::NONE,
+        };
+        // Events that are queued would each get a frame of their own.
+        let events = &mut self.window.input_mut().events;
+        events.extend([Event::PointerMoved(to), let_go]);
+        self.window.step();
+        self.look();
+    }
+
     /// As a careful hand does, moving a little from one frame to the next.
     pub fn drag_slowly(&mut self, from: Pos2, to: Pos2) {
         self.did

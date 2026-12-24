@@ -55,6 +55,8 @@ pub fn paint_sign(ui: &Ui, button: &Response, sign: Sign) {
 pub struct Handle {
     pub response: Response,
     pub moved: Option<Vec2>,
+    /// Whether it was the pointer that moved it, and not the arrow keys.
+    pub by_pointer: bool,
 }
 
 pub fn handle(ui: &Ui, at: Pos2, name: &str, nudge: f32) -> Handle {
@@ -64,17 +66,30 @@ pub fn handle(ui: &Ui, at: Pos2, name: &str, nudge: f32) -> Handle {
     let response = ui.interact(area, id, Sense::click_and_drag());
     response.widget_info(|| WidgetInfo::labeled(Role::Slider, ui.is_enabled(), name));
     let mut moved = None;
-    if response.dragged() && response.drag_delta() != Vec2::ZERO {
-        moved = Some(response.drag_delta());
+    // On a slow computer the last movement comes together with the release.
+    let is_dragged = response.dragged() || response.drag_stopped();
+    let by = ui.input(|i| i.pointer.delta());
+    let by_pointer = is_dragged && by != Vec2::ZERO;
+    if by_pointer {
+        moved = Some(by);
     } else if response.has_focus() {
         keep_arrows(ui, id);
         moved = arrows(ui).map(|by| by * nudge);
     }
     let response = response.on_hover_and_drag_cursor(CursorIcon::Grab);
-    Handle { response, moved }
+    Handle {
+        response,
+        moved,
+        by_pointer,
+    }
 }
 
 impl Handle {
+    /// Whether the button is down on it, wherever the pointer has gone since.
+    pub fn is_held(&self) -> bool {
+        self.response.is_pointer_button_down_on() || self.response.dragged()
+    }
+
     /// Whether a movement has come to its end.
     pub fn is_let_go(&self) -> bool {
         self.response.drag_stopped() || self.response.lost_focus()
