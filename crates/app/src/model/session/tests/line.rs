@@ -46,6 +46,65 @@ fn a_line_without_a_length_moves_too() {
     assert_eq!(s.project(), &before);
 }
 
+/// Or the length typed for it would become that of the line in use.
+#[test]
+fn a_new_line_that_goes_takes_what_was_typed_with_it() {
+    let (a, b) = (Point::new(10.0, 10.0), Point::new(60.0, 10.0));
+    type Act = fn(&mut Session);
+    let ways: [(&str, Act); 5] = [
+        ("undo", Session::undo),
+        ("redo", Session::redo),
+        ("a tool", |s| {
+            s.pick_up("tool");
+            s.put_away();
+        }),
+        ("another object", |s| {
+            s.choose_object(1 - s.chosen_object().place);
+        }),
+        ("a slip", |s| {
+            s.draw_line(Point::default(), Point::default());
+            s.finish_line();
+        }),
+    ];
+    for (name, way) in ways {
+        let mut s = objects::two();
+        s.hide_line(true).unwrap();
+        s.undo();
+        let before = s.project().calibration.clone();
+        s.go_to(Step::Length);
+        s.draw_line(a, b);
+        s.finish_line();
+        s.length_text = "200 cm".into();
+        s.retyped("1");
+        way(&mut s);
+        assert!(!s.is_drafting(), "{name}");
+        let shown = (s.step(), s.length_text.as_str(), s.length_unit);
+        assert_eq!(shown, (Step::Length, "1", Unit::Metres), "{name}");
+        s.set_length();
+        assert_eq!(s.project().calibration, before, "{name}");
+    }
+}
+
+/// A slip of the hand is no new line.
+#[test]
+fn a_slip_leaves_what_was_typed_for_the_line_in_use() {
+    let mut s = finished();
+    // One that was waiting before makes no difference.
+    s.go_to(Step::Length);
+    s.draw_line(Point::new(10.0, 10.0), Point::new(60.0, 10.0));
+    s.finish_line();
+    s.undo();
+    s.length_text = "2".into();
+    for _ in 0..2 {
+        s.draw_line(Point::default(), Point::default());
+        s.finish_line();
+        assert_eq!((s.is_drafting(), s.length_text.as_str()), (false, "2"));
+    }
+    let was = last(&s);
+    s.set_length();
+    assert!((last(&s) - 2.0 * was).abs() < 1e-9 * was.abs());
+}
+
 #[test]
 fn a_line_from_a_file_can_be_outside_the_picture() {
     let mut s = finished();
