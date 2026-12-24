@@ -3,7 +3,9 @@
 use super::remarks::Headline;
 use super::touch::Drag;
 use crate::model::{Pictures, Session, for_screen};
-use eframe::egui::{ColorImage, Context, TextureHandle, TextureId, TextureOptions, Vec2, vec2};
+use eframe::egui::{
+    ColorImage, Context, Event, Key, TextureHandle, TextureId, TextureOptions, Vec2, vec2,
+};
 use tracker_core::geom::Point;
 
 #[derive(Default)]
@@ -18,6 +20,9 @@ pub struct Screen {
     pub cross: Option<Point>,
     /// The first end of a line, while the second is being chosen.
     pub first_end: Option<Point>,
+    /// The button is down on the video. The picture stays until it is let go, or the
+    /// pointer would mean something in another one.
+    pub is_held: bool,
     /// What is being dragged with a tool from the list.
     pub drag: Option<Drag>,
     /// The length has just been drawn and needs a number.
@@ -56,7 +61,12 @@ impl Screen {
     pub fn update(&mut self, ctx: &Context, session: &Session, pictures: &Pictures) {
         let frame = session.frame();
         // One that was thought missing may have come late.
-        if self.shown == Some(frame) && !self.blank {
+        if self.is_held || (self.shown == Some(frame) && !self.blank) {
+            return;
+        }
+        // A click is meant for the picture that was there when it was made.
+        if may_click(ctx) {
+            ctx.request_repaint();
             return;
         }
         // Tracking runs ahead of the pictures, so show the newest there is.
@@ -82,4 +92,15 @@ impl Screen {
             self.blank = true;
         }
     }
+}
+
+/// Whether something has just been done that can be a click on the video.
+fn may_click(ctx: &Context) -> bool {
+    ctx.input(|i| {
+        let is_asked = |event: &Event| matches!(event, Event::AccessKitActionRequest(_));
+        i.pointer.any_pressed()
+            || i.key_pressed(Key::Enter)
+            || i.key_pressed(Key::Space)
+            || i.events.iter().any(is_asked)
+    })
 }

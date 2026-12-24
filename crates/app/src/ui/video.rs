@@ -28,6 +28,13 @@ pub fn show(ui: &mut Ui, session: &mut Session, screen: &mut Screen, tools: &mut
         _ => true,
     };
     let response = canvas(ui, session, view, takes_clicks);
+    // Outside the window a drag goes on, though the button counts as down on nothing.
+    let is_down = response.is_pointer_button_down_on() || response.dragged();
+    let is_held = takes_clicks && is_down;
+    if std::mem::replace(&mut screen.is_held, is_held) && !is_held {
+        // A picture may have come meanwhile.
+        ui.ctx().request_repaint();
+    }
     let target = if in_hand {
         touch::act(ui, &response, session, screen, view, tools)
     } else {

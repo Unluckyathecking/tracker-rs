@@ -62,10 +62,9 @@ fn seen(screen: &Screen) -> Option<usize> {
 
 fn drag(ui: &Ui, response: &Response, screen: &mut Screen, view: View) -> Option<Touch> {
     let (origin, now) = ui.input(|i| (i.pointer.press_origin(), i.pointer.interact_pos()));
-    let shown = seen(screen);
     let mut drag = screen.drag.take();
     if response.drag_started() {
-        drag = origin.zip(shown).map(|(from, frame)| {
+        drag = origin.zip(seen(screen)).map(|(from, frame)| {
             let from = view.to_video(from);
             Drag {
                 frame,
@@ -77,10 +76,7 @@ fn drag(ui: &Ui, response: &Response, screen: &mut Screen, view: View) -> Option
     }
     let has_ended = response.drag_stopped();
     let mut drag = drag.filter(|_| has_ended || response.dragged())?;
-    // Once another picture has come, the pointer means something in that one.
-    if let Some(now) = now
-        && shown == Some(drag.frame)
-    {
+    if let Some(now) = now {
         drag.to = view.to_video(now);
         drag.is_far |= drag.from.distance(drag.to) * f64::from(view.scale) >= LEAST;
     }
