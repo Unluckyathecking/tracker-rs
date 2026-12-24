@@ -93,9 +93,11 @@ impl Session {
         let marks = &before.objects[self.object].marks;
         let turned = self.turn_to_changed(&before);
         self.work();
-        // A tool changes nothing that the steps depend on, and no look does.
+        // A tool changes nothing that the steps depend on, and no look does. A length is set
+        // together with what was said about its distance.
         let now = self.project();
-        if !turned && before.tools != now.tools && before.objects == now.objects {
+        let is_look = before.tools != now.tools && before.objects == now.objects;
+        if !turned && is_look && change != SET_LENGTH {
             return;
         }
         if let (Some(fit), Some(axis)) = (self.object().fit, self.way().axis())

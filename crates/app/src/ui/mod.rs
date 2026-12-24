@@ -7,6 +7,7 @@ mod asking;
 mod canvas;
 mod chart;
 mod dialogs;
+mod distance;
 mod dots;
 mod given;
 mod header;
