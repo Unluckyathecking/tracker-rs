@@ -1,0 +1,33 @@
+name: Falls
+on:
+  push:
+    branches: [fall-check]
+permissions:
+  contents: read
+concurrency:
+  group: fall-check
+  cancel-in-progress: true
+jobs:
+  lab:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - run: rustup show active-toolchain || rustup toolchain install
+      - run: |
+          mkdir out
+          cargo run --release --locked -p tracker-core --example refit rows/places.csv rows/go.csv 30 >out/all.txt
+          for version in main:b80317762dc623f6171327d99fe3d0f02a48557c related:3d7113f position:6435777; do
+            rm -r crates/core/src
+            git checkout -q ${version#*:} -- crates/core/src
+            cargo run --release --locked -p tracker-core --example refit rows/places.csv rows/go.csv 30 >out/${version%:*}.txt
+          done
+          wc -l out/*
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: falls
+          path: out
+          retention-days: 7
