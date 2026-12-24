@@ -71,8 +71,8 @@ impl Plugin for TapeMeasure {
 
     fn hint(&self, _session: &Session) -> String {
         match self.first {
-            Some(_) => "Click the other end.".into(),
-            None => "Drag from one end to the other, or click each end.".into(),
+            Some(_) if self.draft.is_none() => "Click the other end.".into(),
+            _ => "Drag from one end to the other, or click each end.".into(),
         }
     }
 
@@ -86,14 +86,12 @@ impl Plugin for TapeMeasure {
                 None => self.first = Some(at),
                 Some(from) => self.add(session, from, at),
             },
-            Touch::Drag { from, to, .. } => {
-                self.first = None;
-                self.draft = Some((from, to));
-            }
+            Touch::Drag { from, to, .. } => self.draft = Some((from, to)),
             Touch::Drop { from, to, .. } => {
-                self.draft = None;
+                (self.first, self.draft) = (None, None);
                 self.add(session, from, to);
             }
+            Touch::GiveUp => self.draft = None,
         }
     }
 

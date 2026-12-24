@@ -236,6 +236,91 @@ fn the_picture_stays_while_a_handle_is_held() {
     }
 }
 
+/// Nobody hears of the release then, so the next press is a new one.
+#[test]
+fn another_window_lets_go_of_the_picture() {
+    let (mut person, is_through) = waiting_for_a_picture();
+    person.click("Skip");
+    take_tape(&mut person);
+    button(&mut person, HERE, true);
+    let to = person.on_screen(THERE);
+    person.window.event(Event::PointerMoved(to));
+    person.window.step();
+    person.window.event(Event::WindowFocused(false));
+    is_through.set(true);
+    person.look();
+    assert!(person.window.state().is_up_to_date());
+    person.window.event(Event::WindowFocused(true));
+    person.look();
+    person.drag_on_video(HERE, THERE);
+    assert_tape(&person);
+}
+
+/// Opens its clip again when it is told to.
+struct Again {
+    clip: Gap,
+    is_told: Rc<Cell<bool>>,
+}
+
+impl Engine for Again {
+    fn start(&mut self, job: Job) {
+        self.clip.start(job);
+    }
+
+    fn news(&mut self) -> Option<News> {
+        if self.is_told.take() {
+            self.clip = Gap::new();
+        }
+        self.clip.news()
+    }
+}
+
+fn waiting_for_another_clip() -> (Person<'static>, Rc<Cell<bool>>) {
+    let is_told = Rc::new(Cell::new(false));
+    let engine = Again {
+        clip: Gap::new(),
+        is_told: is_told.clone(),
+    };
+    let mut person = Person::with(LAPTOP, Box::new(engine));
+    person.wait("the clip to open", |p| p.shows_video());
+    (person, is_told)
+}
+
+#[test]
+fn a_clip_opened_while_the_button_is_down_shows_its_picture() {
+    let (mut person, is_told) = waiting_for_another_clip();
+    button(&mut person, HERE, true);
+    is_told.set(true);
+    person.look();
+    assert!(!is_told.get() && person.shows_video());
+}
+
+#[test]
+fn a_press_ends_when_another_clip_opens() {
+    for is_drag in [false, true] {
+        let (mut person, is_told) = waiting_for_another_clip();
+        button(&mut person, HERE, true);
+        let ends = [HERE, THERE].map(|at| person.on_screen(at));
+        if is_drag {
+            person
+                .window
+                .event(Event::PointerMoved(ends[0].lerp(ends[1], 0.5)));
+            person.window.step();
+            assert!(person.session().line().is_some());
+        }
+        is_told.set(true);
+        person.look();
+        assert_eq!(person.session().line(), None);
+        let end = if is_drag { THERE } else { HERE };
+        button(&mut person, end, false);
+        person.look();
+        assert_eq!(person.session().line(), None);
+        assert!(!person.sees("Click the other end."));
+        person.drag_on_video(HERE, THERE);
+        assert!(has_line(&person));
+    }
+}
+
 /// Ways to click on the video.
 #[derive(Clone, Copy, Debug)]
 enum Click {

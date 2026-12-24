@@ -149,8 +149,9 @@ impl Person<'_> {
         self.look();
     }
 
-    /// As a slow computer hears of it: the last movement comes with the release.
-    pub fn drag_heard_late(&mut self, from: Pos2, to: Pos2) {
+    /// As a slow computer hears of it: the last movement comes with the release. A
+    /// finger that is lifted leaves no pointer behind.
+    pub fn drag_heard_late(&mut self, from: Pos2, to: Pos2, is_finger: bool) {
         self.did
             .push(format!("drag {} {} {} {}", from.x, from.y, to.x, to.y));
         self.press_at(from);
@@ -165,6 +166,7 @@ impl Person<'_> {
         // Events that are queued would each get a frame of their own.
         let events = &mut self.window.input_mut().events;
         events.extend([Event::PointerMoved(to), let_go]);
+        events.extend(is_finger.then_some(Event::PointerGone));
         self.window.step();
         self.look();
     }

@@ -21,12 +21,17 @@ pub enum Touch {
         from: Point,
         to: Point,
     },
-    /// It has been let go. Every drag ends with this or with [`Plugin::leave`].
+    /// It has been let go. Every drag ends with this, with [`Self::GiveUp`] or with
+    /// [`Plugin::leave`].
     Drop {
         frame: usize,
         from: Point,
         to: Point,
     },
+    /// What the button has done since it went down does not count, whether it dragged
+    /// something out or moved a handle. The project is as it was before. Put back your
+    /// own fields too. This comes even if [`Plugin::takes_touches`] says no.
+    GiveUp,
 }
 
 /// A tool. It is made anew for each clip, so its own fields are for what may be
@@ -58,8 +63,7 @@ pub trait Plugin {
     /// It has just been given the clicks.
     fn enter(&mut self, _session: &mut Session) {}
 
-    /// Something else has the clicks now, or a drag has been given up. Forget anything
-    /// half done.
+    /// Something else has the clicks now. Forget anything half done.
     fn leave(&mut self, _session: &mut Session) {}
 
     /// What to do next, shown above the video while it is in use.

@@ -1,13 +1,15 @@
 //! The video, and everything that can be done by pointing at it.
 
-use super::screen::Screen;
+use super::screen::{Press, Screen};
 use super::toolbox::Toolbox;
 use super::view::View;
 use super::widgets::{arrows, breaks_off, keep_arrows};
 use super::{overlay, touch};
 use crate::model::{Aim, Session, Tool};
+use crate::tools::Touch;
 use eframe::egui::{
-    Align2, Color32, CursorIcon, FontId, Id, Rect, Response, Role, Sense, Ui, WidgetInfo, pos2,
+    Align2, Color32, CursorIcon, Event, FontId, PointerButton, Rect, Response, Role, Sense, Ui,
+    WidgetInfo, pos2,
 };
 use tracker_core::geom::Point;
 
@@ -31,7 +33,8 @@ pub fn show(ui: &mut Ui, session: &mut Session, screen: &mut Screen, tools: &mut
     // Outside the window a drag goes on, though the button counts as down on nothing.
     let is_down = response.is_pointer_button_down_on() || response.dragged();
     let was_held = std::mem::replace(&mut screen.is_held, takes_clicks && is_down);
-    let target = if is_given_up(ui, was_held, session, screen, tools) {
+    let is_given_up = is_given_up(ui, session, screen, tools);
+    let target = if is_given_up {
         None
     } else if in_hand {
         touch::act(ui, &response, session, screen, view, tools)
@@ -41,6 +44,7 @@ pub fn show(ui: &mut Ui, session: &mut Session, screen: &mut Screen, tools: &mut
     };
     overlay::show(ui, session, screen, view);
     tools.paint(ui, view, session, screen, target.filter(|_| in_hand));
+    screen.is_held &= !is_given_up;
     if was_held && !screen.is_held {
         // A picture may have come meanwhile.
         ui.ctx().request_repaint();
@@ -55,39 +59,52 @@ pub fn show(ui: &mut Ui, session: &mut Session, screen: &mut Screen, tools: &mut
     }
 }
 
-/// Escape or another button gives up what the button on the video has done since it
-/// went down. The rest of that press means nothing, until every button is up.
-fn is_given_up(
-    ui: &Ui,
-    was_held: bool,
-    session: &mut Session,
-    screen: &mut Screen,
-    tools: &mut Toolbox,
-) -> bool {
-    let (is_busy, pressed) = ui.input(|i| {
-        let pointer = &i.pointer;
-        let pressed = pointer.press_origin().filter(|_| pointer.any_pressed());
-        (pointer.any_down() || pointer.any_released(), pressed)
-    });
+/// Escape, another button or another window gives up what the button on the video has
+/// done since it went down. Whether that has happened to the button that is down.
+fn is_given_up(ui: &Ui, session: &mut Session, screen: &mut Screen, tools: &mut Toolbox) -> bool {
     // A press this near to a handle still counts as on it.
-    let here = ui
-        .clip_rect()
-        .expand(ui.style().interaction.interact_radius);
-    if screen.is_given_up {
-        screen.is_given_up = is_busy;
-    } else if was_held && breaks_off(ui) {
-        screen.is_given_up = true;
+    let reach = ui.style().interaction.interact_radius;
+    let here = ui.clip_rect().expand(reach);
+    let pressed = |event: &Event| match event {
+        Event::PointerButton {
+            pos,
+            button,
+            pressed: true,
+            ..
+        } if here.contains(*pos) => Some(*button),
+        _ => None,
+    };
+    let pressed = ui.input(|i| i.events.iter().find_map(pressed));
+    let is_up =
+        |button| ui.input(|i| !i.pointer.button_down(button) && !i.pointer.button_released(button));
+    screen.press = screen.press.filter(|press| !is_up(press.button));
+    // The program may not hear of a release. So the same button again is a new press, and
+    // so is the first button when another one has been given up.
+    let is_new = |button: &PointerButton| {
+        let is_first = *button == PointerButton::Primary;
+        screen
+            .press
+            .is_none_or(|p| p.button == *button || (p.is_given_up && is_first))
+    };
+    if let Some(button) = pressed.filter(is_new) {
+        session.begin();
+        screen.press = Some(Press {
+            button,
+            first_end: screen.first_end,
+            is_given_up: false,
+        });
+    } else if let Some(press) = &mut screen.press
+        && !press.is_given_up
+        && breaks_off(ui)
+    {
+        press.is_given_up = true;
+        screen.first_end = press.first_end;
+        screen.drag = None;
         ui.ctx().stop_dragging();
         session.give_up();
-        screen.first_end = screen.first_before;
-        if screen.drag.take().is_some() {
-            tools.forget(session);
-        }
-    } else if pressed.is_some_and(|at| here.contains(at)) {
-        session.begin();
-        screen.first_before = screen.first_end;
+        tools.touch(session, Touch::GiveUp);
     }
-    screen.is_given_up
+    screen.press.is_some_and(|press| press.is_given_up)
 }
 
 fn say_blank(ui: &Ui, view: View) {
@@ -98,7 +115,7 @@ fn say_blank(ui: &Ui, view: View) {
 }
 
 fn canvas(ui: &Ui, session: &Session, view: View, takes_clicks: bool) -> Response {
-    let id = Id::unique("video canvas");
+    let id = ui.scope_id().with("video canvas");
     let response = ui.interact(view.rect, id, Sense::click_and_drag());
     let name = match session.aim() {
         _ if !takes_clicks => "Video",

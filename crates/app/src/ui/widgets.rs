@@ -50,11 +50,13 @@ pub fn paint_sign(ui: &Ui, button: &Response, sign: Sign) {
     signs::paint(ui.painter(), sign, button.rect.center(), ink);
 }
 
-/// Whether Escape or another button comes before the button that is down is let go.
+/// Whether Escape, another button or another window comes before the button that is down
+/// is let go.
 pub fn breaks_off(ui: &Ui) -> bool {
     let first = |event: &Event| match event {
         Event::PointerButton { pressed, .. } => Some(*pressed),
         Event::Key { key, pressed, .. } => (*pressed && *key == Key::Escape).then_some(true),
+        Event::WindowFocused(is_here) => (!is_here).then_some(true),
         _ => None,
     };
     ui.input(|i| i.events.iter().find_map(first)) == Some(true)
@@ -71,7 +73,7 @@ pub struct Handle {
 
 pub fn handle(ui: &Ui, at: Pos2, name: &str, nudge: f32) -> Handle {
     const REACH: f32 = 22.0;
-    let id = Id::unique(name);
+    let id = ui.scope_id().with(name);
     let area = Rect::from_center_size(at, Vec2::splat(REACH));
     let response = ui.interact(area, id, Sense::click_and_drag());
     response.widget_info(|| WidgetInfo::labeled(Role::Slider, ui.is_enabled(), name));
@@ -79,10 +81,11 @@ pub fn handle(ui: &Ui, at: Pos2, name: &str, nudge: f32) -> Handle {
     // On a slow computer the last movement comes together with the release.
     let is_let_go = response.drag_stopped() && !breaks_off(ui);
     let is_dragged = response.dragged() || is_let_go;
-    let by = ui.input(|i| i.pointer.delta());
-    let by_pointer = is_dragged && by != Vec2::ZERO;
+    let dragged = is_dragged.then(|| dragged_by(ui, &response));
+    let dragged = dragged.filter(|by| *by != Vec2::ZERO);
+    let by_pointer = dragged.is_some();
     if by_pointer {
-        moved = Some(by);
+        moved = dragged;
     } else if response.has_focus() {
         keep_arrows(ui, id);
         moved = arrows(ui).map(|by| by * nudge);
@@ -92,6 +95,24 @@ pub fn handle(ui: &Ui, at: Pos2, name: &str, nudge: f32) -> Handle {
         response,
         moved,
         by_pointer,
+    }
+}
+
+/// How far a drag has gone since the frame before. The pointer's own movement leaves out
+/// how far it went outside the window, and the last movement of a finger that is lifted.
+fn dragged_by(ui: &Ui, response: &Response) -> Vec2 {
+    let (now, by) = ui.input(|i| (i.pointer.interact_pos(), i.pointer.delta()));
+    let Some(now) = now else {
+        return Vec2::ZERO;
+    };
+    let before = ui.data_mut(|data| {
+        let before = data.get_temp::<Pos2>(response.id);
+        data.insert_temp(response.id, now);
+        before
+    });
+    match before {
+        Some(before) if !response.drag_started() => now - before,
+        _ => by,
     }
 }
 

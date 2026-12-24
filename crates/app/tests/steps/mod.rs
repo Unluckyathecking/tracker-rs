@@ -113,32 +113,35 @@ fn the_axes_tilt_with_a_drag() {
 
 #[test]
 fn the_line_ends_at_the_last_movement_of_a_drag() {
-    let mut person = Person::at(LAPTOP);
-    open_sample(&mut person);
-    let (from, to) = (person.on_screen(RULE.0), person.on_screen(RULE.1));
-    person.drag_heard_late(from, to);
-    let line = person.session().line();
-    assert!(has_line(&person, RULE.0, RULE.1), "{line:?}");
-    person.type_text("1");
-    person.press(Key::Enter);
-    assert_eq!(length(&person), (1.0, "m"));
+    for is_finger in [false, true] {
+        let mut person = Person::at(LAPTOP);
+        open_sample(&mut person);
+        let (from, to) = (person.on_screen(RULE.0), person.on_screen(RULE.1));
+        person.drag_heard_late(from, to, is_finger);
+        let line = person.session().line();
+        assert!(has_line(&person, RULE.0, RULE.1), "{line:?}, {is_finger}");
+        person.type_text("1");
+        person.press(Key::Enter);
+        assert_eq!(length(&person), (1.0, "m"));
+
+        person.click("Step: Length, done");
+        let elsewhere = Point::new(300.0, 60.0);
+        let (end, to) = (
+            person.find("Second end of the line"),
+            person.on_screen(elsewhere),
+        );
+        person.drag_heard_late(end, to, is_finger);
+        let line = person.session().line();
+        assert!(
+            has_line(&person, RULE.0, elsewhere),
+            "{line:?}, {is_finger}"
+        );
+    }
 }
 
-/// Of the line, the axes and the fitted part.
+/// Of the axes and the fitted part.
 #[test]
 fn handles_go_along_with_the_last_movement_of_a_drag() {
-    let mut person = Person::at(LAPTOP);
-    open_sample(&mut person);
-    person.drag_on_video(RULE.0, RULE.1);
-    let (end, elsewhere) = (
-        person.find("Second end of the line"),
-        Point::new(300.0, 60.0),
-    );
-    let to = person.on_screen(elsewhere);
-    person.drag_heard_late(end, to);
-    let line = person.session().line();
-    assert!(has_line(&person, RULE.0, elsewhere), "{line:?}");
-
     let mut person = Person::at(LAPTOP);
     graph_the_sample(&mut person);
     person.click("Parabola");
@@ -161,13 +164,16 @@ fn handles_go_along_with_the_last_movement_of_a_drag() {
         person.drag(from, to);
         let right = place_of_handles(&person);
         person.click("Undo");
-        assert_eq!(person.session().project(), &before, "{name}");
         assert_ne!(place_of_handles(&person), right, "{name}");
-        person.drag_heard_late(from, to);
-        let found = place_of_handles(&person);
-        let is_right = found.iter().zip(right).all(|(a, b)| (a - b).abs() < 0.01);
-        assert!(is_right, "{name}: {found:?}, not {right:?}");
-        person.click("Undo");
+        for is_finger in [false, true] {
+            assert_eq!(person.session().project(), &before, "{name}");
+            person.drag_heard_late(from, to, is_finger);
+            let found = place_of_handles(&person);
+            let is_right = found.iter().zip(right).all(|(a, b)| (a - b).abs() < 0.01);
+            let name = format!("{name}, {is_finger}");
+            assert!(is_right, "{name}: {found:?}, not {right:?}");
+            person.click("Undo");
+        }
     }
 }
 

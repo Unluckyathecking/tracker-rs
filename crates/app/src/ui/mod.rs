@@ -144,6 +144,8 @@ impl Window {
             return;
         };
         timeline::show(ui, session, &self.screen);
+        // Each clip has ids of its own, so that a drag in one never goes on in the next.
+        let clip = self.clip;
         let width = ui.available_width();
         let margin = if theme::is_short(ui) { 5 } else { 12 };
         let card = Frame::new()
@@ -160,7 +162,9 @@ impl Window {
                 .frame(card)
                 .default_size(0.5 * width)
                 .size_range(300.0_f32.min(0.5 * width)..=(width - 240.0).max(0.5 * width))
-                .show(ui, |ui| chart::show(ui, session, &mut self.screen));
+                .show(ui, |ui| {
+                    ui.push_id(clip, |ui| chart::show(ui, session, &mut self.screen));
+                });
             if theme::is_short(ui) && session.left_out().is_some() {
                 let card = Frame::new().fill(theme::palette(ui).panel).inner_margin(4);
                 Panel::bottom("left out")
@@ -172,7 +176,9 @@ impl Window {
         CentralPanel::default()
             .frame(Frame::new().fill(surround).inner_margin(6))
             .show(ui, |ui| {
-                video::show(ui, session, &mut self.screen, &mut self.tools)
+                ui.push_id(clip, |ui| {
+                    video::show(ui, session, &mut self.screen, &mut self.tools);
+                });
             });
     }
 

@@ -4,9 +4,19 @@ use super::remarks::Headline;
 use super::touch::Drag;
 use crate::model::{Pictures, Session, for_screen};
 use eframe::egui::{
-    ColorImage, Context, Event, Key, TextureHandle, TextureId, TextureOptions, Vec2, vec2,
+    ColorImage, Context, Event, Key, PointerButton, TextureHandle, TextureId, TextureOptions, Vec2,
+    vec2,
 };
 use tracker_core::geom::Point;
+
+#[derive(Clone, Copy, Debug)]
+pub struct Press {
+    pub button: PointerButton,
+    /// [`Screen::first_end`] from when it went down.
+    pub first_end: Option<Point>,
+    /// What it did has been given up, and what is left of it means nothing.
+    pub is_given_up: bool,
+}
 
 #[derive(Default)]
 pub struct Screen {
@@ -20,13 +30,11 @@ pub struct Screen {
     pub cross: Option<Point>,
     /// The first end of a line, while the second is being chosen.
     pub first_end: Option<Point>,
-    /// The same, from when the button went down.
-    pub first_before: Option<Point>,
     /// The button is down on the video or on a handle there. The picture stays until it
     /// is let go, or the pointer would mean something in another one.
     pub is_held: bool,
-    /// The button is still down, but what it did has been given up.
-    pub is_given_up: bool,
+    /// The button that went down on the video, until it is up again.
+    pub press: Option<Press>,
     /// What is being dragged with a tool from the list.
     pub drag: Option<Drag>,
     /// The length has just been drawn and needs a number.
