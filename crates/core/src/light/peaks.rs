@@ -60,8 +60,10 @@ pub struct Peaks {
 /// Half the full width at half height, for a bell curve of unit spread.
 const HALF_WIDTH: f64 = 1.177_410_022_515_474_7;
 
-/// Find the bright lines that stand clear of the noise. Two lines too close to
-/// show separate tops count as one.
+/// Find the bright lines that stand clear of the noise.
+///
+/// Two lines too close together to show separate tops count as one, placed between
+/// them, and no note can say when. A peak wider than the others may be such a pair.
 pub fn peaks(profile: &Profile, channel: Channel) -> Peaks {
     let values: Vec<f64> = profile.points.iter().map(|p| p.light.of(channel)).collect();
     let found = find(&values);
@@ -99,10 +101,10 @@ fn notes(peaks: &[Peak], failed: usize, found: &Found) -> Vec<String> {
             "Peaks seen but not measured, because their shape is not clear enough: {failed}."
         ));
     }
-    if found.too_close {
+    if found.fringes && (found.mostly_low || failed > 0) {
         notes.push(
-            "The brightness rises and falls evenly, but the peaks are too close together to be \
-             measured. Film closer, so that they are at least 15 pixels apart."
+            "The brightness rises and falls evenly, but some peaks are too close together to be \
+             measured. Film closer, so that they are at least 18 pixels apart."
                 .into(),
         );
     }

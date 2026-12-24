@@ -150,6 +150,37 @@ fn a_grating_is_not_an_even_scale() {
 }
 
 #[test]
+fn a_spread_too_uneven_and_a_misplaced_mark_are_both_noted() {
+    let lines = [404.66, 435.83, 546.07, 576.96, 579.07];
+    // 1000 lines a millimetre, with the camera turned to face the middle, and a
+    // glass prism, which bends light by an amount that goes as 1 / wavelength^2.
+    let strong = |w: f64| 2300.0 * ((w / 1000.0).asin() - 0.492f64.asin()).tan();
+    let prism = |w: f64| 1600.0 - 2.5e8 / (w * w);
+    // On a weaker grating the second mark is put ten pixels off.
+    let misplaced = |w: f64| place(w) + if w == 435.83 { 10.0 } else { 0.0 };
+    type Place<'a> = &'a dyn Fn(f64) -> f64;
+    let cases: [(&str, Place); 3] = [
+        ("strong grating", &strong),
+        ("prism", &prism),
+        ("misplaced", &misplaced),
+    ];
+    let mut rng = Noise::new(10);
+    for (name, place) in cases {
+        let mut noted = [0, 0];
+        for _ in 0..200 {
+            let five = lines.map(|w| mark(place(w) + 0.1 * rng.gaussian(), 0.1, w));
+            let four = [five[0], five[1], five[2], five[4]];
+            for (count, marks) in noted.iter_mut().zip([&four[..], &five[..]]) {
+                let notes = WavelengthScale::new(marks).unwrap().notes;
+                *count += u32::from(says(&notes, "spread very unevenly"));
+                assert!(!says(&notes, "wrong line"), "{name} {notes:?}");
+            }
+        }
+        assert!(noted.iter().all(|n| *n >= 190), "{name} {noted:?}");
+    }
+}
+
+#[test]
 fn wavelengths_beyond_the_marks_are_flagged() {
     let mut rng = Noise::new(9);
     let (mut inside, mut worst) = (0, 0.0f64);
@@ -170,6 +201,9 @@ fn wavelengths_beyond_the_marks_are_flagged() {
     let marks = [5.0, 60.0, 110.0, 230.0].map(|x| mark(x, 0.2, truth(x)));
     let scale = WavelengthScale::new(&marks).unwrap();
     assert!(scale.at(Measured::new(440.0, 0.2)).unwrap().beyond_marks);
+    assert_eq!(scale.at(Measured::new(480.0, 0.2)), None);
+    let marks = [5.0, 60.0, 110.0, 170.0, 230.0].map(|x| mark(x, 0.2, truth(x)));
+    let scale = WavelengthScale::new(&marks).unwrap();
     assert_eq!(scale.at(Measured::new(480.0, 0.2)), None);
 }
 
