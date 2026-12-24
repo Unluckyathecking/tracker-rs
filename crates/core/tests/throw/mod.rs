@@ -111,6 +111,8 @@ impl Coverage {
         share
     }
 
+    // Nor does every file hold all its shares to the same limits.
+    #[allow(dead_code)]
     pub fn check(&self, name: &str) {
         let share = self.share(name);
         assert!((0.92..=0.98).contains(&share), "{name}: {share}");
