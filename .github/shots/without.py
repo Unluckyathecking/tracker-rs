@@ -116,6 +116,12 @@ PIECES = [
     ("no word that the marks go", PROMPT, "if session.drops_marks() =>", "if false && session.drops_marks() =>"),
     ("the marks go for any line", LENGTH, "self.is_drafting() && !self.project().calibration.marks_between.is_empty()", "!self.project().calibration.marks_between.is_empty()"),
     ("the graph is spoken of too early", PROMPT, "if session.can_go_to(Step::Graph) {", "if true {"),
+    ("the picture moves under the button", VIDEO, "is_down && before.width()", "false && is_down && before.width()"),
+    ("the picture moves as the button is let go", VIDEO, "screen.is_held || pressed", "pressed"),
+    ("the picture moves as the button goes down", VIDEO, "screen.is_held || pressed.is_some_and(|at| before.contains(at))", "{\n            let _ = (pressed, before);\n            screen.is_held\n        }"),
+    ("the picture stays when the graph comes", VIDEO, "is_down && before.width() == now.width()", "is_down"),
+    ("no plural units", "crates/app/src/model/length.rs", '"cm" | "cms" | ', '"cm" | '),
+    ("no unit written out", "crates/app/src/model/length.rs", '"centimetre" | "centimetres" | "centimeter" | "centimeters"', '"centimetre"'),
 ]
 
 TESTS = ["--lib", "--test", "length_line", "--test", "distance", "--test", "units", "--test", "tape", "--test", "flow", "--test", "command"]
