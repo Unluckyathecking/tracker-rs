@@ -58,42 +58,40 @@ pub struct State {
 /// the positions set their relative weights; the overall noise level comes from
 /// the scatter about the fits when there are enough points to judge it.
 pub fn differentiate(samples: &[Sample], window: usize) -> Vec<State> {
+    differentiate_runs(&[samples], window).concat()
+}
+
+/// As [`differentiate`], for an object followed from several clicks. The points of a
+/// run share the error of its click, so there can be a small step between one run
+/// and the next, and no window reaches across. The noise level is judged from all
+/// the runs together, since a short one says too little about its own.
+///
+/// Gives the states of each run in turn.
+pub fn differentiate_runs<R: AsRef<[Sample]>>(runs: &[R], window: usize) -> Vec<Vec<State>> {
     let window = window.clamp(MIN_WINDOW, MAX_WINDOW);
-    let samples: Vec<Sample> = samples.iter().copied().filter(is_usable).collect();
-    let axis = |value: fn(&Sample) -> (f64, f64)| -> Vec<[Option<Measured>; 3]> {
-        let typical = median(samples.iter().map(|s| value(s).1).collect());
-        let points: Vec<Datum> = samples
-            .iter()
-            .map(|s| {
-                let (value, sigma) = value(s);
-                Datum {
-                    time: s.time,
-                    value,
-                    // One point claiming perfection must not outweigh the rest.
-                    sigma: sigma.max(typical / 100.0).max(1e-12),
-                }
-            })
-            .collect();
-        along_axis(&points, window)
-    };
-    let xs = axis(|s| (s.position.x, s.cov.sigma_x()));
-    let ys = axis(|s| (s.position.y, s.cov.sigma_y()));
-    let pair = |x: Option<Measured>, y: Option<Measured>| Some(Vector { x: x?, y: y? });
-    samples
+    let runs: Vec<Vec<Sample>> = runs
         .iter()
+        .map(|run| run.as_ref().iter().copied().filter(is_usable).collect())
+        .collect();
+    let xs = along_axis(&runs, window, |s| (s.position.x, s.cov.sigma_x()));
+    let ys = along_axis(&runs, window, |s| (s.position.y, s.cov.sigma_y()));
+    let pair = |x: Option<Measured>, y: Option<Measured>| Some(Vector { x: x?, y: y? });
+    let state = |(s, (x, y)): (&Sample, (&Derivatives, &Derivatives))| State {
+        time: s.time,
+        position: pair(x[0], y[0]).unwrap_or_default(),
+        velocity: pair(x[1], y[1]),
+        acceleration: pair(x[2], y[2]),
+    };
+    runs.iter()
         .zip(xs.iter().zip(&ys))
-        .map(|(s, (x, y))| State {
-            time: s.time,
-            position: pair(x[0], y[0]).unwrap_or_default(),
-            velocity: pair(x[1], y[1]),
-            acceleration: pair(x[2], y[2]),
-        })
+        .map(|(run, (x, y))| run.iter().zip(x.iter().zip(y)).map(state).collect())
         .collect()
 }
 
-fn is_usable(s: &Sample) -> bool {
+/// Whether [`differentiate`] keeps a sample.
+pub(crate) fn is_usable(s: &Sample) -> bool {
     let c = s.cov;
-    s.time.is_finite() && s.position.is_finite() && (c.xx + c.xy + c.yy).is_finite()
+    s.time.is_finite() && s.position.is_finite() && (c.xx + c.xy.abs() + c.yy).is_finite()
 }
 
 fn median(mut values: Vec<f64>) -> f64 {
@@ -114,8 +112,52 @@ struct Quadratic {
     chi2: f64,
 }
 
-fn along_axis(points: &[Datum], window: usize) -> Vec<[Option<Measured>; 3]> {
-    let noise = noise_factor(points);
+/// Value, slope and second derivative at one point.
+type Derivatives = [Option<Measured>; 3];
+
+fn along_axis(
+    runs: &[Vec<Sample>],
+    window: usize,
+    value: impl Fn(&Sample) -> (f64, f64),
+) -> Vec<Vec<Derivatives>> {
+    let least = least_sigma(runs.iter().flatten().map(&value));
+    let runs: Vec<Vec<Datum>> = runs
+        .iter()
+        .map(|run| {
+            let datum = |s: &Sample| {
+                let (value, sigma) = value(s);
+                Datum {
+                    time: s.time,
+                    value,
+                    sigma: sigma.max(least),
+                }
+            };
+            run.iter().map(datum).collect()
+        })
+        .collect();
+    let noise = noise_factor(&runs);
+    runs.iter()
+        .map(|points| derivatives(points, window, noise))
+        .collect()
+}
+
+/// One point claiming perfection must not outweigh the rest. Lengths may be in any
+/// unit, so what is small has to be judged from the points themselves.
+fn least_sigma(points: impl Iterator<Item = (f64, f64)>) -> f64 {
+    const ROUNDING: f64 = 1e-12;
+    let (values, sigmas): (Vec<f64>, Vec<f64>) = points.unzip();
+    let typical = median(sigmas);
+    let largest = values.iter().fold(0.0, |most: f64, v| most.max(v.abs()));
+    if typical > 0.0 {
+        typical / 100.0
+    } else if largest > 0.0 {
+        ROUNDING * largest
+    } else {
+        ROUNDING
+    }
+}
+
+fn derivatives(points: &[Datum], window: usize, noise: f64) -> Vec<Derivatives> {
     (0..points.len())
         .map(|i| {
             let here = Measured::new(points[i].value, points[i].sigma * noise);
@@ -147,11 +189,11 @@ fn nearest(points: &[Datum], i: usize, window: usize) -> &[Datum] {
 }
 
 /// How much larger the real scatter is than the stated uncertainties.
-fn noise_factor(points: &[Datum]) -> f64 {
+fn noise_factor(runs: &[Vec<Datum>]) -> f64 {
+    let long = || runs.iter().filter(|run| run.len() >= NOISE_WINDOW);
     // Overlapping windows are fine for an average.
-    let groups: Vec<&[Datum]> = (0..points.len())
-        .map(|i| nearest(points, i, NOISE_WINDOW))
-        .filter(|g| g.len() == NOISE_WINDOW)
+    let groups: Vec<&[Datum]> = long()
+        .flat_map(|run| (0..run.len()).map(|i| nearest(run, i, NOISE_WINDOW)))
         .collect();
     let span = |g: &[Datum]| g[g.len() - 1].time - g[0].time;
     let usual = median(groups.iter().map(|g| span(g)).collect());
@@ -168,7 +210,8 @@ fn noise_factor(points: &[Datum]) -> f64 {
     }
     // No track is free of error, even one that never moves.
     const LEAST: f64 = 0.1;
-    (chi2 / freedom).sqrt().max(LEAST) * small_sample_widening(points.len() - 3)
+    let spare = long().map(|run| run.len() - 3).sum();
+    (chi2 / freedom).sqrt().max(LEAST) * small_sample_widening(spare)
 }
 
 fn quadratic(points: &[Datum], at: f64) -> Option<Quadratic> {
@@ -349,6 +392,61 @@ mod tests {
             );
             assert!(s.position.x.sigma < 1.2 * usual);
         }
+    }
+
+    #[test]
+    fn the_unit_of_length_makes_no_difference() {
+        let mut rng = Noise::new(13);
+        let noisy: Vec<(f64, Point)> = uneven_times(20, &mut rng)
+            .iter()
+            .map(|t| {
+                let error = Point::new(rng.gaussian(), rng.gaussian()) * 0.002;
+                (*t, throw(*t) + error)
+            })
+            .collect();
+        let found = |unit: f64| {
+            let samples: Vec<Sample> = noisy
+                .iter()
+                .map(|(t, place)| sample(*t, *place * unit, 0.001 * unit))
+                .collect();
+            differentiate(&samples, 7)[9].acceleration.unwrap().y
+        };
+        let usual = found(1.0);
+        // Atoms, and planets.
+        for unit in [1e-12, 1e12] {
+            let (value, sigma) = (found(unit).value / unit, found(unit).sigma / unit);
+            assert!(
+                (value / usual.value - 1.0).abs() < 1e-6,
+                "{value} {usual:?}"
+            );
+            assert!(
+                (sigma / usual.sigma - 1.0).abs() < 1e-6,
+                "{sigma} {usual:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn runs_with_steps_between_them_are_as_good_as_one() {
+        let step = Point::new(3.0, -2.0);
+        let run = |from: i32, to: i32, step: Point| -> Vec<Sample> {
+            let at = |i| f64::from(i) / 30.0;
+            (from..to)
+                .map(|i| sample(at(i), throw(at(i)) + step, 0.001))
+                .collect()
+        };
+        let runs = [
+            run(0, 12, Point::default()),
+            run(12, 16, step),
+            run(16, 18, step),
+        ];
+        let states = differentiate_runs(&runs, 7);
+        assert_eq!(states.iter().map(Vec::len).collect::<Vec<_>>(), [12, 4, 2]);
+        for state in states[..2].concat() {
+            assert!((state.velocity.unwrap().y.value - (4.0 + G * state.time)).abs() < 1e-8);
+            assert!((state.acceleration.unwrap().y.value - G).abs() < 1e-6);
+        }
+        assert!(states[2].iter().all(|s| s.velocity.is_none()));
     }
 
     #[test]

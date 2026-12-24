@@ -10,7 +10,7 @@ use std::f64::consts::TAU;
 /// Times must count from the first point.
 pub fn start(model: Model, data: &[Datum]) -> Option<DVector<f64>> {
     let span = data.iter().map(|d| d.time).fold(0.0, f64::max);
-    if span <= 0.0 {
+    if intervals(data).is_empty() {
         return None;
     }
     match model {
@@ -95,13 +95,22 @@ fn best(waves: impl Iterator<Item = Wave>) -> Option<Wave> {
 /// points without gaps. Gaps make the misfit swing faster with frequency, so
 /// step in proportion to the time actually covered.
 fn turn_step(data: &[Datum], span: f64) -> f64 {
-    0.25 * (data.len() - 1) as f64 * usual_interval(data) / span
+    let gaps = intervals(data);
+    0.25 * gaps.len() as f64 * gaps[gaps.len() / 2] / span
 }
 
 fn usual_interval(data: &[Datum]) -> f64 {
-    let mut gaps: Vec<f64> = data.windows(2).map(|w| w[1].time - w[0].time).collect();
-    gaps.sort_by(f64::total_cmp);
+    let gaps = intervals(data);
     gaps[gaps.len() / 2]
+}
+
+/// Times from one point to the next, shortest first. Points at the same time have
+/// none between them.
+fn intervals(data: &[Datum]) -> Vec<f64> {
+    let gaps = data.windows(2).map(|w| w[1].time - w[0].time);
+    let mut gaps: Vec<f64> = gaps.filter(|gap| *gap > 0.0).collect();
+    gaps.sort_by(f64::total_cmp);
+    gaps
 }
 
 /// From a third of a turn in the whole clip up to three points a turn.
