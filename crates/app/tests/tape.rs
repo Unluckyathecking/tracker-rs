@@ -28,6 +28,7 @@ fn take_tape(person: &mut Person<'_>) {
     person.type_text("ruler");
     person.press(Key::Enter);
     assert_eq!(person.session().in_hand(), Some("tape"));
+    person.wait("the picture", |p| p.window.state().is_up_to_date());
 }
 
 #[test]

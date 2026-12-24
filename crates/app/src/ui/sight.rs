@@ -332,9 +332,6 @@ impl Sight {
     /// A slow computer hears of several at once, and of where the pointer went after.
     pub fn listen(&mut self, ui: &Ui, session: &mut Session) -> Vec<(Press, Pos2)> {
         self.has_listened = true;
-        // The person has read that something did not count, and gone elsewhere.
-        self.refused
-            .take_if(|refused| refused.is_read() && refused.frame != session.frame());
         self.keep_to_one_picture(ui.ctx(), session);
         let mut ended = Vec::new();
         let mut is_after = false;
@@ -373,6 +370,10 @@ impl Sight {
                 ended.push((Press { act, ..press }, pos));
             }
         }
+        // Nothing else asks once a handle has been let go.
+        let has_moved = |(press, _): &(Press, Pos2)| press.has_moved && press.act.on.is_some();
+        let has_moved = ended.iter().any(has_moved);
+        self.stop_saying(|refused| has_moved || refused.frame != session.frame());
         ended
     }
 
@@ -469,10 +470,19 @@ impl Sight {
             self.refuse(ctx, session, act, Why::Changed);
             return None;
         } else {
-            // What the person cannot have read yet stays, for others were lost.
-            self.refused.take_if(|refused| refused.is_read());
+            self.stop_saying(|_| true);
         }
         act.on
+    }
+
+    /// The person has gone on, so what did not count need not be said any more. What
+    /// they cannot have read yet stays, for others were lost. So does everything while
+    /// the button is down, for the picture may move when the words go.
+    fn stop_saying(&mut self, has_gone_on: impl Fn(&Refused) -> bool) {
+        if self.press.is_none() {
+            self.refused
+                .take_if(|refused| refused.is_read() && has_gone_on(refused));
+        }
     }
 
     pub fn has_refused(&self) -> bool {

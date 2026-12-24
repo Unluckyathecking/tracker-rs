@@ -66,7 +66,13 @@ fn hold(
     let Some(press) = screen.sight.press() else {
         return;
     };
-    let Some(on) = with_picture(ui, session, screen, press.act) else {
+    // A handle can be moved where there is no picture.
+    let on = if response.is_pointer_button_down_on() {
+        with_picture(ui, session, screen, press.act)
+    } else {
+        screen.sight.allows(ui.ctx(), session, press.act)
+    };
+    let Some(on) = on else {
         give_up(session, screen, tools);
         return;
     };
@@ -94,7 +100,7 @@ fn let_go(
     press: Press,
     to: Pos2,
 ) {
-    let Some(on) = with_picture(ui, session, screen, press.act) else {
+    let Some(on) = screen.sight.allows(ui.ctx(), session, press.act) else {
         give_up(session, screen, tools);
         return;
     };
@@ -113,9 +119,11 @@ fn let_go(
             sight.refuse(ui.ctx(), session, press.act, Why::Early);
         }
     } else if was_dragging || is_far {
-        let (from, to) = (on.view.to_video(press.from), on.view.to_video(to));
-        let frame = on.frame;
-        tools.touch(session, Touch::Drop { frame, from, to });
+        if with_picture(ui, session, screen, press.act).is_some() {
+            let (from, to) = (on.view.to_video(press.from), on.view.to_video(to));
+            let frame = on.frame;
+            tools.touch(session, Touch::Drop { frame, from, to });
+        }
     } else {
         let at = on.view.to_video(to);
         click(ui, session, screen, tools, press.act, at);

@@ -2,6 +2,7 @@
 //! the rest of the window does. The tape measure stands for all of them.
 
 use super::*;
+use crate::gap::MISSING;
 use tracker_app::model::Aim;
 
 const FAR: Point = Point { x: 50.0, y: 10.0 };
@@ -167,5 +168,26 @@ fn moving_the_end_of_a_tape_makes_no_other() {
         click(&mut person, FAR);
         click(&mut person, HERE);
         assert_eq!((tapes(&person), lost(&person)), (1, 0), "slow {is_slow}");
+    }
+}
+
+/// The tape itself can be seen there, so it can be moved.
+#[test]
+fn the_end_of_a_tape_moves_in_a_frame_without_a_picture() {
+    for is_slow in [false, true] {
+        let mut person = with_one_tape(is_slow);
+        for _ in 0..MISSING {
+            person.press(Key::PageDown);
+            draw(&mut person);
+        }
+        assert_eq!(person.session().frame(), MISSING);
+        let before = person.session().project().clone();
+        person.drag_on_video(THERE, FAR);
+        assert_ne!(person.session().project(), &before);
+        assert_eq!((tapes(&person), lost(&person)), (1, 0), "slow {is_slow}");
+        // But there is nothing to measure.
+        draw(&mut person);
+        person.drag_on_video(Point::new(25.0, 40.0), Point::new(55.0, 40.0));
+        assert_eq!((tapes(&person), lost(&person)), (1, 1), "slow {is_slow}");
     }
 }
