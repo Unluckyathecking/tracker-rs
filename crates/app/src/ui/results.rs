@@ -8,8 +8,8 @@ use crate::model::{
     Kind, Remark, Session, curve_hint, curve_name, equation, main_parameter, parameters,
 };
 use eframe::egui::{
-    Button, Color32, FontId, RichText, ScrollArea, Slider, TextStyle, Ui, Vec2,
-    containers::menu::MenuButton, vec2,
+    Button, Color32, FontId, RichText, ScrollArea, Slider, Ui, Vec2, containers::menu::MenuButton,
+    vec2,
 };
 use tracker_core::fit::{Fit, Model};
 use tracker_core::kinematics::{MAX_WINDOW, MIN_WINDOW};
@@ -28,8 +28,6 @@ const GRAPH: f32 = 310.0;
 /// With this much width the main number has its name beside it.
 const NAMED: f32 = 440.0;
 
-const MORE_DETAIL: &str = "More detail";
-
 pub fn show(ui: &mut Ui, session: &mut Session, screen: &mut Screen, room: f32) {
     let top = ui.cursor().top();
     curves(ui, session);
@@ -42,25 +40,17 @@ pub fn show(ui: &mut Ui, session: &mut Session, screen: &mut Screen, room: f32) 
     };
     let headline = screen.headline.as_ref().or(here.as_ref());
     let cut = headline.is_some_and(|headline| headline.is_cut);
-    let mut has_button = has_detail(session, &remarks, cut);
     ui.horizontal_wrapped(|ui| {
         main_number(ui, session);
-        // After a long number it would take a row of its own from the graph.
-        let can_go_below = is_short(ui) && here.is_some();
-        if has_button && (!can_go_below || has_room_for_button(ui)) {
-            more_detail(ui, screen, open);
-            has_button = false;
+        if has_detail(session, &remarks, cut) {
+            let button = Button::selectable(open, RichText::new("More detail").small());
+            if ui.add(button.frame_when_inactive(true)).clicked() {
+                screen.detail = Some(!open);
+            }
         }
     });
     if let Some(headline) = here {
-        if has_button {
-            ui.horizontal(|ui| {
-                more_detail(ui, screen, open);
-                headline.show(ui);
-            });
-        } else {
-            headline.show(ui);
-        }
+        headline.show(ui);
     }
     if !is_short(ui) {
         left_out(ui, session);
@@ -72,20 +62,6 @@ pub fn show(ui: &mut Ui, session: &mut Session, screen: &mut Screen, room: f32) 
         let height = room_for_detail(ui, room, ui.cursor().top() - top, is_asked_for);
         detail(ui, session, rest, height);
     }
-}
-
-/// Shows the explanations, or hides them again.
-fn more_detail(ui: &mut Ui, screen: &mut Screen, open: bool) {
-    let button = Button::selectable(open, RichText::new(MORE_DETAIL).small());
-    if ui.add(button.frame_when_inactive(true)).clicked() {
-        screen.detail = Some(!open);
-    }
-}
-
-fn has_room_for_button(ui: &Ui) -> bool {
-    let left = ui.available_size_before_wrap().x - 2.0 * ui.spacing().button_padding.x;
-    let font = TextStyle::Small.resolve(ui.style());
-    fits(ui, MORE_DETAIL, font, left)
 }
 
 /// How high the explanations may be, below other things that are this high. What had to
