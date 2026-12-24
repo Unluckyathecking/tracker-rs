@@ -160,6 +160,24 @@ mod tests {
         samples.sum::<f64>() / 36.0
     }
 
+    /// Every value of a picture in the order it is stored, before noise and rounding.
+    fn slow_picture(scene: &Scene, pose: Pose) -> Vec<f64> {
+        let mut values = Vec::new();
+        for (plane, size) in [(0, 1), (1, 2), (2, 2)] {
+            for j in 0..scene.height.div_ceil(size) {
+                for i in 0..scene.width.div_ceil(size) {
+                    let corner = Point::new((i * size) as f64, (j * size) as f64);
+                    values.push(slow(scene, pose, plane, corner, size as f64));
+                }
+            }
+        }
+        values
+    }
+
+    fn stored(value: f64) -> u8 {
+        value.round().clamp(0.0, 255.0) as u8
+    }
+
     #[test]
     fn a_picture_is_drawn_as_the_slow_way_would() {
         let sides = [(641, 479), (64, 48), (1, 1)];
@@ -174,16 +192,40 @@ mod tests {
                 };
                 let centre = Point::new(30.25 + 9.0 * k as f64, 22.75);
                 let pose = Pose { centre, angle: 0.4 };
-                let image = scene.render(pose, 0);
-                for (plane, size) in [(0, 1), (1, 2), (2, 2)] {
-                    let (seen, w, _) = image.plane(plane);
-                    for (n, value) in seen.iter().enumerate() {
-                        let corner = Point::new((n % w * size) as f64, (n / w * size) as f64);
-                        let slow = slow(&scene, pose, plane, corner, size as f64);
-                        assert_eq!(*value, slow.round().clamp(0.0, 255.0) as u8);
-                    }
-                }
+                let slow: Vec<u8> = slow_picture(&scene, pose).into_iter().map(stored).collect();
+                assert!(scene.render(pose, 0).data == slow, "{width} {post:?}");
             }
         }
+    }
+
+    #[test]
+    fn noise_and_blur_are_added_as_the_slow_way_would() {
+        let scene = Scene {
+            width: 65,
+            height: 47,
+            ball: [200.0, 90.0, 170.0],
+            marking: [60.0, 150.0, 110.0],
+            background: [90.0, 120.0, 140.0],
+            noise: 3.0,
+            post: Some((40.4, 48.7)),
+            ..Scene::default()
+        };
+        let poses = [0.0, 1.0, 2.0].map(|k| Pose {
+            centre: Point::new(30.25 + 2.5 * k, 22.75 - k),
+            angle: 0.4 + 0.1 * k,
+        });
+        let noisy = |values: Vec<f64>| -> Vec<u8> {
+            let mut noise = Noise::new(7);
+            let add = |value| stored(value + scene.noise * noise.gaussian());
+            values.into_iter().map(add).collect()
+        };
+        let still = noisy(slow_picture(&scene, poses[0]));
+        assert!(scene.render(poses[0], 7).data == still, "still");
+
+        // The camera adds up pictures that are already whole numbers.
+        let seen = poses.map(|pose| slow_picture(&scene, pose));
+        let mean = |k: usize| seen.iter().map(|p| f64::from(stored(p[k]))).sum::<f64>() / 3.0;
+        let blurred = noisy((0..seen[0].len()).map(mean).collect());
+        assert!(scene.render_blurred(&poses, 7).data == blurred, "blurred");
     }
 }
