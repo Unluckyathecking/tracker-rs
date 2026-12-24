@@ -18,7 +18,7 @@ mod words;
 mod work;
 
 pub use colour::{Shown, for_screen};
-pub use desk::{Busy, Desk, Leaving, Request};
+pub use desk::{Busy, Copying, Desk, Leaving, Request};
 pub use graph::{Dot, Graph, Kind, Way};
 pub use history::History;
 pub use job::{Clip, Engine, Job, News, NoVideo, Opened, Picture, Version, is_project};

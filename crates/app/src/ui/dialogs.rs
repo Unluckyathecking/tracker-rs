@@ -1,16 +1,19 @@
 //! Questions and notes that take over the window for a moment.
 
+use super::share;
 use super::theme::palette;
 use super::toolbox::Toolbox;
 use super::widgets::main_button;
 use crate::NAME;
-use crate::model::{Desk, Leaving, Request};
+use crate::model::{Copying, Desk, Leaving, Request};
 use eframe::egui::{Context, Frame, Grid, Id, Modal, ModalResponse, RichText, ScrollArea, Ui};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Dialog {
     About,
     Keys,
+    /// Before the project and its video are saved in one file.
+    Share,
     Tools,
 }
 
@@ -23,12 +26,15 @@ pub fn show(ctx: &Context, desk: &mut Desk, dialog: &mut Option<Dialog>, tools: 
         leaving(ctx, desk);
     } else if desk.missing().is_some() {
         missing(ctx, desk);
+    } else if *dialog == Some(Dialog::Share) {
+        share::ask(ctx, desk, dialog);
     } else if let Some(shown) = *dialog {
         let response = modal(ctx, |ui| {
             let mut is_done = false;
             match shown {
                 Dialog::About => about(ui),
                 Dialog::Keys => keys(ui),
+                Dialog::Share => {}
                 Dialog::Tools => {
                     let session = desk.session_mut();
                     is_done = session.is_none_or(|session| tools.choose(ui, session));
@@ -43,7 +49,7 @@ pub fn show(ctx: &Context, desk: &mut Desk, dialog: &mut Option<Dialog>, tools: 
     }
 }
 
-fn modal<R>(ctx: &Context, content: impl FnOnce(&mut Ui) -> R) -> ModalResponse<R> {
+pub(super) fn modal<R>(ctx: &Context, content: impl FnOnce(&mut Ui) -> R) -> ModalResponse<R> {
     let width = (ctx.content_rect().width() - 80.0).min(500.0);
     let frame = Frame::popup(&ctx.global_style()).inner_margin(16);
     let modal = Modal::new(Id::unique("dialog")).frame(frame);
@@ -89,11 +95,22 @@ fn still_saving(ctx: &Context, desk: &mut Desk) {
         Some(Leaving::Quit) => ("The window closes", "Close without waiting"),
         _ => ("The other one opens", "Open without waiting"),
     };
+    let copying = desk.copying();
+    // Opening something else does not stop it.
+    let lost = match desk.leaving() {
+        Some(Leaving::Quit) => " If you do not wait, it is not saved.",
+        _ => "",
+    };
     let response = modal(ctx, |ui| {
         ui.heading("Still saving");
-        ui.label(format!(
-            "{then} as soon as your file is written. If you do not wait, what is new in it may be lost."
-        ));
+        ui.label(match copying {
+            Some(Copying { percent, .. }) => format!(
+                "Your file with the video in it is {percent} % done. {then} as soon as it is saved.{lost}"
+            ),
+            None => format!(
+                "{then} as soon as your file is written. If you do not wait, what is new in it may be lost."
+            ),
+        });
         ui.add_space(8.0);
         ui.horizontal_wrapped(|ui| {
             if ui.button(without).clicked() {

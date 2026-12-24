@@ -11,8 +11,10 @@ mod room;
 mod sample;
 mod saving;
 mod scene;
+mod share;
 mod shell;
 mod tell;
+mod unpacked;
 
 pub use engine::Native;
 pub use files::Question;

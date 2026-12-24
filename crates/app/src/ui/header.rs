@@ -2,7 +2,7 @@
 
 use super::dialogs::Dialog;
 use super::signs::{self, Sign};
-use super::theme::{is_short, on_header, palette};
+use super::theme::{is_short, on_header, palette, tighten};
 use super::toolbox::Toolbox;
 use super::widgets::{paint_sign, sign_button};
 use crate::NAME;
@@ -133,8 +133,11 @@ fn menu(ui: &mut Ui, desk: &mut Desk, dialog: &mut Option<Dialog>) {
         menu_style(ui.style_mut());
         ui.visuals_mut().widgets.active.bg_stroke = has_keyboard;
         ui.spacing_mut().button_padding = vec2(10.0, 4.0);
+        if is_short(ui) {
+            tighten(ui);
+        }
         ui.set_min_width(210.0);
-        files(ui, desk);
+        files(ui, desk, dialog);
         ui.separator();
         look(ui);
         ui.separator();
@@ -150,7 +153,7 @@ fn menu(ui: &mut Ui, desk: &mut Desk, dialog: &mut Option<Dialog>) {
     response.on_hover_text("Menu");
 }
 
-fn files(ui: &mut Ui, desk: &mut Desk) {
+fn files(ui: &mut Ui, desk: &mut Desk, dialog: &mut Option<Dialog>) {
     if ui.button("Open a video or project…").clicked() {
         desk.request(Request::AskWhatToOpen);
     }
@@ -166,6 +169,10 @@ fn files(ui: &mut Ui, desk: &mut Desk) {
         .clicked()
     {
         desk.request(Request::AskWhereToSave);
+    }
+    let share = Button::new("Save one file to hand in…");
+    if ui.add_enabled(desk.can_share(), share).clicked() {
+        *dialog = Some(Dialog::Share);
     }
     let graphed = desk.session_mut().is_some_and(|s| s.is_done(Step::Object));
     let table = Button::new("Save table for a spreadsheet…");

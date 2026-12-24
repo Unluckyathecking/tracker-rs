@@ -47,6 +47,13 @@ pub enum Job {
         text: String,
         to: PathBuf,
     },
+    /// Save the project and the open video in one file.
+    Share {
+        project: Box<Project>,
+        to: PathBuf,
+    },
+    /// Give up on the file that a video is being copied into.
+    StopCopying,
     /// Do something slow for a tool. It takes the place of the work before.
     Work(Work),
     StopWork,
@@ -81,6 +88,17 @@ pub enum News {
         version: Version,
     },
     TableSaved(PathBuf),
+    /// So much of the video, in hundredths, is in the file being written.
+    Copying(u8),
+    /// The project and its video are in this file, which has so many bytes.
+    Shared {
+        to: PathBuf,
+        size: u64,
+    },
+    /// This file was not written, because the user stopped it.
+    CopyStopped(PathBuf),
+    /// So much of the video, in hundredths, is out of the file being opened.
+    Unpacking(u8),
     /// The work of the tool with this key has ended.
     WorkDone {
         tool: &'static str,
