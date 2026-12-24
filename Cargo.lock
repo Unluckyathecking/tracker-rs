@@ -2963,6 +2963,7 @@ dependencies = [
  "egui_kittest",
  "egui_plot",
  "rfd",
+ "tempfile",
  "tracker-core",
 ]
 

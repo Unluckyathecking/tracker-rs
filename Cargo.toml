@@ -24,6 +24,8 @@ egui_plot = "0.39"
 rfd = { version = "0.18", default-features = false, features = ["xdg-portal"] }
 egui_kittest = "0.38"
 csv = "1.4"
+# Makes folders in the shared temporary folder that nobody can guess or prepare.
+tempfile = "3.27"
 
 [workspace.lints.rust]
 unsafe_code = "forbid"
