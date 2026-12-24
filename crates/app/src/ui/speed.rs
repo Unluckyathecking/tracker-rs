@@ -1,8 +1,14 @@
-//! The list that says how fast a slow-motion clip was filmed.
+//! Saying how fast a slow-motion clip was filmed: a list, or while the length is being set
+//! the speeds themselves.
+
+mod row;
+
+pub use row::show as beside_tape;
 
 use super::given::{Told, number};
 use super::prompt::select_all;
 use super::remarks::say;
+use super::screen::Screen;
 use super::theme::palette;
 use crate::model::Session;
 use eframe::egui::{
@@ -16,13 +22,15 @@ use eframe::egui::{
 /// Filming speeds that phones offer.
 const SPEEDS: [f64; 4] = [120.0, 240.0, 480.0, 960.0];
 
+const WHY: &str = "If the clip plays in slow motion, times are too long. Say how many frames a second it was filmed at.";
+
 const NOT_A_SPEED: &str =
     "This is not a speed, so nothing was set. Type one number from 1 to 100000, such as 240.";
 const TWO_MEANINGS: &str = "A comma before three digits can mean two things, so nothing was set. Use a point for the decimals, as in 29.97.";
 
-/// The box for a speed that is not in the list, while the list is open.
+/// The box for a speed that is not in the list, while it is in use.
 #[derive(Clone)]
-struct Other {
+pub struct Other {
     /// What was in it at first, which is nobody's choice.
     before: String,
     text: String,
@@ -37,7 +45,10 @@ impl Other {
     fn new(session: &Session) -> Self {
         let project = session.project();
         let rate = project.filmed_at.unwrap_or(project.clip.rate);
-        let before = number((rate * 1000.0).round() / 1000.0);
+        Self::saying(number((rate * 1000.0).round() / 1000.0))
+    }
+
+    fn saying(before: String) -> Self {
         Self {
             text: before.clone(),
             before,
@@ -87,13 +98,25 @@ fn speed(text: &str) -> Result<f64, &'static str> {
     is_sensible.then_some(rate).ok_or(NOT_A_SPEED)
 }
 
-pub fn button(ui: &mut Ui, session: &mut Session, told: &Told, is_short: bool) {
+/// The button for the list. What was typed beside the tape and not yet taken comes first:
+/// if that is no speed, the list opens to say so.
+pub fn button(
+    ui: &mut Ui,
+    session: &mut Session,
+    screen: &mut Screen,
+    told: &Told,
+    is_short: bool,
+) {
+    let typed = screen.speed.take();
+    let refused = typed.and_then(|mut other| (!other.take(session)).then_some(other));
     let id = Id::unique("another filming speed");
     // It closes from here, as what was typed may need a word first.
     let stay = MenuConfig::new().close_behavior(PopupCloseBehavior::IgnoreClicks);
     let menu = MenuButton::from_button(told.button(is_short)).config(stay);
     let before: Option<Other> = ui.data(|data| data.get_temp(id));
     let was_open = before.is_some();
+    let is_refused = refused.is_some();
+    let before = refused.or(before);
     let mut other = before.unwrap_or_else(|| Other::new(session));
     let (button, list) = menu.ui(ui, |ui| speeds(ui, session, &mut other));
     let popup = Popup::default_response_id(&button);
@@ -105,7 +128,8 @@ pub fn button(ui: &mut Ui, session: &mut Session, told: &Told, is_short: bool) {
         None => {}
     }
     // The button closes it too, without the mouse.
-    if was_open && !is_open && button.clicked() && !other.leave(session) {
+    let is_stuck = was_open && !is_open && button.clicked() && !other.leave(session);
+    if is_refused || is_stuck {
         Popup::open_id(ui.ctx(), popup);
         is_open = true;
     }
@@ -206,9 +230,8 @@ fn cover(ctx: &Context) -> Response {
 fn speeds(ui: &mut Ui, session: &mut Session, other: &mut Other) {
     let filmed_at = session.project().filmed_at;
     ui.set_max_width(250.0);
-    let why = "If the clip plays in slow motion, times are too long. Say how many frames a second it was filmed at.";
     // Outside the menu's own layout, which stretches the lines.
-    ui.vertical(|ui| ui.label(why));
+    ui.vertical(|ui| ui.label(WHY));
     ui.spacing_mut().button_padding = vec2(8.0, 4.0);
     let mut chosen = None;
     if ui
@@ -235,29 +258,43 @@ fn speeds(ui: &mut Ui, session: &mut Session, other: &mut Other) {
         ui.close();
     }
     if let Some(why) = other.refused {
-        ui.vertical(|ui| {
-            let why = say(ui, why, true);
-            // A screen reader reads it out.
-            ui.ctx()
-                .accesskit_node_builder(why.id, |node| node.set_live(Live::Assertive));
-        });
+        ui.vertical(|ui| refuse(ui, why));
     }
+}
+
+fn refuse(ui: &mut Ui, why: &str) {
+    let why = say(ui, why, true);
+    // A screen reader reads it out.
+    ui.ctx()
+        .accesskit_node_builder(why.id, |node| node.set_live(Live::Assertive));
 }
 
 /// Returns whether the keyboard has finished with the box.
 fn another(ui: &mut Ui, other: &mut Other) -> bool {
     let row = ui.horizontal(|ui| {
-        let edge = Stroke::new(1.0, palette(ui).line);
-        ui.visuals_mut().widgets.inactive.bg_stroke = edge;
         let label = ui.label("Other");
-        let field = TextEdit::singleline(&mut other.text)
-            .desired_width(64.0)
-            .char_limit(40);
-        let field = ui.add(field).labelled_by(label.id);
+        let field = field(ui, other, |text| text.desired_width(64.0));
         ui.label("a second");
-        field
+        field.labelled_by(label.id)
     });
     let field = row.inner;
+    let (enter, tab, shift) = ui.input(|i| {
+        let pressed = |key| i.key_pressed(key);
+        (pressed(Key::Enter), pressed(Key::Tab), i.modifiers.shift)
+    });
+    // It is the last in the list, so Tab leaves that too.
+    field.lost_focus() && (enter || (tab && (other.is_typed() || !shift)))
+}
+
+fn field(
+    ui: &mut Ui,
+    other: &mut Other,
+    looks: impl for<'t> FnOnce(TextEdit<'t>) -> TextEdit<'t>,
+) -> Response {
+    let edge = Stroke::new(1.0, palette(ui).line);
+    ui.visuals_mut().widgets.inactive.bg_stroke = edge;
+    let text = TextEdit::singleline(&mut other.text).char_limit(40);
+    let field = ui.add(looks(text));
     if std::mem::take(&mut other.wants_keyboard) {
         field.request_focus();
     }
@@ -272,12 +309,7 @@ fn another(ui: &mut Ui, other: &mut Other) -> bool {
     if field.changed() {
         other.refused = None;
     }
-    let (enter, tab, shift) = ui.input(|i| {
-        let pressed = |key| i.key_pressed(key);
-        (pressed(Key::Enter), pressed(Key::Tab), i.modifiers.shift)
-    });
-    // It is the last in the list, so Tab leaves that too.
-    field.lost_focus() && (enter || (tab && (other.is_typed() || !shift)))
+    field
 }
 
 #[cfg(test)]
