@@ -28,7 +28,7 @@ jobs:
         run: |
           sudo apt-get update -q > /dev/null
           sudo apt-get install -qy --no-install-recommends ffmpeg xvfb openbox xdotool x11-utils tesseract-ocr tesseract-ocr-eng \
-            python3-numpy python3-scipy python3-pil > /dev/null
+            python3-numpy python3-scipy python3-pil python3-pil.imagetk python3-tk fontconfig fonts-dejavu-core > /dev/null
           lscpu | grep -E '^(Model name|CPU\(s\))'
       - name: Make the clips
         run: |
@@ -40,5 +40,14 @@ jobs:
           for i in $(seq 50); do xdpyinfo > /dev/null 2>&1 && break; sleep 0.2; done
           xdpyinfo | grep dimensions
           openbox > /dev/null 2>&1 &
-      - name: Try the reading and clicking on plain windows
+      - name: Read a plain player
         run: /usr/bin/python3 window/rehearse.py "$RUNNER_TEMP/clips"
+      # A window of our own with the same words on its menus. It follows nothing.
+      - name: Drive a stand-in through the four checks
+        run: /usr/bin/python3 window/check.py "$RUNNER_TEMP/clips" 0.0.0 /usr/bin/python3 "$PWD/window/standin.py"
+      - name: See that the checks notice a stand-in that is a frame late
+        run: |
+          status=0
+          /usr/bin/python3 window/check.py "$RUNNER_TEMP/clips" 0.0.0 /usr/bin/python3 "$PWD/window/standin.py" late > late.txt || status=$?
+          grep '^check' late.txt
+          [ "$status" = 1 ] && grep -q '^check 1 .*FAILED' late.txt

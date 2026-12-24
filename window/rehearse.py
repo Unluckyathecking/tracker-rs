@@ -1,4 +1,4 @@
-"""Does reading and clicking work on this screen? Tried on a plain player and a plain button.
+"""Can the frame on show be read off this screen? Tried on a plain player.
 
     rehearse.py FOLDER
 """
@@ -33,23 +33,10 @@ def player(clip, frames):
     return bool(seen) and seen[-1] == frames - 1 and seen == sorted(seen) and np.hypot(place[0] - 100, place[1] - 80) < 2
 
 
-def button():
-    shown = subprocess.Popen(["xmessage", "-center", "-buttons", "Close:3,Search:7", "Point Mass"])
-    at = screen.wait(lambda: screen.find("Search"), 20)
-    if at:
-        screen.click(at)
-    try:
-        return shown.wait(10) == 7
-    except subprocess.TimeoutExpired:
-        shown.kill()
-        return False
-
-
 def main():
-    right = [player(Path(sys.argv[1]) / "steady.mp4", clips.LENGTHS["steady"]), button()]
-    print("frames read in order to the last:", "yes" if right[0] else "no")
-    print("button found by its word and clicked:", "yes" if right[1] else "no")
-    sys.exit(0 if all(right) else 1)
+    right = player(Path(sys.argv[1]) / "steady.mp4", clips.LENGTHS["steady"])
+    print("frames read in order to the last:", "yes" if right else "no")
+    sys.exit(0 if right else 1)
 
 
 main()
