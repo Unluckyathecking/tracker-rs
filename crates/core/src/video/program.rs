@@ -2,6 +2,7 @@
 
 use super::VideoError;
 use std::env;
+use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
@@ -21,15 +22,21 @@ pub fn find_ffmpeg() -> Result<PathBuf, VideoError> {
         .ok()
         .and_then(|exe| Some(exe.parent()?.join(NAME)));
     let path = env::var_os("PATH").unwrap_or_default();
-    let installed = env::split_paths(&path)
-        .chain(USUAL_PLACES.map(PathBuf::from))
-        .map(|dir| dir.join(NAME));
+    let installed = folders(&path).map(|dir| dir.join(NAME));
     named
         .into_iter()
         .chain(beside)
         .chain(installed)
         .find(|p| p.is_file())
         .ok_or(VideoError::NoFfmpeg)
+}
+
+/// Folders to search. An empty or relative entry in PATH means the current folder,
+/// where a download could leave a program of the same name.
+fn folders(path: &OsStr) -> impl Iterator<Item = PathBuf> {
+    env::split_paths(path)
+        .chain(USUAL_PLACES.map(PathBuf::from))
+        .filter(|dir| dir.is_absolute())
 }
 
 /// Formats that hold their own pictures. Playlists and scripts such as `concat`,
@@ -66,4 +73,18 @@ pub fn command() -> Result<Command, VideoError> {
         command.creation_flags(CREATE_NO_WINDOW);
     }
     Ok(command)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_current_folder_is_never_searched() {
+        let here = env::temp_dir();
+        let path = env::join_paths(["", ".", "bin"].map(PathBuf::from).iter().chain([&here]));
+        let found: Vec<_> = folders(&path.unwrap()).collect();
+        assert_eq!(found[0], here);
+        assert!(found.iter().all(|dir| dir.is_absolute()));
+    }
 }
