@@ -162,7 +162,7 @@ fn controls(ui: &mut Ui, session: &mut Session) {
             }
         }
         Aim::Object(_) if is_alert(session) => {
-            if main_button(ui, "Finish here").clicked() {
+            if ui.button("Finish here").clicked() {
                 session.finish();
             }
             ways(ui, session);

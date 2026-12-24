@@ -93,12 +93,34 @@ impl Dialogs {
             };
             match request {
                 Request::AskWhatToOpen | Request::AskForVideo => desk.open_file(path),
-                Request::AskWhereToSave => desk.save_to(path),
-                Request::AskWhereToPutTable => desk.save_table_to(path),
+                Request::AskWhereToSave => save(desk, path, PROJECT_ENDING, Desk::save_to),
+                Request::AskWhereToPutTable => save(desk, path, "csv", Desk::save_table_to),
                 Request::Quit => {}
             }
         }
     }
+}
+
+/// Save where the user chose. Some dialogs leave out the ending if the user does,
+/// and then the file could not be opened again.
+fn save(desk: &mut Desk, path: PathBuf, ending: &str, save: impl FnOnce(&mut Desk, PathBuf)) {
+    let has_ending = path
+        .extension()
+        .is_some_and(|e| e.eq_ignore_ascii_case(ending));
+    if has_ending {
+        return save(desk, path);
+    }
+    let mut name = path.into_os_string();
+    name.push(format!(".{ending}"));
+    let path = PathBuf::from(name);
+    // The dialog has not asked whether to replace this one.
+    if path.exists() {
+        desk.nothing_chosen();
+        let name = path.file_name().unwrap_or_default().to_string_lossy();
+        desk.notice = Some(format!("Not saved: there is already a file called {name}."));
+        return;
+    }
+    save(desk, path);
 }
 
 struct Unpark(Thread);
@@ -125,6 +147,32 @@ fn block_on<T>(future: impl Future<Output = T>) -> T {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::cell::RefCell;
+
+    #[test]
+    fn a_name_without_its_ending_gets_one_but_replaces_nothing() {
+        let folder = tempfile::tempdir().unwrap();
+        let saved = RefCell::new(Vec::new());
+        let mut desk = Desk::default();
+        let mut choose = |name: &str| {
+            let to = |_: &mut Desk, path: PathBuf| saved.borrow_mut().push(path);
+            save(&mut desk, folder.path().join(name), "csv", to);
+            desk.notice.take()
+        };
+        for name in ["a.csv", "b", "fall 1.5 m", "C.CSV"] {
+            assert_eq!(choose(name), None);
+        }
+        std::fs::write(folder.path().join("d.csv"), "").unwrap();
+        let why = choose("d").expect("it is refused");
+        assert!(
+            why.starts_with("Not saved") && why.contains("d.csv"),
+            "{why}"
+        );
+        // Here the dialog has asked.
+        assert_eq!(choose("d.csv"), None);
+        let names = ["a.csv", "b.csv", "fall 1.5 m.csv", "C.CSV", "d.csv"];
+        assert_eq!(saved.take(), names.map(|name| folder.path().join(name)));
+    }
 
     #[test]
     fn an_answer_from_another_thread_is_waited_for() {
