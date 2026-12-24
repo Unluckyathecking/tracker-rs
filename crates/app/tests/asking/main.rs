@@ -22,6 +22,13 @@ use tracker_core::track::{Guess, Object};
 /// The video while a click waits, as a screen reader tells it.
 const LOOKING: &str = "Video. Looking at what you clicked";
 const HERE: Point = Point { x: 100.0, y: 100.0 };
+/// From the smallest window there can be.
+const SIZES: [Vec2; 4] = [
+    Vec2::new(480.0, 320.0),
+    Vec2::new(546.0, 614.0),
+    LAPTOP_AT_200,
+    LAPTOP,
+];
 /// Seconds from one drawing to the next.
 const STEP: f32 = 0.05;
 
@@ -132,9 +139,8 @@ fn a_click_follows_exactly_the_circle_that_was_on_show() {
 /// be on something else.
 #[test]
 fn the_video_stays_where_it_is_until_the_yes() {
-    let half = Vec2::new(546.0, 614.0);
     let (ball, board) = (object(HERE, 15.0), object(HERE, 70.0));
-    for size in [half, LAPTOP_AT_200, LAPTOP] {
+    for size in SIZES {
         for guess in [Guess::Clear(ball), Guess::Unclear(vec![ball, board])] {
             let (mut person, held) = person_at(size);
             let (at, _) = show_circle(&mut person, &held, 1.0);
@@ -247,6 +253,29 @@ fn a_held_key_says_yes_to_nothing() {
     assert_eq!(held.followed(), [Circle::Found(ball)]);
 }
 
+/// Whoever came with the keyboard is told how to go on with it.
+#[test]
+fn the_words_fit_the_way_the_question_was_asked() {
+    let middle = Point::new(160.0, 120.0);
+    let (ball, wall) = (object(middle, 20.0), object(middle, 80.0));
+    let one = "If so, press Enter. If not, choose Draw it.";
+    let more = "Arrow keys show each, Enter takes it. If none, choose Draw it.";
+    for size in SIZES {
+        for (all, words) in [(vec![ball], one), (vec![ball, wall], more)] {
+            let (mut person, held) = person_at(size);
+            enter_in_the_middle(&mut person, &held, Guess::Unclear(all));
+            assert!(person.sees(words), "at {size}");
+            person.find("Draw it");
+            for x in [3.0, 9.0, 15.0] {
+                move_to(&mut person, Pos2::new(x, 3.0));
+            }
+            pass(&mut person, 0.1);
+            assert!(!person.sees(words), "at {size}");
+            assert!(person.sees("drag from the object's middle to its edge."));
+        }
+    }
+}
+
 /// A box gives up the keyboard with the Enter that ends the typing, and its list closes.
 /// Neither that one nor the second of two quick ones is about the circle.
 #[test]
@@ -339,8 +368,7 @@ fn one_more_action_says_yes_to_the_likeliest_of_several() {
         assert!(held.followed().is_empty());
         assert_eq!(person.session().offered(), Some(ball));
     }
-    let name =
-        "Video. Which circle is the object? Choose with the arrow keys, then Enter tracks it";
+    let name = "Video. Which circle is the object? Choose with the arrow keys, then Enter tracks it. If it is none of them, the button Draw it lets you draw one";
     assert!(person.window.query_by_label(name).is_some());
     // To the other and back, and the cross stays where it was.
     person.press(Key::ArrowRight);
@@ -560,6 +588,41 @@ fn the_same_drag_always_draws_the_circle() {
     }
 }
 
+/// The usual mistake: the circle on show is round something much larger behind the ball.
+/// A drag that begins inside it never says yes to it.
+#[test]
+fn a_drag_inside_a_much_larger_wrong_circle_draws_and_says_yes_to_nothing() {
+    let wall = object(HERE + Point::new(25.0, 20.0), 90.0);
+    let behind = object(HERE + Point::new(10.0, 0.0), 60.0);
+    for size in SIZES {
+        for guess in [
+            Guess::Unclear(vec![wall]),
+            Guess::Unclear(vec![wall, behind]),
+        ] {
+            let (mut person, held) = person_at(size);
+            let at = person.on_screen(HERE);
+            move_to(&mut person, at);
+            quick_click(&mut person, at);
+            held.answer(guess);
+            pass(&mut person, 0.6);
+            assert_eq!(person.session().offered(), Some(wall), "at {size}");
+
+            button(&mut person, at, true);
+            pass(&mut person, 0.3);
+            assert!(held.followed().is_empty(), "pressed at {size}");
+            let to = person.on_screen(HERE + Point::new(0.0, 20.0));
+            for part in [0.25, 0.5, 0.75, 1.0] {
+                move_to(&mut person, at.lerp(to, part));
+                assert!(held.followed().is_empty(), "drawing at {size}");
+            }
+            let (middle, radius) = person.session().circle().unwrap();
+            assert!(middle.distance(HERE) < 0.01 && (radius - 20.0).abs() < 0.01);
+            button(&mut person, to, false);
+            assert_drawn(&held, HERE, 20.0);
+        }
+    }
+}
+
 /// It may be a circle round a small ball, and says yes to no other.
 #[test]
 fn a_very_short_drag_is_not_a_yes() {
@@ -591,7 +654,7 @@ fn a_circle_is_drawn_with_two_clicks_or_the_keyboard() {
     quick_click(&mut person, at);
     held.answer(Guess::Nothing);
     pass(&mut person, 0.6);
-    assert!(person.sees("Draw a circle round the object."));
+    assert!(person.sees("No clear edge found here."));
     quick_click(&mut person, at);
     assert!(person.sees("Click the edge of the object."));
     // The second half of a double click is no edge.

@@ -79,12 +79,14 @@ fn canvas(ui: &Ui, session: &Session, view: View, takes_clicks: bool) -> Respons
             "Video. Arrow keys move the cross, Enter shows what would be tracked there"
         }
         Aim::Outline if !session.is_chosen() => {
-            "Video. Which circle is the object? Choose with the arrow keys, then Enter tracks it"
+            "Video. Which circle is the object? Choose with the arrow keys, then Enter tracks it. If it is none of them, the button Draw it lets you draw one"
         }
         Aim::Outline if session.has_other_outlines() => {
-            "Video. Arrow keys show another circle, Enter tracks what the circle holds"
+            "Video. Enter tracks what the circle holds, arrow keys show another. If it is none of them, the button Draw it lets you draw one"
         }
-        Aim::Outline => "Video. Arrow keys move the cross, Enter tracks what the circle holds",
+        Aim::Outline => {
+            "Video. Is this the object? Enter tracks what the circle holds. If it is another, the button Draw it lets you draw a circle"
+        }
         Aim::Circle if session.was_lost_at_once() => {
             "Video. Arrow keys move the cross, Enter puts a point there"
         }

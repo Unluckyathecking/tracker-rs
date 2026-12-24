@@ -34,11 +34,6 @@ use tracker_core::track::Miss;
 /// click, a drag, a key pressed, a file dropped, or typing into one box.
 const MOST_ACTIONS: usize = 6;
 
-/// The one exception, for a clip chosen through the file dialog when the first click asks:
-/// the dialog takes one action more than dropping the file, and the answer takes another.
-/// It has to be gone before a release.
-const MOST_ACTIONS_WITH_A_DIALOG_AND_A_QUESTION: usize = 7;
-
 fn gravity(person: &Person<'_>) -> f64 {
     let (_, fit) = person.session().fit().expect("a curve was chosen");
     let fit = fit.as_ref().expect("it fits");
@@ -105,12 +100,7 @@ fn a_clip_of_ones_own_takes_as_few_actions() {
             "file dialog"
         };
         person.tell_actions(&format!("{way} to graph"), has_asked);
-        let most = if has_asked && !is_dropped {
-            MOST_ACTIONS_WITH_A_DIALOG_AND_A_QUESTION
-        } else {
-            MOST_ACTIONS
-        };
-        assert!(person.did.len() <= most, "{:#?}", person.did);
+        assert!(person.did.len() <= MOST_ACTIONS, "{:#?}", person.did);
         // The curve is one more, and only fits in with a dropped file. The click on the
         // ball could accept the length too, but it may be meant to draw the line again.
         person.click("Parabola");
