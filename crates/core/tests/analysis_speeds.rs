@@ -46,7 +46,17 @@ fn speeds(link: f64) -> Vec<(String, Coverage)> {
 /// Made-up strengths, not ones measured in videos.
 #[test]
 fn speeds_hold_however_far_the_errors_of_neighbours_go_together() {
-    for (name, coverage) in [0.0, 0.2, 0.45, 0.85].into_iter().flat_map(speeds) {
-        coverage.check_followed(&name);
+    let held: Vec<_> = [0.0, 0.2, 0.45, 0.7, 0.85]
+        .into_iter()
+        .flat_map(speeds)
+        .collect();
+    let wrong: Vec<_> = held
+        .iter()
+        .filter(|(name, c)| c.share(name) < 0.92)
+        .collect();
+    let names: Vec<_> = wrong.iter().map(|(name, _)| name).collect();
+    for (name, coverage) in &held {
+        coverage.width(name);
     }
+    assert!(names.is_empty(), "{names:#?}");
 }

@@ -137,6 +137,13 @@ impl Coverage {
         assert!((0.92..=0.98).contains(&share), "{name}: {share}");
     }
 
+    #[allow(dead_code)]
+    pub fn width(&self, name: &str) -> f64 {
+        let wide = (self.stated / self.missed).sqrt();
+        println!("PASSMARK {name}: {wide:.2} times the real error");
+        wide
+    }
+
     /// The same for places followed from picture to picture. How far their errors go
     /// together is not known, so a strong link is allowed for. Without one, the interval
     /// is too wide, by up to about four times. For a height measured from a place that the
@@ -144,8 +151,7 @@ impl Coverage {
     pub fn check_followed(&self, name: &str) {
         const WIDEST: f64 = 6.0;
         let share = self.share(name);
-        let wide = (self.stated / self.missed).sqrt();
-        println!("PASSMARK {name}: {wide:.2} times the real error");
+        let wide = self.width(name);
         assert!(share >= 0.92, "{name}: {share}");
         assert!(wide < WIDEST, "{name}: {wide}");
     }
