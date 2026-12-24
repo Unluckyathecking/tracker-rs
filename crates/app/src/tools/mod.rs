@@ -8,8 +8,9 @@
 //!    draw, read files or use threads, so that the browser can share it. What it saves
 //!    is a struct with `Default` and serde's traits. It comes back from files made by
 //!    others, so check its numbers and how many there are when reading it. Put
-//!    `#[serde(deny_unknown_fields)]` on it and on every struct of yours inside it, or
-//!    an older program would delete what a newer one saved.
+//!    `#[serde(deny_unknown_fields)]` on it and on every struct and enum of yours inside
+//!    it. The tool can then say at once that a newer version saved more than it knows.
+//!    Without that, only its changes are refused.
 //! 2. Add `tools/lamp/mod.rs` with a struct that is a [`Plugin`]. That is all that
 //!    draws. Leave out every part that the tool does not need.
 //! 3. In this file, add `mod lamp;` and one line in [`all`], both in alphabetical
@@ -23,9 +24,9 @@
 //! - Change the project only with [`Session::set_part`], or [`Session::adjust_part`]
 //!   during a drag and [`Session::settle`] after it. Then undo, redo and saving work.
 //! - Once a version is out, a field that is added needs `#[serde(default)]`. One that
-//!   comes to mean something else needs a new name. `VERSION` in the core's
-//!   `project/file.rs` goes up only if older programs would misread the project
-//!   itself, as they then refuse all of it.
+//!   comes to mean something else needs a new name, and the old one has to stay.
+//!   `VERSION` in the core's `project/file.rs` goes up only if older programs would
+//!   misread the project itself, as they then refuse all of it.
 //! - A field with `#[serde(skip)]` must always have its default when it is saved.
 //!   Keep the rest in the tool's own fields.
 //! - Never wait. Decoding goes into [`Work`] for [`Session::start_work`]. It takes the
