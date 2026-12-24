@@ -202,7 +202,7 @@ fn readings() -> String {
     let (said, score) = lab::LAST.get();
     let s = lab::SEARCH.get();
     format!(
-        "{score:.4}|{:.4}|{:.4}|{:.4}|{:.4}|{}|{:.4}|{:.4}|{:.4}|{:.4}|{:.3}|{:.3}|{}",
+        "{score:.4}|{:.4}|{:.4}|{:.4}|{:.4}|{}|{:.4}|{:.4}|{:.4}|{:.4}|{:.3}|{:.3}|{}|{}",
         s.anchor.0,
         s.anchor.1,
         s.recent.0,
@@ -214,7 +214,8 @@ fn readings() -> String {
         said.sectors[2],
         said.gain,
         said.misfit,
-        said.steps
+        said.steps,
+        lab::told()
     )
 }
 
@@ -387,6 +388,12 @@ fn student(scene: &Fall, seed: u64, name: &str, rate: f64) {
         match Follower::start(&pictures[from], time(from), target, run) {
             Ok((mut follower, mark)) => {
                 let alike = (follower.alike_moved(0.25), follower.alike_moved(0.5));
+                println!(
+                    "CLICK|{name}|{seed}|{from}|{:.2}|{:.2}|{}",
+                    scene.radius,
+                    scene.smear(from) / scene.radius,
+                    lab::told()
+                );
                 misses[from] = miss;
                 project.record(
                     0,

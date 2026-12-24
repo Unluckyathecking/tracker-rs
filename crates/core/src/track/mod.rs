@@ -148,6 +148,12 @@ pub struct Tracker {
 impl Tracker {
     /// `None` if the patch is featureless.
     pub fn new(image: &Yuv, object: Object, time: f64) -> Option<Self> {
+        lab::STREAK.set(lab::streak(
+            image,
+            object.plane,
+            object.centre,
+            object.radius,
+        ));
         let fix = Fix {
             centre: object.centre,
             cov: Cov2::default(),
@@ -428,6 +434,8 @@ impl Tracker {
         let pose = fix.pose();
         let elapsed = time - self.known.time;
         lab::LAST.set((fix.said, fix.score));
+        let r = self.object.radius * fix.size;
+        lab::STREAK.set(lab::streak(&image, self.object.plane, fix.centre, r));
         // Less than zero when following backwards.
         let rates = (elapsed != 0.0).then(|| {
             let moved = pose.centre - self.known.pose.centre;

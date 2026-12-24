@@ -22,14 +22,16 @@ jobs:
       - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
         timeout-minutes: 8
       - run: |
-          cargo test --release -p tracker-core --locked --no-run --test tracking_smear
+          cargo test --release -p tracker-core --locked --no-run --test tracking_smear --test tracking_costs --test tracking_apart
           for part in 0 1 2 3; do
             PART=$part cargo test --release -p tracker-core --locked --test tracking_smear lab -- --nocapture > falls-$part.txt 2>&1 &
           done
           wait
-          for how in now plain first truth; do
-            HOW=$how cargo test --release -p tracker-core --locked --test tracking_smear drifts -- --nocapture > drift-$how.txt 2>&1
+          FROM=8000 cargo test --release -p tracker-core --locked --test tracking_apart lab -- --nocapture > good-blocks.txt 2>&1 &
+          for which in small-grey large-grey small-colour large-colour; do
+            LAB=$which FROM=8000 cargo test --release -p tracker-core --locked --test tracking_costs -- --nocapture > good-$which.txt 2>&1 &
           done
+          wait
           tail -n 2 *.txt
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
