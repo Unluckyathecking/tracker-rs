@@ -55,14 +55,34 @@ struct Wave {
 
 impl Wave {
     fn at(data: &[Datum], frequency: f64, decay: f64) -> Option<Self> {
-        let (mut normal, mut right) = (Matrix3::zeros(), Vector3::zeros());
-        for d in data {
+        let row = |d: &Datum| {
             let (sin, cos) = (frequency * d.time).sin_cos();
             let fade = (-decay * d.time).exp();
-            let row = Vector3::new(1.0, fade * sin, fade * cos) / d.sigma;
-            normal += row * row.transpose();
-            right += row * (d.value / d.sigma);
+            [1.0, fade * sin, fade * cos, d.value].map(|x| x / d.sigma)
+        };
+        Self::from_rows(data.iter().map(row), frequency, decay)
+    }
+
+    /// Each row is one, the faded sine and cosine, and the value, all divided by the
+    /// uncertainty of the point.
+    fn from_rows(rows: impl Iterator<Item = [f64; 4]>, frequency: f64, decay: f64) -> Option<Self> {
+        // Written out, because a long clip comes here with every one of its points for
+        // each of thousands of frequencies.
+        let ([mut n, mut s, mut c], [mut ss, mut sc, mut cc]) = ([0.0; 3], [0.0; 3]);
+        let [mut v, mut vs, mut vc] = [0.0; 3];
+        for [one, sin, cos, value] in rows {
+            n += one * one;
+            s += one * sin;
+            c += one * cos;
+            ss += sin * sin;
+            sc += sin * cos;
+            cc += cos * cos;
+            v += one * value;
+            vs += sin * value;
+            vc += cos * value;
         }
+        let normal = Matrix3::new(n, s, c, s, ss, sc, c, sc, cc);
+        let right = Vector3::new(v, vs, vc);
         let parts = normal.cholesky()?.solve(&right);
         let explained = parts.dot(&right);
         explained.is_finite().then_some(Self {
@@ -118,8 +138,32 @@ fn wave(data: &[Datum], span: f64) -> Option<Wave> {
     let step = turn_step(data, span);
     let top = (span / (3.0 * usual_interval(data))).max(1.0);
     let steps = (top / step).min(1e5) as usize;
-    let turns = std::iter::once(0.33).chain((1..=steps).map(|i| i as f64 * step));
-    best(turns.filter_map(|n| Wave::at(data, TAU * n / span, 0.0)))
+    let frequency = |turns: f64| TAU * turns / span;
+    // Turning each point on by the same angle from one frequency to the next is much
+    // quicker than working out its sine afresh.
+    let turns: Vec<(f64, f64)> = data
+        .iter()
+        .map(|d| (frequency(step) * d.time).sin_cos())
+        .collect();
+    let mut rows: Vec<[f64; 4]> = data
+        .iter()
+        .map(|d| [1.0, 0.0, 1.0, d.value].map(|x| x / d.sigma))
+        .collect();
+    let sweep = (1..=steps).filter_map(|i| {
+        let turned = rows.iter_mut().zip(&turns).map(|(row, (by_sin, by_cos))| {
+            let [one, sin, cos, value] = *row;
+            *row = [
+                one,
+                sin * by_cos + cos * by_sin,
+                cos * by_cos - sin * by_sin,
+                value,
+            ];
+            *row
+        });
+        Wave::from_rows(turned, frequency(i as f64 * step), 0.0)
+    });
+    let slowest = Wave::at(data, frequency(0.33), 0.0);
+    best(slowest.into_iter().chain(sweep))
 }
 
 /// Fading barely moves the best frequency, so search about the plain one.
