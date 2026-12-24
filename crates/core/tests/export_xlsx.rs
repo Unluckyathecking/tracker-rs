@@ -246,3 +246,96 @@ fn problems_are_explained() {
     let error = xlsx(&long, &origin(), None).unwrap_err();
     assert_eq!(error, WorkbookError::LongText);
 }
+
+/// A number as a spreadsheet writes it along an axis.
+fn shown(number: f64, format: &str) -> String {
+    let places = |digits: &str| digits.split_once('.').map_or(0, |(_, after)| after.len());
+    match format.strip_suffix("E+00") {
+        Some(digits) => format!("{number:.*e}", places(digits)),
+        // Eleven characters, one of them the decimal point.
+        None if format == "General" => {
+            let whole = format!("{}", number.abs().trunc()).len();
+            format!("{number:.*}", 10 - whole)
+        }
+        None => format!("{number:.*}", places(format)),
+    }
+}
+
+/// The spreadsheet chooses the steps along its axes, so labels have to differ
+/// whichever it takes.
+#[test]
+fn neighbouring_labels_differ_whatever_the_steps() {
+    let ranges = [
+        (2e6, 10.0),
+        (2e6, 4e6),
+        (0.0, 1e-9),
+        (0.0, 5.0),
+        (-3e9, 1.0),
+        (0.5, 1e-7),
+        (9.81, 1e-9),
+        (999_995.0, 10.0),
+        (9.99e6, 2e4),
+        (1e-5, 1e-12),
+    ];
+    for (low, spread) in ranges {
+        // The last row has no height, so it is not on the graph.
+        let across = [low, low + spread / 2.0, low + spread, 1e12].map(|v| Value::new(v, None));
+        let up = [across[0], across[1], across[2], None];
+        let table = Table::new(vec![
+            Column::numbers("x", "x", "m", across),
+            Column::numbers("y", "y", "m", up),
+        ]);
+        let graph = Graph {
+            y: 1,
+            ..Graph::default()
+        };
+        let file = xlsx(&table.unwrap(), &Origin::default(), Some(&graph)).unwrap();
+        let chart = part(&file, "xl/charts/chart1.xml");
+        let formats: Vec<&str> = chart
+            .split("<c:numFmt formatCode=\"")
+            .skip(1)
+            .filter_map(|rest| rest.split('"').next())
+            .collect();
+        assert_eq!(formats.len(), 2);
+        let finest = (spread / 20.0).log10().floor() as i32;
+        let steps = (finest..finest + 3).flat_map(|p| [1, 2, 5].map(|d| (d, p)));
+        for (digit, power) in steps {
+            let step: f64 = format!("{digit}e{power}").parse().unwrap();
+            if step < spread / 20.0 || step > spread {
+                continue;
+            }
+            let first = (low / step).floor();
+            let ticks = (0..24).map(|i| (first + f64::from(i)) * step);
+            for format in &formats {
+                let labels: Vec<String> = ticks.clone().map(|t| shown(t, format)).collect();
+                let same = labels.windows(2).find(|pair| pair[0] == pair[1]);
+                assert_eq!(same, None, "{low} {spread} {step} {format}");
+            }
+        }
+    }
+}
+
+#[test]
+fn a_table_too_big_for_a_spreadsheet_is_explained() {
+    let error = |table: Table| xlsx(&table, &origin(), None).unwrap_err().to_string();
+    let wide = vec![Column::text("Note", ["a"]); 16_385];
+    let wide = error(Table::new(wide).unwrap());
+    assert!(wide.contains("more columns than"), "{wide}");
+    let long = Column::text("Note", vec![""; 1_048_576]);
+    let long = error(Table::new(vec![long]).unwrap());
+    assert!(long.contains("more rows than"), "{long}");
+}
+
+#[test]
+fn the_workbook_says_what_does_not_follow_a_change() {
+    let table = common::throw();
+    let about = |graph: Option<&Graph>| {
+        let file = xlsx(&table, &origin(), graph).unwrap();
+        let cells = sheet(&file, "About");
+        let words: Vec<String> = cells.rows().map(|r| r[1].to_string()).collect();
+        words.join("\n")
+    };
+    let note = "moves its point on the graph, but the best-fit line and its values stay";
+    assert!(about(Some(&graph())).contains(note));
+    assert!(!about(None).contains(note));
+}
