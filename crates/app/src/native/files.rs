@@ -132,9 +132,10 @@ fn save(desk: &mut Desk, path: PathBuf, ending: &str, save: impl FnOnce(&mut Des
     let path = PathBuf::from(name);
     // The dialog has not asked whether to replace this one.
     if path.exists() {
-        desk.nothing_chosen();
         let name = path.file_name().unwrap_or_default().to_string_lossy();
-        desk.notice = Some(format!("Not saved: there is already a file called {name}."));
+        desk.refuse_to_save(format!(
+            "Not saved: there is already a file called {name}. Save again under another name."
+        ));
         return;
     }
     save(desk, path);
@@ -174,7 +175,7 @@ mod tests {
         let mut choose = |name: &str| {
             let to = |_: &mut Desk, path: PathBuf| saved.borrow_mut().push(path);
             save(&mut desk, folder.path().join(name), "csv", to);
-            desk.notice.take()
+            desk.problem.take()
         };
         for name in ["a.csv", "b", "fall 1.5 m", "C.CSV"] {
             assert_eq!(choose(name), None);
