@@ -1,12 +1,20 @@
 //! Places that following may have got wrong, until the user has looked at them.
 //!
-//! Two rules mark them, each in a function of its own so that either can change alone.
+//! Three rules mark them, each in a function of its own so that any can change alone.
 
 use super::{Mark, Project, TrackedObject};
 
 /// How many places before a miss are marked. Not settled: in made-up falls most of the
 /// wrong ones were among these, but it has yet to be set on scenes that did not suggest it.
 pub const BEFORE_A_MISS: usize = 5;
+
+/// Radii between one picture and the next that make all of a run to check. In made-up falls
+/// followed from a click alone, every run with wrong places and no miss was above this, the
+/// slowest at 1.77. So were most runs with nothing wrong.
+///
+/// The size cannot narrow it down. In just those runs the radius was often the usual one, as
+/// no outline was found, or that of a smear.
+const FAR: f64 = 1.5;
 
 /// Why every place is to check where [`TrackedObject::hard_to_follow`] is set.
 pub const FAST: &str = "This object moves fast for its size, so it can be placed wrongly without a \
@@ -68,6 +76,28 @@ impl TrackedObject {
         if is_after_miss {
             self.doubt(found);
         }
+    }
+
+    /// An object that moves far for its size can be lost with no miss to show it, and slowly,
+    /// so this doubts all of its run, from the click on. [`Self::doubt_after_miss`] then
+    /// does the same for the places still to come.
+    pub(crate) fn doubt_if_fast(&mut self, found: usize) {
+        let Some(mark) = self.marks.get(&found) else {
+            return;
+        };
+        let of_run = |(_, other): &(&usize, &Mark)| other.run == mark.run;
+        let Some((earlier, before)) = self.marks.range(..found).rev().find(of_run) else {
+            return;
+        };
+        let moved = before.pixel.distance(mark.pixel) / (found - earlier) as f64;
+        if moved <= FAR * mark.radius {
+            return;
+        }
+        let run = self.marks.range(..=found).filter(of_run);
+        let followed = run.filter(|(_, mark)| is_followed(mark));
+        let frames: Vec<usize> = followed.map(|(frame, _)| *frame).collect();
+        frames.into_iter().for_each(|frame| self.doubt(frame));
+        self.hard_to_follow = true;
     }
 
     /// Have the place in a frame checked.
