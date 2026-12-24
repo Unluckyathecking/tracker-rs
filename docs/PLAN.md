@@ -6,7 +6,7 @@ Open Physics Tracker turns a video of something moving into a correct graph of i
 
 Open a clip, drag along something of known length, click the object, press Track, read the graph, export. Everything else is optional and has a sensible default.
 
-From opening a clip to a correct graph takes at most 6 user actions, and that number must not grow as features arrive. Extra tools stay out of the way until wanted, and any tool can be found by typing its name.
+From opening a clip to a correct graph takes at most 6 user actions, and that number must not grow as features arrive. That is for an object the program can follow by itself. Marking by hand takes one click a frame. Extra tools stay out of the way until wanted, and any tool can be found by typing its name.
 
 ## Version 1
 
@@ -69,7 +69,7 @@ A weighted least-squares quadratic through the nearest points, using their real 
 
 ## Pass marks
 
-Measured on rendered scenes whose true motion is known, drawn by supersampling geometry rather than by the tracker's own interpolation.
+Measured on rendered scenes whose true motion is known, drawn by supersampling geometry rather than by the tracker's own interpolation. These marks do not show how well filmed clips are followed.
 
 The test object is a disc of radius 12 to 20 px with a marking, contrast at least 80 grey levels, over a textured background, moving up to 25 px a frame.
 
@@ -96,7 +96,8 @@ Speed is measured against the current version, stage by stage, on the same clips
 - Error bars cover image noise and tracking, not a wrong scale length.
 - Positions are relative to the place clicked. If that is off the centre of something that spins, the point circles with it. Scenery in the clicked view can also shift the whole track by a few hundredths of a pixel. Speeds, accelerations and distances moved are not affected by a shift.
 - A plain, unmarked object can be a few tenths of a pixel out as it crosses a sharp edge in the background. A mark on it helps.
-- Motion blur that builds up is followed. An object already streaking in the picture after the click may be refused; click where it is just as blurred.
+- In filmed clips, most pendulums are followed, but dropped balls and sliding objects are usually lost part of the way. Until that is repaired, free fall, throws, ramps and collisions may have to be marked by hand, one click a frame. The aim is that the program always stops and says so when it is unsure, but it does not yet. When it had to guess the size of an object in a filmed clip, it has followed the background instead without noticing. That is being repaired too, and version 1 will not be released until it never happens on our test clips.
+- In rendered scenes, motion blur that builds up is followed. An object already streaking in the picture after the click may be refused; click where it is just as blurred.
 
 ## Order of work
 
