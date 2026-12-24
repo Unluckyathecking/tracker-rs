@@ -3,15 +3,17 @@
 mod notes;
 mod runs;
 mod show;
+mod zero;
 
 pub use show::{Quantity, unit};
 
 use crate::calibration::{CLICK_SIGMA, CalibrationError, Mapping};
-use crate::fit::{Datum, Fit, FitError, fit_runs};
-use crate::geom::{Cov2, Measured};
+use crate::fit::{Datum, Fit, FitError, fit_runs_from};
+use crate::geom::{Cov2, Measured, Point};
 use crate::kinematics::{State, Vector};
-use crate::project::{Axis, FitChoice, Project, TrackedObject};
+use crate::project::{Axis, FitChoice, Mark, Project, TrackedObject};
 use std::collections::BTreeMap;
+use zero::ZeroError;
 
 /// One line of the table.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -26,7 +28,7 @@ pub struct Row {
     pub by_hand: bool,
     /// Points with the same number share the error of one click.
     pub run: Option<u32>,
-    /// That error, compared with the first click followed.
+    /// That error. None for places that share it with no other.
     click: Vector,
 }
 
@@ -41,8 +43,7 @@ pub struct Analysis {
     /// How far out every length may be together, as a fraction, from placing the
     /// scale.
     pub scale_error: f64,
-    /// The uncertainties of positions leave out the error of a mark.
-    pub leaves_out_a_mark: bool,
+    zero: ZeroError,
 }
 
 impl Project {
@@ -53,7 +54,7 @@ impl Project {
         let rows = runs::rows(self, &used.points, &mapping);
         Ok(Analysis {
             notes: notes::notes(self, object, &used, &rows),
-            leaves_out_a_mark: runs::leaves_out_a_mark(self, object, &rows),
+            zero: ZeroError::new(self, object, &mapping, &rows),
             rows,
             unit: self.calibration.unit().to_owned(),
             scale_error: self.calibration.scale_uncertainty(),
@@ -65,27 +66,44 @@ impl Project {
 /// two pixels.
 const UNLIKELY: f64 = 3.0;
 
-/// The error of `clicks` clicks at a place, in real units.
-fn click_error(mapping: &Mapping, at: crate::geom::Point, clicks: f64) -> Vector {
-    let cov = mapping.covariance(at, Cov2::round(CLICK_SIGMA * clicks.sqrt()));
+/// An error in the picture, in real units.
+fn place_error(mapping: &Mapping, at: Point, error: Cov2) -> Vector {
+    let cov = mapping.covariance(at, error);
     Vector {
         x: Measured::new(0.0, cov.sigma_x()),
         y: Measured::new(0.0, cov.sigma_y()),
     }
 }
 
+/// The error of the click that a mark was followed from.
+fn click_error(mapping: &Mapping, mark: &Mark) -> Vector {
+    match mark.run {
+        Some(_) => place_error(mapping, mark.pixel, Cov2::round(CLICK_SIGMA)),
+        None => Vector::default(),
+    }
+}
+
 impl Analysis {
     /// A quantity with its whole uncertainty, including what its neighbours share:
-    /// the click that its run was followed from, and the scale.
+    /// the click that its run was followed from, the mark that is zero, and the scale.
     pub fn value(&self, row: &Row, quantity: Quantity) -> Option<Measured> {
         let own = quantity.of(&row.state)?;
-        let click = match quantity {
-            Quantity::X => row.click.x.sigma,
-            Quantity::Y => row.click.y.sigma,
-            _ => 0.0,
+        let placed = match quantity {
+            Quantity::X => self.placed(row, |v| v.x),
+            Quantity::Y => self.placed(row, |v| v.y),
+            _ => own,
         };
-        let placed = Measured::new(own.value, own.sigma.hypot(click));
         Some(with_scale(placed, self.scale_error, 1))
+    }
+
+    fn placed(&self, row: &Row, along: impl Fn(Vector) -> Measured) -> Measured {
+        if self.zero.frame == Some(row.frame) {
+            return Measured::new(0.0, 0.0);
+        }
+        let own = along(row.state.position);
+        let zero = along(self.zero.scatter).sigma;
+        let clicks = along(self.zero.clicks(row)).sigma;
+        Measured::new(own.value, own.sigma.hypot(zero).hypot(clicks))
     }
 
     /// A curve through one axis. Its `t` counts from [`Project::zero`], as in
@@ -112,14 +130,20 @@ impl Analysis {
             .iter()
             .map(|run| run.iter().map(datum).collect())
             .collect();
-        let found = fit_runs(choice.model, &data, 0.0)?;
-        // Every model starts with the height it is drawn at, which that run's click
-        // moves up or down.
-        let click = choice.along(runs[0][0].click).sigma;
+        let is_zero = |row: &&Row| self.zero.frame == Some(row.frame);
+        let zero = runs.first().and_then(|run| run.iter().position(is_zero));
+        let found = fit_runs_from(choice.model, &data, 0.0, zero)?;
+        // Every model starts with the height it is drawn at. The click of that run and
+        // the zero move it up or down, however many points there are.
+        let clicks = choice.along(self.zero.clicks(runs[0][0])).sigma;
+        let shift = match zero {
+            Some(_) => clicks,
+            None => clicks.hypot(choice.along(self.zero.scatter).sigma),
+        };
         let parameters = found.parameters.iter().zip(choice.model.parameters());
         let parameters = parameters.enumerate().map(|(k, (p, (_, lengths, _)))| {
-            let click = if k == 0 { click } else { 0.0 };
-            let placed = Measured::new(p.value, p.sigma.hypot(click));
+            let shift = if k == 0 { shift } else { 0.0 };
+            let placed = Measured::new(p.value, p.sigma.hypot(shift));
             with_scale(placed, self.scale_error, *lengths)
         });
         let parameters = parameters.collect();
@@ -157,8 +181,7 @@ impl Analysis {
         let click = |run: &[&Row]| choice.along(run[0].click).sigma;
         let told = |(run, offset): (&Vec<&Row>, &Option<Measured>)| {
             let offset = (*offset)?;
-            // One of the two may be the click that places are measured from.
-            let clicks = click(run).max(click(&runs[0]));
+            let clicks = click(run).hypot(click(&runs[0]));
             let far = offset.value.abs() > UNLIKELY * offset.sigma.hypot(clicks);
             far.then(|| notes::off_the_curve(run, offset, &self.unit))
         };
