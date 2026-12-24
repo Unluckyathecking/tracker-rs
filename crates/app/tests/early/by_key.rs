@@ -91,3 +91,33 @@ fn enter_does_not_count_before_the_cross_can_be_seen() {
         assert_eq!(lost(&person), 1);
     }
 }
+
+/// The keyboard tells a key that is held down from one pressed again.
+fn press_right(times: usize, is_held: bool) -> Vec<Event> {
+    let down = key(Key::ArrowRight);
+    let mut up = down.clone();
+    if let Event::Key { pressed, .. } = &mut up {
+        *pressed = false;
+    }
+    let one = if is_held { vec![down] } else { vec![down, up] };
+    vec![one; times].concat()
+}
+
+/// The steps of a key held down cannot be counted, so the cross has to be seen first.
+#[test]
+fn enter_waits_for_the_cross_after_an_arrow_key_was_held_down() {
+    for is_held in [false, true] {
+        let mut person = by_key(true);
+        let events = [press_right(3, is_held), vec![key(Key::Enter)]].concat();
+        at_once(&mut person, events);
+        person.look();
+        assert_eq!(marked(&person).len(), usize::from(!is_held));
+        assert_eq!(lost(&person), usize::from(is_held));
+        if is_held {
+            draw(&mut person);
+            person.press(Key::Enter);
+        }
+        let mark = person.session().object().marks[&0].pixel;
+        assert!((mark - MIDDLE).distance(Point::new(3.0, 0.0)) < 1e-6);
+    }
+}

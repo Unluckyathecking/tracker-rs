@@ -22,7 +22,7 @@ mod view;
 mod welcome;
 mod widgets;
 
-use crate::model::{Desk, Engine, Pictures, Step};
+use crate::model::{Aim, Desk, Engine, Pictures, Session, Step};
 use dialogs::Dialog;
 use eframe::egui::{CentralPanel, Color32, Context, Frame, Panel, Ui};
 use screen::Screen;
@@ -72,7 +72,8 @@ impl Window {
 
     /// Take in news from the background and send it new work.
     pub fn exchange(&mut self, ctx: &Context) {
-        self.screen.sight.begin();
+        let aim = self.desk.session().map_or(Aim::Nothing, Session::aim);
+        self.screen.sight.begin(aim);
         self.desk.exchange(&mut *self.engine, &mut self.pictures);
         if self.clip != self.desk.opened() {
             self.clip = self.desk.opened();
@@ -87,6 +88,7 @@ impl Window {
         }
         if let Some(session) = self.desk.session() {
             self.screen.update(ctx, session, &self.pictures);
+            self.screen.sight.note(session);
             if let Some(job) = self.pictures.next(session) {
                 self.engine.start(job);
             }

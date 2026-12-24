@@ -7,6 +7,7 @@
 //! and stays said until the person can have read it.
 
 use super::view::View;
+use super::{cross, keys};
 use crate::model::{Aim, Session};
 use eframe::egui::{Context, Event, Id, LayerId, Order, Painter, PointerButton, Pos2, Ui};
 use std::collections::BTreeSet;
@@ -43,6 +44,10 @@ pub struct Sent {
 pub struct Act {
     /// What could be seen all the time. Nothing if that is not certain.
     pub on: Option<Sent>,
+    /// What it was for, as far as the person could know.
+    pub aim: Aim,
+    /// Why it does not count, if there is nothing that it is on.
+    why: Why,
     /// Tells it from all others, so that none is counted twice.
     nth: u64,
 }
@@ -52,6 +57,8 @@ pub struct Act {
 pub enum Why {
     /// It was not certain which picture could be seen.
     Early,
+    /// Something else that came with it may have changed what it was for.
+    Changed,
     /// It was meant as a click, and the mouse moved.
     Dragged,
     /// The frame is not one of those to mark.
@@ -105,7 +112,6 @@ struct Cross {
     seen: bool,
 }
 
-#[derive(Default)]
 pub struct Sight {
     /// Without it, as in tests, everything is on the screen at once.
     when_drawn: Option<WhenDrawn>,
@@ -120,6 +126,10 @@ pub struct Sight {
     before: Option<Sent>,
     /// What the screen showed when the clicks and keys of this pass were made.
     seen: Option<Sent>,
+    /// What clicks and keys were for when those of this pass were made.
+    aim: Aim,
+    /// The project when this pass began to draw.
+    revision: u64,
     /// The latest picture to be drawn, by the pass that sent it, and when it was.
     drawn: Arc<Mutex<Option<(u64, Instant)>>>,
     press: Option<Press>,
@@ -129,23 +139,42 @@ pub struct Sight {
     refused: Option<Refused>,
 }
 
+impl Default for Sight {
+    fn default() -> Self {
+        Self::new(None)
+    }
+}
+
 impl Sight {
     pub fn new(when_drawn: Option<WhenDrawn>) -> Self {
         Self {
             when_drawn,
-            ..Self::default()
+            pass: 0,
+            has_listened: false,
+            sent: None,
+            arrived: false,
+            before: None,
+            seen: None,
+            aim: Aim::Nothing,
+            revision: 0,
+            drawn: Arc::default(),
+            press: None,
+            cross: Cross::default(),
+            acts: 0,
+            refused: None,
         }
     }
 
     /// A pass begins. What it hears of was done after the one before began, and that
-    /// one may have changed the screen.
-    pub fn begin(&mut self) {
+    /// one may have changed the screen. `aim` is as that one left it.
+    pub fn begin(&mut self, aim: Aim) {
         // A window that is covered or late begins without drawing, and hears of the same
         // things again when it does draw.
         if std::mem::take(&mut self.has_listened) {
             self.pass += 1;
             self.seen = self.sent.filter(|_| self.arrived);
             self.cross.seen = self.cross.arrived;
+            self.aim = aim;
         }
         self.arrived = self.arrived || self.sent.is_some_and(|sent| self.is_drawn(sent.pass));
         let painted = self.cross.painted;
@@ -155,6 +184,12 @@ impl Sight {
         if let Some(refused) = self.refused.as_mut().filter(|_| is_said) {
             refused.since.get_or_insert_with(Instant::now);
         }
+    }
+
+    /// This pass is about to draw. The buttons come before the video, so they can change
+    /// the project before a click on it that was made first.
+    pub fn note(&mut self, session: &Session) {
+        self.revision = session.revision();
     }
 
     fn is_drawn(&self, pass: u64) -> bool {
@@ -235,13 +270,36 @@ impl Sight {
         self.acts += 1;
         Act {
             on: self.now(session),
+            aim: session.aim(),
+            why: Why::Early,
             nth: self.acts,
         }
     }
 
+    /// Something was done to the picture earlier in this pass than anything drawn so
+    /// far. `is_after` tells whether a key that changes things came before it.
+    fn act_before(&mut self, session: &Session, is_after: bool) -> Act {
+        let aim = self.aim;
+        let act = Act {
+            aim,
+            ..self.act(session)
+        };
+        self.doubt(act, session, is_after)
+    }
+
+    /// It does not count if something else has changed the project since.
+    fn doubt(&self, act: Act, session: &Session, is_after: bool) -> Act {
+        if is_after || session.revision() != self.revision {
+            let (on, why) = (None, Why::Changed);
+            Act { on, why, ..act }
+        } else {
+            act
+        }
+    }
+
     /// The keyboard clicked where the cross is. The person has to have seen that too.
-    pub fn act_at_cross(&mut self, session: &Session) -> Act {
-        let act = self.act(session);
+    pub fn act_at_cross(&mut self, session: &Session, is_after: bool) -> Act {
+        let act = self.act_before(session, is_after);
         Act {
             on: act.on.filter(|_| self.cross.seen),
             ..act
@@ -268,7 +326,10 @@ impl Sight {
             .take_if(|refused| refused.is_read() && refused.frame != session.frame());
         self.keep_to_one_picture(ui.ctx(), session);
         let mut ended = Vec::new();
+        let mut is_after = false;
         for event in ui.input(|i| i.events.clone()) {
+            let is_for_cross = self.cross.painted.is_some() && cross::is_for(&event);
+            is_after = is_after || (keys::changes(&event) && !is_for_cross);
             let Event::PointerButton {
                 pos,
                 button: PointerButton::Primary,
@@ -279,7 +340,7 @@ impl Sight {
                 continue;
             };
             if pressed {
-                let act = self.act(session);
+                let act = self.act_before(session, is_after);
                 // The picture may have moved, and the click still be meant for it.
                 let places = match self.seen {
                     None => [self.sent, self.before],
@@ -297,7 +358,8 @@ impl Sight {
                     line: session.line().filter(|_| session.is_drafting()),
                 });
             } else if let Some(press) = self.press.take().filter(|press| press.is_inside) {
-                ended.push((press, pos));
+                let act = self.doubt(press.act, session, is_after);
+                ended.push((Press { act, ..press }, pos));
             }
         }
         ended
@@ -366,10 +428,14 @@ impl Sight {
         ctx.request_repaint();
     }
 
-    /// Go on with something done to a picture, or refuse it if it is not certain which.
+    /// Go on with something done to a picture, or refuse it if it is not certain which,
+    /// or what for.
     pub fn allows(&mut self, ctx: &Context, session: &mut Session, act: Act) -> Option<Sent> {
         if act.on.is_none() {
-            self.refuse(ctx, session, act, Why::Early);
+            self.refuse(ctx, session, act, act.why);
+        } else if act.aim != session.aim() {
+            self.refuse(ctx, session, act, Why::Changed);
+            return None;
         } else {
             // What the person cannot have read yet stays, for others were lost.
             self.refused.take_if(|refused| refused.is_read());
@@ -402,6 +468,10 @@ impl Sight {
                 Why::Early => (
                     "The next picture is still arriving.",
                     "What you did came too early, so it was not used. Wait a moment.",
+                ),
+                Why::Changed => (
+                    "Your last click or key was not used.",
+                    "Something else came at the same moment. Check the points so far.",
                 ),
                 Why::Dragged => (
                     "Click without moving the mouse.",
