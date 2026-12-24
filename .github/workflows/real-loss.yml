@@ -23,6 +23,8 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       - run: rustup show active-toolchain || rustup toolchain install
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
+        timeout-minutes: 8
       - run: |
           git checkout -q HEAD~1
           cargo test --locked -p tracker-core --lib track::kernel 2>&1 | grep -E '^test |panicked|^wall|^ball|result|error' | sed 's/^/WITHOUT /'
