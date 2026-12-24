@@ -78,7 +78,7 @@ fn a_double_click_or_a_held_key_settles_one_place_only() {
         person.tab_to(name);
         person.hold(Key::Enter);
         assert_eq!(left(&person), one_less, "{name}, held");
-        // The keyboard is still there.
+        // The keyboard is still there, though one place less is in the list.
         person.press(Key::Enter);
         assert_eq!(left(&person).0, LAST[2..], "{name}, pressed again");
     }
@@ -116,6 +116,20 @@ fn the_keyboard_is_enough_to_check_places() {
     person.tab_to("All are right");
     person.press(Key::Enter);
     assert!(left(&person).0.is_empty());
+}
+
+/// The other buttons come and go in a short window.
+#[test]
+fn the_keyboard_stays_on_the_button_for_the_next_place() {
+    let mut person = person_who_lost_it(LAPTOP_AT_200);
+    assert!(person.window.query_by_label("This is right").is_none());
+    person.tab_to("Next place to check");
+    for frame in LAST {
+        person.press(Key::Enter);
+        see_picture(&mut person);
+        assert_eq!(person.session().frame(), frame);
+    }
+    assert!(person.window.query_by_label("This is right").is_some());
 }
 
 /// Nobody should have to save anything to learn that a result uses them.
@@ -168,6 +182,7 @@ fn places_to_check_have_a_sign_of_their_own_on_the_video_and_the_graph() {
         assert!(shapes(&person).iter().any(has_key), "at {size}");
         person.window.get_by_label_contains("4 points, 3 to check");
 
+        person.click("Next place to check");
         person.click("All are right");
         let (video, graph) = (signs(&person, video), signs(&person, graph_rect(&person)));
         assert_eq!((video, graph), (0, 0));
@@ -184,6 +199,9 @@ fn the_graph_stays_large_enough_above_the_bar() {
         // As a pixel on the screen of the laptop.
         let height = |person: &Person<'_>| LAPTOP.x / size.x * person.graph_height();
         let stopped = height(&person);
+        person.click("Next place to check");
+        see_picture(&mut person);
+        let stopped = stopped.min(height(&person));
         person.click("Finish here");
         let finished = height(&person);
         person.click("Straight line");

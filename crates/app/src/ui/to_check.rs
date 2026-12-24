@@ -60,25 +60,44 @@ pub fn key(ui: &Ui, graph: &Graph, transform: &PlotTransform, count: usize) {
     painter.galley(rect.min + vec2(23.0, 3.0), text, p.ink);
 }
 
-/// How many there are, where they are, and what to do with the one on show.
+/// How many there are, where they are, and what to do with the one on show. The buttons come
+/// before the list, as the keyboard would move to the next button when a place goes.
 pub fn bar(ui: &mut Ui, session: &mut Session, screen: &Screen) {
     let places = session.to_check();
     if places.is_empty() || !session.can_check() {
         return;
     }
-    let margin = Margin::symmetric(12, if is_short(ui) { 2 } else { 6 });
+    let short = is_short(ui);
+    let margin = Margin::symmetric(12, if short { 2 } else { 6 });
     let frame = Frame::new().fill(palette(ui).alert).inner_margin(margin);
     Panel::bottom("to check")
         .frame(frame)
         .show_separator_line(false)
         .show(ui, |ui| {
-            say(ui, &session.about_to_check(), true);
+            let words = session.about_to_check();
+            if short && !places.contains(&session.frame()) {
+                return brief(ui, session, &places, &words);
+            }
+            say(ui, &words, true);
             ui.horizontal_wrapped(|ui| {
-                ui.spacing_mut().item_spacing.x = 5.0;
-                list(ui, session, &places);
+                ui.spacing_mut().item_spacing.x = if short { 3.0 } else { 5.0 };
+                next(ui, session);
                 controls(ui, session, screen, &places);
+                list(ui, session, &places);
             });
         });
+}
+
+/// While there is nothing to judge, the graph needs the room more than the other buttons.
+fn brief(ui: &mut Ui, session: &mut Session, places: &[usize], words: &str) {
+    // In place of the words above, so that the keyboard stays on the button.
+    ui.skip_ahead_auto_ids(1);
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = 5.0;
+        next(ui, session);
+        list(ui, session, places);
+        ui.vertical(|ui| say(ui, words, true));
+    });
 }
 
 /// Every place by its time. They go into a menu if they would not fit.
@@ -123,21 +142,24 @@ fn place(ui: &mut Ui, session: &mut Session, frame: usize) {
     button.accessible_name(format!("Place to check at {time}"));
 }
 
-fn controls(ui: &mut Ui, session: &mut Session, screen: &Screen, places: &[usize]) {
-    let here = session.frame();
+fn next(ui: &mut Ui, session: &mut Session) {
     let next = ui.button("Next place to check");
     if next.on_hover_text("Go to the next one.").clicked() {
-        session.check_after(here);
+        session.check_after(session.frame());
     }
-    // Nobody can judge a place before its picture is on show.
-    let has_picture = screen.is_ready(here) && !screen.is_blank();
-    let is_seen = has_picture && places.contains(&here);
-    // Two of these go on to the next place, which the same press may not settle as well. A
-    // button that is greyed out would lose the keyboard.
-    let is_meant = screen.takes_answers(ui);
+}
+
+fn controls(ui: &mut Ui, session: &mut Session, screen: &Screen, places: &[usize]) {
+    let here = session.frame();
+    let is_here = screen.is_ready(here);
+    let can_judge = places.contains(&here) && !(is_here && screen.is_blank());
+    // Nobody can judge a place before its picture is on show. Two of these go on to the next
+    // place, which the same press may not settle as well. A button that is greyed out would
+    // lose the keyboard, so they only ignore a press that comes too soon.
+    let is_meant = is_here && screen.takes_answers(ui);
     let hint = "Go to a place to check first.";
     let mut button = |name: &str, does: &str| {
-        let button = ui.add_enabled(is_seen, Button::new(name));
+        let button = ui.add_enabled(can_judge, Button::new(name));
         let button = button.on_hover_text(does).on_disabled_hover_text(hint);
         button.clicked() && is_meant
     };
@@ -172,9 +194,20 @@ mod tests {
     fn nobody_can_judge_a_place_without_its_picture() {
         let mut session = followed(20..FRAMES);
         assert!(session.check_after(20));
-        let window = Harness::builder()
-            .with_size([1366.0, 200.0])
-            .build_ui(move |ui| bar(ui, &mut session, &Screen::default()));
+        let (project, at) = (session.project().clone(), session.frame());
+        let mut window = Harness::builder()
+            .with_size([1366.0, 768.0])
+            .build_ui_state(|ui, session| bar(ui, session, &Screen::default()), session);
+        for name in ["This is right", "Move", "Remove"] {
+            window.get_by_label(name).click();
+            window.run();
+            let session = window.state();
+            assert_eq!((session.project(), session.frame()), (&project, at));
+            assert!(session.tool().is_none(), "{name}");
+        }
+        // Elsewhere there is nothing to judge.
+        window.state_mut().show(0);
+        window.run();
         for name in ["This is right", "Move", "Remove"] {
             let button = window.get_by_label(name);
             assert!(button.accesskit_node().is_disabled(), "{name}");
