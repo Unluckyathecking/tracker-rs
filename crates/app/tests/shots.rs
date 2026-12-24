@@ -114,7 +114,12 @@ fn table(name: &'static str, look: &str, scale: f32) {
     plan.person.click("Columns");
     plan.wait(0.5);
     plan.shot("4-columns");
-    plan.person.click("Frame");
+    let tick = plan
+        .person
+        .window
+        .get_by_role_and_label(Role::CheckBox, "Frame");
+    let at = tick.rect().center();
+    plan.person.click_at(at);
     plan.person.click("Speed (speed / m s⁻¹)");
     plan.person.press(Key::Escape);
     plan.wait(0.5);
