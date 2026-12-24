@@ -2,7 +2,9 @@
 
 use tracker_core::analysis::{Analysis, Estimates, Gap, Quantity};
 use tracker_core::calibration::{CLICK_SIGMA, Scale};
+use tracker_core::follow::Step;
 use tracker_core::geom::{Cov2, Point};
+use tracker_core::image::Yuv;
 use tracker_core::project::{Clip, ClipRange, Mark, Project, TrackedObject};
 
 const FRAMES: usize = 60;
@@ -280,4 +282,32 @@ fn no_gap_is_estimated_with_a_scale_from_marks_along_a_ruler() {
     assert!(!project.calibration.marks_between.is_empty());
     let refused = estimate(&project).1.unwrap_err();
     assert!(refused.contains("marks along a ruler"), "{refused}");
+}
+
+/// Even if the new run misses the same frames, nobody has seen how that gap looks now.
+#[test]
+fn a_gap_that_is_followed_again_is_no_longer_to_be_filled() {
+    let whole = without(&[20, 21, 40, 41]);
+    for (click, end, left) in [
+        (30, FRAMES - 1, vec![(19, 22)]),
+        (10, 30, vec![(39, 42)]),
+        (20, FRAMES - 1, vec![]),
+        (50, FRAMES - 1, vec![(19, 22), (39, 42)]),
+    ] {
+        let mut project = whole.clone();
+        project.objects[0].filled = [(19, 22), (39, 42)].into();
+        let clicked = Mark {
+            cov: Cov2::default(),
+            ..followed(click, 1)
+        };
+        let step = Step {
+            frame: click,
+            found: Ok(clicked),
+            end,
+            picture: Yuv::new(2, 2, vec![0; 6]).unwrap(),
+        };
+        project.record(0, &step);
+        let kept: Vec<(usize, usize)> = project.objects[0].filled.clone().into_iter().collect();
+        assert_eq!(kept, left, "clicked in frame {click}");
+    }
 }
