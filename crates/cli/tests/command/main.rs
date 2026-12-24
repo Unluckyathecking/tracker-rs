@@ -156,8 +156,12 @@ fn from_sample_clip_to_g_and_a_table() {
         said.notes
     );
 
+    // Once with the table and once with the curve.
+    let beyond = "does not cover a scale nearer to the camera or further away than the object";
+    assert_eq!(said.notes.matches(beyond).count(), 2, "{}", said.notes);
+
     let table = folder.read("a.csv");
-    assert!(table.contains(covers[0]));
+    assert!(table.contains(covers[0]) && table.contains(beyond));
     assert_eq!(table.lines().count(), 1 + demo::FRAMES);
     for (frame, line) in table.lines().skip(1).enumerate() {
         let cells: Vec<&str> = line.split(',').collect();
