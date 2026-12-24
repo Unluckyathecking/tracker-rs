@@ -175,7 +175,9 @@ fn body(
         let rect = Rect::from_x_y_ranges(seen.x_range(), places.down(line));
         let is_now = now == Some(line);
         let node = ui.interact(rect.intersect(seen), id.with(line), Sense::hover());
-        node.widget_info(|| WidgetInfo::selected(Role::Row, true, is_now, view.words(line)));
+        node.widget_info(|| WidgetInfo::labeled(Role::Row, true, view.words(line)));
+        ui.ctx()
+            .accesskit_node_builder(node.id, |node| node.set_selected(is_now));
         paint_line(ui, rect, pane, view, places, line, is_now);
     }
     // A finger scrolls instead.
