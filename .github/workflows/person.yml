@@ -41,9 +41,9 @@ jobs:
           mkdir unpacked shots && tar -C unpacked -xzf download/*.tar.gz
       - run: |
           xvfb-run -a -s "-screen 0 1366x768x24" bash -c \
-            '(openbox &) ; sleep 2; python3 lab/look.py unpacked/*/"Open Physics Tracker"'
+            '(openbox &) ; sleep 2; python3 lab/person.py unpacked/*/"Open Physics Tracker"'
         env:
           PYTHONPATH: modules
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
-        with: { name: shots-linux, path: shots, overwrite: true }
+        with: { name: shots-linux, path: "shots\nsaved", overwrite: true }
