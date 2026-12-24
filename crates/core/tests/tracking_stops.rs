@@ -3,10 +3,14 @@
 //! a time and together.
 use std::f64::consts::PI;
 use std::f64::consts::TAU;
-use tracker_core::follow::{Follower, Target};
+use tracker_core::demo;
+use tracker_core::fit::Model;
+use tracker_core::follow::{Follower, Step, Target};
 use tracker_core::geom::Point;
 use tracker_core::image::Yuv;
+use tracker_core::project::{Axis, Clip, FitChoice, Mark, Project, TrackedObject};
 use tracker_core::synth::{Noise, Pose};
+use tracker_core::video::{Picture, Video};
 
 #[derive(Clone, Copy, Default)]
 struct Causes {
@@ -433,9 +437,206 @@ fn falls(part: u64, big: bool) {
                 })
                 .collect();
             let _ = (big, &given);
-            student(&head, &pictures, &truths, &misses, scene.radius, rate);
+            let truth = (scene.gain * rate * rate, scene.held.ceil() / rate);
+            student(
+                &head,
+                &pictures,
+                &truths,
+                &misses,
+                scene.radius,
+                rate,
+                Some(truth),
+            );
         }
     }
+}
+
+fn is_new() -> bool {
+    std::env::var("SEEDS").is_ok_and(|s| s != "old")
+}
+
+fn one(
+    kind: usize,
+    marked: bool,
+    large: bool,
+    coloured: bool,
+    seed: u64,
+) -> Option<(Vec<Yuv>, Vec<Point>, f64)> {
+    let mut random = Noise::new(seed);
+    let mut within = |a: f64, b: f64| a + (b - a) * random.uniform();
+    let radius = if large {
+        within(30.0, 50.0)
+    } else {
+        within(6.0, 20.0)
+    };
+    let even = |v: f64| 2 * (0.5 * v * radius) as usize;
+    let behind = within(70.0, 180.0);
+    let step = within(35.0, 70.0) * if within(0.0, 1.0) < 0.5 { -1.0 } else { 1.0 };
+    let mark = within(25.0, 60.0) * if within(0.0, 1.0) < 0.5 { -1.0 } else { 1.0 };
+    let (ball, marking) = if coloured {
+        (
+            [behind, 128.0 + step, 128.0],
+            [behind, 128.0 + step - step.signum() * mark.abs(), 128.0],
+        )
+    } else {
+        (
+            [behind + step, 128.0, 128.0],
+            [behind + step + mark, 128.0, 128.0],
+        )
+    };
+    let scene = Paint {
+        width: even(12.0).max(160),
+        height: even(9.0).max(120),
+        radius,
+        ball: if coloured { ball[1] } else { ball[0] },
+        marking: match (marked, coloured) {
+            (false, true) => ball[1],
+            (false, false) => ball[0],
+            (true, true) => marking[1],
+            (true, false) => marking[0],
+        },
+        behind: if coloured { 128.0 } else { behind },
+        texture: if coloured { 0.0 } else { within(0.0, 12.0) },
+        noise: within(0.5, 3.0),
+        coloured,
+        half: if BOX.with(|b| b.get()) {
+            Some((within(0.7, 0.85), within(0.35, 0.5)))
+        } else {
+            None
+        },
+    };
+    let (speed, slope, spin, lean) = (
+        within(0.1, 0.8),
+        within(0.1, 0.6),
+        within(-0.3, 0.3),
+        within(0.3, 1.0),
+    );
+    let shutter = within(0.05, 0.5);
+    let start = within(0.0, TAU);
+    // In radii, and pictures.
+    let place = |k: f64| -> (Point, f64) {
+        match kind {
+            0 => (
+                Point::new(speed * k + 0.01 * k * k, 0.0).rotated(slope) + Point::new(2.0, 2.0),
+                0.0,
+            ),
+            1 => (Point::new(6.0, 1.8 + 0.3 * speed * k + 0.03 * k * k), 0.0),
+            2 => (
+                Point::new(2.0 + 0.7 * speed * k, 6.0 - 0.7 * k + 0.04 * k * k),
+                spin * k,
+            ),
+            3 => {
+                let a = lean * (0.35 * k).cos();
+                (Point::new(6.0 + 5.0 * a.sin(), 1.0 + 5.0 * a.cos()), -a)
+            }
+            4 => (Point::new(2.0 + speed * k, 6.0), speed * k),
+            _ => {
+                let t = (k - 4.0).max(0.0);
+                (Point::new(6.0, 1.8 + 0.05 * t * t), 0.0)
+            }
+        }
+    };
+    let pose = |k: f64| {
+        let (p, angle) = place(k);
+        Pose {
+            centre: p * radius,
+            angle: start + angle,
+        }
+    };
+    let picture = |k: usize| {
+        let poses: Vec<Pose> = [-0.5, -0.17, 0.17, 0.5]
+            .iter()
+            .map(|l| pose(k as f64 + l * shutter))
+            .collect();
+        scene.picture(&poses, seed * 50 + k as u64)
+    };
+    let first = picture(0);
+    let miss = Point::new(within(-0.06, 0.06), within(-0.06, 0.06)) * radius;
+    let inside = |p: Point| {
+        let edge = 1.3 * radius;
+        p.x > edge
+            && p.y > edge
+            && p.x < scene.width as f64 - edge
+            && p.y < scene.height as f64 - edge
+    };
+    let count = 1
+        + (1..16)
+            .take_while(|k| inside(pose(f64::from(*k)).centre))
+            .count();
+    let truths = (0..count)
+        .map(|k| {
+            let truth = pose(k as f64);
+            truth.centre + miss.rotated(truth.angle - start)
+        })
+        .collect();
+    let given = radius * within(0.85, 1.15);
+    let pictures = std::iter::once(first)
+        .chain((1..count).map(picture))
+        .collect();
+    Some((pictures, truths, given))
+}
+
+fn good(part: u64, box_shaped: bool, seeds: std::ops::Range<u64>) {
+    BOX.with(|b| b.set(box_shaped));
+    let kinds = [
+        "sliding", "falling", "thrown", "swinging", "rolling", "released",
+    ];
+    for seed in seeds.filter(|n| n % 4 == part) {
+        for (n, kind) in kinds.iter().enumerate() {
+            for marked in [false, true] {
+                for (large, coloured) in
+                    [(false, false), (false, true), (true, false), (true, true)]
+                {
+                    let own = seed * 100 + n as u64 * 10 + u64::from(marked);
+                    let Some((pictures, truths, given)) = one(n, marked, large, coloured, own)
+                    else {
+                        continue;
+                    };
+                    let look = if marked { "marked" } else { "plain" };
+                    let size = if large { "large" } else { "small" };
+                    let shape = if box_shaped { "box" } else { "ball" };
+                    let head = format!("good {shape}-{kind} {look} {size} {coloured}|{seed}");
+                    // The true size is not known here, but the one given is close.
+                    let n = pictures.len();
+                    let none = vec![Point::default(); n];
+                    student(&head, &pictures, &truths, &none, given, 30.0, None);
+                }
+            }
+        }
+    }
+}
+
+fn sample() {
+    let folder = std::env::temp_dir().join(format!("stops-{}", std::process::id()));
+    std::fs::create_dir_all(&folder).unwrap();
+    let path = folder.join("demo.mp4");
+    demo::write(&path).unwrap();
+    let video = Video::open(&path).unwrap();
+    let pictures: Vec<Yuv> = video
+        .frames(0, Picture::Yuv)
+        .unwrap()
+        .map(|f| f.unwrap().into_yuv().unwrap())
+        .collect();
+    let mut random = Noise::new(if is_new() { 78 } else { 77 });
+    for click in 0..40 {
+        let away = Point::new(random.uniform() - 0.5, random.uniform() - 0.5) * 4.0;
+        // The ball turns, so a click off its middle goes round with it.
+        let truths: Vec<Point> = (0..pictures.len())
+            .map(|k| {
+                let t = demo::time(k);
+                demo::pixel(t) + away.rotated(5.0 * t)
+            })
+            .collect();
+        let _ = random.uniform();
+        let head = format!("good sample|{click}");
+        let n = pictures.len();
+        let none = vec![Point::default(); n];
+        student(&head, &pictures, &truths, &none, 14.0, demo_rate(), None);
+    }
+}
+
+fn demo_rate() -> f64 {
+    60.0
 }
 
 /// Click, and give no size. Click again after the last place found if it gives up.
@@ -446,8 +647,24 @@ fn student(
     misses: &[Point],
     radius: f64,
     rate: f64,
+    fall: Option<(f64, f64)>,
 ) {
     let time = |k: usize| k as f64 / rate;
+    let mut project = Project::new(Clip {
+        name: "fall.mp4".into(),
+        width: pictures[0].width,
+        height: pictures[0].height,
+        frames: pictures.len(),
+        rate,
+    });
+    project.objects.push(TrackedObject::new("Ball"));
+    let end = pictures.len() - 1;
+    let step = |frame, found| Step {
+        frame,
+        found,
+        end,
+        picture: Yuv::new(2, 2, vec![0; 6]).unwrap(),
+    };
     let (mut from, mut clicks, mut refused) = (0, 0, 0);
     while from < pictures.len() {
         clicks += 1;
@@ -455,12 +672,15 @@ fn student(
             at: truths[from] + misses[from],
             radius: None,
         };
-        let Ok((mut follower, mark)) = Follower::start(&pictures[from], time(from), target, 0)
+        let run = project.objects[0].next_run();
+        let Ok((mut follower, mark)) = Follower::start(&pictures[from], time(from), target, run)
         else {
             refused += 1;
+            project.put(0, from, Mark::by_hand(time(from), target.at, radius));
             from += 1;
             continue;
         };
+        project.record(0, &step(from, Ok(mark)));
         let off = |p: Point, k: usize| p.distance(truths[k]) / radius;
         let mut line = format!(
             "RUN|{head}|{from}|{radius:.2}|{:.2}|{:.2},{:.2}|{:.2}|",
@@ -471,19 +691,22 @@ fn student(
         );
         let mut last = from;
         for k in from + 1..pictures.len() {
-            match follower.step(pictures[k].clone(), time(k)) {
+            let found = follower.step(pictures[k].clone(), time(k));
+            match &found {
                 Ok(m) => {
                     last = k;
                     line += &format!(
-                        "{k}:{:.2}:{:.1}:{:.1}:{:.2} ",
+                        "{k}:{:.2}:{:.2}:{:.2}:{:.2}:{:.3} ",
                         off(m.pixel, k),
                         m.pixel.x,
                         m.pixel.y,
-                        m.radius
+                        m.radius,
+                        m.cov.sigma_max()
                     );
                 }
                 Err(why) => line += &format!("{k}:{why:?} "),
             }
+            project.record(0, &step(k, found));
             if follower.gave_up() {
                 break;
             }
@@ -496,13 +719,50 @@ fn student(
         };
     }
     println!("CLICKS|{head}|{}|{clicks}|{refused}", pictures.len());
+    if let Some((gain, released)) = fall {
+        // As the button does it, and then with only the fall itself in use.
+        curve(head, "all", &project, None, gain);
+        curve(head, "fall", &project, Some((released, 1e9)), gain);
+    }
+}
+
+/// The acceleration that a parabola gives, in pixels, and the true one. Up is positive.
+fn curve(head: &str, which: &str, project: &Project, between: Option<(f64, f64)>, gain: f64) {
+    let choice = FitChoice {
+        axis: Axis::Y,
+        model: Model::Parabola,
+        between,
+    };
+    let analysis = project.analyse(&project.objects[0]).unwrap();
+    match analysis.fit(choice) {
+        Ok(fit) => println!(
+            "CURVE|{head}|{which}|{:.4}|{:?}|{:?}",
+            -gain,
+            fit.parameters
+                .iter()
+                .map(|p| (p.value, 1.96 * p.sigma))
+                .collect::<Vec<_>>(),
+            fit.doubts
+        ),
+        Err(why) => println!("CURVE|{head}|{which}|{:.4}|{why:?}", -gain),
+    }
 }
 
 #[test]
 fn lab() {
     std::thread::scope(|s| {
         for part in 0..4 {
-            s.spawn(move || falls(part, false));
+            s.spawn(move || {
+                if std::env::var("WHICH").unwrap() == "plain" {
+                    return falls(part, false);
+                }
+                let first = if is_new() { 12_000 } else { 11_000 };
+                good(part, true, first..first + 100);
+                good(part, false, first..first + 100);
+                if part == 0 {
+                    sample();
+                }
+            });
         }
     });
 }

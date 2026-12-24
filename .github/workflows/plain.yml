@@ -12,7 +12,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        which: [plain]
+        which: [plain, good]
         seeds: [old, new]
     runs-on: ubuntu-latest
     timeout-minutes: 45
