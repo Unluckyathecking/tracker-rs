@@ -14,6 +14,7 @@ pub struct Show {
 
 pub struct Follow {
     pub start: usize,
+    pub end: usize,
     pub circle: Circle,
     pub run: u32,
     pub tell: Teller,
@@ -127,6 +128,7 @@ mod tests {
     fn follow(turn: &Turn) -> Follow {
         Follow {
             start: 0,
+            end: 59,
             circle: Circle::Drawn {
                 centre: Point::new(1.0, 1.0),
                 radius: 5.0,

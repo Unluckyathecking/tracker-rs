@@ -49,10 +49,19 @@ impl Session {
 
     /// The same in words, with decimals enough to tell a frame from the next.
     pub fn clock(&self, frame: usize) -> String {
+        self.told(self.time(frame))
+    }
+
+    /// No time on the clock takes more room than this, wherever it counts from.
+    pub fn longest_clock(&self) -> String {
+        self.told(self.time(0) - self.time(self.clip.last()))
+    }
+
+    fn told(&self, time: f64) -> String {
         let project = self.project();
         let step = project.time_scale() / project.clip.rate;
         let digits = (1.0 - step.log10().floor()).clamp(3.0, 6.0) as usize;
-        let text = format!("{:.digits$} s", self.time(frame));
+        let text = format!("{time:.digits$} s");
         text.replace('-', "−")
     }
 
@@ -64,10 +73,12 @@ impl Session {
         self.playing = None;
     }
 
+    /// Play what is left of the part used, or all of it again.
     pub fn play(&mut self) {
         if self.is_settled() {
-            if self.frame == self.clip.last() {
-                self.show(0);
+            let (start, end) = self.used_part();
+            if !(start..end).contains(&self.frame) {
+                self.show(start);
             }
             self.playing = Some(self.clip.time(self.frame));
         }
@@ -82,7 +93,8 @@ impl Session {
         // After a pause of the whole program, do not leap ahead.
         let at = at + seconds.clamp(0.0, 0.1);
         let shown = self.clip.times.partition_point(|t| *t <= at);
-        self.show(shown.saturating_sub(1).max(self.frame));
-        self.playing = (self.frame < self.clip.last()).then_some(at);
+        let end = self.used_part().1;
+        self.show(shown.saturating_sub(1).max(self.frame).min(end));
+        self.playing = (self.frame < end).then_some(at);
     }
 }

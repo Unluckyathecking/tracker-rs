@@ -113,9 +113,9 @@ fn travel(ctx: &Context, session: &mut Session) {
     let one = count(Modifiers::NONE, Key::ArrowRight) - count(Modifiers::NONE, Key::ArrowLeft)
         + count(Modifiers::NONE, Key::PageDown)
         - count(Modifiers::NONE, Key::PageUp);
-    let last = session.clip.last();
+    let (start, last) = session.used_part();
     let end = if count(Modifiers::NONE, Key::Home) > 0 {
-        Some(0)
+        Some(start)
     } else if count(Modifiers::NONE, Key::End) > 0 {
         Some(last)
     } else {

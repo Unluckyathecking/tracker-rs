@@ -29,6 +29,7 @@ pub mod theme;
 mod timeline;
 mod toolbox;
 mod touch;
+mod trim;
 mod units;
 mod video;
 mod view;
