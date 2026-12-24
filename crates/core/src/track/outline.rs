@@ -25,6 +25,10 @@ const HOLDS: f64 = 0.9;
 const WIDE: f64 = 0.2;
 const USUAL: f64 = 0.12;
 
+/// How far a crop carries an edge, in its own pixels: half of one for the area each covers,
+/// one for the smoothing and one for reading between them.
+const BLUR: f64 = 2.5;
+
 /// The smallest circle tried can settle on something smaller still, such as a glint
 /// on a ball, so a size below this only says that something small is there.
 pub const MEASURED: f64 = 1.25 * MIN_RADIUS;
@@ -112,9 +116,25 @@ impl Outline {
 
     /// Whether the place clicked looks like the inside of this. If not, it could be a
     /// glint or a marking, but also a small ball passing in front.
+    ///
+    /// In a colour plane, what is behind is blurred into the ring that `inside` was read
+    /// on, and noise would decide. So look further in as well. The first ring still counts,
+    /// since a click near the rim is on the same blur.
     pub fn is_like(&self, crop: &Crop, click: Point) -> bool {
-        let (x, y) = crop.inside(click);
-        (f64::from(crop.linear(x, y)) - self.inside).abs() < 0.5 * self.edge
+        let here = value(crop, click);
+        let alike = |inside: f64| (here - inside).abs() < 0.5 * self.edge;
+        alike(self.inside) || (crop.step > 1 && alike(self.further_in(crop)))
+    }
+
+    /// Middle value along a ring that the blur does not reach, or half way to the middle of
+    /// something small.
+    fn further_in(&self, crop: &Crop) -> f64 {
+        let blur = BLUR * f64::from(crop.step);
+        let radius = (self.radius - blur).max(0.5 * self.radius);
+        let mut ring: [f64; AROUND] =
+            std::array::from_fn(|k| value(crop, self.centre + towards(k) * radius));
+        ring.sort_unstable_by(f64::total_cmp);
+        ring[AROUND / 2]
     }
 
     /// Whether the place clicked differs from what is around it in most directions, as
@@ -132,16 +152,12 @@ impl Outline {
         } else {
             (0.85, AROUND * 5 / 8)
         };
-        let value = |place: Point| {
-            let (x, y) = crop.inside(place);
-            f64::from(crop.linear(x, y))
-        };
-        let here = value(click);
+        let here = value(crop, click);
         let differs = |k: &usize| {
             (NEAR..)
                 .map(|distance| click + towards(*k) * f64::from(distance))
                 .take_while(|p| p.distance(self.centre) < within * self.radius)
-                .any(|p| (value(p) - here).abs() > FAINT)
+                .any(|p| (value(crop, p) - here).abs() > FAINT)
         };
         (0..AROUND).filter(differs).count() >= enough
     }
@@ -197,6 +213,11 @@ impl Outline {
     }
 }
 
+fn value(crop: &Crop, place: Point) -> f64 {
+    let (x, y) = crop.inside(place);
+    f64::from(crop.linear(x, y))
+}
+
 fn towards(direction: usize) -> Point {
     Point::new(1.0, 0.0).rotated(TAU * direction as f64 / AROUND as f64)
 }
@@ -207,12 +228,9 @@ fn towards(direction: usize) -> Point {
 fn step(crop: &Crop, centre: Point, radius: f64, gap: f64, direction: usize) -> (f64, f64) {
     let gap = (gap * radius).max(1.0);
     let out = towards(direction);
-    let value = |distance: f64| {
-        let (x, y) = crop.inside(centre + out * distance);
-        f64::from(crop.linear(x, y))
-    };
-    let inside = value(radius - gap);
-    (inside, (value(radius + gap) - inside).abs())
+    let inside = value(crop, centre + out * (radius - gap));
+    let outside = value(crop, centre + out * (radius + gap));
+    (inside, (outside - inside).abs())
 }
 
 /// Move and resize a circle in ever smaller steps while the score rises. It stays where it
