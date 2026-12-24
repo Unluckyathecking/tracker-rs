@@ -33,7 +33,8 @@ impl Session {
             name: &self.objects()[place].name,
             table,
         });
-        join(&parts.collect::<Vec<_>>())
+        let doubt = self.project().distance_doubt().unwrap_or_default();
+        join(&parts.collect::<Vec<_>>(), &doubt)
     }
 }
 
@@ -44,8 +45,8 @@ struct Part<'a> {
 }
 
 /// A row for each moment at which any of the objects was seen. The others are blank
-/// there.
-fn join(parts: &[Part<'_>]) -> Table {
+/// there. The `doubt` is about all of them.
+fn join(parts: &[Part<'_>], doubt: &str) -> Table {
     let mut rows: BTreeMap<Moment, Vec<Option<usize>>> = BTreeMap::new();
     for (k, part) in parts.iter().enumerate() {
         for row in 0..part.table.rows() {
@@ -69,7 +70,8 @@ fn join(parts: &[Part<'_>]) -> Table {
         table.with_to_check(row, true).expect("the row is there")
     });
     let each = parts.iter().map(|part| (part.name, &part.table));
-    table.with_warnings_of(each).with_coverage(coverage(parts))
+    let coverage = coverage(parts, doubt);
+    table.with_warnings_of(each).with_coverage(coverage)
 }
 
 fn moment(table: &Table, row: usize) -> Moment {
@@ -143,16 +145,20 @@ fn named(column: Column, object: &str) -> Column {
     }
 }
 
-/// Said once if it is the same for all.
-fn coverage(parts: &[Part<'_>]) -> Coverage {
+/// Said once if it is the same for all, as the `doubt` that each begins with always is.
+fn coverage(parts: &[Part<'_>], doubt: &str) -> Coverage {
     let first = parts[0].table.coverage();
     if parts.iter().all(|part| part.table.coverage() == first) {
         return first.clone();
     }
     let each = |of: fn(&Coverage) -> &str| {
-        let each = parts.iter();
-        let each = each.map(|part| format!("{}: {}", part.name, of(part.table.coverage())));
-        each.collect::<Vec<_>>().join(" ")
+        let each = parts.iter().map(|part| {
+            let said = of(part.table.coverage());
+            let own = said.strip_prefix(doubt).unwrap_or(said).trim_start();
+            format!("{}: {own}", part.name)
+        });
+        let each = each.collect::<Vec<_>>().join(" ");
+        format!("{doubt} {each}").trim_start().to_owned()
     };
     Coverage {
         full: each(|coverage| &coverage.full),
