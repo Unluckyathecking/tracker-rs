@@ -168,6 +168,10 @@ fn words(session: &Session, screen: &mut Screen) -> (String, String) {
             "Click the object to track it.",
             "To start later in the clip, first move along the tape below.",
         ),
+        (Aim::Nothing, _) if session.has_marked_to_the_end() => own(
+            "That was the last frame to mark.",
+            "Here is your graph. Click a point to see that moment.",
+        ),
         (Aim::Nothing | Aim::InHand, _) => {
             own("Here is your graph.", "Click a point to see that moment.")
         }
@@ -256,7 +260,7 @@ fn controls(ui: &mut Ui, session: &mut Session, screen: &mut Screen) {
                 _ if stuck => ways(ui, session),
                 Tool::Mark if session.is_done(Step::Object) => {
                     pace(ui, session);
-                    enlarge(ui, screen);
+                    sight(ui, screen);
                 }
                 _ if session.is_done(Step::Object) => {}
                 _ => ways(ui, session),
@@ -328,18 +332,26 @@ fn pace(ui: &mut Ui, session: &mut Session) {
     ui.label("Every");
 }
 
-/// Whether the picture is enlarged around the last point.
-fn enlarge(ui: &mut Ui, screen: &mut Screen) {
-    let is_on = !screen.is_whole;
-    let button = Button::selectable(is_on, "").frame_when_inactive(true);
-    let button = ui.add(button.min_size(ui.spacing().interact_size));
-    paint_sign(ui, &button, Sign::Enlarge);
-    button.widget_info(|| WidgetInfo::selected(Role::Button, true, is_on, "Enlarge"));
+/// What to see while marking by hand. Laid out from the right.
+fn sight(ui: &mut Ui, screen: &mut Screen) {
     let hint =
         "Enlarge the picture around the last point. Turn this off if the object is not in it.";
-    if button.on_hover_text(hint).clicked() {
-        screen.is_whole = is_on;
+    if switch(ui, Sign::Enlarge, !screen.is_whole, "Enlarge", hint) {
+        screen.is_whole = !screen.is_whole;
     }
+    let hint = "Show the points so far. Turn this off if they hide the object.";
+    if switch(ui, Sign::Points, !screen.hides_points, "Show points", hint) {
+        screen.hides_points = !screen.hides_points;
+    }
+}
+
+/// A sign that is on or off. Returns whether it was clicked.
+fn switch(ui: &mut Ui, sign: Sign, is_on: bool, name: &str, hint: &str) -> bool {
+    let button = Button::selectable(is_on, "").frame_when_inactive(true);
+    let button = ui.add(button.min_size(ui.spacing().interact_size));
+    paint_sign(ui, &button, sign);
+    button.widget_info(|| WidgetInfo::selected(Role::Button, true, is_on, name));
+    button.on_hover_text(hint).clicked()
 }
 
 /// Things to mend in the frame on show. Laid out from the right.

@@ -112,6 +112,11 @@ impl Session {
         Some((mark.pixel, next.max(speed * away as f64)))
     }
 
+    /// Whether marking ended by itself at the frame on show, as there is none after it.
+    pub fn has_marked_to_the_end(&self) -> bool {
+        self.marking && self.tool.is_none() && self.after(self.frame).is_none()
+    }
+
     /// Used frames from one mark to the next.
     pub fn every(&self) -> usize {
         self.every.unwrap_or_else(|| self.suggested_every())

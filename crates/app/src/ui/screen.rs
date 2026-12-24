@@ -31,6 +31,8 @@ pub struct Screen {
     pub detail: Option<bool>,
     /// Whether to show the whole picture while marking by hand too.
     pub is_whole: bool,
+    /// Whether to leave the points so far out of the picture while marking by hand.
+    pub hides_points: bool,
     /// Where the picture is enlarged.
     pub closer: Closer,
     /// What the strip above the video says of the results, if it does.

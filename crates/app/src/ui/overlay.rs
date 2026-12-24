@@ -128,7 +128,12 @@ fn points(ui: &Ui, session: &Session, screen: &Screen, view: View) {
         (Color32::from_white_alpha(200), p.data)
     };
     let marks = &session.object().marks;
-    for mark in marks.values() {
+    let hides = marking && screen.hides_points;
+    for (frame, mark) in marks {
+        // The one that the arrow keys move has to be seen.
+        if hides && screen.shown() != Some(*frame) {
+            continue;
+        }
         let at = view.to_screen(mark.pixel);
         painter.circle_filled(at, 3.4, edge);
         painter.circle_filled(at, 2.4, fill);
