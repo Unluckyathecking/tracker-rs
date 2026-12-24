@@ -248,8 +248,34 @@ fn misses(name: &'static str, scale: f32) {
     std::fs::write(shots().join(format!("{name}.plan")), plan.lines.join("\n") + "\n").unwrap();
 }
 
+/// A second object in the clip.
+fn several(name: &'static str, scale: f32) {
+    let size = std::fs::read_to_string(shots().join("size")).unwrap();
+    let size: Vec<f32> = size.split_whitespace().map(|n| n.parse().unwrap()).collect();
+    let mut plan = Plan {
+        name,
+        person: Person::at(vec2(size[0], size[1]) / scale),
+        lines: vec![format!("window {} {} {scale}", size[0], size[1])],
+        seen: 0,
+    };
+    graph_the_sample(&mut plan.person);
+    let open = plan.person.did.iter().position(|did| did.starts_with("drag")).unwrap();
+    plan.person.did.insert(open, "wait 6".into());
+    plan.line("wait 6".into());
+    plan.person.click("Parabola");
+    plan.person.click("Add another object");
+    plan.person.click_the_circle_at(demo::pixel(0.0));
+    plan.person.wait("tracking to end", |p| p.is_tracked());
+    plan.line("wait 6".into());
+    plan.take_tool();
+    plan.shot("1-refused");
+    std::fs::write(shots().join(format!("{name}.plan")), plan.lines.join("\n") + "\n").unwrap();
+}
+
 #[test]
 fn plans() {
+    several("several", 1.0);
+    several("several-double", 2.0);
     plan("light", "Light", 1.0);
     misses("misses", 1.0);
     misses("misses-double", 2.0);

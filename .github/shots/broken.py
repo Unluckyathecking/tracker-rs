@@ -61,6 +61,8 @@ RULES = [
     ("linked points not mentioned", T + "words.rs", "let all = [Doubt::Linked, Doubt::TooShort];", "let all = [Doubt::TooShort];"),
     ("slow rate shown as nothing", M + "session/another.rs", 'format!("Was this filmed at {rate} frames', 'format!("Was this filmed at {rate:.0} frames'),
     ("picture moves while a line is drawn", "crates/app/src/ui/video.rs", "*screen.room.insert(before.unwrap_or(now))", "*screen.room.insert(before.filter(|_| false).unwrap_or(now))"),
+    ("one of several objects is taken", T + "model.rs", "if session.has_several() {", "if session.has_several() && false {"),
+    ("another object is not noticed", T + "words.rs", "if objects.windows(2).any(|two| two[0] != two[1]) {", "if objects.windows(2).any(|two| two[0] != two[1] && false) {"),
 ]
 missed = 0
 for at, (name, path, old, new) in enumerate(RULES, 1):

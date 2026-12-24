@@ -88,5 +88,5 @@ if [ "${1:-}" = probe ]; then
   cat shots/size
   exit
 fi
-for plan in light axes axes-double misses misses-double; do replay "shots/$plan.plan"; done
+for plan in light axes axes-double misses misses-double several several-double; do replay "shots/$plan.plan"; done
 exit $failed
