@@ -319,6 +319,25 @@ fn student(scene: &Fall, seed: u64, name: &str, rate: f64) {
             mark.is_click()
         );
     }
+    for (k, mark) in &object.marks {
+        let (x, y) = (mark.cov.sigma_x(), mark.cov.sigma_y());
+        let (t, m) = (truth(*k), misses[*k]);
+        println!(
+            "ROW|{name},{seed},{k},{:.6},{:.4},{:.4},{:.4},{:.4},{:.4},{:.4},{x:.4},{y:.4},{},{},{:.4},{:.4}",
+            mark.time,
+            t.x,
+            t.y,
+            m.x,
+            m.y,
+            mark.pixel.x,
+            mark.pixel.y,
+            mark.run.unwrap(),
+            mark.is_click(),
+            scene.radius,
+            scene.at(*k as f64 + 0.5 * scene.shutter).y
+                - scene.at(*k as f64 - 0.5 * scene.shutter).y
+        );
+    }
     let go = time(scene.held.ceil() as usize) - 1e-6;
     let choice = FitChoice {
         axis: Axis::Y,
@@ -339,6 +358,12 @@ fn student(scene: &Fall, seed: u64, name: &str, rate: f64) {
         ),
         Err(why) => format!("nan|nan|nan|0|{why}"),
     };
+    println!(
+        "RELEASE|{name},{seed},{:.6},{:.4},{:.6}",
+        scene.held / rate,
+        scene.gain * rate * rate,
+        go
+    );
     println!(
         "SCENE|{name}|{seed}|{clicks}|{}|{stops}|{refused}|{}|{}|{notes}|{fit}|{}",
         pictures.len(),
