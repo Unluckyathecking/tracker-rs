@@ -29,8 +29,16 @@ order: 1
 
 <section aria-labelledby="marking">
 <h2 id="marking">Clicking the object, and marking by hand</h2>
-<p>When you click the object, Open Physics Tracker draws a circle round it. Check that the circle sits on your object. The program then tries to find it in each frame.</p>
+<p>When you click the object, Open Physics Tracker shows a circle, and nearly always asks whether it is the right one. This is a normal step, even for an object that is easy to see. Look at the circle before you answer. Near a shadow or another round thing it may be round the wrong one.</p>
+<ul>
+<li>If the circle sits on your object, click in it.</li>
+<li>If it does not, or if there is no circle, drag from the object’s middle to its edge.</li>
+<li>If there are several circles, click the middle of your object. Where circles overlap, the program picks one, gives it a solid line and asks whether it is your object. Look before you click again, because the next click in it says yes. If it picked the wrong one, drag from the object’s middle to its edge.</li>
+<li>With the keyboard, press Enter if the circle is right. If there are several circles, the arrow keys show another. If none is right, choose “Draw it”.</li>
+</ul>
+<p>The program then tries to find the object in each frame. It may stop following a small, blurred object even if the circle was right. Then choose “Mark by hand”, and click the object in one frame after another.</p>
 <p><strong>In Open Physics Tracker, choose “Mark by hand” before your first click on the object. Do this for free fall, throws, ramps and collisions.</strong> Falling and sliding objects often can’t be followed automatically yet. If you do let the program follow an object, check that the circle sits on it in the first frame. Then play the video and check that it stays there, because the program does not always notice that it has lost the object.</p>
+<p><strong>Sliding blocks:</strong> the circle can drift along the block, and the program doesn’t always say so. Check every place, and that the circle stays on the same part of the block.</p>
 <p><strong>The program can also put a small, fast ball in the wrong place and give no sign of it.</strong> This is easy to miss while the video plays. Stop at several frames, above all where the ball moves fastest, and compare the point with the ball in the picture. If any point is off, mark the ball by hand.</p>
 <p>You do not have to mark every frame. After each click the program moves on by itself, far enough to give about 25 marks for each second of real time. A 1 m fall then takes 10 to 15 clicks. You can change how many frames each click moves on. Ten marks are enough for most motions, if they are spread evenly over the whole of it. Ten close together are not.</p>
 <p>More marks make the ± smaller, but only slowly. Zooming in before you film helps more, because the motion then covers more of the picture. Keep it away from the edges.</p>

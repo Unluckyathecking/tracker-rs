@@ -9,7 +9,7 @@ Measure how an object moves in a video: its position, speed and acceleration, wi
 What you can do in the window so far:
 
 - Open your clip, or try the sample. Drag along something whose length you know, and type how long it is.
-- Click the object, and check that the circle sits on it. The program then looks for it in each frame. Or choose "Mark by hand", and click the object in one frame after another.
+- Click the object, and look at the circle that the program shows. If it sits on your object, click in it. If not, drag from the object's middle to its edge. The program then looks for the object in each frame. Or choose "Mark by hand", and click the object in one frame after another.
 - See a graph of its position, velocity or acceleration, with uncertainties, and fit a curve to its position.
 - Save your work, or save the table as a CSV file for a spreadsheet.
 

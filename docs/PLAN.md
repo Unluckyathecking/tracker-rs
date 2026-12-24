@@ -4,7 +4,7 @@ Open Physics Tracker turns a video of something moving into a correct graph of i
 
 ## The user's job
 
-Open a clip, drag along something of known length, click the object, press Track, read the graph, export. Everything else is optional and has a sensible default.
+Open a clip, drag along something of known length, click the object, check the circle, read the graph, export. Everything else is optional and has a sensible default.
 
 The goal is at most 6 user actions from opening a clip to a correct graph, and that number must not grow as features arrive. Some paths take more today: see the [limits to state in the app](#limits-to-state-in-the-app). The goal for the release is still 6 on every path. The goal is for an object the program can follow by itself. Marking by hand takes one click for each point. Extra tools stay out of the way until wanted, and any tool can be found by typing its name.
 
@@ -13,7 +13,7 @@ The goal is at most 6 user actions from opening a clip to a correct graph, and t
 - Open MP4, MOV, MKV, WebM, AVI, MPEG, WMV, FLV, Ogg and GIF files, by drop or by file dialog. Playlists are refused, because they can point ffmpeg at other files. Real frame timestamps, never `frame / fps`. A "filmed at" setting for slow-motion clips.
 - Scale from one drag. Movable, rotatable axes.
 - Optional camera correction: a known rectangle for a tilted camera, and points along a straight edge for a bulging lens.
-- Play and step through frames. Click to track, with the object size found automatically and adjustable. Follows in-plane turning and gradual change of size.
+- Play and step through frames. Click to track, with the object size found automatically and adjustable. The user checks the circle before tracking starts. Follows in-plane turning and gradual change of size.
 - Stops and asks when it is unsure. Click to carry on, or place points by hand.
 - Several objects in one clip, each with its own name, all on one graph and measured from one zero. For two of them, the momentum before and after a collision.
 - Position, speed and acceleration, each with an uncertainty. One smoothing control. A data table beside the graph.
@@ -105,6 +105,7 @@ Speed is measured against the current version, stage by stage, on the same clips
 - Positions are relative to the place clicked. If that is off the centre of something that spins, the point circles with it. Scenery in the clicked view can also shift the whole track by a few hundredths of a pixel. Speeds, accelerations and distances moved are not affected by a shift.
 - Every object in a clip is measured from one zero: the first point of the first object that has one. So the others do not start from zero, and one that was seen earlier has times below zero.
 - A plain, unmarked object can be a few tenths of a pixel out as it crosses a sharp edge in the background. A mark on it helps.
+- The program asks you to check the circle on nearly every object, even a clear one. This is on purpose: it is safer than following the wrong thing without telling you.
 - In filmed clips, most pendulums are followed automatically, but dropped balls and sliding objects often are not. Clips of free fall, throws, ramps and collisions often have to be marked by hand, with one click for each point. The program is meant to stop and say so when it is unsure, but it does not always notice. It can also put a small, fast ball in the wrong place with no sign of it. When it had to guess the size of an object in a filmed clip, it has followed the background instead.
 - The ± on `g` does not hold yet. It should miss the true value about 1 time in 20. On made-up falls that were followed well, the true `g` lay outside the stated ± in 127 of 1,568 (8.1 %), about 1 in 12. Over all made-up clips with a curve it was about 1 in 5, and for small balls nearly 1 in 3. No error in the length is included in these.
 - In made-up falls with larger balls, the typical error of `g` is 0.4 % at 30 pictures a second and under 0.1 % at 60. No error in the length is included.
