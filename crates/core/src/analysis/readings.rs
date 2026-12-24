@@ -6,8 +6,8 @@ use crate::kinematics::Vector;
 use crate::stats::Reading;
 use std::collections::BTreeSet;
 
-/// Sources of error that points share. Each click has one, and after those each place that
-/// was put by hand.
+/// Sources of error that points share. Each click has one, after those each place that was
+/// put by hand, and last each thing that marks along a ruler leave uncertain.
 const SCALE: usize = 0;
 const ZERO: usize = 1;
 const ZERO_CLICK: usize = 2;
@@ -32,12 +32,30 @@ impl Analysis {
                 Quantity::Y => self.place(row, |v| v.y, group, CLICKS + runs.len() + i),
                 _ => Reading::linked(own.value, own.sigma, group as u32),
             };
-            Some((
-                row.state.time,
-                reading.with(SCALE, own.value * self.scale_error),
-            ))
+            let marks = CLICKS + runs.len() + self.rows.len();
+            let scale = self.scale_errors(row, quantity, marks)?;
+            let with = |reading: Reading, (source, amount)| reading.with(source, amount);
+            Some((row.state.time, scale.into_iter().fold(reading, with)))
         };
         self.rows.iter().enumerate().filter_map(reading).unzip()
+    }
+
+    /// Each source of error in the scale, and how far it moves a value. Those of marks along a
+    /// ruler count from `marks`.
+    fn scale_errors(
+        &self,
+        row: &Row,
+        quantity: Quantity,
+        marks: usize,
+    ) -> Option<Vec<(usize, f64)>> {
+        if self.marked.is_empty() {
+            return Some(vec![(
+                SCALE,
+                quantity.of(&row.state)?.value * self.scale_error,
+            )]);
+        }
+        let moved = self.moved_values(row, quantity)?;
+        Some((marks..).zip(self.marked.errors(&moved)).collect())
     }
 
     fn place(
