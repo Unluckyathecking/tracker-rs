@@ -229,6 +229,10 @@ impl Engine for Native {
                     opener.attach(*waiting, &video, stop)
                 });
             }
+            Job::Recover(ref waiting) => {
+                let waiting = waiting.clone();
+                self.open(job, move |opener, stop| opener.find(*waiting, stop));
+            }
             Job::Sample => self.open(job, Opener::sample),
             Job::StopOpening => self.stop_opening(),
             Job::Show { request, from, to } => match &self.orders {
