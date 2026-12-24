@@ -1,6 +1,6 @@
-//! Writes projects and tables, but not over what somebody else has saved.
+//! Writes projects and results, but not over what somebody else has saved.
 
-use crate::model::{News, Version};
+use crate::model::{Export, News, Version};
 use std::collections::HashMap;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -70,9 +70,14 @@ pub fn save(
     News::Saved { to, version }
 }
 
-pub fn save_table(text: &str, to: PathBuf) -> News {
-    match write_whole(&to, text.as_bytes()) {
-        Ok(()) => News::TableSaved(to),
+/// Make a file of the results. A picture takes long enough to be felt in the window.
+pub fn save_export(export: &Export, to: PathBuf) -> News {
+    let bytes = match export.bytes() {
+        Ok(bytes) => bytes,
+        Err(why) => return News::Failed(why),
+    };
+    match write_whole(&to, &bytes) {
+        Ok(()) => News::Exported(to),
         Err(why) => not_written(&why),
     }
 }

@@ -9,6 +9,7 @@ use eframe::egui::{
     Button, Context, Frame, Grid, Id, Modal, ModalResponse, RichText, ScrollArea, Ui, vec2,
 };
 use std::time::SystemTime;
+use tracker_core::export::FONT_LICENCE;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Dialog {
@@ -260,6 +261,10 @@ fn about(ui: &mut Ui) {
         for limit in LIMITS {
             ui.label(limit);
         }
+        // It has to go wherever the font goes.
+        ui.collapsing("Licence of the letters in graphs saved as PNG", |ui| {
+            ui.small(FONT_LICENCE)
+        });
     });
 }
 

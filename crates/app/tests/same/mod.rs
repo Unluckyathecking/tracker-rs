@@ -7,6 +7,7 @@ use super::*;
 use fall::{FRAMES, QUANTITIES, analyse, check_table, curve, value};
 use graph::{draw, text};
 use tracker_core::analysis::Quantity;
+use tracker_core::export::csv;
 use tracker_core::project::Clip;
 use tracker_core::table::{Decimal, Value};
 use tracker_core::video::Video;
@@ -43,7 +44,13 @@ fn a_fall_is_shown_with_the_same_errors_as_it_is_exported() {
         assert_eq!(number(&person, name), expected, "{name}");
     }
 
-    let analysis = analyse(&project);
+    // The table of a curve, as the command line writes it.
+    let (analysis, choice) = (analyse(&project), project.objects[0].fit.unwrap());
+    let fitted = analysis.table_with_fit(choice, &analysis.fit(choice).unwrap());
+    let table = person.session().table_text();
+    assert!(table.contains("\"Distance from the curve / m\",\"± Distance"));
+    assert_eq!(table, csv(&fitted, Decimal::Point));
+
     for quantity in QUANTITIES {
         let (kind, way, unit) = match quantity {
             Quantity::Y => (Kind::Position, Way::Up, "m"),

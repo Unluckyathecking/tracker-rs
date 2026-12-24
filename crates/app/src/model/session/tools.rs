@@ -104,7 +104,7 @@ impl Session {
     /// Every point with the columns of the tools after the others. It also has the points
     /// that are left out, for which tools have nothing, so entries go by frame.
     pub fn table(&self) -> Table {
-        let table = self.analysis().table();
+        let table = self.own_table();
         let frames = &table.columns()[0];
         let entries: Vec<Option<usize>> = (0..table.rows())
             .map(|line| {

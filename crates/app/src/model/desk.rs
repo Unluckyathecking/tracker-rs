@@ -1,7 +1,8 @@
 //! The whole window: an open clip or none, and the questions around it.
 
 use super::{
-    Decision, Engine, Job, LeftBehind, News, NoVideo, Pictures, Session, Version, is_project,
+    Decision, Engine, Format, Job, LeftBehind, News, NoVideo, Pictures, Session, Version,
+    is_project,
 };
 use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
@@ -34,7 +35,7 @@ pub enum Request {
     AskWhereToSave,
     /// The same, for a copy beside the project's own file.
     AskWhereToSaveCopy,
-    AskWhereToPutTable,
+    AskWhereToExport(Format),
     Quit,
 }
 
@@ -42,7 +43,7 @@ impl Request {
     /// Whether it asks for a file to write what is open now.
     pub fn is_to_save(self) -> bool {
         match self {
-            Self::AskWhereToSave | Self::AskWhereToSaveCopy | Self::AskWhereToPutTable => true,
+            Self::AskWhereToSave | Self::AskWhereToSaveCopy | Self::AskWhereToExport(_) => true,
             Self::AskWhatToOpen | Self::AskForVideo | Self::Quit => false,
         }
     }
@@ -369,11 +370,23 @@ impl Desk {
         }
     }
 
-    pub fn save_table_to(&mut self, to: PathBuf) {
-        if let Some(session) = &self.open {
-            let text = session.table_text();
-            self.jobs.push(Job::SaveTable { text, to });
-            self.writing.push_back(None);
+    /// Hand a table to other programs, to be pasted there.
+    pub fn copy(&mut self, text: String) {
+        self.jobs.push(Job::Copy(text));
+    }
+
+    /// Make a file of the results as they are now.
+    pub fn export_to(&mut self, format: Format, to: PathBuf) {
+        let Some(session) = &self.open else {
+            return;
+        };
+        match session.export(format) {
+            Ok(export) => {
+                let export = Box::new(export);
+                self.jobs.push(Job::Export { export, to });
+                self.writing.push_back(None);
+            }
+            Err(why) => self.refuse_to_save(why),
         }
     }
 
@@ -426,7 +439,7 @@ impl Desk {
         let written = match news {
             News::Saved { .. }
             | News::ChangedElsewhere { .. }
-            | News::TableSaved(_)
+            | News::Exported(_)
             // They are written one after another. The user may have given up on it.
             | News::Failed(_) => self.writing.pop_front().flatten(),
             _ => None,
@@ -482,7 +495,11 @@ impl Desk {
                     self.problem = Some(why);
                 }
             }
-            News::TableSaved(file) => {
+            News::Copied(Ok(())) => {
+                self.notice = Some("Copied. Paste it into a spreadsheet.".into());
+            }
+            News::Copied(Err(why)) => self.problem = Some(why),
+            News::Exported(file) => {
                 self.notice = Some(format!("Saved {}", name(&file)));
                 // Not while the user still has to say where to save the rest.
                 if !self.has_unsaved_work() {
@@ -697,12 +714,12 @@ mod tests {
     #[test]
     fn closing_waits_for_a_table_still_being_written() {
         let (mut desk, mut engine) = desk_with_clip();
-        desk.save_table_to("a.csv".into());
+        desk.export_to(Format::Csv, "a.csv".into());
         desk.exchange(&mut engine, &mut Pictures::default());
         assert!(!desk.may_quit());
         desk.quit();
         assert!(desk.is_waiting_to_leave() && desk.take_requests().is_empty());
-        engine.news.push_back(News::TableSaved("a.csv".into()));
+        engine.news.push_back(News::Exported("a.csv".into()));
         desk.exchange(&mut engine, &mut Pictures::default());
         assert!(desk.may_quit() && desk.leaving().is_none());
         assert_eq!(desk.take_requests(), [Request::Quit]);
@@ -837,7 +854,7 @@ mod tests {
         for request in [
             Request::AskWhereToSave,
             Request::AskWhereToSaveCopy,
-            Request::AskWhereToPutTable,
+            Request::AskWhereToExport(Format::Csv),
         ] {
             desk.request(Request::AskWhatToOpen);
             desk.request(request);
@@ -996,7 +1013,7 @@ mod tests {
             version,
         });
         desk.exchange(&mut engine, &mut Pictures::default());
-        desk.save_table_to("a.csv".into());
+        desk.export_to(Format::Csv, "a.csv".into());
         engine
             .news
             .push_back(News::Failed("The disk is full.".into()));

@@ -1,6 +1,6 @@
 //! The one interface between the window and whatever decodes, tracks and saves.
 
-use super::{Answer, Work};
+use super::{Answer, Export, Work};
 use std::path::{Path, PathBuf};
 use tracker_core::follow::{Circle, Step};
 use tracker_core::geom::Point;
@@ -54,8 +54,11 @@ pub enum Job {
         version: Version,
         replace: bool,
     },
-    SaveTable {
-        text: String,
+    /// Put this text on the system's clipboard. Answered by [`News::Copied`].
+    Copy(String),
+    /// Make a file of the results and write it.
+    Export {
+        export: Box<Export>,
         to: PathBuf,
     },
     /// Do something slow for a tool. It takes the place of the work before.
@@ -95,7 +98,9 @@ pub enum News {
         to: PathBuf,
         version: Version,
     },
-    TableSaved(PathBuf),
+    /// Whether the text is there now, or why not.
+    Copied(Result<(), String>),
+    Exported(PathBuf),
     /// The work of the tool with this key has ended.
     WorkDone {
         tool: &'static str,
