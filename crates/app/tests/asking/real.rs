@@ -10,6 +10,14 @@ use tracker_core::follow::TAKEN_BACK;
 use tracker_core::image::Yuv;
 use tracker_core::video::{Codec, encode};
 
+/// From nothing to a graph, as in every other test.
+const MOST_ACTIONS: usize = 6;
+
+/// The one exception, for a clip chosen through the file dialog when the first click asks:
+/// the dialog takes one action more than dropping the file, and the answer takes another.
+/// It has to be gone before a release.
+const MOST_ACTIONS_WITH_A_DIALOG_AND_A_QUESTION: usize = 7;
+
 const FRAMES: usize = 24;
 const BALL: f64 = 18.0;
 const BOARD: Point = Point { x: 320.0, y: 240.0 };
@@ -22,16 +30,16 @@ fn rolled(frame: usize) -> Point {
 type Disc = (Point, f64, u8);
 
 fn paint(discs: &[Disc]) -> Yuv {
+    picture(|p| {
+        let is_here = |(at, radius, _): &&Disc| p.distance(*at) < *radius;
+        discs.iter().find(is_here).map_or(100, |(_, _, grey)| *grey)
+    })
+}
+
+fn picture(grey: impl Fn(Point) -> u8) -> Yuv {
     let (width, height) = (640, 480);
     let place = |k: usize| Point::new((k % width) as f64 + 0.5, (k / width) as f64 + 0.5);
-    let grey = |p: Point| {
-        discs
-            .iter()
-            .find(|(at, radius, _)| p.distance(*at) < *radius)
-    };
-    let mut data: Vec<u8> = (0..width * height)
-        .map(|k| grey(place(k)).map_or(100, |(_, _, grey)| *grey))
-        .collect();
+    let mut data: Vec<u8> = (0..width * height).map(|k| grey(place(k))).collect();
     data.resize(Yuv::byte_len(width, height), 128);
     Yuv::new(width, height, data).unwrap()
 }
@@ -49,10 +57,34 @@ fn board(folder: &TempDir) -> PathBuf {
     })
 }
 
+/// A ball in the light, as in most real clips: darker towards its rim, ever faster, and a
+/// little lighter at the top. One picture cannot tell whether that is something blurred in
+/// front of it, so the program always asks.
+fn lit_ball(folder: &TempDir) -> PathBuf {
+    write(folder, |frame| {
+        picture(|p| {
+            let away = (p - rolled(frame)) * (1.0 / BALL);
+            let out = away.length().powi(2);
+            let lit = 225.0 - 40.0 * out - 6.0 * away.y;
+            if out < 1.0 { lit.round() as u8 } else { 135 }
+        })
+    })
+}
+
 /// Up to where the object is to be shown, with a length set.
 fn open<'a>(size: Vec2, clip: PathBuf) -> Person<'a> {
+    open_by(size, clip, true)
+}
+
+fn open_by<'a>(size: Vec2, clip: PathBuf, is_dropped: bool) -> Person<'a> {
     let mut person = Person::at(size);
-    person.drop_file(&clip);
+    if is_dropped {
+        person.drop_file(&clip);
+    } else {
+        person.click("Choose a video");
+        let question = person.question();
+        person.answer(question, &clip);
+    }
     person.wait("the clip to open", |p| p.shows_video());
     person.drag_on_video(Point::new(100.0, 40.0), Point::new(500.0, 40.0));
     person.type_text("1");
@@ -60,7 +92,7 @@ fn open<'a>(size: Vec2, clip: PathBuf) -> Person<'a> {
     person
 }
 
-fn assert_ball_is_followed(person: &Person<'_>) {
+fn assert_is_followed(person: &Person<'_>) {
     let marks = &person.session().object().marks;
     assert_eq!(marks.len(), FRAMES);
     for (frame, mark) in marks {
@@ -70,27 +102,34 @@ fn assert_ball_is_followed(person: &Person<'_>) {
 }
 
 #[test]
-fn one_more_click_says_which_object_was_meant() {
-    for size in [LAPTOP_AT_200, LAPTOP] {
-        let folder = TempDir::new().unwrap();
-        let mut person = open(size, board(&folder));
-        person.click_on_video(rolled(0));
-        person.wait("the outlines", |p| p.session().is_asking());
-        assert_eq!(aim(&person), Aim::Outline, "at {size}");
-        assert!(person.session().object().marks.is_empty());
-        // The board stands out as well, but less.
-        let shown = person.session().offered().unwrap();
-        assert!(shown.centre.distance(rolled(0)) < 3.0, "{shown:?}");
-        person.click_on_video(rolled(0));
-        person.wait("tracking to end", |p| p.is_tracked());
-        assert_ball_is_followed(&person);
-        person.tell_actions("ball before a board to graph", true);
-        // One more than when the program is sure.
-        assert_eq!(person.did.len(), 6, "{:#?}", person.did);
+fn one_more_click_says_that_a_ball_in_the_light_is_meant() {
+    for (is_dropped, way, most) in [
+        (true, "dropped clip", MOST_ACTIONS),
+        (
+            false,
+            "file dialog",
+            MOST_ACTIONS_WITH_A_DIALOG_AND_A_QUESTION,
+        ),
+    ] {
+        for size in [LAPTOP_AT_200, LAPTOP] {
+            let folder = TempDir::new().unwrap();
+            let mut person = open_by(size, lit_ball(&folder), is_dropped);
+            let has_asked = person.click_the_circle_at(rolled(0));
+            assert!(has_asked, "or this counts something else, at {size}");
+            person.wait("tracking to end", |p| p.is_tracked());
+            assert_is_followed(&person);
+            person.tell_actions(&format!("{way}, ball in the light, to graph"), has_asked);
+            assert_eq!(person.did.len(), most, "{:#?}", person.did);
 
-        person.press_with(Modifiers::COMMAND, Key::Z);
-        assert!(person.session().object().marks.is_empty());
-        assert_eq!(person.session().step(), Step::Object);
+            person.press_with(Modifiers::COMMAND, Key::Z);
+            assert!(person.session().object().marks.is_empty());
+            assert_eq!(person.session().step(), Step::Object);
+
+            person.press_with(Modifiers::COMMAND | Modifiers::SHIFT, Key::Z);
+            person.did.truncate(most);
+            person.click("Parabola");
+            person.tell_actions(&format!("{way}, ball in the light, to curve"), has_asked);
+        }
     }
 }
 
@@ -103,8 +142,40 @@ fn one_drag_is_enough_when_the_program_is_not_sure() {
         person.wait("the question", |p| p.session().is_asking());
         person.drag_on_video(rolled(0), rolled(0) + Point::new(0.0, BALL));
         person.wait("tracking to end", |p| p.is_tracked());
-        assert_ball_is_followed(&person);
+        assert_is_followed(&person);
         assert!(person.did.len() <= 6, "{:#?}", person.did);
+    }
+}
+
+/// No circle fits a long block, so a click on it finds nothing.
+#[test]
+fn a_click_that_finds_nothing_and_one_drag_lead_to_a_graph() {
+    let half = Point::new(45.0, 9.0);
+    for size in [LAPTOP_AT_200, LAPTOP] {
+        let folder = TempDir::new().unwrap();
+        let clip = write(&folder, |frame| {
+            picture(|p| {
+                let off = p - rolled(frame);
+                let is_here = off.x.abs() < half.x && off.y.abs() < half.y;
+                if is_here { 250 } else { 100 }
+            })
+        });
+        let mut person = open(size, clip);
+        person.click_on_video(rolled(0));
+        person.wait("an answer", |p| p.session().is_asking());
+        assert_eq!(
+            person.session().offered(),
+            None,
+            "or this counts something else"
+        );
+        assert!(person.sees("No clear edge found here."), "at {size}");
+        person.drag_on_video(rolled(0), rolled(0) + Point::new(half.x, 0.0));
+        person.wait("tracking to end", |p| p.is_tracked());
+        assert_is_followed(&person);
+        person.tell_actions("dropped clip, nothing found, then a drag, to graph", true);
+        assert_eq!(person.did.len(), MOST_ACTIONS, "{:#?}", person.did);
+        person.click("Parabola");
+        person.tell_actions("dropped clip, nothing found, then a drag, to curve", true);
     }
 }
 
