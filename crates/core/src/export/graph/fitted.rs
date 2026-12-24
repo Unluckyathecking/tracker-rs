@@ -4,7 +4,7 @@ use super::{BestFit, FitValue, Graph, GraphError, points};
 use crate::analysis::Analysis;
 use crate::fit::{Fit, Model};
 use crate::project::FitChoice;
-use crate::table::{Column, Decimal, Table, Value, superscript, unit_text};
+use crate::table::{Column, Decimal, Table, superscript, unit_text};
 
 impl Graph {
     /// A curve through the results, for [`Analysis::table`]. With it come notes on
@@ -94,7 +94,7 @@ impl BestFit {
             Some(FitValue {
                 symbol,
                 unit: parameter_unit(&up.unit, &across.unit, ups, acrosses),
-                value: Value::measured(found)?,
+                value: fit.value(found)?,
             })
         });
         Ok(Self {

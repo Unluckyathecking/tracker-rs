@@ -1,5 +1,6 @@
 //! From marks in a video to motion in real units.
 
+mod doubt;
 mod left_over;
 mod notes;
 mod runs;
@@ -150,7 +151,7 @@ impl Analysis {
             with_scale(placed, self.scale_error, *lengths)
         });
         let parameters = parameters.collect();
-        let notes = self.off_the_curve(choice, &runs, &found.offsets);
+        let notes = self.off_the_curve(choice, &runs, &found);
         Ok((
             Fit {
                 parameters,
@@ -182,21 +183,17 @@ impl Analysis {
         runs
     }
 
-    fn off_the_curve(
-        &self,
-        choice: FitChoice,
-        runs: &[Vec<&Row>],
-        offsets: &[Option<Measured>],
-    ) -> Vec<String> {
+    fn off_the_curve(&self, choice: FitChoice, runs: &[Vec<&Row>], found: &Fit) -> Vec<String> {
         let click = |run: &[&Row]| choice.along(run[0].click).sigma;
         let told = |(run, offset): (&Vec<&Row>, &Option<Measured>)| {
             let offset = (*offset)?;
             // One of the two may be the click that places are measured from.
             let clicks = click(run).max(click(&runs[0]));
             let far = offset.value.abs() > UNLIKELY * offset.sigma.hypot(clicks);
-            far.then(|| notes::off_the_curve(run, offset, &self.unit))
+            let size = found.value(Measured::new(offset.value.abs(), offset.sigma))?;
+            far.then(|| notes::off_the_curve(run, size, &self.unit))
         };
-        runs.iter().zip(offsets).filter_map(told).collect()
+        runs.iter().zip(&found.offsets).filter_map(told).collect()
     }
 }
 

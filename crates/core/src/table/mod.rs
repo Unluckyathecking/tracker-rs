@@ -139,9 +139,12 @@ impl Column {
 
     /// Heading for the uncertainties, if any value has one.
     pub fn uncertainty_heading(&self) -> Option<String> {
-        let has_any =
-            (0..self.len()).any(|row| self.value(row).is_some_and(|v| v.half().is_some()));
-        has_any.then(|| format!("± {} (95 %)", self.heading()))
+        let any =
+            |is: fn(Value) -> bool| (0..self.len()).any(|row| self.value(row).is_some_and(is));
+        if any(Value::is_at_least) {
+            return Some(format!("uncertainty at least, {}", self.heading()));
+        }
+        any(|v| v.half().is_some()).then(|| format!("± {} (95 %)", self.heading()))
     }
 
     fn picked(&self, rows: &[usize]) -> Self {
