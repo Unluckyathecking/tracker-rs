@@ -56,11 +56,23 @@ fn slip(word: &str, called: bool, known: &[&str]) -> Option<String> {
         return Some(format!("There is no function called {shown}. {advice}"));
     }
     known.iter().find_map(|name| {
-        let before: String = word.strip_suffix(name)?.chars().take(30).collect();
+        let before = word.strip_suffix(name).filter(|b| is_quantity(b))?;
+        let before: String = before.chars().take(30).collect();
         Some(format!(
-            "To multiply, write {before}*{name}. A number to be found needs a name that does not end in {name}."
+            "To multiply, write {before}*{name}. If this is one number to be found, give it another name."
         ))
     })
+}
+
+/// Whether people would write this for a quantity of its own: `a`, `v0`, `v_0`
+/// or `omega`. So `at` is probably `a*t`, but `offset` is just a name.
+fn is_quantity(text: &str) -> bool {
+    const GREEK: &str = "alpha beta gamma delta epsilon zeta eta theta iota kappa lambda mu nu \
+        xi omicron pi rho sigma tau upsilon phi chi psi omega";
+    let mut letters = text.chars();
+    let one_letter = letters.next().is_some_and(char::is_alphabetic)
+        && letters.all(|c| c == '_' || c.is_ascii_digit());
+    one_letter || GREEK.split(' ').any(|name| name.eq_ignore_ascii_case(text))
 }
 
 /// Cut `Aexp` into `A` and `exp`.

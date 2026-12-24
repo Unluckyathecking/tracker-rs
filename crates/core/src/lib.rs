@@ -8,6 +8,7 @@ pub mod analysis;
 pub mod bodies;
 pub mod calibration;
 pub mod clip;
+pub mod custom;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod demo;
 pub mod export;

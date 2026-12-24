@@ -339,7 +339,6 @@ fn likely_slips_do_not_become_parameters() {
     for (text, at, part) in [
         ("0.5*at^2", 4, "write a*t"),
         ("v0t + c", 0, "write v0*t"),
-        ("c + offset*t", 4, "does not end in t"),
         ("log10(t) + c", 0, "no function called log10"),
         ("k (t - 1)", 0, "write k*(...)"),
         ("Aexp(-k*t)", 0, "write A*exp(...)"),
@@ -356,4 +355,31 @@ fn likely_slips_do_not_become_parameters() {
     assert_eq!(found("A*arctan(k*t)"), ["A", "k"]);
     // An `e` that the caller knows is an ordinary name.
     assert!(unknown_names("e*t", &["t", "e"]).unwrap().is_empty());
+}
+
+#[test]
+fn a_name_that_only_ends_like_the_variable_is_a_name() {
+    let run = |text: &str, variable: &str| unknown_names(text, &[variable]);
+    for (variable, names) in [
+        ("t", "offset height start constant shift amount rent v_exit"),
+        ("x", "max index_x flux prefix"),
+    ] {
+        for name in names.split(' ') {
+            let found = run(&format!("{name} + a*{variable}"), variable).unwrap();
+            assert_eq!(found, [name, "a"]);
+        }
+    }
+    for (variable, befores) in [
+        ("t", "a A v0 v_0 v_ k12 ω omega Omega lambda pi mu"),
+        ("x", "a v0 v_0 k theta"),
+    ] {
+        for before in befores.split(' ') {
+            let error = run(&format!("2*{before}{variable}"), variable).unwrap_err();
+            let advice = format!("write {before}*{variable}.");
+            assert_eq!(error.at, 2, "{error}");
+            assert!(error.message.contains(&advice), "{error}");
+        }
+    }
+    // There is no such function, so it cannot be used as one.
+    assert!(run("max(x)", "x").is_err());
 }

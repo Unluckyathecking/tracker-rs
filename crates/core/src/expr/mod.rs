@@ -81,6 +81,11 @@ impl Expr {
         steps::slopes(&self.steps, values, self.names)
     }
 
+    /// Steps in working it out once.
+    pub(crate) fn length(&self) -> usize {
+        self.steps.len()
+    }
+
     /// Whether the formula mentions the name with this index.
     pub fn uses(&self, name: usize) -> bool {
         self.steps
