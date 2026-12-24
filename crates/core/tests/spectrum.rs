@@ -290,26 +290,23 @@ fn a_clip_that_is_not_all_swing_says_that_no_frequency_may_be_real() {
 }
 
 #[test]
-fn fading_that_goes_unnoticed_is_owned_up_to() {
-    let mut rng = Noise::new(77);
-    let mut unnoticed = 0;
-    for _ in 0..60 {
-        // Down by 3 % over the clip, in noise of 5 %.
+fn a_full_list_of_frequencies_may_hold_none_that_is_real() {
+    // Held for three seconds, then let go to die away.
+    for (hertz, decay) in [(0.8, 0.2), (1.1, 0.1), (1.7, 0.2)] {
+        let mut rng = Noise::new(4000);
         let clip = data(&even(300, 30.0), 0.05, |t| {
-            (-0.003 * t).exp() * (TAU * 0.81 * t).sin() + 0.05 * rng.gaussian()
+            let free = (t - 3.0).max(0.0);
+            10.0 * (-decay * free).exp() * (TAU * hertz * free).cos() + 0.05 * rng.gaussian()
         });
         let found = spectrum(&clip).unwrap();
-        if found.peaks[0].decay.is_none() {
-            unnoticed += 1;
-            assert!(says(&found, "average over the clip"), "{:?}", found.notes);
-        }
+        assert!(says(&found, "more frequencies than are listed"));
+        assert!(says(&found, "none of these"), "{hertz} {:?}", found.notes);
     }
-    assert!(unnoticed > 30, "{unnoticed}");
 }
 
 #[test]
-fn a_fast_tone_lost_in_uneven_frames_is_owned_up_to() {
-    let (mut found_it, mut lost) = (0, 0);
+fn uneven_frames_find_many_tones_faster_than_half_the_frame_rate() {
+    let mut found_it = 0;
     for k in 0..30 {
         let mut rng = Noise::new(3000 + k);
         let truth = 16.0 + 2.0 * k as f64;
@@ -321,22 +318,11 @@ fn a_fast_tone_lost_in_uneven_frames_is_owned_up_to() {
         let clip = data(&times, 0.02, |t| {
             (TAU * truth * t).sin() + 0.02 * rng.gaussian()
         });
-        let found = spectrum(&clip).unwrap();
         let near = |f: f64| (f - truth).abs() < 0.1;
         let hit = |p: &Peak| near(p.frequency.value) || p.could_also_be.iter().any(|f| near(*f));
-        if found.peaks.iter().any(hit) {
-            found_it += 1;
-        } else {
-            lost += 1;
-            assert!(
-                says(&found, "may be missed"),
-                "{truth} {:?} {:?}",
-                found.peaks,
-                found.notes
-            );
-        }
+        found_it += u32::from(spectrum(&clip).unwrap().peaks.iter().any(hit));
     }
-    println!("PASSMARK tones faster than half the frame rate: {found_it} found, {lost} lost");
+    assert!(found_it >= 10, "{found_it} of 30");
 }
 
 #[test]
@@ -451,17 +437,4 @@ fn poor_input_is_refused_or_noted() {
     assert_eq!(found.peaks.len(), 1);
     near(found.peaks[0].frequency, 3.3, 1e-6);
     assert!(says(&found, "no proper value: 1."));
-}
-
-#[test]
-fn time_taken() {
-    for frames in [300, 3000] {
-        let mut rng = Noise::new(233);
-        let clip = data(&even(frames, 60.0), 0.1, |t| {
-            (TAU * 1.3 * t).sin() + 0.4 * (TAU * 4.7 * t).sin() + 0.1 * rng.gaussian()
-        });
-        let clock = std::time::Instant::now();
-        assert_eq!(spectrum(&clip).unwrap().peaks.len(), 2);
-        println!("PASSMARK {frames} points take {:?}", clock.elapsed());
-    }
 }

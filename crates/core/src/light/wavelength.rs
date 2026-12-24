@@ -61,7 +61,8 @@ pub struct Wavelength {
 
 impl WavelengthScale {
     /// Two or three marks give a straight line. Four or more give a gentle curve,
-    /// because no grating or prism spreads light quite evenly.
+    /// because no grating or prism spreads light quite evenly. It is never more
+    /// than a quadratic, which one misplaced mark cannot bend without a note.
     pub fn new(marks: &[Mark]) -> Result<Self, ScaleError> {
         let marks = in_order(marks)?;
         let ends = (
@@ -141,8 +142,9 @@ fn notes(marks: usize, misfits: bool) -> Vec<String> {
     }
     if misfits {
         notes.push(
-            "The marks do not agree with each other. One may be on the wrong line, or the spread \
-             may be very uneven, as a prism makes it. Check them."
+            "The marks do not agree with the scale. Either the wavelengths are spread very \
+             unevenly, as a strong grating or a prism makes them, or a mark is misplaced. The \
+             error bars are wider for it, but may still be too small. Check the marks."
                 .into(),
         );
     }

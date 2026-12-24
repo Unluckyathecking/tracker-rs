@@ -17,8 +17,10 @@ pub(super) struct Found {
     pub least: f64,
     /// The profile stops before a peak has fallen away.
     pub at_end: bool,
-    /// There are even fringes, too close together to tell from noise.
-    pub too_close: bool,
+    /// The brightness rises and falls evenly.
+    pub fringes: bool,
+    /// Most of what rises is too low to tell from noise.
+    pub mostly_low: bool,
 }
 
 /// Local maxima that rise well clear of the noise.
@@ -55,7 +57,8 @@ pub(super) fn find(values: &[f64]) -> Found {
         let cut = open(&values[..first], before) || open(&values[last + 1..], after);
         found.at_end |= level - before.min(after) >= least && cut;
     }
-    found.too_close = low > found.tops.len() && repeats(values);
+    found.fringes = repeats(values);
+    found.mostly_low = low > found.tops.len();
     found
 }
 

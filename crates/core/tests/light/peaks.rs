@@ -131,12 +131,13 @@ fn a_violet_line_stands_out_in_blue() {
 #[test]
 fn fringes_too_close_together_are_noted() {
     let mut rng = Noise::new(7);
-    for apart in [4.3, 6.0, 8.5, 10.0, 12.0] {
+    for apart in [4.3, 6.0, 8.5, 10.0, 12.0, 14.0, 16.0, 18.0] {
         let image = fringes(400, 5.0, apart, 3.0, &mut rng);
         let found = peaks(&read(&image, LEVEL, 399.0, 5.0), Channel::Overall);
         let resolved = found.peaks.len() as f64 > 0.9 * 390.0 / apart;
+        assert!(resolved || apart < 18.0, "{apart} {found:?}");
         assert!(
-            resolved || says(&found.notes, "too close"),
+            resolved || says(&found.notes, "at least 18 pixels"),
             "{apart} {found:?}"
         );
     }

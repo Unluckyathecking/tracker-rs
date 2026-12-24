@@ -25,7 +25,7 @@ pub(super) fn notes(clip: &Clip, search: &Search, peaks: &[Peak], limits: Limits
         ));
     }
     notes.extend(misfits(clip, search));
-    if !search.unsteady.is_empty() || hardly_repeats(clip, peaks) {
+    if !search.unsteady.is_empty() || search.full || hardly_repeats(clip, peaks) {
         notes.push(
             "If the motion starts, stops or changes during the clip, it may be that none of these \
              frequencies is real. Select only the part where it swings."
