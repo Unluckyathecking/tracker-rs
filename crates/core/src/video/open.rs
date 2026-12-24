@@ -4,8 +4,9 @@ use super::decode::Ffmpeg;
 use super::log::{FrameInfo, Line, parse, ratio};
 use super::{Ratio, Times, Video, VideoError, program, shown_size};
 use std::collections::HashSet;
+use std::io::{self, BufReader, Read};
 use std::path::Path;
-use std::process::Command;
+use std::process::{Command, Stdio};
 use std::sync::Arc;
 
 impl Video {
@@ -66,40 +67,86 @@ fn stated_times(path: &Path) -> Result<Option<Listed>, VideoError> {
         let reason = String::from_utf8_lossy(&output.stderr);
         return Err(VideoError::Unreadable(last_line(&reason)));
     };
-    let pts: Option<Vec<i64>> = text
+    let packets: Vec<Packet> = text
         .lines()
         .filter(|l| !l.starts_with('#'))
         .filter_map(packet)
-        .map(|p| (p != i64::MIN).then_some(p))
+        .collect();
+    let shown = if text.lines().any(|l| l == "#codec_id 0: vp8") {
+        shown_in_vp8(path, &packets)?
+    } else {
+        vec![true; packets.len()]
+    };
+    let pts: Option<Vec<i64>> = packets
+        .iter()
+        .zip(shown)
+        .filter(|(packet, shown)| *shown && !packet.cut_off)
+        .map(|(packet, _)| (packet.pts != i64::MIN).then_some(packet.pts))
         .collect();
     let distinct = |pts: &Vec<i64>| pts.iter().collect::<HashSet<_>>().len() == pts.len();
     Ok(pts.filter(distinct).map(|pts| Listed { base, pts }))
 }
 
-/// Time of one listed packet, unless it is only there to help decode others, as
-/// the frames cut off a trimmed clip are.
-fn packet(line: &str) -> Option<i64> {
+#[derive(Debug, PartialEq)]
+struct Packet {
+    pts: i64,
+    size: u64,
+    /// Only there to help decode others, as the frames cut off a trimmed clip are.
+    cut_off: bool,
+}
+
+fn packet(line: &str) -> Option<Packet> {
     const HIDDEN: u32 = 4;
     let mut fields = line.split(',').map(str::trim);
     let pts = fields.nth(2)?.parse().ok()?;
+    let size = fields.nth(1)?.parse().ok()?;
     let flags = fields
         .find_map(|f| f.strip_prefix("F=0x"))
         .and_then(|f| u32::from_str_radix(f, 16).ok())
         .unwrap_or(0);
-    (flags & HIDDEN == 0).then_some(pts)
+    Some(Packet {
+        pts,
+        size,
+        cut_off: flags & HIDDEN != 0,
+    })
 }
 
-/// Times of decoded frames, no two the same. `None` if that cannot be done.
+/// Which packets hold a picture to show. VP8 has others, which only help to decode
+/// those after them, and nothing says so but a bit in their first byte.
+fn shown_in_vp8(path: &Path, packets: &[Packet]) -> Result<Vec<bool>, VideoError> {
+    const SHOWN: u8 = 0x10;
+    let mut child = reading(path, "quiet")?
+        .args(["-c", "copy", "-f", "rawvideo", "-"])
+        .stderr(Stdio::null())
+        .spawn()?;
+    let stdout = child.stdout.take();
+    let stdout = stdout.ok_or_else(|| io::Error::from(io::ErrorKind::BrokenPipe))?;
+    let mut data = BufReader::new(stdout);
+    let shown: io::Result<Vec<bool>> = packets
+        .iter()
+        .map(|packet| {
+            let mut rest = data.by_ref().take(packet.size);
+            let first = rest.by_ref().bytes().next().transpose()?;
+            io::copy(&mut rest, &mut io::sink())?;
+            // An empty packet repeats the picture before it.
+            Ok(first.is_none_or(|byte| byte & SHOWN != 0))
+        })
+        .collect();
+    // It cannot be stuck writing once there is nobody to write to.
+    drop(data);
+    child.wait()?;
+    Ok(shown?)
+}
+
+/// Times for the frames of an `.mpg` file, no two the same. `None` if that cannot be
+/// done.
 ///
-/// An MPEG file may give a time to only a few of its frames. If a frame begins right
+/// Such a file may give a time to only a few of its frames. If a frame begins right
 /// at the end of a packet, ffmpeg gives it the time meant for the next one. It counts
 /// on from there, one frame late, until the next time given, which two frames then
 /// share. Such frames are really evenly spaced.
-fn one_time_each(pts: Vec<i64>) -> Option<Vec<i64>> {
+fn spaced_evenly(pts: &[i64]) -> Option<Vec<i64>> {
     let steps: Vec<f64> = pts.windows(2).map(|p| p[1] as f64 - p[0] as f64).collect();
-    if steps.iter().all(|step| *step > 0.0) {
-        return Some(pts);
-    }
     let mut sorted = steps.clone();
     sorted.sort_unstable_by(f64::total_cmp);
     let usual = sorted[sorted.len() / 2];
@@ -110,7 +157,7 @@ fn one_time_each(pts: Vec<i64>) -> Option<Vec<i64>> {
     let even: Vec<f64> = (0..pts.len()).map(|n| first + n as f64 * step).collect();
     let near = |(even, pts): (&f64, &i64)| (even - *pts as f64).abs() < 1.5 * step;
     even.iter()
-        .zip(&pts)
+        .zip(pts)
         .all(near)
         .then(|| even.iter().map(|time| time.round() as i64).collect())
 }
@@ -138,9 +185,29 @@ fn decoded_times(path: &Path) -> Result<Listed, VideoError> {
     let (Some(base), Some(pts)) = (base, pts) else {
         return Err(refused("It does not say when its frames are shown."));
     };
-    let pts = one_time_each(pts)
-        .ok_or_else(|| refused("The times it gives its pictures repeat or go backwards."))?;
+    let pts = if pts.is_sorted_by(|a, b| a < b) {
+        Some(pts)
+    } else if format(&text) == Some("mpeg") {
+        spaced_evenly(&pts)
+    } else {
+        // A repeat may come with a picture that was dropped, so no times are safe.
+        None
+    };
+    let pts = pts.ok_or_else(|| {
+        refused(
+            "The times of its pictures repeat or go backwards, so any speed measured \
+             from it would be wrong. Use the original file from the camera, or save \
+             it as an MP4 from the program that made it.",
+        )
+    })?;
     Ok(Listed { base, pts })
+}
+
+/// ffmpeg's name for the kind of file it read. It is `mpeg` for an `.mpg`, but
+/// `mpegts` for the streams that some cameras record.
+fn format(log: &str) -> Option<&str> {
+    let input = log.lines().find_map(|l| l.strip_prefix("Input #0, "))?;
+    Some(input.split_once(", from ")?.0)
 }
 
 fn first_frame(path: &Path) -> Result<FrameInfo, VideoError> {
@@ -164,27 +231,37 @@ mod tests {
     #[test]
     fn hidden_packets_are_not_frames() {
         let shown = "0,      29696,      29696,      512,      151, 0x015c4b56, F=0x0";
-        assert_eq!(packet(shown), Some(29696));
-        assert_eq!(packet("0, 0, 7, 1, 1542, 0x50cbab85"), Some(7));
+        let expected = |pts, size, cut_off| Some(Packet { pts, size, cut_off });
+        assert_eq!(packet(shown), expected(29696, 151, false));
+        let short = "0, 0, 7, 1, 1542, 0x50cbab85";
+        assert_eq!(packet(short), expected(7, 1542, false));
         let hidden = "0,      -4608,      -4608,      512,     1822, 0xc3972c67, F=0x5";
-        assert_eq!(packet(hidden), None);
+        assert_eq!(packet(hidden), expected(-4608, 1822, true));
+    }
+
+    #[test]
+    fn the_kind_of_file_is_read_from_the_log() {
+        let log = "[mpeg @ 0x5] odd\nInput #0, mpeg, from 'a, from b.mpg':\n  Duration";
+        assert_eq!(format(log), Some("mpeg"));
+        assert_eq!(format("Input #0, mpegts, from 'mpeg':"), Some("mpegts"));
+        assert_eq!(
+            format("Input #0, matroska,webm, from 'a':"),
+            Some("matroska,webm")
+        );
+        assert_eq!(format("nothing"), None);
     }
 
     #[test]
     fn frames_that_share_a_time_are_spaced_evenly_or_refused() {
-        // Uneven, but nothing is wrong with them.
-        let uneven = vec![0, 3, 13, 17];
-        assert_eq!(one_time_each(uneven.clone()), Some(uneven));
-        assert_eq!(one_time_each(vec![7]), Some(vec![7]));
         // The third and fourth are one late, up to a time shared by two. At 23.976 a
         // second frames are 3753.75 ticks apart.
         let late = vec![100, 3854, 11361, 15115, 15115, 18869, 22623];
-        for (n, time) in one_time_each(late).unwrap().into_iter().enumerate() {
+        for (n, time) in spaced_evenly(&late).unwrap().into_iter().enumerate() {
             let really = 100.0 + 3753.75 * n as f64;
             assert!((time as f64 - really).abs() <= 1.0, "{n} at {time}");
         }
         // Two recordings joined, each with its own clock, and no clock at all.
-        assert_eq!(one_time_each(vec![0, 10, 20, 30, 0, 10, 20, 30]), None);
-        assert_eq!(one_time_each(vec![5, 5, 5]), None);
+        assert_eq!(spaced_evenly(&[0, 10, 20, 30, 0, 10, 20, 30]), None);
+        assert_eq!(spaced_evenly(&[5, 5, 5]), None);
     }
 }

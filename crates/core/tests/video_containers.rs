@@ -1,6 +1,8 @@
 //! The right frame at the right time from awkward kinds of file.
 
-use std::path::{Path, PathBuf};
+mod made;
+
+use made::{Clip, clip, convert, ready_made};
 use std::process::Command;
 use tracker_core::image::Yuv;
 use tracker_core::video::{Codec, Picture, Video, VideoError, encode, find_ffmpeg};
@@ -8,18 +10,6 @@ use tracker_core::video::{Codec, Picture, Video, VideoError, encode, find_ffmpeg
 const WIDTH: usize = 64;
 const HEIGHT: usize = 48;
 const COUNT: usize = 60;
-
-struct Clip(PathBuf);
-
-impl Drop for Clip {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_file(&self.0);
-    }
-}
-
-fn clip(name: &str) -> Clip {
-    Clip(std::env::temp_dir().join(format!("tracker-{}-{name}", std::process::id())))
-}
 
 fn grey(n: usize) -> u8 {
     (20 + 3 * n) as u8
@@ -34,21 +24,6 @@ fn source(name: &str) -> Clip {
         Yuv::new(WIDTH, HEIGHT, data).unwrap()
     });
     encode(&file.0, 30.0, Codec::Lossless, None, pictures).unwrap();
-    file
-}
-
-fn convert(before: &[&str], from: &Path, after: &[&str], name: &str) -> Clip {
-    let file = clip(name);
-    let made = Command::new(find_ffmpeg().unwrap())
-        .args(["-loglevel", "error", "-nostdin", "-y"])
-        .args(before)
-        .arg("-i")
-        .arg(from)
-        .args(after)
-        .arg(&file.0)
-        .status()
-        .unwrap();
-    assert!(made.success());
     file
 }
 
@@ -180,13 +155,18 @@ fn an_hevc_stream_joined_between_whole_pictures() {
         ["-c:v", "libx265", "-x265-params", x265],
         ["-c:v", "libkvazaar", "-kvazaar-params", "period=64"],
     ];
-    let usable = Command::new(find_ffmpeg().unwrap())
-        .args(["-hide_banner", "-encoders"])
-        .output()
-        .unwrap();
-    let usable = String::from_utf8_lossy(&usable.stdout).into_owned();
-    let encoder = encoders.iter().find(|e| usable.contains(e[1]));
-    let encoder = encoder.expect("this test needs an ffmpeg that can write HEVC");
+    let encoder = if ready_made().is_some() {
+        // It will not be used.
+        &encoders[0]
+    } else {
+        let usable = Command::new(find_ffmpeg().unwrap())
+            .args(["-hide_banner", "-encoders"])
+            .output()
+            .unwrap();
+        let usable = String::from_utf8_lossy(&usable.stdout).into_owned();
+        let encoder = encoders.iter().find(|e| usable.contains(e[1]));
+        encoder.expect("this test needs an ffmpeg that can write HEVC")
+    };
     let quality = ["-b:v", "2M"];
     check(
         &convert(&[], &from.0, &[&encoder[..], &quality].concat(), "hevc.ts"),
@@ -212,9 +192,9 @@ fn mpeg_files_that_time_only_a_few_pictures() {
 #[test]
 fn webm_from_browsers_and_screen_recorders() {
     let from = source("webm-source.mkv");
-    for codec in ["libvpx", "libvpx-vp9"] {
+    for (codec, name) in [("libvpx", "vp8.webm"), ("libvpx-vp9", "vp9.webm")] {
         let codec = ["-c:v", codec, "-b:v", "1M", "-g", "30"];
-        check(&convert(&[], &from.0, &codec, "web.webm"), 0);
+        check(&convert(&[], &from.0, &codec, name), 0);
     }
 }
 
@@ -248,6 +228,9 @@ fn check_order(file: &Clip, times: &[f64]) {
     };
     assert_eq!(video.frame_count(), times.len());
     let all: Vec<_> = from(0).collect();
+    let mut frames = video.frames(0, Picture::Yuv).unwrap();
+    assert_eq!(frames.by_ref().count(), times.len());
+    assert_eq!(frames.note(), None);
     assert_eq!(all.len(), times.len());
     assert!(all.windows(2).all(|pair| pair[0].2 < pair[1].2), "{all:?}");
     for (n, (index, time, _)) in all.iter().enumerate() {
@@ -301,4 +284,48 @@ fn more_pictures_than_the_clock_can_tell_apart_are_refused() {
         panic!("it was opened");
     };
     assert!(why.contains("repeat"), "{why}");
+}
+
+/// The fourth picture was dropped, and two later ones share a time. Spacing them
+/// evenly would hide both, and move the picture at 133 ms to 100 ms.
+#[test]
+fn a_dropped_picture_is_not_hidden_by_a_repeated_time() {
+    let from = source("dropped-source.mkv");
+    // Times in tenths of a millisecond, which the file then rounds. The eighth and
+    // ninth are 266.6 and 267.3.
+    let times = "setpts='if(between(N,3,7),N+1,N)*1000/3+7*eq(N,8)'";
+    let filters = format!("settb=1/10000,{times}");
+    let codec = ["-c:v", "ffv1", "-enc_time_base", "1:10000"];
+    let rest = ["-vf", &filters, "-frames:v", "11"];
+    let file = convert(&[], &from.0, &[codec, rest].concat(), "dropped.mkv");
+    let Err(VideoError::Unreadable(why)) = Video::open(&file.0) else {
+        panic!("it was opened");
+    };
+    assert!(why.contains("repeat") && why.contains("original"), "{why}");
+}
+
+/// VP8 may hold pictures that are never shown and only help to decode others.
+/// Encoders choose where, so hide one that is there.
+#[test]
+fn a_hidden_picture_is_not_one_that_cannot_be_read() {
+    const HIDDEN: usize = 10;
+    let from = source("hidden-source.mkv");
+    let codec = ["-c:v", "libvpx", "-b:v", "1M", "-g", "1000"];
+    let file = convert(&[], &from.0, &codec, "hidden.webm");
+    let mut data = std::fs::read(&file.0).unwrap();
+    // The track, the time in milliseconds and no flags come before each picture.
+    let [high, low] = (HIDDEN as u16 * 100 / 3).to_be_bytes();
+    let block = [0x81, high, low, 0];
+    let found: Vec<usize> = (0..data.len())
+        .filter(|&i| data[i..].starts_with(&block))
+        .collect();
+    assert_eq!(found.len(), 1);
+    // The first byte of a picture says whether to show it.
+    let first = &mut data[found[0] + block.len()];
+    assert_eq!(*first & 0x11, 0x11);
+    *first &= !0x10;
+    std::fs::write(&file.0, data).unwrap();
+    let shown = (0..COUNT).filter(|&n| n != HIDDEN);
+    let times: Vec<f64> = shown.map(|n| n as f64 / 30.0).collect();
+    check_order(&file, &times);
 }
