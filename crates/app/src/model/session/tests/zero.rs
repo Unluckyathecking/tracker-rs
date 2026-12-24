@@ -1,5 +1,6 @@
 //! What is told when one object moves the zero of another.
 
+use super::objects::two;
 use super::*;
 use crate::model::testing::RATE;
 use tracker_core::project::ClipRange;
@@ -125,6 +126,64 @@ fn starting_the_first_object_again_moves_the_zero_away_and_back() {
     // Still there after the last of several clicks, when the graph is looked at.
     mark(&mut s, &[8, 11, 14], 0.0);
     assert_eq!(told(&s).as_deref(), Some(BACK));
+}
+
+/// Follow the object chosen from this frame on, until nothing more comes.
+fn follow_from(s: &mut Session, start: usize) {
+    s.use_tool(Some(Tool::Follow));
+    follow(s, start, start + 20);
+    s.follow_ended();
+    s.caught_up();
+}
+
+/// The last points and the end of a run can come at once, and are no other change.
+#[test]
+fn what_a_run_did_is_told_after_its_end() {
+    let mut s = two();
+    s.restart_object(0);
+    follow_from(&mut s, 0);
+    assert_eq!(told(&s).as_deref(), Some(BACK));
+    s.set_curve(Some(Model::Line));
+    assert_eq!(told(&s), None);
+
+    let mut s = session();
+    set_length(&mut s, "1");
+    s.add_object();
+    mark(&mut s, &[12, 18], 50.0);
+    s.choose_object(0);
+    follow_from(&mut s, 14);
+    assert_eq!(told(&s).as_deref(), Some(BACK));
+    follow_from(&mut s, 9);
+    assert_eq!(told(&s).as_deref(), Some(NEW));
+}
+
+#[test]
+fn nothing_is_told_that_is_no_longer_so() {
+    let mut s = both(&[10, 15], &[12, 18]);
+    s.restart_object(0);
+    assert!(told(&s).is_some());
+    s.restart_object(1);
+    assert_eq!(told(&s), None, "nothing has a zero");
+    s.choose_object(0);
+    mark(&mut s, &[8, 11], 0.0);
+    assert_eq!(told(&s), None, "only the first has points");
+    s.choose_object(1);
+    mark(&mut s, &[9, 13], 50.0);
+    assert_eq!(told(&s), None, "measured from the first as ever");
+
+    let mut s = both(&[10, 15], &[12, 18]);
+    s.restart_object(0);
+    s.remove_object(1);
+    assert_eq!(told(&s), None, "the second is gone");
+}
+
+/// Its name and why are as they are now, not as they were.
+#[test]
+fn what_is_told_keeps_up_with_the_objects() {
+    let mut s = both(&[10, 15], &[12, 18]);
+    s.restart_object(0);
+    s.remove_object(0);
+    assert_eq!(told(&s).as_deref(), Some(REMOVED));
 }
 
 #[test]

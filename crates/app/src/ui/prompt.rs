@@ -479,7 +479,29 @@ pub fn select_all(ui: &Ui, field: Id, text: &str) {
 
 #[cfg(test)]
 mod tests {
-    use super::{HAS_POINT, naming};
+    use super::{HAS_POINT, naming, words};
+    use crate::model::testing::{place, session};
+    use crate::model::{Session, Tool};
+    use crate::ui::screen::Screen;
+
+    #[test]
+    fn the_strip_says_which_object_is_tracked_or_marked() {
+        let said = |s: &Session| words(s, &Screen::default()).0;
+        let mut s = session();
+        s.skip_length();
+        s.use_tool(Some(Tool::Mark));
+        s.click(3, place(3));
+        s.use_tool(None);
+        s.add_object();
+        s.use_tool(Some(Tool::Follow));
+        assert_eq!(said(&s), "Click Object B to track it.");
+        s.click(5, place(5));
+        assert_eq!(said(&s), "Tracking Object B");
+        s.use_tool(Some(Tool::Mark));
+        s.click(5, place(5));
+        s.show(5);
+        assert_eq!(said(&s), "Object B has its point in this frame.");
+    }
 
     #[test]
     fn what_is_said_names_the_object_if_there_are_several() {
