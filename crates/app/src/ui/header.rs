@@ -2,7 +2,7 @@
 
 use super::dialogs::Dialog;
 use super::signs::{self, Sign};
-use super::theme::{on_header, palette};
+use super::theme::{is_short, on_header, palette};
 use super::widgets::{paint_sign, sign_button};
 use crate::NAME;
 use crate::model::{Desk, Request, Step};
@@ -19,7 +19,7 @@ const ROOMY: f32 = 900.0;
 pub fn show(ui: &mut Ui, desk: &mut Desk, dialog: &mut Option<Dialog>) {
     let frame = Frame::new()
         .fill(palette(ui).header)
-        .inner_margin(Margin::symmetric(12, 6));
+        .inner_margin(Margin::symmetric(12, if is_short(ui) { 2 } else { 6 }));
     Panel::top("header")
         .frame(frame)
         .show_separator_line(false)
