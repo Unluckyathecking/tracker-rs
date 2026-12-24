@@ -5,7 +5,7 @@ use tracker_core::analysis::{Analysis, unit};
 use tracker_core::export::csv;
 use tracker_core::fit::FitError;
 use tracker_core::project::{Axis, FitChoice};
-use tracker_core::table::{Decimal, Table, Value};
+use tracker_core::table::{Decimal, Table};
 
 /// A curve that was fitted.
 pub struct Curve {
@@ -20,7 +20,7 @@ pub struct Curve {
 
 pub fn curve(analysis: &Analysis, choice: FitChoice) -> Result<Curve, FitError> {
     let (fit, mut notes) = analysis.fit_with_notes(choice)?;
-    notes.push(analysis.about_fit(choice));
+    notes.push(analysis.about_fit(choice, &fit));
     let doubts = |serious: bool| {
         let doubts = fit.doubts.iter();
         let of_kind = doubts.filter(move |doubt| doubt.is_warning() == serious);
@@ -34,8 +34,8 @@ pub fn curve(analysis: &Analysis, choice: FitChoice) -> Result<Curve, FitError> 
     let mut text = format!("{axis} = {}\n", choice.equation());
     for ((name, length, time), value) in choice.parameters().iter().zip(&fit.parameters) {
         let unit = unit(&analysis.unit, *length, *time);
-        let value = Value::measured(*value).ok_or(FitError::Undetermined)?;
-        text += &format!("  {name} = {} {unit}\n", value.rounded(Decimal::Point));
+        let value = fit.value(*value).ok_or(FitError::Undetermined)?;
+        text += &format!("  {name} = {}\n", value.with_unit(Decimal::Point, &unit));
     }
     Ok(Curve {
         text,

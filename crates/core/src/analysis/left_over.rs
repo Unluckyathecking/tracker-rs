@@ -1,7 +1,7 @@
 //! What is left over once a curve has been fitted, which shows whether it is the right one.
 
 use super::Analysis;
-use crate::fit::{Doubt, Fit};
+use crate::fit::Fit;
 use crate::geom::Measured;
 use crate::project::FitChoice;
 use crate::table::{Column, Table, Value};
@@ -17,16 +17,6 @@ pub struct LeftOver {
     /// point to point. It leaves out the click and the scale, which move neighbours
     /// together and so make no pattern.
     pub distance: Measured,
-}
-
-impl Doubt {
-    /// Whether it is a warning. The others only help to read the uncertainties.
-    pub fn is_warning(self) -> bool {
-        match self {
-            Self::Misses => true,
-            Self::TooShort => false,
-        }
-    }
 }
 
 impl Analysis {

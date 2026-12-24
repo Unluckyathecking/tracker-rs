@@ -2,7 +2,7 @@
 
 use tracker_core::analysis::{Analysis, Quantity};
 use tracker_core::calibration::Scale;
-use tracker_core::fit::Model;
+use tracker_core::fit::{Doubt, Fit, Model};
 use tracker_core::geom::{Cov2, Point};
 use tracker_core::project::{Axis, Clip, ClipRange, FitChoice, Mark, Project, TrackedObject};
 use tracker_core::table::Cells;
@@ -124,14 +124,31 @@ fn what_an_uncertainty_covers_is_said_beside_the_table_and_the_curve() {
                of a position includes the error of your clicks, taken as 0.5 px for a followed \
                object. Points followed from one click share it, so distances between them are \
                known better.";
+    let sound = Fit {
+        model: Model::Sine,
+        start: 0.0,
+        parameters: vec![],
+        rms: 0.0,
+        offsets: vec![],
+        doubts: vec![],
+    };
+    let misses = Fit {
+        doubts: vec![Doubt::Misses],
+        ..sound.clone()
+    };
     let analysis = analyse(&scaled(project(marks()), 40.0));
     let about = |what: &str| format!("± gives a 95 % interval. {what} {end}");
     assert_eq!(analysis.about_uncertainties(), about(table));
-    assert_eq!(analysis.about_fit(swing), about(curve));
+    assert_eq!(analysis.about_fit(swing, &sound), about(curve));
+    // There is no ± then, and what is included stays the same.
+    let meaning = "Each uncertainty is only a lower limit. The real one is larger, but it is \
+                   not known by how much.";
+    let expected = about(curve).replace("± gives a 95 % interval.", meaning);
+    assert_eq!(analysis.about_fit(swing, &misses), expected);
     // Without a scale it has no error to speak of.
     let unscaled = analyse(&project(marks()));
     assert!(!unscaled.about_uncertainties().contains("scale"));
-    assert!(!unscaled.about_fit(swing).contains("scale"));
+    assert!(!unscaled.about_fit(swing, &sound).contains("scale"));
 }
 
 /// The two that a scale of two ends or four corners says nothing about.
@@ -155,7 +172,7 @@ fn what_no_uncertainty_covers_is_one_sentence_wherever_there_is_a_scale() {
         assert!(!said.contains(|c: char| c.is_ascii_digit()), "{said}");
         for text in [
             analysis.about_uncertainties(),
-            analysis.about_fit(ALONG),
+            analysis.about_fit(ALONG, &analysis.fit(ALONG).unwrap()),
             analysis.csv(),
         ] {
             assert_eq!(text.matches(said).count(), 1, "{text}");
@@ -194,7 +211,8 @@ fn the_scale_is_said_to_matter_for_just_what_it_changes() {
         };
         *length *= 1.1;
         let (short, long) = (analyse(&short), analyse(&long));
-        let about = short.about_fit(choice).replace(&short.not_covered, "");
+        let about = short.about_fit(choice, &short.fit(choice).unwrap());
+        let about = about.replace(&short.not_covered, "");
         let (with, without) = about.split_once("The scale cannot").unwrap_or((&about, ""));
         let values = |a: &Analysis| a.fit(choice).unwrap().parameters;
         let names = choice.parameters().into_iter().map(|(name, ..)| name);

@@ -4,7 +4,7 @@ use calamine::{Reader, Xlsx};
 use std::io::Cursor;
 use tracker_core::analysis::{Analysis, Quantity};
 use tracker_core::calibration::Scale;
-use tracker_core::export::{Graph, GraphError, Origin, clipboard, csv, svg, xlsx};
+use tracker_core::export::{BestFit, Graph, GraphError, Origin, clipboard, csv, svg, xlsx};
 use tracker_core::fit::{Doubt, FitError, Model};
 use tracker_core::geom::Point;
 use tracker_core::project::{Axis, Clip, FitChoice, Mark, Project, TrackedObject};
@@ -213,7 +213,9 @@ fn doubts_are_said_once_wherever_the_curve_is() {
     fit.doubts = vec![Doubt::TooShort, Doubt::Misses];
     let table = analysis.table_with_fit(RISE, &fit);
     let mut graph = drawn(&project, RISE);
-    graph.best_fit.as_mut().unwrap().doubts = fit.doubts.clone();
+    let between = analysis.fitted_between(RISE);
+    let best_fit = BestFit::new(&fit, &table, graph.x, graph.y, between, Decimal::Point);
+    graph.best_fit = Some(best_fit.unwrap());
     let left_over = Graph::of_left_over(&table).unwrap();
     let draw = |graph| printed(&svg(&table, graph, Decimal::Point).unwrap());
     let page = page(&table, Some(&graph));
@@ -223,7 +225,7 @@ fn doubts_are_said_once_wherever_the_curve_is() {
         (csv(&table, Decimal::Point), "± is half the width"),
         (clipboard(&table, Decimal::Point), "± is half the width"),
         (page.join("\n"), "± is half the width"),
-        (draw(&graph), "Error bars and ± show"),
+        (draw(&graph), "Error bars show"),
         (draw(&left_over), "Error bars show"),
     ] {
         // The warning, what ± means, and then what helps to read it.

@@ -8,6 +8,7 @@ use crate::geom::Measured;
 pub struct Value {
     value: f64,
     half: Option<f64>,
+    at_least: bool,
 }
 
 /// What separates whole numbers from tenths. Much of Europe writes `9,81`.
@@ -46,11 +47,27 @@ impl Value {
         value.is_finite().then_some(Self {
             value,
             half: half.filter(|h| h.is_finite() && *h > 0.0),
+            at_least: false,
         })
     }
 
     pub fn measured(m: Measured) -> Option<Self> {
         Self::new(m.value, Some(1.96 * m.sigma))
+    }
+
+    /// The same number, if its uncertainty is known to be too small. It is then written in
+    /// words, never after a ±.
+    pub fn at_least(self) -> Self {
+        Self {
+            at_least: true,
+            ..self
+        }
+    }
+
+    /// Whether [`Value::half`] is only a lower limit. Where it stands by itself, say so
+    /// in its heading.
+    pub fn is_at_least(self) -> bool {
+        self.at_least && self.half.is_some()
     }
 
     pub fn value(self) -> f64 {
@@ -75,14 +92,31 @@ impl Value {
     /// For reading: `1.234 ± 0.012`, or `(6.67430 ± 0.00015) × 10⁻¹¹`. Without an
     /// uncertainty, up to six figures.
     pub fn rounded(self, decimal: Decimal) -> String {
-        let text = match (self.half, self.last_place()) {
-            // Beyond sixteen figures there are no more digits to show.
-            (Some(half), Some(last)) if scaled(self.value, -last).abs() < 1e16 => {
-                with_interval(self.value, half, last)
-            }
-            _ => plain(self.value),
+        self.with_unit(decimal, "")
+    }
+
+    /// As [`Value::rounded`], with a unit: `1.406 ± 0.012 s`. A lower limit has the same
+    /// digits: `1.406 s, uncertainty at least 0.012 s`.
+    pub fn with_unit(self, decimal: Decimal, unit: &str) -> String {
+        let unit = match unit.trim() {
+            "" => String::new(),
+            unit => format!(" {unit}"),
         };
-        decimal.write(&text)
+        // Beyond sixteen figures there are no more digits to show.
+        let shown = self.half.zip(self.last_place());
+        let Some((half, last)) = shown.filter(|(_, last)| scaled(self.value, -last).abs() < 1e16)
+        else {
+            return decimal.write(&plain(self.value)) + &unit;
+        };
+        let (value, half, power) = digits(self.value, half, last);
+        let (value, half) = (decimal.write(&value), decimal.write(&half));
+        if self.at_least {
+            format!("{value}{power}{unit}, uncertainty at least {half}{power}{unit}")
+        } else if power.is_empty() {
+            format!("{value} ± {half}{unit}")
+        } else {
+            format!("({value} ± {half}){power}{unit}")
+        }
     }
 }
 
@@ -100,7 +134,8 @@ fn needs_power(exponent: i32) -> bool {
     !(-3..6).contains(&exponent)
 }
 
-fn with_interval(value: f64, half: f64, last: i32) -> String {
+/// A value and its uncertainty to the same place, and the power of ten that both need.
+fn digits(value: f64, half: f64, last: i32) -> (String, String, String) {
     // Whole numbers of the last place. Adding zero turns -0 into 0.
     let value = scaled(value, -last).round() + 0.0;
     let half = scaled(half, -last).round();
@@ -111,11 +146,14 @@ fn with_interval(value: f64, half: f64, last: i32) -> String {
         ((-last).max(0) as usize, last, None)
     };
     let (value, half) = (scaled(value, step), scaled(half, step));
-    let text = format!("{value:.places$} ± {half:.places$}");
-    match power {
-        Some(power) => format!("({text}) × 10{}", superscript(power)),
-        None => text,
-    }
+    let power = power.map_or(String::new(), |power| {
+        format!(" × 10{}", superscript(power))
+    });
+    (
+        format!("{value:.places$}"),
+        format!("{half:.places$}"),
+        power,
+    )
 }
 
 /// `value` times a power of ten, in two steps so that neither step overflows.

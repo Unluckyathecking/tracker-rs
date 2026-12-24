@@ -2,7 +2,7 @@
 
 use super::axis::{Axis, Tick};
 use super::words::{equation, escaped, fitted, paragraph, width, wrapped};
-use super::{Graph, GraphError, Point, curve, points};
+use super::{FitValue, Graph, GraphError, Point, curve, points};
 use crate::export::{explanations, warnings};
 use crate::table::{Column, Decimal, Table, superscript, with_unit};
 use std::fmt::Write;
@@ -173,13 +173,8 @@ fn key(
     if let Some(fit) = &graph.best_fit {
         marks.push((Sample::Line, fit.label()));
         for v in &fit.values {
-            let mut number = v.value.rounded(decimal).replace('-', "−");
-            if number.contains('±') && !number.starts_with('(') {
-                number = format!("({number})");
-            }
-            let unit = crate::table::unit_text(&v.unit);
-            let words = format!("{} = {number} {unit}", equation(&v.symbol));
-            values.push((Sample::Nothing, words.trim_end().to_owned()));
+            let words = format!("{} = {}", equation(&v.symbol), amount(v, decimal));
+            values.push((Sample::Nothing, words));
         }
     }
     let bars = points.iter().any(|p| p.x.half().or(p.y.half()).is_some());
@@ -193,11 +188,30 @@ fn key(
     let doubts = graph.best_fit.as_ref().map_or(&[][..], |fit| &fit.doubts);
     let mut groups = vec![marks, values];
     groups.extend(sentences(warnings(doubts)));
-    if !note.is_empty() {
+    let fitted = graph.best_fit.iter().flat_map(|fit| &fit.values);
+    if bars || fitted.map(|v| v.value.half()).any(|half| half.is_some()) {
         groups.extend(sentences(vec![note.to_owned(), brief.to_owned()]));
     }
     groups.extend(sentences(explanations(doubts)));
     groups
+}
+
+/// `(1.234 ± 0.012) m`, with a true minus sign.
+fn amount(found: &FitValue, decimal: Decimal) -> String {
+    let unit = crate::table::unit_text(&found.unit);
+    if found.value.is_at_least() {
+        let text = found.value.with_unit(decimal, &unit);
+        return match text.strip_prefix('-') {
+            Some(size) => format!("−{size}"),
+            None => text,
+        };
+    }
+    let number = found.value.rounded(decimal).replace('-', "−");
+    let text = match number.contains('±') && !number.starts_with('(') {
+        true => format!("({number}) {unit}"),
+        false => format!("{number} {unit}"),
+    };
+    text.trim_end().to_owned()
 }
 
 /// Long texts, split so that they keep their size.
