@@ -24,8 +24,8 @@ struct Causes {
     stretch: bool,
     packed: bool,
     small: bool,
-    /// Close to the smallest size that is settled.
-    near: bool,
+    /// Between these sizes, whatever `small` says.
+    between: Option<(f64, f64)>,
     bounce: bool,
 }
 
@@ -56,13 +56,12 @@ struct Fall {
 fn fall(seed: u64, on: Causes) -> Fall {
     let mut random = Noise::new(seed);
     let mut within = |a: f64, b: f64| a + (b - a) * random.uniform();
-    let radius = if on.small {
-        within(4.5, 8.0)
-    } else if on.near {
-        within(12.6, 15.4)
-    } else {
-        within(14.0, 24.0)
+    let (least, most) = match on.between {
+        Some(sizes) => sizes,
+        None if on.small => (4.5, 8.0),
+        None => (14.0, 24.0),
     };
+    let radius = within(least, most);
     let height = 1000;
     let rate = if on.slow_rate { 30.0 } else { 60.0 };
     let metre = within(650.0, 1000.0);
@@ -361,7 +360,7 @@ fn falls(part: u64, big: bool) {
         slow_rate: true,
         ..c
     };
-    let mut kinds = vec![
+    let kinds = vec![
         ("all, small", small),
         ("all, small, 30", slow(small)),
         ("all, 30", slow(all)),
@@ -383,13 +382,28 @@ fn falls(part: u64, big: bool) {
             }),
         ),
     ];
-    let near = |c: Causes| Causes { near: true, ..c };
-    kinds.extend([
-        ("near, all, 30", slow(near(all))),
-        ("near, blur, 30", slow(near(blur))),
-        ("near, all", near(all)),
-        ("near, blur", near(blur)),
-    ]);
+    let sized = |name: &str, between| {
+        let sized = |c: Causes| Causes {
+            between: Some(between),
+            ..c
+        };
+        [
+            (format!("{name}, all, 30"), slow(sized(all))),
+            (format!("{name}, blur, 30"), slow(sized(blur))),
+            (format!("{name}, all"), sized(all)),
+            (format!("{name}, blur"), sized(blur)),
+        ]
+    };
+    let kinds: Vec<(String, Causes)> = if std::env::var("SIZES").is_ok() {
+        [8.0, 9.5, 11.0, 12.5]
+            .into_iter()
+            .flat_map(|from| sized(&format!("step {from}"), (from, from + 1.5)))
+            .collect()
+    } else {
+        // And some around the smallest size that is settled.
+        let kinds = kinds.into_iter().map(|(name, on)| (name.to_owned(), on));
+        kinds.chain(sized("near", (12.6, 15.4))).collect()
+    };
 
     for (name, causes) in &kinds {
         for seed in seeds()
