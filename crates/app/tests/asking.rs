@@ -191,3 +191,74 @@ fn a_stop_offers_another_click_and_marking_by_hand() {
         assert_eq!(person.session().aim(), Aim::Object(Tool::Follow));
     }
 }
+
+/// Writes down what to do in the real window, for a script to replay there.
+#[test]
+fn plans() {
+    let shots = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../shots");
+    if !shots.exists() {
+        return;
+    }
+    let shots = shots.canonicalize().unwrap();
+    for (name, scale) in [("single", 1.0_f32), ("double", 2.0)] {
+        let folder = TempDir::new().unwrap();
+        let clip = shots.join("board.mkv");
+        std::fs::copy(board(&folder), &clip).unwrap();
+        let size = Vec2::new(1366.0 / scale, 740.0 / scale);
+        let mut person = Person::at(size);
+        person.drop_file(&clip);
+        person.wait("the clip to open", |p| p.shows_video());
+        person.did.clear();
+        let note = |person: &mut Person<'_>, what: &str| {
+            person.did.push("wait 2".into());
+            person.did.push(format!("shot {name}-{what}"));
+        };
+        person.drag_on_video(Point::new(100.0, 40.0), Point::new(500.0, 40.0));
+        person.type_text("1");
+        person.press(Key::Enter);
+        person.click_on_video(rolled(0));
+        person.wait("the outlines", |p| p.session().aim() == Aim::Outline);
+        note(&mut person, "1-outlines");
+        person.click("None of these");
+        note(&mut person, "2-draw");
+        person.click_on_video(rolled(0));
+        let to = person.on_screen(rolled(0) + Point::new(0.0, BALL + 2.0));
+        person.window.event(eframe::egui::Event::PointerMoved(to));
+        person.look();
+        person.did.push(format!("move {} {}", to.x, to.y));
+        note(&mut person, "3-drawing");
+        person.click_on_video(rolled(0) + Point::new(0.0, BALL + 2.0));
+        person.wait("tracking to end", |p| p.is_tracked());
+        note(&mut person, "4-graph");
+        let text = person.did.join("\n");
+        let head = format!("window 1366 740 {scale} {}", clip.display());
+        std::fs::write(
+            shots.join(format!("{name}.plan")),
+            format!("{head}\n{text}\n"),
+        )
+        .unwrap();
+
+        let mut person = Person::at(size);
+        person.click("Try the sample clip");
+        person.wait("the clip to open", |p| p.shows_video());
+        person.did.push("wait 6".into());
+        person.drag_on_video(tracker_app::native::RULE.0, tracker_app::native::RULE.1);
+        person.type_text("1");
+        person.press(Key::Enter);
+        person.click_on_video(demo::pixel(0.0));
+        person.wait("tracking to end", |p| p.is_tracked());
+        person.did.push("wait 4".into());
+        note(&mut person, "5-size");
+        person.click("Show the circle");
+        note(&mut person, "6-circle");
+        person.click("No, draw it");
+        note(&mut person, "7-taken-back");
+        let text = person.did.join("\n");
+        let head = format!("window 1366 740 {scale}");
+        std::fs::write(
+            shots.join(format!("{name}-sample.plan")),
+            format!("{head}\n{text}\n"),
+        )
+        .unwrap();
+    }
+}
