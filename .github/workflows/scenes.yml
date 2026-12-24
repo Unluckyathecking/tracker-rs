@@ -1,0 +1,80 @@
+name: Laboratory scenes
+on:
+  push:
+    branches: [lab-scenes-red]
+permissions:
+  contents: read
+concurrency:
+  group: ${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  linux:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup show active-toolchain || rustup toolchain install
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          save-if: false
+      - run: cargo test --locked -p tracker-core --test lab --no-fail-fast -- --nocapture
+      - run: cargo test --locked -p tracker-core --test tracking_click
+        if: always()
+      - name: "Damage: none, limit from the drawn radius"
+        if: always()
+        run: |
+          git checkout crates
+          sed -i 's/> limit(object.radius))/> limit(radius))/' crates/core/tests/lab/main.rs
+          echo "DAMAGE none, limit from the drawn radius: $(git diff --shortstat)"
+          cargo test --locked -p tracker-core --test lab --no-fail-fast 2>&1 | grep -v COUNT || true
+      - name: "Damage: always in doubt"
+        if: always()
+        run: |
+          git checkout crates
+          sed -i 's/if only.doubts == .false; 3. =>/if only.doubts == [false; 3] \&\& only.whole < 0.0 =>/' crates/core/src/track/find.rs
+          echo "DAMAGE always in doubt: $(git diff --shortstat)"
+          cargo test --locked -p tracker-core --test lab --no-fail-fast 2>&1 | grep -v COUNT || true
+      - name: "Damage: AIM 0.015"
+        if: always()
+        run: |
+          git checkout crates
+          sed -i 's/^const AIM: f64 = 0.01;/const AIM: f64 = 0.015;/' crates/core/src/track/find.rs
+          echo "DAMAGE AIM 0.015: $(git diff --shortstat)"
+          cargo test --locked -p tracker-core --test lab --no-fail-fast 2>&1 | grep -v COUNT || true
+      - name: "Damage: AIM 0.008"
+        if: always()
+        run: |
+          git checkout crates
+          sed -i 's/^const AIM: f64 = 0.01;/const AIM: f64 = 0.008;/' crates/core/src/track/find.rs
+          echo "DAMAGE AIM 0.008: $(git diff --shortstat)"
+          cargo test --locked -p tracker-core --test lab --no-fail-fast 2>&1 | grep -v COUNT || true
+      - name: "Damage: WITHIN 0.9"
+        if: always()
+        run: |
+          git checkout crates
+          sed -i 's/^const WITHIN: f64 = 0.75;/const WITHIN: f64 = 0.9;/' crates/core/src/track/find.rs
+          echo "DAMAGE WITHIN 0.9: $(git diff --shortstat)"
+          cargo test --locked -p tracker-core --test lab --no-fail-fast 2>&1 | grep -v COUNT || true
+      - name: "Damage: WITHIN 0.6"
+        if: always()
+        run: |
+          git checkout crates
+          sed -i 's/^const WITHIN: f64 = 0.75;/const WITHIN: f64 = 0.6;/' crates/core/src/track/find.rs
+          echo "DAMAGE WITHIN 0.6: $(git diff --shortstat)"
+          cargo test --locked -p tracker-core --test lab --no-fail-fast 2>&1 | grep -v COUNT || true
+      - name: "Damage: smallest first"
+        if: always()
+        run: |
+          git checkout crates
+          sed -i 's/^        all.sort_by.*/        all.sort_by(|a, b| a.object.radius.total_cmp(\&b.object.radius));/' crates/core/src/track/find.rs
+          echo "DAMAGE smallest first: $(git diff --shortstat)"
+          cargo test --locked -p tracker-core --test lab --no-fail-fast 2>&1 | grep -v COUNT || true
+      - name: "Damage: found 20 % too large"
+        if: always()
+        run: |
+          git checkout crates
+          sed -i 's/=> Guess::Clear(only.object),/=> Guess::Clear(Object { radius: 1.2 * only.object.radius, ..only.object }),/' crates/core/src/track/find.rs
+          echo "DAMAGE found 20 % too large: $(git diff --shortstat)"
+          cargo test --locked -p tracker-core --test lab --no-fail-fast 2>&1 | grep -v COUNT || true
