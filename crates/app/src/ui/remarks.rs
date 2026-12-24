@@ -198,7 +198,7 @@ mod tests {
         let advice = remark("Note: This object moved fast. Check some places.", true);
         let all = [advice, remark(SHORT, false), remark(LONG, false)];
         let mut window = Harness::builder()
-            .with_size([400.0, 200.0])
+            .with_size([240.0, 200.0])
             .build_ui(move |ui| {
                 let headline = Headline::new(ui, &all, false).unwrap();
                 let told = all.each_ref().map(|remark| headline.tells(remark));
