@@ -40,7 +40,7 @@ pub fn curve_name(model: Model) -> &'static str {
 pub fn curve_hint(model: Model) -> &'static str {
     match model {
         Model::Line => "For a steady velocity",
-        Model::Parabola => "For a steady acceleration, such as falling",
+        Model::Parabola => "For a steady acceleration",
         Model::Sine => "For something that swings or bounces on a spring",
         Model::DampedSine => "For a swing that dies away",
         Model::Exponential => "For something that slows towards a limit",
@@ -68,18 +68,19 @@ pub fn equation(model: Model, axis: Axis) -> String {
 /// Words, symbol, and value with its 95 % interval and unit, for each number in a
 /// fitted curve.
 pub fn parameters(fit: &Fit, axis: Axis, length: &str) -> Vec<(&'static str, String, String)> {
+    // Zero need not be where the fitted part starts.
     let words: &[&str] = match fit.model {
-        Model::Line => &["Start position", "Velocity"],
-        Model::Parabola => &["Start position", "Start velocity", "Acceleration"],
+        Model::Line => &["Position at t = 0:", "Velocity"],
+        Model::Parabola => &["Position at t = 0:", "Velocity at t = 0:", "Acceleration"],
         Model::Sine => &["Middle", "Amplitude", "Phase", "Period"],
         Model::DampedSine => &[
             "Middle",
-            "Start amplitude",
+            "Amplitude at t = 0:",
             "Phase",
             "Period",
             "Fading time",
         ],
-        Model::Exponential => &["Final position", "Distance to go", "Rate"],
+        Model::Exponential => &["Final position", "Distance to go at t = 0:", "Rate"],
     };
     let names = fit.model.parameters();
     words
@@ -107,8 +108,37 @@ pub fn main_parameter(model: Model) -> usize {
     }
 }
 
-/// A value with its 95 % interval and unit.
+/// Units for lengths too small or large for plain digits, in metres. Nobody films
+/// anything that calls for a smaller one.
+const LENGTHS: [(&str, f64); 3] = [("km", 1e3), ("m", 1.0), ("mm", 1e-3)];
+
+/// A value with its 95 % interval and unit. A length that would need a power of ten
+/// is told in another unit if that helps.
 pub fn told(value: Measured, unit: &str) -> String {
+    let text = written(value, unit);
+    if !text.contains('×') {
+        return text;
+    }
+    let other = in_other_unit(value, unit).map(|(value, unit)| written(value, &unit));
+    other.filter(|other| !other.contains('×')).unwrap_or(text)
+}
+
+/// The largest unit that does not make the number tiny, or else the smallest.
+fn in_other_unit(value: Measured, unit: &str) -> Option<(Measured, String)> {
+    let (length, rest) = unit.split_at(unit.find(' ').unwrap_or(unit.len()));
+    let metres = match length {
+        "cm" => 0.01,
+        _ => LENGTHS.iter().find(|(name, _)| *name == length)?.1,
+    };
+    let size = value.value.abs().max(1.96 * value.sigma) * metres;
+    let suits = LENGTHS.iter().find(|(_, one)| size >= 0.1 * one);
+    let (name, one) = suits.or(LENGTHS.last())?;
+    let times = metres / one;
+    let value = Measured::new(value.value * times, value.sigma * times);
+    Some((value, format!("{name}{rest}")))
+}
+
+fn written(value: Measured, unit: &str) -> String {
     let number = Value::measured(value).map_or("not known".into(), |v| v.rounded(Decimal::Point));
     format!("{} {unit}", minus(&number)).trim_end().to_owned()
 }
@@ -141,6 +171,27 @@ mod tests {
         assert_eq!(told[2].0, "Acceleration");
         assert_eq!(told[2].2, "−9.810 ± 0.039 m s⁻²");
         assert_eq!(equation(Model::Parabola, Axis::Y), "y = y0 + v0 t + ½ a t²");
+    }
+
+    #[test]
+    fn a_small_or_large_length_is_told_in_a_unit_that_suits_it() {
+        for (value, half, unit, expected) in [
+            (1.42e-4, 0.38e-4, "m", "0.142 ± 0.038 mm"),
+            (-1.42e-4, 0.38e-4, "m s⁻¹", "−0.142 ± 0.038 mm s⁻¹"),
+            (1.0e-5, 4.6e-4, "m", "0.01 ± 0.46 mm"),
+            // Nothing smaller, or it could not be compared with a graph in metres.
+            (4.5e-5, 4.6e-5, "m", "0.045 ± 0.046 mm"),
+            (3.0e-4, 1.0e-4, "cm", "0.0030 ± 0.0010 mm"),
+            (2.5e6, 1.0e4, "m", "2500 ± 10 km"),
+            // These read well as they are.
+            (0.0855, 0.00046, "m", "0.08550 ± 0.00046 m"),
+            (9.81, 0.05, "m s⁻²", "9.810 ± 0.050 m s⁻²"),
+            // No better unit is known.
+            (1.42e-4, 0.38e-4, "s", "(1.42 ± 0.38) × 10⁻⁴ s"),
+            (1.42e-4, 0.38e-4, "m²", "(1.42 ± 0.38) × 10⁻⁴ m²"),
+        ] {
+            assert_eq!(told(Measured::new(value, half / 1.96), unit), expected);
+        }
     }
 
     #[test]

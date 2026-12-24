@@ -28,11 +28,12 @@ impl Unit {
         Self::ALL.into_iter().find(|u| u.symbol() == symbol)
     }
 
-    fn in_a_metre(self) -> f64 {
+    /// How many places the point moves to give metres.
+    fn places(self) -> u32 {
         match self {
-            Self::Metres => 1.0,
-            Self::Centimetres => 100.0,
-            Self::Millimetres => 1000.0,
+            Self::Metres => 0,
+            Self::Centimetres => 2,
+            Self::Millimetres => 3,
         }
     }
 
@@ -52,7 +53,9 @@ impl Unit {
             ));
         }
         let value: f64 = digits.replace(',', ".").parse().map_err(|_| EXAMPLE)?;
-        let metres = value / unit.in_a_metre();
+        // Dividing would make 8.2 cm 0.08199999999999999 m.
+        let metres = format!("{value}e-{}", unit.places());
+        let metres: f64 = metres.parse().map_err(|_| EXAMPLE)?;
         if SAVED.contains(&metres) {
             Ok(metres)
         } else {
@@ -90,6 +93,8 @@ mod tests {
             ("1,25", Unit::Metres, 1.25),
             ("1.000", Unit::Metres, 1.0),
             ("1000 mm", Unit::Metres, 1.0),
+            ("8.2", Unit::Centimetres, 0.082),
+            ("57 mm", Unit::Metres, 0.057),
         ] {
             assert_eq!(unit.metres(text), Ok(metres), "{text}");
         }

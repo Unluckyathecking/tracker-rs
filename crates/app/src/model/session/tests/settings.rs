@@ -66,6 +66,51 @@ fn the_fitted_part_ends_on_points_and_survives_slow_motion() {
 }
 
 #[test]
+fn the_clock_tells_the_time_on_the_graph() {
+    let mut s = finished();
+    assert_eq!(s.clock(30), "0.500 s");
+    s.set_filmed_at(Some(240.0));
+    assert_eq!(s.clock(30), "0.1250 s");
+    s.adjust("part of the video", |p| {
+        p.range = Some(ClipRange {
+            start: 12,
+            end: FRAMES - 1,
+            step: NonZeroUsize::MIN,
+        });
+    });
+    assert_eq!(s.clock(0), "−0.0500 s");
+    for row in &s.analysis().rows {
+        assert_eq!(s.time(row.frame), row.state.time);
+    }
+}
+
+#[test]
+fn an_end_of_the_fitted_part_moves_by_points_and_not_past_the_other() {
+    let mut s = finished();
+    s.adjust("part of the video", |p| {
+        p.range = Some(ClipRange {
+            start: 0,
+            end: FRAMES - 1,
+            step: NonZeroUsize::new(5).unwrap(),
+        });
+    });
+    s.set_curve(Some(Model::Line));
+    let rows = s.analysis().rows.iter();
+    let times: Vec<f64> = rows.map(|row| row.state.time).collect();
+    let last = times.len() - 1;
+    let ends = |s: &Session| s.fitted_stretch().unwrap();
+    s.step_stretch(End::First, 1);
+    assert_eq!(ends(&s), (times[1], times[last]));
+    s.step_stretch(End::Second, 1);
+    s.step_stretch(End::Second, -2);
+    assert_eq!(ends(&s), (times[1], times[last - 2]));
+    s.move_stretch(End::First, 99.0);
+    assert_eq!(ends(&s), (times[last - 2], times[last - 2]));
+    s.move_stretch(End::First, -1.0);
+    assert_eq!(ends(&s), (times[0], times[last - 2]));
+}
+
+#[test]
 fn a_rate_that_cannot_be_saved_is_refused() {
     let mut s = finished();
     for rate in [0.0, -1.0, f64::NAN, f64::INFINITY, 1e19] {
@@ -86,6 +131,11 @@ fn the_curve_follows_the_graph_from_height_to_distance() {
     s.draw(Kind::Position, Way::Across);
     assert_eq!(s.fit().unwrap().0, Axis::X);
     assert!((parameter(&s, 1).value - 1.5).abs() < 1e-6);
+    // Undoing that takes the graph back as well.
+    s.undo();
+    assert_eq!((s.way(), s.fit().unwrap().0), (Way::Up, Axis::Y));
+    s.draw(Kind::Velocity, Way::Overall);
+    assert!(s.fit().is_none() && s.fitted_stretch().is_none());
 }
 
 #[test]
