@@ -1,0 +1,46 @@
+name: Final count
+on:
+  push:
+    branches: [g-final-lab]
+permissions:
+  contents: read
+concurrency:
+  group: g-final-lab
+  cancel-in-progress: true
+jobs:
+  falls:
+    strategy:
+      fail-fast: false
+      matrix:
+        seeds: [old, new]
+        hand: ["", "1.25"]
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup show active-toolchain || rustup toolchain install
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          save-if: false
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
+        timeout-minutes: 8
+      - timeout-minutes: 38
+        env:
+          WHICH: plain
+          SEEDS: ${{ matrix.seeds }}
+          HAND: ${{ matrix.hand }}
+        run: |
+          if [ "$SEEDS$HAND" = old ]; then
+            cargo test --release -p tracker-core --locked --test lone_mix --test hand_mix -- --nocapture > mix.txt 2>&1
+          fi
+          cargo test --release -p tracker-core --locked --test tracking_stops -- --nocapture > falls.txt 2>&1
+      - if: failure()
+        run: grep -E "^error|^  *-->|panicked" -A3 mix.txt falls.txt | head -60
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: falls-${{ matrix.seeds }}-${{ matrix.hand || 'clicks' }}
+          path: "*.txt"
+          retention-days: 1
