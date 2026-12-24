@@ -147,6 +147,14 @@ pub fn small_sample_widening(freedom: usize) -> f64 {
     (Z + first / n + second / (n * n)) / Z
 }
 
+/// As [`small_sample_widening`], when a noise level is worth a number of spare points
+/// that isn't whole.
+pub fn small_sample_widening_between(freedom: f64) -> f64 {
+    let below = freedom.max(1.0).floor();
+    let [low, high] = [0, 1].map(|more| small_sample_widening(below as usize + more));
+    low + (high - low) * (freedom.max(1.0) - below)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
