@@ -34,6 +34,17 @@ try:
     time.sleep(3)
     place = find_picture()
     desk.move(*on_screen(place, (300, 200)))
+    presents = folder / f"{name}-presents.log"
+    watcher = None
+    if desk.WINDOWS:
+        left, top, scale = place
+        at = [left + scale * (clip.EDGE + CELL / 2), top + scale * (clip.EDGE + clip.STRIP / 2)]
+        watcher = subprocess.Popen(
+            ["built/present.exe", *map(str, at), str(scale * CELL), str(clip.BITS)],
+            stdout=open(presents, "wb"),
+            stderr=subprocess.STDOUT,
+        )
+        time.sleep(3)
     last = number(place)
     for step in range(150):
         desk.key("Right")
@@ -49,6 +60,9 @@ try:
             look = seen
         time.sleep(0.15)
 finally:
+    if watcher:
+        print("present", "still running" if watcher.poll() is None else presents.read_text()[-500:])
+        watcher.kill()
     program.kill()
     program.wait()
     log.close()
@@ -57,6 +71,15 @@ drawn = {int(f): float(t) for f, t in re.findall(r"drawn (\d+) ([\d.]+)", log_pa
 both = sorted(set(drawn) & set(shown))
 late = sorted((shown[f][1] - drawn[f]) * 1000 for f in both)
 early = sorted((shown[f][0] - drawn[f]) * 1000 for f in both)
+if watcher:
+    told = {int(f): float(t) for f, t in re.findall(r"shown (\d+) ([\d.]+)", presents.read_text())}
+    gaps = sorted((told[f] - drawn[f]) * 1000 for f in set(told) & set(drawn))
+    if gaps:
+        print(
+            f"RESULT {name}: {len(gaps)} pictures; Windows put them on the screen {statistics.median(gaps):.1f} ms "
+            f"after the drawing was known to be done; 19 in 20 within {gaps[len(gaps) * 19 // 20]:.1f} ms, "
+            f"at most {gaps[-1]:.1f} ms, at least {gaps[0]:.1f} ms"
+        )
 if not late:
     sys.exit("nothing measured")
 print(

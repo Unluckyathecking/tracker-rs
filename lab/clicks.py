@@ -27,7 +27,8 @@ import desk
 folder, name, way, *command = sys.argv[1:]
 folder = Path(folder)
 CELL = (clip.WIDTH - 2 * clip.EDGE) // clip.BITS
-GAPS, EACH = (0.5, 0.33, 0.25, 0.2, 0.15, 0.1, 0.07, 0.05), 30
+GAPS = [float(gap) for gap in os.environ.get("GAPS", "0.5 0.33 0.25 0.2 0.15 0.1 0.07 0.05").split()]
+EACH, ROUNDS = 40, 60
 random.seed(1)
 
 
@@ -74,11 +75,11 @@ def spot(count):
 
 
 def owner(pixel):
+    """The click that a mark came from. None if no click was made there."""
     x, y = pixel["x"] / clip.TIMES, pixel["y"] / clip.TIMES
     count = 38 * round((y - 72) / 14) + round((x - 24) / 16)
     near = [part / clip.TIMES for part in spot(count)]
-    assert abs(x - near[0]) < 4 and abs(y - near[1]) < 4, (pixel, near)
-    return count
+    return count if abs(x - near[0]) < 4 and abs(y - near[1]) < 4 else None
 
 
 def on_screen(place, at):
@@ -130,23 +131,42 @@ try:
         desk.move(*on_screen(place, spot(1)))
         settle()
 
+    # How long a picture takes here, so that some clicks are too early and some are not.
+    beat = float(os.environ.get("BEAT", 0.1))
+
+    def pause():
+        time.sleep(random.choice((0, 0, 0.3, 0.6, 1, 1.5, 2, 3)) * beat)
+
     if way == "quick":
-        for count in range(1, 300):
+        for count in range(1, 5 * ROUNDS):
             shoot(count, random.choice((0, 0, 0.02)))
-            time.sleep(random.choice((0, 0.01, 0.03, 0.06, 0.1, 0.2, 0.4)))
+            pause()
     elif way == "play":
-        for count in range(1, 60):
+        # The first click comes while it plays, and the second after that.
+        for count in range(1, 2 * ROUNDS, 2):
             desk.key("space")
-            time.sleep(random.uniform(0.05, 0.6))
+            time.sleep(random.uniform(0.05, 0.15) + random.choice((0, beat)))
             shoot(count)
-            time.sleep(random.choice((0.02, 0.1, 0.5)))
+            pause()
+            shoot(count + 1)
+            pause()
     elif way == "jump":
-        for count in range(1, 80):
-            shoot(count)
-            time.sleep(0.5)
-            for _ in range(random.randint(1, 3)):
+        for count in range(1, 2 * ROUNDS, 2):
+            for _ in range(random.randint(1, 2)):
                 desk.key("Next")
-            time.sleep(random.choice((0, 0.01, 0.03, 0.06, 0.1, 0.2)))
+            pause()
+            shoot(count)
+            pause()
+            shoot(count + 1)
+            pause()
+    elif way == "refuse":
+        # What a person sees after a click that came too early.
+        for count in range(1, 4):
+            shoot(count)
+        begin = time.monotonic()
+        for look in range(1, 9):
+            time.sleep(max(0, begin + look * beat / 2 - time.monotonic()))
+            desk.save(folder / f"{name}-refused-{look}.png")
     elif way == "pace":
         waits = []
         for count in range(1, 101):
@@ -172,7 +192,7 @@ try:
             settle()
     elif way == "rate":
         waits = []
-        for _ in range(30):
+        for _ in range(20):
             now = number(place)
             begin = time.monotonic()
             desk.key("Right")
@@ -207,9 +227,12 @@ print("program", "still running" if ended is None else f"ended with {ended}")
 if way == "rate":
     sys.exit(0)
 marks = json.loads(project.read_text())["objects"][0]["marks"]
-wrong = between = 0
+wrong = between = elsewhere = 0
 for frame, mark in marks.items():
     count = owner(mark["pixel"])
+    if count is None or count >= len(looks):
+        elsewhere += 1
+        continue
     before, after, _ = looks[count]
     if int(frame) not in (before, after):
         wrong += 1
@@ -219,11 +242,11 @@ for frame, mark in marks.items():
 if way == "gaps":
     kept = [owner(mark["pixel"]) for mark in marks.values()]
     for turn, gap in enumerate(GAPS):
-        used = sum(turn * EACH < count <= (turn + 1) * EACH for count in kept)
+        used = sum(count is not None and turn * EACH < count <= (turn + 1) * EACH for count in kept)
         print(f"RESULT {name} gaps: {used} of {EACH} clicks used at one each {gap * 1000:.0f} ms")
 print(
     f"RESULT {name} {way}: {wrong} wrong of {len(marks)} saved, from {len(looks)} clicks; "
-    f"{between} saved while the picture changed"
+    f"{between} saved while the picture changed, {elsewhere} at a place where nobody clicked"
 )
 # A mark that an unfair click replaced is lost, and cannot be counted here.
-sys.exit(2 if wrong else 0)
+sys.exit(2 if wrong or elsewhere else 0)

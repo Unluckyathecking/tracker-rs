@@ -96,14 +96,18 @@ def click(x, y):
     press(False)
 
 
-def start(command, log):
+def clear():
+    """The runner's own terminal would cover the program."""
     if WINDOWS:
-        # The runner's own terminal would cover the program.
         user.ShowWindow(user.FindWindowW("CASCADIA_HOSTING_WINDOW_CLASS", None), 6)
+
+
+def start(command, log):
+    clear()
     return subprocess.Popen(command, stdout=log, stderr=log)
 
 
-def wait(what, until, seconds=20):
+def wait(what, until, seconds=60):
     end = time.monotonic() + seconds
     while time.monotonic() < end:
         found = until()

@@ -27,5 +27,8 @@ if how == "delay":
     )
 elif how.isdigit():
     change("crates/app/src/ui/screen.rs", "const SMALL: usize = 960;", f"const SMALL: usize = {how};")
+elif how == "certain":
+    # As before: whatever was sent last is taken to be what the person sees.
+    change("crates/app/src/ui/sight.rs", "self.seen = self.sent.filter(|_| self.arrived);", "self.seen = self.sent;")
 elif how == "blind":
     change("crates/app/src/ui/mod.rs", "self.when_drawn = Some(when_drawn);", "let _ = when_drawn;")
