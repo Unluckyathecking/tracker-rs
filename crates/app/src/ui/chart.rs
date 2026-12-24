@@ -4,6 +4,7 @@ use super::dots::{Others, band, nearest_other, points};
 use super::results;
 use super::screen::Screen;
 use super::theme::{is_short, palette};
+use super::to_check;
 use super::units;
 use super::widgets::{Handle, arrows, fits, handle, keep_arrows};
 use super::{looks, objects};
@@ -54,6 +55,9 @@ pub fn show(ui: &mut Ui, session: &mut Session, screen: &mut Screen) {
         }
         let look = session.chosen_object().look;
         let plot = plot(ui, &graph, &others, look, now);
+        let all = others.iter().flat_map(|other| &other.dots);
+        let all: Vec<Dot> = graph.dots.iter().chain(all).copied().collect();
+        to_check::key(ui, &all, &plot.transform, session.has_several());
         point(ui, session, &graph, &others, &plot);
         stretch(ui, session, &plot.transform);
         units::beside_axes(ui, session, *plot.transform.frame());
@@ -248,12 +252,16 @@ fn point(
     plot: &PlotResponse<()>,
 ) {
     let response = &plot.response;
+    let to_check = match session.to_check().len() {
+        0 => String::new(),
+        n => format!(", {n} to check"),
+    };
     let of = match session.has_several() {
         true => format!(" of {}", session.chosen_object().name),
         false => String::new(),
     };
     let name = format!(
-        "Graph of {} against time, {} points{of}",
+        "Graph of {} against time, {} points{of}{to_check}",
         graph.label,
         graph.dots.len()
     );

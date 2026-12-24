@@ -3,6 +3,7 @@
 use super::*;
 use egui_kittest::kittest::NodeT;
 use gap::Gap;
+use to_check::confirm_all;
 use tracker_app::model::{Engine, Job, News};
 use tracker_core::follow::{self, Circle, IF_BLURRED, TAKEN_BACK};
 use tracker_core::geom::Cov2;
@@ -11,8 +12,8 @@ use tracker_core::project::Mark;
 use tracker_core::track::{Guess, Object};
 
 /// The gap in the clip is before this frame.
-const START: usize = gap::MISSING + 1;
-const BALL: Point = Point { x: 30.0, y: 20.0 };
+pub const START: usize = gap::MISSING + 1;
+pub const BALL: Point = Point { x: 30.0, y: 20.0 };
 
 /// Answers one click after another: with how many frames the object is found in, from
 /// the one that was clicked, or with why it cannot be followed at all.
@@ -92,7 +93,7 @@ impl Engine for Stuck {
 }
 
 /// With the clip open at the frame where the object is first clicked.
-fn person_at_start<'a>(size: Vec2, answers: &[Result<usize, &'static str>]) -> Person<'a> {
+pub fn person_at_start<'a>(size: Vec2, answers: &[Result<usize, &'static str>]) -> Person<'a> {
     person_with(size, Stuck::new(answers))
 }
 
@@ -106,7 +107,7 @@ fn person_with<'a>(size: Vec2, engine: Stuck) -> Person<'a> {
     person
 }
 
-fn click_the_ball(person: &mut Person<'_>) {
+pub fn click_the_ball(person: &mut Person<'_>) {
     person.wait("its picture", |p| p.window.state().is_up_to_date());
     person.click_the_circle_at(BALL);
     person.wait("tracking to end", |p| p.session().is_settled());
@@ -314,18 +315,21 @@ fn fast(frames: f64) -> Point {
 }
 
 #[test]
-fn what_helps_against_a_blur_leaves_room_for_the_graph_and_the_buttons() {
+fn what_helps_against_a_blur_comes_after_the_places_to_check_and_leaves_room() {
     for (size, why) in [LAPTOP, LAPTOP_AT_200]
         .into_iter()
         .flat_map(|size| [Miss::Unlike, Miss::Vague].map(|why| (size, why)))
     {
         let mut person = person_who_lost_it(size, fast, why);
+        assert_eq!(person.session().to_check().len(), 5);
+        assert!(!person.sees(IF_BLURRED), "at {size}");
+        assert_graph_has_room(&person, size, "to check");
+        confirm_all(&mut person);
         for curve in [None, Some("Parabola"), Some("Straight line")] {
             if let Some(curve) = curve {
                 person.click(curve);
             }
             let what = format!("{why:?}, {curve:?}");
-            assert!(person.sees("Check the last 5 places before this."));
             for name in ["Mark by hand", "Finish here"] {
                 person.find(name);
             }
@@ -362,6 +366,10 @@ fn what_helps_against_a_blur_comes_last_after_a_click_that_finds_no_more() {
         click_the_ball(&mut person);
         click_the_ball(&mut person);
         assert!(person.sees(TAKEN_BACK));
+        // Those of the first click can wait until this one is put right.
+        assert_eq!(person.session().to_check(), [START + 1, START + 2]);
+        let next = person.window.query_by_label("Next place to check");
+        assert!(next.is_none(), "at {size}");
         person.find("Mark by hand");
         let what = format!("{why:?}, straight after the click");
         assert_graph_has_room(&person, size, &what);

@@ -294,21 +294,24 @@ fn marking(session: &Session) -> (String, String) {
 
 fn stopped(session: &Session, trouble: Trouble) -> (String, String) {
     let time = session.clock(trouble.frame);
+    let title = format!("Tracking stopped at {time}. {}", trouble.why);
+    // The bar below says what to check, and what to do with a place that is on show.
+    if session.to_check().contains(&session.frame()) {
+        return (title, String::new());
+    }
     let hint = if session.is_stuck() {
         STUCK
     } else {
         advice(trouble.why)
     };
-    let check = session.check_before().unwrap_or_default();
-    let blur = session.if_blurred().unwrap_or_default();
-    (
-        format!("Tracking stopped at {time}. {}", trouble.why),
-        in_one([hint, &check, blur]),
-    )
+    // The places to check come first. There is no room to ask for both.
+    let blur = session.if_blurred();
+    let blur = blur.filter(|_| session.to_check().is_empty());
+    (title, in_one([hint, blur.unwrap_or_default()]))
 }
 
 /// These sentences one after another, without the empty ones.
-pub fn in_one(said: [&str; 3]) -> String {
+pub fn in_one<const N: usize>(said: [&str; N]) -> String {
     let said = said.into_iter().filter(|words| !words.is_empty());
     said.collect::<Vec<_>>().join(" ")
 }

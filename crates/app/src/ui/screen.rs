@@ -1,6 +1,6 @@
 //! The picture on show.
 
-use super::asking::{Pointing, is_covered};
+use super::asking::{Pointing, SEEN, is_covered};
 use super::remarks::Headline;
 use super::shown::Shown;
 use super::touch::Drag;
@@ -16,6 +16,10 @@ pub struct Screen {
     /// The part of the video that the texture shows, in the video's pixels.
     covers: Vec2,
     shown: Option<usize>,
+    /// How long a place to check has been on show with its picture.
+    place: Shown,
+    /// Whether the button was down before that was long enough.
+    is_early: bool,
     /// Whether the clip has no picture for the frame on show.
     blank: bool,
     /// Where the keyboard points on the video, in its pixels.
@@ -87,6 +91,27 @@ impl Screen {
         Some((texture.id(), self.covers))
     }
 
+    /// Whether a press can be about the place to check in this frame, and not about the one
+    /// before it.
+    pub fn takes_answers(&self, frame: usize) -> bool {
+        self.is_ready(frame) && !self.blank && self.place.is_seen() && !self.is_early
+    }
+
+    /// Once everything has been drawn, count how long the place to check in this frame has
+    /// been on show. It begins again after another frame, a menu or a dialog.
+    pub fn watch_place(&mut self, ctx: &Context, frame: Option<usize>) {
+        let (is_down, is_pressed) = ctx.input(|i| (i.pointer.any_down(), i.pointer.any_pressed()));
+        // A click that waited can still be let go in a later drawing, and a button that is
+        // held may have gone down for the place before.
+        let was_early = self.is_early && !is_pressed;
+        self.is_early = is_down && (was_early || !self.place.is_seen());
+        if frame.is_some_and(|frame| self.is_ready(frame) && !self.blank) {
+            self.place.draw(ctx, SEEN);
+        } else {
+            self.place = Shown::default();
+        }
+    }
+
     pub fn is_ready(&self, frame: usize) -> bool {
         self.shown == Some(frame)
     }
@@ -120,9 +145,11 @@ impl Screen {
             }
             self.covers = vec2(shown.covers.0 as f32, shown.covers.1 as f32);
             self.shown = Some(picture.frame);
+            self.place = Shown::default();
             self.blank = false;
         } else if pictures.has_none(frame) {
             self.shown = Some(frame);
+            self.place = Shown::default();
             self.blank = true;
         }
     }
