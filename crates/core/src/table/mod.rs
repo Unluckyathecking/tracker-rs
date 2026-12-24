@@ -340,6 +340,21 @@ impl Table {
         Ok(self)
     }
 
+    /// Only these rows, in this order. Marks for rows left out or to check move with
+    /// their rows.
+    pub fn pick(&self, rows: &[usize]) -> Result<Self, TableError> {
+        if let Some(row) = rows.iter().find(|row| **row >= self.rows()) {
+            return Err(TableError::NoSuchRow(*row));
+        }
+        Ok(Self {
+            columns: self.columns.iter().map(|c| c.picked(rows)).collect(),
+            left_out: rows.iter().map(|&r| self.left_out[r]).collect(),
+            to_check: rows.iter().map(|&r| self.to_check[r]).collect(),
+            coverage: self.coverage.clone(),
+            doubts: self.doubts.clone(),
+        })
+    }
+
     /// Only these columns, in this order.
     pub fn choose(&self, columns: &[usize]) -> Result<Self, TableError> {
         if columns.is_empty() {
@@ -365,17 +380,9 @@ impl Table {
         Ok(rows)
     }
 
-    /// The whole table in order of one column. Marks for rows left out or to check move
-    /// with their rows.
+    /// The whole table in order of one column.
     pub fn sorted_by(&self, column: usize, direction: Direction) -> Result<Self, TableError> {
-        let rows = self.order_by(column, direction)?;
-        Ok(Self {
-            columns: self.columns.iter().map(|c| c.picked(&rows)).collect(),
-            left_out: rows.iter().map(|&r| self.left_out[r]).collect(),
-            to_check: rows.iter().map(|&r| self.to_check[r]).collect(),
-            coverage: self.coverage.clone(),
-            doubts: self.doubts.clone(),
-        })
+        self.pick(&self.order_by(column, direction)?)
     }
 }
 

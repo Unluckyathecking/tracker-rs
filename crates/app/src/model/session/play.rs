@@ -48,11 +48,15 @@ impl Session {
 
     /// The same in words, with decimals enough to tell a frame from the next.
     pub fn clock(&self, frame: usize) -> String {
-        let project = self.project();
-        let step = project.time_scale() / project.clip.rate;
-        let digits = (1.0 - step.log10().floor()).clamp(3.0, 6.0) as usize;
+        let digits = self.clock_digits();
         let text = format!("{:.digits$} s", self.time(frame));
         text.replace('-', "−")
+    }
+
+    pub(in crate::model) fn clock_digits(&self) -> usize {
+        let project = self.project();
+        let step = project.time_scale() / project.clip.rate;
+        (1.0 - step.log10().floor()).clamp(3.0, 6.0) as usize
     }
 
     pub fn is_playing(&self) -> bool {

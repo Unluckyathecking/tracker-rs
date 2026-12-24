@@ -151,8 +151,13 @@ impl Dot {
 }
 
 impl Session {
+    /// What the graph is of.
+    pub(super) fn quantity(&self) -> Quantity {
+        quantity(self.kind(), self.way())
+    }
+
     pub fn graph(&self) -> Graph {
-        let quantity = quantity(self.kind(), self.way());
+        let quantity = self.quantity();
         let analysis = self.analysis();
         let dots = analysis
             .rows

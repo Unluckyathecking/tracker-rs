@@ -1,6 +1,6 @@
 //! Signs on buttons, drawn here because the built-in fonts have none.
 
-use eframe::egui::{Color32, Painter, Pos2, Rect, Shape, Stroke, Vec2, pos2, vec2};
+use eframe::egui::{Color32, Painter, Pos2, Rect, Shape, Stroke, StrokeKind, Vec2, pos2, vec2};
 use std::f32::consts::PI;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -13,6 +13,7 @@ pub enum Sign {
     Pause,
     Menu,
     Tick,
+    Table,
 }
 
 /// Half the height of a sign, in points.
@@ -39,6 +40,15 @@ pub fn paint(painter: &Painter, sign: Sign, at: Pos2, colour: Color32) {
         Sign::Tick => {
             let corners = [vec2(-4.5, 0.5), vec2(-1.5, 3.5), vec2(4.5, -3.5)];
             painter.line(corners.map(|c| at + c).to_vec(), line);
+        }
+        Sign::Table => {
+            let line = Stroke::new(1.4, colour);
+            let around = Rect::from_center_size(at, vec2(16.0, 2.0 * HALF));
+            painter.rect_stroke(around, 1.0, line, StrokeKind::Middle);
+            painter.vline(at.x - 2.5, around.y_range(), line);
+            for y in [-2.0, 2.0] {
+                painter.hline(around.x_range(), at.y + y, line);
+            }
         }
     }
 }
