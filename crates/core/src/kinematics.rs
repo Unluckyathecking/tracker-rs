@@ -1,0 +1,287 @@
+//! Speed and acceleration from positions at uneven times.
+
+use crate::geom::{Cov2, Measured, Point};
+use nalgebra::{Matrix3, Vector3};
+use serde::{Deserialize, Serialize};
+
+pub const MIN_WINDOW: usize = 3;
+pub const MAX_WINDOW: usize = 31;
+pub const DEFAULT_WINDOW: usize = 7;
+
+/// Fits with fewer points than this say too little about the noise.
+const NOISE_WINDOW: usize = 5;
+
+/// One tracked position in world units.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Sample {
+    pub time: f64,
+    pub position: Point,
+    pub cov: Cov2,
+}
+
+/// A measured vector.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Vector {
+    pub x: Measured,
+    pub y: Measured,
+}
+
+impl Vector {
+    /// Length of the vector, ignoring any correlation between its parts.
+    pub fn magnitude(self) -> Measured {
+        let r = self.x.value.hypot(self.y.value);
+        let sigma = if r > 0.0 {
+            (self.x.value * self.x.sigma).hypot(self.y.value * self.y.sigma) / r
+        } else {
+            self.x.sigma.hypot(self.y.sigma)
+        };
+        Measured::new(r, sigma)
+    }
+}
+
+/// Motion at one tracked point. Fewer than three points give no derivatives.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct State {
+    pub time: f64,
+    /// The position as measured, not smoothed.
+    pub position: Vector,
+    pub velocity: Option<Vector>,
+    pub acceleration: Option<Vector>,
+}
+
+/// Fit a quadratic through the `window` points nearest each sample, using their
+/// real times (Savitzky and Golay 1964, without their even spacing).
+///
+/// Samples must be in time order with no repeats. The stated uncertainties of
+/// the positions set their relative weights; the overall noise level comes from
+/// the scatter about the fits when there are enough points to judge it.
+pub fn differentiate(samples: &[Sample], window: usize) -> Vec<State> {
+    let window = window.clamp(MIN_WINDOW, MAX_WINDOW);
+    let axis = |value: fn(&Sample) -> (f64, f64)| -> Vec<[Option<Measured>; 3]> {
+        let points: Vec<Datum> = samples
+            .iter()
+            .map(|s| {
+                let (value, sigma) = value(s);
+                Datum {
+                    time: s.time,
+                    value,
+                    sigma: sigma.max(1e-12),
+                }
+            })
+            .collect();
+        along_axis(&points, window)
+    };
+    let xs = axis(|s| (s.position.x, s.cov.sigma_x()));
+    let ys = axis(|s| (s.position.y, s.cov.sigma_y()));
+    let pair = |x: Option<Measured>, y: Option<Measured>| Some(Vector { x: x?, y: y? });
+    samples
+        .iter()
+        .zip(xs.iter().zip(&ys))
+        .map(|(s, (x, y))| State {
+            time: s.time,
+            position: pair(x[0], y[0]).unwrap_or_default(),
+            velocity: pair(x[1], y[1]),
+            acceleration: pair(x[2], y[2]),
+        })
+        .collect()
+}
+
+#[derive(Clone, Copy)]
+struct Datum {
+    time: f64,
+    value: f64,
+    sigma: f64,
+}
+
+struct Quadratic {
+    /// Value, slope and second derivative at the asked time.
+    derivatives: [Measured; 3],
+    chi2: f64,
+}
+
+fn along_axis(points: &[Datum], window: usize) -> Vec<[Option<Measured>; 3]> {
+    let noise = noise_factor(points, window.max(NOISE_WINDOW));
+    (0..points.len())
+        .map(|i| {
+            let here = Measured::new(points[i].value, points[i].sigma * noise);
+            let fit = quadratic(nearest(points, i, window), points[i].time);
+            let scaled = |k: usize| {
+                fit.as_ref().map(|f| {
+                    let d = f.derivatives[k];
+                    Measured::new(d.value, d.sigma * noise)
+                })
+            };
+            [Some(here), scaled(1), scaled(2)]
+        })
+        .collect()
+}
+
+/// The `window` samples around `i`, shifted inwards at the ends.
+fn nearest(points: &[Datum], i: usize, window: usize) -> &[Datum] {
+    let n = window.min(points.len());
+    let start = i.saturating_sub(n / 2).min(points.len() - n);
+    &points[start..start + n]
+}
+
+/// How much larger the real scatter is than the stated uncertainties.
+fn noise_factor(points: &[Datum], window: usize) -> f64 {
+    let (mut chi2, mut freedom) = (0.0, 0.0);
+    // Overlapping windows are fine for an average.
+    for group in points.windows(window) {
+        if let Some(fit) = quadratic(group, group[window / 2].time) {
+            chi2 += fit.chi2;
+            freedom += (window - 3) as f64;
+        }
+    }
+    if freedom == 0.0 {
+        return 1.0;
+    }
+    let factor = (chi2 / freedom).sqrt();
+    // A short track can look quiet by luck. Do not let that shrink the bars.
+    const ENOUGH: usize = 15;
+    if points.len() < ENOUGH {
+        factor.max(1.0)
+    } else {
+        factor
+    }
+}
+
+fn quadratic(points: &[Datum], at: f64) -> Option<Quadratic> {
+    if points.len() < 3 {
+        return None;
+    }
+    // Work in units of the window so the matrix is well scaled.
+    let unit = points
+        .iter()
+        .map(|p| (p.time - at).abs())
+        .fold(0.0, f64::max);
+    if unit <= 0.0 {
+        return None;
+    }
+    let row = |p: &Datum| {
+        let u = (p.time - at) / unit;
+        Vector3::new(1.0, u, u * u)
+    };
+    let base = points[0].value;
+    let (mut normal, mut right) = (Matrix3::zeros(), Vector3::zeros());
+    for p in points {
+        let (r, w) = (row(p), p.sigma.powi(-2));
+        normal += r * r.transpose() * w;
+        right += r * ((p.value - base) * w);
+    }
+    let cov = normal.try_inverse()?;
+    let c = cov * right;
+    let chi2 = points
+        .iter()
+        .map(|p| ((p.value - base - row(p).dot(&c)) / p.sigma).powi(2))
+        .sum();
+    let to_real = [1.0, 1.0 / unit, 2.0 / (unit * unit)];
+    let derivatives = [0, 1, 2].map(|k| {
+        let offset = if k == 0 { base } else { 0.0 };
+        Measured::new(
+            offset + c[k] * to_real[k],
+            cov[(k, k)].max(0.0).sqrt() * to_real[k],
+        )
+    });
+    Some(Quadratic { derivatives, chi2 })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::synth::Noise;
+
+    const G: f64 = -9.81;
+
+    fn throw(time: f64) -> Point {
+        Point::new(1.5 * time, 0.2 + 4.0 * time + G * time * time / 2.0)
+    }
+
+    /// Frame times that wander, with one frame missing.
+    fn uneven_times(n: usize, rng: &mut Noise) -> Vec<f64> {
+        (0..n)
+            .filter(|i| *i != n / 2)
+            .map(|i| (i as f64 + 0.3 * rng.uniform()) / 30.0)
+            .collect()
+    }
+
+    fn sample(time: f64, position: Point, sigma: f64) -> Sample {
+        Sample {
+            time,
+            position,
+            cov: Cov2::round(sigma),
+        }
+    }
+
+    #[test]
+    fn a_throw_is_exact_at_uneven_times() {
+        let mut rng = Noise::new(1);
+        let samples: Vec<Sample> = uneven_times(30, &mut rng)
+            .iter()
+            .map(|t| sample(*t, throw(*t), 0.001))
+            .collect();
+        for window in [3, 4, 7, 15] {
+            for (s, state) in samples.iter().zip(differentiate(&samples, window)) {
+                let (v, a) = (state.velocity.unwrap(), state.acceleration.unwrap());
+                assert!((v.y.value - (4.0 + G * s.time)).abs() < 1e-8);
+                assert!((v.x.value - 1.5).abs() < 1e-8);
+                assert!((a.y.value - G).abs() < 1e-6);
+            }
+        }
+    }
+
+    #[test]
+    fn stated_95_percent_intervals_hold_the_truth() {
+        let mut rng = Noise::new(7);
+        let (mut inside, mut total) = ([0u32; 3], 0u32);
+        for _ in 0..300 {
+            // The stated sigma is wrong by a factor of two on purpose.
+            let samples: Vec<Sample> = uneven_times(30, &mut rng)
+                .iter()
+                .map(|t| {
+                    let error = Point::new(rng.gaussian(), rng.gaussian()) * 0.002;
+                    sample(*t, throw(*t) + error, 0.001)
+                })
+                .collect();
+            for state in differentiate(&samples, 7) {
+                let t = state.time;
+                let truth = [throw(t).y, 4.0 + G * t, G];
+                let found = [
+                    state.position.y,
+                    state.velocity.unwrap().y,
+                    state.acceleration.unwrap().y,
+                ];
+                for k in 0..3 {
+                    inside[k] +=
+                        u32::from((found[k].value - truth[k]).abs() < 1.96 * found[k].sigma);
+                }
+                total += 1;
+            }
+        }
+        for (k, name) in ["position", "speed", "acceleration"].iter().enumerate() {
+            let coverage = f64::from(inside[k]) / f64::from(total);
+            println!("PASSMARK coverage of {name}: {:.1} %", 100.0 * coverage);
+            assert!((0.90..=0.98).contains(&coverage), "{name} {coverage}");
+        }
+    }
+
+    #[test]
+    fn short_tracks_do_not_invent_derivatives() {
+        assert!(differentiate(&[], 7).is_empty());
+        let two = [sample(0.0, throw(0.0), 0.1), sample(0.1, throw(0.1), 0.1)];
+        let states = differentiate(&two, 7);
+        assert_eq!(states.len(), 2);
+        assert!(states[0].velocity.is_none() && states[0].acceleration.is_none());
+        assert_eq!(states[1].position.x.value, 0.15000000000000002);
+    }
+
+    #[test]
+    fn magnitude_carries_its_uncertainty() {
+        let v = Vector {
+            x: Measured::new(3.0, 0.1),
+            y: Measured::new(4.0, 0.1),
+        };
+        assert!((v.magnitude().value - 5.0).abs() < 1e-12);
+        assert!((v.magnitude().sigma - 0.1).abs() < 1e-12);
+    }
+}
