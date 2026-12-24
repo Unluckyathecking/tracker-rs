@@ -14,7 +14,9 @@ const RULE_DOWN: Range<usize> = 170..430;
 const FLOOR: usize = 430;
 
 const WALL: Colour = [200.0, 121.0, 132.0];
-const BOARDS: Colour = [125.0, 108.0, 146.0];
+/// Not much darker than the wall, or the line between them would be the clearest
+/// edge near the ball.
+const BOARDS: Colour = [172.0, 116.0, 138.0];
 const WOOD: Colour = [205.0, 80.0, 150.0];
 const INK: Colour = [45.0, 128.0, 128.0];
 const BALL: Colour = [105.0, 91.0, 196.0];
@@ -66,11 +68,7 @@ fn behind(x: usize, y: usize) -> Colour {
     if RULE_ACROSS.contains(&x) && RULE_DOWN.contains(&y) {
         return on_rule(x - RULE_ACROSS.start, y - RULE_DOWN.start);
     }
-    match y {
-        ..FLOOR => WALL,
-        FLOOR..=432 => INK,
-        _ => BOARDS,
-    }
+    if y < FLOOR { WALL } else { BOARDS }
 }
 
 fn on_rule(x: usize, y: usize) -> Colour {
@@ -104,6 +102,7 @@ fn is_letter(x: usize, y: usize) -> bool {
 mod tests {
     use super::*;
     use tracker_core::demo;
+    use tracker_core::track::Object;
 
     fn frame(n: usize) -> (Pose, Yuv) {
         let pose = demo::pose(n);
@@ -135,6 +134,27 @@ mod tests {
             assert!(at.x - reach > RULE_ACROSS.end as f64, "{n}");
             assert!(at.y + reach < FLOOR as f64 && at.y > reach, "{n}");
         }
+    }
+
+    #[test]
+    fn a_click_anywhere_on_the_ball_finds_it() {
+        let real = Scene::default().radius;
+        let mut wrong = Vec::new();
+        for n in [0, 5, 30, demo::FRAMES - 1] {
+            let (Pose { centre, .. }, image) = frame(n);
+            for (i, j) in (-3i32..=3).flat_map(|j| (-3i32..=3).map(move |i| (i, j))) {
+                let off = Point::new(f64::from(i), f64::from(j)) * 3.0;
+                if off.length() > 0.8 * real {
+                    continue;
+                }
+                let found = Object::under(&image, centre + off);
+                let far = found.centre.distance(centre);
+                if far > 1.0 || (found.radius / real - 1.0).abs() > 0.15 {
+                    wrong.push((n, off, found));
+                }
+            }
+        }
+        assert!(wrong.is_empty(), "{}: {wrong:#?}", wrong.len());
     }
 
     #[test]

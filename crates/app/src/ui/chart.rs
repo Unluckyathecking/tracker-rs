@@ -25,9 +25,6 @@ pub fn show(ui: &mut Ui, session: &mut Session, screen: &mut Screen) {
         readout(ui, &graph, now);
     });
     let short = is_short(ui);
-    if short {
-        ui.spacing_mut().item_spacing.y = 3.0;
-    }
     let room = ui.available_height();
     Panel::bottom("results")
         .frame(Frame::new().inner_margin(Margin {

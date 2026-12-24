@@ -1,10 +1,11 @@
 //! Under the graph: the best-fit curve, its numbers, and what to be wary of.
 
 use super::screen::Screen;
-use super::theme::palette;
+use super::theme::{is_short, palette};
 use crate::model::{Kind, Session, curve_hint, curve_name, equation, main_parameter, parameters};
 use eframe::egui::{
-    Button, Color32, RichText, ScrollArea, Slider, Ui, Vec2, containers::menu::MenuButton, vec2,
+    Align, Button, Color32, Label, Layout, RichText, ScrollArea, Slider, Ui, Vec2,
+    containers::menu::MenuButton, vec2,
 };
 use tracker_core::fit::{Fit, Model};
 use tracker_core::kinematics::{MAX_WINDOW, MIN_WINDOW};
@@ -22,37 +23,61 @@ const NAMED: f32 = 440.0;
 pub fn show(ui: &mut Ui, session: &mut Session, screen: &mut Screen, room: f32) {
     curves(ui, session);
     let warnings = session.warnings();
+    let short = is_short(ui);
     let open = screen.detail.unwrap_or(room > ROOMY);
     ui.horizontal_wrapped(|ui| {
         main_number(ui, session);
-        if has_detail(session, &warnings) {
+        if has_detail(session, &warnings, short) {
             let button = Button::selectable(open, RichText::new("More detail").small());
             if ui.add(button.frame_when_inactive(true)).clicked() {
                 screen.detail = Some(!open);
             }
         }
     });
-    if let Some(warning) = in_short(&warnings, open) {
-        let ink = palette(ui).on_alert;
-        ui.label(RichText::new(warning).small().color(ink));
-    }
+    warn(ui, &warnings, open, short);
     if open {
-        detail(ui, session, &warnings, room);
+        // The first one may have been cut off above.
+        let rest = if short {
+            &warnings[..]
+        } else {
+            warnings.get(1..).unwrap_or_default()
+        };
+        detail(ui, session, rest, room);
     }
 }
 
-/// The most serious warning, which stays in sight, and how many more there are.
-fn in_short(warnings: &[String], open: bool) -> Option<String> {
-    let first = warnings.first()?;
-    Some(match warnings.len() - 1 {
-        more if more > 0 && !open => format!("{first} (and {more} more)"),
-        _ => first.clone(),
-    })
+/// The most serious warning always stays in sight, and so does how many more there
+/// are. In a short window it gets one line, so that the graph keeps the rest.
+fn warn(ui: &mut Ui, warnings: &[String], open: bool, short: bool) {
+    let Some(first) = warnings.first() else {
+        return;
+    };
+    let ink = palette(ui).on_alert;
+    let small = |text: String| RichText::new(text).small().color(ink);
+    let more = match warnings.len() - 1 {
+        n if n > 0 && !open => format!("and {n} more"),
+        _ => String::new(),
+    };
+    if !short {
+        ui.label(small(format!("{first} {more}").trim_end().into()));
+        return;
+    }
+    let line = vec2(ui.available_width(), 16.0);
+    ui.allocate_ui_with_layout(line, Layout::right_to_left(Align::Center), |ui| {
+        if !more.is_empty() {
+            ui.label(small(more));
+        }
+        ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
+            // What does not fit shows when it is pointed at.
+            ui.add(Label::new(small(first.clone())).truncate());
+        });
+    });
 }
 
-fn has_detail(session: &Session, warnings: &[String]) -> bool {
+fn has_detail(session: &Session, warnings: &[String], short: bool) -> bool {
     let has_curve = matches!(session.fit(), Some((_, Ok(_))));
-    has_curve || session.kind() != Kind::Position || warnings.len() > 1
+    let cut_off = if short { 0 } else { 1 };
+    has_curve || session.kind() != Kind::Position || warnings.len() > cut_off
 }
 
 /// What explains the numbers. It scrolls if there is little room, so that the graph
@@ -66,7 +91,7 @@ fn detail(ui: &mut Ui, session: &mut Session, warnings: &[String], room: f32) {
         .min_scrolled_height(height)
         .auto_shrink([false, true])
         .show(ui, |ui| {
-            for warning in warnings.iter().skip(1) {
+            for warning in warnings {
                 let ink = palette(ui).on_alert;
                 ui.label(RichText::new(warning).small().color(ink));
             }
@@ -187,16 +212,22 @@ fn smoothing(ui: &mut Ui, session: &mut Session) {
 
 #[cfg(test)]
 mod tests {
-    use super::in_short;
+    use super::warn;
+    use egui_kittest::Harness;
+    use egui_kittest::kittest::Queryable;
 
     #[test]
-    fn the_most_serious_warning_stays_in_sight() {
-        let all = ["No scale.", "Lost.", "Loose."].map(String::from);
-        let short = |n: usize, open| in_short(&all[..n], open);
-        assert_eq!(short(0, false), None);
-        assert_eq!(short(1, false).unwrap(), "No scale.");
-        assert_eq!(short(3, false).unwrap(), "No scale. (and 2 more)");
-        // The others are all there below it.
-        assert_eq!(short(3, true).unwrap(), "No scale.");
+    fn a_long_warning_keeps_to_its_line_and_the_number_of_others_is_seen() {
+        let long = "The scale is short in the picture, so every length could be out by 2.1 %.";
+        let all = [long, "You left out 1 point.", "3 frames are missing."].map(String::from);
+        let width = 300.0;
+        let mut window = Harness::builder()
+            .with_size([width, 200.0])
+            .build_ui(|ui| warn(ui, &all, false, true));
+        window.run();
+        let (first, more) = (window.get_by_label(long), window.get_by_label("and 2 more"));
+        assert!(first.rect().height() < 20.0, "{:?}", first.rect());
+        assert!(first.rect().right() <= more.rect().left());
+        assert!(more.rect().right() <= width);
     }
 }

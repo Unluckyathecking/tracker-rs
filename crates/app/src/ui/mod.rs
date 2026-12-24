@@ -81,6 +81,9 @@ impl Window {
 
     pub fn ui(&mut self, ui: &mut Ui) {
         self.take_files(ui);
+        if theme::is_short(ui) {
+            theme::tighten(ui);
+        }
         header::show(ui, &mut self.desk, &mut self.dialog);
         if self.desk.session_mut().is_some() {
             prompt::show(ui, &mut self.desk, &mut self.screen);

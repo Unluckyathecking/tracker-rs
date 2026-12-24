@@ -186,6 +186,15 @@ pub fn on_header(ui: &mut Ui) {
 /// 768 pixels and larger text is this short.
 const SHORT: f32 = 640.0;
 
+/// Lower rows for a short window. Its text is mostly enlarged, so they are still
+/// easy to hit.
+pub fn tighten(ui: &mut Ui) {
+    let spacing = ui.spacing_mut();
+    spacing.interact_size.y = 23.0;
+    spacing.button_padding.y = 2.0;
+    spacing.item_spacing.y = 3.0;
+}
+
 pub fn is_short(ui: &Ui) -> bool {
     ui.ctx().content_rect().height() < SHORT
 }
