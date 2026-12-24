@@ -315,7 +315,8 @@ fn a_project_waits_for_the_right_video() {
     let waiting = missing(bench.open(Job::Open(file.clone())));
     let expected = NoVideo {
         project: project.clone(),
-        file: file.clone(),
+        file: Some(file.clone()),
+        recovered: None,
         why: None,
     };
     assert_eq!(*waiting, expected);
@@ -326,7 +327,10 @@ fn a_project_waits_for_the_right_video() {
         let waiting = waiting.clone();
         let still = missing(bench.open(Job::Attach { waiting, video }));
         assert!(still.why.is_some(), "{name}");
-        assert_eq!((&still.project, &still.file), (&project, &file));
+        assert_eq!(
+            (&still.project, still.file.as_ref()),
+            (&project, Some(&file))
+        );
     }
     // A video with the project's name for it that is another one.
     fs::rename(bench.path("b.mp4"), bench.path("a.mp4")).unwrap();

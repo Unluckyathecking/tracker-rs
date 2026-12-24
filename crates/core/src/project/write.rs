@@ -49,8 +49,12 @@ fn finish(
 /// file, which may already be as long as a name can be.
 fn names() -> impl Iterator<Item = String> {
     const TRIES: usize = 100;
-    let any = || RandomState::new().build_hasher().finish();
-    std::iter::repeat_with(move || format!("tracker-{:016x}.part", any())).take(TRIES)
+    std::iter::repeat_with(|| format!("tracker-{:016x}.part", any_number())).take(TRIES)
+}
+
+/// Different every time, and nobody can tell what comes next.
+pub(super) fn any_number() -> u64 {
+    RandomState::new().build_hasher().finish()
 }
 
 /// Make a file in the same folder as `path`, under the first name that is free. A
@@ -94,7 +98,8 @@ fn keep_permissions(file: &File, old: Option<&Metadata>) -> io::Result<()> {
 
 /// Wait until the bytes are on the disk. Otherwise the new name could be there
 /// before them, and a power cut would leave an empty file in place of the old one.
-fn flush(file: &File) -> io::Result<()> {
+/// A disk that cannot be told to do this is no reason to stop.
+pub fn flush(file: &File) -> io::Result<()> {
     match file.sync_all() {
         Err(why) if is_not_offered(&why) => Ok(()),
         done => done,
@@ -278,6 +283,25 @@ mod tests {
         assert_eq!(refused.kind(), ErrorKind::PermissionDenied);
         assert_eq!(folder.text("x.json"), "old");
         assert_eq!(folder.names(), ["x.json"]);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_file_held_open_elsewhere_is_left_whole() {
+        use std::os::windows::fs::OpenOptionsExt;
+        // Others may read and write, but not remove. Most programs open files so.
+        const READ_AND_WRITE: u32 = 1 | 2;
+        let folder = Folder::new("held");
+        let path = folder.put("x.json", "old");
+        let mut options = OpenOptions::new();
+        let options = options.read(true).share_mode(READ_AND_WRITE);
+        let held = options.open(&path).unwrap();
+        assert!(write_whole(&path, b"new").is_err());
+        assert_eq!(folder.text("x.json"), "old");
+        assert_eq!(folder.names(), ["x.json"]);
+        drop(held);
+        write_whole(&path, b"new").unwrap();
+        assert_eq!(folder.text("x.json"), "new");
     }
 
     #[cfg(unix)]
