@@ -65,8 +65,15 @@ pub fn equation(model: Model, axis: Axis) -> String {
 }
 
 /// Words, symbol, and value with its 95 % interval and unit, for each number in a
-/// fitted curve.
-pub fn parameters(fit: &Fit, axis: Axis, length: &str) -> Vec<(&'static str, String, String)> {
+/// fitted curve. `scale` is the fractional uncertainty of every length. All points
+/// share it, so the fit cannot see it, but it belongs in a number that is written
+/// down.
+pub fn parameters(
+    fit: &Fit,
+    axis: Axis,
+    length: &str,
+    scale: f64,
+) -> Vec<(&'static str, String, String)> {
     let words: &[&str] = match fit.model {
         Model::Line => &["Start position", "Velocity"],
         Model::Parabola => &["Start position", "Start velocity", "Acceleration"],
@@ -92,7 +99,9 @@ pub fn parameters(fit: &Fit, axis: Axis, length: &str) -> Vec<(&'static str, Str
                 name => name.into(),
             };
             let unit = tidy_unit(&unit(length, *lengths, *seconds));
-            (*words, symbol, told(*value, &unit))
+            let shared = value.value * scale * f64::from(*lengths);
+            let whole = Measured::new(value.value, value.sigma.hypot(shared));
+            (*words, symbol, told(whole, &unit))
         })
         .collect()
 }
@@ -132,10 +141,13 @@ mod tests {
             ],
             rms: 0.0,
         };
-        let told = parameters(&fit, Axis::Y, "m");
+        let told = parameters(&fit, Axis::Y, "m", 0.0);
         assert_eq!(told[0].1, "y0");
         assert_eq!(told[2].0, "Acceleration");
         assert_eq!(told[2].2, "−9.810 ± 0.039 m/s²");
+        // Two per cent on the length is two per cent on the acceleration.
+        let told = parameters(&fit, Axis::Y, "m", 0.02);
+        assert_eq!(told[2].2, "−9.81 ± 0.39 m/s²");
         assert_eq!(equation(Model::Parabola, Axis::Y), "y = y0 + v0 t + ½ a t²");
     }
 
@@ -148,7 +160,7 @@ mod tests {
                 parameters: vec![Measured::new(1.0, 0.1); model.parameters().len()],
                 rms: 0.0,
             };
-            let told = parameters(&fit, Axis::X, "m");
+            let told = parameters(&fit, Axis::X, "m", 0.0);
             assert_eq!(told.len(), model.parameters().len(), "{model:?}");
         }
     }

@@ -68,10 +68,10 @@ fn line(ui: &Ui, session: &mut Session, view: View) {
         Some(Scale::Line { .. })
     );
     if known && !session.is_drafting() {
-        let text = known_length(session);
-        let beside = (b - a).normalized().rot90();
-        let beside = if beside.x < 0.0 { -beside } else { beside };
-        plate(&painter, view.rect, a.lerp(b, 0.5) + beside * 30.0, &text);
+        // Past the upper end, away from the axes and what moves beside the line.
+        let (low, high) = if a.y > b.y { (a, b) } else { (b, a) };
+        let at = high + (high - low).normalized() * 20.0;
+        plate(&painter, view.rect, at, &known_length(session));
     }
     if active {
         ends(ui, session, view);
@@ -220,23 +220,24 @@ fn snap(to: Vec2) -> Vec2 {
 
 /// An enlarged look at the place aimed at, off to one side of it.
 pub fn loupe(ui: &Ui, screen: &Screen, view: View, target: Point) {
-    const SIZE: f32 = 116.0;
     const ENLARGE: f32 = 5.0;
     let Some(texture) = screen.texture() else {
         return;
     };
     let at = view.to_screen(target);
-    let room = ui.max_rect();
-    let side = |at: f32, end: f32| {
-        if at + 28.0 + SIZE < end {
+    let room = ui.max_rect().shrink(4.0);
+    let size = (0.45 * room.height()).min(116.0);
+    let beside = |at: f32, end: f32| {
+        if at + 28.0 + size < end {
             at + 28.0
         } else {
-            at - 28.0 - SIZE
+            at - 28.0 - size
         }
     };
-    let min = pos2(side(at.x, room.right()), side(at.y, room.bottom()));
-    let rect = Rect::from_min_size(min, Vec2::splat(SIZE));
-    let across = SIZE / (view.scale * ENLARGE).max(3.0);
+    let x = beside(at.x, room.right()).max(room.left());
+    let y = beside(at.y, room.bottom()).max(room.top());
+    let rect = Rect::from_min_size(pos2(x, y), Vec2::splat(size));
+    let across = size / (view.scale * ENLARGE).max(3.0);
     let painter = ui.painter();
     painter.rect_filled(rect.expand(2.0), 4.0, Color32::BLACK);
     painter.image(

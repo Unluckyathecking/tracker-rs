@@ -16,12 +16,13 @@ pub fn show(ui: &mut Ui, session: &mut Session, height: f32) {
     curves(ui, session);
     ScrollArea::vertical()
         .max_height((height - 34.0).max(30.0))
+        .auto_shrink([false, true])
         .show(ui, |ui| {
             if session.kind() != Kind::Position {
                 smoothing(ui, session);
             }
             match session.fit() {
-                Some((axis, Ok(fit))) => numbers(ui, fit, axis, &session.analysis().unit),
+                Some((axis, Ok(fit))) => numbers(ui, session, fit, axis),
                 Some((_, Err(why))) => {
                     ui.label(why);
                 }
@@ -70,9 +71,10 @@ fn curve(ui: &mut Ui, can: bool, model: Model, chosen: bool) -> bool {
         .clicked()
 }
 
-fn numbers(ui: &mut Ui, fit: &Fit, axis: Axis, unit: &str) {
+fn numbers(ui: &mut Ui, session: &Session, fit: &Fit, axis: Axis) {
     let colour = palette(ui).fit;
-    let told = parameters(fit, axis, unit);
+    let scale = session.project().calibration.scale_uncertainty();
+    let told = parameters(fit, axis, &session.analysis().unit, scale);
     let main = main_parameter(fit.model);
     ui.spacing_mut().item_spacing = vec2(18.0, 3.0);
     if let Some((words, symbol, value)) = told.get(main) {
@@ -91,7 +93,12 @@ fn numbers(ui: &mut Ui, fit: &Fit, axis: Axis, unit: &str) {
     });
     let small = |text: String| RichText::new(text).small().weak();
     ui.label(small(equation(fit.model, axis)));
-    ui.label(small("± gives the 95 % interval.".into()));
+    let counts = if scale > 0.0 {
+        "± is the 95 % interval, from the tracking and from marking the length."
+    } else {
+        "± is the 95 % interval, from the tracking."
+    };
+    ui.label(small(counts.into()));
 }
 
 /// Shows which line on the graph the numbers belong to.

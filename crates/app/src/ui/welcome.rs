@@ -98,8 +98,9 @@ fn ground(ui: &Ui, field: Rect) {
     let p = palette(ui);
     let painter = ui.painter();
     let line = Stroke::new(1.5, p.weak);
-    painter.hline(field.x_range(), field.bottom() + 8.0, line);
-    painter.vline(field.left() - 8.0, field.y_range(), line);
+    let corner = pos2(field.left() - 10.0, field.bottom() + 10.0);
+    painter.hline(corner.x..=field.right(), corner.y, line);
+    painter.vline(corner.x, field.top()..=corner.y, line);
 }
 
 /// Shown while a file is held over the window.

@@ -66,6 +66,7 @@ fn step(ui: &mut Ui, name: &str, done: bool, now: bool, can_go: bool) -> bool {
     let p = palette(ui);
     let ink = if now { p.on_now } else { p.header_ink };
     if done && !now {
+        ui.add_space(3.0);
         let (room, _) = ui.allocate_exact_size(signs::TICK_ROOM, Sense::hover());
         signs::paint(ui.painter(), Sign::Tick, room.center(), p.now);
     }
