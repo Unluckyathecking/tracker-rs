@@ -140,11 +140,11 @@ fn what_an_uncertainty_covers_is_said_beside_the_table_and_the_curve() {
     let about = |what: &str| format!("± gives a 95 % interval. {what} {end}");
     assert_eq!(analysis.about_uncertainties(), about(table));
     assert_eq!(analysis.about_fit(swing, &sound), about(curve));
-    // There is no ± then, and what is included stays the same.
-    let meaning = "Each uncertainty is only a lower limit. The real one is larger, but it is \
-                   not known by how much.";
-    let expected = about(curve).replace("± gives a 95 % interval.", meaning);
-    assert_eq!(analysis.about_fit(swing, &misses), expected);
+    // There is no ± then, so nothing is included in it.
+    assert_eq!(
+        analysis.about_fit(swing, &misses),
+        "The curve misses the points, so the uncertainties of these values are not known."
+    );
     // Without a scale it has no error to speak of.
     let unscaled = analyse(&project(marks()));
     assert!(!unscaled.about_uncertainties().contains("scale"));

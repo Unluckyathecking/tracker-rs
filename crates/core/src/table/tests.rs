@@ -222,48 +222,52 @@ fn columns_must_be_the_same_length() {
     assert_eq!(Table::new(vec![]), Err(TableError::NoColumns));
 }
 
-/// The same digits as with ±, and a unit for each number.
+/// Three figures are a habit here, and say nothing of how well the value is known.
 #[test]
-fn an_uncertainty_that_is_only_a_lower_limit_is_put_in_words() {
+fn an_uncertainty_that_is_not_known_is_said_in_words() {
     let point = Decimal::Point;
-    for (v, u, unit, text) in [
-        (1.4061, 0.0123, "s", "1.406 s, uncertainty at least 0.012 s"),
-        (-9.81, 0.23, "", "-9.81, uncertainty at least 0.23"),
-        (
-            6.67430e-11,
-            0.00015e-11,
-            "m",
-            "6.67430 × 10⁻¹¹ m, uncertainty at least 0.00015 × 10⁻¹¹ m",
-        ),
+    for (v, unit, text) in [
+        (1.4061, "s", "1.41 s, uncertainty not known"),
+        (-9.81, "", "-9.81, uncertainty not known"),
+        (0.770412, "m", "0.770 m, uncertainty not known"),
+        (9.996, "m", "10.0 m, uncertainty not known"),
+        (12345.0, "m", "12300 m, uncertainty not known"),
+        (6.67430e-11, "m", "6.67 × 10⁻¹¹ m, uncertainty not known"),
+        (0.0, "m", "0.00 m, uncertainty not known"),
     ] {
-        let limit = value(v, u).at_least();
-        assert_eq!(limit.with_unit(point, unit), text);
-        assert!(!limit.rounded(point).contains('±'));
-        assert_eq!(limit.last_place(), value(v, u).last_place());
+        // Whatever was worked out for it, or nothing.
+        for known in [value(v, 0.0123), value(v, 1e9), exact(v)] {
+            let unknown = known.not_known();
+            assert_eq!(unknown.with_unit(point, unit), text);
+            assert_eq!((unknown.value(), unknown.half()), (v, None));
+            assert!(unknown.is_not_known() && !known.is_not_known());
+        }
     }
-    let limit = value(1.4061, 0.0123).at_least();
-    // Only the numbers change with the decimal sign.
+    // Only the number changes with the decimal sign.
     assert_eq!(
-        limit.with_unit(Decimal::Comma, "a.u."),
-        "1,406 a.u., uncertainty at least 0,012 a.u."
+        value(1.4061, 0.0123)
+            .not_known()
+            .with_unit(Decimal::Comma, "a.u."),
+        "1,41 a.u., uncertainty not known"
     );
     assert_eq!(
         value(1.4061, 0.0123).with_unit(point, "s"),
         "1.406 ± 0.012 s"
     );
-    // Nothing is known here, so there is no limit either.
-    let unknown = exact(2.5).at_least();
-    assert!(!unknown.is_at_least());
-    assert_eq!(unknown.with_unit(point, "s"), "2.5 s");
 }
 
 #[test]
-fn a_column_with_a_lower_limit_is_not_headed_as_an_interval() {
+fn a_column_says_where_an_uncertainty_is_not_known() {
+    let (known, unknown) = (value(1.5, 0.25), value(2.5, 0.25).not_known());
     let column = |values: [Value; 2]| Column::numbers("Period", "T", "s", values.map(Some));
-    let heading = |values| column(values).uncertainty_heading().unwrap();
-    let (known, limit) = (value(1.4, 0.1), value(1.5, 0.1).at_least());
-    assert_eq!(heading([known, known]), "± T / s (95 %)");
-    assert_eq!(heading([known, limit]), "uncertainty at least, T / s");
+    for (values, rows) in [
+        ([known, unknown], "1.5\t0.25\n2.5\tnot known\n"),
+        ([unknown, unknown], "2.5\tnot known\n2.5\tnot known\n"),
+    ] {
+        let table = Table::new(vec![column(values)]).unwrap();
+        let text = crate::export::clipboard(&table, Decimal::Point);
+        assert_eq!(text, format!("T / s\t± T / s (95 %)\n{rows}"));
+    }
 }
 
 #[test]

@@ -268,7 +268,7 @@ pub(super) fn off_the_curve(run: &[&Row], size: Value, unit: &str) -> String {
         let (from, to) = (first.frame, last.frame);
         format!("The {kind} from frame {from} to {to} lie")
     };
-    let comma = if size.is_at_least() { "," } else { "" };
+    let comma = if size.is_not_known() { "," } else { "" };
     let size = size.with_unit(Decimal::Point, unit);
     format!(
         "{which} {size}{comma} off the curve, more than small errors in clicking would cause. \
