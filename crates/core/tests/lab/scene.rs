@@ -32,6 +32,45 @@ pub enum Ball {
     Dark,
     /// White plastic.
     Light,
+    /// A disc of white paper, as bright at its edge as in its middle.
+    Flat,
+}
+
+/// Brightness of a ball. The light in the room comes on top.
+struct Look {
+    middle: f64,
+    rim: f64,
+    /// How much darker it is at the bottom than half way up.
+    below: f64,
+    /// How much brighter it is in one small spot.
+    shine: f64,
+}
+
+impl Ball {
+    fn look(self) -> Look {
+        let (middle, rim, below, shine) = match self {
+            Self::Dark => (95.0, 50.0, 12.0, 150.0),
+            Self::Light => (225.0, 185.0, 12.0, 25.0),
+            Self::Flat => (225.0, 225.0, 0.0, 0.0),
+        };
+        Look {
+            middle,
+            rim,
+            below,
+            shine,
+        }
+    }
+
+    /// Whether a spot on it stands out more than its edge does from its middle.
+    pub fn has_highlight(self) -> bool {
+        let look = self.look();
+        look.shine > (look.middle - look.rim).abs()
+    }
+
+    pub fn is_shaded(self) -> bool {
+        let look = self.look();
+        (look.middle - look.rim).abs() + look.below > 0.0
+    }
 }
 
 /// What the ball is in front of.
@@ -230,15 +269,13 @@ impl Bench {
         let edge = (0.3 * radius).max(3.0);
         let cover = shadow(edge, 0.32);
         self.canvas.disc(behind, 0.85 * radius, cover, |_| DARK);
-        let (middle, rim, shine) = match ball {
-            Ball::Dark => (95.0, 50.0, 150.0),
-            Ball::Light => (225.0, 185.0, 25.0),
-        };
+        let look = ball.look();
         self.canvas.disc(at, radius, SOLID, |q| {
             let glint = q.distance(Point::new(0.25, -0.35)) / 0.2;
             let out = q.length().min(1.0).powi(2);
-            let grey = middle + (rim - middle) * out + shine * (-glint * glint).exp();
-            [grey - 12.0 * q.y, 129.0, 127.0]
+            let grey =
+                look.middle + (look.rim - look.middle) * out + look.shine * (-glint * glint).exp();
+            [grey - look.below * q.y, 129.0, 127.0]
         });
     }
 }
