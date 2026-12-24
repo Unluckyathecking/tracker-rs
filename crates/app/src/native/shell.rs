@@ -28,11 +28,12 @@ impl Shell {
         let engine = Native::new(Arc::new(move || waker.request_repaint()));
         let mut window = Window::new(Box::new(engine));
         window.watch(drawn::by(cc));
-        if drawn::is_slow(cc) {
-            window.draw_less();
-        }
         if let Some(file) = file {
             window.desk.open_file(file);
+        }
+        // Opening a file takes away what was said before.
+        if drawn::is_slow(cc) {
+            window.draw_less();
         }
         let would_lose = WouldLose::default();
         ask_first(ctx, &would_lose);

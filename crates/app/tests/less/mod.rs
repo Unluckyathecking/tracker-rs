@@ -1,7 +1,8 @@
 //! A computer that is slow to draw gets smaller pictures. Nothing measured may change.
 
 use crate::clips::phone;
-use crate::person::{LAPTOP, Person};
+use crate::gap::Gap;
+use crate::person::{LAPTOP, LAPTOP_AT_200, Person};
 use eframe::egui::Key;
 use std::path::Path;
 use tracker_core::geom::Point;
@@ -38,4 +39,17 @@ fn smaller_pictures_change_no_result() {
     assert_eq!(measure(&clip, true), full);
     // Windows lets go of the clip a moment after the window has closed.
     let _ = std::fs::remove_dir_all(&folder);
+}
+
+#[test]
+fn it_is_said_once_that_the_computer_is_slow() {
+    for size in [LAPTOP, LAPTOP_AT_200] {
+        let mut person = Person::with(size, Box::new(Gap::new()));
+        person.window.state_mut().draw_less();
+        person.wait("the clip to open", |p| p.shows_video());
+        assert!(person.sees("This computer draws slowly"));
+        person.click("OK");
+        assert!(!person.sees("This computer draws slowly"));
+        assert!(person.shows_video());
+    }
 }

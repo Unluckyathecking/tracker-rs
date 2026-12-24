@@ -36,6 +36,11 @@ use screen::Screen;
 pub use sight::WhenDrawn;
 use toolbox::Toolbox;
 
+/// What someone should know whose computer has no fast graphics.
+const DRAWS_SLOWLY: &str = "This computer draws slowly, so the window may lag behind. A click \
+    counts only if the picture on the screen is up to date. If one is not used, the window \
+    says so.";
+
 pub struct Window {
     pub desk: Desk,
     engine: Box<dyn Engine>,
@@ -76,11 +81,12 @@ impl Window {
         self.screen = Screen::new(self.when_drawn, self.is_slow);
     }
 
-    /// Spare a computer that is slow to draw, by showing less detail. All that is
-    /// measured still uses the video as it is.
+    /// Spare a computer that is slow to draw, by showing less detail, and say once that
+    /// it is slow. All that is measured still uses the video as it is.
     pub fn draw_less(&mut self) {
         self.is_slow = true;
         self.screen = Screen::new(self.when_drawn, self.is_slow);
+        self.desk.problem = Some(DRAWS_SLOWLY.into());
     }
 
     /// Whether there is a picture to look at yet.
