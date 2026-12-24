@@ -1,7 +1,7 @@
 //! What the user should know before trusting the numbers.
 
-use super::Row;
 use super::runs::{ENOUGH, Used, is_wanted};
+use super::{Row, repeats};
 use crate::calibration::CLICK_SIGMA;
 use crate::project::{Project, TrackedObject, quoted};
 use crate::table::{Decimal, Value};
@@ -26,6 +26,7 @@ pub(super) fn notes(
     [
         unscaled(project),
         unknown_rate(project),
+        repeats::note(&used.points),
         resized(used),
         loose_scale(project),
         project.calibration.about_marks(),
