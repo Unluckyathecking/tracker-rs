@@ -1,7 +1,12 @@
 """Break one rule at a time. Some test has to notice each."""
 import re, subprocess, sys
 
-sys.stdout = open("shots/broken.txt", "w")
+# Both in the log and in a file, line by line, so that a stop still leaves what was done.
+record = open("shots/broken.txt", "w")
+
+def tell(*words):
+    print(*words, flush=True)
+    print(*words, file=record, flush=True)
 
 T, M = "crates/app/src/tools/repeats/", "crates/app/src/model/"
 RULES = [
@@ -33,7 +38,7 @@ RULES = [
     ("axes hidden by slow motion", M + "session/another.rs", "(true, true) => KEPT_AXES,\n            (false, true)", "(true, true) => \"The filming speed is from the last clip.\",\n            (false, true)"),
     ("warnings of runs not named", T + "words.rs", "own_warnings(list).into_iter().collect()", "own_warnings(list).into_iter().filter(|_| false).collect()"),
     ("run left out is named", T + "words.rs", "let warned = counted\n        .iter()", "let all: Vec<usize> = (0..list.len()).collect();\n    let warned = all\n        .iter()"),
-    ("one run warned of as an average", T + "words.rs", "_ if counted.len() < 2 => None,", ""),
+    ("one run warned of as an average", T + "words.rs", "_ if counted.len() < 2 => return None,", ""),
     ("closing says it is a run", M + "desk.rs", "matches!(self.leaving, Some(Leaving::Open(_)))", "self.leaving.is_some()"),
     ("saved run said to be lost", M + "desk.rs", "is_open && !has_file", "is_open && (has_file || !has_file)"),
     ("wrong clip said to be a run", M + "session/another.rs", "if self.is_instead {", "if self.is_instead && false {"),
@@ -44,24 +49,32 @@ RULES = [
     ("next clip taken for a save", M + "desk.rs", "Self::AskWhereToSaveCopy | Self::AskWhereToPutTable => true,\n            Self::AskWhatToOpen | Self::AskForVideo | Self::AskForAnother", "Self::AskWhereToSaveCopy | Self::AskWhereToPutTable | Self::AskForAnother => true,\n            Self::AskWhatToOpen | Self::AskForVideo"),
     ("marks kept without their line", M + "session/another.rs", "marks_between: Vec::new(),", ""),
     ("ruler marks not refused", T + "model.rs", "scale_error.is_infinite()", "scale_error.is_nan()"),
-    ("average of misses has a range", T + "model.rs", "misses: !is_known(list),", "misses: false,"),
-    ("range of misses taken apart", T + "words.rs", "if !is_known(list) {", "if !is_known(list) && false {"),
-    ("one bad run hides the rest", T + "model.rs", "counted(list).iter().all(|&k| !list[k].run.misses)", "list.iter().all(|listed| !listed.run.misses)"),
+    ("average of misses has a range", T + "model.rs", "doubts: runs.iter().flat_map(|run| run.doubts.clone()).collect(),", "doubts: Vec::new(),"),
+    ("range of misses taken apart", T + "words.rs", "if !is_known(list) {\n        return Vec::new();\n    }\n    let count =", "let count ="),
+    ("doubts said without a range", T + "words.rs", "if !is_known(list) {\n        return Vec::new();\n    }\n    let counted =", "let counted ="),
+    ("doubts of a run dropped", T + "model.rs", "doubts: fit.doubts.clone(),", "doubts: fit.doubts.iter().copied().filter(|doubt| doubt.is_warning()).collect(),"),
+    ("one bad run hides the rest", T + "model.rs", "counted(list).iter().all(|&k| !list[k].run.misses())", "list.iter().all(|listed| !listed.run.misses())"),
     ("earlier unit said to be changeable", T + "model.rs", "let what = if !is_open {", "let what = if !is_open && false {"),
 ]
 missed = 0
-for name, path, old, new in RULES:
+for at, (name, path, old, new) in enumerate(RULES, 1):
+    count = f"{at}/{len(RULES)}"
     text = open(path).read()
     if text.count(old) != 1:
-        print("BAD RULE", name); missed += 1; continue
+        tell(count, "BAD RULE", name); missed += 1; continue
+    which = ["--test", "repeats"] if "/ui/" in path else ["--lib", "--", "repeats", "another"]
     open(path, "w").write(text.replace(old, new))
-    done = subprocess.run(["cargo", "test", "--locked", "-p", "tracker-app"] + (["--test", "repeats"] if "/ui/" in path else ["--lib", "--", "repeats", "another"]), capture_output=True, text=True)
-    open(path, "w").write(text)
+    try:
+        done = subprocess.run(["cargo", "test", "--locked", "-p", "tracker-app"] + which, capture_output=True, text=True, timeout=900)
+    except subprocess.TimeoutExpired:
+        tell(count, "HUNG", name); missed += 1; continue
+    finally:
+        open(path, "w").write(text)
     failed = sorted(set(re.findall(r"^test (\S+) \.\.\. FAILED", done.stdout, re.M)))
-    if not failed:
-        missed += 1
-        print("NOT NOTICED", name, done.stderr[-1500:])
+    if failed:
+        tell(count, "noticed:", name, "by", ", ".join(f.split("::")[-1] for f in failed))
     else:
-        print("noticed:", name, "by", ", ".join(f.split("::")[-1] for f in failed))
-    sys.stdout.flush()
+        missed += 1
+        tell(count, "NOT NOTICED", name, done.stderr[-1500:])
+tell(len(RULES) - missed, "of", len(RULES), "noticed")
 sys.exit(missed > 0)
