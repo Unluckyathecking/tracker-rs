@@ -5,8 +5,8 @@ use super::{Other, SPEEDS, WHY, field, number, refuse};
 use crate::model::Session;
 use crate::ui::screen::Screen;
 use eframe::egui::{
-    Align, Align2, Area, Button, Color32, Frame, Id, Key, Layout, Order, Rect, RichText, TextStyle,
-    Ui, vec2,
+    Align, Align2, Area, Button, Color32, Frame, Id, Key, Layout, Order, Popup, Rect, RichText,
+    TextStyle, Ui, vec2,
 };
 
 const ASKS: &str = "Slow motion?";
@@ -58,12 +58,13 @@ fn face(speed: f64, unit: &str) -> String {
 fn speeds(ui: &mut Ui, session: &mut Session, screen: &mut Screen, unit: &str) {
     ui.label(RichText::new(ASKS).small()).on_hover_text(WHY);
     let filmed_at = session.project().filmed_at;
+    let closes = closes_menu(ui);
     let mut chosen = None;
     let mut choice = |ui: &mut Ui, rate: Option<f64>, face: String, name: String| {
         let face = RichText::new(face).small();
         let button = Button::selectable(filmed_at == rate, face).frame_when_inactive(true);
         let button = ui.add(button).accessible_name(name).on_hover_text(WHY);
-        if button.clicked() {
+        if button.clicked() && !closes {
             chosen = Some(rate);
         }
     };
@@ -85,6 +86,19 @@ fn speeds(ui: &mut Ui, session: &mut Session, screen: &mut Screen, unit: &str) {
     // is half typed is left alone.
     let is_next = session.is_drafting() && session.length_text.is_empty();
     screen.wants_length |= is_next && (is_done || is_clicked);
+}
+
+/// Whether this is a click that closes a menu, such as that of the unit. It is not meant for
+/// what lies under it. The menu may be gone by now, so it counts if it was open before.
+fn closes_menu(ui: &Ui) -> bool {
+    let id = Id::new("menu over the speeds");
+    let is_open = Popup::is_any_open(ui.ctx());
+    let was_open = ui.data_mut(|data| {
+        let was_open = data.get_temp(id).unwrap_or(false);
+        data.insert_temp(id, is_open);
+        was_open
+    });
+    was_open && ui.input(|i| i.pointer.any_click())
 }
 
 /// The box for a speed that has no button. Leaving it takes what was typed, so that
