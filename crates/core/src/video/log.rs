@@ -36,6 +36,8 @@ pub struct FrameInfo {
     pub pts: Option<i64>,
     pub width: usize,
     pub height: usize,
+    /// Whether the picture needs no other to decode it.
+    pub whole: bool,
     /// Width of a pixel over its height. ffmpeg writes 0/1 for unknown.
     pub pixel_shape: Option<Ratio>,
 }
@@ -54,6 +56,7 @@ pub fn parse(line: &str) -> Option<Line> {
         pts: field(body, " pts:")?.parse().ok(),
         width: width.parse().ok()?,
         height: height.parse().ok()?,
+        whole: field(body, " iskey:") == Some("1"),
         pixel_shape: field(body, " sar:").and_then(|s| Ratio::parse(s, '/')),
     }))
 }
@@ -83,16 +86,18 @@ mod tests {
             pts: Some(512),
             width: 320,
             height: 240,
+            whole: false,
             pixel_shape: Some(ratio(1, 1)),
         };
         assert_eq!(frame, Some(Line::Frame(expected)));
         let odd = parse(&format!(
-            "{tag} n:   0 pts:NOPTS pts_time:NOPTS fmt:gray sar:0/1 s:8x6 i:P"
+            "{tag} n:   0 pts:NOPTS pts_time:NOPTS fmt:gray sar:0/1 s:8x6 i:P iskey:1 type:I"
         ));
         let expected = FrameInfo {
             pts: None,
             width: 8,
             height: 6,
+            whole: true,
             pixel_shape: None,
         };
         assert_eq!(odd, Some(Line::Frame(expected)));

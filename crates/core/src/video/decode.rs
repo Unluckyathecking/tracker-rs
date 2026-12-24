@@ -50,9 +50,11 @@ impl Frames {
         let seek = video.seek_point(start);
         let mut reader = Reader::start(video, seek, picture)?;
         let mut first = reader.next();
-        // Seeking lands on a whole picture, normally at or before the one wanted.
-        // Some files mislead it. Reading from the beginning always works.
-        let usable = matches!(&first, Some(Ok(frame)) if frame.index <= start);
+        // Seeking should land on a whole picture at or before the one wanted. Some
+        // files mislead it, and pictures that follow a part one may be damaged.
+        // Reading from the beginning always works.
+        let usable =
+            reader.began_whole && matches!(&first, Some(Ok(frame)) if frame.index <= start);
         if seek.is_some() && !usable {
             reader.process.stop();
             reader = Reader::start(video, None, picture)?;
@@ -179,6 +181,7 @@ struct Reader {
     height: usize,
     bytes: usize,
     read_any: bool,
+    began_whole: bool,
 }
 
 impl Reader {
@@ -216,6 +219,7 @@ impl Reader {
             height,
             bytes: picture.bytes(width, height),
             read_any: false,
+            began_whole: false,
         })
     }
 
@@ -260,6 +264,7 @@ impl Reader {
             return Err(VideoError::Stopped(message.into()));
         };
         let (index, time) = self.video.place(pts as f64 * base.value());
+        self.began_whole |= !self.read_any && info.whole;
         self.read_any = true;
         Ok(Frame {
             index,

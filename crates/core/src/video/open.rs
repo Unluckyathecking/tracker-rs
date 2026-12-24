@@ -249,6 +249,7 @@ mod tests {
                 pts: None,
                 width,
                 height,
+                whole: true,
                 pixel_shape: Some(Ratio { top, bottom }),
             })
             .ok()
