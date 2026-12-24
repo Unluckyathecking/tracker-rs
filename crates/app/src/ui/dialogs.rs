@@ -63,15 +63,17 @@ fn leaving(ctx: &Context, desk: &mut Desk) {
         Some(Leaving::Quit) => ("close", "Close without saving"),
         _ => ("open the other one", "Open without saving"),
     };
+    let lost = desk.leaves_behind().map_or_else(
+        || format!("If you {verb} now, what you have done since you last saved is lost."),
+        str::to_owned,
+    );
     let refused = desk.problem.clone();
     let response = modal(ctx, |ui| {
         ui.heading("Save your work first?");
         if let Some(why) = refused {
             ui.label(RichText::new(why).color(palette(ui).on_alert));
         }
-        ui.label(format!(
-            "If you {verb} now, what you have done since you last saved is lost."
-        ));
+        ui.label(lost);
         ui.add_space(8.0);
         ui.horizontal_wrapped(|ui| {
             if main_button(ui, "Save").clicked() {

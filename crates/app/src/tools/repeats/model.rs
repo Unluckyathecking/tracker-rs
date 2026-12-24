@@ -85,7 +85,7 @@ impl Run {
             (Some(choice), Some((_, Ok(fit)))) => (choice, fit),
             (_, Some((_, Err(why)))) => return Err(why.clone()),
             _ => {
-                let what = "Press Done, then choose a best-fit curve under the graph. Its numbers are what can be averaged.";
+                let what = "Press Done, then choose a best-fit curve under the graph. The average is of its numbers.";
                 return Err(what.into());
             }
         };
@@ -115,7 +115,7 @@ impl Run {
         if run.is_sound() {
             Ok(run)
         } else {
-            Err("How sure the numbers of this clip are is not known, so it cannot be averaged with others.".into())
+            Err("The uncertainty of this clip's numbers is not known, so it cannot be averaged with others.".into())
         }
     }
 
@@ -216,7 +216,7 @@ impl Runs {
         {
             Ok(runs)
         } else {
-            Err("The runs in this project make no sense, so they are not shown.".into())
+            Err("The list of runs in this project is damaged, so it is not shown.".into())
         }
     }
 

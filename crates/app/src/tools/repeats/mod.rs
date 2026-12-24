@@ -19,7 +19,7 @@ pub struct RepeatRuns {
 impl RepeatRuns {
     fn another(&mut self, ui: &mut Ui, session: &mut Session, runs: &Runs, this: Result<(), &str>) {
         let button = ui.add_enabled(this.is_ok(), Button::new("Another run like this"));
-        let hint = "Choose the next video. It starts with the same length, axes and object.";
+        let hint = "Choose the next video. It starts with the same length, axes, object and filming speed.";
         if button.on_hover_text(hint).clicked() {
             let next = runs.and_this(session);
             let asked = next.and_then(|next| session.ask_for_another(model::KEY, &next));

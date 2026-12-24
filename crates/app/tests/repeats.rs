@@ -98,6 +98,7 @@ fn the_next_clip_needs_only_a_look_at_the_line_and_a_click() {
         let question = person.question();
         person.answer(question, &clip);
         // The first run is not lost by accident.
+        assert!(person.sees("Its numbers stay in the list of runs."));
         person.click("Open without saving");
         wait_for_second(&mut person, &clip);
 
@@ -133,6 +134,37 @@ fn the_next_clip_needs_only_a_look_at_the_line_and_a_click() {
         assert!(person.sees("Average of 2 runs"));
         person.press(Key::Escape);
         person.find("What to draw");
+    }
+    std::fs::remove_dir_all(&folder).unwrap();
+}
+
+/// The longest question there is leaves room for the length and its button.
+#[test]
+fn axes_and_slow_motion_from_the_last_clip_are_asked_about() {
+    let folder = folder("repeats-axes");
+    let clip = second_throw(&folder);
+    for size in [LAPTOP_AT_200, LAPTOP] {
+        let mut person = Person::at(size);
+        first_run(&mut person);
+        let session = person.window.state_mut().desk.session_mut().unwrap();
+        session.turn_axes(0.1);
+        session.set_filmed_at(Some(240.0));
+        person.look();
+        person.click("Another run like this");
+        let question = person.question();
+        person.answer(question, &clip);
+        person.click("Open without saving");
+        wait_for_second(&mut person, &clip);
+        let project = person.session().project();
+        assert_eq!(project.calibration.angle, 0.1);
+        assert_eq!(project.filmed_at, Some(240.0));
+        let asked = "Does the line fit, and was this filmed at 240 frames a second too?";
+        assert!(person.sees(asked), "at {size}");
+        assert!(person.sees("Check the axes on the graph step too."));
+        person.find("First end of the line");
+        person.find("Second end of the line");
+        person.click("Set length");
+        assert_eq!(person.session().step(), Step::Object);
     }
     std::fs::remove_dir_all(&folder).unwrap();
 }
@@ -228,6 +260,7 @@ fn a_wrong_clip_can_be_passed_over() {
     person.click("Go on without this clip");
     let question = person.question();
     person.answer(question, &clip);
+    assert!(person.sees("The runs before it are kept."));
     person.click("Open without saving");
     wait_for_second(&mut person, &clip);
     assert!(person.sees("Does this line still fit?"));

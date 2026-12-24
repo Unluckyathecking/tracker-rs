@@ -166,6 +166,15 @@ impl Desk {
         self.leaving.as_ref()
     }
 
+    /// What is lost by going on to another run without saving this one, if that is what
+    /// waits. A clip with a file loses only what is new since then.
+    pub fn leaves_behind(&self) -> Option<&'static str> {
+        let is_open = matches!(self.leaving, Some(Leaving::Open(_)));
+        let has_file = self.open.as_ref().is_some_and(|s| s.file.is_some());
+        let next = self.another.as_ref().filter(|_| is_open && !has_file)?;
+        Some(next.leaves_behind())
+    }
+
     /// Whether that is only waiting for files to be written.
     pub fn is_waiting_to_leave(&self) -> bool {
         self.leaving.is_some() && self.leave_after_saving && !self.writing.is_empty()

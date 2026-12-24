@@ -19,6 +19,9 @@ use eframe::egui::{
 pub const TITLE: f32 = 16.5;
 pub const HINT: f32 = 13.0;
 
+/// Width that the box for the length and its button need, with the space before them.
+const LENGTH_ROOM: f32 = 310.0;
+
 pub fn show(ui: &mut Ui, desk: &mut Desk, screen: &mut Screen, tools: &Toolbox) {
     let p = palette(ui);
     let of_tool = desk.session().and_then(|session| tools.words(session));
@@ -65,7 +68,11 @@ pub fn show(ui: &mut Ui, desk: &mut Desk, screen: &mut Screen, tools: &Toolbox) 
             && screen.first_end.is_none()
         {
             ui.horizontal(|ui| {
-                ui.vertical(|ui| say(ui, words(session, screen), p.ink, p.weak));
+                let room = ui.available_width() - LENGTH_ROOM;
+                ui.vertical(|ui| {
+                    ui.set_max_width(room);
+                    say(ui, words(session, screen), p.ink, p.weak);
+                });
                 ui.add_space(16.0);
                 length(ui, session, screen);
             });

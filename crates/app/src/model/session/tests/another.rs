@@ -174,7 +174,7 @@ fn slow_motion_comes_along_only_at_the_same_frame_rate_and_is_asked_about() {
     first.settle();
     let next = next_of(&mut first, opened());
     assert_eq!(next.project().filmed_at, Some(240.0));
-    assert!(next.carried().unwrap().0.contains("240/s"));
+    assert!(next.carried().unwrap().0.contains("240 frames a second"));
 
     let mut faster = opened();
     faster.project.clip.rate *= 4.0;
@@ -195,7 +195,7 @@ fn what_matters_is_asked_when_there_was_no_length() {
     let next = next_of(&mut first, opened());
     assert_eq!(
         next.carried().unwrap().0,
-        "Was this clip filmed at 240/s too?"
+        "Was this filmed at 240 frames a second too?"
     );
     let mut faster = opened();
     faster.project.clip.rate *= 4.0;
@@ -204,6 +204,60 @@ fn what_matters_is_asked_when_there_was_no_length() {
         next.carried().unwrap().0,
         "Set slow motion again for this clip."
     );
+}
+
+/// A tilt that was right for one camera gives a level clip an acceleration sideways, and
+/// its curve fits as well as before.
+#[test]
+fn axes_never_come_along_without_a_word() {
+    let speaks = |next: &Session| {
+        let (title, hint) = next.carried().unwrap();
+        assert_eq!(next.project().calibration.angle, 0.1);
+        assert!(
+            hint.contains("axes") && hint.contains("graph step"),
+            "{hint}"
+        );
+        title.to_owned()
+    };
+    let mut with_line = first();
+    let next = next_of(&mut with_line, opened());
+    assert_eq!(speaks(&next), "Does this line still fit?");
+    assert_eq!(
+        next.carried().unwrap().1,
+        "The line and axes are from the last clip. Check the axes on the graph step too."
+    );
+
+    // A scale that is no line cannot come along, but the axes do.
+    let mut opened_first = opened();
+    let corner = |x, y| Point::new(x, y);
+    opened_first.project.calibration.scale = Some(Scale::Rectangle {
+        corners: [
+            corner(50.0, 200.0),
+            corner(150.0, 200.0),
+            corner(150.0, 100.0),
+            corner(50.0, 100.0),
+        ],
+        width: 1.0,
+        height: 1.0,
+    });
+    opened_first.project.calibration.angle = 0.1;
+    let next = next_of(&mut Session::new(opened_first), opened());
+    assert_eq!(speaks(&next), "Draw the line again for this clip.");
+
+    let mut without = Session::new(opened());
+    without.skip_length();
+    without.turn_axes(0.1);
+    let next = next_of(&mut without, opened());
+    assert_eq!(speaks(&next), "Do the axes still fit?");
+    without.set_filmed_at(Some(240.0));
+    let next = next_of(&mut without, opened());
+    assert!(speaks(&next).contains("240 frames a second"));
+
+    // Axes that nobody has placed are put afresh in each clip.
+    let mut plain = Session::new(opened());
+    set_length(&mut plain, "1");
+    let next = next_of(&mut plain, opened());
+    assert!(!next.carried().unwrap().1.contains("axes"));
 }
 
 fn open(desk: &mut Desk, engine: &mut Fake) {
@@ -243,6 +297,35 @@ fn the_clip_chosen_for_it_takes_over_the_settings() {
     desk.leave_without_saving();
     open(&mut desk, &mut engine);
     assert!(!came_along(&desk));
+}
+
+/// The question about unsaved work says what happens to the run, and only then.
+#[test]
+fn it_is_said_what_the_next_run_leaves_behind() {
+    let (mut desk, mut engine) = asking();
+    assert_eq!(desk.leaves_behind(), None);
+    desk.open_another("second.mp4".into());
+    let lost = desk.leaves_behind().unwrap();
+    assert!(lost.contains("Its numbers stay in the list"), "{lost}");
+    desk.stay();
+    // The choice is still waiting, but this is something else.
+    desk.quit();
+    assert!(desk.leaving().is_some());
+    assert_eq!(desk.leaves_behind(), None);
+    desk.stay();
+    desk.open_file("other.mp4".into());
+    assert_eq!(desk.leaves_behind(), None);
+    desk.stay();
+
+    let session = desk.session_mut().unwrap();
+    session.ask_for_one_instead(KEY, &vec![1, 2]).unwrap();
+    desk.exchange(&mut engine, &mut Pictures::default());
+    desk.open_another("second.mp4".into());
+    let lost = desk.leaves_behind().unwrap();
+    assert!(lost.contains("The runs before it are kept"), "{lost}");
+    // With a file of its own, only what is new is lost.
+    desk.session_mut().unwrap().file = Some("first.motion".into());
+    assert_eq!(desk.leaves_behind(), None);
 }
 
 #[test]

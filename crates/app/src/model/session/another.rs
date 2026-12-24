@@ -34,6 +34,8 @@ pub(super) struct Setup {
 pub(in crate::model) struct Next {
     setup: Setup,
     tools: Parts,
+    /// Whether the clip that is open is no run.
+    is_instead: bool,
 }
 
 impl Session {
@@ -43,7 +45,7 @@ impl Session {
     where
         T: Serialize + DeserializeOwned + Default + PartialEq,
     {
-        self.ask(self.setup(), key, part)
+        self.ask(self.setup(), key, part, false)
     }
 
     /// The same for a clip that is no use, such as a wrong one. The next starts as this
@@ -53,17 +55,21 @@ impl Session {
         T: Serialize + DeserializeOwned + Default + PartialEq,
     {
         let setup = self.began.as_deref().cloned();
-        self.ask(setup.unwrap_or_else(|| self.setup()), key, part)
+        self.ask(setup.unwrap_or_else(|| self.setup()), key, part, true)
     }
 
-    fn ask<T>(&mut self, setup: Setup, key: &str, part: &T) -> Result<(), String>
+    fn ask<T>(&mut self, setup: Setup, key: &str, part: &T, is_instead: bool) -> Result<(), String>
     where
         T: Serialize + DeserializeOwned + Default + PartialEq,
     {
         let mut start = Project::new(setup.clip.clone());
         start.set_part(key, part)?;
         let tools = start.tools;
-        self.another = Some(Box::new(Next { setup, tools }));
+        self.another = Some(Box::new(Next {
+            setup,
+            tools,
+            is_instead,
+        }));
         Ok(())
     }
 
@@ -129,10 +135,19 @@ impl Session {
 }
 
 impl Next {
+    /// What is lost if the clip that is open is left without saving it.
+    pub(in crate::model) fn leaves_behind(&self) -> &'static str {
+        if self.is_instead {
+            "What you did on this clip is lost. The runs before it are kept."
+        } else {
+            "If you open the next clip now, the points of this run are lost. Its numbers stay in the list of runs."
+        }
+    }
+
     /// The clip that was chosen, set up like the last one. The length is left for the
     /// user to confirm, because a camera that has moved would make every number wrong.
     pub(in crate::model) fn begin(self, mut opened: Opened) -> Session {
-        let Self { setup, tools } = self;
+        let Self { setup, tools, .. } = self;
         let project = &mut opened.project;
         let size = |clip: &Clip| (clip.width, clip.height);
         let same_size = size(&project.clip) == size(&setup.clip);
@@ -171,6 +186,9 @@ impl Next {
     }
 }
 
+/// Axes tilted for one camera would turn a level clip, and its curve would still fit.
+const KEPT_AXES: &str = "The axes are from the last clip. Check them on the graph step.";
+
 /// What came along, and what could not.
 struct Taken {
     had_scale: bool,
@@ -182,8 +200,7 @@ struct Taken {
 }
 
 impl Taken {
-    /// What to ask, if a wrong answer would make the numbers wrong. Short, as the box
-    /// for the length stands beside it.
+    /// What to ask, if a wrong answer would make the numbers wrong.
     fn question(&self) -> Option<Carried> {
         let (title, hint) = if self.has_line {
             self.of_the_line()
@@ -201,21 +218,31 @@ impl Taken {
 
     fn of_the_line(&self) -> (String, &'static str) {
         let title = match self.filmed_at {
-            Some(rate) => format!("Are the line and {rate:.0}/s still right?"),
+            Some(rate) => {
+                format!("Does the line fit, and was this filmed at {rate:.0} frames a second too?")
+            }
             None if self.lost_speed => "Does this line fit? Set slow motion again.".into(),
             None => "Does this line still fit?".into(),
         };
-        (title, "From the last clip. Drag the ends if they moved.")
+        let hint = if self.moved_axes {
+            "The line and axes are from the last clip. Check the axes on the graph step too."
+        } else {
+            "From the last clip. Drag the ends if they moved."
+        };
+        (title, hint)
     }
 
     fn of_a_new_line(&self) -> (String, &'static str) {
         let title = match self.filmed_at {
-            Some(rate) => format!("Draw the line again. Still filmed at {rate:.0}/s?"),
+            Some(rate) => {
+                format!("Draw the line again. Was this filmed at {rate:.0} frames a second too?")
+            }
             None if self.lost_speed => "Draw the line and set slow motion again.".into(),
             None => "Draw the line again for this clip.".into(),
         };
         let hint = match (self.same_size, self.moved_axes) {
-            (true, _) => "The scale of the last clip cannot be copied.",
+            (true, true) => KEPT_AXES,
+            (true, false) => "The scale of the last clip cannot be copied.",
             (false, true) => "It is another size. Place the axes again too.",
             (false, false) => "It is another size than the last one.",
         };
@@ -224,19 +251,18 @@ impl Taken {
 
     /// Without a scale before, there is no line to speak of.
     fn of_the_rest(&self) -> Option<(String, &'static str)> {
-        let lost_axes = self.moved_axes && !self.same_size;
-        let hint = if lost_axes {
-            "This clip is another size, so place the axes again too."
-        } else if self.lost_speed {
-            "Its frame rate is not that of the last clip."
-        } else {
-            "The filming speed is from the last clip."
+        let hint = match (self.same_size, self.moved_axes) {
+            (true, true) => KEPT_AXES,
+            (false, true) => "This clip is another size, so place the axes again too.",
+            _ if self.lost_speed => "Its frame rate is not that of the last clip.",
+            _ => "The filming speed is from the last clip.",
         };
         let title = match self.filmed_at {
-            Some(rate) => format!("Was this clip filmed at {rate:.0}/s too?"),
+            Some(rate) => format!("Was this filmed at {rate:.0} frames a second too?"),
             None if self.lost_speed => "Set slow motion again for this clip.".into(),
-            None if lost_axes => "Place the axes again for this clip.".into(),
-            None => return None,
+            None if !self.moved_axes => return None,
+            None if self.same_size => "Do the axes still fit?".into(),
+            None => "Place the axes again for this clip.".into(),
         };
         Some((title, hint))
     }

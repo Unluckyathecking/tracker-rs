@@ -50,13 +50,13 @@ pub fn about(average: &Average, count: usize, unit: &str) -> Vec<String> {
     };
     let scale = (average.scale > 0.0).then(|| {
         format!(
-            "± {} is from placing the line on the known length. More runs do not make it smaller.",
+            "± {} is from placing the line on the known length. With the same line, more runs do not make it smaller.",
             half(average.scale)
         )
     });
     let few = (count < ENOUGH).then(|| {
         format!(
-            "{count} runs show poorly how much runs differ, so the ± is wide. {ENOUGH} or more show it better."
+            "With only {count} runs, the ± is wide. {ENOUGH} or more show better how much they differ."
         )
     });
     [Some(random), scale, few].into_iter().flatten().collect()
@@ -66,7 +66,7 @@ pub fn about(average: &Average, count: usize, unit: &str) -> Vec<String> {
 pub fn warnings(list: &[Listed]) -> Vec<String> {
     let counted = counted(list);
     let runs = || counted.iter().map(|&place| (place, &list[place].run));
-    let mut warnings = Vec::new();
+    let mut warnings: Vec<String> = own_warnings(list).into_iter().collect();
     let misses: Vec<String> = runs()
         .filter(|(_, run)| run.misses)
         .map(|(place, _)| name(place))
@@ -102,6 +102,27 @@ pub fn warnings(list: &[Listed]) -> Vec<String> {
         );
     }
     warnings
+}
+
+/// Which runs in the average have warnings of their own. Those are in the list, further
+/// down than somebody who only wants the average may look.
+fn own_warnings(list: &[Listed]) -> Option<String> {
+    let counted = counted(list);
+    let warned = counted
+        .iter()
+        .filter(|&&k| !list[k].run.warnings.is_empty());
+    let warned: Vec<String> = warned.map(|&k| name(k)).collect();
+    match warned.as_slice() {
+        _ if counted.len() < 2 => None,
+        [] => None,
+        [one] => Some(format!(
+            "{one} has a warning. Read it in the list before you use the average."
+        )),
+        many => Some(format!(
+            "{} have warnings. Read them in the list before you use the average.",
+            many.join(", ")
+        )),
+    }
 }
 
 /// What to check before averaging this number, by its name.
@@ -184,9 +205,9 @@ mod tests {
         );
         assert_eq!(
             about_few[1],
-            "± 0.098 m s⁻² is from placing the line on the known length. More runs do not make it smaller."
+            "± 0.098 m s⁻² is from placing the line on the known length. With the same line, more runs do not make it smaller."
         );
-        assert!(about_few[2].starts_with("3 runs show poorly"));
+        assert!(about_few[2].starts_with("With only 3 runs, the ± is wide."));
         assert_eq!(about(&average, ENOUGH, "m s⁻²").len(), 2);
         // A time needs no known length.
         let time = Average {
@@ -218,5 +239,24 @@ mod tests {
         assert!(changed(|run| run.misses = true).contains("in Run 2."));
         assert!(changed(|run| run.filmed_at = Some(240.0)).contains("slow motion"));
         assert!(changed(|run| run.in_part = true).contains("a part of the motion"));
+        assert_eq!(
+            changed(|run| run.warnings = vec!["Too few points.".into()]),
+            "Run 2 has a warning. Read it in the list before you use the average."
+        );
+    }
+
+    #[test]
+    fn every_run_with_a_warning_is_named_beside_the_average() {
+        let mut list = vec![run("a"), run("b"), run("c")];
+        for k in [0, 2] {
+            list[k].run.warnings = vec!["Too few points.".into(); 2];
+        }
+        assert_eq!(
+            warnings(&list),
+            ["Run 1, Run 3 have warnings. Read them in the list before you use the average."]
+        );
+        // One run alone is not an average.
+        list.truncate(1);
+        assert!(warnings(&list).is_empty());
     }
 }
