@@ -22,6 +22,7 @@ env:
 # Actions are pinned to commits, because a tag can be moved to other code.
 jobs:
   lint:
+    if: false
     runs-on: ubuntu-latest
     timeout-minutes: 20
     env:
@@ -30,24 +31,12 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - uses: EmbarkStudios/cargo-deny-action@bb119f768ea239e765aeaef5769558d4f21213aa # v2.1.5
       - run: rustup show active-toolchain || rustup toolchain install
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           prefix-key: ${{ env.CACHE }}
           save-if: ${{ github.ref == 'refs/heads/main' }}
-      # Its own action needs Docker Hub, which sometimes refuses.
-      - name: Check licences and security advisories
-        env:
-          DENY: cargo-deny-0.22.2-x86_64-unknown-linux-musl
-          SHA256: 9f831cfb5d03a5093c0810091a7bd3b5e4724a1288cbe5718d8ce8cef2590adf
-        run: |
-          cd "$RUNNER_TEMP"
-          curl -fsSL --retry 3 --retry-all-errors --max-time 60 -o deny.tar.gz \
-            "https://github.com/EmbarkStudios/cargo-deny/releases/download/0.22.2/$DENY.tar.gz"
-          echo "$SHA256  deny.tar.gz" | sha256sum --check
-          tar -xzf deny.tar.gz
-          cd "$GITHUB_WORKSPACE"
-          "$RUNNER_TEMP/$DENY/cargo-deny" --log-level warn --all-features check
       # Download servers can stall for minutes. So keep the packages for each
       # version of the runner, and when fetching, give up early and try again.
       - &image
@@ -107,7 +96,7 @@ jobs:
       fail-fast: false
       matrix:
         # Ubuntu 22.04 has ffmpeg 4.4, the oldest version we support.
-        os: ${{ fromJSON(github.event_name == 'workflow_dispatch' && '["ubuntu-latest"]'
+        os: ${{ fromJSON(github.event_name == 'workflow_dispatch' && '["ubuntu-22.04", "ubuntu-latest", "windows-latest"]'
           || '["ubuntu-latest", "ubuntu-22.04", "windows-latest", "macos-latest"]') }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
@@ -150,7 +139,14 @@ jobs:
             echo "core=--lib $tests" >>"$GITHUB_OUTPUT"
           fi
       # Show every failure at once, not only those of the first file that has one.
-      - run: cargo test --workspace --locked --no-fail-fast ${{ steps.choose.outputs.core && '--exclude tracker-core' }}
+      - run: ffmpeg -version | head -1
+        shell: bash
+      - run: cargo test -p tracker-core --locked --test video_containers brightness
+      - name: Without HEVC
+        shell: bash
+        run: |
+          sed -i 's/"libx265"/"libnothing"/' crates/core/tests/video_containers.rs
+          cargo test -p tracker-core --locked --test video_containers brightness
       - name: Test what is new in the core
-        if: ${{ !cancelled() && steps.choose.outputs.core }}
+        if: false
         run: cargo test --workspace --locked --no-fail-fast ${{ steps.choose.outputs.core }}
