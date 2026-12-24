@@ -92,6 +92,10 @@ impl Selection {
         self.from.column.min(self.to.column)..=self.from.column.max(self.to.column)
     }
 
+    pub fn has(&self, cell: Cell) -> bool {
+        self.lines().contains(&cell.line) && self.columns().contains(&cell.column)
+    }
+
     /// One cell by itself is only where the keyboard is.
     pub fn is_range(&self) -> bool {
         self.from != self.to
