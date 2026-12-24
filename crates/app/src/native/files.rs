@@ -37,12 +37,7 @@ impl Question {
             desk.nothing_chosen();
             return;
         };
-        let saves = [
-            Request::AskWhereToSave,
-            Request::AskWhereToSaveCopy,
-            Request::AskWhereToPutTable,
-        ];
-        if saves.contains(&self.request) && self.clip != desk.opened() {
+        if self.request.is_to_save() && self.clip != desk.opened() {
             return desk.refuse_to_save(
                 "Not saved: the name was chosen for the clip that was open before.".into(),
             );
