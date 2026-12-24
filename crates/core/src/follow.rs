@@ -22,7 +22,7 @@ const SLOW: f64 = 1.0;
 const FAST: f64 = 3.0;
 
 /// Above this many it is followed, but wrong now and then. A miss soon shows that, unless
-/// the clip ends first.
+/// the run ends first.
 const SMEARED: f64 = 2.0;
 
 /// If the movement of an object smaller than [`LARGE`] changes by more radii than this
@@ -287,7 +287,8 @@ impl Project {
     /// clicked the object in that very frame.
     ///
     /// Around a miss, and at the end if the object is fast there, places are marked for
-    /// the user to check; see [`Project::to_check`].
+    /// the user to check; see [`Project::to_check`]. A run that is stopped before `end`
+    /// has to be ended with [`Self::end_run`].
     pub fn record(&mut self, object: usize, step: &Step) {
         let by_hand = |mark: &Mark| mark.run.is_none();
         let old = self.objects[object].marks.get(&step.frame);
@@ -325,10 +326,19 @@ impl Project {
                 object.to_check.insert(step.frame);
             }
         }
+        if step.frame == step.end {
+            self.end_run(object, step.frame);
+        }
+    }
+
+    /// Nothing after frame `last` was searched. If the object is fast there, the next
+    /// picture might have shown that it was already lost, so the user has to check.
+    pub fn end_run(&mut self, object: usize, last: usize) {
         let object = &mut self.objects[object];
-        let is_last = step.frame == step.end;
-        if is_last && step.found.is_ok_and(|m| is_smeared(object, step.frame, &m)) {
-            object.doubt_before_miss(step.frame + 1);
+        let mut earlier = object.marks.range(..=last).rev();
+        let place = earlier.find(|(_, mark)| mark.run.is_some());
+        if place.is_some_and(|(frame, mark)| is_smeared(object, *frame, mark)) {
+            object.doubt_before_miss(last + 1);
         }
     }
 }

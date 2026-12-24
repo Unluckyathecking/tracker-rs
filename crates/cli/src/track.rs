@@ -250,6 +250,7 @@ fn follow(video: &Video, project: &mut Project, options: &Options) -> Result<Opt
         let step = match step {
             Ok(step) => step,
             Err(why) => {
+                project.end_run(0, reached);
                 let why = shown(&why.to_string());
                 return Ok(Some(format!(
                     "The video could only be read as far as frame {reached}. {why}\n\
@@ -268,6 +269,7 @@ fn follow(video: &Video, project: &mut Project, options: &Options) -> Result<Opt
         }
         project.record(0, &step);
     }
+    project.end_run(0, reached);
     match lost {
         Some(why) if run.gave_up() => {
             note(&format!("Stopped at frame {reached}. {why}"));

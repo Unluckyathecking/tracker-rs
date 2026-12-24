@@ -241,6 +241,31 @@ fn the_last_places_of_a_clip_are_to_check_if_the_object_is_fast_there() {
     assert!(to_check(8.1, 7.9).is_empty());
 }
 
+/// As when the user stops it, or the video cannot be read further.
+#[test]
+fn a_run_that_is_stopped_ends_there() {
+    let folder = Folder::new("fast-stop");
+    let stopped = |by: f64, last: usize| {
+        let mut project = empty(&folder.rolling(8, 8));
+        let start = tracked(0, 0, 0.0);
+        project.record(0, &step(0, Ok(start)));
+        for frame in 1..=last {
+            let mark = Mark {
+                pixel: start.pixel + Point::new(by * frame as f64, 0.0),
+                ..tracked(frame, 0, 0.1)
+            };
+            project.record(0, &step(frame, Ok(mark)));
+        }
+        assert!(project.to_check(0).is_empty());
+        project.end_run(0, last);
+        project.to_check(0)
+    };
+    assert_eq!(stopped(8.1, 7), [3, 4, 5, 6, 7]);
+    assert_eq!(stopped(8.1, 2), [1, 2]);
+    assert!(stopped(7.9, 7).is_empty());
+    assert!(stopped(8.1, 0).is_empty());
+}
+
 #[test]
 fn the_places_to_check_are_counted_from_those_that_are_not_taken_back() {
     let folder = Folder::new("apart-check");
