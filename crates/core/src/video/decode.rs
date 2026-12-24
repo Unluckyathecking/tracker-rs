@@ -1,8 +1,7 @@
-//! Pictures in order, each with its number and exact time.
+//! Pictures from ffmpeg, read ahead on another thread.
 
-use super::log::{FrameInfo, Line, Ratio, parse};
-use super::{Video, VideoError, program};
-use crate::image::Yuv;
+use super::log::{FrameInfo, Line, parse};
+use super::{Frame, Frames, Picture, Ratio, Source, Video, VideoError, program};
 use std::collections::VecDeque;
 use std::io::{BufRead, BufReader, Read};
 use std::process::{Child, ChildStdout};
@@ -13,42 +12,38 @@ use std::thread;
 /// Pictures decoded ahead of the reader.
 const AHEAD: usize = 4;
 
-/// What to turn each picture into.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Picture {
-    /// Full-size YUV 4:2:0, for tracking.
-    Yuv,
-    /// RGBA no wider than this, for showing.
-    Rgba { max_width: usize },
+/// Decodes a file by running ffmpeg on it.
+#[derive(Clone, Copy, Debug)]
+pub struct Ffmpeg {
+    /// Whether pixels in the file are not square.
+    pub stretched: bool,
+    /// Whether decoding may start part way through.
+    pub can_seek: bool,
 }
 
-#[derive(Clone, Debug, PartialEq)]
-pub struct Frame {
-    pub index: usize,
-    /// Seconds since the first frame.
-    pub time: f64,
-    pub width: usize,
-    pub height: usize,
-    pub data: Vec<u8>,
-}
-
-impl Frame {
-    /// For frames asked for as [`Picture::Yuv`].
-    pub fn into_yuv(self) -> Option<Yuv> {
-        Yuv::new(self.width, self.height, self.data)
+impl Source for Ffmpeg {
+    fn frames(&self, video: &Video, start: usize, picture: Picture) -> Result<Frames, VideoError> {
+        Ok(Frames::new(Stream::start(*self, video, start, picture)?))
     }
 }
 
 /// Pictures in order. Stops ffmpeg when dropped.
-pub struct Frames {
+struct Stream {
     process: Process,
     pictures: Receiver<Result<Frame, VideoError>>,
 }
 
-impl Frames {
-    pub(super) fn start(video: &Video, start: usize, picture: Picture) -> Result<Self, VideoError> {
-        let seek = video.seek_point(start);
-        let mut reader = Reader::start(video, seek, picture)?;
+impl Stream {
+    fn start(
+        ffmpeg: Ffmpeg,
+        video: &Video,
+        start: usize,
+        picture: Picture,
+    ) -> Result<Self, VideoError> {
+        // Where to ask ffmpeg to start for this frame. `None` is the beginning.
+        let seek = (start > 0 && ffmpeg.can_seek).then(|| video.times().stamp(start));
+        let filters = filters(picture, video, ffmpeg.stretched);
+        let mut reader = Reader::start(video, seek, picture, &filters)?;
         let mut first = reader.next();
         // Seeking should land on a whole picture at or before the one wanted. Some
         // files mislead it, and pictures that follow a part one may be damaged.
@@ -57,7 +52,7 @@ impl Frames {
             reader.began_whole && matches!(&first, Some(Ok(frame)) if frame.index <= start);
         if seek.is_some() && !usable {
             reader.process.stop();
-            reader = Reader::start(video, None, picture)?;
+            reader = Reader::start(video, None, picture, &filters)?;
             first = reader.next();
         }
         let process = reader.process.clone();
@@ -75,7 +70,7 @@ impl Frames {
     }
 }
 
-impl Iterator for Frames {
+impl Iterator for Stream {
     type Item = Result<Frame, VideoError>;
 
     fn next(&mut self) -> Option<Self::Item> {
@@ -83,7 +78,7 @@ impl Iterator for Frames {
     }
 }
 
-impl Drop for Frames {
+impl Drop for Stream {
     fn drop(&mut self) {
         self.process.stop();
     }
@@ -108,38 +103,19 @@ impl Process {
     }
 }
 
-impl Picture {
-    fn size(self, video: &Video) -> (usize, usize) {
-        match self {
-            Self::Rgba { max_width } if video.width > max_width => {
-                let height = video.height * max_width / video.width;
-                (max_width.max(1), height.max(1))
-            }
-            _ => (video.width, video.height),
-        }
-    }
-
-    fn bytes(self, width: usize, height: usize) -> usize {
-        match self {
-            Self::Yuv => Yuv::byte_len(width, height),
-            Self::Rgba { .. } => 4 * width * height,
-        }
-    }
-
-    fn filters(self, video: &Video) -> String {
-        let (width, height) = self.size(video);
-        let resize = video.stretched || (width, height) != (video.width, video.height);
-        let scale = if resize {
-            format!("scale={width}:{height},setsar=1,")
-        } else {
-            String::new()
-        };
-        let format = match self {
-            Self::Yuv => "yuv420p",
-            Self::Rgba { .. } => "rgba",
-        };
-        format!("{scale}showinfo=checksum=0,format={format}")
-    }
+fn filters(picture: Picture, video: &Video, stretched: bool) -> String {
+    let (width, height) = picture.size(video.width, video.height);
+    let resize = stretched || (width, height) != (video.width, video.height);
+    let scale = if resize {
+        format!("scale={width}:{height},setsar=1,")
+    } else {
+        String::new()
+    };
+    let format = match picture {
+        Picture::Yuv => "yuv420p",
+        Picture::Rgba { .. } => "rgba",
+    };
+    format!("{scale}showinfo=checksum=0,format={format}")
 }
 
 enum Log {
@@ -185,8 +161,13 @@ struct Reader {
 }
 
 impl Reader {
-    fn start(video: &Video, seek: Option<f64>, picture: Picture) -> Result<Self, VideoError> {
-        let (width, height) = picture.size(video);
+    fn start(
+        video: &Video,
+        seek: Option<f64>,
+        picture: Picture,
+        filters: &str,
+    ) -> Result<Self, VideoError> {
+        let (width, height) = picture.size(video.width, video.height);
         let mut command = program::command()?;
         command.args(["-loglevel", "info", "-copyts"]);
         if let Some(seconds) = seek {
@@ -198,7 +179,7 @@ impl Reader {
         program::read_from(&mut command, &video.path)?;
         program::every_frame_once(&mut command);
         let mut child = command
-            .args(["-map", "0:v:0", "-vf", &picture.filters(video)])
+            .args(["-map", "0:v:0", "-vf", filters])
             .args(["-f", "rawvideo", "-"])
             .spawn()?;
         let (stdout, stderr) = (child.stdout.take(), child.stderr.take());
@@ -264,7 +245,7 @@ impl Reader {
             let message = "A frame does not say when it is shown.";
             return Err(VideoError::Stopped(message.into()));
         };
-        let (index, time) = self.video.place(pts as f64 * base.value());
+        let (index, time) = self.video.times().place(pts as f64 * base.value());
         self.began_whole |= !self.read_any && info.whole;
         self.read_any = true;
         Ok(Frame {
