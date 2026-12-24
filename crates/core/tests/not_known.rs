@@ -1,5 +1,5 @@
-//! A fit that misses its points has uncertainties that are too small, so every number from
-//! it has to say so, in every file.
+//! Nothing is known about the uncertainties of a fit that misses its points, so every number
+//! from it has to say so, in every file.
 
 use calamine::{Data, Reader, Xlsx};
 use std::io::Cursor;
@@ -13,7 +13,7 @@ use tracker_core::synth::Noise;
 use tracker_core::table::{Decimal, Value};
 
 const RATE: f64 = 60.0;
-const AT_LEAST: &str = "uncertainty at least";
+const NOT_KNOWN: &str = "uncertainty not known";
 
 /// A ball that speeds up downwards by `pull` metres a second each second, 200 pixels to a
 /// metre. It is followed from one click, and from `again` on from a second one that was
@@ -89,22 +89,23 @@ fn a_fit_that_misses_gives_no_plain_uncertainty_in_any_file() {
                 .lines()
                 .find(|line| line.contains(&start) && line.contains(" = "));
             let line = line.unwrap_or_else(|| panic!("no {start} in {drawing}"));
-            assert_eq!(line.contains(AT_LEAST), misses, "{line}");
+            assert_eq!(line.contains(NOT_KNOWN), misses, "{line}");
             assert_eq!(line.contains('±'), !misses, "{line}");
         }
         // What no uncertainty covers is still said.
         assert!(drawing.contains("The uncertainty does not cover"));
 
         let cells = values_in(xlsx(&table, &Origin::default(), Some(&graph)).unwrap());
-        let heading = cells[0][2].to_string();
-        assert_eq!(heading, if misses { AT_LEAST } else { "± (95 %)" });
+        assert_eq!(cells[0][2].to_string(), "± (95 %)");
         assert_eq!(cells.len(), 1 + fit.parameters.len());
         for (row, found) in cells[1..].iter().zip(&fit.parameters) {
-            // Not made any wider, and still a number.
-            let Data::Float(half) = row[2] else {
-                panic!("{row:?}");
-            };
-            assert!((half - 1.96 * found.sigma).abs() < 1e-12);
+            assert_eq!(row[1], Data::Float(found.value));
+            match &row[2] {
+                Data::Float(half) => {
+                    assert!(!misses && (half - 1.96 * found.sigma).abs() < 1e-12);
+                }
+                other => assert!(misses && *other == "not known", "{row:?}"),
+            }
         }
 
         // These hold only the points, whose uncertainties do not come from the fit.
@@ -112,7 +113,7 @@ fn a_fit_that_misses_gives_no_plain_uncertainty_in_any_file() {
             csv(&table, Decimal::Point),
             clipboard(&table, Decimal::Point),
         ] {
-            assert!(text.contains("± y / m (95 %)") && !text.contains(AT_LEAST));
+            assert!(text.contains("± y / m (95 %)") && !text.contains("not known,"));
         }
     }
 }
@@ -127,27 +128,31 @@ fn a_run_off_a_curve_that_misses_is_off_by_an_uncertain_distance_too() {
         let [note] = &notes[..] else {
             panic!("{notes:?}");
         };
-        assert!(note.contains(" m off the curve") || note.contains(" m, off the curve"));
-        assert_eq!(note.contains(" m, uncertainty at least "), misses, "{note}");
+        assert_eq!(note.contains(" m off the curve"), !misses, "{note}");
+        assert_eq!(
+            note.contains(" m, uncertainty not known, off the curve"),
+            misses,
+            "{note}"
+        );
         assert_eq!(note.contains('±'), !misses, "{note}");
     }
 }
 
 #[test]
-fn only_too_few_points_goes_without_saying_once_a_curve_misses() {
+fn no_uncertainty_is_said_to_be_too_small_once_a_curve_misses() {
     let all = [Doubt::TooShort, Doubt::Linked, Doubt::Misses];
     let said = |all: &[Doubt]| -> Vec<Doubt> {
         let worth = |doubt: &Doubt| doubt.is_worth_saying(all);
         all.iter().copied().filter(worth).collect()
     };
-    assert_eq!(said(&all), [Doubt::Linked, Doubt::Misses]);
+    assert_eq!(said(&all), [Doubt::Misses]);
     assert_eq!(said(&all[..2]), all[..2]);
     assert_eq!(all.map(Doubt::is_warning), [false, false, true]);
 }
 
 /// Whatever is worked out from a fit goes the same way, such as g from its curve.
 #[test]
-fn only_a_fit_that_misses_gives_lower_limits() {
+fn only_a_fit_that_misses_gives_no_uncertainties() {
     let fit = |doubts: Vec<Doubt>| Fit {
         model: Model::Line,
         start: 0.0,
@@ -157,7 +162,7 @@ fn only_a_fit_that_misses_gives_lower_limits() {
         doubts,
     };
     let g = Measured::new(9.81, 0.05);
-    for (doubts, is_limit) in [
+    for (doubts, misses) in [
         (vec![], false),
         (vec![Doubt::TooShort], false),
         (vec![Doubt::Linked], false),
@@ -165,12 +170,13 @@ fn only_a_fit_that_misses_gives_lower_limits() {
         (vec![Doubt::TooShort, Doubt::Misses], true),
     ] {
         let found = fit(doubts).value(g).unwrap();
-        assert_eq!(found.is_at_least(), is_limit);
-        let plain = Value::measured(g).unwrap();
-        assert_eq!((found.value(), found.half()), (plain.value(), plain.half()));
+        assert_eq!(found.is_not_known(), misses);
+        let half = Value::measured(g).unwrap().half();
+        assert_eq!(found.value(), g.value);
+        assert_eq!(found.half(), half.filter(|_| !misses));
         let shown = found.with_unit(Decimal::Point, "m/s^2");
-        let expected = match is_limit {
-            true => "9.810 m/s^2, uncertainty at least 0.098 m/s^2",
+        let expected = match misses {
+            true => "9.81 m/s^2, uncertainty not known",
             false => "9.810 ± 0.098 m/s^2",
         };
         assert_eq!(shown, expected);

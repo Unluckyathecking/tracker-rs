@@ -123,6 +123,11 @@ impl Analysis {
 
     /// What the uncertainties of a curve's parameters stand for, as [`Fit::value`] shows them.
     pub fn about_fit(&self, choice: FitChoice, fit: &Fit) -> String {
+        if fit.misses() {
+            return "The curve misses the points, so the uncertainties of these values are not \
+                    known."
+                .into();
+        }
         let (with, without): (Vec<_>, Vec<_>) = choice
             .parameters()
             .into_iter()
@@ -137,13 +142,7 @@ impl Analysis {
             some => format!(" The scale cannot change {some}, so its error is not in {them}."),
         };
         let about = self.about(&names(with, "and"), &without);
-        let meaning = if fit.understates() {
-            "Each uncertainty is only a lower limit. The real one is larger, but it is not known \
-             by how much."
-        } else {
-            "± gives a 95 % interval."
-        };
-        format!("{meaning}{about}")
+        format!("± gives a 95 % interval.{about}")
     }
 
     /// What no uncertainty here covers, for objects that were tracked. Clicks are made one
