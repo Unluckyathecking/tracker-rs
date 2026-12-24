@@ -104,7 +104,10 @@ impl Session {
     /// Every point of the chosen object, with the columns of the tools after the others.
     /// It also has the points that are left out, for which tools have nothing, so entries go by frame.
     pub fn table(&self) -> Table {
-        let table = self.analysis().table();
+        let mut project = self.project().clone();
+        project.range = None;
+        let all = project.analyse(&project.objects[self.object]).unwrap();
+        let table = all.table();
         let frames = &table.columns()[0];
         let entries: Vec<Option<usize>> = (0..table.rows())
             .map(|line| {

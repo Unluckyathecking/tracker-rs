@@ -106,7 +106,9 @@ impl Session {
         let others = objects.filter(|(place, o)| *place != self.object && !o.marks.is_empty());
         others
             .filter_map(|(place, object)| {
-                let analysis = self.project().analyse(object).ok()?;
+                let mut all = self.project().clone();
+                all.range = None;
+                let analysis = all.analyse(object).ok()?;
                 let unchecked = object.fit.and_then(|choice| analysis.unchecked(choice));
                 Some(Other {
                     place,

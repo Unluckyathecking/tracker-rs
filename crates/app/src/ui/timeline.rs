@@ -148,7 +148,6 @@ fn tape(ui: &mut Ui, session: &mut Session, screen: &Screen) {
             }
         }
         // The right button has just brought up the frame it was pressed on.
-        response.context_menu(|ui| trim::menu(ui, session));
     }
     paint(ui, session, rect, response.has_focus(), strip);
     trim::paint(ui, session, rect, strip);

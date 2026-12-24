@@ -320,7 +320,7 @@ impl Session {
     /// is in use.
     fn first_frame(&self) -> usize {
         let objects = self.project().objects.iter();
-        let firsts = objects.filter_map(|o| o.marks.keys().find(|frame| self.uses(**frame)));
+        let firsts = objects.filter_map(|o| o.marks.keys().next());
         let first = firsts.min().copied();
         first.unwrap_or_else(|| self.nearest_used(self.frame))
     }

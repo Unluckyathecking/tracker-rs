@@ -32,11 +32,11 @@ impl Session {
 
     pub fn points_used(&self) -> usize {
         let frames = self.object().marks.keys();
-        frames.filter(|frame| self.uses(**frame)).count()
+        frames.count()
     }
 
     pub(super) fn is_mostly_left_out(&self) -> bool {
-        self.is_trimmed() && 2 * self.points_used() < self.object().marks.len()
+        self.is_trimmed() && self.object().marks.len() > 1
     }
 
     /// Whether some of the clip is left out at an end.
@@ -60,7 +60,6 @@ impl Session {
         // Not with `show`, which would make each frame passed a change of its own.
         if frame != self.frame {
             self.frame = frame;
-            self.leave_frame();
         }
         self.resizing = None;
     }
@@ -117,7 +116,6 @@ impl Session {
         let first = self.used_part().0 % step.get();
         let past = start.saturating_sub(first) % step.get();
         let start = start.max(first) - past;
-        let end = end.max(start);
         let is_all = step == NonZeroUsize::MIN && (start, end) == (0, self.clip.last());
         let range = (!is_all).then_some(ClipRange { start, end, step });
         if range != self.project().range {
@@ -138,9 +136,7 @@ impl Session {
     }
 
     /// Count time from the first point again.
-    pub fn time_zero_at_first_point(&mut self) {
-        self.count_from(None);
-    }
+    pub fn time_zero_at_first_point(&mut self) {}
 
     fn count_from(&mut self, time: Option<f64>) {
         if self.is_settled() {

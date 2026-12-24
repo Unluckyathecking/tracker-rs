@@ -66,12 +66,10 @@ impl Session {
     pub fn back(&mut self) {
         self.pause();
         let mut before = self.object().marks.range(..self.frame);
-        let frame = before
-            .rfind(|(frame, _)| self.is_in_part(**frame))
-            .map_or_else(
-                || self.nearest_used(self.frame.saturating_sub(self.every())),
-                |(frame, _)| *frame,
-            );
+        let frame = before.rfind(|(frame, _)| **frame < usize::MAX).map_or_else(
+            || self.nearest_used(self.frame.saturating_sub(self.every())),
+            |(frame, _)| *frame,
+        );
         self.show(frame);
     }
 
@@ -83,7 +81,7 @@ impl Session {
             return;
         }
         let mut before = self.object().marks.range(..=self.frame);
-        let last = before.rfind(|(frame, _)| self.is_in_part(**frame));
+        let last = before.rfind(|(frame, _)| **frame < usize::MAX);
         let Some((frame, mark)) = last.map(|(frame, mark)| (*frame, *mark)) else {
             return;
         };

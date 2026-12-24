@@ -1,0 +1,41 @@
+name: New tests without what they check
+
+on:
+  push:
+    branches: [trim-lab]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: trim-lab
+  cancel-in-progress: true
+
+jobs:
+  linux:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - run: rustup show active-toolchain || rustup toolchain install
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          save-if: false
+      - name: Install ffmpeg, a virtual screen and tools to drive it
+        timeout-minutes: 5
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends ffmpeg libwayland-dev \
+            zenity xvfb openbox xdotool x11-utils libgl1-mesa-dri libglx-mesa0 libegl1 libxkbcommon-x11-0
+      - run: cargo test --locked -p tracker-core -p tracker-app -p tracker-cli --lib --test analysis --test command --test trim --test objects --no-fail-fast
+      - name: The words only
+        if: always()
+        run: |
+          git diff --quiet && git checkout -q HEAD~1 -- crates
+          sed -i 's/let is_left = .*;/let is_left = false;/' crates/core/src/analysis/mod.rs
+          sed -i 's/to the end of the part you use/on/' crates/app/src/ui/prompt.rs
+          git diff HEAD~1 --stat -- crates
+          cargo test --locked -p tracker-core -p tracker-app -p tracker-cli --test analysis --test command --test trim --no-fail-fast -- stretch chosen only_points

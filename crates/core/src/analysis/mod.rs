@@ -319,7 +319,7 @@ impl Analysis {
     /// their points are back.
     fn stretch(&self, choice: FitChoice) -> Option<(f64, f64)> {
         let has_points = |times: &(f64, f64)| self.rows.iter().any(|row| row.is_within(*times));
-        choice.between.filter(has_points)
+        choice.between.filter(|times| has_points(times) || true)
     }
 
     /// The rows that a curve is drawn through, by run. It goes through the first, the
