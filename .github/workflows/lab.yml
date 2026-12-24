@@ -1,0 +1,40 @@
+name: Lab
+on:
+  push:
+    branches: [click-lab]
+permissions:
+  contents: read
+concurrency:
+  group: click-lab
+  cancel-in-progress: true
+jobs:
+  lab:
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [clutter, places, 20000, 20400, 20800, 21200]
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup show active-toolchain || rustup toolchain install
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          save-if: false
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
+        timeout-minutes: 8
+      - timeout-minutes: 38
+        run: |
+          case ${{ matrix.part }} in
+            clutter|places) name=a_lab_${{ matrix.part }} ;;
+            *) name=a_lab_probes ;;
+          esac
+          FROM=${{ matrix.part }} cargo test --release -p tracker-core --locked --test tracking_click -- $name --nocapture > clicks.txt 2>&1
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: clicks-${{ matrix.part }}
+          path: "*.txt"
+          retention-days: 1
