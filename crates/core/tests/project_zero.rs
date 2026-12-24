@@ -115,14 +115,52 @@ fn starting_again_starts_from_the_new_marks() {
     counts_from(&project, START + 6);
 }
 
+/// So that a trolley does not change what was read off for the ball.
 #[test]
-fn every_object_counts_from_the_earliest_mark_of_any() {
+fn nothing_done_to_a_second_object_changes_the_first() {
     let mut project = marked(START + 2..START + 10);
-    project.put(1, START, falling(START));
-    counts_from(&project, START);
-    assert_eq!(table(&project, 1).rows[0].state.time, 0.0);
+    let alone = table(&project, 0);
+    let is_as_before = |project: &Project| {
+        counts_from(project, START + 2);
+        assert_eq!(table(project, 0), alone);
+    };
+    for frame in [START + 4, START + 2, START, START - 3] {
+        project.put(1, frame, falling(frame));
+        is_as_before(&project);
+    }
+    project.objects[1].left_out = [START - 3].into();
+    is_as_before(&project);
+    project.objects[1].marks.clear();
+    is_as_before(&project);
     project.objects.remove(1);
-    counts_from(&project, START + 2);
+    is_as_before(&project);
+}
+
+/// It was there before the ball was let go, so its first times are negative.
+#[test]
+fn an_object_seen_before_the_first_has_times_before_zero() {
+    let mut project = marked(START + 2..START + 10);
+    for frame in START..START + 10 {
+        project.put(1, frame, falling(frame));
+    }
+    let found = table(&project, 1);
+    let time = |row: usize| (row as f64 - 2.0) / RATE;
+    for (k, row) in found.rows.iter().enumerate() {
+        assert!((row.state.time - time(k)).abs() < 1e-9, "{row:?}");
+    }
+    let curve = |between| FitChoice {
+        axis: Axis::Y,
+        model: Model::Parabola,
+        between,
+    };
+    let g = |between| found.fit(curve(between)).unwrap().parameters[2].value;
+    assert!((g(None) + G).abs() < 1e-6);
+    // A stretch counts from the start of the file, so that no zero changes it.
+    let stretch = (falling(START).time, falling(START + 5).time);
+    assert!((g(Some(stretch)) + G).abs() < 1e-6);
+    // Without marks the ball gives no zero, so the trolley has its own.
+    project.objects[0].marks.clear();
+    assert_eq!(table(&project, 1).rows[0].state.time, 0.0);
 }
 
 #[test]
@@ -229,10 +267,10 @@ fn zeros_placed_by_the_student_never_move() {
     project.objects[0].marks.clear();
     project.put(0, START + 7, falling(START + 7));
     counts_from(&project, START + 2);
-    // Either can be placed without the other.
+    // Either can be placed without the other. The time then counts from its own first mark.
     project.time_origin = None;
     let state = table(&project, 0).rows[0].state;
-    assert!((state.time - 7.0 / RATE).abs() < 1e-9);
+    assert_eq!(state.time, 0.0);
     assert!((state.position.y.value + G * (49.0 - 4.0) / RATE.powi(2) / 2.0).abs() < 1e-9);
 }
 
@@ -350,6 +388,24 @@ fn a_table_says_when_it_counts_from_another_object() {
     assert_eq!(said(&project, 1), later);
     project.objects[0].marks.clear();
     assert!(said(&project, 1).is_empty());
+}
+
+/// Its first times are negative, though it also has a point where the zero is.
+#[test]
+fn a_table_that_starts_before_zero_says_what_its_times_count_from() {
+    let mut project = marked(START + 5..START + 10);
+    for frame in START..START + 15 {
+        let mut elsewhere = falling(frame);
+        elsewhere.pixel.x += 50.0;
+        project.put(1, frame, elsewhere);
+    }
+    let from_ball = "from the first mark of another object, \"Ball\", in frame 10.";
+    let both = [format!("Time and place count {from_ball}")];
+    assert_eq!(said(&project, 1), both);
+    // Even if the two were at one place then.
+    project.put(1, START + 5, falling(START + 5));
+    assert_eq!(said(&project, 1), both);
+    assert!(said(&project, 0).is_empty());
 }
 
 #[test]
