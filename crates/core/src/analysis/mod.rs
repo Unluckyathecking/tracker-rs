@@ -1,6 +1,7 @@
 //! From marks in a video to motion in real units.
 
 mod doubt;
+mod gaps;
 mod left_over;
 mod marked;
 mod notes;
@@ -10,6 +11,7 @@ mod show;
 mod table;
 mod zero;
 
+pub use gaps::Gap;
 pub use left_over::LeftOver;
 pub use show::{Quantity, unit};
 
@@ -78,6 +80,8 @@ pub struct Analysis {
     pub rows: Vec<Row>,
     /// In order of time. They are in no fit and no other number.
     pub left_out: Vec<LeftOut>,
+    /// Where points are missing between others, in order of time.
+    pub gaps: Vec<Gap>,
     /// Unit of length.
     pub unit: String,
     /// Things the user should know before trusting the numbers, the most serious first.
@@ -99,11 +103,13 @@ impl Project {
         let mapping = self.mapping()?;
         let used = runs::used(self, object, &mapping);
         let rows = runs::rows(self, object, &used.points, &mapping);
+        let gaps = gaps::find(self, object, &rows);
         Ok(Analysis {
-            notes: notes::notes(self, object, &used, &rows),
+            notes: notes::notes(self, object, &used, &rows, &gaps),
             zero: ZeroError::new(self, object, &mapping, &rows),
             left_out: runs::left_out(self, object, &mapping),
             rows,
+            gaps,
             unit: self.calibration.unit().to_owned(),
             scale_error: self
                 .calibration
