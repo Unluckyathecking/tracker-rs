@@ -2,7 +2,7 @@
 //! follows any change to the data.
 
 use super::{DATA, WorkbookError, column_number, heading_format, row_number, words_format};
-use crate::export::graph::{BestFit, Graph, check, equation};
+use crate::export::graph::{BestFit, Graph, check, equation, unchecked};
 use crate::export::{explanations, warnings};
 use crate::table::{Table, Value, notes_of, unit_text};
 use rust_xlsxwriter::{
@@ -65,8 +65,8 @@ pub(super) fn write(
     print_on_one_page(sheet, graph, top + VALUES)
 }
 
-/// What a drawing says above the graph about doubts and about the two columns. This page
-/// may be printed without the one that says the rest. Returns the row under it.
+/// What a drawing says above the graph about doubts, places to check and the two columns.
+/// This page may be printed without the one that says the rest. Returns the row under it.
 fn write_words(
     sheet: &mut Worksheet,
     table: &Table,
@@ -75,6 +75,7 @@ fn write_words(
     let doubts = graph.best_fit.as_ref().map_or(&[][..], |fit| &fit.doubts);
     let notes = notes_of([graph.x, graph.y].map(|column| &table.columns()[column]));
     let mut words = warnings(doubts);
+    words.extend(unchecked(table, graph)?);
     words.extend(notes.into_iter().map(str::to_owned));
     words.extend(explanations(doubts));
     let format = Format::new().set_text_wrap().set_align(FormatAlign::Top);
