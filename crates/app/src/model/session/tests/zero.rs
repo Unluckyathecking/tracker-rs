@@ -1,0 +1,214 @@
+//! What is told when one object moves the zero of another.
+
+use super::*;
+use crate::model::testing::RATE;
+use tracker_core::project::ClipRange;
+
+/// Both objects are clicked in these frames, the second one lower down.
+fn both(first: &[usize], second: &[usize]) -> Session {
+    let mut s = session();
+    set_length(&mut s, "1");
+    mark(&mut s, first, 0.0);
+    s.add_object();
+    mark(&mut s, second, 50.0);
+    s
+}
+
+fn mark(s: &mut Session, frames: &[usize], below: f64) {
+    s.use_tool(Some(Tool::Mark));
+    for frame in frames {
+        s.click(*frame, place(*frame) + Point::new(0.0, below));
+    }
+    s.use_tool(None);
+}
+
+/// The first warning, if it is about the zero.
+fn told(s: &Session) -> Option<String> {
+    let first = s.warnings().into_iter().next();
+    first.filter(|text| text.contains(" now measured from ") || text.contains(" now timed from "))
+}
+
+fn values(s: &Session, place: usize) -> Vec<(f64, f64)> {
+    let project = s.project();
+    let rows = project.analyse(&project.objects[place]).unwrap().rows;
+    let of = |row: &tracker_core::analysis::Row| (row.state.time, row.state.position.y.value);
+    rows.iter().map(of).collect()
+}
+
+const REMOVED: &str =
+    "Object B is now measured from its own first point, because you removed Object A.";
+const BACK: &str = "Object B is now measured from the first point of Object A.";
+const NEW: &str = "Object B is now measured from the new first point of Object A.";
+
+#[test]
+fn nothing_done_to_the_second_object_moves_the_first_or_says_anything() {
+    let mut s = both(&[10, 15, 20], &[12, 18]);
+    let before = values(&s, 0);
+    let is_as_before = |s: &Session, what: &str| {
+        assert_eq!(values(s, 0), before, "{what}");
+        assert_eq!(told(s), None, "{what}");
+    };
+    is_as_before(&s, "marked");
+    mark(&mut s, &[4], 50.0);
+    is_as_before(&s, "marked before the first");
+    assert!(values(&s, 1)[0].0 < 0.0);
+    s.hide_object(1, true);
+    is_as_before(&s, "hidden");
+    s.choose_object(1);
+    s.show(4);
+    s.remove_point();
+    is_as_before(&s, "a point removed");
+    s.restart_object(1);
+    is_as_before(&s, "started again");
+    mark(&mut s, &[2, 9], 50.0);
+    is_as_before(&s, "marked again");
+    s.remove_object(1);
+    is_as_before(&s, "removed");
+}
+
+#[test]
+fn removing_the_first_object_says_where_the_second_is_measured_from() {
+    let mut s = both(&[10, 15], &[12, 18]);
+    let before = values(&s, 1);
+    s.remove_object(0);
+    assert_eq!(told(&s).as_deref(), Some(REMOVED));
+    assert_eq!(values(&s, 0)[0], (0.0, 0.0));
+    // Going back moves it too, so what was said is put right.
+    s.undo();
+    assert_eq!((told(&s).as_deref(), values(&s, 1)), (Some(BACK), before));
+    s.redo();
+    assert_eq!(told(&s).as_deref(), Some(REMOVED));
+}
+
+#[test]
+fn a_first_or_earlier_point_of_the_first_object_moves_the_second() {
+    let mut s = session();
+    set_length(&mut s, "1");
+    s.add_object();
+    mark(&mut s, &[12, 18], 50.0);
+    assert_eq!(told(&s), None);
+    s.choose_object(0);
+    mark(&mut s, &[14, 16], 0.0);
+    assert_eq!(told(&s).as_deref(), Some(BACK));
+    s.set_curve(Some(Model::Line));
+    assert_eq!(told(&s), None);
+    mark(&mut s, &[10], 0.0);
+    assert_eq!(told(&s).as_deref(), Some(NEW));
+    s.undo();
+    assert_eq!(told(&s).as_deref(), Some(NEW));
+}
+
+/// Looking about is no reason to stop saying it, and the next change is.
+#[test]
+fn it_is_said_until_the_next_change() {
+    let mut s = both(&[10, 15], &[12, 18]);
+    s.add_object();
+    mark(&mut s, &[13], 90.0);
+    s.remove_object(0);
+    let others = "The other objects are now measured from the first point of Object B, because \
+                  you removed Object A.";
+    assert_eq!(told(&s).as_deref(), Some(others));
+    s.choose_object(0);
+    s.show(12);
+    assert_eq!(told(&s).as_deref(), Some(others));
+    s.set_curve(Some(Model::Line));
+    assert_eq!(told(&s), None);
+}
+
+#[test]
+fn starting_the_first_object_again_moves_the_zero_away_and_back() {
+    let mut s = both(&[10, 15], &[12, 18]);
+    s.restart_object(0);
+    let away = "Object B is now measured from its own first point, because Object A has no points \
+                now.";
+    assert_eq!(told(&s).as_deref(), Some(away));
+    // Still there after the last of several clicks, when the graph is looked at.
+    mark(&mut s, &[8, 11, 14], 0.0);
+    assert_eq!(told(&s).as_deref(), Some(BACK));
+}
+
+#[test]
+fn moving_the_first_point_of_the_first_object_is_told_for_the_second() {
+    let mut s = both(&[10, 15], &[12, 18]);
+    s.choose_object(0);
+    s.show(10);
+    s.use_tool(Some(Tool::Mark));
+    s.nudge(Point::new(1.0, 0.0));
+    s.use_tool(None);
+    assert_eq!(told(&s).as_deref(), Some(NEW));
+    // The others of its points are no zero.
+    s.show(15);
+    s.remove_point();
+    assert_eq!(told(&s), None);
+}
+
+#[test]
+fn a_part_without_the_first_object_says_so() {
+    let mut s = both(&[10, 15], &[12, 18]);
+    let use_from = |s: &mut Session, start: usize| {
+        let range = ClipRange {
+            start,
+            end: FRAMES - 1,
+            step: 1.try_into().unwrap(),
+        };
+        s.edit("", |p| p.range = Some(range));
+    };
+    use_from(&mut s, 5);
+    assert_eq!(told(&s), None);
+    use_from(&mut s, 16);
+    let without = "Object B is now measured from its own first point, because Object A has no \
+                   points in the part you use.";
+    assert_eq!(told(&s).as_deref(), Some(without));
+}
+
+#[test]
+fn a_zero_that_the_student_placed_is_moved_by_no_object() {
+    let mut s = both(&[10, 15], &[12, 18]);
+    s.move_zero(Point::new(7.0, 8.0));
+    assert_eq!(told(&s), None);
+    s.settle();
+    s.undo();
+    assert_eq!(told(&s), None);
+    s.redo();
+    // Only the times still count from a first point.
+    s.remove_object(0);
+    let timed = "Object B is now timed from its own first point, because you removed Object A.";
+    assert_eq!(told(&s).as_deref(), Some(timed));
+}
+
+#[test]
+fn one_object_is_never_told_where_it_is_measured_from() {
+    let mut s = session();
+    set_length(&mut s, "1");
+    mark(&mut s, &[10, 15, 4], 0.0);
+    s.show(4);
+    s.remove_point();
+    assert_eq!(told(&s), None);
+    s.restart_object(0);
+    mark(&mut s, &[3], 0.0);
+    assert_eq!(told(&s), None);
+}
+
+/// The saved table has every moment in order, those before zero first.
+#[test]
+fn times_before_zero_are_drawn_and_saved() {
+    let mut s = both(&[10, 15], &[4, 10, 15]);
+    let times: Vec<f64> = s.graph().dots.iter().map(|dot| dot.time).collect();
+    assert!((times[0] + 0.1).abs() < 1e-9, "{times:?}");
+    assert!(times.is_sorted());
+    assert_eq!(s.clock(4), "−0.100 s");
+    s.show_time(-0.1);
+    assert_eq!(s.frame(), 4);
+    let table = s.table_to_save();
+    let time = |row: usize| table.columns()[2].value(row).unwrap().value();
+    let saved: Vec<f64> = (0..table.rows()).map(time).collect();
+    assert_eq!(saved.len(), 3);
+    assert!(
+        (saved[0] + 0.1).abs() < 1e-9 && saved.is_sorted(),
+        "{saved:?}"
+    );
+    s.set_curve(Some(Model::Line));
+    s.set_stretch(Some((-0.1, 0.0)));
+    let fitted = s.object().fit.unwrap().between;
+    assert_eq!(fitted, Some((4.0 / RATE, 10.0 / RATE)));
+}

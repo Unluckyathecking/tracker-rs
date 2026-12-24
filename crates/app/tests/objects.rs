@@ -4,7 +4,7 @@ mod balls;
 #[allow(dead_code, reason = "not every test needs all that a person can do")]
 mod person;
 
-use eframe::egui::{Key, Modifiers, pos2};
+use eframe::egui::{Key, Modifiers, pos2, vec2};
 use egui_kittest::kittest::Queryable;
 use person::{LAPTOP, LAPTOP_AT_200, Person};
 use std::path::PathBuf;
@@ -98,6 +98,35 @@ fn a_second_object_takes_two_clicks() {
     std::fs::remove_dir_all(&folder).unwrap();
 }
 
+/// The row of names must not close what was open with one object.
+#[test]
+fn a_second_object_leaves_the_explanations_open() {
+    let folder = new_folder("open");
+    let clip = balls::two_balls(&folder, FRAMES, places);
+    let mut person = Person::at(LAPTOP);
+    follow_one(&mut person, &clip);
+    let is_open = |person: &mut Person<'_>, height: f32| {
+        person.window.set_size(vec2(LAPTOP.x, height));
+        person.look();
+        person.sees("± gives a 95 % interval")
+    };
+    let mut height = LAPTOP.y;
+    while is_open(&mut person, height - 8.0) {
+        height -= 8.0;
+    }
+    // Just tall enough for one, but for what rounding does to a row.
+    let height = height + 4.0;
+    assert!(
+        is_open(&mut person, height) && height < LAPTOP.y,
+        "{height}"
+    );
+    person.click("Add another object");
+    person.click_on_video(places(0.0)[1]);
+    person.wait("tracking to end", |p| p.is_tracked());
+    assert!(is_open(&mut person, height), "{height}");
+    std::fs::remove_dir_all(&folder).unwrap();
+}
+
 #[test]
 fn objects_are_chosen_named_hidden_and_removed() {
     let folder = new_folder("menu");
@@ -142,7 +171,12 @@ fn objects_are_chosen_named_hidden_and_removed() {
         assert_eq!(names(&person), ["Object B"]);
         assert_eq!(person.session().chosen_object().look, 1);
         assert_eq!(person.session().object().marks.len(), FRAMES);
+        let moved =
+            "Object B is now measured from its own first point, because you removed Trolley.";
+        assert!(person.sees(moved), "at {size}");
         person.press_with(Modifiers::COMMAND, Key::Z);
+        assert!(!person.sees(moved), "at {size}");
+        assert!(person.sees("Object B is now measured from the first point of Trolley."));
         assert_eq!(names(&person), ["Trolley", "Object B"]);
         assert_both_are_right(&person);
     }

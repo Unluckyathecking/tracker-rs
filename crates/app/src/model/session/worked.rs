@@ -1,7 +1,8 @@
 //! The graph's numbers, worked out again only when something they depend on changes.
 
-use super::Session;
 use super::objects::{self, Listed, SHOWN};
+use super::zero::Basis;
+use super::{Aim, Session};
 use tracker_core::analysis::Analysis;
 use tracker_core::fit::Fit;
 
@@ -19,6 +20,8 @@ pub(super) struct Worked {
     pub objects: Vec<Listed>,
     /// The other objects that have marks, by their place in the project.
     pub others: Vec<Other>,
+    /// What all of them are measured from.
+    basis: Basis,
 }
 
 #[derive(Clone, Debug)]
@@ -51,6 +54,9 @@ impl Session {
             None => (None, Vec::new()),
         };
         let unchecked = object.fit.and_then(|choice| analysis.unchecked(choice));
+        let objects = objects::listed(self.project());
+        let basis = Basis::of(self.project(), &objects);
+        self.tell_if_moved(&basis);
         self.worked = Worked {
             of,
             analysis,
@@ -58,9 +64,23 @@ impl Session {
             fit,
             fit_notes,
             unchecked,
-            objects: objects::listed(self.project()),
+            objects,
             others: self.work_out_others(),
+            basis,
         };
+    }
+
+    /// Say so if a change has moved the zero of other objects, until the next change made
+    /// with the graph in sight. Clicks on the video go on before anybody reads it.
+    fn tell_if_moved(&mut self, now: &Basis) {
+        let revision = self.history.revision();
+        if self.worked.of.is_none_or(|(before, _)| before == revision) {
+            return;
+        }
+        let moved = now.moved_since(&self.worked.basis);
+        if moved.is_some() || (self.is_settled() && self.aim() == Aim::Nothing) {
+            self.moved = moved;
+        }
     }
 
     /// What is wrong with the scale or the axes is wrong for all, and told once.
