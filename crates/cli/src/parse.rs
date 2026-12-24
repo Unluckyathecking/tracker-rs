@@ -105,7 +105,7 @@ pub fn fit(text: &str) -> Result<FitChoice, String> {
         .into_iter()
         .find(|m| m.name().eq_ignore_ascii_case(&wanted))
         .ok_or_else(|| {
-            format!("`{curve}` is not line, parabola, sine, damped-sine or exponential")
+            format!("`{curve}` is not line, parabola, sine, damped-sine, exponential or cubic")
         })?;
     Ok(FitChoice {
         axis,
@@ -144,7 +144,7 @@ mod tests {
             assert!(scale(&unit).unwrap_err().contains("letters"), "{unit}");
         }
         assert!(fit("z=line").is_err());
-        assert!(fit("y=cubic").unwrap_err().contains("parabola"));
+        assert!(fit("y=zigzag").unwrap_err().contains("parabola"));
     }
 
     #[test]

@@ -81,7 +81,8 @@ fn offsets_taken_out_give_what_solving_for_them_would() {
 #[test]
 fn time_can_count_from_anywhere() {
     let mut rng = Noise::new(2);
-    let curves: [(Model, &dyn Fn(f64) -> f64); 5] = [
+    let curves: [(Model, &dyn Fn(f64) -> f64); 6] = [
+        (Model::Cubic, &|t| throw(t) + t * t * t),
         (Model::Line, &|t| 0.2 + 1.5 * t),
         (Model::Parabola, &throw),
         (Model::Sine, &|t| 0.1 + 0.3 * (4.0 * t + 1.0).sin()),

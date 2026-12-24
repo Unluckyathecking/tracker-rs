@@ -19,6 +19,7 @@ pub enum Model {
     Sine,
     DampedSine,
     Exponential,
+    Cubic,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -56,12 +57,13 @@ pub enum FitError {
 }
 
 impl Model {
-    pub const ALL: [Self; 5] = [
+    pub const ALL: [Self; 6] = [
         Self::Line,
         Self::Parabola,
         Self::Sine,
         Self::DampedSine,
         Self::Exponential,
+        Self::Cubic,
     ];
 
     pub fn name(self) -> &'static str {
@@ -71,6 +73,7 @@ impl Model {
             Self::Sine => "Sine",
             Self::DampedSine => "Damped sine",
             Self::Exponential => "Exponential",
+            Self::Cubic => "Cubic",
         }
     }
 
@@ -81,6 +84,7 @@ impl Model {
             Self::Sine => "c + A sin(2 pi t / T + p)",
             Self::DampedSine => "c + A exp(-t / tau) sin(2 pi t / T + p)",
             Self::Exponential => "c + A exp(-k t)",
+            Self::Cubic => "x0 + v0 t + a0 t^2 / 2 + j t^3 / 6",
         }
     }
 
@@ -98,6 +102,7 @@ impl Model {
                 ("tau", 0, 1),
             ],
             Self::Exponential => &[("c", 1, 0), ("A", 1, 0), ("k", 0, -1)],
+            Self::Cubic => &[("x0", 1, 0), ("v0", 1, -1), ("a0", 1, -2), ("j", 1, -3)],
         }
     }
 
@@ -110,6 +115,7 @@ impl Model {
             Self::Sine => p[0] + p[1] * (p[3] * t + p[2]).sin(),
             Self::DampedSine => p[0] + p[1] * (-p[4] * t).exp() * (p[3] * t + p[2]).sin(),
             Self::Exponential => p[0] + p[1] * (-p[2] * t).exp(),
+            Self::Cubic => p[0] + p[1] * t + p[2] * t * t / 2.0 + p[3] * t.powi(3) / 6.0,
         }
     }
 }
@@ -346,6 +352,7 @@ mod tests {
         check(Model::Sine, &[0.1, 0.3, 1.0, 1.4], 90);
         check(Model::DampedSine, &[0.1, 0.3, 1.0, 0.8, 2.5], 120);
         check(Model::Exponential, &[1.0, -0.8, 2.0], 60);
+        check(Model::Cubic, &[0.2, 4.0, -9.81, 6.0], 30);
     }
 
     #[test]

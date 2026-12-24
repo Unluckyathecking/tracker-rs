@@ -54,7 +54,7 @@ pub struct Options {
     /// How many points each speed and acceleration is worked out from
     #[arg(long, value_name = "POINTS", value_parser = parse::window, default_value_t = DEFAULT_WINDOW)]
     smooth: usize,
-    /// Fit a curve to x or y: line, parabola, sine, damped-sine or exponential
+    /// Fit a curve to x or y: line, parabola, sine, damped-sine, exponential or cubic
     #[arg(long, value_name = "AXIS=CURVE", value_parser = parse::fit)]
     fit: Option<FitChoice>,
     /// Where to write the table

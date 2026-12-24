@@ -33,6 +33,7 @@ pub fn curve_name(model: Model) -> &'static str {
         Model::Sine => "Sine wave",
         Model::DampedSine => "Fading sine wave",
         Model::Exponential => "Exponential",
+        Model::Cubic => "Cubic",
     }
 }
 
@@ -44,6 +45,7 @@ pub fn curve_hint(model: Model) -> &'static str {
         Model::Sine => "For something that swings or bounces on a spring",
         Model::DampedSine => "For a swing that dies away",
         Model::Exponential => "For something that slows towards a limit",
+        Model::Cubic => "For an acceleration that changes steadily",
     }
 }
 
@@ -62,6 +64,7 @@ pub fn equation(model: Model, axis: Axis) -> String {
         Model::Sine => format!("{s} = c + A sin(2π t / T + p)"),
         Model::DampedSine => format!("{s} = c + A exp(−t / τ) sin(2π t / T + p)"),
         Model::Exponential => format!("{s} = c + A exp(−k t)"),
+        Model::Cubic => format!("{s} = {s}0 + v0 t + ½ a0 t² + ⅙ j t³"),
     }
 }
 
@@ -80,6 +83,12 @@ pub fn parameters(fit: &Fit, axis: Axis, length: &str) -> Vec<(&'static str, Str
             "Fading time",
         ],
         Model::Exponential => &["Final position", "Distance to go", "Rate"],
+        Model::Cubic => &[
+            "Start position",
+            "Start velocity",
+            "Start acceleration",
+            "Change of acceleration",
+        ],
     };
     let names = fit.model.parameters();
     words
@@ -103,7 +112,7 @@ pub fn main_parameter(model: Model) -> usize {
     match model {
         Model::Line => 1,
         Model::Parabola | Model::Exponential => 2,
-        Model::Sine | Model::DampedSine => 3,
+        Model::Sine | Model::DampedSine | Model::Cubic => 3,
     }
 }
 

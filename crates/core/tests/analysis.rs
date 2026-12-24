@@ -133,6 +133,7 @@ fn curved(model: Model, t: f64) -> f64 {
         Model::Sine => 300.0 + 80.0 * (5.0 * t + 0.5).sin(),
         Model::DampedSine => 300.0 + 80.0 * (-0.4 * t).exp() * (5.0 * t + 0.5).sin(),
         Model::Exponential => 300.0 - 200.0 * (-1.5 * t).exp(),
+        Model::Cubic => 50.0 + 90.0 * t + 60.0 * t * t + 10.0 * t * t * t,
     }
 }
 

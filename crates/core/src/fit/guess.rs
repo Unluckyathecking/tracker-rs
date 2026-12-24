@@ -16,6 +16,11 @@ pub fn start(model: Model, data: &[Datum]) -> Option<DVector<f64>> {
     match model {
         Model::Line => linear(data, &[&|_| 1.0, &|t| t]).map(|(c, _)| c),
         Model::Parabola => linear(data, &[&|_| 1.0, &|t| t, &|t| t * t / 2.0]).map(|(c, _)| c),
+        Model::Cubic => linear(
+            data,
+            &[&|_| 1.0, &|t| t, &|t| t * t / 2.0, &|t| t.powi(3) / 6.0],
+        )
+        .map(|(c, _)| c),
         Model::Sine => wave(data, span).map(|w| w.parameters(4)),
         Model::DampedSine => damped_wave(data, span).map(|w| w.parameters(5)),
         Model::Exponential => (-20..=20)

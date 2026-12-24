@@ -35,6 +35,17 @@ pub fn moved(
             change[(2, 3)] = -s;
         }
         Model::Exponential => {}
+        Model::Cubic => {
+            q[0] = p[0] - p[1] * s + p[2] * s * s / 2.0 - p[3] * s.powi(3) / 6.0;
+            q[1] = p[1] - p[2] * s + p[3] * s * s / 2.0;
+            q[2] = p[2] - p[3] * s;
+            change[(0, 1)] = -s;
+            change[(0, 2)] = s * s / 2.0;
+            change[(0, 3)] = -s.powi(3) / 6.0;
+            change[(1, 2)] = -s;
+            change[(1, 3)] = s * s / 2.0;
+            change[(2, 3)] = -s;
+        }
     }
     // Size at the new zero of a curve that fades.
     let rate = match model {
