@@ -46,6 +46,8 @@ const NEARER: &str = "The object went much nearer to the middle of the picture t
      beside the motion.";
 const FEW: &str = "With only five marks on the ruler, a rough click can go unnoticed. More marks \
      are safer.";
+const CHECK_ENDS: &str = "Try more marks, along more of the ruler, and check the first and last \
+     up close: every length now depends on those two.";
 const EDGE_REPLACES_MARKS: &str = "The straight edge now corrects the lens, so the marks between \
      the two ends of the ruler were removed.";
 
@@ -195,14 +197,13 @@ impl Calibration {
             Judged::Ends { more: 0, uneven } => Some(match uneven {
                 Some(share) => format!(
                     "{UNEVEN}, {}, but they do not settle how to correct it. Only the two ends \
-                     were used, so lengths could be out by about as much. Try marks along more \
-                     of the ruler.",
+                     were used, so lengths could be out by about as much. {CHECK_ENDS}",
                     percent(share)
                 ),
-                None => "The marks on the ruler do not settle whether the picture is bent or \
-                         tilted, so only the two ends were used. Try marks along more of the \
-                         ruler."
-                    .into(),
+                None => format!(
+                    "The marks on the ruler do not settle whether the picture is bent or tilted, \
+                     so only the two ends were used. {CHECK_ENDS}"
+                ),
             }),
             Judged::Ends { more, .. } => {
                 let more = if more == 1 {
