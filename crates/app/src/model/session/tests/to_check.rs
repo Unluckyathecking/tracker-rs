@@ -43,7 +43,7 @@ fn an_arrow_key_shows_a_place_to_check_before_it_moves_it() {
 /// Until then nobody knows whether the numbers of the curve are right.
 #[test]
 fn a_curve_through_places_to_check_says_so_before_anything_else() {
-    const WHY: &str = "The curve uses 5 places that have not been checked. ";
+    const WHY: &str = "The curve uses 5 unchecked places. ";
     let mut s = lost();
     let says = |s: &Session| s.warnings().iter().any(|w| w.starts_with(WHY));
     let ask = "Check the last 5 places before this.";

@@ -64,7 +64,7 @@ fn it_comes_before_the_places_to_check_and_both_are_told() {
     s.set_curve(Some(Model::Line));
     let warnings = s.warnings();
     assert_eq!(warnings[0], Doubt::HardlyMoved.to_string());
-    let next = "The curve uses 5 places that have not been checked.";
+    let next = "The curve uses 5 unchecked places.";
     assert!(warnings[1].starts_with(next), "{warnings:?}");
 }
 
@@ -75,6 +75,6 @@ fn a_few_places_before_a_loss_are_to_be_checked_instead() {
     s.set_curve(Some(Model::Line));
     assert_eq!(told(&s), 0);
     assert_eq!(s.project().to_check(0), [1, 2, 3]);
-    let first = "The curve uses 3 places that have not been checked.";
+    let first = "The curve uses 3 unchecked places.";
     assert!(s.warnings()[0].starts_with(first), "{:?}", s.warnings());
 }
