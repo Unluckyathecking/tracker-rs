@@ -74,10 +74,9 @@ fn buttons(ui: &mut Ui, session: &mut Session) {
 
 fn clock(ui: &mut Ui, session: &Session, screen: &Screen) {
     let frame = screen.shown().unwrap_or(0);
-    let text = format!("{:.3} s", session.clip.time(frame));
-    let text = RichText::new(text).monospace();
+    let text = RichText::new(session.clock(frame)).monospace();
     let hint = format!("Frame {} of {}", frame + 1, session.clip.times.len());
-    ui.add_sized(vec2(68.0, 20.0), Label::new(text))
+    ui.add_sized(vec2(80.0, 20.0), Label::new(text))
         .on_hover_text(hint);
 }
 

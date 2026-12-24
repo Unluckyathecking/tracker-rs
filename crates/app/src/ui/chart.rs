@@ -3,10 +3,10 @@
 use super::results;
 use super::screen::Screen;
 use super::theme::{is_short, palette};
-use super::widgets::{Handle, arrows, handle, keep_arrows};
+use super::widgets::{Handle, arrows, fits, handle, keep_arrows};
 use crate::model::{Dot, End, Graph, Kind, Session, told};
 use eframe::egui::{
-    CentralPanel, Color32, ComboBox, Frame, Label, Margin, Panel, Rangef, RichText, Role, Shape,
+    CentralPanel, Color32, ComboBox, FontId, Frame, Margin, Panel, Rangef, RichText, Role, Shape,
     Stroke, Ui, WidgetInfo, pos2, vec2,
 };
 use egui_plot::{
@@ -22,7 +22,7 @@ pub fn show(ui: &mut Ui, session: &mut Session, screen: &mut Screen) {
     let now = graph.dots.iter().find(|d| Some(d.frame) == shown).copied();
     ui.horizontal(|ui| {
         choose(ui, session);
-        readout(ui, &graph, now);
+        readout(ui, session, &graph, now);
     });
     let short = is_short(ui);
     let room = ui.available_height();
@@ -69,24 +69,28 @@ fn choose(ui: &mut Ui, session: &mut Session) {
     }
 }
 
-/// The value at the frame on show. Its time is beside the tape.
-fn readout(ui: &mut Ui, graph: &Graph, now: Option<Dot>) {
-    // The menus beside it already say what it is.
-    let named = ui.available_width() > 190.0;
-    let text = match now {
-        Some(Dot { value, sigma, .. }) => {
+/// The time and value at the frame on show, or as much of it as there is room for.
+/// The time is beside the tape as well, and the menus say what the value is of.
+fn readout(ui: &mut Ui, session: &Session, graph: &Graph, now: Option<Dot>) {
+    let all = match now {
+        Some(Dot {
+            frame,
+            value,
+            sigma,
+            ..
+        }) => {
             let value = told(Measured { value, sigma }, &graph.unit);
-            if named {
-                format!("{} = {value}", graph.symbol)
-            } else {
-                value
-            }
+            let named = format!("{} = {value}", graph.symbol);
+            let time = session.clock(frame);
+            [format!("t = {time}, {named}"), named, value]
         }
-        None => "No point in this frame".into(),
+        None => ["No point in this frame", "No point here", "No point"].map(String::from),
     };
-    let size = if named { 13.5 } else { 12.5 };
-    let text = RichText::new(text).size(size).color(palette(ui).ink);
-    ui.add(Label::new(text).truncate());
+    let font = FontId::proportional(13.0);
+    let room = ui.available_width();
+    let fitting = all.iter().find(|text| fits(ui, text, font.clone(), room));
+    let text = fitting.unwrap_or(&all[2]);
+    ui.label(RichText::new(text).font(font).color(palette(ui).ink));
 }
 
 fn plot(ui: &mut Ui, graph: &Graph, now: Option<Dot>) -> PlotResponse<()> {
