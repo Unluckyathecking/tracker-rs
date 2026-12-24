@@ -21,11 +21,14 @@ const VIDEOS: [&str; 14] = [
 #[derive(Clone, Copy, Debug)]
 pub struct Question {
     request: Request,
+    /// Counts the clips opened, as there may be another by the time of the answer.
+    clip: u64,
 }
 
 impl Question {
-    pub fn new(request: Request, _desk: &Desk) -> Self {
-        Self { request }
+    pub fn new(request: Request, desk: &Desk) -> Self {
+        let clip = desk.opened();
+        Self { request, clip }
     }
 
     /// Do what the user chose, if anything.
@@ -34,6 +37,12 @@ impl Question {
             desk.nothing_chosen();
             return;
         };
+        let saves = [Request::AskWhereToSave, Request::AskWhereToPutTable];
+        if saves.contains(&self.request) && self.clip != desk.opened() {
+            return desk.refuse_to_save(
+                "Not saved: the name was chosen for the clip that was open before.".into(),
+            );
+        }
         match self.request {
             Request::AskWhatToOpen | Request::AskForVideo => desk.open_file(path),
             Request::AskWhereToSave => save(desk, path, PROJECT_ENDING, Desk::save_to),
