@@ -159,6 +159,49 @@ fn points_that_are_not_used_are_empty_on_the_video() {
 }
 
 #[test]
+fn a_fitted_stretch_outside_the_part_gives_way_and_comes_back() {
+    for size in [LAPTOP_AT_200, LAPTOP] {
+        let mut person = Person::at(size);
+        graph_the_sample(&mut person);
+        person.click("Parabola");
+        let ends = ["Start of the fitted part", "End of the fitted part"];
+        let [from, to] = ends.map(|end| person.find(end));
+        person.drag_slowly(to, from.lerp(to, 0.3));
+        let stretch = person.session().fitted_stretch();
+        assert!(stretch.unwrap().1 < person.session().clip.time(30));
+
+        drag_end(&mut person, START, 0, 30);
+        // The handles say that all of it is fitted now.
+        let [start, end] = ends.map(|end| person.find(end));
+        assert!((start.x - from.x).abs() < 40.0 && (end.x - to.x).abs() < 40.0);
+        assert!((gravity(&person) / demo::G - 1.0).abs() < 0.05, "at {size}");
+        assert!(!person.sees("at least 4 points"), "at {size}");
+        person.click(MENU);
+        person.click("Use the whole clip");
+        assert_eq!(person.session().fitted_stretch(), stretch);
+    }
+}
+
+#[test]
+fn only_points_in_the_part_are_counted_and_the_others_stay() {
+    let mut person = Person::at(LAPTOP);
+    graph_the_sample(&mut person);
+    drag_end(&mut person, END, LAST, 40);
+    person.click_at(on_tape(&person, 30));
+    see_picture(&mut person);
+    let at = person.find("It went wrong here");
+    person.window.hover_at(at);
+    person.window.run_steps(120);
+    assert!(person.sees("from this frame to the end of the part you use"));
+    person.click("It went wrong here");
+    let left = Vec::from_iter((0..30).chain(41..=LAST));
+    let marks = &person.session().object().marks;
+    assert_eq!(Vec::from_iter(marks.keys().copied()), left);
+    person.click("Mark by hand");
+    assert!(person.sees("30 points so far."));
+}
+
+#[test]
 fn the_picture_follows_the_handle_while_it_is_held() {
     let mut person = Person::at(LAPTOP);
     open_sample(&mut person);
@@ -297,7 +340,8 @@ fn the_part_and_time_zero_are_saved_and_the_table_agrees_with_the_graph() {
     person.wait("saving", |p| !p.session().is_unsaved() && table.is_file());
     let dots = person.session().graph().dots;
     let rows = rows(&table);
-    assert_eq!(rows.len(), 34);
+    assert_eq!((dots.len(), rows.len()), (34, 34));
+    assert!(rows.contains(&(20, 0.0)));
     for (dot, (frame, time)) in dots.iter().zip(&rows) {
         assert_eq!(dot.frame, *frame);
         assert!((dot.time - time).abs() < 1e-3, "{} {time}", dot.time);
@@ -313,6 +357,10 @@ fn the_part_and_time_zero_are_saved_and_the_table_agrees_with_the_graph() {
         ((12, 45), 12)
     );
     assert_eq!(person.session().clock(20), "0.000 s");
+    person.click(MENU);
+    person.click("Time zero at the first point");
+    assert_eq!(person.session().clock(12), "0.000 s");
+    assert_eq!(person.session().graph().dots[0].time, 0.0);
     person.click(MENU);
     person.click("Use the whole clip");
     assert_eq!(used(&person).len(), demo::FRAMES);

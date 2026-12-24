@@ -96,7 +96,7 @@ fn readout(ui: &mut Ui, session: &Session, graph: &Graph, now: Option<Dot>) {
             let time = session.clock(frame);
             [format!("t = {time}, {named}"), named, value]
         }
-        None if !session.is_in_part(session.frame()) => {
+        None if !session.uses(session.frame()) => {
             ["This frame is not used", "Not used", "Not used"].map(String::from)
         }
         None => ["No point in this frame", "No point here", "No point"].map(String::from),

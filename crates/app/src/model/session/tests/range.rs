@@ -270,3 +270,62 @@ fn leaving_out_every_point_says_how_to_get_them_back() {
     assert!(used(&s).is_empty());
     assert!(s.too_few_points().contains("Move an end on the tape"));
 }
+
+#[test]
+fn few_points_are_not_said_to_be_left_out_when_all_are_used() {
+    let mut s = session();
+    s.skip_length();
+    s.use_tool(Some(Tool::Mark));
+    s.click(0, place(0));
+    s.click(2, place(2));
+    s.move_part(End::Second, 40);
+    assert_eq!((s.points_used(), s.is_trimmed()), (2, true));
+    assert!(!s.too_few_points().contains("left out"));
+    s.move_part(End::First, 2);
+    assert_eq!(s.points_used(), 1);
+    assert!(!s.too_few_points().contains("Most"));
+    s.move_part(End::First, 3);
+    assert!(s.too_few_points().contains("Most"));
+}
+
+#[test]
+fn a_fitted_stretch_outside_the_part_waits_until_it_is_back() {
+    let mut s = finished();
+    s.set_curve(Some(Model::Line));
+    s.set_stretch(Some((0.0, 0.3)));
+    let (stretch, slope) = (s.fitted_stretch(), parameter(&s, 1));
+    s.move_part(End::First, 30);
+    let dots = s.graph().dots;
+    let ends = (dots[0].time, dots.last().unwrap().time);
+    assert_eq!(s.fitted_stretch(), Some(ends));
+    assert!(matches!(s.fit(), Some((_, Ok(_)))));
+    s.use_whole_clip();
+    assert_eq!((s.fitted_stretch(), parameter(&s, 1)), (stretch, slope));
+}
+
+#[test]
+fn the_end_stays_at_or_after_the_first_frame_that_can_be_used() {
+    let mut opened = crate::model::testing::opened();
+    opened.project.range = Some(ClipRange {
+        start: 1,
+        end: LAST,
+        step: NonZeroUsize::new(3).unwrap(),
+    });
+    let mut s = Session::new(opened);
+    s.show(0);
+    s.end_here();
+    assert_eq!(s.used_part(), (1, 1));
+}
+
+#[test]
+fn a_click_that_waits_is_forgotten_when_an_end_shows_another_frame() {
+    let mut s = session();
+    s.skip_length();
+    s.show(10);
+    s.click(10, place(10));
+    assert!(s.is_looking());
+    s.move_part(End::First, 10);
+    assert!(s.is_looking());
+    s.move_part(End::First, 12);
+    assert!(!s.is_looking());
+}

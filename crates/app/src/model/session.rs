@@ -391,7 +391,8 @@ impl Session {
 
     /// Why there is no graph yet.
     pub fn too_few_points(&self) -> &'static str {
-        if self.is_trimmed() && self.object().marks.len() > 1 {
+        let is_most = 2 * self.points_used() < self.object().marks.len();
+        if self.is_trimmed() && is_most {
             "Most of the points are left out. Move an end on the tape to use them."
         } else {
             "The graph starts after a few points."

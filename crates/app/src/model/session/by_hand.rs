@@ -65,8 +65,13 @@ impl Session {
     /// Go back to the mark before this frame, to look at it or put it again.
     pub fn back(&mut self) {
         self.pause();
-        let before = self.object().marks.range(..self.frame).next_back();
-        let frame = before.map_or(self.frame.saturating_sub(self.every()), |(f, _)| *f);
+        let mut before = self.object().marks.range(..self.frame);
+        let frame = before
+            .rfind(|(frame, _)| self.is_in_part(**frame))
+            .map_or_else(
+                || self.nearest_used(self.frame.saturating_sub(self.every())),
+                |(frame, _)| *frame,
+            );
         self.show(frame);
     }
 
@@ -77,7 +82,8 @@ impl Session {
         if !self.is_settled() {
             return;
         }
-        let last = self.object().marks.range(..=self.frame).next_back();
+        let mut before = self.object().marks.range(..=self.frame);
+        let last = before.rfind(|(frame, _)| self.is_in_part(**frame));
         let Some((frame, mark)) = last.map(|(frame, mark)| (*frame, *mark)) else {
             return;
         };

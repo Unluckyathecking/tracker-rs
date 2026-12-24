@@ -24,6 +24,17 @@ impl Session {
         (start..=end).contains(&frame)
     }
 
+    /// Whether a point in this frame counts. Projects from elsewhere can use only every
+    /// nth frame.
+    pub fn uses(&self, frame: usize) -> bool {
+        self.project().range.is_none_or(|range| range.uses(frame))
+    }
+
+    pub fn points_used(&self) -> usize {
+        let frames = self.object().marks.keys();
+        frames.filter(|frame| self.uses(**frame)).count()
+    }
+
     /// Whether some of the clip is left out at an end.
     pub fn is_trimmed(&self) -> bool {
         let (start, end) = self.used_part();
@@ -43,7 +54,10 @@ impl Session {
         };
         self.pause();
         // Not with `show`, which would make each frame passed a change of its own.
-        self.frame = frame;
+        if frame != self.frame {
+            self.frame = frame;
+            self.leave_frame();
+        }
         self.resizing = None;
     }
 
@@ -99,6 +113,7 @@ impl Session {
         let first = self.used_part().0 % step.get();
         let past = start.saturating_sub(first) % step.get();
         let start = start.max(first) - past;
+        let end = end.max(start);
         let is_all = step == NonZeroUsize::MIN && (start, end) == (0, self.clip.last());
         let range = (!is_all).then_some(ClipRange { start, end, step });
         if range != self.project().range {

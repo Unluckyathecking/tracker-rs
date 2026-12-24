@@ -142,7 +142,7 @@ fn points(ui: &Ui, session: &Session, screen: &Screen, view: View) {
         let fill = looks::colour(ui, object.look).gamma_multiply(strength);
         for (frame, mark) in marks {
             let at = view.to_screen(mark.pixel);
-            let (outer, inner, middle) = if session.is_in_part(*frame) {
+            let (outer, inner, middle) = if session.uses(*frame) {
                 (edge, fill, 2.4)
             } else {
                 // Empty, as it is not on the graph.
