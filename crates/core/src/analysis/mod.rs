@@ -15,7 +15,7 @@ use crate::calibration::{CLICK_SIGMA, CalibrationError, Mapping};
 use crate::fit::{Datum, Doubt, Fit, FitError, fit_runs_from};
 use crate::geom::{Cov2, Measured, Point};
 use crate::kinematics::{State, Vector};
-use crate::project::{Axis, FitChoice, Mark, Project, TrackedObject};
+use crate::project::{Axis, FitChoice, Mark, Project, TrackedObject, may_be_wrong};
 use std::collections::BTreeMap;
 use zero::ZeroError;
 
@@ -35,6 +35,8 @@ pub struct Row {
     /// its own click. [`Analysis::value`] also holds the errors of the clicks that a place
     /// and its zero were followed from, which are always taken on trust.
     pub assumed: Option<f64>,
+    /// Following may have got it wrong, and nobody has looked; see [`Project::to_check`].
+    pub to_check: bool,
     /// Points with the same number share the error of one click.
     pub run: Option<u32>,
     /// That error. None for places that share it with no other.
@@ -77,7 +79,7 @@ impl Project {
     pub fn analyse(&self, object: &TrackedObject) -> Result<Analysis, CalibrationError> {
         let mapping = self.mapping()?;
         let used = runs::used(self, object, &mapping);
-        let rows = runs::rows(self, &used.points, &mapping);
+        let rows = runs::rows(self, object, &used.points, &mapping);
         Ok(Analysis {
             notes: notes::notes(self, object, &used, &rows),
             zero: ZeroError::new(self, object, &mapping, &rows),
@@ -195,6 +197,26 @@ impl Analysis {
         let runs = self.runs(choice);
         let times = || runs.iter().flatten().map(|row| row.state.time);
         Some((times().reduce(f64::min)?, times().reduce(f64::max)?))
+    }
+
+    /// What to show as a warning beside a curve while any place that it uses is still to be
+    /// checked.
+    pub fn unchecked(&self, choice: FitChoice) -> Option<String> {
+        let runs = self.runs(choice);
+        // A later run of one point tells the curve nothing.
+        let used = runs.iter().enumerate();
+        let used = used.filter(|(k, run)| *k == 0 || run.len() > 1);
+        let count = used
+            .flat_map(|(_, run)| run)
+            .filter(|row| row.to_check)
+            .count();
+        let places = match count {
+            0 => return None,
+            1 => "a place that has".to_owned(),
+            n => format!("{n} places that have"),
+        };
+        let wrong = may_be_wrong(count);
+        Some(format!("The curve uses {places} not been checked. {wrong}"))
     }
 
     /// The rows that a curve is drawn through, by run. It goes through the first, the

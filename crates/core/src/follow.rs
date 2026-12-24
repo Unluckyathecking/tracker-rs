@@ -202,9 +202,12 @@ impl Project {
     /// even if this run then stops early: it may have been the wrong object. Places
     /// put by hand stay, as they correct the tracking, unless the user has now
     /// clicked the object in that very frame.
+    ///
+    /// Around a miss, places are marked for the user to check; see [`Project::to_check`].
     pub fn record(&mut self, object: usize, step: &Step) {
         let by_hand = |mark: &Mark| mark.run.is_none();
         let old = self.objects[object].marks.get(&step.frame);
+        let is_corrected = old.is_some_and(by_hand);
         match step.found {
             Ok(mark) if mark.is_click() => {
                 self.put(object, step.frame, mark);
@@ -212,13 +215,24 @@ impl Project {
                 let ahead = |frame: usize| frame > step.frame && frame <= step.end;
                 object.marks.retain(|f, m| !ahead(*f) || by_hand(m));
                 object.missed.retain(|f| !ahead(*f));
+                object.to_check.retain(|f| !ahead(*f));
             }
-            _ if old.is_some_and(by_hand) => {}
-            Ok(mark) => self.put(object, step.frame, mark),
+            Ok(_) if is_corrected => {}
+            Ok(mark) => {
+                self.put(object, step.frame, mark);
+                self.objects[object].doubt_after_miss(step.frame);
+            }
             Err(_) => {
                 let object = &mut self.objects[object];
-                object.marks.remove(&step.frame);
-                object.missed.insert(step.frame);
+                if !is_corrected {
+                    object.marks.remove(&step.frame);
+                    object.missed.insert(step.frame);
+                }
+                // Counted from the places that are left.
+                object.doubt_before_miss(step.frame);
+                // Not a place to look at, but `doubt_after_miss` has to know of it even
+                // where the user has put one, as such a frame is not in `missed`.
+                object.to_check.insert(step.frame);
             }
         }
     }

@@ -32,6 +32,10 @@ impl Line<'_> {
         if by_hand { "yes" } else { "no" }
     }
 
+    fn is_to_check(self) -> bool {
+        matches!(self, Self::Used(row) if row.to_check)
+    }
+
     /// Points left out have no uncertainty, as nothing is worked out for them.
     fn value(self, analysis: &Analysis, quantity: Quantity) -> Option<Value> {
         match (self, quantity) {
@@ -94,8 +98,12 @@ impl Analysis {
         let table = Table::new(columns).expect("every column has an entry for each line");
         let table = table.with_coverage(self.coverage());
         let left_out = (0..lines.len()).filter(|&k| matches!(lines[k], Line::LeftOut(_)));
-        left_out.fold(table, |table, k| {
+        let table = left_out.fold(table, |table, k| {
             table.with_left_out(k, true).expect("the line is there")
+        });
+        let to_check = (0..lines.len()).filter(|&k| lines[k].is_to_check());
+        to_check.fold(table, |table, k| {
+            table.with_to_check(k, true).expect("the line is there")
         })
     }
 
