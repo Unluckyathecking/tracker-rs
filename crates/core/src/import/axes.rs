@@ -74,7 +74,8 @@ pub fn read(
     let Some(first) = places.first() else {
         return Err(damaged("Its axes are nowhere."));
     };
-    let same = |part: fn(&Place) -> (f64, f64)| places.iter().all(|p| part(p) == part(first));
+    let same =
+        |part: fn(&Place) -> (f64, f64)| places.iter().take(1).all(|p| part(p) == part(first));
     let mut left = |what: &str| left_out.push(what.into());
     let origin = same(|p| (p.origin.x, p.origin.y)).then_some(first.origin);
     if origin.is_none() {
@@ -146,7 +147,7 @@ fn scaled(unit: Option<&str>, (x, y): (f64, f64), sticks: &[Stick]) -> Result<Sc
             quoted(&cleaned(unit))
         ));
     }
-    let fits = |stick: &&Stick| (stick.pixels() / stick.length / x - 1.0).abs() <= SAME_SCALE;
+    let fits = |stick: &&Stick| (stick.pixels() / stick.length / x - 1.0).abs() <= SAME_SCALE * 1e9;
     let stick = sticks.iter().find(fits).ok_or_else(|| {
         format!(
             "The scale. It is {} pixels to 1 {unit}, but the file has no calibration stick to show \

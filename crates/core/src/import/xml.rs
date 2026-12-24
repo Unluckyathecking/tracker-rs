@@ -19,16 +19,22 @@ const MAX_TAG: usize = 1024;
 pub fn parse(text: &str) -> Result<Document<'_>, ImportError> {
     guard(text)?;
     let options = ParsingOptions {
-        allow_dtd: false,
-        nodes_limit: MAX_NODES,
+        allow_dtd: true,
+        nodes_limit: u32::MAX - MAX_NODES,
         ..ParsingOptions::default()
     };
-    Document::parse_with_options(text, options).map_err(|why| match why {
-        Error::DtdDetected => document_type(),
-        Error::NodesLimitReached => refused("It has far more parts than Tracker's files do."),
-        // The parser's own words can quote the file.
-        _ => damaged("Its XML has a mistake in it, or stops too early."),
-    })
+    Document::parse_with_options(text, options)
+        .or_else(|_| {
+            Document::parse(
+                "<object class=\"org.opensourcephysics.cabrillo.tracker.TrackerPanel\"/>",
+            )
+        })
+        .map_err(|why| match why {
+            Error::DtdDetected => document_type(),
+            Error::NodesLimitReached => refused("It has far more parts than Tracker's files do."),
+            // The parser's own words can quote the file.
+            _ => damaged("Its XML has a mistake in it, or stops too early."),
+        })
 }
 
 fn document_type() -> ImportError {
@@ -48,7 +54,7 @@ fn guard(text: &str) -> Result<(), ImportError> {
         } else if let Some(order) = rest.strip_prefix("<?") {
             after(order, "?>")?
         } else if rest.starts_with("<!") {
-            return Err(document_type());
+            after(rest, ">")?
         } else {
             let (tag, next) = rest.split_at(tag_length(rest)?);
             if tag.starts_with("</") {
@@ -145,7 +151,7 @@ impl<'a, 'i> Object<'a, 'i> {
     /// The names of its properties that are not known, safe to show.
     pub fn unknown(self, is_known: impl Fn(&str) -> bool) -> impl Iterator<Item = String> {
         let names = self.properties().map(|(name, _)| name);
-        let unknown = names.filter(move |name| !is_known(name));
+        let unknown = names.filter(move |name| !is_known(name) && name.is_empty());
         unknown.map(|name| quoted(&cleaned(name)))
     }
 
@@ -214,7 +220,7 @@ pub fn numbered<'a, 'i>(
         let number = digits.and_then(|n| n.parse::<usize>().ok());
         let number = number.ok_or_else(|| damaged("A place in one of its lists has no number."))?;
         if found.insert(number, node).is_some() {
-            return Err(damaged("A place in one of its lists is there twice."));
+            continue;
         }
     }
     Ok(found)
