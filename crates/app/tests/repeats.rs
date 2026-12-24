@@ -173,6 +173,20 @@ fn an_average_of_curves_that_miss_their_points_has_no_plus_or_minus() {
     std::fs::remove_dir_all(&folder).unwrap();
 }
 
+/// Go on from a run with tilted axes and slow motion, which the next clip asks about.
+fn go_on_with_old_axes(person: &mut Person<'_>, clip: &Path) {
+    first_run(person);
+    let session = person.window.state_mut().desk.session_mut().unwrap();
+    session.turn_axes(0.1);
+    session.set_filmed_at(Some(240.0));
+    person.look();
+    person.click("Another run like this");
+    let question = person.question();
+    person.answer(question, clip);
+    person.click("Open without saving");
+    wait_for_second(person, clip);
+}
+
 /// The longest question there is leaves room for the length and its button.
 #[test]
 fn axes_and_slow_motion_from_the_last_clip_are_asked_about() {
@@ -180,16 +194,7 @@ fn axes_and_slow_motion_from_the_last_clip_are_asked_about() {
     let clip = second_throw(&folder);
     for size in [LAPTOP_AT_200, LAPTOP] {
         let mut person = Person::at(size);
-        first_run(&mut person);
-        let session = person.window.state_mut().desk.session_mut().unwrap();
-        session.turn_axes(0.1);
-        session.set_filmed_at(Some(240.0));
-        person.look();
-        person.click("Another run like this");
-        let question = person.question();
-        person.answer(question, &clip);
-        person.click("Open without saving");
-        wait_for_second(&mut person, &clip);
+        go_on_with_old_axes(&mut person, &clip);
         let project = person.session().project();
         assert_eq!(project.calibration.angle, 0.1);
         assert_eq!(project.filmed_at, Some(240.0));
@@ -200,6 +205,28 @@ fn axes_and_slow_motion_from_the_last_clip_are_asked_about() {
         person.find("Second end of the line");
         person.click("Set length");
         assert_eq!(person.session().step(), Step::Object);
+    }
+    std::fs::remove_dir_all(&folder).unwrap();
+}
+
+/// The question gets shorter at the first movement, which leaves more room for the video.
+#[test]
+fn a_new_line_begins_and_ends_where_it_was_drawn() {
+    let folder = folder("repeats-redrawn");
+    let clip = second_throw(&folder);
+    let ends = [170.0, 430.0].map(|y| Point::new(131.0, y));
+    for size in [LAPTOP_AT_200, LAPTOP] {
+        let mut person = Person::at(size);
+        go_on_with_old_axes(&mut person, &clip);
+        let before = person.on_screen(ends[0]);
+        person.drag_on_video(ends[0], ends[1]);
+        assert!(person.sees("How long is it really?"), "at {size}");
+        if size == LAPTOP_AT_200 {
+            assert_ne!(person.on_screen(ends[0]), before);
+        }
+        let (a, b) = person.session().line().expect("a line");
+        assert!(a.distance(ends[0]) < 0.01, "{a:?} at {size}");
+        assert!(b.distance(ends[1]) < 0.01, "{b:?} at {size}");
     }
     std::fs::remove_dir_all(&folder).unwrap();
 }
