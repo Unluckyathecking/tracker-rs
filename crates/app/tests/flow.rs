@@ -506,6 +506,12 @@ fn every_graph_and_dialog_can_be_drawn() {
         for dialog in ["Keyboard shortcuts", "About Open Physics Tracker"] {
             person.click("Menu");
             person.click(dialog);
+            // It must not jump away from somebody about to click.
+            let at = person.find("Close");
+            for _ in 0..6 {
+                person.window.step();
+                assert_eq!(person.find("Close"), at, "{dialog} at {size}");
+            }
             if dialog.starts_with("About") {
                 person
                     .window
