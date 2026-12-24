@@ -1,0 +1,222 @@
+//! What is said beside the average.
+
+use super::average::Average;
+use super::model::{Listed, counted, name};
+use std::collections::BTreeMap;
+use tracker_core::table::{Decimal, Value};
+
+/// With fewer runs than this, their spread says little.
+const ENOUGH: usize = 6;
+
+/// Which runs the average is of, and which it is not.
+pub fn which(list: &[Listed]) -> Vec<String> {
+    let count = counted(list).len();
+    let names = |is_one: fn(&Listed) -> bool| {
+        let names = list.iter().enumerate().filter(|(_, listed)| is_one(listed));
+        let names: Vec<String> = names.map(|(place, _)| name(place)).collect();
+        (!names.is_empty()).then(|| names.join(", "))
+    };
+    let left_out = names(|listed| listed.run.left_out);
+    let unlike = names(|listed| !listed.run.left_out && listed.unlike.is_some());
+    let average = match count {
+        0 | 1 => "An average needs two runs or more.".to_owned(),
+        n => format!("Average of {n} runs, with a 95 % interval."),
+    };
+    [
+        Some(average),
+        left_out.map(|names| format!("Left out: {names}.")),
+        unlike.map(|names| format!("Not counted: {names}. The list says why.")),
+    ]
+    .into_iter()
+    .flatten()
+    .collect()
+}
+
+/// What the ± is made of. `unit` is that of the average.
+pub fn about(average: &Average, count: usize, unit: &str) -> Vec<String> {
+    let half = |sigma: f64| {
+        // Two figures, as in the average itself.
+        let half = format!("{:.1e}", 1.96 * sigma).parse().unwrap_or(f64::NAN);
+        let half = Value::new(half, None).map(|half| half.with_unit(Decimal::Point, unit));
+        half.unwrap_or_else(|| "not known".into())
+    };
+    let random = half(average.random);
+    let random = if average.is_from_runs {
+        format!(
+            "± {random} is from the uncertainty of each run, because the runs agree better than that. More runs make it smaller."
+        )
+    } else {
+        format!("± {random} is from how much the runs differ. More runs make it smaller.")
+    };
+    let scale = (average.scale > 0.0).then(|| {
+        format!(
+            "± {} is from placing the line on the known length. More runs do not make it smaller.",
+            half(average.scale)
+        )
+    });
+    let few = (count < ENOUGH).then(|| {
+        format!(
+            "{count} runs show poorly how much runs differ, so the ± is wide. {ENOUGH} or more show it better."
+        )
+    });
+    [Some(random), scale, few].into_iter().flatten().collect()
+}
+
+/// What could make the average wrong, from the runs that count.
+pub fn warnings(list: &[Listed]) -> Vec<String> {
+    let counted = counted(list);
+    let runs = || counted.iter().map(|&place| (place, &list[place].run));
+    let mut warnings = Vec::new();
+    let misses: Vec<String> = runs()
+        .filter(|(_, run)| run.misses)
+        .map(|(place, _)| name(place))
+        .collect();
+    if !misses.is_empty() {
+        warnings.push(format!(
+            "The curve misses the points in {}. The average may be further out than its ± says.",
+            misses.join(", ")
+        ));
+    }
+    let mut clips: BTreeMap<&str, Vec<String>> = BTreeMap::new();
+    for (place, run) in runs() {
+        clips.entry(&run.clip).or_default().push(name(place));
+    }
+    for names in clips.values().filter(|names| names.len() > 1) {
+        warnings.push(format!(
+            "{} have videos of the same name. The same video twice is not a repeat.",
+            names.join(", ")
+        ));
+    }
+    let speeds: Vec<Option<f64>> = runs().map(|(_, run)| run.filmed_at).collect();
+    if speeds.windows(2).any(|two| two[0] != two[1]) {
+        warnings.push(
+            "The slow motion setting is not the same in every run. Check it in each clip.".into(),
+        );
+    }
+    let mut parts = runs().map(|(_, run)| run.in_part);
+    let first = parts.next();
+    if parts.any(|part| Some(part) != first) {
+        warnings.push(
+            "Some runs use only a part of the motion and others all of it. Choose the same part in each."
+                .into(),
+        );
+    }
+    warnings
+}
+
+/// What to check before averaging this number, by its name.
+pub fn about_start(name: &str) -> Option<&'static str> {
+    name.contains("t = 0").then_some(
+        "This number depends on where t = 0 is. It has to be the same moment in every clip, such as the moment of letting go.",
+    )
+}
+
+/// What no number here can show.
+pub fn not_covered(has_lengths: bool) -> &'static str {
+    if has_lengths {
+        "A wrong known length puts every run out in the same way, so the average cannot show it. Check in each clip that the axes and slow motion are right too."
+    } else {
+        "A wrong slow motion setting puts every run out in the same way, so the average cannot show it. Check it in each clip."
+    }
+}
+
+pub const FROZEN: &str = "Earlier runs are as they were when you went on to the next clip.";
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::tools::repeats::model::{Number, Run};
+    use tracker_core::fit::Model;
+    use tracker_core::project::Axis;
+
+    fn run(clip: &str) -> Listed {
+        let number = Number {
+            value: 2.0,
+            sigma: 0.1,
+        };
+        Listed {
+            run: Run {
+                clip: clip.into(),
+                axis: Axis::X,
+                model: Model::Line,
+                unit: "m".into(),
+                numbers: vec![number; 2],
+                scale_error: 0.01,
+                misses: false,
+                warnings: Vec::new(),
+                filmed_at: None,
+                in_part: false,
+                left_out: false,
+            },
+            unlike: None,
+        }
+    }
+
+    #[test]
+    fn a_run_left_out_is_named_beside_the_average() {
+        let mut list = vec![run("a"), run("b"), run("c"), run("d")];
+        list[1].run.left_out = true;
+        list[3].unlike = Some("Not counted.".into());
+        assert_eq!(
+            which(&list),
+            [
+                "Average of 2 runs, with a 95 % interval.",
+                "Left out: Run 2.",
+                "Not counted: Run 4. The list says why."
+            ]
+        );
+        list[0].run.left_out = true;
+        assert_eq!(which(&list)[0], "An average needs two runs or more.");
+    }
+
+    #[test]
+    fn the_two_parts_of_the_uncertainty_are_told_apart() {
+        let average = Average {
+            mean: -9.8,
+            random: 0.1,
+            scale: 0.05,
+            is_from_runs: false,
+        };
+        let about_few = about(&average, 3, "m s⁻²");
+        assert_eq!(
+            about_few[0],
+            "± 0.2 m s⁻² is from how much the runs differ. More runs make it smaller."
+        );
+        assert_eq!(
+            about_few[1],
+            "± 0.098 m s⁻² is from placing the line on the known length. More runs do not make it smaller."
+        );
+        assert!(about_few[2].starts_with("3 runs show poorly"));
+        assert_eq!(about(&average, ENOUGH, "m s⁻²").len(), 2);
+        // A time needs no known length.
+        let time = Average {
+            scale: 0.0,
+            is_from_runs: true,
+            ..average
+        };
+        let about_time = about(&time, ENOUGH, "s");
+        assert_eq!(about_time.len(), 1);
+        assert!(about_time[0].contains("agree better"), "{about_time:?}");
+        assert!(not_covered(true).contains("length") && !not_covered(false).contains("length"));
+    }
+
+    #[test]
+    fn what_makes_runs_unlike_each_other_is_said() {
+        let plain = vec![run("a"), run("b")];
+        assert!(warnings(&plain).is_empty());
+        let changed = |change: fn(&mut Run)| {
+            let mut list = plain.clone();
+            change(&mut list[1].run);
+            let told = warnings(&list);
+            assert_eq!(told.len(), 1, "{told:?}");
+            // One that does not count is no trouble.
+            list[1].run.left_out = true;
+            assert!(warnings(&list).is_empty());
+            told[0].clone()
+        };
+        assert!(changed(|run| run.clip = "a".into()).starts_with("Run 1, Run 2 have videos"));
+        assert!(changed(|run| run.misses = true).contains("in Run 2."));
+        assert!(changed(|run| run.filmed_at = Some(240.0)).contains("slow motion"));
+        assert!(changed(|run| run.in_part = true).contains("a part of the motion"));
+    }
+}

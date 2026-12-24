@@ -175,6 +175,12 @@ fn plain_words(session: &Session, screen: &Screen) -> (String, String) {
             format!("{points} The graph grows as they come in."),
         );
     }
+    if session.aim() == Aim::Length
+        && screen.first_end.is_none()
+        && let Some((title, hint)) = session.carried()
+    {
+        return own(title, hint);
+    }
     match (session.aim(), session.trouble()) {
         (Aim::Length, _) if screen.first_end.is_some() => {
             own("Click the other end.", "Or drag from one end to the other.")

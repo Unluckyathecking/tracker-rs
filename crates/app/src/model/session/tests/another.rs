@@ -1,0 +1,289 @@
+//! What the next clip takes over, and that nothing else ever does.
+
+use super::*;
+use crate::model::testing::opened;
+use crate::model::{Clip, Desk, Engine, News, Pictures, Request};
+use std::collections::VecDeque;
+use tracker_core::geom::Measured;
+
+const KEY: &str = "lamp";
+
+#[derive(Default)]
+struct Fake(VecDeque<News>);
+
+impl Engine for Fake {
+    fn start(&mut self, _: Job) {}
+
+    fn news(&mut self) -> Option<News> {
+        self.0.pop_front()
+    }
+}
+
+/// A clip that is measured, with everything set that can come along.
+fn first() -> Session {
+    let mut opened = opened();
+    opened.project.objects.push(TrackedObject {
+        mass: Some(Measured::new(0.2, 0.01)),
+        ..TrackedObject::new("Ball")
+    });
+    let mut s = Session::new(opened);
+    s.draw_line(Point::new(50.0, 100.0), Point::new(50.0, 200.0));
+    s.length_text = "30".into();
+    s.length_unit = Unit::Centimetres;
+    s.set_length();
+    follow(&mut s, 0, FRAMES);
+    s.follow_ended();
+    s.caught_up();
+    s.set_curve(Some(Model::Parabola));
+    s.set_stretch(Some((0.1, 0.5)));
+    s.move_zero(Point::new(20.0, 30.0));
+    s.turn_axes(0.1);
+    s.set_window(9);
+    s.settle();
+    s
+}
+
+fn next_of(first: &mut Session, opened: Opened) -> Session {
+    first.ask_for_another(KEY, &vec![1, 2]).unwrap();
+    first.take_another().unwrap().begin(opened)
+}
+
+/// A clip of another size and speed, as from another phone.
+fn other_phone() -> Opened {
+    let mut opened = opened();
+    (opened.clip.width, opened.clip.height) = (480, 640);
+    (opened.project.clip.width, opened.project.clip.height) = (480, 640);
+    opened.project.clip.rate *= 4.0;
+    opened
+}
+
+#[test]
+fn the_next_clip_starts_with_the_same_settings_but_no_length() {
+    let mut first = first();
+    let before = first.project().clone();
+    let next = next_of(&mut first, opened());
+    assert_eq!(first.project(), &before);
+
+    let project = next.project();
+    // The camera may have moved, so nothing is in metres until somebody has looked.
+    assert_eq!(project.calibration.scale, None);
+    assert_eq!((next.step(), next.is_drafting()), (Step::Length, true));
+    assert_eq!(next.line(), first.line());
+    assert_eq!(
+        (next.length_text.as_str(), next.length_unit),
+        ("30", Unit::Centimetres)
+    );
+    assert_eq!(next.carried().unwrap().0, "Does this line still fit?");
+
+    assert_eq!(project.calibration.origin, before.calibration.origin);
+    assert_eq!(project.calibration.angle, before.calibration.angle);
+    assert_eq!((project.window, project.objects.len()), (9, 1));
+    let (object, old) = (next.object(), first.object());
+    assert_eq!((&object.name, object.mass), (&old.name, old.mass));
+    assert!(object.marks.is_empty());
+    let fit = object.fit.unwrap();
+    assert_eq!((fit.model, fit.between), (Model::Parabola, None));
+    assert_eq!(next.part::<Vec<i32>>(KEY).unwrap(), [1, 2]);
+    // What came along would be lost without a word if this could just be closed.
+    assert!(next.is_unsaved() && next.can_undo() == Some("line"));
+}
+
+#[test]
+fn the_line_counts_once_it_is_confirmed() {
+    let mut first = first();
+    let mut next = next_of(&mut first, opened());
+    next.set_length();
+    let scale = |s: &Session| s.project().calibration.scale;
+    assert!(scale(&next).is_some());
+    assert_eq!(scale(&next), scale(&first));
+    assert_eq!(next.step(), Step::Object);
+    // It is this clip's own from now on.
+    next.go_to(Step::Length);
+    assert_eq!(next.carried(), None);
+}
+
+#[test]
+fn a_line_drawn_afresh_is_not_said_to_be_the_last_one() {
+    let mut first = first();
+    let mut next = next_of(&mut first, opened());
+    next.draw_line(Point::new(10.0, 10.0), Point::new(90.0, 10.0));
+    assert_eq!(next.carried(), None);
+    let mut next = next_of(&mut first, opened());
+    next.undo();
+    assert_eq!((next.line(), next.carried()), (None, None));
+}
+
+/// The same place in the picture is another place there.
+#[test]
+fn a_clip_of_another_size_gets_no_line_and_no_axes() {
+    let mut first = first();
+    let mut opened = opened();
+    opened.clip = Clip {
+        width: 480,
+        height: 640,
+        ..opened.clip
+    };
+    (opened.project.clip.width, opened.project.clip.height) = (480, 640);
+    let before = opened.project.calibration.clone();
+    let next = next_of(&mut first, opened);
+    assert_eq!(next.line(), None);
+    assert_eq!(next.project().calibration, before);
+    assert_eq!(next.length_text, "30");
+    assert!(next.carried().unwrap().0.contains("Draw the line again"));
+}
+
+/// Not everything fits a wrong clip, and what it had to drop must not be missing
+/// without a word in the right one.
+#[test]
+fn a_wrong_clip_in_between_changes_nothing() {
+    let mut first = first();
+    first.set_filmed_at(Some(240.0));
+    first.settle();
+    let straight = next_of(&mut first, opened());
+    let mut wrong = next_of(&mut first, other_phone());
+    assert_eq!((wrong.line(), wrong.project().filmed_at), (None, None));
+    wrong.ask_for_one_instead(KEY, &vec![1, 2]).unwrap();
+    let right = wrong.take_another().unwrap().begin(opened());
+    assert_eq!(right.project(), straight.project());
+    assert_eq!(right.line(), first.line());
+    assert_eq!(right.length_text, "30");
+    assert_eq!(right.carried(), straight.carried());
+}
+
+/// A project that was closed before its line was confirmed.
+#[test]
+fn a_line_that_was_never_confirmed_still_comes_along() {
+    let mut s = Session::new(opened());
+    s.draw_line(Point::new(50.0, 100.0), Point::new(50.0, 200.0));
+    s.length_text = "30".into();
+    s.length_unit = Unit::Centimetres;
+    s.ask_for_one_instead(KEY, &vec![1, 2]).unwrap();
+    let next = s.take_another().unwrap().begin(opened());
+    assert_eq!((next.line(), next.is_drafting()), (s.line(), true));
+    assert_eq!(
+        (next.length_text.as_str(), next.length_unit),
+        ("30", Unit::Centimetres)
+    );
+    assert!(next.carried().is_some());
+}
+
+#[test]
+fn slow_motion_comes_along_only_at_the_same_frame_rate_and_is_asked_about() {
+    let mut first = first();
+    first.set_filmed_at(Some(240.0));
+    first.settle();
+    let next = next_of(&mut first, opened());
+    assert_eq!(next.project().filmed_at, Some(240.0));
+    assert!(next.carried().unwrap().0.contains("240/s"));
+
+    let mut faster = opened();
+    faster.project.clip.rate *= 4.0;
+    let next = next_of(&mut first, faster);
+    assert_eq!(next.project().filmed_at, None);
+    let lost = |next: &Session| next.carried().unwrap().0.to_lowercase();
+    assert!(lost(&next).contains("set slow motion again"));
+}
+
+/// Times go wrong without a length as well.
+#[test]
+fn what_matters_is_asked_when_there_was_no_length() {
+    let mut first = Session::new(opened());
+    first.skip_length();
+    assert_eq!(next_of(&mut first, opened()).carried(), None);
+    first.set_filmed_at(Some(240.0));
+    first.settle();
+    let next = next_of(&mut first, opened());
+    assert_eq!(
+        next.carried().unwrap().0,
+        "Was this clip filmed at 240/s too?"
+    );
+    let mut faster = opened();
+    faster.project.clip.rate *= 4.0;
+    let next = next_of(&mut first, faster);
+    assert_eq!(
+        next.carried().unwrap().0,
+        "Set slow motion again for this clip."
+    );
+}
+
+fn open(desk: &mut Desk, engine: &mut Fake) {
+    engine.0.push_back(News::Opened(Box::new(opened())));
+    desk.exchange(engine, &mut Pictures::default());
+}
+
+/// A desk whose tool has just asked for the next clip.
+fn asking() -> (Desk, Fake) {
+    let (mut desk, mut engine) = (Desk::default(), Fake::default());
+    open(&mut desk, &mut engine);
+    let session = desk.session_mut().unwrap();
+    set_length(session, "1");
+    session.ask_for_another(KEY, &vec![1, 2]).unwrap();
+    desk.exchange(&mut engine, &mut Pictures::default());
+    assert_eq!(desk.take_requests(), [Request::AskForAnother]);
+    (desk, engine)
+}
+
+fn came_along(desk: &Desk) -> bool {
+    let session = desk.session().unwrap();
+    session.is_drafting() && !session.part::<Vec<i32>>(KEY).unwrap().is_empty()
+}
+
+#[test]
+fn the_clip_chosen_for_it_takes_over_the_settings() {
+    let (mut desk, mut engine) = asking();
+    desk.open_another("second.mp4".into());
+    // The first clip has not been saved.
+    assert!(desk.leaving().is_some());
+    desk.leave_without_saving();
+    open(&mut desk, &mut engine);
+    assert!(came_along(&desk));
+    assert!(!desk.may_quit());
+    // Only once.
+    desk.open_file("third.mp4".into());
+    desk.leave_without_saving();
+    open(&mut desk, &mut engine);
+    assert!(!came_along(&desk));
+}
+
+#[test]
+fn a_clip_opened_in_any_other_way_takes_over_nothing() {
+    let others: [fn(&mut Desk); 2] = [|desk| desk.open_file("other.mp4".into()), Desk::open_sample];
+    for other in others {
+        let (mut desk, mut engine) = asking();
+        // The dialog was closed without a choice.
+        desk.nothing_chosen();
+        other(&mut desk);
+        desk.leave_without_saving();
+        open(&mut desk, &mut engine);
+        assert!(!came_along(&desk));
+        // An answer that comes too late opens nothing.
+        desk.open_another("second.mp4".into());
+        assert!(desk.busy().is_none() && desk.problem.is_some());
+    }
+}
+
+/// It has a length and points of its own, which must stay as they are.
+#[test]
+fn a_project_that_opens_instead_keeps_its_own_settings() {
+    let (mut desk, mut engine) = asking();
+    desk.open_another("second.mp4".into());
+    desk.leave_without_saving();
+    let project = Opened {
+        file: Some("old.motion".into()),
+        ..opened()
+    };
+    let before = project.project.clone();
+    engine.0.push_back(News::Opened(Box::new(project)));
+    desk.exchange(&mut engine, &mut Pictures::default());
+    let session = desk.session().unwrap();
+    assert!(!session.is_drafting() && !session.is_unsaved());
+    assert_eq!(session.project().tools, before.tools);
+}
+
+#[test]
+fn a_project_is_not_a_run() {
+    let (mut desk, _) = asking();
+    desk.open_another("old.motion".into());
+    assert!(desk.busy().is_none() && desk.leaving().is_none());
+    assert!(desk.problem.unwrap().contains("Choose the video"));
+}

@@ -44,6 +44,7 @@ impl Question {
         }
         match self.request {
             Request::AskWhatToOpen | Request::AskForVideo => desk.open_file(path),
+            Request::AskForAnother => desk.open_another(path),
             Request::AskWhereToSave | Request::AskWhereToSaveCopy => {
                 save(desk, path, PROJECT_ENDING, Desk::save_to)
             }
@@ -84,7 +85,7 @@ impl Dialogs {
                 let dialog = dialog.add_filter("Videos and projects", &all);
                 self.wait(question, dialog.pick_file(), ctx);
             }
-            Request::AskForVideo => {
+            Request::AskForVideo | Request::AskForAnother => {
                 let dialog = dialog.add_filter("Videos", &VIDEOS);
                 self.wait(question, dialog.pick_file(), ctx);
             }

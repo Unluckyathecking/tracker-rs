@@ -54,6 +54,7 @@ impl Session {
     /// Draw a new line. The scale in use stays until a length is given.
     pub fn draw_line(&mut self, a: Point, b: Point) {
         self.draft = Some((self.inside(a), self.inside(b)));
+        self.carried = None;
     }
 
     /// The new line is finished. Too short a one was a slip.
@@ -137,6 +138,7 @@ impl Session {
     }
 
     fn leave_length(&mut self) {
+        self.carried = None;
         self.step = if self.is_done(Step::Object) {
             Step::Graph
         } else {
