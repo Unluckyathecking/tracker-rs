@@ -359,6 +359,7 @@ impl Session {
             .into_iter()
             .chain(self.doubts(true))
             .chain(of_curve.iter().cloned())
+            .chain(self.tools.remarks.iter().cloned())
             .chain(notes.cloned())
             .chain(others)
             .collect()

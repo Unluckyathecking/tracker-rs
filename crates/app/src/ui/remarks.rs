@@ -57,8 +57,11 @@ fn ink(ui: &Ui, is_warning: bool) -> Color32 {
 /// As many whole sentences of a remark as fit on one line, but at least the first, so
 /// that in a short window the graph keeps the rest.
 fn beginning(ui: &Ui, remark: &str, more: &str) -> String {
-    let ends = remark.match_indices(". ").map(|(at, _)| at + 1);
+    let ends = [". ", "? "].map(|end| remark.match_indices(end).map(|(at, _)| at + 1));
+    let mut ends: Vec<usize> = ends.into_iter().flatten().collect();
+    ends.sort_unstable();
     let told: Vec<String> = ends
+        .into_iter()
         .chain([remark.len()])
         .map(|end| format!("{} {more}", &remark[..end]).trim_end().to_owned())
         .collect();
@@ -96,12 +99,14 @@ mod tests {
 
     #[test]
     fn a_short_window_shows_whole_sentences_and_how_many_others_there_are() {
-        let warning = format!("{SHORT} Positions can jump by about a pixel there.");
-        let narrow = shown(warning.clone(), 240.0);
-        let one_line = height(&shown(SHORT.into(), 320.0), &format!("{SHORT} and 1 more"));
-        assert_eq!(height(&narrow, &format!("{SHORT} and 1 more")), one_line);
-        let wide = shown(warning.clone(), 800.0);
-        wide.get_by_label(&format!("{warning} and 1 more"));
+        for first in [SHORT, "Was this filmed in slow motion?"] {
+            let warning = format!("{first} Positions can jump by about a pixel there.");
+            let narrow = shown(warning.clone(), 240.0);
+            let one_line = height(&shown(first.into(), 320.0), &format!("{first} and 1 more"));
+            assert_eq!(height(&narrow, &format!("{first} and 1 more")), one_line);
+            let wide = shown(warning.clone(), 800.0);
+            wide.get_by_label(&format!("{warning} and 1 more"));
+        }
     }
 
     #[test]

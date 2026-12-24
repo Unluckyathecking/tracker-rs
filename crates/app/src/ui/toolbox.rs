@@ -17,6 +17,8 @@ pub struct Toolbox {
     told: Option<&'static str>,
     /// The state of the project that the columns are from.
     columns_of: Option<u64>,
+    /// The same for the remarks.
+    remarks_of: Option<u64>,
     search: String,
     /// The box to search in has just been shown.
     is_new: bool,
@@ -31,6 +33,7 @@ impl Toolbox {
             tools,
             told: None,
             columns_of: None,
+            remarks_of: None,
             search: String::new(),
             is_new: false,
         }
@@ -47,6 +50,7 @@ impl Toolbox {
             if let Some(tool) = self.tools.iter_mut().find(|tool| tool.key() == key) {
                 tool.hear(session, answer);
                 self.columns_of = None;
+                self.remarks_of = None;
             }
         }
         let now = session.in_hand();
@@ -66,6 +70,25 @@ impl Toolbox {
             session.set_tool_columns(columns);
             self.columns_of = Some(session.revision());
         }
+        self.ask_for_remarks(session);
+    }
+
+    fn ask_for_remarks(&mut self, session: &mut Session) {
+        // Half of a motion can look like something else.
+        let marks = session.tool().is_some() && session.in_hand().is_none();
+        if marks || !session.is_settled() {
+            if self.remarks_of.take().is_some() {
+                session.set_tool_remarks(Vec::new());
+            }
+            return;
+        }
+        if session.is_moving() || self.remarks_of == Some(session.revision()) {
+            return;
+        }
+        let remarks = self.tools.iter_mut().flat_map(|tool| tool.remarks(session));
+        let remarks = remarks.collect();
+        session.set_tool_remarks(remarks);
+        self.remarks_of = Some(session.revision());
     }
 
     fn in_hand(&self, session: &Session) -> Option<&dyn Plugin> {
@@ -214,7 +237,7 @@ fn row(ui: &mut Ui, tool: &dyn Plugin, why: Option<String>) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::model::testing;
+    use crate::model::{Tool, testing};
     use std::cell::RefCell;
 
     thread_local! {
@@ -265,6 +288,56 @@ mod tests {
             "a enters", "a leaves", "b enters", "b leaves", "a enters", "a leaves",
         ];
         assert_eq!(heard, order);
+    }
+
+    /// Says how often it has been asked for remarks.
+    #[derive(Default)]
+    struct Counter(usize);
+
+    impl Plugin for Counter {
+        fn key(&self) -> &'static str {
+            "counter"
+        }
+
+        fn name(&self) -> &'static str {
+            "Counter"
+        }
+
+        fn about(&self) -> &'static str {
+            "It counts."
+        }
+
+        fn remarks(&mut self, _: &Session) -> Vec<String> {
+            self.0 += 1;
+            vec![format!("Asked {} times.", self.0)]
+        }
+    }
+
+    /// Working out a remark can take a while, and half of a motion can mislead it.
+    #[test]
+    fn remarks_are_asked_for_once_after_each_change_but_not_in_the_middle_of_one() {
+        let mut tools = Toolbox::new(|| vec![Box::<Counter>::default()]);
+        let mut session = testing::session();
+        let mut told = |session: &mut Session| {
+            tools.catch_up(session);
+            tools.catch_up(session);
+            session
+                .warnings()
+                .into_iter()
+                .find(|w| w.starts_with("Asked"))
+        };
+        let times = |n: usize| Some(format!("Asked {n} times."));
+        assert_eq!(told(&mut session), times(1));
+        for angle in [0.1, 0.2] {
+            session.turn_axes(angle);
+            assert_eq!(told(&mut session), times(1));
+        }
+        session.settle();
+        assert_eq!(told(&mut session), times(2));
+        session.use_tool(Some(Tool::Mark));
+        assert_eq!(told(&mut session), None);
+        session.use_tool(None);
+        assert_eq!(told(&mut session), times(3));
     }
 
     #[test]

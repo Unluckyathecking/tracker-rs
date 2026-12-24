@@ -153,12 +153,12 @@ fn right_clips_that_look_like_a_mistake_are_only_asked_about() {
 
     // A tenth of g, just as with mm for cm.
     let tenth = asked(Point::default(), weights(110.0, 90.0));
-    let text = "Check the length that you typed for the scale. Is its unit right?";
+    let text = "Are the length of the scale and its unit right?";
     assert_eq!((tenth.text.as_str(), tenth.fix), (text, Fix::CheckScale));
 
     // Pushed sideways as it falls, just as with a tilted camera.
     let pushed = asked(Point::new(0.5, 0.0), Point::new(0.15 * G, -G));
-    let text = "The camera may have been tilted. Line up the y axis with something upright in the \
+    let text = "Was the camera level? Line up the y axis with something upright in the \
                 picture, such as a door frame.";
     assert_eq!((pushed.text.as_str(), pushed.fix), (text, Fix::CheckAxes));
 }

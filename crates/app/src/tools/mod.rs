@@ -39,6 +39,11 @@
 //! - Say what every number is in, how sure it is, and what that leaves out. For a
 //!   column, [`Column::with_note`] puts that into the saved table. Begin it with the
 //!   name of the tool, as it stands among notes on other columns.
+//!   So is [`Plugin::remarks`], which is for what cannot wait until the tool is opened.
+//!   Remarks stand under the graph, or above the video in a short window. They come
+//!   after what the program says about the curve, and nobody sees them while a tool's
+//!   panel takes the place of the graph, so say it there too.
+//! - Say what every number is in, how sure it is, and what that leaves out.
 //!
 //! [`Session::set_part`]: crate::model::Session::set_part
 //! [`Session::adjust_part`]: crate::model::Session::adjust_part
@@ -48,6 +53,7 @@
 //! [`Work`]: crate::model::Work
 //! [`Column::with_note`]: tracker_core::table::Column::with_note
 
+mod mistakes;
 mod plugin;
 mod tape;
 
@@ -58,6 +64,7 @@ pub use plugin::{Plugin, Touch};
 pub fn all() -> Vec<Box<dyn Plugin>> {
     vec![
         // One to a line. This comment keeps them so.
+        Box::<mistakes::Mistakes>::default(),
         Box::<tape::TapeMeasure>::default(),
     ]
 }

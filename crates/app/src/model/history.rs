@@ -70,6 +70,10 @@ impl History {
         self.moving = false;
     }
 
+    pub fn is_moving(&self) -> bool {
+        self.moving
+    }
+
     /// Add to the present step.
     pub fn extend(&mut self, change: impl FnOnce(&mut Project)) {
         change(&mut self.now.project);
