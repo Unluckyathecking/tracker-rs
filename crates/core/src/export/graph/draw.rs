@@ -57,6 +57,7 @@ pub(super) fn drawing(
     let mut body = String::new();
     let about = About {
         doubts: doubts_about(table, graph),
+        of_objects: table.warnings_of_objects(),
         unchecked: unchecked(table, graph)?,
         brief: &table.coverage().brief,
         notes: notes_of([x_column, y_column]),
@@ -128,6 +129,7 @@ enum Sample {
 /// What to say about the numbers themselves.
 struct About<'a> {
     doubts: Vec<Doubt>,
+    of_objects: &'a [String],
     /// A warning that some places may be wrong.
     unchecked: Option<String>,
     /// What the uncertainties do not cover. It is only said where there are any.
@@ -203,6 +205,7 @@ fn key(
     };
     let mut groups = vec![marks, values];
     groups.extend(sentences(warnings(&about.doubts)));
+    groups.extend(sentences(about.of_objects.to_vec()));
     groups.extend(sentences(about.unchecked.iter().cloned().collect()));
     let fitted = graph.best_fit.iter().flat_map(|fit| &fit.values);
     if bars || fitted.map(|v| v.value.half()).any(|half| half.is_some()) {
