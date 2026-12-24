@@ -40,6 +40,9 @@ pub fn show(ui: &mut Ui, session: &mut Session, screen: &mut Screen, room: f32) 
     };
     let headline = screen.headline.as_ref().or(here.as_ref());
     let cut = headline.is_some_and(|headline| headline.is_cut);
+    let is_told = |remark: &Remark| headline.is_some_and(|headline| headline.tells(remark));
+    let rest = remarks.iter().filter(|remark| cut || !is_told(remark));
+    let rest: Vec<&Remark> = rest.collect();
     ui.horizontal_wrapped(|ui| {
         main_number(ui, session);
         if has_detail(session, &remarks, cut) {
@@ -56,12 +59,6 @@ pub fn show(ui: &mut Ui, session: &mut Session, screen: &mut Screen, room: f32) 
         left_out(ui, session);
     }
     if open {
-        let rest = remarks.iter().skip(1).filter(|remark| !remark.is_advice);
-        let rest: Vec<&Remark> = if cut {
-            remarks.iter().collect()
-        } else {
-            rest.collect()
-        };
         let height = room_for_detail(ui, room, ui.cursor().top() - top);
         detail(ui, session, &rest, height);
     }

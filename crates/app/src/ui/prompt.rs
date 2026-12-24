@@ -191,7 +191,10 @@ fn marking(session: &Session) -> (String, String) {
 
 fn stopped(session: &Session, trouble: Trouble) -> (String, String) {
     let time = session.clock(trouble.frame);
-    let hint = if session.is_stuck() {
+    let hint = if session.to_check().contains(&session.frame()) {
+        // The bar below says what to do with this one.
+        ""
+    } else if session.is_stuck() {
         STUCK
     } else {
         advice(trouble.why)
