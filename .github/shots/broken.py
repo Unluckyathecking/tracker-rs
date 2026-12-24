@@ -55,6 +55,12 @@ RULES = [
     ("doubts of a run dropped", T + "model.rs", "doubts: fit.doubts.clone(),", "doubts: fit.doubts.iter().copied().filter(|doubt| doubt.is_warning()).collect(),"),
     ("one bad run hides the rest", T + "model.rs", "counted(list).iter().all(|&k| !list[k].run.misses())", "list.iter().all(|listed| !listed.run.misses())"),
     ("earlier unit said to be changeable", T + "model.rs", "let what = if !is_open {", "let what = if !is_open && false {"),
+    ("run left out chooses the unit", T + "model.rs", "runs.iter().filter(|run| !run.left_out);", "runs.iter();"),
+    ("luck taken for a wide range", T + "words.rs", "let so = if average.is_from_runs {", "let so = if average.is_from_runs && false {"),
+    ("wrong shape not mentioned", T + "words.rs", "if !notes.is_empty() {", "if !notes.is_empty() && false {"),
+    ("linked points not mentioned", T + "words.rs", "let all = [Doubt::Linked, Doubt::TooShort];", "let all = [Doubt::TooShort];"),
+    ("slow rate shown as nothing", M + "session/another.rs", 'format!("Was this filmed at {rate} frames', 'format!("Was this filmed at {rate:.0} frames'),
+    ("picture moves while a line is drawn", "crates/app/src/ui/video.rs", "*screen.room.insert(before.unwrap_or(now))", "*screen.room.insert(before.filter(|_| false).unwrap_or(now))"),
 ]
 missed = 0
 for at, (name, path, old, new) in enumerate(RULES, 1):
