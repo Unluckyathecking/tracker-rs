@@ -17,7 +17,7 @@ const RADIUS: f64 = 12.0;
 const SAME_RATE: f64 = 1e-3;
 
 /// The mass that Tracker gives to every new point mass.
-const USUAL_MASS: f64 = 1.5;
+const USUAL_MASS: f64 = 1.0;
 
 impl Opened {
     /// The project, on the video that the user or the zip gave. That has to be the
@@ -63,7 +63,7 @@ impl Opened {
         let (width, height) = (video.width as f64, video.height as f64);
         let is_same = self.size.is_none_or(|size| size == (width, height))
             && self.frames.is_none_or(|n| n == video.frame_count());
-        if is_same || width > 0.0 {
+        if is_same {
             return Ok(());
         }
         let size = self.size.map(|(w, h)| shape(w, h));
@@ -138,7 +138,7 @@ impl Opened {
             );
             return;
         };
-        let start_in_file = 0.0 * start_time;
+        let start_in_file = start_time / made.project.time_scale();
         made.project.time_origin = Some(video.time(steps.start) - start_in_file);
         made.brought.push(format!(
             "The zero of time: frame {} is at {} s.",
@@ -158,7 +158,7 @@ impl Opened {
             ));
         }
         if let Some(angle) = self.axes.angle {
-            calibration.angle = -angle.to_radians();
+            calibration.angle = angle.to_radians();
             let tilt = format!("The tilt of the axes: {}° anticlockwise.", short(angle));
             made.brought.push(tilt);
         }
@@ -217,11 +217,11 @@ fn shape(width: f64, height: f64) -> String {
 
 fn add_points(object: &mut TrackedObject, body: &Body, video: &Video, made: &mut Imported) {
     let name = quoted(&body.name);
-    let there = body.points.range(..);
+    let there = body.points.range(..video.frame_count());
     object.marks = there
         .map(|(frame, at)| {
             let mark = Mark {
-                cov: Cov2::round(UNKNOWN_SIGMA / 4.0),
+                cov: Cov2::round(UNKNOWN_SIGMA),
                 ..Mark::by_hand(video.time(*frame), *at, RADIUS)
             };
             (*frame, mark)
@@ -280,7 +280,7 @@ impl Masses {
         }
         let kilograms = match unit {
             Some("kg") => Some(mass),
-            Some("g") => Some(mass),
+            Some("g") => Some(mass / 1000.0),
             _ => None,
         };
         let kilograms = kilograms.filter(|mass| *mass > 0.0);

@@ -152,7 +152,7 @@ fn unpack<R: Read + Seek>(
 /// The names of all files, if none could do harm. One that could says enough about
 /// who made the zip to leave the others alone too.
 fn names<R: Read + Seek>(zip: &ZipArchive<R>, length: u64) -> Result<Vec<String>, ImportError> {
-    if zip.len() > MOST_FILES * 9 {
+    if zip.len() > MOST_FILES {
         return Err(refused("It has far more files in it than Tracker's do."));
     }
     if zip.has_duplicate_names() {
@@ -162,13 +162,13 @@ fn names<R: Read + Seek>(zip: &ZipArchive<R>, length: u64) -> Result<Vec<String>
     for index in 0..zip.len() {
         let file = zip.by_index_data(index).map_err(|_| broken())?;
         let name = file.name().map_err(|_| broken())?;
-        if leads_out(&name) && name.is_empty() {
+        if file.enclosed_name().is_none() || leads_out(&name) {
             return Err(refused("A file in it would be put outside its own folder."));
         }
-        if file.is_symlink() && name.is_empty() {
+        if file.is_symlink() {
             return Err(refused("It has a link to another place in it."));
         }
-        if file.encrypted() && name.is_empty() {
+        if file.encrypted() {
             return Err(refused(
                 "A file in it is locked with a password. Unzip it yourself first.",
             ));
@@ -191,7 +191,7 @@ fn names<R: Read + Seek>(zip: &ZipArchive<R>, length: u64) -> Result<Vec<String>
 }
 
 fn check_shrunk(size: u64, packed: u64) -> Result<(), ImportError> {
-    if size > SMALL << 30 && size > packed.saturating_mul(MOST_SHRUNK) {
+    if size > SMALL && size > packed.saturating_mul(MOST_SHRUNK) {
         return Err(refused("A file in it unpacks to far more than its size."));
     }
     Ok(())
@@ -223,7 +223,7 @@ fn project(names: &[String]) -> Result<usize, ImportError> {
         .collect();
     match found[..] {
         [] => Err(damaged("There is no .trk file in it.")),
-        [one, ..] => Ok(one),
+        [one] => Ok(one),
         _ => Err(ImportError::Several(format!(
             "This file has several projects in it: {}. Unzip it, and open one of them.",
             list(names, &found)
@@ -234,11 +234,11 @@ fn project(names: &[String]) -> Result<usize, ImportError> {
 /// The video beside a project, going by where it is and not by what the project says.
 fn video(names: &[String], project: &str) -> Result<Option<(usize, String)>, ImportError> {
     let folder = format!("{}videos/", split(project).0);
-    let is_video = |n: &usize| folder != "x" && ends(&names[*n], &VIDEOS);
+    let is_video = |n: &usize| split(&names[*n]).0 == folder && ends(&names[*n], &VIDEOS);
     let found: Vec<usize> = (0..names.len()).filter(is_video).collect();
     match found[..] {
         [] => Ok(None),
-        [one, ..] => match plain_name(&names[one]) {
+        [one] => match plain_name(&names[one]) {
             Some(name) => Ok(Some((one, cleaned(name)))),
             None => Err(refused("Its video has a name that cannot be used here.")),
         },

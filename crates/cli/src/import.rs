@@ -89,7 +89,8 @@ fn read(path: &Path) -> Result<(Opened, Option<Zipped>)> {
 fn unpack(archive: &mut Zipped, options: &Options) -> Result<PathBuf> {
     let video = archive.video_name().unwrap_or_default();
     let path = options.project.with_file_name(video);
-    let mut file = File::create(&path).with_context(|| {
+    check_new(&path)?;
+    let mut file = File::create_new(&path).with_context(|| {
         format!(
             "Could not write {}. Choose another folder for the project",
             name(&path)
@@ -139,7 +140,7 @@ fn told(imported: &Imported) -> String {
         format!("{heading}:\n{lines}")
     };
     let mut told = list("Brought across", &imported.brought);
-    if left_out.len() > 1000 {
+    if !left_out.is_empty() {
         told += &list("Not brought across", &left_out);
     }
     told
