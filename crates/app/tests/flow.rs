@@ -12,6 +12,7 @@ use std::path::PathBuf;
 use std::thread::sleep;
 use std::time::{Duration, Instant};
 use tracker_app::model::{Aim, Kind, Step, Tool, Way};
+use tracker_app::native::RULE;
 use tracker_core::demo;
 use tracker_core::fit::Model;
 use tracker_core::geom::Point;
@@ -28,7 +29,7 @@ fn open_sample(person: &mut Person<'_>) {
 
 fn graph_the_sample(person: &mut Person<'_>) {
     open_sample(person);
-    person.drag_on_video(demo::ROD.0, demo::ROD.1);
+    person.drag_on_video(RULE.0, RULE.1);
     person.type_text("1");
     person.press(Key::Enter);
     assert_eq!(person.session().step(), Step::Object);
@@ -82,9 +83,9 @@ fn the_keyboard_is_enough() {
     person.wait("the clip to open", |p| p.shows_video());
 
     person.tab_to("Video. ");
-    go_to(&mut person, Point::new(320.0, 240.0), demo::ROD.0);
+    go_to(&mut person, Point::new(320.0, 240.0), RULE.0);
     person.press(Key::Enter);
-    go_to(&mut person, demo::ROD.0, demo::ROD.1);
+    go_to(&mut person, RULE.0, RULE.1);
     person.press(Key::Enter);
     person.type_text("1");
     person.press(Key::Enter);
@@ -161,7 +162,7 @@ fn a_clip_can_be_marked_by_hand() {
     for size in [LAPTOP_AT_200, LAPTOP] {
         let mut person = Person::at(size);
         open_sample(&mut person);
-        person.drag_on_video(demo::ROD.0, demo::ROD.1);
+        person.drag_on_video(RULE.0, RULE.1);
         person.type_text("1");
         person.press(Key::Enter);
         person.click("Mark by hand");
@@ -296,6 +297,37 @@ fn points_after_it_went_wrong_are_tracked_again() {
         let marks = &person.session().object().marks;
         assert!(marks[&19].run == first_run && marks[&20].run != first_run);
     }
+}
+
+/// With 1366 by 768 pixels, less the bar with the window's title. What makes the
+/// result doubtful has to stay in sight there too.
+#[test]
+fn the_graph_is_large_enough_on_a_small_screen() {
+    let mut heights = Vec::new();
+    for scale in [2.0, 1.5, 1.25] {
+        let size = Vec2::new(1366.0, 748.0) / scale;
+        let mut person = Person::at(size);
+        graph_the_sample(&mut person);
+        heights.push((scale, "points", scale * person.graph_height()));
+        person.click("Parabola");
+        heights.push((scale, "curve", scale * person.graph_height()));
+        let session = person.window.state_mut().desk.session_mut().unwrap();
+        session.draw(Kind::Velocity, Way::Up);
+        person.look();
+        heights.push((scale, "velocity", scale * person.graph_height()));
+
+        let mut person = Person::at(size);
+        open_sample(&mut person);
+        person.click("Skip");
+        person.click_on_video(demo::pixel(0.0));
+        person.wait("tracking to end", |p| p.is_tracked());
+        person.click("Parabola");
+        person.find("No scale is set, so lengths are in pixels.");
+        heights.push((scale, "a warning", scale * person.graph_height()));
+    }
+    println!("{heights:#?}");
+    let least = heights.iter().map(|h| h.2).fold(f32::INFINITY, f32::min);
+    assert!(least >= 250.0, "{heights:#?}");
 }
 
 fn new_folder(name: &str) -> PathBuf {

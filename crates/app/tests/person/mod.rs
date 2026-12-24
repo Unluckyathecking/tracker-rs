@@ -112,6 +112,12 @@ impl Person<'_> {
         rect.center()
     }
 
+    /// Height of the graph itself, without the numbers around it.
+    pub fn graph_height(&self) -> f32 {
+        let is_graph = |node: &AccessKitNode<'_>| starts(node, "Graph of");
+        self.window.get_by(is_graph).rect().height()
+    }
+
     pub fn click_at(&mut self, at: Pos2) {
         self.did.push(format!("click {} {}", at.x, at.y));
         self.press_at(at);
