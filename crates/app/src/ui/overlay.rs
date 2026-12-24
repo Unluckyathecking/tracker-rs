@@ -6,7 +6,8 @@ use super::view::View;
 use super::widgets::handle;
 use crate::model::{Aim, End, Session, Step, Tool};
 use eframe::egui::{
-    Align2, Color32, FontId, Painter, Pos2, Rect, Stroke, StrokeKind, Ui, Vec2, pos2, vec2,
+    Align2, Color32, FontId, Painter, Pos2, Rect, Stroke, StrokeKind, Ui, Vec2, WidgetInfo, pos2,
+    vec2,
 };
 use tracker_core::calibration::Scale;
 use tracker_core::geom::Point;
@@ -160,7 +161,7 @@ fn axes(ui: &Ui, session: &mut Session, view: View) {
     }
     // Moving them would get in the way of a click that means something else.
     if session.is_settled() && session.aim() == Aim::Nothing {
-        turn(ui, session, origin, along);
+        turn(ui, session, view, origin);
         zero(ui, session, view, origin);
     }
 }
@@ -189,38 +190,52 @@ fn zero(ui: &Ui, session: &mut Session, view: View, at: Pos2) {
         .on_hover_text("Zero. Drag it to measure from somewhere else.");
 }
 
-fn turn(ui: &Ui, session: &mut Session, origin: Pos2, along: Vec2) {
+fn turn(ui: &Ui, session: &mut Session, view: View, origin: Pos2) {
+    let angle = session.project().calibration.angle;
+    let along = vec2(angle.cos() as f32, -angle.sin() as f32);
     let at = origin + along * ARROW;
     let name = "Direction of the axes";
     let handle = handle(ui, at, name, 1.0);
+    let tenths = (10.0 * angle.to_degrees()).round();
+    // Adding zero makes a plain zero of a negative one.
+    let degrees = tenths / 10.0 + 0.0;
+    let told = || WidgetInfo::slider(ui.is_enabled(), degrees, name);
+    handle.response.widget_info(told);
     if handle.is_lit() {
         handle.paint(ui, at, palette(ui).accent);
+        let text = format!("{degrees:.1}°").replace('-', "−");
+        let beyond = origin + along * (ARROW + 48.0);
+        plate(ui.painter(), view.rect, beyond, &text);
     }
     if let Some(by) = handle.moved {
-        let to = if handle.response.dragged() {
+        if handle.response.dragged() {
             let pointer = handle.response.interact_pointer_pos();
-            snap(pointer.unwrap_or(at) - origin)
+            let to = snap(pointer.unwrap_or(at) - origin);
+            if to.length() > 1.0 {
+                session.turn_axes(f64::from(-to.y).atan2(f64::from(to.x)));
+            }
         } else {
-            at + by - origin
-        };
-        if to.length() > 1.0 {
-            session.turn_axes(f64::from(-to.y).atan2(f64::from(to.x)));
+            // A tenth of a degree for each press of a key.
+            let steps = f64::from(by.x - by.y);
+            session.turn_axes(((tenths + steps) / 10.0).to_radians());
         }
     }
     if handle.is_let_go() {
         session.settle();
     }
-    handle
-        .response
-        .on_hover_text("Drag to tilt the axes, for a slope or a tilted camera.");
+    handle.response.on_hover_text(
+        "Drag to tilt the axes, for a slope or a tilted camera. Drag further out, or use the \
+         arrow keys, to tilt them by very little.",
+    );
 }
 
-/// Level and upright are what is meant when the arrow is nearly there.
+/// Level and upright are what is meant when the pointer is this near. Further out that
+/// is a smaller angle.
 fn snap(to: Vec2) -> Vec2 {
-    let near = 0.04 * to.length();
+    const NEAR: f32 = 2.3;
     vec2(
-        if to.x.abs() < near { 0.0 } else { to.x },
-        if to.y.abs() < near { 0.0 } else { to.y },
+        if to.x.abs() < NEAR { 0.0 } else { to.x },
+        if to.y.abs() < NEAR { 0.0 } else { to.y },
     )
 }
 
