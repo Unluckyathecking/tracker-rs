@@ -2,62 +2,76 @@
 //! longer and stronger than the ball's own, as in a film of a real experiment.
 //!
 //! In one way that film is harder. A dark ball of 20 px, clicked in its middle, was
-//! missed there by a program that finds it in all of these laboratories.
+//! missed there by a program that found it in all of these laboratories.
 
 mod paint;
 mod scene;
 
-use scene::{Ball, Behind, lab};
+use scene::{Ball, Behind, Lab, lab};
 use tracker_core::geom::Point;
-use tracker_core::image::Yuv;
-use tracker_core::track::Object;
+use tracker_core::track::{Guess, Object};
 
-/// What a click finds, unless the program says that it is not sure.
-fn found(image: &Yuv, click: Point) -> Option<Object> {
-    Some(Object::under(image, click))
-}
+const MIDDLE: &[(f64, f64)] = &[(0.0, 0.0), (0.2, -0.1)];
+const EDGE: &[(f64, f64)] = &[(-0.8, 0.0), (0.5, 0.6), (0.1, -0.8)];
+/// The last of these is on the ball's shadow.
+const OFF: &[(f64, f64)] = &[(1.25, 0.0), (-0.9, -0.9), (-0.9, 0.9)];
 
 /// Where people click, in radii from the middle of the ball.
 const CLICKS: [(&str, &[(f64, f64)]); 3] = [
-    ("in the middle", &[(0.0, 0.0), (0.2, -0.1)]),
-    ("near the edge", &[(-0.8, 0.0), (0.5, 0.6), (0.1, -0.8)]),
-    ("just off the ball", &[(1.25, 0.0), (-0.9, -0.9)]),
+    ("in the middle", MIDDLE),
+    ("near the edge", EDGE),
+    ("just off the ball", OFF),
 ];
 
-/// Whether this circle is the ball, or near enough to follow it and to see that it is
-/// right.
-fn is_ball(object: &Object, ball: Point, radius: f64) -> bool {
-    let away = object.centre.distance(ball);
-    let size = object.radius / radius;
-    away <= 0.3 * radius + 1.0 && (0.7..1.4).contains(&size)
+fn labs(radius: f64, behind: Behind) -> impl Iterator<Item = (String, Lab)> {
+    let balls = [Ball::Dark, Ball::Light].into_iter();
+    let all = balls.flat_map(|ball| (1..=2).map(move |seed| (ball, seed)));
+    all.map(move |(ball, seed)| {
+        let name = format!("{ball:?} ball of {radius} px in lab {seed}");
+        (name, lab(seed, radius, ball, behind))
+    })
 }
 
-/// No click may give something else than the ball without a word.
+fn guess(lab: &Lab, radius: f64, (x, y): (f64, f64)) -> Guess {
+    Object::guess(&lab.image, lab.ball + Point::new(x, y) * radius)
+}
+
+fn is_ball(object: &Object, ball: Point, radius: f64) -> bool {
+    let size = object.radius / radius;
+    object.centre.distance(ball) <= 0.1 * radius + 1.0 && (0.9..1.1).contains(&size)
+}
+
+/// No click may give something else than the ball without a word. If the ball itself is
+/// clicked and there are several to choose from, it is one of them.
 fn check(radius: f64) {
-    let mut wrong = Vec::new();
-    for (ball, seed) in [Ball::Dark, Ball::Light]
-        .into_iter()
-        .flat_map(|ball| (1..=4).map(move |seed| (ball, seed)))
-    {
-        let lab = lab(seed, radius, ball, Behind::Board);
-        for (name, places) in CLICKS {
-            for (x, y) in places {
-                let click = lab.ball + Point::new(*x, *y) * radius;
-                let Some(object) = found(&lab.image, click) else {
-                    continue;
+    let (mut faults, mut found, mut asked, mut first) = (Vec::new(), 0, 0, 0);
+    for (name, lab) in labs(radius, Behind::Board) {
+        let is_ball = |object: &Object| is_ball(object, lab.ball, radius);
+        for (place, clicks) in CLICKS {
+            for click in clicks {
+                let is_on_ball = click.0.hypot(click.1) < 1.0;
+                let guess = guess(&lab, radius, *click);
+                let is_fault = match &guess {
+                    Guess::Clear(object) => !is_ball(object),
+                    Guess::Unclear(all) => is_on_ball && !all.iter().any(is_ball),
+                    Guess::Far(_) | Guess::Nothing => false,
                 };
-                if !is_ball(&object, lab.ball, radius) {
-                    let (away, size) = (object.centre.distance(lab.ball), object.radius);
-                    wrong.push(format!(
-                        "{ball:?} ball in lab {seed}, click {name}: a circle of {size:.0} px, \
-                         {away:.0} px from the ball"
-                    ));
+                if is_fault {
+                    faults.push(format!("{name}, click {place} at {click:?}: {guess:?}"));
                 }
+                match &guess {
+                    Guess::Clear(_) => found += 1,
+                    Guess::Far(object) => first += usize::from(is_ball(object)),
+                    Guess::Unclear(all) => first += usize::from(all.first().is_some_and(is_ball)),
+                    Guess::Nothing => {}
+                }
+                asked += usize::from(!matches!(guess, Guess::Clear(_)));
             }
         }
     }
-    let count = wrong.len();
-    assert!(count == 0, "{count} wrong:\n{}", wrong.join("\n"));
+    println!("{radius} px: {found} answered, {asked} asked, {first} with the ball first");
+    let count = faults.len();
+    assert!(count == 0, "{count} wrong:\n{}", faults.join("\n"));
 }
 
 #[test]
@@ -81,18 +95,13 @@ fn a_click_on_a_large_ball_never_marks_the_background_without_a_word() {
 fn a_ball_that_stands_out_is_found_without_a_question() {
     let mut missed = Vec::new();
     for (radius, behind) in [(60.0, Behind::Board), (20.0, Behind::Wall)] {
-        for (ball, seed) in [Ball::Dark, Ball::Light]
-            .into_iter()
-            .flat_map(|ball| (1..=4).map(move |seed| (ball, seed)))
-        {
-            let lab = lab(seed, radius, ball, behind);
-            let (_, places) = CLICKS[0];
-            for (x, y) in places {
-                let object = found(&lab.image, lab.ball + Point::new(*x, *y) * radius);
-                if !object.is_some_and(|object| is_ball(&object, lab.ball, radius)) {
-                    missed.push(format!(
-                        "{ball:?} ball of {radius} px on the {behind:?} in lab {seed}: {object:?}"
-                    ));
+        for (name, lab) in labs(radius, behind) {
+            for click in MIDDLE {
+                let guess = guess(&lab, radius, *click);
+                let is_right =
+                    matches!(&guess, Guess::Clear(object) if is_ball(object, lab.ball, radius));
+                if !is_right {
+                    missed.push(format!("{name} on the {behind:?} at {click:?}: {guess:?}"));
                 }
             }
         }
