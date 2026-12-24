@@ -22,6 +22,7 @@ pub mod kinematics;
 pub mod measure;
 pub mod project;
 pub mod sequence;
+pub mod spectrum;
 pub mod synth;
 pub mod table;
 pub mod track;
