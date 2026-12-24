@@ -3,6 +3,10 @@
 use crate::geom::{Cov2, Measured, Point, small_sample_widening_between};
 use nalgebra::{Matrix3, Vector3};
 use serde::{Deserialize, Serialize};
+use spread::{Bends, Noise};
+use std::ops::Range;
+
+mod spread;
 
 pub const MIN_WINDOW: usize = 3;
 pub const MAX_WINDOW: usize = 31;
@@ -57,6 +61,13 @@ pub struct State {
 /// left out of the result. The stated uncertainties of
 /// the positions set their relative weights; the overall noise level comes from
 /// the scatter about the fits when there are enough points to judge it.
+///
+/// The uncertainties of speed and acceleration also allow for errors that go together
+/// in neighbouring frames, and for motion that bends more than the window can follow.
+/// They are still too small in two cases. Within half a window of a bounce or a knock no
+/// smooth curve is right, and in trials 95 % intervals held the speed only 33 to 45 % of
+/// the time. And fewer than ten points, or fewer than twelve to a swing in a short run,
+/// don't show enough of a bend.
 pub fn differentiate(samples: &[Sample], window: usize) -> Vec<State> {
     differentiate_runs(&[samples], window).concat()
 }
@@ -108,7 +119,7 @@ struct Datum {
 
 struct Quadratic {
     /// Value, slope and second derivative at the asked time.
-    derivatives: [Measured; 3],
+    derivatives: [f64; 3],
     chi2: f64,
 }
 
@@ -136,8 +147,9 @@ fn along_axis(
         })
         .collect();
     let noise = noise_factor(&runs);
+    let spread = Noise::judge(&runs, noise);
     runs.iter()
-        .map(|points| derivatives(points, window, noise))
+        .map(|points| derivatives(points, window, noise, &spread))
         .collect()
 }
 
@@ -157,18 +169,18 @@ fn least_sigma(points: impl Iterator<Item = (f64, f64)>) -> f64 {
     }
 }
 
-fn derivatives(points: &[Datum], window: usize, noise: f64) -> Vec<Derivatives> {
+fn derivatives(points: &[Datum], window: usize, noise: f64, spread: &Noise) -> Vec<Derivatives> {
+    let bends = Bends::new(points, window, spread);
     (0..points.len())
         .map(|i| {
             let here = Measured::new(points[i].value, points[i].sigma * noise);
             let fit = quadratic(nearest(points, i, window), points[i].time);
-            let scaled = |k: usize| {
-                fit.as_ref().map(|f| {
-                    let d = f.derivatives[k];
-                    Measured::new(d.value, d.sigma * noise)
-                })
+            let sigmas = bends.sigmas(i);
+            let smoothed = |k: usize| {
+                let (fit, sigmas) = (fit.as_ref()?, sigmas?);
+                Some(Measured::new(fit.derivatives[k], sigmas[k - 1]))
             };
-            [Some(here), scaled(1), scaled(2)]
+            [Some(here), smoothed(1), smoothed(2)]
         })
         .collect()
 }
@@ -176,6 +188,10 @@ fn derivatives(points: &[Datum], window: usize, noise: f64) -> Vec<Derivatives> 
 /// The `window` samples closest in time to sample `i`, which need not lie evenly
 /// about it beside a gap or at the ends.
 fn nearest(points: &[Datum], i: usize, window: usize) -> &[Datum] {
+    &points[nearest_range(points, i, window)]
+}
+
+fn nearest_range(points: &[Datum], i: usize, window: usize) -> Range<usize> {
     let (mut lo, mut hi) = (i, i + 1);
     let away = |k: usize| (points[k].time - points[i].time).abs();
     while hi - lo < window.min(points.len()) {
@@ -185,7 +201,7 @@ fn nearest(points: &[Datum], i: usize, window: usize) -> &[Datum] {
             hi += 1;
         }
     }
-    &points[lo..hi]
+    lo..hi
 }
 
 /// How much larger the real scatter is than the stated uncertainties.
@@ -259,10 +275,7 @@ fn quadratic(points: &[Datum], at: f64) -> Option<Quadratic> {
     let to_real = [1.0, 1.0 / unit, 2.0 / (unit * unit)];
     let derivatives = [0, 1, 2].map(|k| {
         let offset = if k == 0 { base } else { 0.0 };
-        Measured::new(
-            offset + c[k] * to_real[k],
-            cov[(k, k)].max(0.0).sqrt() * to_real[k],
-        )
+        offset + c[k] * to_real[k]
     });
     Some(Quadratic { derivatives, chi2 })
 }
