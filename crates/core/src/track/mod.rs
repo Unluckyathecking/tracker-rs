@@ -160,7 +160,9 @@ impl Tracker {
             return Err(Miss::Tied);
         }
         let expected = self.expected(time);
+        self.tell(&image, time, expected);
         let found = self.seek(&image, expected);
+        println!("TELL   answer {found:?}");
         self.tied = self.misses == 0 && found == Err(Miss::Tied);
         match found {
             Ok(fix) => self.accept(image, time, &fix),
@@ -171,6 +173,39 @@ impl Tracker {
             Err(_) => self.misses += 1,
         }
         found
+    }
+
+    /// For finding out why one picture was refused.
+    fn tell(&self, image: &Yuv, time: f64, expected: Pose) {
+        let radius = self.object.radius * self.known.pose.size;
+        println!(
+            "TELL {time:.4} expected {expected:?} rates {:?} plane {} misses {}",
+            self.known.rates, self.object.plane, self.misses
+        );
+        let crops = self.crops(image, expected.centre, 1.5 * radius);
+        for (name, look) in [
+            ("first", Some(&self.anchor)),
+            ("recent", self.recent.as_ref()),
+        ] {
+            let Some(look) = look else { continue };
+            let from = look.posed(expected);
+            for c in look.view.search(&crops, from, 1.5 * radius).iter().take(4) {
+                let fine = look.view.refine(
+                    &crops,
+                    Pose {
+                        centre: c.centre,
+                        ..from
+                    },
+                );
+                println!(
+                    "TELL   {name} coarse {:.3} at {:.1},{:.1} fine {:?}",
+                    c.score,
+                    c.centre.x,
+                    c.centre.y,
+                    fine.map(|m| (m.score, m.pose))
+                );
+            }
+        }
     }
 
     fn seek(&self, image: &Yuv, expected: Pose) -> Result<Fix, Miss> {
