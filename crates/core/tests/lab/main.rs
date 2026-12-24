@@ -99,7 +99,7 @@ impl Click {
             has_ball: found.iter().any(is_ball),
             has_other: found.iter().any(|o| !is_ball(o) && is_beside(o)),
             is_moved: matches!(&guess, Guess::Clear(object)
-                if object.centre.distance(click) > limit(radius)),
+                if object.centre.distance(click) > limit(object.radius)),
             answer,
             guess,
         }
