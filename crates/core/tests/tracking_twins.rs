@@ -305,67 +305,78 @@ impl Collision {
     }
 }
 
+/// Follow the balls of each collision on a thread of its own. Returns how many
+/// pictures were refused.
+fn follow_all(collisions: &[Collision], pictures: usize) -> usize {
+    std::thread::scope(|scope| {
+        let runs: Vec<_> = collisions
+            .iter()
+            .map(|collision| scope.spawn(move || collision.follow_each(pictures)))
+            .collect();
+        runs.into_iter().map(|run| run.join().unwrap()).sum()
+    })
+}
+
 #[test]
 fn colliding_twins_are_told_apart() {
     const PICTURES: usize = 12;
-    let (mut refused, mut steps) = (0, 0);
+    let mut collisions = Vec::new();
     for speed in [18.0, 22.0, 25.0] {
         for (meet, bounce, angle) in [(4.05, 0.95, 0.0), (4.25, 0.6, 0.0), (4.25, 0.8, 0.35)] {
-            let radius = 14.0;
-            let collision = Collision {
-                radius,
+            collisions.push(Collision {
+                radius: 14.0,
                 speed,
                 meet,
                 bounce,
                 angle,
                 changing: false,
-            };
-            refused += collision.follow_each(PICTURES);
-            steps += 2 * PICTURES;
+            });
         }
     }
+    let refused = follow_all(&collisions, PICTURES);
+    let steps = 2 * PICTURES * collisions.len();
     println!("PASSMARK colliding twins: {refused} of {steps} refused, none swapped");
     assert!(10 * refused <= steps);
 }
 
 #[test]
 fn a_struck_ball_is_not_swapped_for_the_one_that_takes_its_place() {
-    let (mut refused, mut steps) = (0, 0);
+    let mut collisions = Vec::new();
     for speed in [22.0, 25.0] {
         for meet in [4.02, 4.3] {
             for bounce in [0.4, 0.6, 0.95] {
-                let (radius, angle) = (12.0, 0.0);
-                refused += Collision {
-                    radius,
+                collisions.push(Collision {
+                    radius: 12.0,
                     speed,
                     meet,
                     bounce,
-                    angle,
+                    angle: 0.0,
                     changing: false,
-                }
-                .follow_each(15);
-                steps += 30;
+                });
             }
         }
     }
+    let refused = follow_all(&collisions, 15);
+    let steps = 30 * collisions.len();
     println!("PASSMARK small fast twins: {refused} of {steps} refused, none swapped");
 }
 
 #[test]
 fn colliding_twins_are_told_apart_after_both_have_changed_their_look() {
+    let mut collisions = Vec::new();
     for speed in [22.0, 24.0] {
         for meet in [16.02, 16.1, 16.3] {
             for bounce in [0.4, 0.6, 0.8] {
-                Collision {
+                collisions.push(Collision {
                     radius: 12.0,
                     speed,
                     meet,
                     bounce,
                     angle: 0.0,
                     changing: true,
-                }
-                .follow_each(23);
+                });
             }
         }
     }
+    follow_all(&collisions, 23);
 }
