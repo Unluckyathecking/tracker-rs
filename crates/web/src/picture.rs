@@ -2,9 +2,7 @@
 //!
 //! Browsers differ: planes together or apart, eight bits or more, brightness from 0 to
 //! 255 or from 16 to 235, or already turned into red, green and blue. The tracker is
-//! given one kind: planar 4:2:0, eight bits, 16 to 235. That is also what ffmpeg gives,
-//! but for clips recorded from 0 to 255. It leaves those alone, while a browser may not
-//! say that the clip was one, so here they have a little less contrast.
+//! given one kind: planar 4:2:0, eight bits, 16 to 235, as on the desktop.
 
 use tracker_core::image::Yuv;
 
