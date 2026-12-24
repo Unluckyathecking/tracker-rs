@@ -125,9 +125,16 @@ impl Analysis {
     /// What the uncertainties of a curve's parameters stand for, as [`Fit::value`] shows them.
     pub fn about_fit(&self, choice: FitChoice, fit: &Fit) -> String {
         if fit.misses() {
-            return "The curve misses the points, so the uncertainties of these values are not \
-                    known."
-                .into();
+            let mut about = "The curve misses the points, so the uncertainties of these values \
+                             are not known."
+                .to_owned();
+            if !self.not_covered.is_empty() {
+                about = format!("{about} {}", self.not_covered);
+            }
+            let given = self.taken_as_given();
+            return format!(
+                "{about} Any error in the times, {given} can make some of them wrong too."
+            );
         }
         let (with, without): (Vec<_>, Vec<_>) = choice
             .parameters()
@@ -174,21 +181,27 @@ impl Analysis {
         } else {
             String::new()
         };
-        let length = if scale.is_empty() {
-            ""
-        } else {
-            "the length given for the scale, "
-        };
+        let given = self.taken_as_given();
         let linked = self.if_tracking_is_off();
         let linked = linked.map_or(String::new(), |text| format!(" {text}"));
         format!(
-            "{scale}{linked} Times are taken as exact. Any error in {length}where you put the zero \
-             point or how the axes were turned is not included. The uncertainty of a position \
-             includes the error of your clicks where it matters, taken as {} px for a followed \
-             object. Points followed from one click share it, so distances between them are known \
-             better.",
+            "{scale}{linked} Times are taken as exact. Any error in {given} is not included. The \
+             uncertainty of a position includes the error of your clicks where it matters, taken \
+             as {} px for a followed object. Points followed from one click share it, so \
+             distances between them are known better.",
             in_hundredths(self.click_error)
         )
+    }
+
+    /// What the user set, which nothing here can check.
+    fn taken_as_given(&self) -> String {
+        let is_scaled = !self.marked.is_empty() || self.scale_error > 0.0;
+        let length = if is_scaled {
+            "the length given for the scale, "
+        } else {
+            ""
+        };
+        format!("{length}where you put the zero point or how the axes were turned")
     }
 }
 
