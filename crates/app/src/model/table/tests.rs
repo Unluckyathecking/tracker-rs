@@ -4,10 +4,17 @@ use crate::model::{Kind, Way};
 use tracker_core::calibration::Scale;
 use tracker_core::geom::Point;
 use tracker_core::project::TrackedObject;
-use tracker_core::table::Value;
+use tracker_core::table::{CHECK, Value};
 
 /// A throw with these frames tracked, those left out, and a column from a tool.
 fn session(frames: impl IntoIterator<Item = usize>, left_out: &[usize]) -> Session {
+    throw(frames, |object| object.left_out.extend(left_out))
+}
+
+fn throw(
+    frames: impl IntoIterator<Item = usize>,
+    change: impl FnOnce(&mut TrackedObject),
+) -> Session {
     let mut opened = opened();
     let (a, b) = (Point::new(50.0, 100.0), Point::new(50.0, 200.0));
     opened.project.calibration.scale = Some(Scale::Line { a, b, length: 1.0 });
@@ -17,14 +24,13 @@ fn session(frames: impl IntoIterator<Item = usize>, left_out: &[usize]) -> Sessi
         .into_iter()
         .map(|frame| (frame, tracked(frame, 0, 0)));
     object.marks.extend(marks);
-    object.left_out.extend(left_out);
+    change(&mut object);
     opened.project.objects.push(object);
     let mut session = Session::new(opened);
-    let used = session.analysis().rows.iter().map(|row| row.frame as f64);
-    let twice = used
-        .map(|frame| Value::new(2.0 * frame, None))
-        .collect::<Vec<_>>();
-    session.set_tool_columns(vec![Column::numbers("Twice", "", "", twice)]);
+    let used = session.analysis().rows.iter();
+    let twice = used.map(|row| Value::new(2.0 * row.frame as f64, None));
+    let twice = Column::numbers("Twice", "", "", twice.collect::<Vec<_>>());
+    session.set_tool_columns(vec![twice]);
     session
 }
 
@@ -140,6 +146,27 @@ fn gaps_and_points_left_out_have_lines_of_their_own() {
     assert_eq!(sorted.lines.len(), 7);
     assert_eq!(sorted.missing(), 3);
     assert_eq!((sorted.next_gap(0), sorted.next_gap(4)), (Some(4), Some(4)));
+}
+
+#[test]
+fn a_place_to_check_is_marked_and_copied_with_its_mark() {
+    let session = throw(0..10, |object| object.to_check.extend([6]));
+    let mut sheet = Sheet::default();
+    let view = sheet.view(&session);
+    let marks: Vec<_> = (0..10).filter_map(|row| view.mark(row)).collect();
+    assert_eq!((view.mark(6), marks.len()), (Some("to check"), 1));
+    assert!(view.words(6).ends_with(", to check"));
+    // The mark moves with its row, and goes along either way.
+    sheet.turn("Time");
+    let view = sheet.view(&session);
+    assert_eq!(view.mark(3), Some("to check"));
+    for style in [Style::Full, Style::AsShown] {
+        let text = sheet.copy(&view, style).unwrap();
+        let rows = cells(&text);
+        let at = rows[0].iter().position(|name| *name == CHECK).unwrap();
+        let marked: Vec<_> = (1..11).filter(|&row| rows[row][at] == "yes").collect();
+        assert_eq!(marked, [4], "{style:?}");
+    }
 }
 
 #[test]

@@ -196,7 +196,10 @@ fn columns_are_chosen_from_a_list_that_stays_open() {
         let mut person = Person::at(size);
         open_table(&mut person);
         person.click("Columns");
-        person.click("Frame");
+        // The tape has that name as well.
+        let tick = person.window.get_by_role_and_label(Role::CheckBox, "Frame");
+        let at = tick.rect().center();
+        person.click_at(at);
         person.click("Position along x (x / m)");
         person.press(Key::Escape);
         let line = &rows(&person)[0].0;

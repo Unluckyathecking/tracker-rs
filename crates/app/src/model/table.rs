@@ -303,6 +303,17 @@ impl View {
         }
     }
 
+    /// What to be wary of in a row, to show beside its time.
+    pub fn mark(&self, row: usize) -> Option<&'static str> {
+        if self.table.is_left_out(row) {
+            Some("left out")
+        } else if self.table.is_to_check(row) {
+            Some("to check")
+        } else {
+            None
+        }
+    }
+
     /// A whole line in words.
     pub fn words(&self, line: usize) -> String {
         match self.lines[line] {
@@ -313,8 +324,8 @@ impl View {
                     let text = self.text(row, column, Decimal::Point);
                     (!text.is_empty()).then(|| format!("{}: {text}", self.heading(column)))
                 });
-                let left_out = self.table.is_left_out(row).then(|| "left out".into());
-                let cells: Vec<String> = cells.chain(left_out).collect();
+                let mark = self.mark(row).map(str::to_owned);
+                let cells: Vec<String> = cells.chain(mark).collect();
                 cells.join(", ")
             }
         }
