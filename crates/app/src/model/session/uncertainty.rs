@@ -15,6 +15,10 @@ impl Session {
     /// stay in sight, unless the number that stands out is one that the scale cannot
     /// change, such as a period.
     pub fn left_out(&self) -> Option<&str> {
+        if self.drawn_column().is_some() {
+            // The tool says it in the words for its own numbers.
+            return None;
+        }
         let analysis = self.analysis();
         let is_length = self.curve_numbers().is_none_or(|(choice, fit)| {
             let (_, lengths, _) = choice.model.parameters()[main_parameter(fit.model)];
@@ -30,7 +34,7 @@ impl Session {
         let analysis = self.analysis();
         let all = match self.curve_numbers() {
             Some((choice, fit)) => analysis.about_fit(choice, fit),
-            None if analysis.rows.is_empty() => String::new(),
+            None if analysis.rows.is_empty() || self.drawn_column().is_some() => String::new(),
             None => analysis.about_uncertainties(),
         };
         match self.left_out() {

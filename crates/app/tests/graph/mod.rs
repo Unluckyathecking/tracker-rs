@@ -462,3 +462,51 @@ fn every_dialog_can_be_drawn() {
         }
     }
 }
+
+/// Choose something else to draw, as listed.
+fn choose(person: &mut Person<'_>, name: &str) {
+    person.click("What to draw");
+    person.click(name);
+    person.look();
+}
+
+#[test]
+fn a_column_from_a_tool_can_be_drawn_instead_of_the_motion() {
+    for size in [LAPTOP_AT_200, LAPTOP] {
+        let mut person = Person::at(size);
+        graph_the_sample(&mut person);
+        person.click("Parabola");
+        assert!(person.sees("a = −9."), "at {size}");
+        person.press_with(Modifiers::COMMAND, Key::T);
+        person.type_text("tape");
+        person.press(Key::Enter);
+        person.drag_on_video(RULE.0, RULE.1);
+        person.press(Key::Escape);
+
+        choose(&mut person, "Tape 1");
+        let points = demo::FRAMES;
+        person.find(&format!(
+            "Graph of Tape 1 (m) against time, {points} points"
+        ));
+        assert!(person.sees(" ± "), "at {size}");
+        assert!(person.sees("Best-fit curves are only for x and y."));
+        // The numbers of a curve would be about something else.
+        assert!(!person.sees("a = −9."), "at {size}");
+        let query = |name: &str| person.window.query_by_label(name).is_some();
+        assert!(!query("Direction") && !query("Start of the fitted part"));
+        assert!(!query("points smoothed together"));
+        let parabola = person.window.get_by_label("Parabola");
+        assert!(parabola.accesskit_node().is_disabled());
+
+        choose(&mut person, "Velocity");
+        assert!(person.sees("a = −9."), "at {size}");
+        choose(&mut person, "Position");
+        choose(&mut person, "Tape 1");
+        // Undoing the tape takes it off the graph.
+        person.press_with(Modifiers::COMMAND, Key::Z);
+        person.find(&format!(
+            "Graph of Position up, y (m) against time, {points} points"
+        ));
+        assert!(person.sees("a = −9."), "at {size}");
+    }
+}

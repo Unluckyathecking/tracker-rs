@@ -35,11 +35,19 @@ impl Session {
         }
     }
 
+    /// Whether the graph on show can have a best-fit curve.
+    pub fn can_fit(&self) -> bool {
+        self.drawn_column().is_none() && self.way().axis().is_some()
+    }
+
     /// Draw a best-fit curve through the position being shown, or none.
     pub fn set_curve(&mut self, model: Option<Model>) {
         let (Some(axis), object) = (self.way().axis(), self.object) else {
             return;
         };
+        if !self.can_fit() {
+            return;
+        }
         // It stays on show with its graph.
         self.chosen = Some((self.kind(), axis.into()));
         self.edit("best fit", |p| {
@@ -112,6 +120,7 @@ impl Session {
             (Kind::Position, Way::Overall) => Way::clearest(&self.worked.analysis.rows),
             _ => way,
         };
+        self.drawn = None;
         self.chosen = Some((kind, way));
         let (Some(axis), Some(fit)) = (way.axis(), self.object().fit) else {
             return;
