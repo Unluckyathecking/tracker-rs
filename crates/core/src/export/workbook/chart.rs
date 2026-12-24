@@ -3,11 +3,13 @@
 
 use super::{DATA, WorkbookError, column_number, heading_format, row_number, words_format};
 use crate::export::graph::{BestFit, Graph, check, equation};
-use crate::table::{Table, Value, unit_text};
+use crate::export::{explanations, warnings};
+use crate::table::{Table, Value, notes_of, unit_text};
 use rust_xlsxwriter::{
     Chart, ChartAxisLabelPosition, ChartErrorBars, ChartErrorBarsType, ChartFont, ChartFormat,
     ChartLegendPosition, ChartLine, ChartMarker, ChartMarkerType, ChartRange, ChartSolidFill,
-    ChartType, Formula, Worksheet, utility::row_col_to_cell, worksheet::ColNum, worksheet::RowNum,
+    ChartType, Format, FormatAlign, Formula, Worksheet, utility::row_col_to_cell,
+    worksheet::ColNum, worksheet::RowNum,
 };
 
 const GRAPH: &str = "Graph";
@@ -16,8 +18,12 @@ const USED: ColNum = 14;
 const LEFT_OUT: ColNum = 15;
 const LINE_X: ColNum = 16;
 const LINE_Y: ColNum = 17;
-/// The values of the fit go under the graph.
+/// The values of the fit go under the graph, this far below its top.
 const VALUES: RowNum = 28;
+/// Fewer characters than fit across the graph in any usual font.
+const LINE_LENGTH: usize = 100;
+/// In points, for one line of text.
+const LINE_HEIGHT: f64 = 15.0;
 
 /// Where a column of the table is on the data sheet.
 struct Place {
@@ -45,17 +51,41 @@ pub(super) fn write(
     sheet.set_name(GRAPH)?;
     let (x, y) = (place(table, graph.x)?, place(table, graph.y)?);
     write_heights(sheet, table, graph, &x, &y)?;
+    let top = write_words(sheet, table, graph)?;
 
     let mut chart = Chart::new(ChartType::Scatter);
     chart.set_width(860).set_height(520);
     add_points(&mut chart, table, &x, &y)?;
     if let Some(fit) = &graph.best_fit {
-        write_fit(sheet, fit)?;
+        write_fit(sheet, fit, top + VALUES)?;
         add_line(&mut chart, fit)?;
     }
     dress(&mut chart, table, graph);
-    sheet.insert_chart(0, 0, &chart)?;
-    print_on_one_page(sheet, graph)
+    sheet.insert_chart(top, 0, &chart)?;
+    print_on_one_page(sheet, graph, top + VALUES)
+}
+
+/// What a drawing says above the graph about doubts and about the two columns. This page
+/// may be printed without the one that says the rest. Returns the row under it.
+fn write_words(
+    sheet: &mut Worksheet,
+    table: &Table,
+    graph: &Graph,
+) -> Result<RowNum, WorkbookError> {
+    let doubts = graph.best_fit.as_ref().map_or(&[][..], |fit| &fit.doubts);
+    let notes = notes_of([graph.x, graph.y].map(|column| &table.columns()[column]));
+    let mut words = warnings(doubts);
+    words.extend(notes.into_iter().map(str::to_owned));
+    words.extend(explanations(doubts));
+    let format = Format::new().set_text_wrap().set_align(FormatAlign::Top);
+    for (row, words) in words.iter().enumerate() {
+        let row = row_number(row)?;
+        // Nothing makes a row grow by itself where cells are joined.
+        let lines = words.chars().count().div_ceil(LINE_LENGTH);
+        sheet.set_row_height(row, LINE_HEIGHT * lines as f64)?;
+        sheet.merge_range(row, 0, row, USED - 1, words, &format)?;
+    }
+    row_number(words.len())
 }
 
 fn add_points(chart: &mut Chart, table: &Table, x: &Place, y: &Place) -> Result<(), WorkbookError> {
@@ -101,9 +131,13 @@ fn add_points(chart: &mut Chart, table: &Table, x: &Place, y: &Place) -> Result<
 
 /// The graph and the values of the fit, without the columns of numbers beside
 /// them, which would cut the graph into pieces on paper.
-fn print_on_one_page(sheet: &mut Worksheet, graph: &Graph) -> Result<(), WorkbookError> {
+fn print_on_one_page(
+    sheet: &mut Worksheet,
+    graph: &Graph,
+    under: RowNum,
+) -> Result<(), WorkbookError> {
     let values = graph.best_fit.as_ref().map_or(0, |fit| fit.values.len());
-    sheet.set_print_area(0, 0, VALUES + row_number(values)?, USED - 1)?;
+    sheet.set_print_area(0, 0, under + row_number(values)?, USED - 1)?;
     sheet.set_landscape().set_print_fit_to_pages(1, 1);
     Ok(())
 }
@@ -157,7 +191,7 @@ fn write_heights(
     Ok(())
 }
 
-fn write_fit(sheet: &mut Worksheet, fit: &BestFit) -> Result<(), WorkbookError> {
+fn write_fit(sheet: &mut Worksheet, fit: &BestFit, under: RowNum) -> Result<(), WorkbookError> {
     let bold = heading_format();
     sheet.write_string_with_format(0, LINE_X, "best fit, across", &bold)?;
     sheet.write_string_with_format(0, LINE_Y, "best fit, up", &bold)?;
@@ -166,7 +200,7 @@ fn write_fit(sheet: &mut Worksheet, fit: &BestFit) -> Result<(), WorkbookError> 
         sheet.write_number(row, LINE_X, *x)?;
         sheet.write_number(row, LINE_Y, *y)?;
     }
-    sheet.write_string(VALUES - 1, 0, fit.label())?;
+    sheet.write_string(under - 1, 0, fit.label())?;
     if fit.values.is_empty() {
         return Ok(());
     }
@@ -177,15 +211,15 @@ fn write_fit(sheet: &mut Worksheet, fit: &BestFit) -> Result<(), WorkbookError> 
         "± (95 %)"
     };
     for (column, heading) in ["", "value", uncertainty, "unit"].into_iter().enumerate() {
-        sheet.write_string_with_format(VALUES, column_number(column)?, heading, &bold)?;
+        sheet.write_string_with_format(under, column_number(column)?, heading, &bold)?;
     }
     for (index, found) in fit.values.iter().enumerate() {
-        let row = VALUES + 1 + row_number(index)?;
+        let row = under + 1 + row_number(index)?;
         sheet.write_string(row, 0, equation(&found.symbol))?;
         let last = found.value.last_place();
         let mut put = |column, number: f64| {
             let format = super::number_format(number, last);
-            let format = rust_xlsxwriter::Format::new().set_num_format(format);
+            let format = Format::new().set_num_format(format);
             sheet
                 .write_number_with_format(row, column, number, &format)
                 .map(|_| ())

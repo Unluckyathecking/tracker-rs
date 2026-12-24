@@ -182,6 +182,9 @@ fn from_sample_clip_to_g_and_a_table() {
     let file = table.strip_prefix('\u{feff}').expect("a mark for UTF-8");
     assert_eq!(said.results, file.replace("\r\n", "\n"));
     assert!(said.notes.contains("  a = "), "{}", said.notes);
+    let neighbours = "Note: Neighbouring speeds are worked out from some of the same marks";
+    assert_eq!(said.notes.matches(neighbours).count(), 1, "{}", said.notes);
+    assert!(!said.results.contains("Note: "), "{}", said.results);
     assert!(
         covers.iter().all(|text| said.notes.contains(text)),
         "{}",
@@ -367,6 +370,21 @@ fn a_curve_that_misses_the_points_gets_a_warning_and_shows_by_how_much() {
     assert_eq!(said.results.matches(" ± ").count(), 3, "{}", said.results);
     assert!(!said.results.contains("at least"), "{}", said.results);
     assert!(!folder.read("b.csv").contains("Warning"));
+}
+
+#[test]
+fn positions_alone_need_no_warning_about_speeds() {
+    let folder = Folder::new("positions");
+    let mut project = made_up(&["Ball"]);
+    folder.save("speeds", &project);
+    // Two places are too few for a speed.
+    project.objects[0].marks.retain(|frame, _| *frame < 2);
+    folder.save("places", &project);
+    for (file, times) in [("speeds", 1), ("places", 0)] {
+        let said = folder.works(&["export", file]);
+        let found = said.notes.matches("Neighbouring speeds").count();
+        assert_eq!(found, times, "{file}: {}", said.notes);
+    }
 }
 
 #[test]
