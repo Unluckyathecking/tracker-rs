@@ -51,7 +51,7 @@ fn button(pos: Pos2, pressed: bool) -> Event {
 
 /// A message above the video that takes several lines.
 fn fail_to_save(person: &mut Person<'_>) {
-    let told = "The project could not be saved in this folder. ".repeat(7);
+    let told = "The project could not be saved in this folder. ".repeat(10);
     person.window.state_mut().desk.problem = Some(told);
 }
 
