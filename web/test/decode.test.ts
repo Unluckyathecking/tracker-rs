@@ -11,6 +11,8 @@ interface Behaviour {
   lost?: number[];
   /** Fail on the packet at this place, unless decoding in software. */
   breaksAt?: number;
+  /** Fail on the packet at this place, however it is decoded. */
+  ruinedAt?: number;
   /** Give frames in the order stored, as some versions of Safari did. */
   unsorted?: boolean;
   unsupported?: boolean;
@@ -64,6 +66,7 @@ class FakeDecoder {
       const stranded = timestamp < this.#given[0]!;
       const broken =
         (timestamp / 1000 === behaviour.breaksAt && !this.#software) ||
+        timestamp / 1000 === behaviour.ruinedAt ||
         (behaviour.stranded === "break" && stranded) ||
         (behaviour.stranded === "are missed" && this.#given.length === 2 && !stranded);
       if (broken) {
@@ -199,6 +202,15 @@ test("pictures that need others not read are left out, unless they are missed", 
 test("a kind of video not supported is named", async () => {
   behaviour = { unsupported: true };
   await assert.rejects(new Decoding(clip(), 0, place).next(), /cannot play HEVC video, which many phones record\. Open it in the desktop version/);
+});
+
+test("a start that cannot be decoded is not blamed on the kind of video", async () => {
+  behaviour = { ruinedAt: 3 };
+  await assert.rejects(
+    new Decoding(clip(), 0, place).next(),
+    /could not decode the start of this video, so the file may be damaged there\. Open it in the desktop version/,
+  );
+  assert.equal(open, 0);
 });
 
 test("a browser that never answers ends in a message, not a wait", async (t) => {

@@ -59,6 +59,11 @@ export const damaged = () =>
 export const fault = () =>
   new Problem("Something went wrong in this program. Open the video again, or use the desktop version.");
 
+/** For a browser that plays this kind of video but not this one. The file may be sound:
+ * some browsers claim more than they can do. */
+export const badStart = () =>
+  new Problem(`This browser could not decode the start of this video, so the file may be damaged there. ${INSTEAD}`);
+
 export const stopped = (frame: number) =>
   new Problem(`This browser could not decode the video past frame ${frame}. ${INSTEAD}`);
 
