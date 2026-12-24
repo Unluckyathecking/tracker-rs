@@ -352,7 +352,8 @@ fn more_detail_says_nothing_twice_and_keeps_each_number_on_one_line() {
         for name in ["Start position", "Start velocity"] {
             let number = window.get_by_label_contains(name);
             let height = number.rect().height();
-            assert!(height < 25.0, "{name} is {height} high at {size}");
+            // One row is at most 28 high, and a second line makes it 38 or more.
+            assert!(height < 32.0, "{name} is {height} high at {size}");
         }
     }
 }
