@@ -59,6 +59,8 @@ impl Session {
     }
 
     /// Move the mark in this frame a little, or else the one before it, and show it.
+    /// Moving a place settles whether it is right, so one that is to be checked has to
+    /// be on show first.
     pub fn nudge(&mut self, by: Point) {
         if !self.is_settled() {
             return;
@@ -68,7 +70,11 @@ impl Session {
             return;
         };
         self.pause();
+        let unseen = frame != self.frame;
         self.show(frame);
+        if unseen && self.project().to_check(self.object).contains(&frame) {
+            return;
+        }
         let (object, to) = (self.object, self.inside(mark.pixel + by));
         self.adjust(MOVE, |p| {
             p.put(object, frame, Mark::by_hand(mark.time, to, mark.radius));
