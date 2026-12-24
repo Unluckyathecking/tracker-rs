@@ -1,5 +1,6 @@
 //! The program's own sample clip.
 
+use super::scene;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
@@ -27,7 +28,7 @@ impl Sample {
         }
         // Nothing may wait for this, as ffmpeg can take for ever.
         let new = private_folder()?;
-        demo::write_until(&new.path().join(NAME), stop)?;
+        demo::film(&new.path().join(NAME), scene::picture, stop)?;
         let mut folder = self.folder();
         // One made meanwhile may be open by now, so it stays.
         if let Some(path) = there(folder.as_ref()) {
