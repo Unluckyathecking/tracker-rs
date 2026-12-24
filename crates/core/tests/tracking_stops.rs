@@ -482,6 +482,14 @@ fn all_stretches(
     }
 }
 
+/// The ones looked at before, or new ones.
+fn seeds() -> Vec<u64> {
+    match std::env::var("SEEDS").as_deref() {
+        Ok("new") => (700..900).collect(),
+        _ => (500..580).chain(600..680).collect(),
+    }
+}
+
 static TRACE: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
 
 fn falls(part: u64, big: bool) {
@@ -524,8 +532,8 @@ fn falls(part: u64, big: bool) {
     ];
 
     for (name, causes) in &kinds {
-        for seed in (500..580)
-            .chain(600..680)
+        for seed in seeds()
+            .into_iter()
             .filter(|n| n % 4 == part && (!TRACE.get().unwrap_or(&false) || [612, 619].contains(n)))
         {
             let scene = fall(seed, *causes);
