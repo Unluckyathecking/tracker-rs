@@ -1,5 +1,6 @@
 //! Fit standard curves to a position against time.
 
+mod again;
 mod equations;
 mod guess;
 mod offset;
@@ -8,6 +9,7 @@ mod related;
 mod solve;
 
 use crate::geom::Measured;
+pub(crate) use again::Curve;
 use equations::{Meeting, inverse};
 use related::{Scatter, Spread};
 use serde::{Deserialize, Serialize};
@@ -87,11 +89,19 @@ pub enum Doubt {
 pub enum FitError {
     #[error("This curve needs at least {0} points.")]
     TooFewPoints(usize),
+    #[error(
+        "There are too many points to look for a period in. Choose a part of the video with no \
+         more than {0} of them."
+    )]
+    TooManyPoints(usize),
     #[error("Every point needs a time, a value and an uncertainty above zero.")]
     BadPoint,
     #[error("The points do not pin this curve down. Try a simpler one or more points.")]
     Undetermined,
 }
+
+/// The time to look for a period grows with the square of the number of points.
+const MOST_FOR_A_PERIOD: usize = 20_000;
 
 impl Model {
     pub const ALL: [Self; 5] = [
@@ -201,18 +211,18 @@ pub fn fit(model: Model, data: &[Datum]) -> Result<Fit, FitError> {
 /// lie a little off the curve, by an amount found along with it and given in
 /// [`Fit::offsets`]. The curve's `t` counts from `start`.
 pub fn fit_runs<R: AsRef<[Datum]>>(model: Model, runs: &[R], start: f64) -> Result<Fit, FitError> {
-    fit_runs_from(model, runs, start, None)
+    fit_runs_from(model, runs, start, None).map(|(fit, _)| fit)
 }
 
 /// As [`fit_runs`], for values that count from one of the points in the first run. The
 /// first parameter is then uncertain by how the curve lies from that point, which has
-/// a part in both.
+/// a part in both. Also gives the curve to start from if the points move.
 pub(crate) fn fit_runs_from<R: AsRef<[Datum]>>(
     model: Model,
     runs: &[R],
     start: f64,
     zero: Option<usize>,
-) -> Result<Fit, FitError> {
+) -> Result<(Fit, Curve), FitError> {
     let usable = |d: &Datum| (d.time + d.value + d.sigma).is_finite() && d.sigma > 0.0;
     if !runs.iter().flat_map(|run| run.as_ref()).all(usable) {
         return Err(FitError::BadPoint);
@@ -221,14 +231,23 @@ pub(crate) fn fit_runs_from<R: AsRef<[Datum]>>(
     // Counting from the first point keeps growing and turning terms well scaled.
     let first = earliest(runs);
     let all = from_first(runs, first);
-    let reference = all.iter().position(|run| !run.is_empty()).unwrap_or(0);
+    let reference = reference(&all);
     let runs = telling(&all, reference);
     let points: usize = runs.iter().map(|run| run.len()).sum();
     let unknown = count + runs.len().saturating_sub(1);
     if points <= unknown {
         return Err(FitError::TooFewPoints(unknown + 1));
     }
+    if matches!(model, Model::Sine | Model::DampedSine) && points > MOST_FOR_A_PERIOD {
+        return Err(FitError::TooManyPoints(MOST_FOR_A_PERIOD));
+    }
     let best = solve(model, &runs)?;
+    let curve = Curve {
+        model,
+        start,
+        first,
+        best: best.clone(),
+    };
     let meeting = Meeting::new(model, &runs, &best);
     let cov = inverse(&meeting.normal()).ok_or(FitError::Undetermined)?;
     // The scatter about the curve sets the noise level, as for derivatives.
@@ -253,14 +272,20 @@ pub(crate) fn fit_runs_from<R: AsRef<[Datum]>>(
     if !parameters.iter().chain(offsets.iter().flatten()).all(known) {
         return Err(FitError::Undetermined);
     }
-    Ok(Fit {
+    let fit = Fit {
         model,
         start,
         parameters,
         rms: rms(&runs, &meeting),
         offsets,
         doubts: doubts(&scatter, &spreads),
-    })
+    };
+    Ok((fit, curve))
+}
+
+/// The run that the curve goes through.
+fn reference(all: &[Vec<Datum>]) -> usize {
+    all.iter().position(|run| !run.is_empty()).unwrap_or(0)
 }
 
 /// The runs that say something about the curve. A later run of one point does not: its
@@ -431,6 +456,17 @@ mod tests {
                 "{found:?} for {period}"
             );
         }
+    }
+
+    #[test]
+    fn a_period_is_not_looked_for_in_too_many_points() {
+        let mut rng = Noise::new(9);
+        let points = data(MOST_FOR_A_PERIOD + 1, 1e-3, &mut rng, |t| t);
+        for model in [Model::Sine, Model::DampedSine] {
+            let refused = fit(model, &points).unwrap_err();
+            assert_eq!(refused, FitError::TooManyPoints(MOST_FOR_A_PERIOD));
+        }
+        assert!(fit(Model::Line, &points).is_ok());
     }
 
     #[test]
