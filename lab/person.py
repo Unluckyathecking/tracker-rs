@@ -15,7 +15,9 @@ from PIL import ImageGrab
 SHOTS, SAVED = Path("shots").resolve(), Path("saved").resolve()
 # Read off a picture of the window filling a screen of 1366 by 768.
 SAMPLE, MENU = (744, 508), (1338, 39)
-OPEN, SAVE_TABLE = (1220, 77), (1236, 213)
+SAVE_TABLE, PARABOLA = (1236, 213), (889, 677)
+# The button of the dialog for opening, on Linux.
+DIALOG_OK = (790, 408)
 CORNER, SCALE = (283, 122), 1.25
 seen = 0
 
@@ -90,6 +92,9 @@ def measure(command):
     hands.click(*at(80.3 + 4, 400.6 - 3))
     time.sleep(15)
     see("graph")
+    hands.click(*PARABOLA)
+    time.sleep(1)
+    see("parabola")
     hands.key("s", "main")
     choose(SAVED / "throw.motion")
     see("saved")
@@ -103,6 +108,10 @@ def reopen(command):
     program = start(command)
     hands.key("o", "main")
     choose(SAVED / "throw.motion")
+    if sys.platform == "linux":
+        # This dialog completes paths by itself, so the first answer only finds the file.
+        see("dialog-found")
+        hands.click(*DIALOG_OK)
     time.sleep(8)
     see("reopened")
     save_table(SAVED / "again.csv")
@@ -111,12 +120,13 @@ def reopen(command):
 
 
 def check():
-    first, again = table(SAVED / "first.csv"), table(SAVED / "again.csv")
+    first = table(SAVED / "first.csv")
     away = max(math.hypot(x - 1.6 * t, y - 4.905 * (t - t * t)) for t, x, y in first)
     print(f"{len(first)} points, g = {fall(first):.3f} m/s^2, at most {1000 * away:.1f} mm away")
-    print("the same table after reopening:", first == again)
+    same = (SAVED / "first.csv").read_bytes() == (SAVED / "again.csv").read_bytes()
+    print("the same table after reopening:", same)
     good = len(first) == 60 and abs(fall(first) / 9.81 - 1) < 0.005 and away < 0.01
-    sys.exit(not (good and first == again))
+    sys.exit(not (good and same))
 
 
 SHOTS.mkdir(exist_ok=True)
