@@ -2,10 +2,10 @@ name: Site
 
 on:
   pull_request:
-    paths: ['site/**', '.github/workflows/site.yml']
+    paths: ['site/**', 'web/src/words.ts', '.github/workflows/site.yml']
   push:
     branches: [main, 'site*']
-    paths: ['site/**', '.github/workflows/site.yml']
+    paths: ['site/**', 'web/src/words.ts', '.github/workflows/site.yml']
   workflow_dispatch:
 
 permissions:
