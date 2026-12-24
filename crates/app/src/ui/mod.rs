@@ -113,7 +113,8 @@ impl Window {
         let asking = self.dialog.is_some()
             || self.desk.changed().is_some()
             || self.desk.leaving().is_some()
-            || self.desk.missing().is_some();
+            || self.desk.missing().is_some()
+            || !self.desk.offered().is_empty();
         dialogs::show(ui.ctx(), &mut self.desk, &mut self.dialog, &mut self.tools);
         if !asking {
             keys::act(ui.ctx(), &mut self.desk, &mut self.dialog, &mut self.tools);

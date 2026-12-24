@@ -1,0 +1,393 @@
+//! Unsaved work after the program has really been killed, and after it closed as it
+//! should. In a file of its own, because starting programs beside other tests can
+//! hold on to their locks.
+
+#[allow(dead_code, reason = "the other tests do more with the window")]
+mod person;
+
+use person::{LAPTOP, Person};
+use std::path::{Path, PathBuf};
+use std::process::{Child, Command};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::thread::sleep;
+use std::time::{Duration, Instant};
+use tempfile::TempDir;
+use tracker_app::model::Tool;
+use tracker_app::native::Keeper;
+use tracker_core::demo;
+use tracker_core::project::{Project, TrackedObject, WorkingCopy, recoverable};
+use tracker_core::synth::{Pose, Scene};
+use tracker_core::video::{Codec, encode};
+
+/// Tells a test that it is the program to be killed, and where to work.
+const PLACE: &str = "TRACKER_TEST_KILLED";
+const FRAMES_IN_LONG_CLIP: usize = 3000;
+
+/// One test at a time.
+fn alone() -> MutexGuard<'static, ()> {
+    static ONE: Mutex<()> = Mutex::new(());
+    ONE.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// A folder with a clip in it, and room for the copies.
+struct Place(TempDir);
+
+impl Place {
+    fn new() -> Self {
+        let place = Self(tempfile::tempdir().unwrap());
+        demo::write(&place.video()).unwrap();
+        place
+    }
+
+    fn video(&self) -> PathBuf {
+        self.0.path().join("throw.mp4")
+    }
+
+    fn copies(&self) -> PathBuf {
+        copies_in(self.0.path())
+    }
+
+    /// The work in the only copy there is.
+    fn copy(&self) -> Option<Project> {
+        let folders = std::fs::read_dir(self.copies()).ok()?;
+        let files = folders.filter_map(|one| Some(one.ok()?.path().join("project.json")));
+        let mut files = files.filter(|file| file.is_file());
+        let copy = files.next()?;
+        assert_eq!(files.next(), None);
+        Project::open(&copy).ok()
+    }
+
+    /// Whether the next program has nothing to offer.
+    fn is_clear(&self) -> bool {
+        let found = recoverable(&self.copies()).unwrap();
+        assert!(found.out_of_reach.is_empty(), "{:?}", found.out_of_reach);
+        found.copies.is_empty()
+    }
+
+    fn crash(&self, project: &Project) {
+        let mut copy = WorkingCopy::new(&self.copies()).unwrap();
+        copy.keep(project).unwrap();
+    }
+}
+
+fn copies_in(place: &Path) -> PathBuf {
+    place.join("data").join("unsaved")
+}
+
+fn points(project: &Project) -> usize {
+    project.objects.iter().map(|o| o.marks.len()).sum()
+}
+
+/// The window with all that keeps its work.
+struct Program {
+    person: Person<'static>,
+    keeper: Keeper,
+}
+
+impl Program {
+    fn start(copies: PathBuf) -> Self {
+        Self {
+            person: Person::at(LAPTOP),
+            keeper: Keeper::new(Some(copies), Arc::new(|| {})),
+        }
+    }
+
+    fn step(&mut self) {
+        self.person.window.step();
+        let desk = &mut self.person.window.state_mut().desk;
+        self.keeper.follow(desk);
+    }
+
+    fn wait(&mut self, what: &str, until: impl Fn(&Person<'_>) -> bool) {
+        let start = Instant::now();
+        while !until(&self.person) {
+            assert!(
+                start.elapsed() < Duration::from_secs(60),
+                "waited for {what}"
+            );
+            sleep(Duration::from_millis(5));
+            self.step();
+        }
+        self.person.look();
+        self.step();
+    }
+
+    fn open(&mut self, video: &Path) {
+        self.person.drop_file(video);
+        self.wait("the clip to open", |p| p.shows_video());
+        self.person.click("Skip");
+    }
+
+    fn mark(&mut self, frame: usize) {
+        let desk = &mut self.person.window.state_mut().desk;
+        let session = desk.session_mut().unwrap();
+        session.use_tool(Some(Tool::Mark));
+        session.click(frame, demo::pixel(demo::time(frame)));
+        self.step();
+    }
+
+    /// Take up what is on offer, and find its video.
+    fn recover(&mut self, video: &Path) {
+        self.wait("the offer", |p| p.sees("The program stopped before"));
+        self.person.click("Recover");
+        self.wait("the question", |p| p.sees("Find it to carry on"));
+        self.person.drop_file(video);
+        self.wait("the work to open", |p| p.shows_video());
+    }
+
+    fn save(&mut self, to: PathBuf) {
+        self.person.window.state_mut().desk.save_to(to);
+        self.wait("saving", |p| !p.session().is_unsaved());
+    }
+}
+
+/// Start this very test again, as a program to be killed.
+fn start_again(test: &str, place: &Place) -> Child {
+    Command::new(std::env::current_exe().unwrap())
+        .args(["--exact", test])
+        .env(PLACE, place.0.path())
+        .spawn()
+        .unwrap()
+}
+
+/// Kill it as soon as its copy has this many points. Gives what the copy holds then.
+fn kill_with(points_kept: usize, mut program: Child, place: &Place) -> Project {
+    let start = Instant::now();
+    while place.copy().is_none_or(|copy| points(&copy) < points_kept) {
+        assert!(start.elapsed() < Duration::from_secs(120), "no copy");
+        assert_eq!(program.try_wait().unwrap(), None, "it ended by itself");
+        sleep(Duration::from_millis(20));
+    }
+    program.kill().unwrap();
+    program.wait().unwrap();
+    place.copy().unwrap()
+}
+
+/// Work until killed.
+fn go_on(program: &mut Program) {
+    let start = Instant::now();
+    while start.elapsed() < Duration::from_secs(180) {
+        program.step();
+        sleep(Duration::from_millis(5));
+    }
+}
+
+#[test]
+fn points_put_by_hand_survive_a_killed_program() {
+    if let Some(folder) = std::env::var_os(PLACE) {
+        let folder = PathBuf::from(folder);
+        let mut program = Program::start(copies_in(&folder));
+        program.open(&folder.join("throw.mp4"));
+        for frame in [0, 2, 4] {
+            program.mark(frame);
+        }
+        return go_on(&mut program);
+    }
+    let _alone = alone();
+    let place = Place::new();
+    let killed = start_again("points_put_by_hand_survive_a_killed_program", &place);
+    let kept = kill_with(3, killed, &place);
+    let marks = &kept.objects[0].marks;
+    assert!(marks.keys().eq(&[0, 2, 4]));
+
+    let mut program = Program::start(place.copies());
+    program.wait("the offer", |p| p.sees("“throw.mp4”, 3 points"));
+    program.recover(&place.video());
+    let session = program.person.session();
+    assert_eq!(session.project(), &kept);
+    assert!(session.is_unsaved() && session.file.is_none());
+    // It goes on being kept, and a second crash loses nothing either.
+    program.mark(6);
+    drop(program);
+    assert_eq!(points(&place.copy().unwrap()), 4);
+
+    let mut program = Program::start(place.copies());
+    program.recover(&place.video());
+    assert_eq!(program.person.session().object().marks.len(), 4);
+    let file = place.0.path().join("mine.motion");
+    program.save(file.clone());
+    drop(program);
+    assert!(place.is_clear());
+    assert_eq!(points(&Project::open(&file).unwrap()), 4);
+}
+
+/// The sample's throw, over and over.
+fn long_clip(path: &Path) {
+    let scene = Scene::default();
+    let pictures = (0..FRAMES_IN_LONG_CLIP).map(|frame| {
+        let there_and_back = frame % (2 * demo::FRAMES - 2);
+        let near = there_and_back.min(2 * demo::FRAMES - 2 - there_and_back);
+        let centre = demo::pixel(demo::time(near));
+        scene.render(Pose { centre, angle: 0.0 }, 0)
+    });
+    encode(path, 60.0, Codec::Mpeg4 { quality: 3 }, None, pictures).unwrap();
+}
+
+#[test]
+fn tracking_survives_a_program_killed_in_the_middle_of_it() {
+    if let Some(folder) = std::env::var_os(PLACE) {
+        let folder = PathBuf::from(folder);
+        let mut program = Program::start(copies_in(&folder));
+        program.open(&folder.join("throw.mp4"));
+        program.person.click_on_video(demo::pixel(0.0));
+        return go_on(&mut program);
+    }
+    let _alone = alone();
+    let place = Place::new();
+    long_clip(&place.video());
+    let killed = start_again(
+        "tracking_survives_a_program_killed_in_the_middle_of_it",
+        &place,
+    );
+    let kept = kill_with(2, killed, &place);
+    let found = points(&kept);
+    println!("killed with {found} points in the copy");
+    assert!(found < FRAMES_IN_LONG_CLIP, "tracking had ended");
+
+    let mut program = Program::start(place.copies());
+    program.recover(&place.video());
+    let session = program.person.session();
+    assert_eq!(session.project(), &kept);
+    assert!(session.is_unsaved() && session.is_settled());
+}
+
+#[test]
+fn nothing_is_left_behind_without_unsaved_work() {
+    let _alone = alone();
+    let place = Place::new();
+    let mut program = Program::start(place.copies());
+    program.open(&place.video());
+    // Only looking at a clip makes no copy.
+    program.step();
+    assert!(!place.copies().exists());
+    program.mark(0);
+    let has_copy = |_: &Person<'_>| place.copy().is_some();
+    program.wait("a copy", has_copy);
+    // Undone, there is nothing to lose.
+    while program.person.session().is_unsaved() {
+        let desk = &mut program.person.window.state_mut().desk;
+        desk.session_mut().unwrap().undo();
+    }
+    program.wait("the copy to go", |_| place.copy().is_none());
+
+    program.mark(0);
+    program.wait("a copy", has_copy);
+    program.person.window.state_mut().desk.quit();
+    program.person.look();
+    program.person.click("Close without saving");
+    program.step();
+    assert!(program.person.window.state().desk.may_quit());
+    drop(program);
+    assert!(place.is_clear());
+}
+
+#[test]
+fn undoing_during_a_save_leaves_a_copy_of_what_is_open() {
+    let _alone = alone();
+    let place = Place::new();
+    let file = place.0.path().join("mine.motion");
+    let mut program = Program::start(place.copies());
+    program.open(&place.video());
+    program.mark(0);
+    program.save(file.clone());
+    program.mark(2);
+    // The next save holds two points, and one of them is gone before it ends.
+    let desk = &mut program.person.window.state_mut().desk;
+    desk.save_to(file.clone());
+    desk.session_mut().unwrap().undo();
+    program.wait("the save", |_| {
+        Project::open(&file).is_ok_and(|saved| points(&saved) == 2)
+    });
+    program.wait("a copy", |_| place.copy().is_some_and(|c| points(&c) == 1));
+    assert!(program.person.session().is_unsaved());
+}
+
+#[test]
+fn work_that_is_not_wanted_now_is_offered_again() {
+    let _alone = alone();
+    let place = Place::new();
+    let mut work = Program::start(place.copies());
+    work.open(&place.video());
+    let mut project = work.person.session().project().clone();
+    drop(work);
+    project.objects = vec![TrackedObject::new("Ball")];
+    place.crash(&project);
+    project.filmed_at = Some(240.0);
+    place.crash(&project);
+
+    let mut program = Program::start(place.copies());
+    let offers = |program: &Program| program.person.window.state().desk.offered().to_vec();
+    program.wait("the offer", |p| p.sees("The program stopped before"));
+    assert_eq!(offers(&program).len(), 2);
+    // Not finding the video now does not use it up.
+    let id = offers(&program)[0].id;
+    program.person.window.state_mut().desk.recover(id);
+    program.wait("the question", |p| p.sees("Find it to carry on"));
+    program.person.click("Cancel");
+    assert_eq!(offers(&program).len(), 2);
+    program.person.click("Not now");
+    assert!(!program.person.sees("The program stopped before"));
+    drop(program);
+    assert_eq!(recoverable(&place.copies()).unwrap().copies.len(), 2);
+
+    // Of two, one is opened and the other stays for the next time.
+    let mut program = Program::start(place.copies());
+    program.wait("the offer", |p| p.sees("The program stopped before"));
+    let id = offers(&program)[0].id;
+    program.person.window.state_mut().desk.recover(id);
+    program.wait("the question", |p| p.sees("Find it to carry on"));
+    program.person.drop_file(&place.video());
+    program.wait("the work to open", |p| p.shows_video());
+    program.save(place.0.path().join("one.motion"));
+    drop(program);
+    let mut left = recoverable(&place.copies()).unwrap().copies;
+    assert_eq!(left.len(), 1);
+    drop(left.pop());
+
+    let mut program = Program::start(place.copies());
+    program.wait("the offer", |p| p.sees("The program stopped before"));
+    program.person.click("Discard");
+    program.step();
+    drop(program);
+    assert!(place.is_clear());
+}
+
+#[test]
+fn work_on_the_sample_needs_no_video() {
+    let _alone = alone();
+    let place = Place::new();
+    let mut program = Program::start(place.copies());
+    program.person.click("Try the sample clip");
+    program.wait("the clip to open", |p| p.shows_video());
+    program.person.click("Skip");
+    program.mark(0);
+    let project = program.person.session().project().clone();
+    drop(program);
+
+    let mut program = Program::start(place.copies());
+    program.wait("the offer", |p| p.sees("The program stopped before"));
+    program.person.click("Recover");
+    program.wait("the work to open", |p| p.shows_video());
+    assert_eq!(program.person.session().project(), &project);
+}
+
+#[test]
+fn a_place_where_nothing_can_be_written_is_told() {
+    let _alone = alone();
+    let place = Place::new();
+    // Inside a file there can be no folder.
+    let mut program = Program::start(place.video().join("unsaved"));
+    program.person.drop_file(&place.video());
+    program.wait("the clip to open", |p| p.shows_video());
+    program.mark(0);
+    let start = Instant::now();
+    loop {
+        let problem = program.person.window.state_mut().desk.problem.take();
+        if problem.is_some_and(|why| why.contains("save often")) {
+            break;
+        }
+        assert!(start.elapsed() < Duration::from_secs(60), "nothing is told");
+        program.step();
+    }
+    assert!(program.person.session().is_unsaved());
+}
