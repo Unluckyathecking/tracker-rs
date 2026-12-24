@@ -4,6 +4,7 @@ mod doubt;
 mod notes;
 mod runs;
 mod show;
+mod table;
 mod zero;
 
 pub use show::{Quantity, unit};
@@ -33,10 +34,24 @@ pub struct Row {
     click: Vector,
 }
 
+/// A place that the user left out. It is shown, but nothing is worked out from it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct LeftOut {
+    pub frame: usize,
+    /// As in [`Row`].
+    pub video_time: f64,
+    /// As in [`Row::state`].
+    pub time: f64,
+    pub place: Point,
+    pub by_hand: bool,
+}
+
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Analysis {
     /// In order of time.
     pub rows: Vec<Row>,
+    /// In order of time. They are in no fit and no other number.
+    pub left_out: Vec<LeftOut>,
     /// Unit of length.
     pub unit: String,
     /// Things the user should know before trusting the numbers.
@@ -59,6 +74,7 @@ impl Project {
         Ok(Analysis {
             notes: notes::notes(self, object, &used, &rows),
             zero: ZeroError::new(self, object, &mapping, &rows),
+            left_out: runs::left_out(self, object, &mapping),
             rows,
             unit: self.calibration.unit().to_owned(),
             scale_error: self.calibration.scale_uncertainty(),
@@ -167,6 +183,13 @@ impl Analysis {
         ))
     }
 
+    /// From the first to the last point that a curve is fitted to, in the curve's `t`.
+    pub fn fitted_between(&self, choice: FitChoice) -> Option<(f64, f64)> {
+        let runs = self.runs(choice);
+        let times = || runs.iter().flatten().map(|row| row.state.time);
+        Some((times().reduce(f64::min)?, times().reduce(f64::max)?))
+    }
+
     /// The rows that a curve is drawn through, by run. It goes through the first, the
     /// run that says most about where it is.
     fn runs(&self, choice: FitChoice) -> Vec<Vec<&Row>> {
@@ -212,20 +235,19 @@ impl FitChoice {
 
     /// The curve as a formula for its own axis.
     pub fn equation(self) -> String {
-        self.named(self.model.equation())
+        self.model.equation_for(self.quantity().symbol())
     }
 
     /// Name and power of length and time in each parameter's unit.
     pub fn parameters(self) -> Vec<(String, i32, i32)> {
-        let named = |(name, length, time): &(&str, i32, i32)| (self.named(name), *length, *time);
-        self.model.parameters().iter().map(named).collect()
+        self.model.parameters_for(self.quantity().symbol())
     }
 
-    /// `Model` writes every curve for x.
-    fn named(self, text: &str) -> String {
+    /// What the curve goes through.
+    pub fn quantity(self) -> Quantity {
         match self.axis {
-            Axis::X => text.to_owned(),
-            Axis::Y => text.replace("x0", "y0"),
+            Axis::X => Quantity::X,
+            Axis::Y => Quantity::Y,
         }
     }
 }
