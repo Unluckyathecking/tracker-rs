@@ -1,7 +1,5 @@
 //! Not for merging. Reads files that their owners have published for reuse.
 
-mod trk;
-
 use std::fmt::Write as _;
 use std::io::Cursor;
 use std::process::Command;
@@ -27,8 +25,10 @@ fn fetch(url: &str) -> Vec<u8> {
     got.stdout
 }
 
-fn value(text: &str, name: &str) -> f64 {
-    let from = text.find(&format!("name=\"{name}\"")).unwrap();
+fn value(text: &str, name: &str, usual: f64) -> f64 {
+    let Some(from) = text.find(&format!("name=\"{name}\"")) else {
+        return usual;
+    };
     let text = &text[from..];
     let text = &text[text.find('>').unwrap() + 1..];
     text[..text.find('<').unwrap()].parse().unwrap()
@@ -36,13 +36,13 @@ fn value(text: &str, name: &str) -> f64 {
 
 fn video(text: &str) -> Video {
     let base = Ratio {
-        top: (value(text, "delta_t") * 1e6).round() as i64,
+        top: (value(text, "delta_t", 40.0) * 1e6).round() as i64,
         bottom: 1_000_000_000,
     };
-    let frames = value(text, "video_framecount") as i64;
+    let frames = value(text, "video_framecount", 5000.0) as i64;
     let size = (
-        value(text, "width") as usize,
-        value(text, "height") as usize,
+        value(text, "width", 640.0) as usize,
+        value(text, "height", 480.0) as usize,
     );
     let times = Times::new(base, (0..frames).collect()).unwrap();
     Video::new("a.mp4".into(), size, times, Arc::new(NoPictures))
