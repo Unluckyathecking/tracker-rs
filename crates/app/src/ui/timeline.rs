@@ -1,6 +1,7 @@
 //! The tape under the video: a dot for each point, like the strip that a ticker
 //! timer punches, and the controls to move along it.
 
+use super::given;
 use super::screen::Screen;
 use super::signs::Sign;
 use super::theme::{is_short, palette};
@@ -26,6 +27,7 @@ pub fn show(ui: &mut Ui, session: &mut Session, screen: &Screen) {
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     ui.spacing_mut().item_spacing.x = 8.0;
                     slow_motion(ui, session);
+                    given::length(ui, session);
                     clock(ui, session, screen);
                     tape(ui, session, screen);
                 });
@@ -170,10 +172,7 @@ const SPEEDS: [f64; 4] = [120.0, 240.0, 480.0, 960.0];
 
 fn slow_motion(ui: &mut Ui, session: &mut Session) {
     let filmed_at = session.project().filmed_at;
-    let face = match filmed_at {
-        Some(rate) => format!("Filmed at {rate:.0}/s"),
-        None => "Slow motion?".into(),
-    };
+    let face = given::told_speed(session);
     let settled = session.is_settled();
     let button = Button::new(RichText::new(face).small());
     ui.add_enabled_ui(settled, |ui| {
