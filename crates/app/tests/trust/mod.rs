@@ -52,10 +52,28 @@ fn what_no_uncertainty_covers_stays_in_sight() {
     }
 }
 
+/// How the core explains the uncertainties.
+const MEANS: &str = "± gives a 95 % interval.";
+
+/// The graph gives way to explanations only if somebody wants them.
+#[test]
+fn explanations_get_more_room_when_they_are_asked_for() {
+    let mut person = Person::at(Vec2::new(1200.0, 720.0));
+    graph_the_sample(&mut person);
+    person.click("Straight line");
+    if person.sees(MEANS) {
+        person.click("More detail");
+    }
+    let without = person.graph_height();
+    person.click("More detail");
+    assert!(person.sees(MEANS));
+    let taken = without - person.graph_height();
+    assert!(taken > 100.0, "{taken}");
+}
+
 /// The readout above the graph and the band around its points have one too.
 #[test]
 fn plus_or_minus_is_explained_without_a_curve() {
-    const MEANS: &str = "± gives a 95 % interval.";
     for size in [LAPTOP_AT_200, LAPTOP] {
         let mut person = Person::at(size);
         graph_the_sample(&mut person);
