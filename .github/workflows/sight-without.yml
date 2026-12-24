@@ -46,5 +46,5 @@ jobs:
             Linux) sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg libwayland-dev ;;
             Windows) choco install ffmpeg --no-progress --yes ;;
           esac
-      - run: git checkout b51ce91d -- crates/app/src
+      - run: git checkout 5cec8da8 -- crates/app/src
       - run: "! cargo test --locked -p tracker-app --test flow -- early::"
