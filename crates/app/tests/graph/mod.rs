@@ -216,8 +216,8 @@ fn a_curve_that_misses_its_points_says_so_and_has_no_plus_or_minus() {
             person.click("More detail");
         }
         assert!(person.sees("the uncertainties of these values are not known."));
-        assert!(person.sees("Any error in the length given for the scale"));
-        assert!(person.sees("Try another curve."));
+        assert!(person.sees("Any error in the times, the length given for the scale"));
+        assert!(person.sees("Try another curve, or fit only part of the motion."));
         assert!(!person.sees("± gives a 95 % interval"));
         let other = spaced(text(&person, "Position at t = 0: y0 = "));
         assert!(other.ends_with(", uncertainty not known"), "{other}");

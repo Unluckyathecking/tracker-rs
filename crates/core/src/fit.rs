@@ -62,7 +62,7 @@ pub enum Doubt {
     /// The limit is a miss of about six times the uncertainty of the points. A curve of the
     /// wrong shape that misses by a little less is not noticed, and its values still get a ±.
     #[error(
-        "The curve misses the points by far more than their own uncertainty. It may be the wrong shape for this motion, so the uncertainties of its values are not known. Try another curve."
+        "The curve misses the points by far more than their own uncertainty. It may be the wrong shape for this motion, so the uncertainties of its values are not known. Try another curve, or fit only part of the motion."
     )]
     Misses,
     /// Neighbouring points lie off the curve together, and there are too few of them to
