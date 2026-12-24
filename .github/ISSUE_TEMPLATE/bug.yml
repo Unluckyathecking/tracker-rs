@@ -1,0 +1,33 @@
+name: Something went wrong
+description: It crashed, showed a wrong number, or did something you did not expect.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **Everything here is public.** Please do not upload a video or picture that shows people. A phone video can also hold the place where it was filmed.
+
+        If a file from someone else could do harm, [report it privately](https://github.com/Unluckyathecking/tracker-rs/security/advisories/new) instead.
+  - type: dropdown
+    id: system
+    attributes:
+      label: Which system are you using?
+      options:
+        - Windows
+        - macOS
+        - Linux
+    validations:
+      required: true
+  - type: input
+    id: format
+    attributes:
+      label: What kind of video was it?
+      description: The end of the file's name, and what filmed it. Leave this empty if no video was involved.
+      placeholder: .mov from an iPhone 15, slow motion
+  - type: textarea
+    id: happened
+    attributes:
+      label: What happened?
+      description: What did you do, what did you expect, and what did you get? Copy any message exactly.
+    validations:
+      required: true

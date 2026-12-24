@@ -1,0 +1,5 @@
+blank_issues_enabled: false
+contact_links:
+  - name: A security problem
+    url: https://github.com/Unluckyathecking/tracker-rs/security/advisories/new
+    about: Report it privately, for example if a file from someone else can do harm.
