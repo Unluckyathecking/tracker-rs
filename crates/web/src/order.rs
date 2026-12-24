@@ -14,10 +14,12 @@ pub struct Order {
 
 /// Number the packets whose times are shown. `None` if there are none.
 pub fn order(base: Ratio, ticks: &[i64], shown: &Shown) -> Option<Order> {
+    // Pictures shown before the first one stored need others that are not in the file.
+    let first = *ticks.first()?;
     let mut seen: Vec<i64> = ticks
         .iter()
         .copied()
-        .filter(|t| shown.contains(t))
+        .filter(|t| shown.contains(t) && *t >= first)
         .collect();
     seen.sort_unstable();
     seen.dedup();
