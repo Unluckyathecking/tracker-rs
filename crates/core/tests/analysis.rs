@@ -411,6 +411,45 @@ fn notes_warn_about_scale_gaps_and_growth() {
     assert_eq!(notes(&good), "");
 }
 
+/// Where there is room for only one, it has to be the one that can spoil every length.
+#[test]
+fn the_most_serious_notes_come_first() {
+    let marks = [0, 1, 2, 5, 6].map(|k| {
+        let grown = Mark {
+            radius: 14.0 + k as f64,
+            ..tracked(k, 0)
+        };
+        (k, grown)
+    });
+    let mut project = project(
+        marks
+            .into_iter()
+            .chain([(7, tracked(7, 1)), (8, tracked(8, 1))]),
+    );
+    project.objects[0].left_out = [0].into();
+    project.objects[0].missed = [9].into();
+    let order = [
+        "No scale is set",
+        "The object looked 33 % bigger",
+        "The object was not found",
+        "2 frames between",
+        "The object was clicked again",
+        "Time and place count from the first point",
+        "You left out 1 point",
+        "2 points have no speed",
+    ];
+    let found = analyse(&project).notes;
+    let starts = |(note, start): (&String, &&str)| note.starts_with(*start);
+    assert!(
+        found.len() == order.len() && found.iter().zip(&order).all(starts),
+        "{found:#?}"
+    );
+    let short = scaled(project, 20.0);
+    let found = analyse(&short).notes;
+    assert!(found[0].contains("looked 33 % bigger"), "{found:#?}");
+    assert!(found[1].starts_with("The scale is short"), "{found:#?}");
+}
+
 #[test]
 fn losing_the_object_at_the_end_is_noted_however_soon_the_video_ends() {
     let mut project = project((0..9).map(|k| (k, tracked(k, 0))));
