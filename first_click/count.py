@@ -227,6 +227,8 @@ def leak(truth):
     for long in sorted({t["long"] for t in truth}):
         for title, beside in (("on", False), ("beside", True)):
             every = [t for t in truth if t["long"] == long and (t["kind"] == "off") == beside]
+            if not every:
+                continue
             fresh = [t for t in every if t["known"] == "no"]
             for figure, answers, worse in figures:
                 got = [(sum(t["got"] in answers for t in part), len(part)) for part in (every, fresh)]
