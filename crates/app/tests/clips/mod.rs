@@ -23,6 +23,26 @@ pub fn hidden(folder: &Path) -> PathBuf {
     path
 }
 
+/// The ball of the sample before it is thrown, for a second. Then it is gone for half a
+/// second.
+pub fn at_rest(folder: &Path) -> PathBuf {
+    let path = folder.join("at rest.mp4");
+    let scene = Scene {
+        noise: 2.0,
+        ..Scene::default()
+    };
+    let pictures = (0..90).map(|frame| {
+        let centre = if frame < 60 {
+            demo::pixel(0.0)
+        } else {
+            Point::new(-500.0, 0.0)
+        };
+        scene.render(Pose { centre, angle: 0.0 }, frame)
+    });
+    encode(&path, 60.0, Codec::Mpeg4 { quality: 3 }, None, pictures).unwrap();
+    path
+}
+
 /// A throw as a phone held upright films it, 240 frames a second.
 pub mod phone {
     use super::{Codec, Path, PathBuf, Point, Pose, Scene, demo, encode};

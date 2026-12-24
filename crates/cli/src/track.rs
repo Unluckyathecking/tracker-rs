@@ -135,8 +135,11 @@ pub fn run(options: &Options) -> Result<()> {
             curve.print_notes();
             results += &curve.text;
         }
-        Err(why) => problems.push(format!("The curve does not fit. {why}")),
-        Ok(None) => {}
+        Err(why) => {
+            report::warnings_without_curve(&analysis);
+            problems.push(format!("The curve does not fit. {why}"));
+        }
+        Ok(None) => report::warnings_without_curve(&analysis),
     }
     if options.timings {
         note(&format!(

@@ -8,15 +8,20 @@ impl Doubt {
     /// Whether it is a warning. The others only help to read the uncertainties.
     pub fn is_warning(self) -> bool {
         match self {
-            Self::Misses => true,
+            Self::HardlyMoved | Self::Misses => true,
             Self::Linked | Self::TooShort => false,
         }
+    }
+
+    /// Whether it is about the object, and so about every number and not only a curve.
+    pub fn is_about_object(self) -> bool {
+        self == Self::HardlyMoved
     }
 
     /// Whether to say it when `all` of these are known. The others say that uncertainties may
     /// be too small, and none are given once the curve is known to miss the points.
     pub fn is_worth_saying(self, all: &[Self]) -> bool {
-        self == Self::Misses || !all.contains(&Self::Misses)
+        self.is_warning() || !all.contains(&Self::Misses)
     }
 }
 
