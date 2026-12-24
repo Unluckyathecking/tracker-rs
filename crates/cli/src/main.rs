@@ -1,6 +1,7 @@
 //! `opt-track`: motion from video without a window.
 
 mod export;
+mod import;
 mod output;
 mod parse;
 mod report;
@@ -39,6 +40,8 @@ enum Command {
     Track(Box<track::Options>),
     /// Work out the motion again from a saved project
     Export(export::Options),
+    /// Open a project from Tracker, a .trk or .trz file, and save it as one of ours
+    Import(import::Options),
     /// Make a sample clip of a thrown ball to try things on
     Demo {
         /// Where to write it, such as throw.mp4
@@ -51,6 +54,7 @@ fn main() -> ExitCode {
         Command::Info { video } => info(&video),
         Command::Track(options) => track::run(&options),
         Command::Export(options) => export::run(&options),
+        Command::Import(options) => import::run(&options),
         Command::Demo { video } => write_demo(&video),
     };
     match done {
