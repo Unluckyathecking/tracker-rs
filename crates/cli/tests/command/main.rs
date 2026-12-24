@@ -235,7 +235,7 @@ fn a_ball_that_is_gone_at_once_leaves_no_position() {
         data.resize(Yuv::byte_len(width, height), 128);
         Yuv::new(width, height, data).unwrap()
     };
-    let pictures = (0..12).map(|k| picture(if k == 0 { 40.0 } else { 0.0 }));
+    let pictures = (0..24).map(|k| picture(if k == 0 { 40.0 } else { 0.0 }));
     encode(
         &folder.0.join("a.mkv"),
         30.0,
@@ -248,10 +248,22 @@ fn a_ball_that_is_gone_at_once_leaves_no_position() {
     assert!(said.contains("middle far from the place given"), "{said}");
     let line = said.lines().find(|line| line.starts_with("  --at "));
     let typed: Vec<&str> = line.unwrap().split_whitespace().collect();
-    let said = folder.works(&[&["track", "a.mkv"], &typed[..]].concat());
-    let words = "the point there was removed.";
-    assert_eq!(said.notes.matches(words).count(), 1, "{}", said.notes);
-    assert_eq!(said.results, "0 positions.\n");
+    // Whether it gives up or the part to use ends first.
+    for end in ["23", "5", "1"] {
+        let more = ["--end", end];
+        let said = folder.works(&[&["track", "a.mkv"], &typed[..], &more].concat());
+        let words = "the point there was removed.";
+        assert_eq!(
+            said.notes.matches(words).count(),
+            1,
+            "{end}: {}",
+            said.notes
+        );
+        assert_eq!(said.results, "0 positions.\n", "{end}");
+    }
+    // With no picture after the click there is nothing against it.
+    let said = folder.works(&[&["track", "a.mkv"], &typed[..], &["--end", "0"]].concat());
+    assert_eq!(said.results, "1 positions.\n");
 }
 
 #[test]

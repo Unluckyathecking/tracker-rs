@@ -383,31 +383,45 @@ fn a_click_that_led_nowhere_leaves_no_mark() {
     for step in run.by_ref() {
         project.record(0, &step.unwrap());
     }
-    assert!(run.gave_up());
+    assert!(run.gave_up() && run.led_nowhere());
     let taken = project.take_back_click(0, 0).unwrap();
     assert_eq!((taken.pixel, taken.radius), (rolled(0), 18.0));
     assert!(project.objects[0].marks.is_empty());
     assert_eq!(project.take_back_click(0, 0), None);
 }
 
+/// The places found are not kept where the user has put some, but the click was right.
 #[test]
-fn a_click_that_was_followed_or_put_by_hand_stays() {
+fn a_click_that_led_to_places_put_by_hand_stays() {
     let folder = Folder::new("stays");
-    let video = folder.rolling(6, 6);
+    let video = folder.rolling(20, 4);
     let mut project = empty(&video);
-    for step in Run::start(&video, 0, usize::MAX, click(rolled(0)), 0).unwrap() {
+    for frame in 1..4 {
+        let time = frame as f64 / 30.0;
+        project.put(0, frame, Mark::by_hand(time, rolled(frame as u64), 14.0));
+    }
+    let mut run = Run::start(&video, 0, usize::MAX, click(rolled(0)), 0).unwrap();
+    for step in run.by_ref() {
         project.record(0, &step.unwrap());
     }
-    let marks = project.objects[0].marks.clone();
-    assert_eq!(project.take_back_click(0, 0), None);
-    assert_eq!(project.take_back_click(0, 3), None);
-    assert_eq!(project.objects[0].marks, marks);
-    let by_hand = Mark {
-        run: None,
-        ..marks[&0]
-    };
-    project.objects[0].marks = [(0, by_hand)].into();
-    assert_eq!(project.take_back_click(0, 0), None);
+    assert!(run.gave_up() && !run.led_nowhere());
+    let of_run = project.objects[0]
+        .marks
+        .values()
+        .filter(|m| m.run == Some(0));
+    assert_eq!(of_run.count(), 1);
+    // Only a click is ever taken away.
+    assert_eq!(project.take_back_click(0, 2), None);
+    assert_eq!(project.objects[0].marks.len(), 4);
+}
+
+#[test]
+fn a_click_in_the_last_frame_did_not_lead_nowhere() {
+    let folder = Folder::new("last");
+    let video = folder.rolling(3, 3);
+    let mut run = Run::start(&video, 2, usize::MAX, click(rolled(2)), 0).unwrap();
+    assert_eq!(run.by_ref().count(), 1);
+    assert!(!run.led_nowhere());
 }
 
 /// The circle that was on show is the one that is followed, whoever put it there.
