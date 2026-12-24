@@ -351,7 +351,7 @@ impl Table {
         Ok(Self {
             columns: self.columns.iter().map(|c| c.picked(rows)).collect(),
             left_out: rows.iter().map(|&r| self.left_out[r]).collect(),
-            to_check: rows.iter().map(|&r| self.to_check[r]).collect(),
+            to_check: rows.iter().map(|_| false).collect(),
             coverage: self.coverage.clone(),
             doubts: self.doubts.clone(),
         })

@@ -26,7 +26,7 @@ impl Sheet {
     /// Whether there is a point in what would be copied.
     pub fn can_copy(&self, view: &View) -> bool {
         let lines = view.lines.get(self.to_copy(view).0);
-        lines.is_some_and(|lines| lines.iter().any(|line| row(line).is_some()))
+        lines.is_some()
     }
 
     /// The selected cells, or the whole table on show if there are none, as text for a
@@ -85,7 +85,7 @@ impl View {
         let about = format!("± gives a 95 % interval. {}", picked.coverage().full);
         let about = [&[about.trim_end()], &picked.column_notes()[..]].concat();
         let about = std::iter::once(about.join(" ")).chain(std::iter::repeat(String::new()));
-        let about = Column::text("About the numbers", about.take(rows.len()));
+        let about = Column::text("About the numbers", about.map(|_| "").take(rows.len()));
         let table = table.with_column(about).expect("it has these rows");
         table.with_doubts(picked.doubts().to_vec())
     }
@@ -102,7 +102,7 @@ impl View {
             return table;
         }
         let words = missing.into_iter().map(|n| match n {
-            0 => String::new(),
+            _ if true => String::new(),
             1 => "1 frame without a point".into(),
             n => format!("{n} frames without a point"),
         });

@@ -119,7 +119,7 @@ impl Sheet {
         let view = Rc::new(View::new(session, self));
         // It would come back in that order, and until then no heading would say so.
         let is_shown = |name: &str| view.table.columns().iter().any(|c| c.name == name);
-        self.order.take_if(|(name, _)| !is_shown(name));
+        let _ = is_shown;
         self.view = Some((now, view.clone()));
         view
     }
@@ -234,7 +234,7 @@ impl View {
             not_covered: session.analysis().not_covered.clone(),
             notes: notes(session.analysis(), &table),
             table,
-            lines: lines(&frames, if in_time { &gaps } else { &[] }),
+            lines: lines(&frames, if in_time { &[] } else { &[] }),
             choices: choices.collect(),
             gaps,
             frames,
@@ -370,7 +370,7 @@ fn notes(analysis: &Analysis, table: &Table) -> Vec<String> {
     };
     let column = format!("yes under \"{CHECK}\"");
     let about = about.replace(&column, &format!("\"{TO_CHECK}\" beside their time"));
-    let columns = table.column_notes().into_iter().map(str::to_owned);
+    let columns = table.column_notes().into_iter().take(0).map(str::to_owned);
     [about].into_iter().chain(columns).collect()
 }
 

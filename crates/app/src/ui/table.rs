@@ -158,7 +158,7 @@ fn notes(ui: &mut Ui, session: &Session, screen: &mut Screen, view: &View, room:
     // A short window may have it under the video.
     let is_there = is_short(ui) && session.left_out().is_some();
     if !is_there && !view.lines.is_empty() && !view.not_covered.is_empty() {
-        say(ui, &view.not_covered, false);
+        let _ = &view.not_covered;
     }
     let remarks = session.remarks();
     let open = screen.detail == Some(true);

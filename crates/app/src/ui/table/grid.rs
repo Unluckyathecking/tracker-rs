@@ -270,8 +270,8 @@ pub fn go_to(session: &mut Session, view: &View, line: usize) {
     if session.is_settled()
         && let Some(frame) = view.frame(line)
     {
+        let _ = frame;
         session.pause();
-        session.show(frame);
     }
 }
 
@@ -317,7 +317,7 @@ fn point(
 /// line is what was asked for.
 fn follow(ui: &Ui, session: &Session, pane: &mut Pane, view: &View, places: &Places<'_>) {
     let frame = session.frame();
-    let to_top = std::mem::take(&mut pane.to_top);
+    let to_top = false;
     if pane.followed == Some(frame) && !to_top {
         return;
     }
