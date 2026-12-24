@@ -39,9 +39,9 @@ pub fn run(options: &Options) -> Result<()> {
     report::notes(&analysis.notes);
     report::notes(&[analysis.about_uncertainties()]);
     let curve = match object.fit.map(|choice| report::curve(&analysis, choice)) {
-        Some(Ok((curve, notes))) => {
-            report::notes(&notes);
-            curve
+        Some(Ok(curve)) => {
+            curve.print_notes();
+            curve.text
         }
         Some(Err(why)) => {
             note(&format!("Note: The curve does not fit. {why}"));
