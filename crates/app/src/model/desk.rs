@@ -1,0 +1,601 @@
+//! The whole window: an open clip or none, and the questions around it.
+
+use super::{Engine, Job, News, NoVideo, Pictures, Session, Version, is_project};
+use std::path::{Path, PathBuf};
+
+/// Something the user has to wait for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Busy {
+    Opening,
+    MakingSample,
+}
+
+/// What was asked for that would lose unsaved work.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Leaving {
+    Open(PathBuf),
+    Sample,
+    Quit,
+}
+
+/// Something only the surrounding program can do.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Request {
+    /// Let the user choose a video or project.
+    AskWhatToOpen,
+    /// Let the user find the video of a project.
+    AskForVideo,
+    AskWhereToSave,
+    AskWhereToPutTable,
+    Quit,
+}
+
+#[derive(Debug, Default)]
+pub struct Desk {
+    open: Option<Session>,
+    busy: Option<Busy>,
+    /// What went wrong last, until it is waved away.
+    pub problem: Option<String>,
+    /// What went well last, until the next thing happens.
+    pub notice: Option<String>,
+    /// A project whose video the user has to find. Kept until it is open, so that a
+    /// wrong guess does not lose it.
+    missing: Option<Box<NoVideo>>,
+    leaving: Option<Leaving>,
+    /// Do what was asked once the project has been saved.
+    leave_after_saving: bool,
+    requests: Vec<Request>,
+    jobs: Vec<Job>,
+    /// Counts clips opened, to tell what belongs to the last one.
+    opened: u64,
+}
+
+impl Desk {
+    /// The open clip.
+    pub fn session(&self) -> Option<&Session> {
+        self.open.as_ref()
+    }
+
+    /// The open clip, to change it. Not while another is being opened, as that one
+    /// takes its place and the change would be lost.
+    pub fn session_mut(&mut self) -> Option<&mut Session> {
+        self.open.as_mut().filter(|_| self.busy.is_none())
+    }
+
+    pub fn busy(&self) -> Option<Busy> {
+        self.busy
+    }
+
+    pub fn opened(&self) -> u64 {
+        self.opened
+    }
+
+    pub fn missing(&self) -> Option<&NoVideo> {
+        self.missing.as_deref()
+    }
+
+    /// Give up on a project whose video is missing.
+    pub fn forget_missing(&mut self) {
+        self.missing = None;
+    }
+
+    /// What is waiting for an answer about unsaved work.
+    pub fn leaving(&self) -> Option<&Leaving> {
+        self.leaving.as_ref()
+    }
+
+    pub fn request(&mut self, request: Request) {
+        self.requests.push(request);
+    }
+
+    pub fn take_requests(&mut self) -> Vec<Request> {
+        std::mem::take(&mut self.requests)
+    }
+
+    /// Open a file that was chosen or dropped.
+    pub fn open_file(&mut self, path: PathBuf) {
+        self.leave(Leaving::Open(path));
+    }
+
+    /// Give up waiting for a file, for example on a drive that does not answer, and
+    /// go back to the clip that is open.
+    pub fn stop_opening(&mut self) {
+        if self.busy.take().is_some() {
+            self.jobs.push(Job::StopOpening);
+        }
+    }
+
+    pub fn open_sample(&mut self) {
+        self.leave(Leaving::Sample);
+    }
+
+    pub fn quit(&mut self) {
+        self.leave(Leaving::Quit);
+    }
+
+    /// Whether the window may close now.
+    pub fn may_quit(&self) -> bool {
+        !self.has_unsaved_work()
+    }
+
+    fn has_unsaved_work(&self) -> bool {
+        self.open.as_ref().is_some_and(Session::is_unsaved)
+    }
+
+    fn leave(&mut self, to: Leaving) {
+        if self.has_unsaved_work() {
+            self.leaving = Some(to);
+        } else {
+            self.go(to);
+        }
+    }
+
+    fn go(&mut self, to: Leaving) {
+        self.problem = None;
+        self.notice = None;
+        // What is found from now on would be lost.
+        self.with_session(Session::stop);
+        match to {
+            Leaving::Open(path) => {
+                self.busy = Some(Busy::Opening);
+                self.jobs.push(match &self.missing {
+                    Some(waiting) if !is_project(&path) => Job::Attach {
+                        waiting: waiting.clone(),
+                        video: path,
+                    },
+                    _ => Job::Open(path),
+                });
+            }
+            Leaving::Sample => {
+                self.busy = Some(Busy::MakingSample);
+                self.jobs.push(Job::Sample);
+            }
+            Leaving::Quit => self.requests.push(Request::Quit),
+        }
+    }
+
+    pub fn save_and_leave(&mut self) {
+        // Or more would be found after what is saved.
+        self.with_session(Session::stop);
+        self.leave_after_saving = true;
+        self.save();
+    }
+
+    pub fn leave_without_saving(&mut self) {
+        if let Some(to) = self.leaving.take() {
+            if to == Leaving::Quit {
+                self.open = None;
+            }
+            self.go(to);
+        }
+    }
+
+    pub fn stay(&mut self) {
+        self.leaving = None;
+        self.leave_after_saving = false;
+    }
+
+    /// Save where it was saved before, or ask where.
+    pub fn save(&mut self) {
+        match self.open.as_ref().map(|s| s.file.clone()) {
+            Some(Some(file)) => self.save_to(file),
+            Some(None) => self.request(Request::AskWhereToSave),
+            None => {}
+        }
+    }
+
+    pub fn save_to(&mut self, to: PathBuf) {
+        if let Some(session) = &self.open {
+            self.jobs.push(Job::Save {
+                project: Box::new(session.project().clone()),
+                to,
+                version: session.version(self.opened),
+            });
+        }
+    }
+
+    pub fn save_table_to(&mut self, to: PathBuf) {
+        if let Some(session) = &self.open {
+            let text = session.analysis().csv();
+            self.jobs.push(Job::SaveTable { text, to });
+        }
+    }
+
+    /// The user closed a file dialog without choosing.
+    pub fn nothing_chosen(&mut self) {
+        self.stay();
+    }
+
+    /// Hand new jobs to the engine and take in its news.
+    pub fn exchange(&mut self, engine: &mut dyn Engine, pictures: &mut Pictures) {
+        // Jobs first, so that no news of a run just stopped gets through.
+        self.hand_over(engine);
+        while let Some(news) = engine.news() {
+            match news {
+                News::Picture(picture) => {
+                    let shown = self.open.as_ref().map_or(0, Session::frame);
+                    pictures.add(picture, shown);
+                }
+                News::Shown { request } => pictures.done(request),
+                News::Opened(opened) => {
+                    // Any kept are of the clip before.
+                    *pictures = Pictures::default();
+                    self.hear(News::Opened(opened));
+                }
+                news => self.hear(news),
+            }
+        }
+        if let Some(session) = &mut self.open {
+            session.caught_up();
+        }
+        self.hand_over(engine);
+    }
+
+    fn hand_over(&mut self, engine: &mut dyn Engine) {
+        if let Some(session) = &mut self.open {
+            self.jobs.extend(session.take_jobs());
+        }
+        for job in self.jobs.drain(..) {
+            engine.start(job);
+        }
+    }
+
+    fn hear(&mut self, news: News) {
+        match news {
+            News::Opened(opened) => {
+                self.busy = None;
+                self.missing = None;
+                self.opened += 1;
+                self.open = Some(Session::new(*opened));
+            }
+            News::VideoMissing(waiting) => {
+                self.busy = None;
+                self.missing = Some(waiting);
+            }
+            News::NotOpened(why) => {
+                self.busy = None;
+                self.problem = Some(why);
+            }
+            News::Failed(why) => {
+                self.stay();
+                self.problem = Some(why);
+            }
+            News::Saved { to, version } => self.saved(to, version),
+            News::TableSaved(file) => self.notice = Some(format!("Saved {}", name(&file))),
+            News::FollowingFailed(why) => {
+                self.problem = Some(why);
+                self.with_session(Session::follow_ended);
+            }
+            News::Step(step) => {
+                if step.found.is_ok_and(|mark| mark.is_click()) {
+                    self.problem = None;
+                }
+                self.with_session(|s| s.follow_step(&step));
+            }
+            News::FollowingEnded => self.with_session(Session::follow_ended),
+            News::Picture(_) | News::Shown { .. } => {}
+        }
+    }
+
+    fn with_session(&mut self, act: impl FnOnce(&mut Session)) {
+        if let Some(session) = &mut self.open {
+            act(session);
+        }
+    }
+
+    fn saved(&mut self, file: PathBuf, version: Version) {
+        self.notice = Some(format!("Saved {}", name(&file)));
+        if version.clip != self.opened {
+            // Another clip has been opened since.
+            return;
+        }
+        self.with_session(|s| s.was_saved(file, version));
+        if std::mem::take(&mut self.leave_after_saving)
+            && let Some(to) = self.leaving.take()
+        {
+            // Asks again if something was changed meanwhile.
+            self.leave(to);
+        }
+    }
+}
+
+fn name(file: &Path) -> String {
+    let name = file.file_name().unwrap_or(file.as_os_str());
+    name.to_string_lossy().into_owned()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::model::testing::{opened, place, step, tracked};
+    use crate::model::{Aim, Picture, Tool};
+    use std::collections::VecDeque;
+    use tracker_core::geom::Point;
+    use tracker_core::image::Yuv;
+
+    /// Remembers its jobs and tells the news it is given.
+    #[derive(Default)]
+    struct Fake {
+        jobs: Vec<Job>,
+        news: VecDeque<News>,
+    }
+
+    impl Engine for Fake {
+        fn start(&mut self, job: Job) {
+            self.jobs.push(job);
+        }
+
+        fn news(&mut self) -> Option<News> {
+            self.news.pop_front()
+        }
+    }
+
+    fn desk_with_clip() -> (Desk, Fake) {
+        let (mut desk, mut engine) = (Desk::default(), Fake::default());
+        engine.news.push_back(News::Opened(Box::new(opened())));
+        desk.exchange(&mut engine, &mut Pictures::default());
+        (desk, engine)
+    }
+
+    fn change(desk: &mut Desk) {
+        let session = desk.session_mut().unwrap();
+        session.move_zero(Point::new(5.0, 5.0));
+        session.settle();
+    }
+
+    #[test]
+    fn unsaved_work_is_asked_about_before_it_is_lost() {
+        let (mut desk, mut engine) = desk_with_clip();
+        assert!(desk.may_quit());
+        change(&mut desk);
+        assert!(!desk.may_quit());
+        desk.open_file("other.mp4".into());
+        assert_eq!(desk.leaving(), Some(&Leaving::Open("other.mp4".into())));
+        desk.exchange(&mut engine, &mut Pictures::default());
+        assert!(engine.jobs.is_empty());
+        desk.leave_without_saving();
+        desk.exchange(&mut engine, &mut Pictures::default());
+        assert_eq!(engine.jobs, [Job::Open("other.mp4".into())]);
+    }
+
+    /// Tell that the last save asked for has been done.
+    fn save_done(engine: &mut Fake) {
+        let saves = engine.jobs.iter().rev().find_map(|job| match job {
+            Job::Save { to, version, .. } => Some((to.clone(), *version)),
+            _ => None,
+        });
+        let (to, version) = saves.unwrap();
+        engine.news.push_back(News::Saved { to, version });
+    }
+
+    #[test]
+    fn saving_first_then_leaves() {
+        let (mut desk, mut engine) = desk_with_clip();
+        change(&mut desk);
+        desk.quit();
+        desk.save_and_leave();
+        assert_eq!(desk.take_requests(), [Request::AskWhereToSave]);
+        desk.save_to("mine.motion".into());
+        desk.exchange(&mut engine, &mut Pictures::default());
+        save_done(&mut engine);
+        desk.exchange(&mut engine, &mut Pictures::default());
+        assert!(desk.may_quit());
+        assert_eq!(desk.take_requests(), [Request::Quit]);
+    }
+
+    #[test]
+    fn a_change_made_while_saving_is_still_unsaved() {
+        let (mut desk, mut engine) = desk_with_clip();
+        change(&mut desk);
+        desk.quit();
+        desk.save_and_leave();
+        desk.save_to("mine.motion".into());
+        desk.exchange(&mut engine, &mut Pictures::default());
+        desk.session_mut().unwrap().set_window(15);
+        save_done(&mut engine);
+        desk.exchange(&mut engine, &mut Pictures::default());
+        assert!(!desk.may_quit());
+        assert_eq!(desk.leaving(), Some(&Leaving::Quit));
+    }
+
+    #[test]
+    fn a_failed_save_leaves_the_work_unsaved() {
+        let (mut desk, mut engine) = desk_with_clip();
+        change(&mut desk);
+        desk.save_to("mine.motion".into());
+        engine
+            .news
+            .push_back(News::Failed("The disk is full.".into()));
+        desk.exchange(&mut engine, &mut Pictures::default());
+        assert!(!desk.may_quit() && desk.problem.is_some());
+    }
+
+    #[test]
+    fn a_late_save_does_not_touch_the_clip_opened_since() {
+        let (mut desk, mut engine) = desk_with_clip();
+        change(&mut desk);
+        desk.save_to("first.motion".into());
+        desk.exchange(&mut engine, &mut Pictures::default());
+        engine.news.push_back(News::Opened(Box::new(opened())));
+        save_done(&mut engine);
+        desk.exchange(&mut engine, &mut Pictures::default());
+        // Saving the second would otherwise write over the first.
+        assert_eq!(desk.session().unwrap().file, None);
+    }
+
+    fn waiting(why: Option<&str>) -> Box<NoVideo> {
+        Box::new(NoVideo {
+            project: opened().project,
+            file: "throw.motion".into(),
+            why: why.map(Into::into),
+        })
+    }
+
+    #[test]
+    fn a_missing_video_can_be_found_by_hand_after_wrong_guesses() {
+        let (mut desk, mut engine) = (Desk::default(), Fake::default());
+        engine.news.push_back(News::VideoMissing(waiting(None)));
+        desk.exchange(&mut engine, &mut Pictures::default());
+        desk.open_file("another.mp4".into());
+        // Not the right one.
+        let told = waiting(Some("This is not the video."));
+        engine.news.push_back(News::VideoMissing(told.clone()));
+        desk.exchange(&mut engine, &mut Pictures::default());
+        assert_eq!(desk.missing(), Some(&*told));
+        // Not a video at all.
+        desk.open_file("notes.txt".into());
+        engine
+            .news
+            .push_back(News::NotOpened("This is not a video.".into()));
+        desk.exchange(&mut engine, &mut Pictures::default());
+        assert!(desk.missing().is_some() && desk.problem.is_some());
+        desk.open_file("moved.mp4".into());
+        desk.exchange(&mut engine, &mut Pictures::default());
+        let right = Job::Attach {
+            waiting: told,
+            video: "moved.mp4".into(),
+        };
+        assert_eq!(engine.jobs.last(), Some(&right));
+        engine.news.push_back(News::Opened(Box::new(opened())));
+        desk.exchange(&mut engine, &mut Pictures::default());
+        assert!(desk.missing().is_none() && desk.problem.is_none());
+    }
+
+    #[test]
+    fn a_failed_start_leaves_the_project_as_it_was() {
+        let (mut desk, mut engine) = desk_with_clip();
+        let session = desk.session_mut().unwrap();
+        session.skip_length();
+        session.click(0, Point::new(9.0, 9.0));
+        engine
+            .news
+            .push_back(News::FollowingFailed("Nothing there.".into()));
+        desk.exchange(&mut engine, &mut Pictures::default());
+        assert_eq!(desk.problem.as_deref(), Some("Nothing there."));
+        let session = desk.session().unwrap();
+        assert!(session.is_settled() && session.can_undo().is_none());
+    }
+
+    #[test]
+    fn a_problem_goes_away_once_tracking_works() {
+        let (mut desk, mut engine) = desk_with_clip();
+        desk.problem = Some("Nothing there.".into());
+        let session = desk.session_mut().unwrap();
+        session.skip_length();
+        session.click(0, Point::new(9.0, 9.0));
+        let found = step(0, Ok(tracked(0, 0, 0)));
+        engine.news.push_back(News::Step(found));
+        desk.exchange(&mut engine, &mut Pictures::default());
+        assert_eq!(desk.problem, None);
+    }
+
+    #[test]
+    fn marking_by_hand_still_works_when_nothing_can_be_followed() {
+        let (mut desk, mut engine) = desk_with_clip();
+        let session = desk.session_mut().unwrap();
+        session.skip_length();
+        session.click(0, place(0));
+        engine
+            .news
+            .push_back(News::FollowingFailed("Nothing there.".into()));
+        desk.exchange(&mut engine, &mut Pictures::default());
+        let session = desk.session_mut().unwrap();
+        session.use_tool(Some(Tool::Mark));
+        assert_eq!(session.aim(), Aim::Object(Tool::Mark));
+        session.click(0, place(0));
+        session.click(2, place(2));
+        assert_eq!(session.object().marks.len(), 2);
+    }
+
+    #[test]
+    fn nothing_can_be_changed_while_a_file_opens() {
+        let (mut desk, mut engine) = desk_with_clip();
+        desk.open_file("other.mp4".into());
+        assert!(desk.session_mut().is_none() && desk.session().is_some());
+        desk.exchange(&mut engine, &mut Pictures::default());
+        engine
+            .news
+            .push_back(News::NotOpened("This is not a video.".into()));
+        desk.exchange(&mut engine, &mut Pictures::default());
+        // It did not open, so the one before can be worked on again.
+        change(&mut desk);
+        assert!(!desk.may_quit());
+    }
+
+    #[test]
+    fn opening_can_be_given_up() {
+        let (mut desk, mut engine) = desk_with_clip();
+        desk.open_file("on a dead drive.mp4".into());
+        desk.stop_opening();
+        assert!(desk.busy().is_none() && desk.session_mut().is_some());
+        desk.exchange(&mut engine, &mut Pictures::default());
+        assert_eq!(engine.jobs.last(), Some(&Job::StopOpening));
+    }
+
+    #[test]
+    fn following_stops_before_another_file_opens() {
+        let (mut desk, mut engine) = desk_with_clip();
+        let session = desk.session_mut().unwrap();
+        session.skip_length();
+        session.click(0, place(0));
+        desk.open_file("other.mp4".into());
+        desk.exchange(&mut engine, &mut Pictures::default());
+        assert!(engine.jobs.contains(&Job::StopFollowing));
+        // Steps already on their way are not kept either.
+        engine
+            .news
+            .push_back(News::Step(step(0, Ok(tracked(0, 0, 0)))));
+        desk.exchange(&mut engine, &mut Pictures::default());
+        assert!(desk.session().unwrap().object().marks.is_empty());
+    }
+
+    #[test]
+    fn following_stops_before_saving_and_leaving() {
+        let (mut desk, mut engine) = desk_with_clip();
+        let session = desk.session_mut().unwrap();
+        session.skip_length();
+        session.click(0, place(0));
+        session.follow_step(&step(0, Ok(tracked(0, 0, 0))));
+        desk.quit();
+        assert!(desk.session().unwrap().is_following());
+        desk.save_and_leave();
+        assert!(!desk.session().unwrap().is_following());
+        desk.save_to("mine.motion".into());
+        desk.exchange(&mut engine, &mut Pictures::default());
+        save_done(&mut engine);
+        desk.exchange(&mut engine, &mut Pictures::default());
+        assert!(desk.may_quit());
+    }
+
+    #[test]
+    fn finding_a_missing_video_asks_about_unsaved_work_first() {
+        let (mut desk, mut engine) = desk_with_clip();
+        engine.news.push_back(News::VideoMissing(waiting(None)));
+        desk.exchange(&mut engine, &mut Pictures::default());
+        change(&mut desk);
+        desk.open_file("moved.mp4".into());
+        assert_eq!(desk.leaving(), Some(&Leaving::Open("moved.mp4".into())));
+        desk.leave_without_saving();
+        desk.exchange(&mut engine, &mut Pictures::default());
+        let attach = Job::Attach {
+            waiting: waiting(None),
+            video: "moved.mp4".into(),
+        };
+        assert_eq!(engine.jobs.last(), Some(&attach));
+    }
+
+    #[test]
+    fn pictures_of_the_clip_before_are_not_shown() {
+        let (mut desk, mut engine) = desk_with_clip();
+        let mut pictures = Pictures::default();
+        let image = Yuv::new(2, 2, vec![0; 6]).unwrap();
+        engine
+            .news
+            .push_back(News::Picture(Picture { frame: 0, image }));
+        desk.exchange(&mut engine, &mut pictures);
+        assert!(pictures.get(0).is_some());
+        engine.news.push_back(News::Opened(Box::new(opened())));
+        desk.exchange(&mut engine, &mut pictures);
+        assert!(pictures.get(0).is_none());
+    }
+}
