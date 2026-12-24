@@ -17,7 +17,7 @@ on:
       - LICENSE
       - site/static/icon.svg
   push:
-    branches: [main]
+    branches: [main, real-app-lab]
     paths: *paths
   # Started by hand on main, it can also sign. packaging/README.md says how.
   workflow_dispatch:
@@ -292,6 +292,14 @@ jobs:
           MSYS2_ARG_CONV_EXCL='*' cmd /c 'mesa\systemwidedeploy.cmd 1'
       - run: |
           python3 -m pip install --quiet --only-binary :all: --target modules pillow==13.0.0
+      - name: A screen like that of a small laptop
+        if: matrix.file == '*-portable*.zip'
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          Set-DisplayResolution -Width 1366 -Height 768 -Force
+          Start-Sleep 3
+          Get-DisplayResolution
       - run: packaging/test/try.sh download/${{ matrix.file }} clip/clip.mp4 screen.png
         env:
           PYTHONPATH: modules
