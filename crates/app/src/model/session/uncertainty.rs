@@ -6,7 +6,7 @@ use tracker_core::fit::Fit;
 use tracker_core::project::FitChoice;
 
 impl Session {
-    fn curve(&self) -> Option<(FitChoice, &Fit)> {
+    fn curve_numbers(&self) -> Option<(FitChoice, &Fit)> {
         let (_, fit) = self.fit()?;
         Some((self.curve_chosen()?, fit.as_ref().ok()?))
     }
@@ -16,7 +16,7 @@ impl Session {
     /// change, such as a period.
     pub fn left_out(&self) -> Option<&str> {
         let analysis = self.analysis();
-        let is_length = self.curve().is_none_or(|(choice, fit)| {
+        let is_length = self.curve_numbers().is_none_or(|(choice, fit)| {
             let (_, lengths, _) = choice.model.parameters()[main_parameter(fit.model)];
             lengths != 0
         });
@@ -28,7 +28,7 @@ impl Session {
     /// points. Without [`Session::left_out`], which is in sight already.
     pub fn about_uncertainties(&self) -> String {
         let analysis = self.analysis();
-        let all = match self.curve() {
+        let all = match self.curve_numbers() {
             Some((choice, fit)) => analysis.about_fit(choice, fit),
             None if analysis.rows.is_empty() => String::new(),
             None => analysis.about_uncertainties(),
