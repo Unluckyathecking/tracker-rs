@@ -53,7 +53,13 @@ jobs:
             libxkbcommon-x11-0 xdotool openbox zenity
           mkdir unpacked && tar -C unpacked -xzf download/*.tar.gz
           xvfb-run -a -s "-screen 0 1366x768x24" bash -c \
-            '(openbox &) ; sleep 2; for part in person crash; do python3 lab/$part.py unpacked/*/"Open Physics Tracker" || exit 1; done'
+            '(openbox &) ; sleep 2; for part in person crash idle; do python3 lab/$part.py unpacked/*/"Open Physics Tracker" || exit 1; done'
+      # Red until a click in both circles only asks.
+      - if: matrix.system == 'linux'
+        continue-on-error: true
+        run: |
+          xvfb-run -a -s "-screen 0 1366x768x24" bash -c \
+            '(openbox &) ; sleep 2; python3 lab/overlap.py unpacked/*/ffmpeg unpacked/*/"Open Physics Tracker"'
       # As package.yml does, because a runner has no graphics driver.
       - if: matrix.system == 'windows'
         env:
@@ -78,6 +84,20 @@ jobs:
           for part in person crash; do
             python3 lab/$part.py open -W "/Applications/Open Physics Tracker.app"
           done
+      - name: Processor use with the window idle
+        if: matrix.system == 'macos' && !cancelled()
+        run: |
+          sw_vers -productVersion
+          sysctl hw.model hw.ncpu hw.memsize machdep.cpu.brand_string
+          rm -rf "$HOME/Library/Application Support/Open Physics Tracker"
+          python3 lab/idle.py open -W "/Applications/Open Physics Tracker.app"
+      # Red until a click in both circles only asks.
+      - if: matrix.system == 'macos' && !cancelled()
+        continue-on-error: true
+        run: |
+          app="/Applications/Open Physics Tracker.app"
+          rm -rf "$HOME/Library/Application Support/Open Physics Tracker"
+          python3 lab/overlap.py "$app/Contents/MacOS/ffmpeg" open -W "$app" --args
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:

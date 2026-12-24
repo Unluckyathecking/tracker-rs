@@ -32,6 +32,12 @@ def points(project):
     return sum(len(one["marks"]) for one in project["objects"])
 
 
+def count():
+    """Points in the kept copies. Without any work there is no copy."""
+    time.sleep(3)
+    return sum(points(json.loads(p.read_text("utf-8"))) for p in folder().glob("*/project.json"))
+
+
 def expect(wanted, when):
     """The kept copies, which must hold this many points."""
     time.sleep(3)
