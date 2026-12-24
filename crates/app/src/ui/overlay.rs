@@ -48,9 +48,12 @@ pub fn dashed(painter: &Painter, (middle, radius): (Pos2, f32), colour: Color32)
         middle + radius * Vec2::angled(angle)
     };
     let edge: Vec<Pos2> = (0..=CORNERS).map(corner).collect();
+    // Fewer dashes would not look like a circle.
+    let length = std::f32::consts::TAU * radius;
+    let dash = 0.5 * length / (length / 10.0).round().max(5.0);
     for (width, colour) in [(3.5, Color32::from_black_alpha(170)), (1.5, colour)] {
         let line = Stroke::new(width, colour);
-        painter.extend(Shape::dashed_line(&edge, line, 5.0, 5.0));
+        painter.extend(Shape::dashed_line(&edge, line, dash, dash));
     }
 }
 
