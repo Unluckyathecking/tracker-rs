@@ -38,7 +38,8 @@ function expected(browser, clip) {
  * and the clip must say that light cannot be measured in it. */
 const levelsVary = (name) => name.includes("hdr");
 
-/** Clips that must end in a warning, with every frame before it right. */
+/** Clips that must end in a warning. Every frame that comes must be right all the same,
+ * wherever reading starts. */
 const damaged = (name) => name.includes("damaged");
 
 const levels = (off) => off.map((most) => most.toFixed(2)).join(" ");
@@ -53,11 +54,11 @@ function faults(browser, name, clip) {
   if (!clip.size) found.push("size");
   if (!clip.count) found.push("number of frames");
   if (!(clip.times < 1e-9)) found.push(`times differ by ${clip.times} s`);
-  if (damaged(name) !== Boolean(clip.all.problem)) found.push(clip.all.problem ?? "no warning");
-  for (const part of clip.all.problem ? ["all"] : ["all", "middle", "last", "shown"]) {
+  if (damaged(name) && !clip.all.problem) found.push("no warning");
+  for (const part of ["all", "middle", "last", "shown"]) {
     const { frames, misplaced, wrongTimes, off, problem } = clip[part];
-    if (problem && part !== "all") found.push(`${part}: ${problem}`);
-    if (frames === 0) found.push(`${part}: no frames`);
+    if (problem && !damaged(name)) found.push(`${part}: ${problem}`);
+    if (frames === 0 && !problem) found.push(`${part}: no frames`);
     if (misplaced > 0) found.push(`${part}: ${misplaced} frames like their neighbours`);
     if (wrongTimes > 0) found.push(`${part}: ${wrongTimes} times`);
     if (levelsVary(name)) continue;
@@ -72,14 +73,16 @@ for (const browser of process.argv.slice(2)) {
   const { version, result } = await run(browser, "out", "proof.html", 420);
   console.log(`\n${version} on ${process.platform}, isolated: ${result.isolated}`);
   for (const [name, clip] of Object.entries(result.clips)) {
-    const wanted = expected(browser, name);
+    // Without its first picture a clip may be refused at once.
+    const wanted = expected(browser, name) && name !== "vp8-damaged-start.webm";
     const wrong = clip.problem ? (wanted ? [clip.problem] : []) : faults(browser, name, clip);
     const right = clip.problem
       ? `not played: ${clip.problem}`
       : clip.fault
         ? ""
         : clip.all.problem
-          ? `${clip.all.frames} frames, off by ${levels(clip.all.off)}, then: ${clip.all.problem}`
+          ? `${clip.all.frames} frames, ${clip.middle.frames} from the middle, ${clip.last.frames} at the end, ` +
+            `off by ${levels(clip.all.off)}, then: ${clip.all.problem}`
           : `${clip.all.frames} frames, off by ${levels(clip.all.off)}${levelsVary(name) ? " (not judged)" : ""}, ` +
           `shown ${levels(clip.shown.off)}, ` +
           `${clip.rate.toFixed(0)} frames/s, page held ${clip.held.toFixed(0)} ms${wanted ? "" : " (a surprise)"}`;
