@@ -390,8 +390,11 @@ fn frames_passed_over_between_places_put_by_hand_are_not_gaps() {
 fn clicking_again_is_noted() {
     let marks = (0..9).map(|k| (k, tracked(k, 0)));
     let more = (9..15).map(|k| (k, tracked(k, 4)));
-    let text = notes(&project(marks.chain(more)));
-    assert!(text.contains("clicked again 1 time"), "{text}");
+    let text = notes(&project(marks.clone().chain(more.clone())));
+    assert!(text.contains("clicked again once."), "{text}");
+    let last = (15..20).map(|k| (k, tracked(k, 7)));
+    let text = notes(&project(marks.chain(more).chain(last)));
+    assert!(text.contains("clicked again 2 times."), "{text}");
 }
 
 #[test]
