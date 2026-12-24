@@ -29,6 +29,10 @@ What a question costs, when the right outline is
   later   another of those shown: two.
   drawn   not shown at all: the student must draw it, or click again.
 
+Second half only. The outline is drawn by hand, and the middle is the middle of its area. An
+object more than 1.3 times as long as it is wide is counted on lines of its own, and only by
+whether the mark is on it: "right" and an outline that would do then mean no more than that.
+
 The number of WRONG and how often it asks or finds nothing are always given together, as a program that
 always asks is never wrong. No average is given.
 """
@@ -61,8 +65,25 @@ def capsule(shape, x1, y1, x2, y2, radius):
     return np.hypot(xs - x1 - along * dx, ys - y1 - along * dy) <= radius
 
 
+def polygon(shape, points):
+    """The pixels inside an outline."""
+    ys, xs = np.mgrid[:shape[0], :shape[1]].astype(float)
+    shown = np.zeros(shape, bool)
+    for (x1, y1), (x2, y2) in zip(points, points[1:] + points[:1]):
+        if y1 != y2:
+            shown ^= ((y1 > ys) != (y2 > ys)) & (xs < x1 + (ys - y1) * (x2 - x1) / (y2 - y1))
+    return shown
+
+
 def shapes(film, clips):
     """The object in each frame that is clicked: its pixels, middle and radius."""
+    if "outlines" in film:
+        w, h = films.size(clips / film["file"])
+        for f, points in sorted(film["outlines"].items()):
+            shown = polygon((h, w), points)
+            ys, xs = np.nonzero(shown)
+            yield f, shown, xs.mean(), ys.mean(), float(np.sqrt(shown.sum() / np.pi))
+        return
     frames = films.chosen(film, clips)
     if film["mask"]:
         for f, mask in films.pictures(clips / f"{film['name']}-mask.mp4", frames, "gray").items():
@@ -110,28 +131,30 @@ def clicks(half, clips, notes):
                 if 0 <= cx < shown.shape[1] and 0 <= cy < shown.shape[0]:
                     rows.append(f"{len(rows)},{film['file']},{f},{cx:.2f},{cy:.2f}")
                     truth.append({"film": film["name"], "setup": film["setup"], "falling": film["falling"], "frame": f, "kind": kind,
-                                  "way": name, "x": x, "y": y, "radius": radius, "wide": shown.shape[1], "click": [cx, cy]})
+                                  "way": name, "long": film.get("long", False), "x": x, "y": y, "radius": radius, "wide": shown.shape[1], "click": [cx, cy]})
     (notes / "clicks.csv").write_text("\n".join(rows) + "\n")
     (notes / "truth.json").write_text(json.dumps(truth))
     print(len(rows), "clicks")
 
 
-def is_right(t, x, y, radius):
+def is_right(t, shown, x, y, radius):
+    if t["long"]:
+        return inside(shown, x, y)
     return np.hypot(x - t["x"], y - t["y"]) <= CLOSE * t["radius"] and SMALL <= radius / t["radius"] <= 1 / SMALL
 
 
 def judge(t, answer, notes):
     """What happened, what a question costs, and the mark placed."""
+    shown = np.unpackbits(np.load(notes / f"{t['film']}-{t['frame']}.npy"), axis=1)[:, :t["wide"]]
     if answer.startswith("Placed "):
         x, y, radius = map(float, answer[7:].split(","))
-        if is_right(t, x, y, radius):
+        if is_right(t, shown, x, y, radius):
             return "right", None, (x, y, radius)
-        shown = np.unpackbits(np.load(notes / f"{t['film']}-{t['frame']}.npy"), axis=1)[:, :t["wide"]]
         return "rough" if inside(shown, x, y) else "WRONG", None, (x, y, radius)
     number = r"([-\d.e]+)"
     offered = re.findall(rf"x: {number}, y: {number} }}, radius: {number}", answer)
     if offered:
-        good = [is_right(t, *map(float, o)) for o in offered]
+        good = [is_right(t, shown, *map(float, o)) for o in offered]
         cost = "first" if good[0] else "later" if any(good) else "drawn"
         return "far" if answer.startswith("Far") else "picks", cost, None
     if answer == "Nothing":
@@ -163,9 +186,11 @@ def table(half, notes, answers, commit):
     print(f"{half} half, program {commit}")
     print(f"{len(own)} films in {len(setups)} set-ups; {len(falling)} set-up(s) with something falling or thrown")
     print(f"{'':34} {'clicks':>6} " + " ".join(f"{a:>6}" for a in ANSWERS + COSTS))
-    for kind, title in (("middle", "on the middle"), ("edge", "near the edge"), ("off", "just off the object")):
-        line(title, [t for t in truth if t["kind"] == kind])
-    line("all clicks", truth)
+    for long in sorted({t["long"] for t in truth}):
+        print("longer objects, only on or off:" if long else "compact objects:")
+        for kind, title in (("middle", "on the middle"), ("edge", "near the edge"), ("off", "just off the object")):
+            line(title, [t for t in truth if t["kind"] == kind and t["long"] == long])
+        line("all clicks", [t for t in truth if t["long"] == long])
     for setup, those in setups.items():
         line(f"{setup} ({len(those)})", [t for t in truth if t["setup"] == setup])
         line("  of these on the object", [t for t in truth if t["setup"] == setup and t["kind"] != "off"])

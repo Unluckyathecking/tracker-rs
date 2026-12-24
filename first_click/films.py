@@ -40,7 +40,21 @@ def outlined(kind, size, n):
 B = [outlined("pendulum", size, n) for size, those in ((45, (1, 2, 3)), (90, (1, 3, 4)), (150, (3, 4, 5))) for n in those]
 B += [outlined("sliding_block", size, n) for size in ("low", "mid", "high") for n in (1, 4, 5)]
 E = [film("e-ball", "e.webm", "slow heavy ball", False)]
-FILMS = A + B + E
+
+
+def listed():
+    """The second half: films named, framed and outlined by hand before any program ran on them.
+
+    second.json is added only for the one count of that half. Its films are fetched by second.sh.
+    """
+    if not (HERE / "second.json").exists():
+        return []
+    rows = json.loads((HERE / "second.json").read_text())
+    return [film(r["name"], f"{r['name']}.mp4", f"{r['line']}: {r['place']}", True, half="second")
+            | {"long": r["line"] == "longer", "outlines": {int(f): points for f, points in r["frames"].items()}} for r in rows]
+
+
+FILMS = A + B + E + listed()
 
 # Its ring is marked by hand in these frames. The ball below it is cut off by the picture.
 E_FRAMES = {1704: 647, 1706: 728, 1709: 849, 1711: 992, 1740: 625}
