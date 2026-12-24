@@ -1,6 +1,7 @@
 //! Pictures from ffmpeg, read ahead on another thread.
 
 use super::log::{FrameInfo, Line, parse};
+use super::run::{PATIENCE, Stop};
 use super::{Frame, Frames, Picture, Ratio, Source, Video, VideoError, program};
 use std::collections::VecDeque;
 use std::io::{BufRead, BufReader, Read};
@@ -12,10 +13,6 @@ use std::time::{Duration, Instant};
 
 /// Pictures decoded ahead of the reader.
 const AHEAD: usize = 4;
-
-/// How long to wait for ffmpeg to go. It takes a few milliseconds, unless it is
-/// stuck, for example on a network drive that has stopped answering.
-const PATIENCE: Duration = Duration::from_secs(2);
 
 /// Decodes a file by running ffmpeg on it.
 #[derive(Clone, Copy, Debug)]
@@ -221,7 +218,7 @@ impl Reader {
             command.args(["-ss", &format!("{seconds:.6}")]);
         }
         program::read_from(&mut command, &video.path)?;
-        program::every_frame_once(&mut command);
+        program::every_frame_once(&mut command, &Stop::default())?;
         let mut child = command
             .args(["-map", "0:v:0", "-vf", filters])
             .args(["-f", "rawvideo", "-"])
