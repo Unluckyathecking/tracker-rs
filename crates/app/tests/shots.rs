@@ -70,7 +70,7 @@ fn plans() {
             plan.shot(shot);
         }
         plan.person.click("Set length");
-        plan.person.click_on_video(demo::pixel(0.0));
+        plan.person.click_the_circle_at(demo::pixel(0.0));
         plan.person.wait("following", |p| p.is_tracked());
         plan.line("wait 6".into());
         plan.person.click("Parabola");

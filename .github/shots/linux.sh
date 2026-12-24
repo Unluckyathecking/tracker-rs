@@ -51,7 +51,11 @@ replay() {
   tail -n +2 "$1" | while read -r verb a b c d; do
     [ "$verb" = burst ] || sleep 0.4
     case $verb in
-      click) move "$a" "$b"; xdotool mousedown 1; sleep 0.1; xdotool mouseup 1 ;;
+      click)
+        move "$a" "$b"
+        # Only a circle that is on show before the click is tracked.
+        sleep 1
+        xdotool mousedown 1; sleep 0.1; xdotool mouseup 1 ;;
       drag)
         move "$a" "$b"; xdotool mousedown 1; sleep 0.2
         for i in 1 2 3 4; do
