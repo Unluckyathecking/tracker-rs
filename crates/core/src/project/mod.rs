@@ -246,15 +246,16 @@ impl Project {
         }
     }
 
-    /// The zero in use. That is the earliest mark of any object in the part of the
-    /// video that is used, so that a throw starts from nothing, except for what the
-    /// user has placed. It is worked out each time, so it cannot depend on the order
-    /// in which marks were made.
+    /// The zero in use. That is the earliest mark of the first object that has any in
+    /// the part of the video that is used, so that a throw starts from nothing, except
+    /// for what the user has placed. It is worked out each time, so it cannot depend on
+    /// the order in which marks were made.
     ///
-    /// A mark that is left out still counts, or leaving out one point would change
-    /// the numbers of all the others. Of objects marked in the same frame the first
-    /// in the list counts. Without any marks it is the start of the video and the
-    /// bottom left corner.
+    /// Nothing done to a later object moves it, and one seen before the first has
+    /// negative times. No file holds it, so older ones are measured this way too. A mark
+    /// that is left out still counts, or leaving out one point would change the numbers
+    /// of all the others. Without any marks it is the start of the video and the bottom
+    /// left corner.
     pub fn zero(&self) -> Zero {
         let first = self.first_mark().map(|(_, _, mark)| mark);
         let corner = Point::new(0.0, self.clip.height as f64);
@@ -267,13 +268,11 @@ impl Project {
     /// The mark that [`Project::zero`] goes by, with its object and frame.
     pub(crate) fn first_mark(&self) -> Option<(&TrackedObject, usize, &Mark)> {
         let is_used = |frame: usize| self.range.is_none_or(|range| range.uses(frame));
-        let first = |object: &TrackedObject| {
-            let mut frames = object.marks.keys().copied();
-            frames.find(|frame| is_used(*frame))
-        };
-        let firsts = self.objects.iter().filter_map(|o| Some((o, first(o)?)));
-        let (object, frame) = firsts.min_by_key(|(_, frame)| *frame)?;
-        Some((object, frame, &object.marks[&frame]))
+        self.objects.iter().find_map(|object| {
+            let mut marks = object.marks.iter();
+            let (frame, mark) = marks.find(|(frame, _)| is_used(**frame))?;
+            Some((object, *frame, mark))
+        })
     }
 
     /// From pixels to real units, counting from [`Project::zero`].
@@ -321,7 +320,7 @@ mod tests {
     }
 
     #[test]
-    fn zero_is_the_earliest_mark_whatever_order_they_were_made_in() {
+    fn zero_is_the_earliest_mark_of_the_first_object_that_has_any() {
         let mut project = project();
         let at = |time: f64, x: f64| Mark {
             pixel: Point::new(x, 10.0),
@@ -336,12 +335,14 @@ mod tests {
         assert_eq!(project.zero(), zero(1.0, 1.0, 10.0));
         project.put(0, 15, at(0.5, 2.0));
         assert_eq!(project.zero(), zero(0.5, 2.0, 10.0));
-        project.put(1, 15, at(0.5, 3.0));
+        project.put(1, 12, at(0.4, 3.0));
+        assert_eq!(project.zero(), zero(0.5, 2.0, 10.0));
+        project.put(0, 20, at(0.7, 4.0));
         assert_eq!(project.zero(), zero(0.5, 2.0, 10.0));
         project.objects[0].marks.clear();
-        assert_eq!(project.zero(), zero(0.5, 3.0, 10.0));
+        assert_eq!(project.zero(), zero(0.4, 3.0, 10.0));
         project.calibration.origin = Some(Point::new(7.0, 8.0));
-        assert_eq!(project.zero(), zero(0.5, 7.0, 8.0));
+        assert_eq!(project.zero(), zero(0.4, 7.0, 8.0));
         project.time_origin = Some(2.0);
         assert_eq!(project.zero(), zero(2.0, 7.0, 8.0));
     }
