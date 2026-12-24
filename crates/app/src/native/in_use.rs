@@ -1,7 +1,9 @@
 //! Which files are being read at this moment.
 //!
-//! A drive that has stopped answering keeps ffmpeg waiting for ever, and nothing can
-//! stop it. Trying the same file again must not leave one more behind each time.
+//! A drive that has stopped answering keeps ffmpeg waiting, so trying the same file
+//! again waits for the one before, and says so if it takes too long. Opening gives up
+//! on an ffmpeg that does not end soon after it is told to. One that is stuck may then
+//! still be there when the file is tried again.
 
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Condvar, Mutex, PoisonError};

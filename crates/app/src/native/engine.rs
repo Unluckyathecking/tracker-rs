@@ -96,6 +96,7 @@ impl Native {
         self.stop_opening();
         self.opening = Some(job);
         let teller = self.teller(self.open_turn.next());
+        let refused = teller.clone();
         let (opener, stop) = (self.opener.clone(), self.stop.clone());
         let decoding = self.decoding.0.clone();
         let started = (self.start)(Box::new(move || {
@@ -109,7 +110,7 @@ impl Native {
             };
         }));
         if started.is_err() {
-            self.answer(News::NotOpened(NO_ROOM.into()));
+            refused.tell(News::NotOpened(NO_ROOM.into()));
         }
     }
 
