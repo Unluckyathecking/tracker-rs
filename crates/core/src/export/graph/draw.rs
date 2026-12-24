@@ -4,7 +4,7 @@ use super::axis::{Axis, Tick};
 use super::words::{equation, escaped, fitted, paragraph, width, wrapped};
 use super::{FitValue, Graph, GraphError, Point, curve, points};
 use crate::export::{explanations, warnings};
-use crate::table::{Column, Decimal, Table, superscript, with_unit};
+use crate::table::{Column, Decimal, Table, notes_of, superscript, with_unit};
 use std::fmt::Write;
 
 pub(super) const WIDTH: f64 = 800.0;
@@ -54,7 +54,11 @@ pub(super) fn drawing(
     let x = Axis::new(low, high, decimal, fit).ok_or(GraphError::ImpossibleSize)?;
 
     let mut body = String::new();
-    let top = header(&mut body, graph, &points, &table.coverage().brief, decimal);
+    let about = About {
+        brief: &table.coverage().brief,
+        notes: notes_of([x_column, y_column]),
+    };
+    let top = header(&mut body, graph, &points, &about, decimal);
     let frame = Frame {
         left,
         right,
@@ -118,13 +122,21 @@ enum Sample {
     Nothing,
 }
 
+/// What to say about the numbers themselves.
+struct About<'a> {
+    /// What the uncertainties do not cover. It is only said where there are any.
+    brief: &'a str,
+    /// Those of the two columns.
+    notes: Vec<&'a str>,
+}
+
 /// Title, what each mark means, and the values found by the fit. Kept above the
 /// graph, where they cannot cover a point. Returns where the graph may start.
 fn header(
     body: &mut String,
     graph: &Graph,
     points: &[Point],
-    brief: &str,
+    about: &About,
     decimal: Decimal,
 ) -> f64 {
     let room = WIDTH - 2.0 * MARGIN;
@@ -134,7 +146,7 @@ fn header(
         let size = fitted(&line, TITLE, room);
         text(body, &line, size, (WIDTH / 2.0, y - 0.3 * TITLE), MIDDLE);
     }
-    for group in key(graph, points, brief, decimal) {
+    for group in key(graph, points, about, decimal) {
         let widths: Vec<f64> = group
             .iter()
             .map(|(s, t)| s.room() + width(t, SMALL))
@@ -156,12 +168,10 @@ fn header(
 }
 
 /// Pieces of the key. Each group starts on a new line.
-///
-/// `brief` is what the uncertainties do not cover. Without any it is not said.
 fn key(
     graph: &Graph,
     points: &[Point],
-    brief: &str,
+    about: &About,
     decimal: Decimal,
 ) -> Vec<Vec<(Sample, String)>> {
     let mut marks = vec![(Sample::Point, "Measured".to_owned())];
@@ -190,8 +200,11 @@ fn key(
     groups.extend(sentences(warnings(doubts)));
     let fitted = graph.best_fit.iter().flat_map(|fit| &fit.values);
     if bars || fitted.map(|v| v.value.half()).any(|half| half.is_some()) {
-        groups.extend(sentences(vec![note.to_owned(), brief.to_owned()]));
+        groups.extend(sentences(vec![note.to_owned(), about.brief.to_owned()]));
     }
+    groups.extend(sentences(
+        about.notes.iter().map(|&note| note.into()).collect(),
+    ));
     groups.extend(sentences(explanations(doubts)));
     groups
 }

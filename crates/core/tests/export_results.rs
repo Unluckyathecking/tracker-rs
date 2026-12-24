@@ -1,10 +1,11 @@
 //! From marks to a graph and a spreadsheet, for motion that is known.
 
 use calamine::{Reader, Xlsx};
+use roxmltree::Document;
 use std::io::Cursor;
 use tracker_core::analysis::{Analysis, Quantity};
 use tracker_core::calibration::Scale;
-use tracker_core::export::{BestFit, Graph, GraphError, Origin, clipboard, csv, svg, xlsx};
+use tracker_core::export::{BestFit, Graph, GraphError, Origin, clipboard, csv, png, svg, xlsx};
 use tracker_core::fit::{Doubt, FitError, Model};
 use tracker_core::geom::Point;
 use tracker_core::project::{Axis, Clip, FitChoice, Mark, Project, TrackedObject};
@@ -284,6 +285,29 @@ fn what_is_left_over_is_drawn_about_a_level_line() {
 }
 
 #[test]
+fn what_the_uncertainty_of_a_distance_is_goes_wherever_distances_do() {
+    let project = bounce();
+    let analysis = analyse(&project);
+    let table = analysis.table_with_fit(RISE, &analysis.fit(RISE).unwrap());
+    let graph = Graph::of_left_over(&table).unwrap();
+    let words = "For distances from the curve, ± is only what differs from point to point.";
+    let told = |table: &Table, graph: &Graph| {
+        let page = page(table, None).into_iter().map(|line| line.1);
+        [
+            csv(table, Decimal::Point),
+            clipboard(table, Decimal::Point),
+            page.collect::<Vec<_>>().join("\n"),
+            printed(&svg(table, graph, Decimal::Point).unwrap()),
+        ]
+        .map(|text| text.matches(words).count())
+    };
+    assert_eq!(told(&table, &graph), [1; 4]);
+    // The heights have more in theirs.
+    assert_eq!(told(&table, &drawn(&project, RISE)), [1, 1, 1, 0]);
+    assert_eq!(told(&analysis.table(), &drawn(&project, RISE)), [0; 4]);
+}
+
+#[test]
 fn what_the_scale_leaves_uncertain_is_said_wherever_uncertainties_are() {
     let scaled = bounce();
     let mut unscaled = scaled.clone();
@@ -329,4 +353,122 @@ fn too_few_points_is_said_in_words() {
     };
     let error = Graph::of_fit(&analyse(&bounce()), choice, Decimal::Point).unwrap_err();
     assert_eq!(error, GraphError::Fit(FitError::TooFewPoints(4)));
+}
+
+/// A spreadsheet's own line through them would have far too small an uncertainty.
+const NEIGHBOURS: &str = "Neighbouring speeds are worked out from some of the same marks, and so \
+    are neighbouring accelerations. A line fitted to them in a spreadsheet looks more certain \
+    than it is. For a gradient with a more reliable ±, fit a curve to the positions in Open \
+    Physics Tracker.";
+
+#[test]
+fn speeds_and_accelerations_come_with_a_warning_about_fitting_them() {
+    let table = analyse(&bounce()).table();
+    let only = |quantities: &[Quantity]| {
+        let columns: Vec<usize> = quantities.iter().map(|q| q.column()).collect();
+        table.choose(&columns).unwrap()
+    };
+    let mut two_marks = bounce();
+    two_marks.objects[0].marks.retain(|frame, _| *frame < 2);
+    for (table, times) in [
+        (table.clone(), 1),
+        (table.sorted_by(0, Direction::Down).unwrap(), 1),
+        (only(&[Quantity::Y, Quantity::Vy]), 1),
+        (only(&[Quantity::Ay]), 1),
+        (only(&[Quantity::X, Quantity::Y]), 0),
+        // Too few for any speed.
+        (analyse(&two_marks).table(), 0),
+    ] {
+        let page: Vec<String> = page(&table, None).into_iter().map(|line| line.1).collect();
+        for text in [
+            csv(&table, Decimal::Point),
+            clipboard(&table, Decimal::Point),
+            page.join("\n"),
+        ] {
+            assert_eq!(text.matches(NEIGHBOURS).count(), times, "{text}");
+        }
+    }
+}
+
+#[test]
+fn a_graph_of_speeds_or_accelerations_has_that_warning_above_it() {
+    let table = analyse(&bounce()).table();
+    let time = Analysis::TIME_COLUMN;
+    let [x, y, vy, speed, ay] = [
+        Quantity::X,
+        Quantity::Y,
+        Quantity::Vy,
+        Quantity::Speed,
+        Quantity::Ay,
+    ]
+    .map(Quantity::column);
+    let mut wordy = table.columns().to_vec();
+    for column in &mut wordy {
+        column.symbol = String::new();
+        column.name = format!("{} of the ball in the sports hall ", column.name).repeat(4);
+    }
+    let wordy = Table::new(wordy).unwrap();
+    for (x, y, times) in [
+        (time, vy, 1),
+        (time, speed, 1),
+        (time, ay, 1),
+        (vy, y, 1),
+        (speed, ay, 1),
+        (time, y, 0),
+        (x, y, 0),
+    ] {
+        for (table, title) in [(&table, ""), (&wordy, "A ball that bounces twice ")] {
+            let graph = Graph {
+                title: title.repeat(8),
+                x,
+                y,
+                best_fit: None,
+            };
+            let drawing = svg(table, &graph, Decimal::Point).unwrap();
+            let words = printed(&drawing);
+            assert_eq!(words.matches(NEIGHBOURS).count(), times, "{words}");
+            words_are_above_the_axes(&drawing);
+            for width in [200, 800] {
+                let file = png(table, &graph, Decimal::Point, width).unwrap();
+                nothing_reaches_the_edge(&file);
+            }
+        }
+    }
+}
+
+/// And as large as the numbers on the axes, not squeezed to fit.
+fn words_are_above_the_axes(drawing: &str) {
+    let drawing = Document::parse(drawing).unwrap();
+    let nodes = || drawing.descendants();
+    // The only dark path goes down the left axis and then along the bottom.
+    let dark = |n: &roxmltree::Node| n.attribute("stroke") == Some("#111111");
+    let axes = nodes().find(dark).unwrap().attribute("d").unwrap();
+    let top = axes.split([' ', 'V']).nth(1).unwrap();
+    let top: f64 = top.parse().unwrap();
+    let texts = nodes().filter(|n| n.has_tag_name("text"));
+    let words: Vec<_> = texts
+        .filter(|n| n.attribute("text-anchor").is_none())
+        .collect();
+    assert!(!words.is_empty());
+    for text in words {
+        let read = |name| text.attribute(name).unwrap().parse::<f64>().unwrap();
+        let size = read("font-size");
+        assert_eq!(size, 15.0, "{:?}", text.text());
+        // Tails of letters go about a quarter of their size below the line.
+        assert!(read("y") + 0.25 * size < top, "{:?}", text.text());
+    }
+}
+
+/// What is cut off, or nearly, leaves a mark in the outermost pixels.
+fn nothing_reaches_the_edge(file: &[u8]) {
+    let mut reader = png::Decoder::new(Cursor::new(file)).read_info().unwrap();
+    let mut pixels = vec![0; reader.output_buffer_size().unwrap()];
+    let info = reader.next_frame(&mut pixels).unwrap();
+    let (width, height) = (info.width as usize, info.height as usize);
+    let edge = width / 100;
+    for (n, pixel) in pixels[..info.buffer_size()].chunks(4).enumerate() {
+        let (x, y) = (n % width, n / width);
+        let is_edge = x.min(width - 1 - x) < edge || y.min(height - 1 - y) < edge;
+        assert!(!is_edge || pixel == [255; 4], "{x}, {y} of {width}");
+    }
 }
