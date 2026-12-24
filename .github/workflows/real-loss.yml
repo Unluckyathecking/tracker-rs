@@ -19,7 +19,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 45
     env:
-      TRACKER: 5e6df7e7d9b07ac4696743cd4faf2201e187f1e3
+      TRACKER: b6f1464bc4dff2ebd57e409bd97bff201bdebd43
       HERE: ${{ github.workspace }}/score/lab
       CLIPS: /tmp/clips
       NOTES: /tmp/notes
@@ -49,13 +49,20 @@ jobs:
           mkdir -p crates/cli/examples && cp -R "$HERE/real_clips" crates/cli/examples/
           cargo build --release --locked -p tracker-cli --example real_clips
           cp target/release/examples/real_clips /tmp/plain
+          python3 -I "$HERE/helped.py" crates/core/src/track
+          cargo build --release --locked -p tracker-cli --example real_clips
+          cp target/release/examples/real_clips /tmp/telling
         working-directory: tracker
       - run: bash "$HERE/real_clips/fetch.sh" "$CLIPS"
       - run: |
           mkdir "$NOTES" "$OUT" /tmp/names
           python3 -I "$HERE/real_clips/outlines.py" "$CLIPS" "$NOTES" > /dev/null
       # Free clips only from here on, so what is said about each may be shown.
-      - run: PYTHONPATH="$HERE" python3 "$HERE/strip.py" "$CLIPS" "$OUT" | tee "$OUT/strip.txt"
+      - run: |
+          set -o pipefail
+          mkdir /tmp/films
+          PYTHONPATH="$HERE" python3 "$HERE/films.py" "$CLIPS" "$NOTES" /tmp/films | tee "$OUT/films.txt"
+          PLAIN=/tmp/plain TELLING=/tmp/telling bash "$HERE/drops.sh" "$CLIPS" "$NOTES" /tmp/films "$OUT"
         env:
           PYTHONDONTWRITEBYTECODE: 1
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
