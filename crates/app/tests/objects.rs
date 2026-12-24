@@ -5,11 +5,11 @@ mod drawn;
 #[allow(dead_code, reason = "not every test needs all that a person can do")]
 mod person;
 
-use eframe::egui::{Event, Key, Modifiers, pos2, vec2};
+use eframe::egui::{Event, Key, Modifiers, Popup, pos2, vec2};
 use egui_kittest::kittest::Queryable;
 use person::{LAPTOP, LAPTOP_AT_200, Person};
 use std::path::PathBuf;
-use tracker_app::model::Step;
+use tracker_app::model::{Aim, Step, Tool};
 use tracker_core::geom::Point;
 
 const FRAMES: usize = 40;
@@ -435,5 +435,28 @@ fn a_part_of_the_clip_holds_for_both_objects() {
         person.click("Undo");
         assert_eq!(on_graph(&person)[1], Vec::from_iter(10..=30), "at {size}");
     }
+    std::fs::remove_dir_all(&folder).unwrap();
+}
+
+/// It is for the menu, whichever one that is.
+#[test]
+fn a_click_on_the_video_that_closes_a_menu_moves_no_point() {
+    let folder = new_folder("menus");
+    let clip = balls::two_balls(&folder, FRAMES, places);
+    let mut person = Person::at(LAPTOP);
+    follow_both(&mut person, &clip);
+    person.click("Move point");
+    let before = person.session().project().clone();
+    let aside = Point::new(300.0, 60.0);
+    for menu in ["Change Object A", "Unit of the graph"] {
+        person.click(menu);
+        assert!(Popup::is_any_open(&person.window.ctx), "{menu}");
+        person.click_on_video(aside);
+        assert!(!Popup::is_any_open(&person.window.ctx), "{menu}");
+        assert_eq!(person.session().project(), &before, "{menu}");
+        assert_eq!(person.session().aim(), Aim::Object(Tool::Mark), "{menu}");
+    }
+    person.click_on_video(aside);
+    assert_ne!(person.session().project(), &before);
     std::fs::remove_dir_all(&folder).unwrap();
 }

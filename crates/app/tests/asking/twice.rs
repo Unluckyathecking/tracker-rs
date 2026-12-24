@@ -227,6 +227,8 @@ fn the_click_that_closes_a_menu_says_yes_to_nothing() {
         }
         held.answer(Guess::Clear(object(HERE, 15.0)));
         pass(&mut person, 0.6);
+        let asked = |p: &Person<'_>| (aim(p), p.session().asked_at());
+        let before = asked(&person);
         // The pointer stays where it is.
         person.tab_to("Menu");
         person.press(Key::Space);
@@ -237,7 +239,9 @@ fn the_click_that_closes_a_menu_says_yes_to_nothing() {
         assert!(!is_open(&person));
         quick_click(&mut person, at);
         pass(&mut person, 0.6);
-        assert_still_open(&person, &held, &format!("asked before: {is_asked}"));
+        // Nor does it ask anything new.
+        assert_eq!(asked(&person), before, "asked before: {is_asked}");
+        assert!(held.followed().is_empty(), "asked before: {is_asked}");
         quick_click(&mut person, at);
         assert_eq!(held.followed().len(), 1);
     }

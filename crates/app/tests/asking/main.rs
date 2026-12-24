@@ -6,6 +6,7 @@
 mod person;
 
 mod held;
+mod menu;
 mod real;
 mod seen;
 mod told;
