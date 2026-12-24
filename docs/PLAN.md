@@ -40,6 +40,7 @@ Coordinates: a pixel covers `[i, i+1)`, so the centre of the first pixel is `(0.
 2. Predict the next position from recent motion. Search around it, coarse to fine, by normalised cross-correlation.
 3. Refine by least squares over position, rotation, size, brightness and contrast (Lucas and Kanade 1981; Baker and Matthews 2004). A parabola through the correlation peak alone leans towards whole pixels.
    Rotation and size are damped, because a plain ball shows no rotation and a free fit would wander. The last steps give less say to pixels that disagree with the rest (Holland and Welsch 1977), and a sudden change of size is refused.
+A find far from where the object was expected, or after a gap, is refused if a look-alike was already there in the last good picture.
 4. Measure against the anchor whenever it still matches, so errors do not build up. Fall back to a recent view when it does not, and carry that view's own uncertainty forward. A recent view is only taken from a confident match that still resembles the anchor, so an object passing in front is not learnt.
 5. The position uncertainty comes from the image residuals and gradients, allowing for neighbouring residuals being correlated, as they are after compression.
 
@@ -59,7 +60,8 @@ The test object is a disc of radius 12 to 20 px with a marking, contrast at leas
 | Position error, noise of 5 grey levels | RMS at most 0.1 px |
 | Position error after lossy compression (MPEG-4, quality 3) | RMS at most 0.15 px |
 | `g` from a rendered 1 s throw, uneven timing, noise of 5 grey levels | within 0.5 % |
-| Stated 95 % intervals for position, speed and acceleration, free fall, at least 200 independent noise draws | hold the truth 90 to 98 % of the time |
+| Stated 95 % intervals for distance moved, speed and acceleration, tracked throws, at least 200 scenes | hold the truth 90 to 98 % of the time |
+| Object hidden beside an identical one | never swapped |
 | Object fully hidden for 5 or more frames, or leaving the frame, 50 random scenes | no confident point more than 3 px wrong |
 | The same scenes with nothing in the way | flagged in at most 2 of 50 |
 | Open to CSV as a scripted UI test | at most 8 user actions |
@@ -72,7 +74,9 @@ Speed is measured against the current version, stage by stage, on the same clips
 - One camera sees one plane. Something nearer the camera than the scale by a fraction `d` of the camera distance reads about `d` too large.
 - Rolling shutters time each row of the sensor differently. Fast motion along the readout direction is slightly stretched or squeezed.
 - Error bars cover image noise and tracking, not a wrong scale length.
-- Positions are relative to the place clicked. If that is off the centre of something that spins, the point circles with it.
+- Positions are relative to the place clicked. If that is off the centre of something that spins, the point circles with it. Scenery in the clicked view can also shift the whole track by a few hundredths of a pixel. Speeds, accelerations and distances moved are not affected by a shift.
+- A plain, unmarked object can be a few tenths of a pixel out as it crosses a sharp edge in the background. A mark on it helps.
+- Motion blur that builds up is followed. An object already streaking in the picture after the click may be refused; click where it is just as blurred.
 
 ## Order of work
 

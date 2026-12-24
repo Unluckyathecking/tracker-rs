@@ -13,7 +13,7 @@ fn follow(scene: &Scene, poses: &[(f64, Pose)], seed: u64) -> Vec<(Point, Step)>
     let object = Object::sized(&first, poses[0].1.centre, scene.radius);
     let mut tracker = Tracker::new(&first, object, poses[0].0).unwrap();
     (1..poses.len())
-        .map(|k| (poses[k].1.centre, tracker.step(&picture(k), poses[k].0)))
+        .map(|k| (poses[k].1.centre, tracker.step(picture(k), poses[k].0)))
         .collect()
 }
 

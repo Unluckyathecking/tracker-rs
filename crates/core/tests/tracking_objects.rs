@@ -21,7 +21,7 @@ fn worst(name: &str, scene: impl Fn(usize) -> Scene) -> f64 {
     let worst = (1..40)
         .map(|k| {
             let picture = scene(k).render(pose(k), k as u64);
-            let fix = tracker.step(&picture, k as f64 / 30.0);
+            let fix = tracker.step(picture, k as f64 / 30.0);
             fix.unwrap().centre.distance(pose(k).centre)
         })
         .fold(0.0, f64::max);
@@ -86,7 +86,7 @@ fn a_ball_that_loses_its_marking_is_refused_not_misplaced() {
     let steps: Vec<_> = (1..40)
         .map(|k| {
             let picture = fading(k).render(pose(k), k as u64);
-            (k, tracker.step(&picture, k as f64 / 30.0))
+            (k, tracker.step(picture, k as f64 / 30.0))
         })
         .collect();
     assert!(steps.iter().any(|(_, s)| s.is_err()));
@@ -147,8 +147,8 @@ fn two_equal_balls_are_not_guessed_between() {
     let mut tracker = Tracker::new(&ball, object, 0.0).unwrap();
     let left = stamp(&ball, &empty, (280, 180), (250, 180), 40);
     let both = stamp(&ball, &left, (280, 180), (310, 180), 40);
-    assert_eq!(tracker.step(&both, 0.1), Err(Miss::Ambiguous));
-    let one = tracker.step(&left, 0.2).unwrap();
+    assert_eq!(tracker.step(both, 0.1), Err(Miss::Ambiguous));
+    let one = tracker.step(left, 0.2).unwrap();
     assert!(one.centre.distance(Point::new(270.0, 200.0)) < 0.01);
 }
 
@@ -168,7 +168,7 @@ fn a_large_object() {
         Tracker::new(&first, Object::sized(&first, pose(0).centre, 130.0), 0.0).unwrap();
     for k in 1..12 {
         let fix = tracker
-            .step(&scene.render(pose(k), k as u64), k as f64)
+            .step(scene.render(pose(k), k as u64), k as f64)
             .unwrap();
         assert!(fix.centre.distance(pose(k).centre) < 0.1);
     }
@@ -179,4 +179,141 @@ fn a_flat_patch_cannot_be_followed() {
     let flat = Yuv::new(64, 64, vec![100; Yuv::byte_len(64, 64)]).unwrap();
     let object = Object::under(&flat, Point::new(30.0, 30.0));
     assert!(Tracker::new(&flat, object, 0.0).is_none());
+}
+
+fn level(x: f64) -> Pose {
+    Pose {
+        centre: Point::new(x, 200.0),
+        angle: 0.0,
+    }
+}
+
+/// Two identical balls rolling along together. The one followed starts at x = 300
+/// and can be hidden.
+fn twins(k: usize, apart: f64, speed: f64, hidden: bool) -> Yuv {
+    let scene = Scene {
+        noise: 2.0,
+        ..Scene::default()
+    };
+    let x = speed * k as f64;
+    let one = scene.render(level(300.0 + x), k as u64);
+    let other = scene.render(level(300.0 + x + apart), 500 + k as u64);
+    // Everything right of the line half way between comes from the other picture.
+    let line = (300.0 + x + apart / 2.0) as usize;
+    let base = if hidden {
+        scene.render(level(-900.0), k as u64)
+    } else {
+        one
+    };
+    let mut data = base.data;
+    for row in 0..480 {
+        let (a, b) = (row * 640 + line, (row + 1) * 640);
+        data[a..b].copy_from_slice(&other.data[a..b]);
+    }
+    Yuv::new(640, 480, data).unwrap()
+}
+
+#[test]
+fn a_hidden_ball_is_not_swapped_for_its_twin() {
+    for (apart, speed) in [(48.0, 4.0), (40.0, 0.0), (60.0, 9.0), (90.0, 0.0)] {
+        let first = twins(0, apart, speed, false);
+        let object = Object::sized(&first, Point::new(300.0, 200.0), 14.0);
+        let mut tracker = Tracker::new(&first, object, 0.0).unwrap();
+        for k in 1..22 {
+            let hidden = (6..16).contains(&k);
+            let step = tracker.step(twins(k, apart, speed, hidden), k as f64 / 30.0);
+            let truth = Point::new(300.0 + speed * k as f64, 200.0);
+            match step {
+                Ok(fix) => assert!(
+                    !hidden && fix.centre.distance(truth) < 0.2,
+                    "{apart} apart, step {k}: {fix:?}"
+                ),
+                Err(why) => assert!(k >= 6, "{apart} apart, step {k}: {why:?}"),
+            }
+        }
+        assert_eq!(tracker.misses(), 0, "{apart} apart: not picked up again");
+    }
+}
+
+#[test]
+fn a_twin_already_there_does_not_replace_a_ball_hidden_at_once() {
+    let first = twins(0, 42.0, 0.0, false);
+    let object = Object::sized(&first, Point::new(300.0, 200.0), 14.0);
+    let mut tracker = Tracker::new(&first, object, 0.0).unwrap();
+    for k in 1..8 {
+        assert!(tracker.step(twins(k, 42.0, 0.0, true), k as f64).is_err());
+    }
+}
+
+/// Follow a height given in pixels for each picture, and count the refusals.
+fn refusals(name: &str, height: impl Fn(f64) -> f64, count: usize) -> usize {
+    let at = |k: f64| Pose {
+        centre: Point::new(150.0 + 3.0 * k, 440.0 - height(k)),
+        angle: 0.0,
+    };
+    let first = usual().render(at(0.0), 0);
+    let object = Object::sized(&first, at(0.0).centre, usual().radius);
+    let mut tracker = Tracker::new(&first, object, 0.0).unwrap();
+    let mut refused = 0;
+    for k in 1..count {
+        let pose = at(k as f64);
+        match tracker.step(usual().render(pose, k as u64), k as f64 / 30.0) {
+            Ok(fix) => assert!(fix.centre.distance(pose.centre) < 0.3),
+            Err(_) => refused += 1,
+        }
+    }
+    println!("PASSMARK {name}: {refused} of {} refused", count - 1);
+    refused
+}
+
+#[test]
+fn a_hard_bounce_is_followed() {
+    // Falls from 380 pixels up, reaching 30 a picture, and bounces for ever.
+    let height = |k: f64| {
+        let half = (2.0f64 * 380.0 / 1.2).sqrt();
+        let t = (k + half) % (2.0 * half) - half;
+        380.0 - 0.6 * t * t
+    };
+    assert_eq!(refusals("hard bounce", height, 80), 0);
+}
+
+#[test]
+fn a_ball_kicked_from_rest_is_followed() {
+    let height = |k: f64| if k < 6.0 { 0.0 } else { 45.0 * (k - 5.0) };
+    assert_eq!(refusals("kicked from rest", height, 13), 0);
+}
+
+#[test]
+fn motion_blur_as_a_ball_falls() {
+    // A drop filmed at 60 a second, 480 pixels to 2.4 metres, for three shutters.
+    for (open, limit) in [(0.1, 0), (0.25, 0), (0.5, 0)] {
+        let scene = Scene {
+            width: 96,
+            ..usual()
+        };
+        let at = |k: f64| Pose {
+            centre: Point::new(48.0, 40.0 + 0.5 * 9.81 * 200.0 * (k / 60.0).powi(2)),
+            angle: 0.0,
+        };
+        let picture = |k: usize| {
+            let poses: Vec<_> = (0..9)
+                .map(|i| at(k as f64 + open * (f64::from(i) - 4.0) / 9.0))
+                .collect();
+            scene.render_blurred(&poses, k as u64)
+        };
+        let first = picture(0);
+        let object = Object::sized(&first, at(0.0).centre, usual().radius);
+        let mut tracker = Tracker::new(&first, object, 0.0).unwrap();
+        let (mut refused, mut worst) = (0, 0.0f64);
+        for k in 1..38 {
+            match tracker.step(picture(k), k as f64 / 60.0) {
+                Ok(fix) => worst = worst.max(fix.centre.distance(at(k as f64).centre)),
+                Err(_) => refused += 1,
+            }
+        }
+        println!(
+            "PASSMARK blur, shutter open {open}: {refused} of 37 refused, worst {worst:.3} px"
+        );
+        assert!(refused <= limit && worst < 1.0);
+    }
 }

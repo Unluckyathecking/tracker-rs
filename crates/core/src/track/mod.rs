@@ -21,9 +21,11 @@ use view::{Match, Pose, View};
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Fix {
     pub centre: Point,
-    /// From how well the pictures match, relative to the clicked place. An error
-    /// in the click itself moves every point together, and circles with a turning
-    /// object.
+    /// From how well the two pictures match. It tends to be low by a factor of two
+    /// or three, because scenery behind the rim misleads evenly, so derivatives
+    /// and fits rescale it to the scatter they see. It leaves out errors shared by
+    /// the whole track, such as scenery in the clicked view (about 0.02 px in
+    /// tests) or a click off the centre of something that turns.
     pub cov: Cov2,
     /// Likeness to what was clicked or seen lately. 1 is identical.
     pub score: f64,
@@ -131,28 +133,32 @@ impl Look {
         }
     }
 
-    /// The best match near where the object should be.
-    fn find(&self, crops: &[Crop], near: Pose, reach: f64) -> Result<Fix, Miss> {
+    /// Good matches near where the object should be, in no order.
+    fn matches(&self, crops: &[Crop], near: Pose, reach: f64) -> Vec<Fix> {
         // Correlation on coarse pixels is only a guide, so refine any close rival.
         const RIVAL: f64 = 0.2;
-        const FAR_COST: f64 = 0.1;
-        let candidates = self.view.search(crops, self.posed(near), reach);
+        let from = self.posed(near);
+        let candidates = self.view.search(crops, from, reach);
         let best = candidates.first().map_or(0.0, |c| c.score);
+        candidates
+            .iter()
+            .filter(|c| c.score > best - RIVAL)
+            .filter_map(|c| {
+                let centre = c.centre;
+                self.view.refine(crops, Pose { centre, ..from })
+            })
+            .map(|m| self.read(m))
+            .collect()
+    }
+
+    /// The best match, preferring near to far, unless another is as good.
+    fn find(&self, crops: &[Crop], near: Pose, reach: f64) -> Result<Fix, Miss> {
+        const FAR_COST: f64 = 0.1;
         let worth = |f: &Fix| {
             let far = (f.centre.distance(near.centre) / reach).min(1.0);
             f.score - FAR_COST * far * far
         };
-        let mut fixes: Vec<Fix> = candidates
-            .iter()
-            .filter(|c| c.score > best - RIVAL)
-            .filter_map(|c| {
-                let from = Pose {
-                    centre: c.centre,
-                    ..self.posed(near)
-                };
-                self.view.refine(crops, from).map(|m| self.read(m))
-            })
-            .collect();
+        let mut fixes = self.matches(crops, near, reach);
         fixes.sort_by(|a, b| worth(b).total_cmp(&worth(a)));
         let first = *fixes.first().ok_or(Miss::Unlike)?;
         let apart = 0.5 * self.view.radius();
@@ -182,6 +188,8 @@ pub struct Tracker {
     anchor: Look,
     recent: Option<Look>,
     known: Known,
+    /// The picture it was last found in.
+    last: Yuv,
     misses: usize,
 }
 
@@ -204,6 +212,7 @@ impl Tracker {
                 pose: Pose::at(object.centre),
                 rates: None,
             },
+            last: image.clone(),
             misses: 0,
         })
     }
@@ -214,22 +223,51 @@ impl Tracker {
     }
 
     /// Look for the object in the next picture.
-    pub fn step(&mut self, image: &Yuv, time: f64) -> Result<Fix, Miss> {
+    pub fn step(&mut self, image: Yuv, time: f64) -> Result<Fix, Miss> {
         let expected = self.expected(time);
-        let found = self
-            .reaches(time, image)
-            .into_iter()
-            .map(|(reach, needed)| self.look(image, expected, reach, needed))
-            .find(|r| *r != Err(Miss::Unlike))
-            .unwrap_or(Err(Miss::Unlike));
+        let (near, far) = self.reaches(time);
+        let found = match self.look(&image, expected, near) {
+            Ok(fix) if self.misses == 0 => Ok(fix),
+            Ok(fix) => self.unless_twin(fix, expected),
+            Err(Miss::Unlike) => self
+                .look(&image, expected, far)
+                .and_then(|fix| self.unless_twin(fix, expected)),
+            Err(why) => Err(why),
+        };
         match found {
             Ok(fix) => self.accept(image, time, &fix),
+            Err(Miss::Unlike) if self.at_edge(&image, expected) => {
+                self.misses += 1;
+                return Err(Miss::Edge);
+            }
             Err(_) => self.misses += 1,
         }
-        if found == Err(Miss::Unlike) && self.at_edge(image, expected) {
-            return Err(Miss::Edge);
-        }
         found
+    }
+
+    /// Doubt a surprising find if it could be something else that looked like the
+    /// object and was already there when the object was last seen.
+    fn unless_twin(&self, fix: Fix, expected: Pose) -> Result<Fix, Miss> {
+        const ALMOST_AS_GOOD: f64 = 0.1;
+        let known = self.known.pose;
+        let radius = self.object.radius * known.size;
+        let reach = fix.centre.distance(known.centre) + 4.0 * radius;
+        let crops = self.crops(&self.last, known.centre, reach);
+        let look = match &self.recent {
+            Some(recent) if fix.score < CLOSE_TO_ANCHOR => recent,
+            _ => &self.anchor,
+        };
+        // The twin may have stayed put or moved along with the object. Either way
+        // our own prediction must explain the find clearly better.
+        let moved = expected.centre - known.centre;
+        let surprise = fix.centre.distance(expected.centre);
+        let twin = look.matches(&crops, known, reach).into_iter().any(|f| {
+            let away = |p: Point| fix.centre.distance(p);
+            f.centre.distance(known.centre) > radius
+                && f.score > fix.score - ALMOST_AS_GOOD
+                && away(f.centre).min(away(f.centre + moved)) < 2.0 * surprise
+        });
+        if twin { Err(Miss::Ambiguous) } else { Ok(fix) }
     }
 
     fn expected(&self, time: f64) -> Pose {
@@ -246,24 +284,34 @@ impl Tracker {
         }
     }
 
-    /// How far to look, nearest first, and how good a match must be there.
-    fn reaches(&self, time: f64, image: &Yuv) -> [(f64, f64); 2] {
+    /// How far to look at first, and then if that fails.
+    fn reaches(&self, time: f64) -> (f64, f64) {
         let radius = self.object.radius * self.known.pose.size;
-        let near = if self.misses == 0 { ALIKE } else { VERY_ALIKE };
+        let pictures = (self.misses + 1) as f64;
         match self.known.rates {
             Some((velocity, _)) => {
-                let moved = velocity.length() * (time - self.known.time);
-                [
-                    (1.5 * radius + 0.5 * moved, near),
-                    (4.0 * radius + 3.0 * moved, VERY_ALIKE),
-                ]
+                let moved = velocity.length() * (time - self.known.time).max(0.0);
+                (
+                    1.5 * radius + 0.5 * moved,
+                    4.0 * radius * pictures + 3.0 * moved,
+                )
             }
             // Nothing is known of its speed yet.
-            None => {
-                let everywhere = (image.width as f64).hypot(image.height as f64);
-                [(8.0 * radius, near), (everywhere, VERY_ALIKE)]
-            }
+            None => (1.5 * radius, 8.0 * radius * pictures),
         }
+    }
+
+    fn crops(&self, image: &Yuv, centre: Point, reach: f64) -> Vec<Crop> {
+        let region = Region {
+            centre,
+            half: reach + 1.5 * self.object.radius * self.known.pose.size + 8.0,
+        };
+        let levels = self
+            .recent
+            .iter()
+            .map(|r| r.view.level_count())
+            .fold(self.anchor.view.level_count(), usize::max);
+        Crop::pyramid(image, self.object.plane, region, levels)
     }
 
     fn at_edge(&self, image: &Yuv, pose: Pose) -> bool {
@@ -272,17 +320,12 @@ impl Tracker {
         x < r || y < r || x > image.width as f64 - r || y > image.height as f64 - r
     }
 
-    fn look(&self, image: &Yuv, expected: Pose, reach: f64, needed: f64) -> Result<Fix, Miss> {
-        let region = Region {
-            centre: expected.centre,
-            half: reach + 1.5 * self.object.radius * expected.size + 8.0,
-        };
-        let levels = self
-            .recent
-            .iter()
-            .map(|r| r.view.level_count())
-            .fold(self.anchor.view.level_count(), usize::max);
-        let crops = Crop::pyramid(image, self.object.plane, region, levels);
+    fn look(&self, image: &Yuv, expected: Pose, reach: f64) -> Result<Fix, Miss> {
+        let radius = self.object.radius * expected.size;
+        let near = self.misses == 0
+            && reach <= 1.5 * radius + 0.5 * expected.centre.distance(self.known.pose.centre);
+        let needed = if near { ALIKE } else { VERY_ALIKE };
+        let crops = self.crops(image, expected.centre, reach);
         let first = self.anchor.find(&crops, expected, reach);
         let fix = match (&self.recent, first) {
             (Some(recent), Ok(f)) if f.score < CLOSE_TO_ANCHOR => self
@@ -323,7 +366,7 @@ impl Tracker {
         (better && likeness.score > STILL_THE_OBJECT).then_some(fix)
     }
 
-    fn accept(&mut self, image: &Yuv, time: f64, fix: &Fix) {
+    fn accept(&mut self, image: Yuv, time: f64, fix: &Fix) {
         let pose = fix.pose();
         let elapsed = time - self.known.time;
         let rates = (elapsed > 0.0).then(|| {
@@ -338,7 +381,8 @@ impl Tracker {
         };
         self.misses = 0;
         if (VERY_ALIKE..CHANGING).contains(&fix.score) {
-            self.recent = Look::take(image, &self.object, fix).or(self.recent.take());
+            self.recent = Look::take(&image, &self.object, fix).or(self.recent.take());
         }
+        self.last = image;
     }
 }

@@ -2,7 +2,7 @@
 //! derivatives, with real compression and uneven timing.
 
 use tracker_core::fit::{Datum, Model, fit};
-use tracker_core::geom::Point;
+use tracker_core::geom::{Measured, Point};
 use tracker_core::kinematics::{DEFAULT_WINDOW, Sample, differentiate};
 use tracker_core::synth::{Noise, Pose, Scene};
 use tracker_core::track::{Object, Tracker};
@@ -58,7 +58,7 @@ fn a_noisy_throw_gives_g() {
     let points: Vec<_> = (1..60)
         .map(|k| {
             let picture = scene.render(throw(time(k)), k as u64);
-            (time(k), tracker.step(&picture, time(k)).unwrap().centre)
+            (time(k), tracker.step(picture, time(k)).unwrap().centre)
         })
         .collect();
     let (g, sigma) = measured_g(&points);
@@ -91,7 +91,7 @@ fn a_compressed_clip_keeps_its_accuracy() {
         .map(|frame| {
             let frame = frame.unwrap();
             let time = frame.time;
-            let fix = tracker.step(&frame.into_yuv().unwrap(), time).unwrap();
+            let fix = tracker.step(frame.into_yuv().unwrap(), time).unwrap();
             (time, fix.centre)
         })
         .collect();
@@ -139,7 +139,7 @@ fn stated_intervals_hold_for_tracked_motion() {
         let mut tracker = Tracker::new(&first, object, time(0)).unwrap();
         let samples: Vec<Sample> = (1..=2 * HALF)
             .map(|k| {
-                let fix = tracker.step(&picture(k), time(k)).unwrap();
+                let fix = tracker.step(picture(k), time(k)).unwrap();
                 Sample {
                     time: time(k),
                     position: fix.centre,
@@ -147,13 +147,19 @@ fn stated_intervals_hold_for_tracked_motion() {
                 }
             })
             .collect();
-        let state = differentiate(&samples, DEFAULT_WINDOW)[HALF - 1];
+        let states = differentiate(&samples, DEFAULT_WINDOW);
+        let (start, state) = (states[0], states[HALF - 1]);
         let (v, a) = (state.velocity.unwrap(), state.acceleration.unwrap());
-        let holds =
-            |m: tracker_core::geom::Measured, truth: f64| (m.value - truth).abs() < 1.96 * m.sigma;
+        let holds = |m: Measured, truth: f64| (m.value - truth).abs() < 1.96 * m.sigma;
+        // An error in the clicked view moves the whole track, so ask how far the
+        // object went rather than where it is.
+        let path = truth(t0) - truth(time(1));
+        let change = |from: Measured, to: Measured| {
+            Measured::new(to.value - from.value, to.sigma.hypot(from.sigma))
+        };
         [
-            holds(state.position.x, middle.x),
-            holds(state.position.y, middle.y),
+            holds(change(start.position.x, state.position.x), path.x),
+            holds(change(start.position.y, state.position.y), path.y),
             holds(v.x, velocity.x),
             holds(v.y, velocity.y),
             holds(a.x, fall.x),
@@ -173,7 +179,10 @@ fn stated_intervals_hold_for_tracked_motion() {
             .collect();
         parts.into_iter().flat_map(|p| p.join().unwrap()).collect()
     });
-    for (kind, name) in ["position", "speed", "acceleration"].iter().enumerate() {
+    for (kind, name) in ["distance moved", "speed", "acceleration"]
+        .iter()
+        .enumerate()
+    {
         let held = results
             .iter()
             .flat_map(|r| &r[2 * kind..2 * kind + 2])
@@ -183,9 +192,6 @@ fn stated_intervals_hold_for_tracked_motion() {
         println!(
             "PASSMARK tracked {name}: 95 % intervals hold {share:.1} % of the time (90 to 98)"
         );
-        // The place of a point is relative to the click, which has its own error.
-        if kind > 0 {
-            assert!((90.0..=98.0).contains(&share));
-        }
+        assert!((90.0..=98.0).contains(&share));
     }
 }
