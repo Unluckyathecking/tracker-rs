@@ -2936,6 +2936,7 @@ dependencies = [
  "egui_kittest",
  "egui_plot",
  "rfd",
+ "serde_json",
  "tracker-core",
 ]
 

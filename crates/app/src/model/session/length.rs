@@ -1,0 +1,108 @@
+//! The known length.
+
+use super::{SET_LENGTH, Session, Step};
+use crate::model::Unit;
+use tracker_core::calibration::Scale;
+use tracker_core::geom::Point;
+
+/// One end of the line along something of known length.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum End {
+    First,
+    Second,
+}
+
+/// Shorter lines are slips of the hand, in pixels of the video.
+const SHORTEST: f64 = 3.0;
+
+impl Session {
+    /// The line as it should be drawn: the one just drawn, or the one in use.
+    pub fn line(&self) -> Option<(Point, Point)> {
+        self.draft.or(match self.project().calibration.scale {
+            Some(Scale::Line { a, b, .. }) => Some((a, b)),
+            _ => None,
+        })
+    }
+
+    /// Whether a line has been drawn that has no length yet.
+    pub fn is_drafting(&self) -> bool {
+        self.draft.is_some()
+    }
+
+    /// Draw a new line. The scale in use stays until a length is given.
+    pub fn draw_line(&mut self, a: Point, b: Point) {
+        self.draft = Some((self.inside(a), self.inside(b)));
+    }
+
+    /// The new line is finished. Too short a one was a slip.
+    pub fn finish_line(&mut self) {
+        if self.draft.is_some_and(|(a, b)| a.distance(b) < SHORTEST) {
+            self.draft = None;
+        }
+    }
+
+    pub fn move_end(&mut self, end: End, to: Point) {
+        let to = self.inside(to);
+        let place = |a: &mut Point, b: &mut Point| match end {
+            End::First => *a = to,
+            End::Second => *b = to,
+        };
+        if let Some((a, b)) = &mut self.draft {
+            place(a, b);
+        } else {
+            self.adjust("ends of the line", |p| {
+                let Some(Scale::Line { a, b, length }) = p.calibration.scale else {
+                    return;
+                };
+                let (mut a, mut b) = (a, b);
+                place(&mut a, &mut b);
+                if a.distance(b) >= SHORTEST {
+                    p.calibration.scale = Some(Scale::Line { a, b, length });
+                }
+            });
+        }
+    }
+
+    /// The typed length in metres, once it makes sense.
+    pub fn typed_length(&self) -> Option<f64> {
+        self.length_unit.metres(&self.length_text)
+    }
+
+    /// Use the typed length for the line, and go on to the next step.
+    pub fn set_length(&mut self) {
+        let (Some((a, b)), Some(length)) = (self.line(), self.typed_length()) else {
+            return;
+        };
+        self.edit(SET_LENGTH, |p| {
+            p.calibration.scale = Some(Scale::Line { a, b, length });
+            p.calibration.unit = Unit::Metres.symbol().into();
+        });
+        self.draft = None;
+        self.leave_length();
+    }
+
+    /// Go on without one, in pixels.
+    pub fn skip_length(&mut self) {
+        self.draft = None;
+        self.leave_length();
+    }
+
+    fn leave_length(&mut self) {
+        self.step = if self.is_done(Step::Object) {
+            Step::Graph
+        } else {
+            Step::Object
+        };
+    }
+
+    pub(super) fn prefill_length(&mut self) {
+        let calibration = &self.project().calibration;
+        let Some(Scale::Line { length, .. }) = calibration.scale else {
+            return;
+        };
+        if let Some(unit) = Unit::from_symbol(&calibration.unit) {
+            self.length_unit = unit;
+            self.length_text = length.to_string();
+        }
+    }
+}

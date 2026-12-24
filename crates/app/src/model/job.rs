@@ -1,0 +1,118 @@
+//! The one interface between the window and whatever decodes, tracks and saves.
+
+use std::path::{Path, PathBuf};
+use tracker_core::follow::{Step, Target};
+use tracker_core::project::{Mark, Project};
+
+/// Something to do away from the thread that draws.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Job {
+    /// Open a video or a saved project.
+    Open(PathBuf),
+    /// Open a project whose video had to be looked for.
+    Attach {
+        project: Box<Project>,
+        video: PathBuf,
+    },
+    /// Make the sample clip and open it.
+    Sample,
+    /// Deliver these pictures, in order. A later request replaces this one.
+    Show {
+        from: usize,
+        to: usize,
+    },
+    /// Follow what is at `target` from frame `start` on.
+    Follow {
+        start: usize,
+        target: Target,
+    },
+    StopFollowing,
+    Save {
+        project: Box<Project>,
+        to: PathBuf,
+    },
+    SaveTable {
+        text: String,
+        to: PathBuf,
+    },
+}
+
+/// What came of it.
+#[derive(Clone, Debug)]
+pub enum News {
+    Opened(Box<Opened>),
+    /// The project is sound but its video is not where it was.
+    VideoMissing(Box<Project>),
+    NotOpened(String),
+    Picture(Picture),
+    /// The object was found where tracking starts.
+    Following {
+        frame: usize,
+        mark: Mark,
+    },
+    Step(Step),
+    /// Nothing more will come from this run.
+    FollowingEnded,
+    /// Tracking could not start, or the video failed part way.
+    FollowingFailed(String),
+    Saved(PathBuf),
+    TableSaved(PathBuf),
+    Failed(String),
+}
+
+/// Runs jobs in the background. News of a clip that has been replaced, or of a run
+/// that has been stopped, must not be passed on.
+pub trait Engine {
+    fn start(&mut self, job: Job);
+    fn news(&mut self) -> Option<News>;
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Opened {
+    pub clip: Clip,
+    pub project: Project,
+    /// Where the project was read from. `None` for a new one.
+    pub file: Option<PathBuf>,
+}
+
+/// What the window needs to know about a video.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Clip {
+    pub name: String,
+    pub width: usize,
+    pub height: usize,
+    /// Seconds from the first frame to each frame. Never empty.
+    pub times: Vec<f64>,
+    /// Whether this is the program's own sample.
+    pub sample: bool,
+}
+
+impl Clip {
+    pub fn last(&self) -> usize {
+        self.times.len().saturating_sub(1)
+    }
+
+    pub fn time(&self, frame: usize) -> f64 {
+        self.times.get(frame).copied().unwrap_or(0.0)
+    }
+}
+
+/// A picture ready to show, perhaps smaller than the video.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Picture {
+    pub frame: usize,
+    pub width: usize,
+    pub height: usize,
+    pub rgba: Vec<u8>,
+}
+
+/// Endings of project files. The command line lets people choose, and the files
+/// hold JSON.
+const PROJECT_ENDINGS: [&str; 2] = [crate::PROJECT_ENDING, "json"];
+
+/// Whether a file's name says it is a project and not a video.
+pub fn is_project(path: &Path) -> bool {
+    path.extension()
+        .and_then(|e| e.to_str())
+        .is_some_and(|e| PROJECT_ENDINGS.iter().any(|p| e.eq_ignore_ascii_case(p)))
+}

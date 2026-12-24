@@ -1,0 +1,24 @@
+//! What the window knows and how it changes.
+//!
+//! Nothing here draws, reads files, runs threads or decodes video, so that a
+//! version for the browser can share it. Work of that kind is asked for with a
+//! [`Job`] and its results come back as [`News`].
+
+mod desk;
+mod graph;
+mod history;
+mod job;
+mod length;
+mod pictures;
+mod session;
+#[cfg(test)]
+mod testing;
+mod words;
+
+pub use desk::{Busy, Desk, Leaving, Request};
+pub use graph::{Dot, Graph, Kind, Way};
+pub use job::{Clip, Engine, Job, News, Opened, Picture, is_project};
+pub use length::Unit;
+pub use pictures::Pictures;
+pub use session::{Aim, End, Session, Step, Tool, Trouble};
+pub use words::{advice, curve_hint, curve_name, equation, parameters, tidy_unit};
