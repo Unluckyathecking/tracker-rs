@@ -86,11 +86,12 @@ def start(command, log):
     return subprocess.Popen(command, stdout=log, stderr=log, **settings)
 
 
-def wait(what, until, seconds=60):
+def wait(what, until, seconds=20):
     end = time.monotonic() + seconds
     while time.monotonic() < end:
         found = until()
         if found is not None:
             return found
         time.sleep(0.05)
+    save(f"work/lost-{int(time.time())}.png")
     raise SystemExit(f"waited in vain for {what}")
