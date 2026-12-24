@@ -70,7 +70,7 @@ fn nothing_there_is_overwritten_or_left_half_done() {
     // A project for another video.
     zip(&folder, &trk().replace(">60<", ">61<"));
     let said = folder.fails(1, &IMPORT);
-    assert!(said.contains("not the video"), "{said}");
+    assert!(said.contains("does not match"), "{said}");
     assert!(!folder.0.join("throw.mp4").exists());
     assert!(!folder.0.join("new.motion").exists());
 }
