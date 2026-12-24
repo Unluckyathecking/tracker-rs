@@ -1,6 +1,6 @@
 # Open Physics Tracker
 
-Follow an object in a video and get its position, speed and acceleration, with uncertainties.
+Measure how an object moves in a video: its position, speed and acceleration, with uncertainties.
 
 In progress: there is nothing to install yet. See [the plan](docs/PLAN.md).
 

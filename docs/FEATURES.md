@@ -69,9 +69,9 @@ The numbers give the order, not dates. "1" means version 1.
 
 | Tracker feature | Release | How ours will do it |
 | --- | --- | --- |
-| Autotracker | 1 | Click the object. Its size is found for you and can be changed |
-| Pausing when the match is poor | 1 | Ours also asks when unsure |
-| Marking points by hand | 1 | For frames where automatic tracking fails |
+| Autotracker | 1 | Click the object. Its size is found for you and can be changed. Falls, throws, ramps and collisions may have to be marked by hand |
+| Pausing when the match is poor | 1 | The goal is for ours to stop and say so whenever it is unsure. It does not always do that yet |
+| Marking points by hand | 1 | One click a frame, wherever automatic tracking stops |
 | Two objects | 1 | Tracker already takes more, tracked one at a time |
 | Smoothing the motion | 1 | One control |
 | Choice of smoothing filter, compared with the original | 1.2 | Moving average, Butterworth and Savitzky-Golay |

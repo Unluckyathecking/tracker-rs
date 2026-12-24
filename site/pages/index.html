@@ -1,11 +1,11 @@
 <!--
 title: Open Physics Tracker: turn a video of motion into a graph
-description: A free program{{if ready}}{{else}}, now being built,{{end}} that follows an object in a video and plots its position, speed and acceleration. Made for school physics practicals.
+description: A free program{{if ready}}{{else}}, now being built,{{end}} that measures how an object moves in a video and plots its position, speed and acceleration. Made for school physics practicals.
 -->
 <div class="opening"><div class="wrap">
 <h1>Turn a video of something moving into a graph</h1>
 <div class="intro">
-<p class="lead">Open Physics Tracker is a free program for physics practicals. It follows an object through your video and plots its position, speed and acceleration, with the uncertainty in each.</p>
+<p class="lead">Open Physics Tracker is a free program for physics practicals. Show it an object in your video, and it plots the position, speed and acceleration, with the uncertainty in each.</p>
 {{if ready}}<p class="actions">{{if browser}}<a class="button" href="{{browserApp}}">Open it in your browser</a>{{end}}{{if downloads}}<a class="quiet" href="#get">Download it</a>{{end}}</p>
 {{else}}<p class="status"><strong>It is still being built.</strong> There is nothing to open or download yet. The <a href="/guides/">practical guides</a> work with any program that measures motion in a video, so you can use them now.</p>{{end}}
 </div>
@@ -20,7 +20,7 @@ description: A free program{{if ready}}{{else}}, now being built,{{end}} that fo
 <ol class="steps">
 <li><h3>Open your video</h3><p>One from your phone is fine. Hold the phone still, and get the whole movement in the picture.</p></li>
 <li><h3>Mark a length</h3><p>Drag along something you have measured, such as a metre rule. This turns distances in the picture into metres.</p></li>
-<li><h3>Click the object</h3><p>The program follows it from frame to frame. If it loses sight of the object, it stops and asks you.</p></li>
+<li><h3>Click the object</h3><p>Check that the circle sits on your object. The program looks for it in each frame, and stops and says so when it is unsure. A falling, thrown, rolling or colliding object may have to be marked by hand, one click a frame.</p></li>
 <li><h3>Read the graph</h3><p>Fit a line or a curve, read off the gradient, and take the numbers to a spreadsheet.</p></li>
 </ol>
 </section>
@@ -28,7 +28,7 @@ description: A free program{{if ready}}{{else}}, now being built,{{end}} that fo
 <section class="wrap split" aria-labelledby="trust">
 <h2 id="trust">What the ± means</h2>
 <div>
-<p>Every measurement has some doubt in it. The program works out how much comes from following the object, and shows it as ± beside the value.</p>
+<p>Every measurement has some doubt in it. The program works out how much comes from placing the object in each frame, and shows it as ± beside the value.</p>
 <p>It cannot know about mistakes made while filming. If the metre rule was closer to the camera than the ball, every distance will be wrong and the ± will not show it. You still have to think about where your numbers came from.</p>
 </div>
 </section>
