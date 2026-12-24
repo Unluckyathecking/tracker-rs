@@ -3,6 +3,7 @@
 use super::VideoError;
 use crate::image::Yuv;
 use std::fmt;
+use std::mem::replace;
 use std::ops::Range;
 
 /// What to turn each picture into.
@@ -57,6 +58,9 @@ pub struct Frames {
     /// Numbers of the frames still to come.
     expected: Range<usize>,
     missing: usize,
+    /// Whether the last thing to come was an error. It explains itself, so the frames
+    /// it kept from coming are not counted.
+    failed: bool,
 }
 
 impl Frames {
@@ -67,6 +71,7 @@ impl Frames {
             pictures: Box::new(pictures),
             expected: 0..0,
             missing: 0,
+            failed: false,
         }
     }
 
@@ -105,10 +110,12 @@ impl Iterator for Frames {
 
     fn next(&mut self) -> Option<Self::Item> {
         let next = self.pictures.next();
+        let had_failed = replace(&mut self.failed, matches!(next, Some(Err(_))));
         let end = self.expected.end;
         let reached = match &next {
             Some(Ok(frame)) => frame.index.min(end),
             Some(Err(_)) => return next,
+            None if had_failed => return None,
             None => end,
         };
         self.missing += reached.saturating_sub(self.expected.start);
