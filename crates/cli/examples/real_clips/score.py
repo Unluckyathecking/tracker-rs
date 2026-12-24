@@ -1,7 +1,8 @@
 """How each clip was followed, against places that did not come from the tracker.
 
 `score.py names <free|aside> <folder>` writes the trials to run, in four lists.
-`score.py table <free|aside> <results> <notes>` prints the table. For the clips set
+`score.py table <free|aside> <results> <notes> <commit>` prints the table for the
+tracker at that commit. For the clips set
 aside it prints totals alone, so that nobody can repair the tracker to suit them.
 
 followed: found in at least 95 % of the pictures that show it, up to the last two.
@@ -75,7 +76,7 @@ def judge(trial, results, notes):
     return "followed" if whole else "asked", len(off), len(known), worst
 
 
-def table(which, results, notes):
+def table(which, results, notes, commit):
     counts = {}
     for trial in trials(which):
         outcome, kept, known, worst = judge(trial, results, notes)
@@ -84,7 +85,7 @@ def table(which, results, notes):
         if which == "free":
             print(f"{trial:22} {outcome:9} {kept:4} of {known:4} places, worst {worst:7.1f} px")
     tally = lambda all: "/".join(str(all.count(o)) for o in ("followed", "asked", "wrong"))
-    print(f"\n{which}: followed/asked/wrong\n{'':18}{'guessed':>10}{'given':>10}")
+    print(f"\n{which} clips, tracker at {commit[:10]}: followed/asked/wrong\n{'':18}{'guessed':>10}{'given':>10}")
     if which == "free":
         for group in dict.fromkeys(GROUPS.values()):
             print(f"{group:18}" + "".join(f"{tally(counts.get((group, g), [])):>10}" for g in (False, True)))
@@ -99,4 +100,4 @@ if what == "names":
     for part in range(4):
         (Path(first) / f"{which}-{part}").write_text("\n".join(wanted[part::4]) + "\n")
 else:
-    table(which, Path(first), Path(rest[0]))
+    table(which, Path(first), Path(rest[0]), rest[1])

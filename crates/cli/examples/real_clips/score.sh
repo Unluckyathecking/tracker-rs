@@ -13,7 +13,7 @@ git commit --quiet --allow-empty -m "test: score ${commit:0:7}"
 git push --quiet origin real-score
 sha=$(git rev-parse HEAD)
 until id=$(gh run list --workflow "Real score" --branch real-score --json databaseId,headSha \
-  --jq ".[] | select(.headSha == \"$sha\") | .databaseId") && [ -n "$id" ]; do sleep 5; done
+  --jq ".[] | select(.headSha == \"$sha\") | .databaseId" 2> /dev/null) && [ -n "$id" ]; do sleep 5; done
 echo "Run $id, about 7 minutes"
 gh run watch "$id" --interval 20 > /dev/null
 gh run view "$id" --log | sed -n 's/^.*Z SCORE //p'

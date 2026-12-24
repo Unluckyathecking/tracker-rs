@@ -57,8 +57,8 @@ jobs:
       # The log is public, so what the program says about single clips is not shown.
       - env:
           SETS: ${{ steps.chosen.outputs.sets }}
+          COMMIT: ${{ steps.chosen.outputs.commit }}
         run: |
-          echo "SCORE tracker at ${{ steps.chosen.outputs.commit }}"
           for set in $SETS; do
             python3 -I "$HERE/score.py" names "$set" /tmp/names
             mkdir "$RESULTS-$set"
@@ -70,5 +70,5 @@ jobs:
               wait "${waiting[part]}" || { echo "SCORE part $part of $set failed"; [ "$set" = aside ] || cat "/tmp/$set-$part.txt"; exit 1; }
               cp "$RESULTS-$set/$part"/*.csv "$RESULTS-$set/" 2> /dev/null || true
             done
-            python3 -I "$HERE/score.py" table "$set" "$RESULTS-$set" "$NOTES" | sed 's/^/SCORE /'
+            python3 -I "$HERE/score.py" table "$set" "$RESULTS-$set" "$NOTES" "$COMMIT" | sed 's/^/SCORE /'
           done
