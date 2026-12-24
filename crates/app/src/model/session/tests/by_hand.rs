@@ -340,6 +340,31 @@ fn undoing_a_small_move_or_a_removal_leaves_the_user_marking() {
 }
 
 #[test]
+fn undoing_something_else_leaves_the_user_marking() {
+    let changes: [fn(&mut Session); 5] = [
+        |s| s.move_zero(Point::new(7.0, 8.0)),
+        |s| s.turn_axes(0.1),
+        |s| s.set_window(9),
+        |s| s.set_filmed_at(Some(240.0)),
+        |s| s.set_curve(Some(Model::Parabola)),
+    ];
+    for change in changes {
+        let mut s = by_hand();
+        s.click(0, place(0));
+        s.click(2, place(2));
+        let frame = s.frame();
+        change(&mut s);
+        for travel in [Session::undo, Session::redo] {
+            travel(&mut s);
+            let now = (s.aim(), s.frame(), s.step());
+            assert_eq!(now, (Aim::Object(Tool::Mark), frame, Step::Graph));
+        }
+        s.click(frame, place(frame));
+        assert_eq!(frames(&s), [0, 2, frame]);
+    }
+}
+
+#[test]
 fn undoing_after_marking_is_done_does_not_start_it_again() {
     let mut s = by_hand();
     s.click(0, place(0));
