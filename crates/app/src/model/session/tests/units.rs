@@ -8,7 +8,7 @@ use tracker_core::geom::Measured;
 use tracker_core::project::Mark;
 
 /// A metre as each unit has it, and how many there are in one.
-const METRE: [(&str, &str, f64); 3] = [
+pub(super) const METRE: [(&str, &str, f64); 3] = [
     ("1 m", "m", 1.0),
     ("100 cm", "cm", 100.0),
     ("1000 mm", "mm", 1000.0),
@@ -27,7 +27,7 @@ fn motion(model: Model, t: f64) -> Point {
 }
 
 /// Points put by hand on such a motion, a little off, with a metre of 100 pixels.
-fn moving(model: Model, metre: &str) -> Session {
+pub(super) fn moving(model: Model, metre: &str) -> Session {
     let mut opened = opened();
     let mut object = TrackedObject::new("Ball");
     for frame in 0..FRAMES {
