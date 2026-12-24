@@ -4,7 +4,7 @@ use super::dialogs::Dialog;
 use super::sight::Sight;
 use super::toolbox::Toolbox;
 use crate::model::{Aim, Desk, Request, Session, Step, Tool};
-use eframe::egui::{Context, Key, KeyboardShortcut, Modifiers};
+use eframe::egui::{Context, Event, Key, KeyboardShortcut, Modifiers};
 use tracker_core::geom::Point;
 
 const OPEN: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::O);
@@ -15,6 +15,37 @@ const UNDO: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::Z)
 const REDO: KeyboardShortcut =
     KeyboardShortcut::new(Modifiers::COMMAND.plus(Modifiers::SHIFT), Key::Z);
 const REDO_TOO: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::Y);
+
+/// Whether [`act`] may change with it what a click after it is for. That comes after the
+/// video has dealt with its clicks.
+pub fn changes(event: &Event) -> bool {
+    let Event::Key {
+        key,
+        pressed: true,
+        modifiers,
+        ..
+    } = event
+    else {
+        return false;
+    };
+    match key {
+        Key::Z | Key::Y => modifiers.command,
+        Key::Escape
+        | Key::Backspace
+        | Key::Delete
+        | Key::Enter
+        | Key::Space
+        | Key::Home
+        | Key::End
+        | Key::PageUp
+        | Key::PageDown
+        | Key::ArrowLeft
+        | Key::ArrowRight
+        | Key::ArrowUp
+        | Key::ArrowDown => true,
+        _ => false,
+    }
+}
 
 /// It works everywhere, as the window's own button does.
 pub fn quit(ctx: &Context, desk: &mut Desk) {

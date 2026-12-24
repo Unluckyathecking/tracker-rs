@@ -2,6 +2,7 @@
 
 mod by_key;
 mod late;
+mod order;
 
 use crate::gap::Gap;
 use crate::person::{LAPTOP, LAPTOP_AT_200, Person};
@@ -378,6 +379,7 @@ fn lost(person: &Person<'_>) -> usize {
     let one = [
         "The last time was before this picture came, so it was not used.",
         "What you did came too early, so it was not used. Wait a moment.",
+        "Something else came at the same moment. Check the points so far.",
         "It moved while the button was down, so no point was put.",
         "So no point was put. Go on to the next frame.",
         "One click or key was not used. Check the points so far.",

@@ -90,8 +90,19 @@ fn point(
     let ended = screen.sight.listen(ui, session);
     let aim = session.aim();
     if aim == Aim::Nothing {
+        let keyed = if screen.cross.is_some() {
+            cross::listen(ui, response, session, screen)
+        } else {
+            Vec::new()
+        };
         screen.put_cross(ui.ctx(), None);
         screen.first_end = None;
+        // These were made before a button that put the tool down.
+        let acts = ended.iter().map(|(press, _)| press.act);
+        let acts = acts.chain(keyed.iter().map(|(act, _)| *act));
+        for act in acts.filter(|act| act.aim != Aim::Nothing) {
+            screen.sight.refuse(ui.ctx(), session, act, Why::Changed);
+        }
         return None;
     }
     hold(ui, response, session, screen, view);
@@ -117,7 +128,7 @@ fn point(
         && let Some(at) = screen.cross
     {
         // A screen reader asked for it.
-        let act = screen.sight.act_at_cross(session);
+        let act = screen.sight.act_at_cross(session, false);
         click(ui, session, screen, act, at);
     } else if let (Some(first), Some(at)) = (screen.first_end, target) {
         session.draw_line(first, at);
