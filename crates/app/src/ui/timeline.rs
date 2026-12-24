@@ -1,16 +1,22 @@
 //! The tape under the video: a dot for each point, like the strip that a ticker
 //! timer punches, and the controls to move along it.
 
+use super::given::{self, Told};
 use super::screen::Screen;
 use super::signs::Sign;
 use super::theme::{is_short, palette};
 use super::widgets::{arrows, keep_arrows, sign_button};
 use crate::model::{Session, Step};
 use eframe::egui::{
-    Align, Button, Color32, CursorIcon, DragValue, Frame, Label, Layout, Margin, Painter, Panel,
-    Rect, RichText, Sense, Stroke, StrokeKind, Ui, WidgetInfo, containers::menu::MenuButton, pos2,
-    vec2,
+    Align, Color32, CursorIcon, DragValue, Frame, Label, Layout, Margin, Painter, Panel, Rect,
+    RichText, Sense, Stroke, StrokeKind, Ui, WidgetInfo, containers::menu::MenuButton, pos2, vec2,
 };
+
+/// Width of the time beside the tape.
+const CLOCK: f32 = 80.0;
+
+/// With less than this, the tape is hard to drag along.
+const LEAST_TAPE: f32 = 150.0;
 
 pub fn show(ui: &mut Ui, session: &mut Session, screen: &Screen) {
     let frame = Frame::new()
@@ -25,7 +31,7 @@ pub fn show(ui: &mut Ui, session: &mut Session, screen: &Screen) {
                 buttons(ui, session);
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     ui.spacing_mut().item_spacing.x = 8.0;
-                    slow_motion(ui, session);
+                    given(ui, session);
                     clock(ui, session, screen);
                     tape(ui, session, screen);
                 });
@@ -80,7 +86,7 @@ fn clock(ui: &mut Ui, session: &Session, screen: &Screen) {
         "Frame {frame}. The first is 0 and the last {}.",
         session.clip.last()
     );
-    ui.add_sized(vec2(80.0, 20.0), Label::new(text))
+    ui.add_sized(vec2(CLOCK, 20.0), Label::new(text))
         .on_hover_text(hint);
 }
 
@@ -168,16 +174,28 @@ fn playhead(ui: &Ui, rect: Rect, x: f32) {
 /// Filming speeds that phones offer.
 const SPEEDS: [f64; 4] = [120.0, 240.0, 480.0, 960.0];
 
-fn slow_motion(ui: &mut Ui, session: &mut Session) {
+/// The speed of filming and the length, in fewer words where the tape needs the room.
+fn given(ui: &mut Ui, session: &mut Session) {
+    let (speed, length) = (given::speed(session), given::length(session));
+    let all: Vec<&Told> = length.iter().chain([&speed]).collect();
+    let rest = CLOCK + ui.spacing().item_spacing.x + LEAST_TAPE;
+    let is_short = given::is_tight(ui, &all, rest);
+    if is_short {
+        ui.spacing_mut().button_padding.x = 6.0;
+    }
+    slow_motion(ui, session, &speed, is_short);
+    if let Some(length) = &length {
+        given::show_length(ui, session, length, is_short);
+    }
+}
+
+fn slow_motion(ui: &mut Ui, session: &mut Session, told: &Told, is_short: bool) {
     let filmed_at = session.project().filmed_at;
-    let face = match filmed_at {
-        Some(rate) => format!("Filmed at {rate:.0}/s"),
-        None => "Slow motion?".into(),
-    };
     let settled = session.is_settled();
-    let button = Button::new(RichText::new(face).small());
     ui.add_enabled_ui(settled, |ui| {
-        MenuButton::from_button(button).ui(ui, |ui| speeds(ui, session, filmed_at));
+        let menu = MenuButton::from_button(told.button(is_short));
+        let (button, _) = menu.ui(ui, |ui| speeds(ui, session, filmed_at));
+        told.explain(button, is_short);
     });
 }
 
