@@ -203,3 +203,85 @@ fn a_missing_value_alone_on_its_row_keeps_its_place() {
     );
     assert_eq!(rows, [["x / m"], ["1"], [""], ["3"]]);
 }
+
+/// None of these leave a mark on the screen, so a program may drop them.
+const BLANKS: [char; 14] = [
+    '\u{feff}',
+    '\u{200b}',
+    '\u{2060}',
+    '\u{ad}',
+    '\u{200e}',
+    '\u{2066}',
+    '\u{180e}',
+    '\u{34f}',
+    '\u{fe0f}',
+    '\u{3164}',
+    '\u{e0020}',
+    '\u{a0}',
+    '\u{2028}',
+    '\u{85}',
+];
+
+fn one_column(heading: &str, note: &str) -> [String; 3] {
+    let table = Table::new(vec![Column::text(heading, [note])]).unwrap();
+    [
+        csv(&table, Decimal::Point),
+        csv(&table, Decimal::Comma),
+        clipboard(&table, Decimal::Point),
+    ]
+}
+
+#[test]
+fn characters_that_do_not_show_cannot_hide_a_formula() {
+    let notes = [
+        "_=1+1",
+        "__@A1",
+        " _ =1+1",
+        "\"_=1+1\"",
+        "_\"=1+1",
+        "a,_=1+1",
+        "a; _-A1",
+        "a,\"_+A1",
+    ];
+    for blank in BLANKS {
+        for note in notes.map(|n| n.replace('_', &blank.to_string())) {
+            for text in one_column(&note, &note) {
+                let shown: String = text.chars().filter(|c| !BLANKS.contains(c)).collect();
+                for separators in [[','], [';']] {
+                    let mut pieces = pieces(&shown, &separators);
+                    let bad = pieces.find(|piece| piece.starts_with(FORMULA_STARTS));
+                    assert_eq!(bad, None, "{note:?}");
+                }
+            }
+        }
+    }
+    let [text, ..] = one_column("Note", "\u{200b}-5\u{200b}");
+    assert_eq!(text, "\u{feff}Note\r\n\u{200b}-5\u{200b}\r\n");
+}
+
+/// Excel takes `sep=|` at the start of a file as an order to split at `|`.
+#[test]
+fn a_heading_does_not_choose_the_separator() {
+    let headings = [
+        "sep=|",
+        "SEP=|",
+        "  Sep=|",
+        "\u{200b}sep=|",
+        "\"sep=|\"",
+        "sep=;",
+        "sep=,",
+    ];
+    for heading in headings {
+        for text in one_column(heading, "a|=1+1") {
+            let start = text
+                .trim_start_matches(|c: char| c == '"' || c.is_whitespace() || BLANKS.contains(&c));
+            assert!(!start.to_lowercase().starts_with("sep="), "{text:?}");
+        }
+    }
+    let table = Table::new(vec![
+        Column::text("sep. of slits", ["a"]),
+        Column::text("sep=|", ["b"]),
+    ]);
+    let text = csv(&table.unwrap(), Decimal::Point);
+    assert_eq!(text.lines().next(), Some("\u{feff}sep. of slits,\"sep=|\""));
+}
