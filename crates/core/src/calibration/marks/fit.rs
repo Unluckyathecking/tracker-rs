@@ -1,6 +1,6 @@
 //! Fit how evenly spaced marks along a straight ruler show in the picture.
 
-use crate::calibration::{CLICK_SIGMA, Lens};
+use crate::calibration::Lens;
 use crate::geom::Point;
 use nalgebra::{Matrix6, Vector6};
 
@@ -35,11 +35,10 @@ pub fn seen(lens: Lens, n: &Numbers, along: f64) -> Point {
 /// From where each mark should be to where it was placed, in standard errors.
 pub fn misses(lens: Lens, marks: &[Point], n: &Numbers) -> Vec<Point> {
     let count = marks.len();
-    let miss = |(i, mark): (usize, &Point)| (*mark - seen(lens, n, along(i, count))) * SCALE;
+    let scale = 1.0 / lens.click_error();
+    let miss = |(i, mark): (usize, &Point)| (*mark - seen(lens, n, along(i, count))) * scale;
     marks.iter().enumerate().map(miss).collect()
 }
-
-const SCALE: f64 = 1.0 / CLICK_SIGMA;
 
 fn cost(lens: Lens, marks: &[Point], n: &Numbers) -> f64 {
     let squares = misses(lens, marks, n);
@@ -104,6 +103,7 @@ fn equations(
     let mut normal = Matrix6::identity();
     let mut right = Vector6::zeros();
     normal.view_mut((0, 0), (free, free)).fill(0.0);
+    let scale = 1.0 / lens.click_error();
     for (i, miss) in misses(lens, marks, n).into_iter().enumerate() {
         let u = along(i, marks.len());
         let slope = |k: usize| {
@@ -111,7 +111,7 @@ fn equations(
             let (mut up, mut down) = (*n, *n);
             up[k] += h;
             down[k] -= h;
-            (seen(lens, &up, u) - seen(lens, &down, u)) * (SCALE / (2.0 * h))
+            (seen(lens, &up, u) - seen(lens, &down, u)) * (scale / (2.0 * h))
         };
         let slopes: Vec<Point> = (0..free).map(slope).collect();
         for (j, a) in slopes.iter().enumerate() {

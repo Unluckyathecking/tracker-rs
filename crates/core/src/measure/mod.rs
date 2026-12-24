@@ -14,7 +14,7 @@ mod lines;
 pub use circle::Circle;
 pub use lines::Tape;
 
-use crate::calibration::{CLICK_SIGMA, Calibration, CalibrationError, Correction, Mapping, Scale};
+use crate::calibration::{Calibration, CalibrationError, Correction, Mapping, Scale};
 use crate::geom::{Cov2, Measured, Point};
 use crate::project::Project;
 use nalgebra::{SMatrix, SVector};
@@ -30,21 +30,21 @@ pub struct Place {
 }
 
 impl Place {
-    /// A place put by hand.
-    pub fn click(pixel: Point) -> Self {
+    /// A place put by hand. `error` is [`Calibration::click_error`].
+    pub fn click(pixel: Point, error: f64) -> Self {
         Self {
             pixel,
-            cov: Cov2::round(CLICK_SIGMA),
+            cov: Cov2::round(error),
         }
     }
 
     /// A place found by following an object. Its own uncertainty is only how far
     /// it may have strayed from the click that began the track, so the
-    /// uncertainty of that click is added.
-    pub fn tracked(pixel: Point, cov: Cov2) -> Self {
+    /// uncertainty of that click is added. `error` is [`Calibration::click_error`].
+    pub fn tracked(pixel: Point, cov: Cov2, error: f64) -> Self {
         Self {
             pixel,
-            cov: cov + Cov2::round(CLICK_SIGMA),
+            cov: cov + Cov2::round(error),
         }
     }
 }
@@ -146,10 +146,11 @@ impl Ruler {
         let (calibration, origin) = (&project.calibration, project.zero().place);
         if let Some(found) = calibration.correction()? {
             let moved = |doubts: &_| calibration.corrected(&found, doubts, origin);
+            let error = calibration.click_error();
             return Self::set_by(
                 moved(&Correction::SURE)?,
                 Correction::CLICKS,
-                |click, by| moved(&Correction::moved(click, by)),
+                |click, by| moved(&Correction::moved(click, by, error)),
             );
         }
         let clicks = match calibration.scale {
@@ -185,7 +186,7 @@ impl Ruler {
     /// What each doubt about the scale would do: pairs of mappings with it out one way
     /// and the other, and how many of the change between them make a standard error.
     pub(crate) fn doubts(&self) -> (&[[Mapping; 2]], f64) {
-        (&self.nudged, CLICK_SIGMA / (2.0 * NUDGE))
+        (&self.nudged, self.mapping.click_error() / (2.0 * NUDGE))
     }
 
     /// Covariance that placing the scale by hand gives to a set of values.

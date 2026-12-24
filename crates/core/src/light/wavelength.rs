@@ -17,7 +17,7 @@ pub const CAMERA_LIMIT: &str = "A colour camera sees some wavelengths far better
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Mark {
     /// Along the profile. The uncertainty is that of a fitted peak, or of
-    /// placing a mark by hand ([`crate::calibration::CLICK_SIGMA`] pixels).
+    /// placing a mark by hand ([`crate::calibration::Calibration::click_error`]).
     pub distance: Measured,
     /// Nanometres.
     pub wavelength: f64,
