@@ -1,17 +1,58 @@
 //! Keeps the choice of a light or a dark window for the next start.
 
 use eframe::egui::{Context, ThemePreference};
-use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+use std::{fs, io};
 
-pub struct Look;
+/// What the file says for each choice.
+const WORDS: [(ThemePreference, &str); 3] = [
+    (ThemePreference::System, "auto"),
+    (ThemePreference::Light, "light"),
+    (ThemePreference::Dark, "dark"),
+];
+
+pub struct Look {
+    file: Option<PathBuf>,
+    /// What the file says.
+    kept: ThemePreference,
+}
 
 impl Look {
-    pub fn new(_ctx: &Context, _file: Option<PathBuf>) -> Self {
-        Self
+    /// Give the window the look that was kept in `file`.
+    pub fn new(ctx: &Context, file: Option<PathBuf>) -> Self {
+        let kept = file.as_deref().and_then(read).unwrap_or_default();
+        ctx.set_theme(kept);
+        Self { file, kept }
     }
 
-    pub fn follow(&mut self, _ctx: &Context) {}
+    /// Keep the look of the window, if another has been chosen.
+    pub fn follow(&mut self, ctx: &Context) {
+        let look = ctx.options(|options| options.theme_preference);
+        if look == self.kept {
+            return;
+        }
+        self.kept = look;
+        if let Some(file) = &self.file {
+            // If this fails, the next window has the look of the system. The user sees
+            // that, and can choose again.
+            let _ = write(file, look);
+        }
+    }
+}
+
+/// Anything else than one of the words is as good as no choice.
+fn read(file: &Path) -> Option<ThemePreference> {
+    let said = fs::read_to_string(file).ok()?;
+    let (look, _) = WORDS.iter().find(|(_, word)| *word == said.trim())?;
+    Some(*look)
+}
+
+fn write(file: &Path, look: ThemePreference) -> io::Result<()> {
+    if let Some(folder) = file.parent() {
+        fs::create_dir_all(folder)?;
+    }
+    let word = WORDS.iter().find(|(one, _)| *one == look);
+    fs::write(file, word.map_or("", |(_, word)| word))
 }
 
 #[cfg(test)]
