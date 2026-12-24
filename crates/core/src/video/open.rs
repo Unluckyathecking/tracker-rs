@@ -3,6 +3,7 @@
 use super::decode::Ffmpeg;
 use super::log::{FrameInfo, Line, parse, ratio, says_full_range};
 use super::run::{Output, Pipe, Running, Stop, everything};
+use super::times::Listed;
 use super::{Ratio, Times, Video, VideoError, program, shown_size};
 use std::collections::HashSet;
 use std::io::{self, BufReader, Read};
@@ -47,33 +48,11 @@ impl Video {
     }
 }
 
-/// Times as the file lists them, in any order.
-struct Listed {
-    base: Ratio,
-    pts: Vec<i64>,
-}
-
-impl Listed {
-    /// Without those shown before both the picture stored first and the first that can
-    /// be decoded, whose time in seconds is given. A clip cut from a longer one may begin
-    /// with some that need pictures left behind. A damaged start is not left out.
-    fn starting(self, stored_first: i64, decoded: Option<f64>) -> Self {
-        let tick = self.base.value();
-        let decoded = decoded.unwrap_or(f64::NEG_INFINITY);
-        let earliest = decoded.min(stored_first as f64 * tick) - tick / 2.0;
-        let shown = self.pts.into_iter().filter(|p| *p as f64 * tick > earliest);
-        Self {
-            base: self.base,
-            pts: shown.collect(),
-        }
-    }
-}
-
 /// What decoding one frame shows.
 struct First {
     info: FrameInfo,
-    /// The file's own time of it, in seconds.
-    time: Option<f64>,
+    /// The file's own time of it, and the clock that is read from.
+    time: Option<(i64, Ratio)>,
     /// Whether brightness runs from 0 to 255.
     full_range: bool,
 }
@@ -100,7 +79,7 @@ fn reading(path: &Path, level: &str) -> Result<Command, VideoError> {
 /// when the first picture that can be decoded is shown.
 fn stated_times(
     path: &Path,
-    decoded: Option<f64>,
+    decoded: Option<(i64, Ratio)>,
     stop: &Stop,
 ) -> Result<Option<Listed>, VideoError> {
     let mut command = reading(path, "error")?;
@@ -313,10 +292,7 @@ fn first_frame(path: &Path, stop: &Stop) -> Result<First, VideoError> {
     let info = first.ok_or_else(|| VideoError::Unreadable(last_line(&text)))?;
     Ok(First {
         info,
-        time: info
-            .pts
-            .zip(base)
-            .map(|(pts, base)| pts as f64 * base.value()),
+        time: info.pts.zip(base),
         full_range: text.lines().any(says_full_range),
     })
 }
