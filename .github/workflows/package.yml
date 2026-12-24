@@ -8,10 +8,14 @@ on:
       - packaging/**
       - .github/workflows/package.yml
       - .github/workflows/ffmpeg.yml
+      - .github/passed.sh
       # What the programs are called and built with.
       - Cargo.*
       - crates/*/Cargo.toml
       - rust-toolchain.toml
+      # Copied into the downloads.
+      - LICENSE
+      - site/static/icon.svg
   push:
     branches: [main]
     paths: *paths
@@ -36,12 +40,55 @@ env:
   WINDOW_OPENS_CLIPS: false
 
 jobs:
+  # ci.yml says why. This never skips itself, because GitHub would then skip the rest.
+  earlier:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      passed: ${{ steps.earlier.outputs.passed }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: earlier
+        if: github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BEFORE: ${{ github.event.before }}
+          JOBS: |-
+            pack for linux
+            pack for windows
+            pack for macos
+            try *.tar.gz on ubuntu-latest
+            try *-setup*.exe on windows-latest
+            try *-portable*.zip on windows-latest
+            try *.dmg on macos-latest
+            try *.dmg on macos-15-intel
+          CACHES: |-
+            v0-rust-programs-Linux-
+            v0-rust-programs-Windows_NT-
+            v0-rust-programs-Darwin-
+        run: .github/passed.sh package.yml "$JOBS" "$CACHES"
+
   ffmpeg:
+    needs: earlier
+    if: needs.earlier.outputs.passed != 'true'
+    permissions:
+      contents: read
+      actions: read
     uses: ./.github/workflows/ffmpeg.yml
     with:
       fresh: ${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' }}
+      # Every path above that can change ffmpeg or its tests is in ffmpeg.yml's own
+      # list too, so that workflow tests it. Only a run by hand has to do it here.
+      only_build: ${{ github.event_name != 'workflow_dispatch' }}
 
   programs:
+    needs: earlier
+    if: needs.earlier.outputs.passed != 'true'
     strategy:
       fail-fast: false
       matrix:
@@ -72,6 +119,8 @@ jobs:
           if-no-files-found: error
 
   extras:
+    needs: earlier
+    if: needs.earlier.outputs.passed != 'true'
     name: licences, icons and a clip
     runs-on: ubuntu-latest
     timeout-minutes: 15
