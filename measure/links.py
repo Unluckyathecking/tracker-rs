@@ -3,24 +3,35 @@
     links.py ROWS.csv                    rows from the `links` example
     links.py ROWS.csv --against B.csv    take the places in B as the true ones
 
-The link at k frames is the correlation between the errors of two frames that far apart.
-The mean error of each clip is taken off first, and is given by itself as the offset.
+Across and down are counted together. The columns are
 
-Without the truth, what is left about a curve cannot be told from a wrong curve. So this
-uses differences instead: the 4th difference of the places is nothing for any path that is
-a cubic over 5 frames, and turns errors that go together into a pattern of its own. The
-link that explains the pattern best is given for the 3rd, 4th and 5th differences. If a
-wrong path were behind it the three would disagree, as each order removes most of what is
-left of a smooth path but none of the errors. The columns `d3 d4 d5` of clips whose truth is
-known show how far that can be trusted.
+  offset   the mean error of a clip, beyond that of the click (root mean square, px)
+  turning  an error that stays put on the object and turns with it. Only where the name
+           says how fast the object spins. Without spin it is part of the offset.
+  size     what is left of the error about the mean, and what the tracker says it is
+  about the mean      link at 1, 2, 3, 4, 5, 10 and 20 frames, with the offset taken off
+  about offset, turn  the same with the turning part taken off too
+  about a parabola    what a fit is left with
+  g, v     how many times larger the error of the fitted acceleration and speed is than
+           separate errors of this size would make it
+  d3-d5    the link that best explains the 3rd, 4th and 5th differences of the places
 
-A link so slow that it hardly changes over 6 frames is lost to differences as well. Compare
-two files of one clip for that, with --against: the path is then the same in both. That
-gives the link of the difference between two tracks, not of the error in one. What goes
-wrong the same way in both files cancels, and what each does by itself adds up.
+A link is the correlation between the errors of two frames that far apart. Taking a mean or
+a curve off makes even separate errors look a little opposed. That is allowed for, so they
+give 0.
+
+Without the truth, the first columns cannot be had: a wrong curve would look like a link. A
+4th difference is nothing for any path that is a cubic over 5 frames, so `d3 d4 d5` need no
+curve. A wrong path makes the three disagree, as each order removes most of what is left of
+a smooth path and none of the errors. But they see only links that fade within a few
+frames. A slow error is lost to them, as a path would be.
+
+--against gives the link of the difference between two tracks, not of the error in one.
+What goes wrong the same way in both cancels, and what each does by itself adds up.
 """
 
 import csv
+import re
 import sys
 from collections import defaultdict
 from math import comb
@@ -30,9 +41,11 @@ import numpy as np
 LAGS = 21
 SHOWN = (1, 2, 3, 4, 5, 10, 20)
 LOST = 3.0  # pixels: then it follows something else
+FEWEST = 12
 
 
 def clips(path):
+    """Columns x, y, true x, true y, stated x, stated y for every frame of each clip."""
     rows = defaultdict(list)
     with open(path) as file:
         for case, clip, *numbers in csv.reader(file):
@@ -41,112 +54,162 @@ def clips(path):
     for key, found in rows.items():
         found = np.array(found)
         frames = found[:, 0].astype(int) - int(found[0, 0])
-        full = np.full((frames[-1] + 1, found.shape[1] - 1), np.nan)
-        full[frames] = found[:, 1:]
+        full = np.full((frames[-1] + 1, 6), np.nan)
+        full[frames, : found.shape[1] - 1] = found[:, 1:]
         out[key] = full
     return out
 
 
-def products(x, lags=LAGS):
-    """Sum and count of products of values k apart, leaving out gaps."""
-    sums, counts = np.zeros(lags), np.zeros(lags)
-    for k in range(min(lags, len(x))):
-        p = x[: len(x) - k] * x[k:]
-        ok = ~np.isnan(p)
-        sums[k], counts[k] = p[ok].sum(), ok.sum()
-    return sums, counts
+class Links:
+    """Products of errors k frames apart, summed over clips."""
+
+    def __init__(self):
+        self.seen, self.alone = np.zeros(LAGS), np.zeros(LAGS)
+
+    def add(self, error, design):
+        """Errors at each frame and axis, less the best mix of the columns of `design`."""
+        n = len(error)
+        flat = error.T.ravel()
+        ok = ~np.isnan(flat)
+        x = design[ok]
+        inverse = np.linalg.pinv(x)
+        left = np.full(2 * n, np.nan)
+        left[ok] = flat[ok] - x @ (inverse @ flat[ok])
+        # What separate errors of size 1 would leave.
+        kept = np.zeros((2 * n, 2 * n))
+        kept[np.ix_(ok, ok)] = np.eye(ok.sum()) - x @ inverse
+        for axis in (slice(0, n), slice(n, 2 * n)):
+            r, m = left[axis], kept[axis, axis]
+            for k in range(min(LAGS, n)):
+                self.seen[k] += np.nansum(r[: n - k] * r[k:])
+                self.alone[k] += np.trace(m, k)
+        return inverse @ flat[ok]
+
+    def size(self):
+        return (self.seen[0] / self.alone[0]) ** 0.5
+
+    def at(self, k):
+        # Errors that go together make the mean and the curve follow them, so this errs
+        # a little low for slow links.
+        return (self.seen[k] - self.alone[k] * self.size() ** 2) / self.seen[0]
 
 
-def less_curve(x, degree):
-    t = np.arange(len(x)) / len(x)
-    ok = ~np.isnan(x)
-    return x - np.polyval(np.polyfit(t[ok], x[ok], degree), t)
+def both(columns):
+    """The same columns for each axis by itself."""
+    zero = np.zeros_like(columns)
+    return np.block([[columns, zero], [zero, columns]])
 
 
-def covariance(parts):
-    total = [sum(p[i] for p in parts) for i in (0, 1)]
-    return total[0] / np.maximum(total[1], 1)
+def turning(n, spin):
+    t = spin * np.arange(1, n + 1)
+    c, s = np.cos(t), np.sin(t)
+    return np.vstack([np.column_stack([c, -s]), np.column_stack([s, c])])
 
 
-def links(errors):
-    """Covariance at each lag, allowing for what taking off the mean does."""
-    parts = [products(less_curve(e, 0)) for e in errors]
-    raw = covariance(parts)
-    true = raw.copy()
-    n = np.mean([len(e) for e in errors])
-    fade = 1 - np.arange(1, LAGS) / n
-    for _ in range(50):
-        true = raw + (true[0] + 2 * (true[1:] * fade).sum()) / n
-    return true
+def fit_errors(error):
+    """Errors of a parabola's speed and acceleration, over what separate errors give."""
+    out = []
+    t = np.linspace(-1, 1, len(error))
+    for e in error.T:
+        ok = ~np.isnan(e)
+        x = np.vander(t[ok], 3, increasing=True)
+        inverse = np.linalg.pinv(x)
+        found = inverse @ e[ok]
+        scatter = ((e[ok] - x @ found) ** 2).sum() / (ok.sum() - 3)
+        out.append(found / np.sqrt(scatter * (inverse**2).sum(axis=1)))
+    return np.array(out)
 
 
-def from_differences(series, order):
-    """The link at 1 frame that explains the differences best, and the error's size."""
-    seen = covariance([products(np.diff(s, order), 7) for s in series])
-    # A difference of this order as weights on errors k apart.
-    weight = {m: (-1) ** m * comb(2 * order, order + m) for m in range(-order, order + 1)}
+def from_differences(places, order):
+    """The evenly fading link that explains the differences best."""
+    sums, counts = np.zeros(7), np.zeros(7)
+    for p in places:
+        d = np.diff(p, order, axis=0)
+        for k in range(min(7, len(d))):
+            pairs = d[: len(d) - k] * d[k:]
+            sums[k] += np.nansum(pairs)
+            counts[k] += (~np.isnan(pairs)).sum()
+    if counts[0] < 30:
+        return np.nan, int(counts[0])
+    seen = sums / np.maximum(counts, 1)
     lag = np.arange(7)
-
-    def pattern(own):
-        return sum(w * own(np.abs(lag + m)) for m, w in weight.items())
-
-    alone = pattern(lambda k: (k == 0).astype(float))
-    best = None
-    for fade in np.arange(0.0, 0.97, 0.02):
-        shapes = [alone] if fade == 0 else [alone, pattern(lambda k: fade**k)]
-        shapes = np.array(shapes).T
-        size, *_ = np.linalg.lstsq(shapes, seen, rcond=None)
-        if (size < 0).any():
-            continue
-        off = ((shapes @ size - seen) ** 2).sum()
-        if best is None or off < best[0] * (1 - 1e-9):
-            linked = size[1] if len(size) > 1 else 0.0
-            best = off, linked * fade / size.sum(), size.sum() ** 0.5
-    return best[1:] if best else (np.nan, np.nan)
+    best = np.inf, np.nan
+    for fade in np.arange(-0.5, 0.99, 0.01):
+        shape = sum(
+            (-1) ** m * comb(2 * order, order + m) * fade ** np.abs(lag + m).astype(float)
+            for m in range(-order, order + 1)
+        )
+        off = ((seen / seen[0] - shape / shape[0]) ** 2).sum()
+        best = min(best, (off, fade))
+    return best[1], int(counts[0])
 
 
-def spread(clips_of, of, rng, draws=100):
-    """How much a figure changes with the clips it comes from."""
-    n = len(clips_of)
-    if n < 4:
-        return np.nan
-    return np.std([of([clips_of[i] for i in rng.integers(0, n, n)]) for _ in range(draws)])
+def measure(name, group):
+    """Everything about one case, from its clips."""
+    known = not np.isnan(group[0][:, 2]).all()
+    spin = re.search(r"spin=([\d.]+)", name)
+    spin = float(spin[1]) if spin else 0.0
+    # The first is the click, which tracking did not place.
+    kept = []
+    for full in group:
+        error = full[:, :2] - full[:, 2:4]
+        far = known and np.nanmax(np.abs(error - np.nanmedian(error, axis=0))) > LOST
+        if not far and (~np.isnan(full[1:, 0])).sum() >= FEWEST:
+            kept.append((full[1:, :2], (error - error[0])[1:], full[1:, 4:]))
+    out = {"clips": len(kept), "lost": len(group) - len(kept)}
+    if not kept:
+        return out
+    if known:
+        mean, turn, curve = Links(), Links(), Links()
+        offsets, turns, ratios = [], [], []
+        for _, error, _ in kept:
+            n = len(error)
+            one = np.ones((n, 1))
+            mean.add(error, both(one))
+            mix = turn.add(error, np.hstack([both(one), turning(n, spin)]))
+            offsets.append(np.nanmean(error, axis=0) if spin == 0 else mix[:2])
+            turns.append(mix[2:] if spin else np.zeros(2))
+            curve.add(error, both(np.vander(np.linspace(-1, 1, n), 3)))
+            ratios.append(fit_errors(error))
+        rms = lambda v: float(np.sqrt(np.mean(np.square(v))))
+        ratios = np.concatenate(ratios)
+        out |= {
+            "offset": rms(offsets),
+            "turning": rms(turns),
+            "size": mean.size(),
+            "left": turn.size(),
+            "stated": float(np.sqrt(np.nanmean(np.concatenate([s for *_, s in kept]) ** 2))),
+            "mean": [mean.at(k) for k in SHOWN],
+            "turn": [turn.at(k) for k in SHOWN],
+            "curve": [curve.at(k) for k in SHOWN],
+            "g": rms(ratios[:, 2]),
+            "v": rms(ratios[:, 1]),
+        }
+    places = [p for p, *_ in kept]
+    found = [from_differences(places, order) for order in (3, 4, 5)]
+    return out | {"d": [link for link, _ in found], "count": found[0][1]}
 
 
-def line(name, axis, group):
-    """One line of the table. Each clip is places, true places and stated uncertainty."""
-    rng = np.random.default_rng(1)
-    known = [p - t for p, t, _ in group] if not np.isnan(group[0][1]).all() else []
-    kept, places, lost, offsets = [], [], 0, []
-    for e, (p, _, _) in zip(known, group):
-        if np.nanmax(np.abs(e - np.nanmedian(e))) > LOST:
-            lost += 1
-            continue
-        # The first is the click, which tracking did not place.
-        offsets.append(np.nanmean(e[1:]) - e[0])
-        kept.append(e[1:])
-        places.append(p[1:])
-    text = f"{name:<86}{axis} {len(kept) or len(group):3} {lost:3}"
-    if kept:
-        cov = links(kept)
-        size = cov[0] ** 0.5
-        stated = np.sqrt(np.nanmean([np.nanmean(s[1:] ** 2) for _, _, s in group]))
-        link = cov / cov[0]
-        wide = spread(kept, lambda c: (lambda v: v[1] / v[0])(links(c)), rng)
-        curved = covariance([products(less_curve(e, 2)) for e in kept])
-        text += f" {np.sqrt(np.mean(np.square(offsets))):7.3f} {size:7.4f} {stated:7.4f}"
-        text += "".join(f" {link[k]:5.2f}" for k in SHOWN)
-        text += f" {wide:5.2f} {curved[1] / curved[0]:5.2f}"
-    else:
-        text += " " * 73
-        if not known:
-            places = [p[1:] for p, _, _ in group]
-        if not places:
-            return text
-    for order in (3, 4, 5):
-        link, size = from_differences(places, order)
-        text += f" {link:5.2f}"
-    return text + f" {size:7.4f}"
+HEAD = (
+    f"{'':84}clips lost |offset turning  size  left stated |"
+    + "".join(f" {'+' + str(k):>5}" for k in SHOWN) + " about the mean |"
+    + "".join(f" {'+' + str(k):>5}" for k in SHOWN) + " about offset, turn |"
+    + "".join(f" {'+' + str(k):>5}" for k in SHOWN) + " about a parabola |"
+    + "    g    v |    d3    d4    d5  count"
+)
+
+
+def text(name, m):
+    line = f"{name:84}{m['clips']:5} {m['lost']:4} |"
+    links = lambda values: "".join(f" {v:5.2f}" for v in values)
+    if "size" in m:
+        sizes = ("offset", "turning", "size", "left", "stated")
+        line += "".join(f" {m[k]:6.4f}" for k in sizes) + " |"
+        line += "|".join(links(m[k]) for k in ("mean", "turn", "curve"))
+        line += f" | {m['g']:4.2f} {m['v']:4.2f} |"
+    if "d" in m:
+        line += links(m["d"]) + f" {m['count']:6}"
+    return line
 
 
 def main():
@@ -162,11 +225,10 @@ def main():
     groups = defaultdict(list)
     for (case, _), full in rows.items():
         groups[case].append(full)
-    print(f"{'':86}  clips lost offset    size  stated", end="")
-    print("".join(f" {'+' + str(k):>5}" for k in SHOWN), "    ±   fit    d3    d4    d5  d-size")
+    print(HEAD)
     for case, group in groups.items():
-        for i, axis in enumerate("xy"):
-            print(line(case, axis, [(g[:, i], g[:, 2 + i], g[:, 4 + i]) for g in group]))
+        print(text(case, measure(case, group)))
 
 
-main()
+if __name__ == "__main__":
+    main()
