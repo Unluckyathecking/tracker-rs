@@ -24,7 +24,8 @@ pub struct Closer {
 }
 
 /// Where to show the video in this space. While marking by hand it is enlarged around
-/// the mark nearest in time, as soon as it is known how fast the object moves.
+/// the mark nearest in time, as soon as it is known how fast the object moves. The whole
+/// picture comes back by itself after a frame without a mark.
 pub fn view(space: Rect, session: &Session, screen: &mut Screen) -> View {
     let whole = View::fit(space, &session.clip);
     let Some(frame) = screen.shown() else {

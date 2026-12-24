@@ -89,18 +89,27 @@ impl Session {
     }
 
     /// The mark nearest to a frame, and how far from it the object may be by then, in
-    /// pixels. Nothing if there are too few marks to tell.
+    /// pixels. Nothing if there are too few marks to tell, or if a frame to mark was
+    /// left out in between: the object may not have been where it was looked for.
     pub fn near(&self, frame: usize) -> Option<(Point, f64)> {
         let marks = &self.object().marks;
         let mut before = marks.range(..=frame).rev();
-        let mut after = marks.range(frame.saturating_add(1)..);
+        let mut after = marks.range(frame.saturating_add(1)..).peekable();
+        let next = after.peek().map(|(_, mark)| mark.pixel);
         let (at, mark) = before.next().or_else(|| after.next())?;
-        if *at == frame {
+        let away = at.abs_diff(frame);
+        if away == 0 {
             return Some((mark.pixel, 0.0));
+        }
+        let used = self.project().range.map_or(1, step);
+        if away > self.every().saturating_mul(used) {
+            return None;
         }
         let (other, another) = before.next().or_else(|| after.next())?;
         let speed = mark.pixel.distance(another.pixel) / at.abs_diff(*other) as f64;
-        Some((mark.pixel, speed * at.abs_diff(frame) as f64))
+        // It may have got to the next mark already.
+        let next = next.map_or(0.0, |next| mark.pixel.distance(next));
+        Some((mark.pixel, next.max(speed * away as f64)))
     }
 
     /// Used frames from one mark to the next.
