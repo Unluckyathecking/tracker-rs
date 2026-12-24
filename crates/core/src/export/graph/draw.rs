@@ -2,7 +2,7 @@
 
 use super::axis::{Axis, Tick};
 use super::words::{equation, escaped, fitted, paragraph, width, wrapped};
-use super::{FitValue, Graph, GraphError, Point, curve, points};
+use super::{FitValue, Graph, GraphError, Point, curve, points, unchecked};
 use crate::export::{explanations, warnings};
 use crate::table::{Column, Decimal, Table, notes_of, superscript, with_unit};
 use std::fmt::Write;
@@ -55,6 +55,7 @@ pub(super) fn drawing(
 
     let mut body = String::new();
     let about = About {
+        unchecked: unchecked(table, graph)?,
         brief: &table.coverage().brief,
         notes: notes_of([x_column, y_column]),
     };
@@ -124,6 +125,8 @@ enum Sample {
 
 /// What to say about the numbers themselves.
 struct About<'a> {
+    /// A warning that some places may be wrong.
+    unchecked: Option<String>,
     /// What the uncertainties do not cover. It is only said where there are any.
     brief: &'a str,
     /// Those of the two columns.
@@ -198,6 +201,7 @@ fn key(
     let doubts = graph.best_fit.as_ref().map_or(&[][..], |fit| &fit.doubts);
     let mut groups = vec![marks, values];
     groups.extend(sentences(warnings(doubts)));
+    groups.extend(sentences(about.unchecked.iter().cloned().collect()));
     let fitted = graph.best_fit.iter().flat_map(|fit| &fit.values);
     if bars || fitted.map(|v| v.value.half()).any(|half| half.is_some()) {
         groups.extend(sentences(vec![note.to_owned(), about.brief.to_owned()]));

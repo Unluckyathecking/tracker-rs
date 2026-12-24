@@ -12,6 +12,7 @@ pub use picture::{FONT_LICENCE, png};
 pub(super) use words::equation;
 
 use crate::fit::{Doubt, FitError};
+use crate::project::may_be_wrong;
 use crate::table::{Table, TableError, Value};
 use thiserror::Error;
 
@@ -91,6 +92,7 @@ struct Point {
     x: Value,
     y: Value,
     left_out: bool,
+    to_check: bool,
 }
 
 /// Whether there is anything wrong with a graph before it is drawn.
@@ -108,6 +110,20 @@ fn curve(graph: &Graph) -> Result<&[(f64, f64)], GraphError> {
     }
 }
 
+/// What to say above a graph that shows places nobody has checked, whether or not its
+/// line uses them.
+pub(super) fn unchecked(table: &Table, graph: &Graph) -> Result<Option<String>, GraphError> {
+    let points = points(table, graph)?;
+    let count = points.iter().filter(|point| point.to_check).count();
+    let places = match count {
+        0 => return Ok(None),
+        1 => "A place near where the object was lost has".to_owned(),
+        n => format!("{n} places near where the object was lost have"),
+    };
+    let wrong = may_be_wrong(count);
+    Ok(Some(format!("Warning: {places} not been checked. {wrong}")))
+}
+
 /// Rows with a number in both columns.
 fn points(table: &Table, graph: &Graph) -> Result<Vec<Point>, GraphError> {
     for index in [graph.x, graph.y] {
@@ -123,6 +139,7 @@ fn points(table: &Table, graph: &Graph) -> Result<Vec<Point>, GraphError> {
                 x: x.value(row)?,
                 y: y.value(row)?,
                 left_out: table.is_left_out(row),
+                to_check: table.is_to_check(row),
             })
         })
         .collect();
