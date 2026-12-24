@@ -97,6 +97,10 @@ pub enum News {
 pub trait Engine {
     fn start(&mut self, job: Job);
     fn news(&mut self) -> Option<News>;
+
+    /// Give files still being written a last chance, as the program is about to end.
+    /// There can be news of them afterwards.
+    fn finish(&mut self) {}
 }
 
 /// Which state of which clip was saved. A slow disk can take so long that something

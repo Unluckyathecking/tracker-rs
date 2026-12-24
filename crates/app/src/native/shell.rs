@@ -86,4 +86,10 @@ impl eframe::App for Shell {
         self.window.ui(ui);
         self.pass_on();
     }
+
+    /// The copy of what has been saved after all is not needed the next time.
+    fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
+        self.window.finish();
+        self.pass_on();
+    }
 }
