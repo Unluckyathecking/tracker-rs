@@ -41,9 +41,10 @@ fn g_is_right_after_carrying_on_from_a_second_click() {
             -G,
         );
     }
-    held.check("g across two runs");
-    // Otherwise this test would prove nothing.
-    assert!(mistaken.share("g if they were one run") < 0.3);
+    held.check_followed("g across two runs");
+    // Otherwise this test would prove nothing. It was under 0.3 before a link between
+    // frames was allowed for, which makes every interval here over three times wider.
+    assert!(mistaken.share("g if they were one run") < 0.85);
 }
 
 #[test]
@@ -73,9 +74,9 @@ fn every_kind_of_run_gives_honest_speeds_accelerations_and_places() {
         }
     }
     for k in 0..3 {
-        slopes[k][0].check(&format!("speed in the {} run", names[k]));
-        slopes[k][1].check(&format!("acceleration in the {} run", names[k]));
-        places[k].check(&format!("place in the {} run", names[k]));
+        slopes[k][0].check_followed(&format!("speed in the {} run", names[k]));
+        slopes[k][1].check_followed(&format!("acceleration in the {} run", names[k]));
+        places[k].check_followed(&format!("place in the {} run", names[k]));
     }
 }
 
@@ -196,7 +197,7 @@ fn a_curve_says_how_well_its_height_is_known() {
         }
     }
     for (coverage, name) in held.iter().zip(["height", "speed", "g"]) {
-        coverage.check(&format!("{name} from the longer run"));
+        coverage.check_followed(&format!("{name} from the longer run"));
     }
 }
 
@@ -223,7 +224,7 @@ fn places_put_by_hand_are_judged_by_themselves() {
         let alone = analyse(&project(marks.into_iter().skip(30)));
         held[2].add(alone.fit(HEIGHT).unwrap().parameters[2], -G);
     }
-    held[0].check("g from tracking and places by hand");
+    held[0].check_followed("g from tracking and places by hand");
     held[1].check("speed from places by hand");
     held[2].check("g from places by hand alone");
 }
