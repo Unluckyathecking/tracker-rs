@@ -94,6 +94,15 @@ impl Toolbox {
         }
     }
 
+    /// What was half done does not count.
+    pub fn forget(&mut self, session: &mut Session) {
+        let key = session.in_hand();
+        for tool in self.tools.iter_mut().filter(|t| key == Some(t.key())) {
+            tool.leave(session);
+            tool.enter(session);
+        }
+    }
+
     pub fn paint(
         &mut self,
         ui: &Ui,

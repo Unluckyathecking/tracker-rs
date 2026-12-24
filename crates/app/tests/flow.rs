@@ -3,6 +3,7 @@
 mod clips;
 mod gap;
 mod given;
+mod given_up;
 mod graph;
 mod late;
 mod person;

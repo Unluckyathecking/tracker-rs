@@ -34,6 +34,19 @@ impl Session {
         self.history.settle();
     }
 
+    /// The button goes down on the video. What it does from here can be given up.
+    pub fn begin(&mut self) {
+        self.settle();
+        self.draft_before = self.draft;
+    }
+
+    /// Put everything back to how it was at [`Self::begin`].
+    pub fn give_up(&mut self) {
+        self.draft = self.draft_before;
+        self.history.give_up();
+        self.work();
+    }
+
     pub fn can_undo(&self) -> Option<&'static str> {
         if self.draft.is_some() {
             return Some("line");

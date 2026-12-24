@@ -70,6 +70,16 @@ impl History {
         self.moving = false;
     }
 
+    /// Take back what [`Self::adjust`] has done since the last [`Self::settle`], as if
+    /// it had never been.
+    pub fn give_up(&mut self) {
+        if std::mem::take(&mut self.moving)
+            && let Some(before) = self.past.pop()
+        {
+            self.now = before;
+        }
+    }
+
     /// Add to the present step.
     pub fn extend(&mut self, change: impl FnOnce(&mut Project)) {
         change(&mut self.now.project);
@@ -159,6 +169,26 @@ mod tests {
         assert_eq!(window(&history), 14);
         history.undo();
         assert_eq!(window(&history), first);
+    }
+
+    #[test]
+    fn a_drag_that_is_given_up_leaves_no_step() {
+        let mut history = History::new(project());
+        history.adjust("smooth", |p| p.window = 9);
+        history.settle();
+        let (before, revision) = (history.now().clone(), history.revision());
+        // Nothing has moved yet.
+        history.give_up();
+        assert_eq!(history.now(), &before);
+        for w in 10..15 {
+            history.adjust("smooth", |p| p.window = w);
+        }
+        history.give_up();
+        assert_eq!(history.now(), &before);
+        assert_eq!(history.revision(), revision);
+        assert_eq!(history.can_redo(), None);
+        history.undo();
+        assert_eq!(history.can_undo(), None);
     }
 
     #[test]

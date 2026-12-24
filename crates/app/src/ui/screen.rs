@@ -20,9 +20,13 @@ pub struct Screen {
     pub cross: Option<Point>,
     /// The first end of a line, while the second is being chosen.
     pub first_end: Option<Point>,
+    /// The same, from when the button went down.
+    pub first_before: Option<Point>,
     /// The button is down on the video or on a handle there. The picture stays until it
     /// is let go, or the pointer would mean something in another one.
     pub is_held: bool,
+    /// The button is still down, but what it did has been given up.
+    pub is_given_up: bool,
     /// What is being dragged with a tool from the list.
     pub drag: Option<Drag>,
     /// The length has just been drawn and needs a number.

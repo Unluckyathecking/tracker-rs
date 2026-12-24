@@ -3,8 +3,8 @@
 use super::signs::{self, Sign};
 use super::theme::{BIG_BUTTON, palette};
 use eframe::egui::{
-    Button, Color32, CursorIcon, EventFilter, FontId, Id, Key, Modifiers, Pos2, Rect, Response,
-    RichText, Role, Sense, Stroke, Ui, Vec2, WidgetInfo, vec2,
+    Button, Color32, CursorIcon, Event, EventFilter, FontId, Id, Key, Modifiers, Pos2, Rect,
+    Response, RichText, Role, Sense, Stroke, Ui, Vec2, WidgetInfo, vec2,
 };
 
 /// Whether a text fits on one line of this width.
@@ -50,6 +50,16 @@ pub fn paint_sign(ui: &Ui, button: &Response, sign: Sign) {
     signs::paint(ui.painter(), sign, button.rect.center(), ink);
 }
 
+/// Whether Escape or another button comes before the button that is down is let go.
+pub fn breaks_off(ui: &Ui) -> bool {
+    let first = |event: &Event| match event {
+        Event::PointerButton { pressed, .. } => Some(*pressed),
+        Event::Key { key, pressed, .. } => (*pressed && *key == Key::Escape).then_some(true),
+        _ => None,
+    };
+    ui.input(|i| i.events.iter().find_map(first)) == Some(true)
+}
+
 /// Something small to drag, or to move with the arrow keys once it has the
 /// keyboard. Returns how far to move it, in points.
 pub struct Handle {
@@ -67,7 +77,8 @@ pub fn handle(ui: &Ui, at: Pos2, name: &str, nudge: f32) -> Handle {
     response.widget_info(|| WidgetInfo::labeled(Role::Slider, ui.is_enabled(), name));
     let mut moved = None;
     // On a slow computer the last movement comes together with the release.
-    let is_dragged = response.dragged() || response.drag_stopped();
+    let is_let_go = response.drag_stopped() && !breaks_off(ui);
+    let is_dragged = response.dragged() || is_let_go;
     let by = ui.input(|i| i.pointer.delta());
     let by_pointer = is_dragged && by != Vec2::ZERO;
     if by_pointer {

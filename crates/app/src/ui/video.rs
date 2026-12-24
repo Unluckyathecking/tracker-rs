@@ -3,7 +3,7 @@
 use super::screen::Screen;
 use super::toolbox::Toolbox;
 use super::view::View;
-use super::widgets::{arrows, keep_arrows};
+use super::widgets::{arrows, breaks_off, keep_arrows};
 use super::{overlay, touch};
 use crate::model::{Aim, Session, Tool};
 use eframe::egui::{
@@ -31,7 +31,9 @@ pub fn show(ui: &mut Ui, session: &mut Session, screen: &mut Screen, tools: &mut
     // Outside the window a drag goes on, though the button counts as down on nothing.
     let is_down = response.is_pointer_button_down_on() || response.dragged();
     let was_held = std::mem::replace(&mut screen.is_held, takes_clicks && is_down);
-    let target = if in_hand {
+    let target = if is_given_up(ui, was_held, session, screen, tools) {
+        None
+    } else if in_hand {
         touch::act(ui, &response, session, screen, view, tools)
     } else {
         screen.drag = None;
@@ -51,6 +53,41 @@ pub fn show(ui: &mut Ui, session: &mut Session, screen: &mut Screen, tools: &mut
     if let Some(target) = target.filter(|_| exact) {
         overlay::loupe(ui, screen, view, target);
     }
+}
+
+/// Escape or another button gives up what the button on the video has done since it
+/// went down. The rest of that press means nothing, until every button is up.
+fn is_given_up(
+    ui: &Ui,
+    was_held: bool,
+    session: &mut Session,
+    screen: &mut Screen,
+    tools: &mut Toolbox,
+) -> bool {
+    let (is_busy, pressed) = ui.input(|i| {
+        let pointer = &i.pointer;
+        let pressed = pointer.press_origin().filter(|_| pointer.any_pressed());
+        (pointer.any_down() || pointer.any_released(), pressed)
+    });
+    // A press this near to a handle still counts as on it.
+    let here = ui
+        .clip_rect()
+        .expand(ui.style().interaction.interact_radius);
+    if screen.is_given_up {
+        screen.is_given_up = is_busy;
+    } else if was_held && breaks_off(ui) {
+        screen.is_given_up = true;
+        ui.ctx().stop_dragging();
+        session.give_up();
+        screen.first_end = screen.first_before;
+        if screen.drag.take().is_some() {
+            tools.forget(session);
+        }
+    } else if pressed.is_some_and(|at| here.contains(at)) {
+        session.begin();
+        screen.first_before = screen.first_end;
+    }
+    screen.is_given_up
 }
 
 fn say_blank(ui: &Ui, view: View) {

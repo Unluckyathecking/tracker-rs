@@ -58,7 +58,8 @@ pub trait Plugin {
     /// It has just been given the clicks.
     fn enter(&mut self, _session: &mut Session) {}
 
-    /// Something else has the clicks now. Forget anything half done.
+    /// Something else has the clicks now, or a drag has been given up. Forget anything
+    /// half done.
     fn leave(&mut self, _session: &mut Session) {}
 
     /// What to do next, shown above the video while it is in use.

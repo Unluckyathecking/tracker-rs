@@ -255,16 +255,20 @@ impl Person<'_> {
         )
     }
 
-    fn press_at(&mut self, at: Pos2) {
+    pub fn press_at(&mut self, at: Pos2) {
         self.window.event(Event::PointerMoved(at));
         self.window.step();
         self.button(at, true);
     }
 
     fn button(&mut self, pos: Pos2, pressed: bool) {
+        self.press_with_button(PointerButton::Primary, pos, pressed);
+    }
+
+    pub fn press_with_button(&mut self, button: PointerButton, pos: Pos2, pressed: bool) {
         self.window.event(Event::PointerButton {
             pos,
-            button: PointerButton::Primary,
+            button,
             pressed,
             modifiers: Modifiers::NONE,
         });

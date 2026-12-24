@@ -117,6 +117,8 @@ pub struct Session {
     resizing: Option<f64>,
     /// A line drawn along something whose length is not yet given.
     draft: Option<(Point, Point)>,
+    /// The same, from when the button went down on the video.
+    draft_before: Option<(Point, Point)>,
     pub length_text: String,
     pub length_unit: Unit,
     /// The quantity chosen to draw. Until then the clearest one is drawn.
@@ -168,6 +170,7 @@ impl Session {
             found_nothing: false,
             resizing: None,
             draft: None,
+            draft_before: None,
             length_text: String::new(),
             length_unit: Unit::default(),
             chosen,
