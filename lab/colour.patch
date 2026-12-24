@@ -1,0 +1,32 @@
+diff --git a/crates/core/src/track/find.rs b/crates/core/src/track/find.rs
+index 3d039bdd..84cfef37 100644
+--- a/crates/core/src/track/find.rs
++++ b/crates/core/src/track/find.rs
+@@ -136,7 +136,7 @@ fn outlines(image: &Yuv, click: Point) -> Vec<Rival> {
+         let (specks, whole): (Vec<_>, Vec<_>) = closed(crop, click, biggest, FAINT)
+             .into_iter()
+             .partition(|o| o.radius < MEASURED);
+-        has_specks |= !specks.is_empty();
++        has_specks |= false;
+         found.extend(whole.iter().map(|o| Rival {
+             object: Object {
+                 centre: o.centre,
+@@ -146,7 +146,8 @@ fn outlines(image: &Yuv, click: Point) -> Vec<Rival> {
+             clarity: o.edge / margin,
+             inside: o.inside / margin,
+             whole: o.whole,
+-            alike: o.is_like(crop, click) && !calm.iter().any(|c| o.has_in_front(c, click)),
++            alike: o.is_like(crop, click) && specks.is_empty()
++                && !o.has_in_front(&calm[plane], click),
+         }));
+     }
+     for one in &mut found {
+@@ -167,7 +168,7 @@ fn rivals(found: Vec<Rival>) -> Vec<Rival> {
+         match kept.iter().position(|k| same(&k.object, &one.object)) {
+             // Lines and shapes behind can stretch it on one side.
+             Some(k) => {
+-                let (clarity, alike) = (kept[k].clarity, kept[k].alike && one.alike);
++                let (clarity, alike) = (kept[k].clarity, if is_truer(&one, &kept[k]) { one.alike } else { kept[k].alike });
+                 if is_truer(&one, &kept[k]) {
+                     kept[k] = Rival { clarity, ..one };
+                 }

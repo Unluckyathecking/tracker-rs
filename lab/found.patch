@@ -1,0 +1,13 @@
+diff --git a/crates/core/src/follow.rs b/crates/core/src/follow.rs
+index 548cbc9f..f13206d3 100644
+--- a/crates/core/src/follow.rs
++++ b/crates/core/src/follow.rs
+@@ -150,7 +150,7 @@ impl Follower {
+ 
+     /// Whether the object has been missed in every picture since the click.
+     pub fn led_nowhere(&self) -> bool {
+-        !self.found && self.tracker.misses() > 0
++        self.tracker.misses() > 0
+     }
+ 
+     /// Whether the object has been missing for so long that only a new click helps.

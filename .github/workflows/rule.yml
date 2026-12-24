@@ -12,7 +12,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [cost, one, two, three, four]
+        part: [cost, colour, ends, found]
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -33,4 +33,6 @@ jobs:
         run: |
           git apply lab/${{ matrix.part }}.patch
           cargo test -p tracker-core --locked --no-fail-fast --test tracking_click --test follow 2>&1 | tee out.txt || true
+          cargo test -p tracker-cli --locked --no-fail-fast 2>&1 | tee -a out.txt || true
+          ! grep 'could not compile' out.txt
           grep -q "FAILED" out.txt

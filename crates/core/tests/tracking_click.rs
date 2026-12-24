@@ -304,6 +304,45 @@ fn a_spinning_ball_is_clicked_at_its_centre() {
     }
 }
 
+/// A board that is clearest in colour, before it a ball that differs in brightness only.
+#[test]
+fn a_ball_is_not_hidden_by_a_board_seen_in_colour() {
+    let board = BALL - Point::new(3.0, 0.0);
+    let scene = |ball: f64, smear: f64, noise: f64| {
+        const MOMENTS: usize = 15;
+        let moments: Vec<Vec<Layer>> = (0..MOMENTS)
+            .map(|k| Point::new(smear * (k as f64 / (MOMENTS - 1) as f64 - 0.5), 0.0))
+            .map(|off| vec![disc(board, 70.0, 140.0), disc(BALL + off, ball, 220.0)])
+            .collect();
+        let moments: Vec<&[Layer]> = moments.iter().map(|m| &m[..]).collect();
+        let mut data = paint_moving(&moments, noise, 5).data.to_vec();
+        for j in 0..HEIGHT / 2 {
+            for i in 0..WIDTH / 2 {
+                let place = Point::new(2.0 * i as f64 + 1.0, 2.0 * j as f64 + 1.0);
+                if place.distance(board) < 70.0 {
+                    data[WIDTH * HEIGHT + j * (WIDTH / 2) + i] = 240;
+                }
+            }
+        }
+        Yuv::new(WIDTH, HEIGHT, data).unwrap()
+    };
+    for noise in [1.0, 2.0, 4.0] {
+        // Without the ball it is the board.
+        let found = Object::guess(&scene(0.0, 0.0, noise), BALL);
+        assert!(
+            matches!(&found, Guess::Clear(o) if is(o, board, 70.0)),
+            "{noise}: {found:?}"
+        );
+        for (ball, smear) in [(4.0, 0.0), (10.0, 30.0)] {
+            let found = Object::guess(&scene(ball, smear, noise), BALL);
+            assert!(
+                matches!(found, Guess::Unclear(_)),
+                "{ball}, {smear}, {noise}: {found:?}"
+            );
+        }
+    }
+}
+
 /// The outline is right, but clicked so far off that something else may have been meant.
 #[test]
 fn an_outline_far_from_the_click_is_a_question() {

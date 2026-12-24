@@ -1,0 +1,13 @@
+diff --git a/crates/cli/src/track.rs b/crates/cli/src/track.rs
+index ad079830..b7cc493d 100644
+--- a/crates/cli/src/track.rs
++++ b/crates/cli/src/track.rs
+@@ -302,7 +302,7 @@ fn follow(video: &Video, project: &mut Project, options: &Options) -> Result<Opt
+         )),
+         _ => {}
+     }
+-    if led_nowhere {
++    if led_nowhere && run.gave_up() {
+         project.take_back_click(0, start);
+         note(TAKEN_BACK);
+     }

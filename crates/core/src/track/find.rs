@@ -33,9 +33,6 @@ pub enum Guess {
 pub const MIN_RADIUS: f64 = 4.0;
 pub const MAX_RADIUS: f64 = 200.0;
 
-/// Used when no outline is found, for the user to adjust.
-const USUAL_RADIUS: f64 = 15.0;
-
 /// Weakest outline worth trusting, in grey levels.
 pub const FAINT: f64 = 12.0;
 
@@ -85,29 +82,6 @@ impl Object {
         }
     }
 
-    /// As [`outlined`](Self::outlined), for when nobody can be asked. Of those about as
-    /// clear as the clearest, a marking takes up a good part of the object it is on,
-    /// while a board is many times larger than the ball before it. With nothing
-    /// there, the click and a usual size.
-    pub fn under(image: &Yuv, click: Point) -> Self {
-        const ABOUT: f64 = 1.4;
-        const MANY: f64 = 4.0;
-        let rivals = rivals(outlines(image, click));
-        let clearest = rivals.first().map_or(0.0, |r| r.clarity);
-        let mut objects: Vec<Self> = rivals
-            .iter()
-            .filter(|r| ABOUT * r.clarity >= clearest)
-            .map(|r| r.object)
-            .collect();
-        objects.sort_by(|a, b| a.radius.total_cmp(&b.radius));
-        let largest = objects
-            .iter()
-            .rfind(|o| o.radius <= MANY * objects[0].radius);
-        largest
-            .copied()
-            .unwrap_or_else(|| Self::sized(image, click, USUAL_RADIUS))
-    }
-
     /// Centre and size chosen by the user.
     pub fn sized(image: &Yuv, centre: Point, radius: f64) -> Self {
         let radius = radius.clamp(MIN_RADIUS, MAX_RADIUS);
@@ -145,20 +119,24 @@ struct Rival {
     alike: bool,
 }
 
-/// Every closed outline that holds the click, clearest first.
+/// Every closed outline that holds the click, clearest first. What is in front of one may
+/// be seen in another plane only, so all of them have a say in whether it looks alike.
 fn outlines(image: &Yuv, click: Point) -> Vec<Rival> {
     let biggest = (image.width.min(image.height) as f64 / 3.0).clamp(MIN_RADIUS, MAX_RADIUS);
     let region = Region {
         centre: click,
         half: 2.2 * biggest + 8.0,
     };
+    let crops = [0, 1, 2].map(|plane| Crop::cut(image, plane, region));
+    let calm = crops.each_ref().map(Crop::halved);
+    let mut has_specks = false;
     let mut found = Vec::new();
-    for (plane, margin) in [(0, 1.0), (1, COLOUR_MARGIN), (2, COLOUR_MARGIN)] {
-        let crop = Crop::cut(image, plane, region);
-        let calm = crop.halved();
-        let (specks, whole): (Vec<_>, Vec<_>) = closed(&crop, click, biggest, FAINT)
+    for (plane, crop) in crops.iter().enumerate() {
+        let margin = if plane == 0 { 1.0 } else { COLOUR_MARGIN };
+        let (specks, whole): (Vec<_>, Vec<_>) = closed(crop, click, biggest, FAINT)
             .into_iter()
             .partition(|o| o.radius < MEASURED);
+        has_specks |= !specks.is_empty();
         found.extend(whole.iter().map(|o| Rival {
             object: Object {
                 centre: o.centre,
@@ -168,8 +146,11 @@ fn outlines(image: &Yuv, click: Point) -> Vec<Rival> {
             clarity: o.edge / margin,
             inside: o.inside / margin,
             whole: o.whole,
-            alike: specks.is_empty() && o.is_like(&crop, click) && !o.has_in_front(&calm, click),
+            alike: o.is_like(crop, click) && !calm.iter().any(|c| o.has_in_front(c, click)),
         }));
+    }
+    for one in &mut found {
+        one.alike &= !has_specks;
     }
     found.sort_by(|a, b| b.clarity.total_cmp(&a.clarity));
     found
@@ -185,9 +166,12 @@ fn rivals(found: Vec<Rival>) -> Vec<Rival> {
             .is_none_or(|best| CLEARLY * one.clarity >= best.clarity || !shares_edge(&one, best));
         match kept.iter().position(|k| same(&k.object, &one.object)) {
             // Lines and shapes behind can stretch it on one side.
-            Some(k) if is_truer(&one, &kept[k]) => {
-                let clarity = kept[k].clarity;
-                kept[k] = Rival { clarity, ..one };
+            Some(k) => {
+                let (clarity, alike) = (kept[k].clarity, kept[k].alike && one.alike);
+                if is_truer(&one, &kept[k]) {
+                    kept[k] = Rival { clarity, ..one };
+                }
+                kept[k].alike = alike;
             }
             None if competes && kept.len() < CHOICES => kept.push(one),
             _ => {}
@@ -261,9 +245,33 @@ mod tests {
     use super::*;
     use crate::synth::{Pose, Scene};
 
+    const USUAL_RADIUS: f64 = 15.0;
+
+    /// The one a user would most likely choose. Of those about as clear as the clearest, a
+    /// marking takes up a good part of the object it is on, while a board is many times larger
+    /// than the ball before it. With nothing there, the click and a usual size.
+    fn under(image: &Yuv, click: Point) -> Object {
+        const ABOUT: f64 = 1.4;
+        const MANY: f64 = 4.0;
+        let rivals = rivals(outlines(image, click));
+        let clearest = rivals.first().map_or(0.0, |r| r.clarity);
+        let mut objects: Vec<Object> = rivals
+            .iter()
+            .filter(|r| ABOUT * r.clarity >= clearest)
+            .map(|r| r.object)
+            .collect();
+        objects.sort_by(|a, b| a.radius.total_cmp(&b.radius));
+        let largest = objects
+            .iter()
+            .rfind(|o| o.radius <= MANY * objects[0].radius);
+        largest
+            .copied()
+            .unwrap_or_else(|| Object::sized(image, click, USUAL_RADIUS))
+    }
+
     fn check(scene: &Scene, centre: Point, click: Point, plane: usize) {
         let image = scene.render(Pose { centre, angle: 0.9 }, 3);
-        let found = Object::under(&image, click);
+        let found = under(&image, click);
         assert!(
             found.centre.distance(centre) < 0.12 * scene.radius,
             "{found:?}"
@@ -323,7 +331,7 @@ mod tests {
             angle: 0.0,
         };
         let click = Point::new(120.5, 88.0);
-        let found = Object::under(&scene.render(pose, 1), click);
+        let found = under(&scene.render(pose, 1), click);
         assert_eq!((found.centre, found.radius), (click, USUAL_RADIUS));
     }
 }
