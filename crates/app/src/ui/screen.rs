@@ -1,6 +1,7 @@
 //! The picture on show.
 
 use super::asking::{Pointing, SEEN, is_covered};
+use super::reading::Reader;
 use super::remarks::Headline;
 use super::shown::Shown;
 use super::speed::Other;
@@ -61,6 +62,8 @@ pub struct Screen {
     pub checks: bool,
     /// What the strip above the video says of the results, if it does.
     pub headline: Option<Headline>,
+    /// The part of the graph that is being read.
+    pub reader: Reader,
 }
 
 impl Screen {

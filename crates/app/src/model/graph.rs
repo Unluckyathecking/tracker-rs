@@ -122,7 +122,7 @@ pub struct Graph {
     pub label: String,
 }
 
-fn quantity(kind: Kind, way: Way) -> Quantity {
+pub(super) fn quantity(kind: Kind, way: Way) -> Quantity {
     match (kind, way) {
         (Kind::Position, Way::Across) => Quantity::X,
         (Kind::Position, _) => Quantity::Y,

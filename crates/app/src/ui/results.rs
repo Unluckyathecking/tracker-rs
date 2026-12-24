@@ -1,6 +1,7 @@
 //! Under the graph: the best-fit curve, its numbers, and what to be wary of.
 
 use super::objects;
+use super::reading;
 use super::remarks::{Headline, say};
 use super::screen::Screen;
 use super::theme::{is_short, palette};
@@ -60,6 +61,10 @@ pub fn show(ui: &mut Ui, session: &mut Session, screen: &mut Screen, room: f32, 
         if has_button && (!can_go_below || has_room_for_button(ui)) {
             more_detail(ui, screen, shows_all);
             has_button = false;
+        }
+        // Until the user has said how to go on, a short window has no row to spare for it.
+        if !(is_short(ui) && session.has_stopped()) {
+            reading::button(ui, session, &mut screen.reader);
         }
     });
     if let Some(headline) = here {
@@ -228,7 +233,7 @@ fn main_number(ui: &mut Ui, session: &Session) {
 }
 
 /// A line of text may end before an uncertainty, but not between a number and its unit.
-fn unbroken(value: &str) -> String {
+pub fn unbroken(value: &str) -> String {
     let tied = value.replace(' ', "\u{a0}");
     tied.replace("\u{a0}±\u{a0}", " ± ")
         .replace(",\u{a0}", ", ")

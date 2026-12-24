@@ -1,6 +1,7 @@
 //! The graph, and what to draw on it.
 
 use super::dots::{Others, band, nearest_other, points};
+use super::reading;
 use super::results;
 use super::screen::Screen;
 use super::theme::{is_short, palette};
@@ -43,7 +44,13 @@ pub fn show(ui: &mut Ui, session: &mut Session, screen: &mut Screen) {
             ..Margin::ZERO
         }))
         .show_separator_line(false)
-        .show(ui, |ui| results::show(ui, session, screen, room, names));
+        .show(ui, |ui| {
+            if screen.reader.is_on() {
+                reading::show(ui, session, &mut screen.reader, &graph, room);
+            } else {
+                results::show(ui, session, screen, room, names);
+            }
+        });
     CentralPanel::no_frame().show(ui, |ui| {
         let others = session.other_dots();
         let others: Vec<Others> = others.into_iter().map(Others::from).collect();
@@ -62,7 +69,11 @@ pub fn show(ui: &mut Ui, session: &mut Session, screen: &mut Screen) {
             to_check::on_key(ui, key, session, screen);
         }
         point(ui, session, &graph, &others, &plot);
-        stretch(ui, session, &plot.transform);
+        if screen.reader.is_on() {
+            reading::choose(ui, session, &mut screen.reader, &graph, &plot);
+        } else {
+            stretch(ui, session, &plot.transform);
+        }
         units::beside_axes(ui, session, *plot.transform.frame());
     });
 }
