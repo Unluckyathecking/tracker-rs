@@ -34,11 +34,6 @@ defaults:
   run:
     shell: bash
 
-env:
-  # The window is still an empty program, so `try` only starts it. The command and
-  # our ffmpeg do read a clip. Make this true when the window can open one.
-  WINDOW_OPENS_CLIPS: false
-
 jobs:
   # ci.yml says why. This never skips itself, because GitHub would then skip the rest.
   earlier:
@@ -277,7 +272,7 @@ jobs:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with: { name: clip, path: clip }
       - name: Install a screen and what any desktop has
-        if: matrix.system == 'linux' && env.WINDOW_OPENS_CLIPS == 'true'
+        if: matrix.system == 'linux'
         timeout-minutes: 8
         run: |
           sudo apt-get update
@@ -285,7 +280,7 @@ jobs:
       # The window needs OpenGL 2, which Windows has only with a graphics driver,
       # and a runner has none. Mesa's draws without a graphics card.
       - name: Install a graphics driver
-        if: matrix.system == 'windows' && env.WINDOW_OPENS_CLIPS == 'true'
+        if: matrix.system == 'windows'
         env:
           MESA: mesa3d-26.3.2-release-msvc.7z
           MESA_SHA256: c84f03ab5732298821e9d72c9d459f5301a1f1a98ce9a195f0e5fabfc8056d08
@@ -294,14 +289,13 @@ jobs:
           echo "$MESA_SHA256 *$MESA" | sha256sum --check
           7z x -bso0 -omesa "$MESA"
           MSYS2_ARG_CONV_EXCL='*' cmd /c 'mesa\systemwidedeploy.cmd 1'
-      - if: env.WINDOW_OPENS_CLIPS == 'true'
-        run: |
+      - run: |
           python3 -m pip install --quiet --only-binary :all: --target modules pillow==13.0.0
       - run: packaging/test/try.sh download/${{ matrix.file }} clip/clip.mp4 screen.png
         env:
           PYTHONPATH: modules
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: always() && env.WINDOW_OPENS_CLIPS == 'true'
+        if: always()
         with:
           name: screen-${{ matrix.os }}-${{ strategy.job-index }}
           path: screen.png
