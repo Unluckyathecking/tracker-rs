@@ -16,9 +16,9 @@ const nothingYet = {
 
 async function home(changes) {
   const out = await mkdtemp(join(tmpdir(), 'site-'));
-  await build({ settings: { ...nothingYet, ...changes }, out });
+  const pages = await build({ settings: { ...nothingYet, ...changes }, out });
   const read = (path) => readFile(join(out, path, 'index.html'), 'utf8');
-  return { html: await read(''), read, files: await readdir(out), out };
+  return { html: await read(''), read, pages, files: await readdir(out), out };
 }
 
 const facts = (html) => JSON.parse(/ld\+json">(.*?)<\/script>/.exec(html)[1])['@graph'].map((item) => item['@type']);
@@ -26,7 +26,7 @@ const facts = (html) => JSON.parse(/ld\+json">(.*?)<\/script>/.exec(html)[1])['@
 test('with nothing to get, the page says so and offers no button', async () => {
   const { html, files } = await home({});
   assert.match(html, /still being built/);
-  assert.equal(html.match(/Being built/g).length, 3);
+  assert.equal(html.match(/Being built/g).length, 2);
   assert.doesNotMatch(html, /class="button"|canonical/);
   assert.ok(!facts(html).includes('SoftwareApplication'));
   assert.ok(!files.includes('sitemap.xml'));
@@ -47,23 +47,38 @@ test('the privacy page says what is unfinished until nothing is', async () => {
   assert.equal(await note({}), 'The program is');
   assert.equal(await note({ browserApp }), 'Some versions of the program are');
   assert.equal(await note({ browserApp, downloads }), undefined);
+  assert.equal(await note({ downloads }), undefined);
+});
+
+test('no page mentions a browser version of ours until there is one', async () => {
+  const downloads = { Windows: 'https://example.org/w.msi', macOS: 'https://example.org/m.dmg' };
+  // Tracker has one, and teachers are told what ours does not run on.
+  const allowed = [/<tr><th scope="row">In a browser<.*?<td>No<\/td><\/tr>/, '<h3>Chromebooks, tablets and phones</h3>\n<p>These are not supported.'];
+  for (const changes of [{}, { downloads }]) {
+    const { pages, out } = await home(changes);
+    for (const { path } of pages) {
+      const html = await readFile(join(out, path.endsWith('/') ? `${path}index.html` : path), 'utf8');
+      const rest = allowed.reduce((text, words) => text.replace(words, ''), html);
+      assert.doesNotMatch(path + rest, /browser|web page|web app|chromebook|nothing to install/i, path);
+    }
+  }
 });
 
 test('one download alone can be switched on', async () => {
   const { html } = await home({ downloads: { Windows: 'https://example.org/w.msi', macOS: null } });
   assert.match(html, /href="https:\/\/example\.org\/w\.msi">Download for Windows/);
   assert.match(html, /"operatingSystem":"Windows"/);
-  assert.equal(html.match(/Being built/g).length, 2);
+  assert.equal(html.match(/Being built/g).length, 1);
 });
 
 test('the pages in words match whichever versions exist', async () => {
   const stages = [
-    [{}, 'Windows, macOS', 'Yes', 'There will be a version to install on Windows and macOS. Once'],
+    [{}, 'Windows, macOS', 'No', 'There will be a version to install on Windows and macOS. Once'],
     [{ browserApp: 'https://example.org/app/' }, 'Windows (planned), macOS (planned)', 'Yes', 'There will be a version to install on Windows and macOS. Once'],
     [
       { downloads: { Windows: 'https://example.org/w.msi', macOS: null } },
       'Windows, macOS (planned)',
-      'Planned',
+      'No',
       'There is a version to install on Windows. There will be a version to install on macOS. Once',
     ],
   ];

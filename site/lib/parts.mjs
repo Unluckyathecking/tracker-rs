@@ -15,13 +15,15 @@ const row = (name, text, action) =>
 
 const soon = '<span class="soon">Being built</span>';
 
-/** One row for each way to get the program, saying plainly which exist. */
+/** One row for each way to get the program, saying plainly which exist. A browser
+    version is not mentioned until there is one. */
 function waysToGet({ browserApp, downloads }) {
-  const browser = browserApp ? `<a class="button" href="${browserApp}">Open it in your browser</a>` : soon;
+  const open = `<a class="button" href="${browserApp}">Open it in your browser</a>`;
+  const browser = browserApp ? row('In your browser', about.browser, open) : '';
   const systems = Object.entries(downloads).map(([name, url]) =>
     row(name, about[name], url ? `<a class="button" href="${url}">Download for ${name}</a>` : soon),
   );
-  return `<ul class="ways">${row('In your browser', about.browser, browser)}${systems.join('')}</ul>`;
+  return `<ul class="ways">${browser}${systems.join('')}</ul>`;
 }
 
 const list = new Intl.ListFormat('en-GB');
@@ -33,7 +35,7 @@ function versions({ browserApp, downloads }) {
   const planned = browserApp || out.length ? ' (planned)' : ''; // else the column's heading says it
   return {
     installs: names.map((name) => name + (downloads[name] ? '' : planned)).join(', '),
-    inBrowser: browserApp || !planned ? 'Yes' : 'Planned',
+    inBrowser: browserApp ? 'Yes' : 'No',
     toInstall: [
       out.length && `There is a version to install on ${list.format(out)}.`,
       coming.length && `There will be a version to install on ${list.format(coming)}.`,
