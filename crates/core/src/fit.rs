@@ -103,6 +103,11 @@ pub enum FitError {
     BadPoint,
     #[error("The points do not pin this curve down. Try a simpler one or more points.")]
     Undetermined,
+    #[error(
+        "The object went too far from the marks or corners that set the scale to be sure where \
+         it was. Leave out the points that are far away, or set the scale nearer to the motion."
+    )]
+    Unplaced,
 }
 
 /// The time to look for a period grows with the square of the number of points.

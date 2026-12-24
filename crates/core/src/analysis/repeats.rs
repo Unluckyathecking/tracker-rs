@@ -28,9 +28,9 @@ pub(super) fn note(points: &[Point]) -> Option<String> {
         .find(|frames| frames[SEVERAL - 1] - frames[0] <= FRAMES)?[0];
     Some(format!(
         "The object stands still for one frame and then moves on {} times. Several of these come \
-         close together from frame {first}. The video probably repeats pictures there. If so, \
-         speeds near them are wrong, and times after them may be one frame out. No uncertainty \
-         covers this, not even that of a period.",
+         close together from frame {first}. The video probably repeats pictures there, or its \
+         compression froze the object. If so, speeds near them are wrong, and times after them \
+         may be one frame out. No uncertainty covers this, not even that of a period.",
         still.len()
     ))
 }

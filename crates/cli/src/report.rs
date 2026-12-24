@@ -46,6 +46,17 @@ pub fn curve(analysis: &Analysis, choice: FitChoice) -> Result<Curve, FitError> 
     })
 }
 
+/// Why there is no curve, and what to do about it in a terminal.
+pub fn no_curve(why: &FitError) -> String {
+    match why {
+        FitError::TooManyPoints(most) => format!(
+            "There are too many points to look for a period in. Use `track` with --start and \
+             --end, so that there are no more than {most} of them."
+        ),
+        why => format!("The curve does not fit. {why}"),
+    }
+}
+
 /// The table for another program. What helps spreadsheets, a mark in front and two
 /// characters to end a line, would become part of the first and last cells.
 pub fn piped(table: &Table) -> String {
@@ -65,5 +76,18 @@ impl Curve {
 pub fn notes(notes: &[impl std::fmt::Display]) {
     for text in notes {
         note(&format!("Note: {text}"));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn why_there_is_no_curve_is_said_once_and_can_be_acted_on() {
+        let many = no_curve(&FitError::TooManyPoints(20_000));
+        assert!(many.contains("--start and --end") && !many.contains("does not fit"));
+        let few = no_curve(&FitError::TooFewPoints(4));
+        assert!(few.starts_with("The curve does not fit. ") && few.contains("4 points"));
     }
 }

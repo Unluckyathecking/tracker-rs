@@ -46,7 +46,7 @@ pub fn run(options: &Options) -> Result<()> {
             (curve.text, curve.table)
         }
         Some(Err(why)) => {
-            note(&format!("Note: The curve does not fit. {why}"));
+            note(&format!("Note: {}", report::no_curve(&why)));
             (String::new(), analysis.table())
         }
         None => (String::new(), analysis.table()),
