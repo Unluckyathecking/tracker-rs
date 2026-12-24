@@ -215,6 +215,11 @@ impl Program {
     fn open(&mut self, video: &Path) {
         self.person.drop_file(video);
         self.wait("the clip to open", |p| p.shows_video());
+        // Where the folder cannot be read, that may be told by now, over everything else.
+        // Nothing more is told before the next step.
+        let problem = &mut self.person.window.state_mut().desk.problem;
+        problem.take_if(|why| why.contains("cannot be reached"));
+        self.person.look();
         self.person.click("Skip");
     }
 
