@@ -204,3 +204,15 @@ fn a_run_that_the_user_stops_is_not_a_failure() {
     s.stop();
     assert!(!s.is_stuck());
 }
+
+/// The strip has the words of the tool then.
+#[test]
+fn with_a_tool_in_hand_the_notes_say_that_the_object_was_lost() {
+    let mut s = lost();
+    let told = |s: &Session| s.warnings().iter().any(|w| w.starts_with(LOST));
+    assert!(s.has_stopped() && !told(&s));
+    s.pick_up("lamp");
+    assert!(told(&s));
+    s.put_away();
+    assert!(!told(&s));
+}
