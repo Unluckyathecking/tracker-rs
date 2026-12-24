@@ -33,7 +33,7 @@ fn type_slowly(person: &mut Person<'_>, text: &str) {
 
 #[test]
 fn a_speed_that_is_not_in_the_list_can_be_typed() {
-    for (typed, speed) in [("240", 240.0), ("29.97", 29.97)] {
+    for (typed, speed) in [("240", 240.0), ("29.97", 29.97), ("29,97", 29.97)] {
         let mut person = Person::at(LAPTOP);
         open_sample(&mut person);
         click_other(&mut person, "Slow motion?");
@@ -227,19 +227,22 @@ fn double_click(person: &mut Person<'_>, at: Pos2) {
 #[test]
 fn why_it_is_refused_fits_in_a_small_window() {
     for size in [LAPTOP_AT_200, vec2(480.0, 320.0)] {
-        let mut person = Person::at(size);
-        open_sample(&mut person);
-        click_other(&mut person, "Slow motion?");
-        type_slowly(&mut person, "fast");
-        person.press(Key::Enter);
-        let is_why = |node: &AccessKitNode<'_>| {
-            node.role() == Role::Label && node.value().is_some_and(|value| value.contains(WHY))
-        };
-        let why = person.window.get_by(is_why).rect();
-        let all = person.window.ctx.content_rect();
-        assert!(all.contains_rect(why), "{why:?} at {size}");
-        person.find("Not slow motion");
-        person.find("960");
+        for typed in ["fast", "1,000"] {
+            let mut person = Person::at(size);
+            open_sample(&mut person);
+            click_other(&mut person, "Slow motion?");
+            type_slowly(&mut person, typed);
+            person.press(Key::Enter);
+            let is_why = |node: &AccessKitNode<'_>| {
+                let text = node.value().unwrap_or_default();
+                node.role() == Role::Label && text.contains("so nothing was set.")
+            };
+            let why = person.window.get_by(is_why).rect();
+            let all = person.window.ctx.content_rect();
+            assert!(all.contains_rect(why), "{why:?} at {size}");
+            person.find("Not slow motion");
+            person.find("960");
+        }
     }
 }
 
@@ -280,6 +283,55 @@ fn what_was_typed_for_one_clip_is_not_used_for_the_next() {
     assert_eq!((filmed_at(&person), is_open(&person)), (None, false));
     drop(person);
     once_free(|| std::fs::remove_dir_all(&folder));
+}
+
+#[test]
+fn a_comma_that_can_mean_two_things_is_asked_about() {
+    let mut person = Person::at(LAPTOP);
+    open_sample(&mut person);
+    click_other(&mut person, "Slow motion?");
+    type_slowly(&mut person, "1,000");
+    person.press(Key::Enter);
+    assert!(is_open(&person) && person.sees("Use a point for the decimals, as in 29.97."));
+    assert_eq!(filmed_at(&person), None);
+}
+
+#[test]
+fn tab_leaves_the_list_and_shift_tab_stays_in_it() {
+    let mut person = Person::at(LAPTOP);
+    open_sample(&mut person);
+    for (held, stays) in [(Modifiers::SHIFT, true), (Modifiers::NONE, false)] {
+        person.tab_to("Slow motion?");
+        person.press(Key::Enter);
+        person.tab_to("Other");
+        person.press_with(held, Key::Tab);
+        assert_eq!(is_open(&person), stays, "{held:?}");
+        assert_eq!(filmed_at(&person), None);
+        person.press(Key::Escape);
+    }
+}
+
+/// As a slow computer hears of them.
+#[test]
+fn both_clicks_in_one_frame_take_the_speed() {
+    let mut person = Person::at(LAPTOP);
+    open_sample(&mut person);
+    click_other(&mut person, "Slow motion?");
+    type_slowly(&mut person, "240");
+    let pos = pos2(0.5 * LAPTOP.x, 0.5 * LAPTOP.y);
+    person.window.event(Event::PointerMoved(pos));
+    person.window.step();
+    let clicks = [true, false, true, false].map(|pressed| Event::PointerButton {
+        pos,
+        button: PointerButton::Primary,
+        pressed,
+        modifiers: Modifiers::NONE,
+    });
+    // Events that are queued would each get a frame of their own.
+    person.window.input_mut().events.extend(clicks);
+    person.window.step();
+    person.look();
+    assert_eq!((filmed_at(&person), is_open(&person)), (Some(240.0), false));
 }
 
 fn click_away(person: &mut Person<'_>) {
