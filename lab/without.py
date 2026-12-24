@@ -14,8 +14,21 @@ RULE = ["-p", "tracker-core", "--test", "to_check"]
 FILE = ["-p", "tracker-core", "--test", "project"]
 EACH, CLICK, HAND = "each_place_can_be_kept", "one_click_keeps_moves", "a_long_run_in_doubt"
 NEXT, PICTURE, HARD = "going_on_without_an_answer", "nobody_can_judge", "hard_to_follow"
+CALM, TWICE = "a_fast_object_gets_advice", "a_double_click_or_a_held_key"
+HEAD = ["-p", "tracker-app", "--lib", "remarks"]
 WARNED = "places_to_check_are_warned_of"
 CASES = [
+    ("a look first", UI + "screen.rs", "i.time - self.since >= A_LOOK && ", "", FLOW, TWICE),
+    ("held key", UI + "screen.rs", " && !i.events.iter().any(is_held)", " && { let _ = is_held; true }", FLOW, TWICE),
+    ("buttons wait", BAR, "button.clicked() && is_meant", "{ let _ = is_meant; button.clicked() }", FLOW, TWICE),
+    ("video waits", UI + "video.rs", "if !is_early {", "if { let _ = is_early; true } {", FLOW, TWICE),
+    ("row goes on below", BAR, "ui.horizontal_wrapped(|ui| {", "ui.horizontal(|ui| {", FLOW, CLICK),
+    ("calm for speed", DOUBT, "self == Self::Fast\n", "false\n", UNIT, CALM),
+    ("loss leads", DOUBT, "(true, false) => Reason::LostAndFast,", "(true, false) => Reason::Fast,", UNIT, CALM),
+    ("advice in remarks", SESSION, "warnings.chain(self.advice())", "warnings", UNIT, CALM),
+    ("advice in sight, short", UI + "remarks.rs", "(both(ui, &first.text, advice, &more), None)", "(beginning(ui, &first.text, &more), None)", HEAD, "advice_is_told"),
+    ("advice in sight", UI + "remarks.rs", "if let Some(advice) = &self.advice {", "if let Some(advice) = self.advice.as_ref().filter(|_| false) {", HEAD, "advice_is_told"),
+    ("few at once", DOUBT, "to_check.take(BEFORE_A_MISS).collect();", "to_check.collect();", RULE, "no_more_than_the_last_few"),
     ("this warning first", SESSION, ".chain(unchecked)\n            .chain(self.doubts(true))", ".chain(self.doubts(true))\n            .chain(unchecked)", UNIT, "told_before_a_curve"),
     ("next goes on", LOOK, "**next > frame", "**next >= frame", UNIT, NEXT),
     ("wait for the picture", BAR, "has_picture && places", "{ let _ = has_picture; true } && places", UNIT, PICTURE),
@@ -25,14 +38,14 @@ CASES = [
     ("by hand, from here", LOOK, "wrong.retain(|frame| *frame >= self.frame);", "", UNIT, HAND),
     ("by hand, goes there", LOOK, "self.show(wrong[0]);", "", UNIT, HAND),
     ("by hand, tool", LOOK, "self.click_again(Tool::Mark);", "", UNIT, HAND),
-    ("why, in the bar", LOOK, "if self.object().hard_to_follow {", "if false {", UNIT, HARD),
+    ("why, in the bar", LOOK, "(None, Some(words)) => words.into(),", "(None, Some(_)) => String::new(),", UNIT, CALM),
     ("long list in a menu", BAR, "if places.len() as f32 * PLACE < ui.available_width() - CONTROLS {", "if true {", UNIT, "a_long_list_scrolls"),
     ("sheet, under the values", SHEET, "write_line(sheet, row, &warning)?;", "let _ = (row, &warning);", OUT, WARNED),
-    ("command line, under the values", "crates/cli/src/report.rs", 'text += &format!("Warning: {warning}\\n");', 'let _ = warning;', CLI, "places_near_a_loss"),
-    ("why, with a curve", WORKED + "mod.rs", "not_checked(&places, count, self.hard_to_follow)", "not_checked(&places, count, false)", RULE, HARD),
-    ("why, on a graph", DRAWN, "let hard = table.is_hard_to_follow();", "let hard = false;", OUT, HARD),
-    ("why, in a table", WORKED + "table.rs", "table.with_hard_to_follow(self.hard_to_follow)", "table.with_hard_to_follow(false)", RULE, HARD),
-    ("why, beside a table", WORKED + "show.rs", "about_to_check(self.hard_to_follow)", "about_to_check(false)", RULE, HARD),
+    ("command line, under the values", "crates/cli/src/report.rs", 'text += &format!("{}: {warning}\\n", analysis.reason.label());', 'let _ = warning;', CLI, "places_near_a_loss"),
+    ("why, with a curve", WORKED + "mod.rs", "not_checked(&places, count, self.reason)", "not_checked(&places, count, Reason::Lost)", RULE, HARD),
+    ("why, on a graph", DRAWN, "let reason = table.reason();", "let reason = Reason::Lost;", OUT, HARD),
+    ("why, in a table", WORKED + "table.rs", "table.with_reason(self.reason)", "table.with_reason(Reason::Lost)", RULE, HARD),
+    ("why, beside a table", WORKED + "show.rs", "about_to_check(self.reason)", "about_to_check(Reason::Lost)", RULE, HARD),
     ("older files", CORE + "project/mod.rs", "    #[serde(default)]\n    pub hard_to_follow", "    pub hard_to_follow", FILE, "without_the_optional_parts"),
 ]
 
@@ -43,7 +56,7 @@ def test(where):
 
 
 bad = 0
-for where in (UNIT, FLOW, CLI, OUT, RULE, FILE):
+for where in (UNIT, FLOW, CLI, OUT, RULE, FILE, HEAD):
     code, said = test(where)
     print("whole", where[1:], "passes" if code == 0 else "FAILS\n" + said[-3000:], flush=True)
     bad += code != 0

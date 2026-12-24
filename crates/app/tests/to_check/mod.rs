@@ -215,7 +215,11 @@ fn the_graph_stays_large_enough_above_the_bar() {
 fn draw_for_a_look() {
     let folder = std::env::var("PICTURES").unwrap();
     let hidden = new_folder("look");
-    for (name, size) in [("small", LAPTOP_AT_200), ("large", LAPTOP)] {
+    for (name, size) in [
+        ("tiny", SMALLEST),
+        ("small", LAPTOP_AT_200),
+        ("large", LAPTOP),
+    ] {
         for dark in [false, true] {
             let mut person = Person::at(size);
             let theme = if dark {
@@ -244,14 +248,11 @@ fn draw_for_a_look() {
             person.click("Parabola");
             see_picture(&mut person);
             keep(&mut person, "3-curve");
-            if name == "small" {
-                person.click("To check (5)");
-                keep(&mut person, "4-list");
-            }
-            // The same clip, as if every place had been marked.
+            // The same clip, as if the object had never been lost.
             let mut project = person.session().project().clone();
             let object = &mut project.objects[0];
             object.hard_to_follow = true;
+            object.missed.clear();
             object.to_check = object.marks.keys().copied().collect();
             object.fit = None;
             let path = hidden.join(format!("hard-{name}-{dark}.json"));
