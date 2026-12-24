@@ -26,7 +26,7 @@ const APART: f64 = 14.0;
 /// points cannot tell ordinary clicks from rough ones. All of it would make four
 /// good clicks look far worse than three, and none of it would leave rough ones
 /// far too sure.
-const CAUTION: f64 = 0.6;
+const CAUTION: f64 = 0.4;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Circle {
