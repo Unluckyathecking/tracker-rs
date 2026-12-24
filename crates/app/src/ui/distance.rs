@@ -4,6 +4,7 @@ use crate::model::{Distance, FARTHEST, Session};
 use eframe::egui::{
     Button, DragValue, PopupCloseBehavior, RichText, Ui,
     containers::menu::{MenuButton, MenuConfig},
+    style::StyleModifier,
 };
 
 const QUESTION: &str = "Was this as far from the camera as the motion? Nearer things look larger, so if it was not, every length comes out wrong.";
@@ -16,8 +17,11 @@ pub fn ask(ui: &mut Ui, session: &mut Session) -> Result<bool, String> {
         Distance::Other { .. } => "Other distance away",
     };
     let button = Button::new(RichText::new(face).small());
-    // A "No" is followed by the distances.
-    let stay = MenuConfig::new().close_behavior(PopupCloseBehavior::CloseOnClickOutside);
+    // A "No" is followed by the distances. In the style of a menu, nobody could see that
+    // they can be typed.
+    let stay = MenuConfig::new()
+        .close_behavior(PopupCloseBehavior::CloseOnClickOutside)
+        .style(StyleModifier::default());
     let (_, menu) = MenuButton::from_button(button)
         .config(stay)
         .ui(ui, |ui| answers(ui, session));
@@ -32,8 +36,11 @@ fn answers(ui: &mut Ui, session: &mut Session) -> Result<bool, String> {
     let is_other = matches!(now, Distance::Other { .. });
     let (yes, no) = ui
         .horizontal(|ui| {
-            let yes = ui.selectable_label(now == Distance::Same, "Yes");
-            (yes.clicked(), ui.selectable_label(is_other, "No").clicked())
+            let mut answer = |is_chosen, text: &str| {
+                let button = Button::selectable(is_chosen, text);
+                ui.add(button.frame_when_inactive(true)).clicked()
+            };
+            (answer(now == Distance::Same, "Yes"), answer(is_other, "No"))
         })
         .inner;
     if yes {

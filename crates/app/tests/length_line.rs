@@ -5,9 +5,10 @@ mod person;
 
 use eframe::egui::{Key, Modifiers, vec2};
 use egui_kittest::kittest::Queryable;
-use person::sample::graph_the_sample;
+use person::sample::{graph_the_sample, open_sample};
 use person::{LAPTOP, LAPTOP_AT_200, Person};
-use tracker_app::model::Step;
+use tracker_app::model::{Step, Unit};
+use tracker_app::native::RULE;
 use tracker_core::demo;
 use tracker_core::geom::Point;
 
@@ -142,4 +143,80 @@ fn the_line_can_be_hidden_and_still_be_changed() {
         assert!(shows(&person), "at {size}");
     }
     std::fs::remove_file(&file).unwrap();
+}
+
+/// A place on the line, as a part of the way along it.
+fn along(person: &Person<'_>, part: f64) -> Point {
+    let (a, b) = line(person);
+    a + (b - a) * part
+}
+
+fn moved(before: (Point, Point), after: (Point, Point), by: Point) -> bool {
+    let is_right = |a: Point, b: Point| (b - a).distance(by) < 0.01;
+    is_right(before.0, after.0) && is_right(before.1, after.1)
+}
+
+/// A new line begins only away from the one there is.
+#[test]
+fn a_drag_on_the_line_moves_all_of_it() {
+    for size in [LAPTOP_AT_200, LAPTOP] {
+        let mut person = graph_at(size);
+        person.click(NUMBER);
+        let (before, by) = (line(&person), Point::new(60.0, 10.0));
+        let from = along(&person, 0.25);
+        person.drag_on_video(from, from + by);
+        let after = line(&person);
+        assert!(moved(before, after, by), "{after:?} at {size}");
+        assert!(!person.session().is_drafting());
+        assert!(is_near(share_of_gravity(&person), 1.0));
+        person.click("Undo");
+        assert_eq!(line(&person), before);
+
+        // On a slow computer the last movement comes with the release.
+        let (start, end) = (person.on_screen(from), person.on_screen(from + by));
+        person.drag_heard_late(start, end);
+        let after = line(&person);
+        assert!(moved(before, after, by), "{after:?} at {size}");
+        person.click("Undo");
+
+        let from = from + Point::new(100.0, 0.0);
+        person.drag_on_video(from, from + by);
+        assert!(person.session().is_drafting(), "at {size}");
+        assert!(line(&person).0.distance(from) < 0.01);
+    }
+}
+
+/// Too short for a handle in the middle, and without a length yet.
+#[test]
+fn a_short_line_can_be_moved_too() {
+    let mut person = Person::at(LAPTOP);
+    open_sample(&mut person);
+    let from = Point::new(300.0, 100.0);
+    let start = person.on_screen(from);
+    let one = person.on_screen(from + Point::new(1.0, 0.0)).x - start.x;
+    person.drag_on_video(from, from + Point::new(f64::from(40.0 / one), 0.0));
+    assert!(person.window.query_by_label(MIDDLE).is_none());
+    let (before, by) = (line(&person), Point::new(30.0, 40.0));
+    let from = along(&person, 0.5);
+    person.drag_on_video(from, from + by);
+    assert!(moved(before, line(&person), by), "{:?}", line(&person));
+    // The box is ready for its length.
+    person.type_text("5 cm");
+    person.press(Key::Enter);
+    assert_eq!(person.session().unit(), Some(Unit::Centimetres));
+}
+
+/// There, a drag is about the object.
+#[test]
+fn a_drag_for_the_object_leaves_the_line_alone() {
+    let mut person = Person::at(LAPTOP);
+    open_sample(&mut person);
+    person.drag_on_video(RULE.0, RULE.1);
+    person.type_text("1");
+    person.press(Key::Enter);
+    assert_eq!(person.session().step(), Step::Object);
+    let before = line(&person);
+    let from = along(&person, 0.25);
+    person.drag_on_video(from, from + Point::new(60.0, 10.0));
+    assert_eq!(line(&person), before);
 }

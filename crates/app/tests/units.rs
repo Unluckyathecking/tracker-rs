@@ -4,7 +4,7 @@
 mod person;
 
 use eframe::egui::{Key, Modifiers};
-use egui_kittest::kittest::Queryable;
+use egui_kittest::kittest::{NodeT, Queryable};
 use person::sample::{graph_the_sample, open_sample};
 use person::{LAPTOP, LAPTOP_AT_200, Person};
 use std::path::PathBuf;
@@ -114,6 +114,29 @@ fn the_unit_can_be_changed_with_the_keyboard() {
     person.tab_to("cm");
     person.press(Key::Space);
     assert_eq!(person.session().unit(), Some(Unit::Centimetres));
+}
+
+/// A unit typed after the number shows on the menu, and choosing another one there wins.
+#[test]
+fn the_menu_beside_the_box_has_the_unit_that_counts() {
+    for size in [LAPTOP_AT_200, LAPTOP] {
+        let mut person = Person::at(size);
+        open_sample(&mut person);
+        person.drag_on_video(RULE.0, RULE.1);
+        let shown = |person: &Person<'_>| {
+            let menu = person.window.get_by_label("Unit of length");
+            menu.accesskit_node().value()
+        };
+        assert_eq!(shown(&person).as_deref(), Some("m"));
+        person.type_text("100 cm");
+        assert_eq!(shown(&person).as_deref(), Some("cm"), "at {size}");
+        person.click("Unit of length");
+        person.click("mm");
+        assert_eq!(shown(&person).as_deref(), Some("mm"), "at {size}");
+        assert_eq!(person.session().length_text, "100");
+        person.press(Key::Enter);
+        assert_eq!(person.session().unit(), Some(Unit::Millimetres));
+    }
 }
 
 /// Its menu and the numbers on both axes have to stay apart.

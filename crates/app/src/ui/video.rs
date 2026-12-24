@@ -4,7 +4,7 @@ use super::screen::Screen;
 use super::toolbox::Toolbox;
 use super::view::View;
 use super::widgets::{arrows, keep_arrows};
-use super::{asking, overlay, touch};
+use super::{asking, length_line, overlay, touch};
 use crate::model::{Aim, Session, Tool};
 use eframe::egui::{
     Align2, Color32, CursorIcon, FontId, Id, Rect, Response, Role, Sense, Ui, WidgetInfo, pos2,
@@ -162,6 +162,9 @@ fn point(
 
 /// Draw the line from where the button went down to where it is now.
 fn drag_line(ui: &Ui, response: &Response, session: &mut Session, screen: &mut Screen, view: View) {
+    if length_line::drag(ui, response, session, screen, view) {
+        return;
+    }
     let ends = ui.input(|i| (i.pointer.press_origin(), i.pointer.interact_pos()));
     if response.dragged()
         && let (Some(from), Some(to)) = ends
