@@ -65,11 +65,22 @@ impl Stream {
             first = reader.next();
         }
         let process = reader.process.clone();
+        // Times that were worked out belong to the pictures in the order they came.
+        let timed = (!ffmpeg.can_seek).then(|| video.clone());
+        let place = move |(index, frame): (usize, Result<Frame, _>)| match &timed {
+            Some(video) => frame.map(|frame| Frame {
+                index,
+                time: video.time(index),
+                ..frame
+            }),
+            None => frame,
+        };
         let (sender, pictures) = sync_channel(AHEAD);
         let (working, finished) = channel::<()>();
         thread::spawn(move || {
             let wanted = |frame: &Result<Frame, _>| !matches!(frame, Ok(f) if f.index < start);
-            for frame in first.into_iter().chain(reader).filter(wanted) {
+            let frames = first.into_iter().chain(reader).enumerate().map(place);
+            for frame in frames.filter(wanted) {
                 let failed = frame.is_err();
                 if sender.send(frame).is_err() || failed {
                     break;

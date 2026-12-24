@@ -3,8 +3,10 @@
 use super::decode::Ffmpeg;
 use super::log::{FrameInfo, Line, parse, ratio};
 use super::{Ratio, Times, Video, VideoError, program, shown_size};
+use std::collections::HashSet;
+use std::io::{self, BufReader, Read};
 use std::path::Path;
-use std::process::Command;
+use std::process::{Command, Stdio};
 use std::sync::Arc;
 
 impl Video {
@@ -52,7 +54,7 @@ fn reading(path: &Path, level: &str) -> Result<Command, VideoError> {
 }
 
 /// Copy the packets to a text listing of their times. `None` if any is missing,
-/// as in AVI files that store frames out of order.
+/// as in AVI files that store frames out of order, or if two are the same.
 fn stated_times(path: &Path) -> Result<Option<Listed>, VideoError> {
     let output = reading(path, "error")?
         .args(["-c", "copy", "-f", "framecrc", "-"])
@@ -65,26 +67,142 @@ fn stated_times(path: &Path) -> Result<Option<Listed>, VideoError> {
         let reason = String::from_utf8_lossy(&output.stderr);
         return Err(VideoError::Unreadable(last_line(&reason)));
     };
-    let pts: Option<Vec<i64>> = text
+    let packets: Vec<Packet> = text
         .lines()
         .filter(|l| !l.starts_with('#'))
         .filter_map(packet)
-        .map(|p| (p != i64::MIN).then_some(p))
         .collect();
-    Ok(pts.map(|pts| Listed { base, pts }))
+    let shown = if text.lines().any(|l| l == "#codec_id 0: vp8") {
+        shown_in_vp8(path, &packets)?
+    } else {
+        vec![true; packets.len()]
+    };
+    let pts: Option<Vec<i64>> = packets
+        .iter()
+        .zip(shown)
+        .filter(|(packet, shown)| *shown && !packet.cut_off)
+        .map(|(packet, _)| (packet.pts != i64::MIN).then_some(packet.pts))
+        .collect();
+    let distinct = |pts: &Vec<i64>| pts.iter().collect::<HashSet<_>>().len() == pts.len();
+    Ok(pts.filter(distinct).map(|pts| Listed { base, pts }))
 }
 
-/// Time of one listed packet, unless it is only there to help decode others, as
-/// the frames cut off a trimmed clip are.
-fn packet(line: &str) -> Option<i64> {
+#[derive(Debug, PartialEq)]
+struct Packet {
+    pts: i64,
+    size: u64,
+    /// Only there to help decode others, as the frames cut off a trimmed clip are.
+    cut_off: bool,
+}
+
+fn packet(line: &str) -> Option<Packet> {
     const HIDDEN: u32 = 4;
     let mut fields = line.split(',').map(str::trim);
     let pts = fields.nth(2)?.parse().ok()?;
+    let size = fields.nth(1)?.parse().ok()?;
     let flags = fields
         .find_map(|f| f.strip_prefix("F=0x"))
         .and_then(|f| u32::from_str_radix(f, 16).ok())
         .unwrap_or(0);
-    (flags & HIDDEN == 0).then_some(pts)
+    Some(Packet {
+        pts,
+        size,
+        cut_off: flags & HIDDEN != 0,
+    })
+}
+
+/// Which packets hold a picture to show. VP8 has others, which only help to decode
+/// those after them, and nothing says so but a bit in their first byte. Those are
+/// never whole pictures. One that claims to be is damaged, as all zeros would be.
+fn shown_in_vp8(path: &Path, packets: &[Packet]) -> Result<Vec<bool>, VideoError> {
+    const SHOWN: u8 = 0x10;
+    const NOT_WHOLE: u8 = 0x01;
+    let mut child = reading(path, "quiet")?
+        .args(["-c", "copy", "-f", "rawvideo", "-"])
+        .stderr(Stdio::null())
+        .spawn()?;
+    let stdout = child.stdout.take();
+    let stdout = stdout.ok_or_else(|| io::Error::from(io::ErrorKind::BrokenPipe))?;
+    let mut data = BufReader::new(stdout);
+    let shown: io::Result<Vec<bool>> = packets
+        .iter()
+        .map(|packet| {
+            let mut rest = data.by_ref().take(packet.size);
+            let first = rest.by_ref().bytes().next().transpose()?;
+            io::copy(&mut rest, &mut io::sink())?;
+            // An empty packet repeats the picture before it.
+            Ok(first.is_none_or(|byte| byte & (SHOWN | NOT_WHOLE) != NOT_WHOLE))
+        })
+        .collect();
+    // It cannot be stuck writing once there is nobody to write to.
+    drop(data);
+    child.wait()?;
+    Ok(shown?)
+}
+
+/// What `.mpg` files do between one frame and the next.
+#[derive(Clone, Copy, PartialEq)]
+enum Step {
+    Repeat,
+    One,
+    /// Film shown on television holds every other frame for half as long again.
+    OneAndAHalf,
+    Two,
+}
+
+/// The steps between the frames of an `.mpg` file. `None` if there are any others.
+fn steps(pts: &[i64]) -> Option<Vec<Step>> {
+    let steps: Vec<f64> = pts.windows(2).map(|p| p[1] as f64 - p[0] as f64).collect();
+    let mut sorted = steps.clone();
+    sorted.sort_unstable_by(f64::total_cmp);
+    // Half of the steps in a film are longer than one.
+    let one = sorted.get(sorted.len() / 4).copied().unwrap_or(1.0);
+    if one <= 0.0 {
+        return None;
+    }
+    let near = |step: f64, size: f64| (step / one - size).abs() < 0.25;
+    let name = |step: f64| match step {
+        s if near(s, 0.0) => Some(Step::Repeat),
+        s if near(s, 1.0) => Some(Step::One),
+        s if near(s, 1.5) => Some(Step::OneAndAHalf),
+        s if near(s, 2.0) => Some(Step::Two),
+        _ => None,
+    };
+    steps.into_iter().map(name).collect()
+}
+
+/// Times for the frames of an `.mpg` file, no two the same. `None` if a picture may
+/// be missing.
+///
+/// Such a file may give a time to only a few of its frames. If a frame begins right
+/// at the end of a packet, ffmpeg gives it the time meant for the next one. It counts
+/// on from there, one frame late, until the next time given, which two frames then
+/// share. Such frames are really evenly spaced.
+///
+/// So each gap is of two steps, and a repeat closes it before the next begins. After
+/// any other gap the times may be late, or a picture may have been dropped.
+fn times_in_mpg(pts: Vec<i64>) -> Option<Vec<i64>> {
+    let steps = steps(&pts)?;
+    let as_given = |step: &Step| matches!(step, Step::One | Step::OneAndAHalf);
+    if steps.iter().all(as_given) {
+        return Some(pts);
+    }
+    let mut is_late = false;
+    for step in &steps {
+        is_late = match (step, is_late) {
+            (Step::One, _) => is_late,
+            (Step::Two, false) => true,
+            (Step::Repeat, true) => false,
+            _ => return None,
+        };
+    }
+    if is_late {
+        return None;
+    }
+    let first = *pts.first()? as f64;
+    let step = (*pts.last()? as f64 - first) / steps.len() as f64;
+    let even = |n| (first + n as f64 * step).round() as i64;
+    Some((0..pts.len()).map(even).collect())
 }
 
 /// Decode everything and note when each frame is shown.
@@ -106,13 +224,32 @@ fn decoded_times(path: &Path) -> Result<Listed, VideoError> {
             Line::TimeBase(_) => None,
         })
         .collect();
-    match (base, pts) {
-        (Some(base), Some(pts)) => Ok(Listed { base, pts }),
-        _ => {
-            let message = "It does not say when its frames are shown.";
-            Err(VideoError::Unreadable(message.into()))
-        }
-    }
+    let refused = |message: &str| VideoError::Unreadable(message.into());
+    let (Some(base), Some(pts)) = (base, pts) else {
+        return Err(refused("It does not say when its frames are shown."));
+    };
+    let pts = if format(&text) == Some("mpeg") {
+        times_in_mpg(pts)
+    } else {
+        // A repeat may come with a picture that was dropped, so no times are safe.
+        Some(pts).filter(|pts| pts.is_sorted_by(|a, b| a < b))
+    };
+    let pts = pts.ok_or_else(|| {
+        refused(
+            "The times of its pictures repeat, go backwards or leave a gap, so speeds \
+             measured from it could be wrong. Use the original file from the camera, \
+             or save it as an MP4 from the program that made it. Converting this file \
+             would keep the wrong times.",
+        )
+    })?;
+    Ok(Listed { base, pts })
+}
+
+/// ffmpeg's name for the kind of file it read. It is `mpeg` for an `.mpg`, but
+/// `mpegts` for the streams that some cameras record.
+fn format(log: &str) -> Option<&str> {
+    let input = log.lines().find_map(|l| l.strip_prefix("Input #0, "))?;
+    Some(input.split_once(", from ")?.0)
 }
 
 fn first_frame(path: &Path) -> Result<FrameInfo, VideoError> {
@@ -136,9 +273,72 @@ mod tests {
     #[test]
     fn hidden_packets_are_not_frames() {
         let shown = "0,      29696,      29696,      512,      151, 0x015c4b56, F=0x0";
-        assert_eq!(packet(shown), Some(29696));
-        assert_eq!(packet("0, 0, 7, 1, 1542, 0x50cbab85"), Some(7));
+        let expected = |pts, size, cut_off| Some(Packet { pts, size, cut_off });
+        assert_eq!(packet(shown), expected(29696, 151, false));
+        let short = "0, 0, 7, 1, 1542, 0x50cbab85";
+        assert_eq!(packet(short), expected(7, 1542, false));
         let hidden = "0,      -4608,      -4608,      512,     1822, 0xc3972c67, F=0x5";
-        assert_eq!(packet(hidden), None);
+        assert_eq!(packet(hidden), expected(-4608, 1822, true));
+    }
+
+    #[test]
+    fn the_kind_of_file_is_read_from_the_log() {
+        let log = "[mpeg @ 0x5] odd\nInput #0, mpeg, from 'a, from b.mpg':\n  Duration";
+        assert_eq!(format(log), Some("mpeg"));
+        assert_eq!(format("Input #0, mpegts, from 'mpeg':"), Some("mpegts"));
+        assert_eq!(
+            format("Input #0, matroska,webm, from 'a':"),
+            Some("matroska,webm")
+        );
+        assert_eq!(format("nothing"), None);
+    }
+
+    #[test]
+    fn times_one_late_are_spaced_evenly() {
+        // The third and fourth are one late, up to a time shared by two. At 23.976 a
+        // second frames are 3753.75 ticks apart.
+        let late = vec![100, 3854, 11361, 15115, 15115, 18869, 22623];
+        for (n, time) in times_in_mpg(late).unwrap().into_iter().enumerate() {
+            let really = 100.0 + 3753.75 * n as f64;
+            assert!((time as f64 - really).abs() <= 1.0, "{n} at {time}");
+        }
+        // Twice over, and a gap closed at once.
+        let twice = vec![0, 1, 3, 4, 4, 5, 7, 7, 8];
+        assert_eq!(times_in_mpg(twice), Some((0..9).collect()));
+    }
+
+    #[test]
+    fn times_of_film_and_of_one_frame_are_kept() {
+        // Frames last 3003 and 4504.5 ticks in turn.
+        let film = vec![0, 3003, 7508, 10511, 15015, 18018, 22523, 25526, 30030];
+        assert_eq!(times_in_mpg(film.clone()), Some(film));
+        assert_eq!(times_in_mpg(vec![7]), Some(vec![7]));
+    }
+
+    #[test]
+    fn times_that_may_hide_a_missing_picture_are_refused() {
+        let cases: [&[i64]; 9] = [
+            // After a gap that is closed, one where the ninth was dropped.
+            &[0, 1, 2, 4, 5, 5, 6, 7, 9, 10, 11, 12],
+            // A gap still open at the end, with a repeat before it and without, and
+            // at the start of another.
+            &[0, 1, 2, 3, 5, 5, 6, 7, 8, 10, 11],
+            &[0, 1, 2, 3, 5, 6, 7, 8],
+            &[0, 1, 2, 3, 5, 6, 8, 8, 8, 9, 10, 11, 12],
+            // A repeat with no gap before it, and one too many.
+            &[0, 1, 2, 2, 3, 5, 6, 7],
+            &[0, 1, 3, 3, 3, 4, 5, 6, 7, 8, 9],
+            // A longer gap, even with enough repeats after it.
+            &[0, 1, 2, 5, 5, 5, 6, 7, 8, 9, 10],
+            // Two recordings joined, each with its own clock, and no clock at all.
+            &[0, 10, 20, 30, 0, 10, 20, 30],
+            &[5, 5, 5],
+        ];
+        for times in cases {
+            assert_eq!(times_in_mpg(times.to_vec()), None, "{times:?}");
+        }
+        // Film, with a picture dropped.
+        let film = vec![0, 2, 5, 7, 10, 12, 17, 20, 22, 25];
+        assert_eq!(times_in_mpg(film), None);
     }
 }

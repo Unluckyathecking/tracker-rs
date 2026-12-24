@@ -69,7 +69,8 @@ impl Video {
     /// Decode from frame `start` to the end of the file.
     pub fn frames(&self, start: usize, picture: Picture) -> Result<Frames, VideoError> {
         let start = start.min(self.frame_count() - 1);
-        self.source.frames(self, start, picture)
+        let frames = self.source.frames(self, start, picture)?;
+        Ok(frames.expecting(start..self.frame_count()))
     }
 
     #[cfg(not(target_arch = "wasm32"))]
