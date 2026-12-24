@@ -1,5 +1,6 @@
 //! The program as a user runs it.
 
+mod blurred;
 mod lost;
 mod same;
 mod still;

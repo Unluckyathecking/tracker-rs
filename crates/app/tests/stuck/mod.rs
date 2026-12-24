@@ -1,9 +1,10 @@
 //! Clicks on the object that lead no further.
 
 use super::*;
+use egui_kittest::kittest::NodeT;
 use gap::Gap;
 use tracker_app::model::{Engine, Job, News};
-use tracker_core::follow::{self, Circle, TAKEN_BACK};
+use tracker_core::follow::{self, Circle, IF_BLURRED, TAKEN_BACK};
 use tracker_core::geom::Cov2;
 use tracker_core::image::Yuv;
 use tracker_core::project::Mark;
@@ -19,6 +20,9 @@ struct Stuck {
     clip: Gap,
     answers: Vec<Result<usize, &'static str>>,
     news: Vec<News>,
+    /// How far the object has moved so many frames after the click.
+    moved: fn(f64) -> Point,
+    why: Miss,
 }
 
 impl Stuck {
@@ -27,6 +31,8 @@ impl Stuck {
             clip: Gap::new(),
             answers: answers.iter().rev().copied().collect(),
             news: Vec::new(),
+            moved: |_| Point::new(0.0, 0.0),
+            why: Miss::Unlike,
         }
     }
 }
@@ -55,17 +61,20 @@ impl Engine for Stuck {
             Ok(found) => found,
             Err(why) => return self.news.push(News::FollowingFailed(why.into())),
         };
+        let (moved, why) = (self.moved, self.why);
         let mark = |frame| Mark {
             cov: Cov2::round(if frame == start { 0.0 } else { 0.02 }),
             run: Some(run),
-            ..Mark::by_hand(frame as f64 / 25.0, centre, 5.0)
+            ..Mark::by_hand(
+                frame as f64 / 25.0,
+                centre + moved((frame - start) as f64),
+                5.0,
+            )
         };
         let step = |frame| {
             News::Step(follow::Step {
                 frame,
-                found: (frame < start + found)
-                    .then(|| mark(frame))
-                    .ok_or(Miss::Unlike),
+                found: (frame < start + found).then(|| mark(frame)).ok_or(why),
                 end,
                 picture: Yuv::new(2, 2, vec![0; 6]).unwrap(),
             })
@@ -84,7 +93,11 @@ impl Engine for Stuck {
 
 /// With the clip open at the frame where the object is first clicked.
 fn person_at_start<'a>(size: Vec2, answers: &[Result<usize, &'static str>]) -> Person<'a> {
-    let mut person = Person::with(size, Box::new(Stuck::new(answers)));
+    person_with(size, Stuck::new(answers))
+}
+
+fn person_with<'a>(size: Vec2, engine: Stuck) -> Person<'a> {
+    let mut person = Person::with(size, Box::new(engine));
     person.wait("the clip to open", |p| p.shows_video());
     person.click("Skip");
     for _ in 0..START {
@@ -256,4 +269,106 @@ fn a_refused_click_leaves_its_frame_in_sight() {
     person.click("Mark by hand");
     assert_eq!(person.session().frame(), frame);
     assert_eq!(frames(&person), [START, START + 1]);
+}
+
+/// Where the ball is clicked that then moves down and to the right.
+const CORNER: Point = Point { x: 5.0, y: 4.0 };
+
+/// Someone who follows it through six frames, until it is lost in the last one.
+fn person_who_lost_it<'a>(size: Vec2, moved: fn(f64) -> Point, why: Miss) -> Person<'a> {
+    let engine = Stuck {
+        moved,
+        why,
+        ..Stuck::new(&[Ok(6)])
+    };
+    let mut person = person_with(size, engine);
+    person.wait("its picture", |p| p.window.state().is_up_to_date());
+    person.click_the_circle_at(CORNER);
+    person.wait("tracking to end", |p| p.session().is_settled());
+    let trouble = person.session().trouble().expect("it is lost");
+    assert_eq!(trouble.frame, gap::FRAMES - 1);
+    person
+}
+
+/// What helps against a blur comes after everything there is to do, and all of it shows.
+fn assert_ends_with_blur(person: &Person<'_>, what: &str) {
+    let label = person.window.get_by_label_contains(IF_BLURRED);
+    let words = label.accesskit_node().value().unwrap_or_default();
+    assert!(words.ends_with(IF_BLURRED), "{what}: {words}");
+    let (told, all) = (label.rect(), person.window.ctx.content_rect());
+    assert!(all.contains_rect(told), "{what}: {told:?}");
+}
+
+/// The graph as a pixel on the screen of the laptop, and the least it may be while tracking
+/// is stopped.
+fn assert_graph_has_room(person: &Person<'_>, size: Vec2, what: &str) {
+    let least = if size == LAPTOP { 250.0 } else { 150.0 };
+    let height = LAPTOP.x / size.x * person.graph_height();
+    person::tell(&format!("GRAPH {height} at {size}, {what}"));
+    assert!(height >= least, "{height} at {size}, {what}");
+}
+
+/// The last step is 12.8 pixels, and the radius is 5.
+fn fast(frames: f64) -> Point {
+    Point::new(8.0 * frames, 6.0 * frames + frames * (frames - 1.0) / 2.0)
+}
+
+#[test]
+fn what_helps_against_a_blur_leaves_room_for_the_graph_and_the_buttons() {
+    for (size, why) in [LAPTOP, LAPTOP_AT_200]
+        .into_iter()
+        .flat_map(|size| [Miss::Unlike, Miss::Vague].map(|why| (size, why)))
+    {
+        let mut person = person_who_lost_it(size, fast, why);
+        for curve in [None, Some("Parabola"), Some("Straight line")] {
+            if let Some(curve) = curve {
+                person.click(curve);
+            }
+            let what = format!("{why:?}, {curve:?}");
+            assert!(person.sees("Check the last 5 places before this."));
+            for name in ["Mark by hand", "Finish here"] {
+                person.find(name);
+            }
+            assert_graph_has_room(&person, size, &what);
+            assert_ends_with_blur(&person, &what);
+        }
+        person.click("Finish here");
+        assert!(!person.sees(IF_BLURRED), "at {size}");
+    }
+}
+
+#[test]
+fn nothing_is_said_of_a_blur_after_a_slow_stop() {
+    for size in [LAPTOP_AT_200, LAPTOP] {
+        let slow = |frames| Point::new(4.0 * frames, 4.0 * frames);
+        let person = person_who_lost_it(size, slow, Miss::Unlike);
+        assert!(person.sees("Tracking stopped at"), "at {size}");
+        assert!(!person.sees(IF_BLURRED), "at {size}");
+    }
+}
+
+/// With points from before, the graph is there too.
+#[test]
+fn what_helps_against_a_blur_comes_last_after_a_click_that_finds_no_more() {
+    for (size, why) in [LAPTOP, LAPTOP_AT_200]
+        .into_iter()
+        .flat_map(|size| [Miss::Edge, Miss::Tied, Miss::Unlike, Miss::Vague].map(|why| (size, why)))
+    {
+        let engine = Stuck {
+            why,
+            ..Stuck::new(&[Ok(3), Ok(1)])
+        };
+        let mut person = person_with(size, engine);
+        click_the_ball(&mut person);
+        click_the_ball(&mut person);
+        assert!(person.sees(TAKEN_BACK));
+        person.find("Mark by hand");
+        let what = format!("{why:?}, straight after the click");
+        assert_graph_has_room(&person, size, &what);
+        if matches!(why, Miss::Unlike | Miss::Vague) {
+            assert_ends_with_blur(&person, &what);
+        } else {
+            assert!(!person.sees(IF_BLURRED), "{what}");
+        }
+    }
 }
