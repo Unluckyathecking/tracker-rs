@@ -2999,6 +2999,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "tracker-quit"
+version = "0.1.0"
+dependencies = [
+ "objc2 0.6.5",
+ "objc2-app-kit 0.3.2",
+ "winit",
+]
+
+[[package]]
 name = "type-map"
 version = "0.5.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
