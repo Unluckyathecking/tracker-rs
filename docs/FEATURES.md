@@ -72,7 +72,7 @@ The numbers give the order, not dates. "1" means version 1.
 
 | Tracker feature | Release | How ours will do it |
 | --- | --- | --- |
-| Autotracker | 1 | Click the object, then check the circle that the program shows. Its size is found for you and can be changed. Falls, throws, ramps and collisions often have to be marked by hand |
+| Autotracker | 1 | Check the circle that the program shows, then click in it. Its size is found for you and can be changed. Falls, throws, ramps and collisions often have to be marked by hand |
 | Pausing when the match is poor | 1 | The goal is for ours to stop and say so whenever it is unsure. It does not always do that yet |
 | Marking points by hand | 1 | One click for each point, from the start or where automatic tracking stops. You choose how many frames each click moves on |
 | Several objects in one clip | 1 | Followed or marked one after another. They share one length and one table |
