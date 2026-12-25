@@ -512,6 +512,40 @@ fn work_is_offered_if_the_next_clip_opens_before_it_has_a_name() {
     assert_eq!(place.frames_kept(), [[0, 2]]);
 }
 
+/// Neither copy may take the place of the other.
+#[test]
+fn work_is_offered_if_its_name_was_refused_during_an_older_save() {
+    let _alone = alone();
+    let place = Place::new();
+    let taken = place.0.path().join("taken.motion");
+    std::fs::write(&taken, "").unwrap();
+    let (mut program, is_through) = Program::start_saving(&place, file(&place, true));
+    program.mark(4);
+    program.wait("a copy of it all", |_| place.frames_kept() == [[0, 2, 4]]);
+    let desk = &mut program.person.window.state_mut().desk;
+    desk.open_file(place.video());
+    desk.leave_without_saving();
+    desk.quit();
+    desk.save_and_leave();
+    let question = program.person.question();
+    let desk = &mut program.person.window.state_mut().desk;
+    question.answer(desk, Some(taken.with_extension("")));
+    let told = desk.problem.clone().expect("it is refused");
+    assert!(
+        told.contains("already a file called taken.motion"),
+        "{told}"
+    );
+    program.wait("the next clip", |p| p.window.state().desk.opened() == 2);
+    let both = [vec![0, 2], vec![0, 2, 4]];
+    program.wait("both copies", |_| place.frames_kept() == both);
+    is_through.set(true);
+    program.wait("the older copy to go", |_| {
+        place.frames_kept() == [[0, 2, 4]]
+    });
+    program.close();
+    assert_eq!(place.frames_kept(), [[0, 2, 4]]);
+}
+
 #[test]
 fn nothing_is_promised_where_no_copy_can_be_written() {
     let _alone = alone();
