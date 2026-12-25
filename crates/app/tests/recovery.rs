@@ -120,7 +120,10 @@ impl Engine for Slow {
             return Some(news);
         }
         while let Some(news) = self.engine.news() {
-            let is_of_file = matches!(news, News::Saved { .. } | News::Failed(_));
+            let is_of_file = matches!(
+                news,
+                News::Saved { .. } | News::TableSaved(_) | News::Failed(_)
+            );
             if self.is_through.get() || !is_of_file {
                 return Some(news);
             }
@@ -152,9 +155,8 @@ impl Program {
         }
     }
 
-    /// With two points on their way to `file`. Nothing is heard of it until the cell
-    /// says so.
-    fn start_saving(place: &Place, file: PathBuf) -> (Self, Rc<Cell<bool>>) {
+    /// With two points. Nothing is heard of any file until the cell says so.
+    fn start_slow(place: &Place) -> (Self, Rc<Cell<bool>>) {
         let is_through = Rc::new(Cell::new(false));
         let engine = Slow {
             engine: Native::new(Arc::new(|| {})),
@@ -166,6 +168,12 @@ impl Program {
         program.open(&place.video());
         program.mark(0);
         program.mark(2);
+        (program, is_through)
+    }
+
+    /// With those on their way to `file`.
+    fn start_saving(place: &Place, file: PathBuf) -> (Self, Rc<Cell<bool>>) {
+        let (mut program, is_through) = Self::start_slow(place);
         program.person.window.state_mut().desk.save_to(file);
         program.step();
         (program, is_through)
@@ -198,9 +206,28 @@ impl Program {
         self.step();
     }
 
+    /// The next thing that the user is told, except that the folder cannot be read.
+    fn next_problem(&mut self) -> String {
+        let start = Instant::now();
+        loop {
+            let problem = self.person.window.state_mut().desk.problem.take();
+            if let Some(why) = problem.filter(|why| !why.contains("cannot be reached")) {
+                return why;
+            }
+            assert!(start.elapsed() < Duration::from_secs(60), "nothing is told");
+            sleep(Duration::from_millis(5));
+            self.step();
+        }
+    }
+
     fn open(&mut self, video: &Path) {
         self.person.drop_file(video);
         self.wait("the clip to open", |p| p.shows_video());
+        // Where the folder cannot be read, that may be told by now, over everything else.
+        // Nothing more is told before the next step.
+        let problem = &mut self.person.window.state_mut().desk.problem;
+        problem.take_if(|why| why.contains("cannot be reached"));
+        self.person.look();
         self.person.click("Skip");
     }
 
@@ -214,7 +241,7 @@ impl Program {
 
     /// Take up what is on offer, and find its video.
     fn recover(&mut self, video: &Path) {
-        self.wait("the offer", |p| p.sees("The program stopped before"));
+        self.wait("the offer", |p| p.sees("This may not have been saved"));
         self.person.click("Recover");
         self.wait("the question", |p| p.sees("Find it to carry on"));
         self.person.drop_file(video);
@@ -444,6 +471,65 @@ fn opening_without_waiting_keeps_the_work_until_it_is_saved() {
     }
 }
 
+/// Only what the user asked to save is kept, and not what was changed since.
+#[test]
+fn opening_without_saving_keeps_what_an_earlier_save_may_have_lost() {
+    let _alone = alone();
+    let place = Place::new();
+    let (mut program, is_through) = Program::start_saving(&place, file(&place, false));
+    program.mark(4);
+    program.wait("a copy of it all", |_| place.frames_kept() == [[0, 2, 4]]);
+    program.person.drop_file(&place.video());
+    program.person.click("Open without saving");
+    program.wait("the next clip", |p| p.window.state().desk.opened() == 2);
+    program.wait("the older state", |_| place.frames_kept() == [[0, 2]]);
+    is_through.set(true);
+    let told = program.next_problem();
+    assert!(told.contains("offered the next time"), "{told}");
+    program.close();
+    assert_eq!(place.frames_kept(), [[0, 2]]);
+}
+
+/// The last answer was to save, and the next clip was faster than the dialog.
+#[test]
+fn work_is_offered_if_the_next_clip_opens_before_it_has_a_name() {
+    let _alone = alone();
+    let place = Place::new();
+    let mut program = Program::start(place.copies());
+    program.open(&place.video());
+    program.mark(0);
+    program.mark(2);
+    program.wait("a copy", |_| place.frames_kept() == [[0, 2]]);
+    let desk = &mut program.person.window.state_mut().desk;
+    desk.open_file(place.video());
+    desk.leave_without_saving();
+    desk.quit();
+    desk.save_and_leave();
+    program.wait("the next clip", |p| p.window.state().desk.opened() == 2);
+    let told = program.next_problem();
+    assert!(told.contains("offered the next time"), "{told}");
+    program.close();
+    assert_eq!(place.frames_kept(), [[0, 2]]);
+}
+
+#[test]
+fn nothing_is_promised_where_no_copy_can_be_written() {
+    let _alone = alone();
+    let place = Place::new();
+    // Inside a file there can be no folder.
+    std::fs::write(place.0.path().join("data"), "").unwrap();
+    let (mut program, is_through) = Program::start_saving(&place, file(&place, false));
+    let told = program.next_problem();
+    assert!(told.contains("save often"), "{told}");
+    program.person.drop_file(&place.video());
+    assert!(program.person.sees("Work that was not saved is then lost."));
+    program.person.click("Open without waiting");
+    program.wait("the next clip", |p| p.window.state().desk.opened() == 2);
+    is_through.set(true);
+    let told = program.next_problem();
+    assert!(!told.contains("offered"), "{told}");
+}
+
 #[test]
 fn closing_without_waiting_keeps_the_work_unless_it_is_known_to_be_saved() {
     let _alone = alone();
@@ -464,6 +550,28 @@ fn closing_without_waiting_keeps_the_work_unless_it_is_known_to_be_saved() {
             assert_eq!(place.frames_kept(), [[0, 2]]);
         }
     }
+}
+
+/// "Close without waiting" would lose work that is on its way to no file.
+#[test]
+fn a_table_still_being_written_does_not_hide_that_the_work_has_no_name() {
+    let _alone = alone();
+    let place = Place::new();
+    let (mut program, _is_through) = Program::start_slow(&place);
+    let desk = &mut program.person.window.state_mut().desk;
+    desk.save_table_to(place.0.path().join("throw.csv"));
+    desk.quit();
+    program.person.look();
+    program.person.click("Save");
+    assert!(program.person.sees("Save your work first?"));
+    let desk = &mut program.person.window.state_mut().desk;
+    desk.save_to(file(&place, true));
+    program.person.look();
+    assert!(program.person.sees("Still saving"));
+    program.person.click("Close without waiting");
+    program.step();
+    program.close();
+    assert_eq!(place.frames_kept(), [[0, 2]]);
 }
 
 /// The next clip opens while the user is still to say which version to keep, or before.
@@ -590,7 +698,7 @@ fn work_that_is_not_wanted_now_is_offered_again() {
 
     let mut program = Program::start(place.copies());
     let offers = |program: &Program| program.person.window.state().desk.offered().to_vec();
-    program.wait("the offer", |p| p.sees("The program stopped before"));
+    program.wait("the offer", |p| p.sees("This may not have been saved"));
     assert_eq!(offers(&program).len(), 2);
     // Not finding the video now does not use it up.
     let id = offers(&program)[0].id;
@@ -599,13 +707,13 @@ fn work_that_is_not_wanted_now_is_offered_again() {
     program.person.click("Cancel");
     assert_eq!(offers(&program).len(), 2);
     program.person.click("Not now");
-    assert!(!program.person.sees("The program stopped before"));
+    assert!(!program.person.sees("This may not have been saved"));
     drop(program);
     assert_eq!(recoverable(&place.copies()).unwrap().copies.len(), 2);
 
     // Of two, one is opened and the other stays for the next time.
     let mut program = Program::start(place.copies());
-    program.wait("the offer", |p| p.sees("The program stopped before"));
+    program.wait("the offer", |p| p.sees("This may not have been saved"));
     let id = offers(&program)[0].id;
     program.person.window.state_mut().desk.recover(id);
     program.wait("the question", |p| p.sees("Find it to carry on"));
@@ -618,7 +726,7 @@ fn work_that_is_not_wanted_now_is_offered_again() {
     drop(left.pop());
 
     let mut program = Program::start(place.copies());
-    program.wait("the offer", |p| p.sees("The program stopped before"));
+    program.wait("the offer", |p| p.sees("This may not have been saved"));
     program.person.click("Discard");
     program.person.click("Discard for good");
     program.step();
@@ -642,7 +750,7 @@ fn a_damaged_copy_is_shown_as_that_and_does_not_hide_the_other() {
     place.crash(&project);
 
     let mut program = Program::start(place.copies());
-    program.wait("the offer", |p| p.sees("The program stopped before"));
+    program.wait("the offer", |p| p.sees("This may not have been saved"));
     let offered = program.person.window.state().desk.offered().to_vec();
     let whys = offered.iter().filter_map(|one| one.work.as_ref().err());
     let whys: Vec<_> = whys.collect();
@@ -656,7 +764,7 @@ fn a_damaged_copy_is_shown_as_that_and_does_not_hide_the_other() {
 
     // Nobody but the user removes the other.
     let mut program = Program::start(place.copies());
-    program.wait("the offer", |p| p.sees("The program stopped before"));
+    program.wait("the offer", |p| p.sees("This may not have been saved"));
     let recover = program.person.window.query_by_label("Recover");
     assert!(recover.is_none());
     program.person.click("Discard");
@@ -679,7 +787,7 @@ fn work_on_the_sample_needs_no_video() {
     drop(program);
 
     let mut program = Program::start(place.copies());
-    program.wait("the offer", |p| p.sees("The program stopped before"));
+    program.wait("the offer", |p| p.sees("This may not have been saved"));
     program.person.click("Recover");
     program.wait("the work to open", |p| p.shows_video());
     assert_eq!(program.person.session().project(), &project);
@@ -694,15 +802,8 @@ fn a_place_where_nothing_can_be_written_is_told() {
     program.person.drop_file(&place.video());
     program.wait("the clip to open", |p| p.shows_video());
     program.mark(0);
-    let start = Instant::now();
-    loop {
-        let problem = program.person.window.state_mut().desk.problem.take();
-        if problem.is_some_and(|why| why.contains("save often")) {
-            break;
-        }
-        assert!(start.elapsed() < Duration::from_secs(60), "nothing is told");
-        program.step();
-    }
+    let told = program.next_problem();
+    assert!(told.contains("save often"), "{told}");
     assert!(program.person.session().is_unsaved());
 }
 

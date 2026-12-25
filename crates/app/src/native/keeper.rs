@@ -25,6 +25,8 @@ pub struct Keeper {
     last: Option<Version>,
     /// What was handed over because nobody knew whether it was saved.
     unsure: Vec<Version>,
+    /// Whether the last copy could be written, as far as is known.
+    is_keeping: bool,
     /// What the user has still to be told.
     problem: Option<String>,
 }
@@ -68,6 +70,7 @@ impl Keeper {
             done,
             last: None,
             unsure: Vec::new(),
+            is_keeping: false,
             problem: None,
         };
         let Some(folder) = folder else {
@@ -85,7 +88,10 @@ impl Keeper {
             });
         }));
         match started {
-            Ok(()) => keeper.orders = Some(orders),
+            Ok(()) => {
+                keeper.orders = Some(orders);
+                keeper.is_keeping = true;
+            }
             Err(_) => keeper.problem = Some(not_kept(NO_ROOM)),
         }
         keeper
@@ -123,9 +129,14 @@ impl Keeper {
             match told {
                 Told::LeftBehind(found) => desk.offer(found),
                 Told::OutOfReach(why) => self.problem = Some(why),
-                Told::NotKept(why) => self.problem = Some(not_kept(&why)),
+                Told::NotKept(why) => {
+                    self.is_keeping = false;
+                    self.problem = Some(not_kept(&why));
+                }
+                Told::Kept => self.is_keeping = true,
             }
         }
+        desk.keeps_copies = self.is_keeping;
         // Not over another problem, nor in the middle of a question.
         if desk.problem.is_none() && desk.leaving().is_none() {
             desk.problem = self.problem.take();
@@ -139,6 +150,7 @@ impl Keeper {
             .is_some_and(|to| to.send(order).is_err());
         if lost {
             self.orders = None;
+            self.is_keeping = false;
             self.problem = Some(not_kept(BROKEN));
         }
     }
@@ -194,6 +206,7 @@ mod tests {
             keeper.follow(&mut desk);
             let problem = desk.problem.take().expect("it is told");
             assert!(problem.contains("save often"), "{problem}");
+            assert!(!desk.keeps_copies);
             keeper.follow(&mut desk);
             assert_eq!(desk.problem, None);
         }
