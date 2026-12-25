@@ -21,7 +21,11 @@ const LONGEST_PASTE: usize = 1000;
 
 /// Call this before any box takes the text.
 pub fn drop_long_pastes(ui: &Ui) {
-    let is_long = |event: &Event| matches!(event, Event::Paste(text) if text.len() > LONGEST_PASTE);
+    let is_long = |event: &Event| match event {
+        // On Linux the middle button pastes too.
+        Event::Paste(text) | Event::MiddleClickPaste { text, .. } => text.len() > LONGEST_PASTE,
+        _ => false,
+    };
     ui.input_mut(|input| input.events.retain(|event| !is_long(event)));
 }
 

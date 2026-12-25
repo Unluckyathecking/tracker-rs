@@ -428,7 +428,7 @@ fn pace(ui: &mut Ui, session: &mut Session) {
     let field = DragValue::new(&mut every)
         .range(1..=last)
         // Or the space in "1 2" would be left out, and "1" would count on the way to "12".
-        .custom_parser(|text| text.trim().parse().ok())
+        .custom_parser(|text| text.trim().parse::<u32>().ok().map(f64::from))
         .update_while_editing(false)
         .suffix(noun);
     let field = ui
