@@ -13,7 +13,7 @@ description: Open Physics Tracker is open source under the MIT licence. Read the
 
 <h2>How the measurements are tested</h2>
 <p>To test a measuring tool, you need something whose true value you already know. So the tests make up motions whose exact values are known, some of them drawn as videos, and compare the answers with the truth. A drawn video is easier to follow than a filmed one, so these tests do not show how well the program will follow the object in yours. They also check the ± on distances, speeds and accelerations, in made-up throws where the program is given the exact centre of the ball.</p>
-<p><strong>The ± on g does not hold yet.</strong> In made-up falls, the true value of g was outside the ± too often, so the program does not say how sure it is. Repeat your experiment and compare the spread with the ±. Each ± is 1.96 times the standard error that the program estimates. The <a href="{{repository}}/blob/main/docs/PLAN.md#limits-to-state-in-the-app">list of known limits</a> has the figures.</p>
+<p><strong>The ± on g does not hold yet.</strong> In made-up falls, the true value of g was outside the ± too often, so the program does not say how sure it is. Repeat your experiment and compare the spread with the ±. Each ± is at least 1.96 times the standard error that the program estimates, and more when there are few points or runs. The <a href="{{repository}}/blob/main/docs/PLAN.md#limits-to-state-in-the-app">list of known limits</a> has the figures.</p>
 <p>The <a href="{{repository}}/blob/main/docs/PLAN.md">plan</a> lists the marks it has to reach. Tests run every time the code changes, and anyone can <a href="{{repository}}/actions">see the results</a>.</p>
 
 <h2>Report a problem or suggest something</h2>
