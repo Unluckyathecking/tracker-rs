@@ -110,7 +110,7 @@ fn a_second_object_leaves_the_explanations_open() {
     let is_open = |person: &mut Person<'_>, height: f32| {
         person.window.set_size(vec2(LAPTOP.x, height));
         person.look();
-        person.sees("± gives a 95 % interval")
+        person.sees("± allows for small errors")
     };
     let mut height = LAPTOP.y;
     while is_open(&mut person, height - 8.0) {

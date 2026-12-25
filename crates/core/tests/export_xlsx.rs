@@ -71,9 +71,9 @@ fn the_data_sheet_holds_full_numbers_and_plain_text() {
     let expected = [
         "t / s",
         "y / m",
-        "± y / m (95 %)",
+        "± y / m",
         "v / m s⁻¹",
-        "± v / m s⁻¹ (95 %)",
+        "± v / m s⁻¹",
         "Note",
         "left out",
     ];
@@ -145,7 +145,8 @@ fn the_workbook_says_how_it_was_made() {
     assert_eq!(line("Scale"), "1.00 m is 512.3 pixels");
     assert_eq!(line("Smoothing"), "Not recorded");
     assert_eq!(line("Note"), "=1+1 is only a note");
-    assert!(line("Uncertainty").contains("95 %") && line("Left out").contains("not used"));
+    assert!(line("Uncertainty").starts_with("± allows for small errors"));
+    assert!(line("Left out").contains("not used"));
 }
 
 #[test]

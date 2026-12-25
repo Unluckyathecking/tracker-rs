@@ -34,7 +34,7 @@ pub fn band(plot: &mut PlotUi<'_>, dots: &[Dot], colour: Color32) {
         for part in unbroken(&times) {
             let (low, high) = (&low[part.clone()], &high[part.clone()]);
             plot.add(
-                FilledArea::new("95 % interval", &times[part], low, high)
+                FilledArea::new("±", &times[part], low, high)
                     .fill_color(colour.gamma_multiply(0.22))
                     .allow_hover(false),
             );

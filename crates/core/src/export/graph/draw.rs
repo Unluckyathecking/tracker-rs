@@ -198,9 +198,11 @@ fn key(
     let bars = points.iter().any(|p| p.x.half().or(p.y.half()).is_some());
     let spreads = values.iter().any(|(_, words)| words.contains('±'));
     let note = match (bars, spreads) {
-        (true, true) => "Error bars and ± show 95 % intervals.",
-        (true, false) => "Error bars show 95 % intervals.",
-        (false, true) => "± shows a 95 % interval.",
+        (true, true) => {
+            "Error bars and ± allow for small errors in placing the object and your marks."
+        }
+        (true, false) => "Error bars allow for small errors in placing the object and your marks.",
+        (false, true) => "± allows for small errors in placing the object and your marks.",
         (false, false) => "",
     };
     let mut groups = vec![marks, values];

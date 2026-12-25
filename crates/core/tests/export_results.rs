@@ -291,11 +291,14 @@ fn doubts_are_said_once_wherever_the_curve_is() {
     let page: Vec<String> = page.into_iter().map(|(_, words)| words).collect();
     let warning = format!("Warning: {}", Doubt::Misses);
     for (text, uncertainty) in [
-        (csv(&table, Decimal::Point), "± is half the width"),
-        (clipboard(&table, Decimal::Point), "± is half the width"),
-        (page.join("\n"), "± is half the width"),
-        (draw(&graph), "Error bars show"),
-        (draw(&left_over), "Error bars show"),
+        (csv(&table, Decimal::Point), "± allows for small errors"),
+        (
+            clipboard(&table, Decimal::Point),
+            "± allows for small errors",
+        ),
+        (page.join("\n"), "± allows for small errors"),
+        (draw(&graph), "Error bars allow"),
+        (draw(&left_over), "Error bars allow"),
     ] {
         // The warning, and what ± means for the points.
         let order = [warning.as_str(), uncertainty];
@@ -310,7 +313,7 @@ fn doubts_are_said_once_wherever_the_curve_is() {
         fit.doubts = vec![doubt];
         let table = analysis.table_with_fit(RISE, &fit);
         let text = csv(&table, Decimal::Point);
-        let order = ["± is half the width", &doubt.to_string()].map(|words| text.find(words));
+        let order = ["± allows for small errors", &doubt.to_string()].map(|words| text.find(words));
         assert!(
             order[0].is_some() && order.is_sorted(),
             "{order:?} in {text}"
@@ -399,11 +402,9 @@ fn what_the_scale_leaves_uncertain_is_said_wherever_uncertainties_are() {
         assert_eq!(first.is_some(), has_scale);
         assert!(first.is_none_or(|line| line.contains("font-size=\"15.00\"")));
         let shown = analysis.about_uncertainties();
-        let covers = shown.strip_prefix("± gives a 95 % interval. ").unwrap();
-        assert_eq!(covers.contains(&sentence), has_scale);
+        assert_eq!(shown.contains(&sentence), has_scale);
         let said = about(&table);
-        let start = "Each number in a column headed ± is half the width of a 95 % interval.";
-        assert_eq!(said, format!("{start} {covers}"));
+        assert_eq!(said, shown);
         // Choosing and sorting columns must not lose it.
         let y = Quantity::Y.column();
         let part = table.choose(&[Analysis::TIME_COLUMN, y]).unwrap();

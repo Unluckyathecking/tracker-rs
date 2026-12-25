@@ -61,9 +61,35 @@ pub struct Table {
 /// there is nothing to say.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Coverage {
+    pub tilt: Tilt,
     pub full: String,
     /// One line, for where there is little room.
     pub brief: String,
+}
+
+/// Whether the scale corrects the picture of a camera that was tilted.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Tilt {
+    #[default]
+    NotCorrected,
+    /// By the corners of a rectangle.
+    Corrected,
+    /// By marks on a ruler, which do not show a tilt to its side.
+    AlongRuler,
+}
+
+/// What ± stands for, wherever it is explained.
+pub(crate) fn about_spread(tilt: Tilt) -> String {
+    let camera = match tilt {
+        Tilt::NotCorrected => "moved or was tilted",
+        Tilt::Corrected => "moved",
+        Tilt::AlongRuler => "moved or was turned to one side",
+    };
+    format!(
+        "± allows for small errors in placing the object and your marks. It does not cover an \
+         object followed to the wrong place, a wrong length, or a camera that {camera}. Repeat \
+         the experiment. If the results spread by more than ±, use the spread."
+    )
 }
 
 /// The heading of the column that exports add for [`Table::is_to_check`].
@@ -172,7 +198,7 @@ impl Column {
     pub fn uncertainty_heading(&self) -> Option<String> {
         let mut values = (0..self.len()).filter_map(|row| self.value(row));
         let any = values.any(|v| v.half().is_some() || v.is_not_known());
-        any.then(|| format!("± {} (95 %)", self.heading()))
+        any.then(|| format!("± {}", self.heading()))
     }
 
     fn picked(&self, rows: &[usize]) -> Self {
@@ -292,8 +318,8 @@ impl Table {
     pub(crate) fn about_uncertainties(&self) -> Option<String> {
         let mut columns = self.columns.iter();
         columns.any(|c| c.uncertainty_heading().is_some()).then(|| {
-            let full = &self.coverage.full;
-            let start = "Each number in a column headed ± is half the width of a 95 % interval.";
+            let Coverage { tilt, full, .. } = &self.coverage;
+            let start = about_spread(*tilt);
             format!("{start} {full}").trim_end().to_owned()
         })
     }

@@ -22,6 +22,7 @@ use crate::fit::{Curve, Datum, Doubt, Fit, FitError, fit_runs_from};
 use crate::geom::{Cov2, Measured, Point};
 use crate::kinematics::{FOLLOWED_LINK, State, Vector, place_widening};
 use crate::project::{Axis, FitChoice, Mark, Project, Reason, TrackedObject, not_checked};
+use crate::table::Tilt;
 use marked::Marked;
 use std::collections::BTreeMap;
 use std::f64::consts::TAU;
@@ -121,6 +122,7 @@ pub struct Analysis {
     zero: ZeroError,
     /// The error of a click, in pixels of the video.
     click_error: f64,
+    tilt: Tilt,
     /// Why places are to check, if any are.
     pub reason: Reason,
     /// One sentence on what no uncertainty here covers. Show it in sight beside any value
@@ -151,6 +153,7 @@ impl Project {
                 .unwrap_or(f64::INFINITY),
             marked: Marked::new(self, object)?,
             click_error: self.calibration.click_error(),
+            tilt: show::tilt(&self.calibration),
             reason: object.reason(),
             not_covered: self.not_covered(),
             distance_doubt: self.distance_doubt(),

@@ -172,7 +172,7 @@ fn a_tape_is_saved_with_the_project_and_put_in_the_table() {
     let text = std::fs::read_to_string(&table).unwrap();
     let lines: Vec<&str> = text.lines().collect();
     assert_eq!(lines.len(), person.session().analysis().rows.len() + 1);
-    assert!(lines[0].contains("Tape 1 / m") && lines[0].contains("± Tape 1 / m (95 %)"));
+    assert!(lines[0].contains("Tape 1 / m") && lines[0].contains("\"± Tape 1 / m\""));
     assert!(!text.contains("95 %"), "{text}");
     // The window is not there to say it.
     assert!(text.contains("or something nearer to the camera or further away"));
