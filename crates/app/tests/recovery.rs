@@ -120,7 +120,10 @@ impl Engine for Slow {
             return Some(news);
         }
         while let Some(news) = self.engine.news() {
-            let is_of_file = matches!(news, News::Saved { .. } | News::Failed(_));
+            let is_of_file = matches!(
+                news,
+                News::Saved { .. } | News::TableSaved(_) | News::Failed(_)
+            );
             if self.is_through.get() || !is_of_file {
                 return Some(news);
             }
@@ -152,9 +155,8 @@ impl Program {
         }
     }
 
-    /// With two points on their way to `file`. Nothing is heard of it until the cell
-    /// says so.
-    fn start_saving(place: &Place, file: PathBuf) -> (Self, Rc<Cell<bool>>) {
+    /// With two points. Nothing is heard of any file until the cell says so.
+    fn start_slow(place: &Place) -> (Self, Rc<Cell<bool>>) {
         let is_through = Rc::new(Cell::new(false));
         let engine = Slow {
             engine: Native::new(Arc::new(|| {})),
@@ -166,6 +168,12 @@ impl Program {
         program.open(&place.video());
         program.mark(0);
         program.mark(2);
+        (program, is_through)
+    }
+
+    /// With those on their way to `file`.
+    fn start_saving(place: &Place, file: PathBuf) -> (Self, Rc<Cell<bool>>) {
+        let (mut program, is_through) = Self::start_slow(place);
         program.person.window.state_mut().desk.save_to(file);
         program.step();
         (program, is_through)
@@ -542,6 +550,28 @@ fn closing_without_waiting_keeps_the_work_unless_it_is_known_to_be_saved() {
             assert_eq!(place.frames_kept(), [[0, 2]]);
         }
     }
+}
+
+/// "Close without waiting" would lose work that is on its way to no file.
+#[test]
+fn a_table_still_being_written_does_not_hide_that_the_work_has_no_name() {
+    let _alone = alone();
+    let place = Place::new();
+    let (mut program, _is_through) = Program::start_slow(&place);
+    let desk = &mut program.person.window.state_mut().desk;
+    desk.save_table_to(place.0.path().join("throw.csv"));
+    desk.quit();
+    program.person.look();
+    program.person.click("Save");
+    assert!(program.person.sees("Save your work first?"));
+    let desk = &mut program.person.window.state_mut().desk;
+    desk.save_to(file(&place, true));
+    program.person.look();
+    assert!(program.person.sees("Still saving"));
+    program.person.click("Close without waiting");
+    program.step();
+    program.close();
+    assert_eq!(place.frames_kept(), [[0, 2]]);
 }
 
 /// The next clip opens while the user is still to say which version to keep, or before.

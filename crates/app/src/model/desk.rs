@@ -60,6 +60,9 @@ struct Saving {
     failed: Option<String>,
 }
 
+/// Told once the clip is no longer open.
+const TOO_LATE: &str = "Not saved: another clip has been opened since.";
+
 /// Follows what went wrong with a file, once the clip is no longer open.
 const LATER: &str = "The work is offered the next time the program starts.";
 
@@ -180,9 +183,11 @@ impl Desk {
         Some(next.leaves_behind())
     }
 
-    /// Whether that is only waiting for files to be written.
+    /// Whether that is only waiting for files to be written. Work that is in none of
+    /// them is still asked about.
     pub fn is_waiting_to_leave(&self) -> bool {
-        self.leaving.is_some() && self.leave_after_saving && !self.writing.is_empty()
+        let is_written = !self.has_unsaved_work() || self.is_being_saved();
+        self.leaving.is_some() && self.leave_after_saving && !self.writing.is_empty() && is_written
     }
 
     /// The project's file, if something else has changed it and the user has to say
@@ -428,7 +433,12 @@ impl Desk {
 
     /// Nothing was written, and this is why. A question about unsaved work stays open.
     pub fn refuse_to_save(&mut self, why: String) {
-        self.asks_where = false;
+        let is_unnamed = std::mem::take(&mut self.asks_where);
+        let last = self.last_save.as_ref();
+        if is_unnamed && last.is_none_or(|save| save.failed.is_some()) {
+            // The next clip may open before the user has chosen another name.
+            self.last_save = self.save_of_now(Some(TOO_LATE.into()));
+        }
         self.leave_after_saving = false;
         self.problem = Some(why);
     }
@@ -517,11 +527,10 @@ impl Desk {
                 self.requests.retain(|request| !request.is_to_save());
                 if self.requests.len() < asked {
                     self.stay();
-                    let why = "Not saved: another clip has been opened since.";
                     self.problem = Some(if self.asks_where && self.has_unsaved_work() {
-                        self.and_later(why)
+                        self.and_later(TOO_LATE)
                     } else {
-                        why.into()
+                        TOO_LATE.into()
                     });
                 }
                 self.let_go();
@@ -604,16 +613,19 @@ impl Desk {
     /// The open clip goes before the user has said where to save it. Whatever was
     /// answered before that, the last answer was to save.
     fn let_go_unnamed(&mut self) {
-        if !std::mem::take(&mut self.asks_where) {
-            return;
+        if std::mem::take(&mut self.asks_where) {
+            self.unsure.extend(self.save_of_now(None));
         }
-        let unsaved = self.unsaved_work();
-        let save = unsaved.map(|(version, project)| Saving {
+    }
+
+    /// A save of the unsaved work, although it is on its way to no file.
+    fn save_of_now(&self, failed: Option<String>) -> Option<Saving> {
+        let (version, project) = self.unsaved_work()?;
+        Some(Saving {
             version,
             project: Box::new(project.clone()),
-            failed: None,
-        });
-        self.unsure.extend(save);
+            failed,
+        })
     }
 
     /// A save did not work. Gives what to tell the user.
@@ -1001,6 +1013,144 @@ mod tests {
             let why = desk.problem.take().expect("it is said");
             assert!(why.starts_with("Not saved"), "{why}");
             assert_eq!(why.ends_with(LATER), keeps_copies, "{why}");
+        }
+    }
+
+    /// The next run of the experiment, chosen while this one is open.
+    fn choose_another(desk: &mut Desk, engine: &mut Fake) {
+        let session = desk.session_mut().unwrap();
+        session.ask_for_another("lamp", &vec![1, 2]).unwrap();
+        desk.exchange(engine, &mut Pictures::default());
+        assert_eq!(desk.take_requests(), [Request::AskForAnother]);
+        desk.open_another("second.mp4".into());
+    }
+
+    #[test]
+    fn a_run_that_got_no_name_in_time_is_kept() {
+        let (mut desk, mut engine) = desk_with_clip();
+        change(&mut desk);
+        let (version, project) = desk.unsaved_work().unwrap();
+        let project = project.clone();
+        choose_another(&mut desk, &mut engine);
+        desk.leave_without_saving();
+        desk.quit();
+        desk.save_and_leave();
+        assert_eq!(desk.take_requests(), [Request::AskWhereToSave]);
+        engine.news.push_back(News::Opened(Box::new(opened())));
+        desk.exchange(&mut engine, &mut Pictures::default());
+        let unsure: Vec<_> = desk.unsure().collect();
+        assert_eq!(unsure, [(version, &project)]);
+        // The next one still starts with what came along.
+        let next = desk.session().unwrap();
+        assert_eq!(next.part::<Vec<i32>>("lamp").unwrap(), [1, 2]);
+    }
+
+    /// Such as one that is taken.
+    #[test]
+    fn work_whose_name_was_refused_is_kept_if_the_next_clip_opens() {
+        for gives_up in [false, true] {
+            let (mut desk, mut engine) = desk_with_clip();
+            desk.keeps_copies = true;
+            change(&mut desk);
+            desk.open_file("other.mp4".into());
+            desk.leave_without_saving();
+            desk.quit();
+            desk.save_and_leave();
+            assert_eq!(desk.take_requests(), [Request::AskWhereToSave]);
+            desk.refuse_to_save("Not saved: there is already such a file.".into());
+            assert_eq!(desk.leaving(), Some(&Leaving::Quit));
+            if gives_up {
+                desk.stay();
+                desk.open_file("third.mp4".into());
+                desk.leave_without_saving();
+            }
+            engine.news.push_back(News::Opened(Box::new(opened())));
+            desk.exchange(&mut engine, &mut Pictures::default());
+            assert_eq!(desk.unsure().count(), usize::from(!gives_up));
+            let told = desk.problem.take();
+            let kept = format!("{TOO_LATE} {LATER}");
+            assert_eq!(told, (!gives_up).then_some(kept));
+        }
+    }
+
+    #[test]
+    fn a_table_being_written_does_not_stand_for_the_work() {
+        for to in [Leaving::Quit, Leaving::Sample] {
+            let (mut desk, mut engine) = desk_with_clip();
+            change(&mut desk);
+            desk.save_table_to("a.csv".into());
+            desk.leave(to.clone());
+            desk.save_and_leave();
+            // The work has no name yet, so not to wait would lose it.
+            assert!(!desk.is_waiting_to_leave());
+            assert_eq!(desk.leaving(), Some(&to));
+            desk.save_to("mine.motion".into());
+            assert!(desk.is_waiting_to_leave());
+            desk.leave_without_saving();
+            engine.news.push_back(News::Opened(Box::new(opened())));
+            desk.exchange(&mut engine, &mut Pictures::default());
+            assert_eq!(desk.unsure().count(), 1, "{to:?}");
+        }
+    }
+
+    #[test]
+    fn an_older_save_does_not_stand_for_the_work() {
+        let (mut desk, _) = desk_with_clip();
+        change(&mut desk);
+        desk.save_to("mine.motion".into());
+        desk.quit();
+        assert!(desk.is_waiting_to_leave());
+        // As following does, which goes on meanwhile.
+        desk.session_mut().unwrap().set_window(15);
+        assert!(!desk.is_waiting_to_leave());
+        desk.save_and_leave();
+        assert_eq!(desk.take_requests(), [Request::AskWhereToSave]);
+        assert!(!desk.is_waiting_to_leave());
+        assert_eq!(desk.leaving(), Some(&Leaving::Quit));
+    }
+
+    #[test]
+    fn a_table_does_not_keep_a_question_about_the_clip_before() {
+        let (mut desk, mut engine) = desk_with_clip();
+        change(&mut desk);
+        desk.save_table_to("a.csv".into());
+        desk.open_file("other.mp4".into());
+        desk.leave_without_saving();
+        desk.quit();
+        desk.save_and_leave();
+        assert_eq!(desk.take_requests(), [Request::AskWhereToSave]);
+        engine.news.push_back(News::Opened(Box::new(opened())));
+        desk.exchange(&mut engine, &mut Pictures::default());
+        assert_eq!(desk.leaving(), None);
+        assert_eq!(desk.unsure().count(), 1);
+        engine.news.push_back(News::TableSaved("a.csv".into()));
+        desk.exchange(&mut engine, &mut Pictures::default());
+        assert!(desk.take_requests().is_empty());
+    }
+
+    /// The next run and recovered work are unsaved from the start.
+    #[test]
+    fn a_save_of_the_clip_before_does_not_stand_for_the_next() {
+        for recovered in [None, Some(4)] {
+            let (mut desk, mut engine) = desk_with_clip();
+            change(&mut desk);
+            desk.save_to("mine.motion".into());
+            choose_another(&mut desk, &mut engine);
+            desk.leave_without_saving();
+            desk.quit();
+            assert!(desk.is_waiting_to_leave());
+            let next = Opened {
+                recovered,
+                ..opened()
+            };
+            engine.news.push_back(News::Opened(Box::new(next)));
+            desk.exchange(&mut engine, &mut Pictures::default());
+            assert!(!desk.is_waiting_to_leave(), "{recovered:?}");
+            assert_eq!(desk.leaving(), Some(&Leaving::Quit));
+            save_done(&mut engine);
+            desk.exchange(&mut engine, &mut Pictures::default());
+            assert_eq!(desk.leaving(), Some(&Leaving::Quit));
+            assert!(!desk.may_quit() && desk.take_requests().is_empty());
         }
     }
 
