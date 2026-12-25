@@ -510,7 +510,6 @@ fn length(ui: &mut Ui, session: &mut Session, screen: &mut Screen) -> Result<(),
     let field = TextEdit::singleline(&mut session.length_text)
         .id_salt("length")
         .hint_text("e.g. 0.3")
-        .char_limit(40)
         .desired_width(64.0)
         .margin(Margin::symmetric(8, 6));
     let field = ui.add(field).accessible_name("Length");

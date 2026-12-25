@@ -16,7 +16,8 @@ pub fn fits(ui: &Ui, text: &str, font: FontId, width: f32) -> bool {
 }
 
 /// The longest text to paste, in bytes. Far more would hold the window up while it is
-/// drawn, and no box here needs it.
+/// drawn, and no box here needs it. A shorter one goes in whole: a limit on a box for a
+/// number would cut it, and what is left could be another number.
 const LONGEST_PASTE: usize = 1000;
 
 /// Call this before any box takes the text.

@@ -293,7 +293,7 @@ fn field(
 ) -> Response {
     let edge = Stroke::new(1.0, palette(ui).line);
     ui.visuals_mut().widgets.inactive.bg_stroke = edge;
-    let text = TextEdit::singleline(&mut other.text).char_limit(40);
+    let text = TextEdit::singleline(&mut other.text);
     let field = ui.add(looks(text));
     if std::mem::take(&mut other.wants_keyboard) {
         field.request_focus();

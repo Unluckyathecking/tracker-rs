@@ -2,10 +2,17 @@
 
 use super::*;
 use eframe::egui::Event;
+use tracker_app::model::Unit;
 
 fn paste(person: &mut Person<'_>, text: &str) {
     person.window.event(Event::Paste(text.into()));
     person.look();
+}
+
+/// In place of all that is in the box.
+fn paste_over(person: &mut Person<'_>, text: &str) {
+    person.press_with(Modifiers::COMMAND, Key::A);
+    paste(person, text);
 }
 
 #[test]
@@ -69,10 +76,46 @@ fn a_huge_paste_does_not_reach_a_box() {
     person.drag_on_video(RULE.0, RULE.1);
     paste(&mut person, "0.75");
     assert_eq!(person.session().length_text, "0.75");
-    paste(&mut person, &"1".repeat(1_000_000));
+    paste_over(&mut person, &"1".repeat(1_000_000));
     assert_eq!(person.session().length_text, "0.75");
-    paste(&mut person, &"1".repeat(100));
-    assert_eq!(person.session().length_text.len(), 40);
+}
+
+/// Part of a number may be another number.
+#[test]
+fn a_long_length_is_pasted_whole_or_refused() {
+    let mut person = Person::at(LAPTOP);
+    open_sample(&mut person);
+    person.drag_on_video(RULE.0, RULE.1);
+    let texts = [
+        format!("30.{} cm", "0".repeat(40)),
+        format!("{}12.5", " ".repeat(38)),
+        format!("0.30{}0.40", "\n".repeat(36)),
+    ];
+    let read = texts.map(|text| {
+        paste_over(&mut person, &text);
+        person.session().typed_length().ok()
+    });
+    let (cm, m) = (Unit::Centimetres, Unit::Metres);
+    assert_eq!(read, [Some((30.0, cm)), Some((12.5, m)), None]);
+}
+
+#[test]
+fn a_long_filming_speed_is_pasted_whole_or_refused() {
+    let mut person = Person::at(LAPTOP);
+    open_sample(&mut person);
+    let texts = [
+        format!("24{}50", "\n".repeat(40)),
+        format!("{}240", " ".repeat(38)),
+        format!("30.{} km", "0".repeat(40)),
+    ];
+    let taken = texts.map(|text| {
+        person.click("Other speed, in frames a second");
+        paste_over(&mut person, &text);
+        person.press(Key::Enter);
+        person.session().project().filmed_at
+    });
+    // What is refused leaves the speed as it was.
+    assert_eq!(taken, [None, Some(240.0), Some(240.0)]);
 }
 
 /// As Linux does with whatever is selected in any program.
