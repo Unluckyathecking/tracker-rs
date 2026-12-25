@@ -8,6 +8,7 @@ use egui_kittest::kittest::{AccessKitNode, NodeT, Queryable};
 use person::sample::{go_to, graph_the_sample};
 use person::{LAPTOP, LAPTOP_AT_200, Person};
 use std::path::{Path, PathBuf};
+use tempfile::tempdir;
 use tracker_app::model::{Aim, Step};
 use tracker_core::demo;
 use tracker_core::geom::Point;
@@ -38,13 +39,6 @@ fn second_throw(folder: &Path) -> PathBuf {
     });
     encode(&path, 60.0, Codec::Mpeg4 { quality: 3 }, None, pictures).unwrap();
     path
-}
-
-/// A folder of its own for each test.
-fn folder(name: &str) -> PathBuf {
-    let folder = std::env::temp_dir().join(format!("tracker-{name}-{}", std::process::id()));
-    std::fs::create_dir_all(&folder).unwrap();
-    folder
 }
 
 fn take_tool(person: &mut Person<'_>) {
@@ -89,8 +83,8 @@ fn average() -> f64 {
 
 #[test]
 fn the_next_clip_needs_only_a_look_at_the_line_and_a_click() {
-    let folder = folder("repeats");
-    let clip = second_throw(&folder);
+    let folder = tempdir().unwrap();
+    let clip = second_throw(folder.path());
     for size in [LAPTOP_AT_200, LAPTOP] {
         let mut person = Person::at(size);
         first_run(&mut person);
@@ -142,7 +136,6 @@ fn the_next_clip_needs_only_a_look_at_the_line_and_a_click() {
         person.press(Key::Escape);
         person.find("What to draw");
     }
-    std::fs::remove_dir_all(&folder).unwrap();
 }
 
 /// The tool must not take one of them without a word.
@@ -172,8 +165,8 @@ fn a_clip_with_a_second_object_says_that_it_is_no_run_yet() {
 /// A straight line through a fall. The panel has no ± anywhere then.
 #[test]
 fn an_average_of_curves_that_miss_their_points_has_no_plus_or_minus() {
-    let folder = folder("repeats-misses");
-    let clip = second_throw(&folder);
+    let folder = tempdir().unwrap();
+    let clip = second_throw(folder.path());
     let mut person = Person::at(LAPTOP);
     graph_the_sample(&mut person);
     person.click("Straight line");
@@ -200,8 +193,6 @@ fn an_average_of_curves_that_miss_their_points_has_no_plus_or_minus() {
     // The average and both runs.
     assert_eq!(person.window.query_all_by(ends).count(), 3);
     assert!(!person.sees("±"));
-    drop(person);
-    std::fs::remove_dir_all(&folder).unwrap();
 }
 
 /// Go on from a run with tilted axes and slow motion, which the next clip asks about.
@@ -221,8 +212,8 @@ fn go_on_with_old_axes(person: &mut Person<'_>, clip: &Path) {
 /// The longest question there is leaves room for the length and its button.
 #[test]
 fn axes_and_slow_motion_from_the_last_clip_are_asked_about() {
-    let folder = folder("repeats-axes");
-    let clip = second_throw(&folder);
+    let folder = tempdir().unwrap();
+    let clip = second_throw(folder.path());
     for size in [LAPTOP_AT_200, LAPTOP] {
         let mut person = Person::at(size);
         go_on_with_old_axes(&mut person, &clip);
@@ -237,14 +228,13 @@ fn axes_and_slow_motion_from_the_last_clip_are_asked_about() {
         person.click("Set length");
         assert_eq!(person.session().step(), Step::Object);
     }
-    std::fs::remove_dir_all(&folder).unwrap();
 }
 
 /// The question gets shorter at the first movement, which leaves more room for the video.
 #[test]
 fn a_new_line_begins_and_ends_where_it_was_drawn() {
-    let folder = folder("repeats-redrawn");
-    let clip = second_throw(&folder);
+    let folder = tempdir().unwrap();
+    let clip = second_throw(folder.path());
     let ends = [170.0, 430.0].map(|y| Point::new(131.0, y));
     for size in [LAPTOP_AT_200, LAPTOP] {
         let mut person = Person::at(size);
@@ -259,14 +249,13 @@ fn a_new_line_begins_and_ends_where_it_was_drawn() {
         assert!(a.distance(ends[0]) < 0.01, "{a:?} at {size}");
         assert!(b.distance(ends[1]) < 0.01, "{b:?} at {size}");
     }
-    std::fs::remove_dir_all(&folder).unwrap();
 }
 
 /// No mouse at all.
 #[test]
 fn the_next_clip_can_be_done_with_the_keyboard() {
-    let folder = folder("repeats-keys");
-    let clip = second_throw(&folder);
+    let folder = tempdir().unwrap();
+    let clip = second_throw(folder.path());
     let mut person = Person::at(LAPTOP);
     first_run(&mut person);
     person.tab_to("Another run like this");
@@ -292,13 +281,12 @@ fn the_next_clip_can_be_done_with_the_keyboard() {
     person.tab_to("Run 2, this clip");
     person.press(Key::Enter);
     assert!(person.sees("Left out: Run 2."));
-    std::fs::remove_dir_all(&folder).unwrap();
 }
 
 #[test]
 fn the_runs_are_saved_with_the_last_clip() {
-    let folder = folder("repeats-saved");
-    let clip = second_throw(&folder);
+    let folder = tempdir().unwrap();
+    let clip = second_throw(folder.path());
     let mut person = Person::at(LAPTOP);
     first_run(&mut person);
     person.click("Another run like this");
@@ -307,7 +295,7 @@ fn the_runs_are_saved_with_the_last_clip() {
     // The first run gets a file of its own, and the next clip opens after that.
     person.click("Save");
     let question = person.question();
-    let first = folder.join("first throw.motion");
+    let first = folder.path().join("first throw.motion");
     person.answer(question, &first);
     wait_for_second(&mut person, &clip);
     person.click("Set length");
@@ -319,7 +307,7 @@ fn the_runs_are_saved_with_the_last_clip() {
     assert_eq!(first.objects[0].marks.len(), demo::FRAMES);
     assert_eq!(first.tools.len(), 0);
     // The file dialog that the window has asked for.
-    let file = folder.join("second throw.motion");
+    let file = folder.path().join("second throw.motion");
     let desk = &mut person.window.state_mut().desk;
     desk.save_to(file.clone());
     person.wait("saving", |p| !p.session().is_unsaved());
@@ -332,16 +320,14 @@ fn the_runs_are_saved_with_the_last_clip() {
     take_tool(&mut person);
     assert_eq!(number(&person, "m s⁻²"), before);
     assert!(person.sees("Earlier runs are as they were"));
-    drop(person);
-    std::fs::remove_dir_all(&folder).unwrap();
 }
 
 /// A wrong clip must not be the end of the list.
 #[test]
 fn a_wrong_clip_can_be_passed_over() {
-    let folder = folder("repeats-wrong");
-    let clip = second_throw(&folder);
-    let wrong = folder.join("wrong clip.mp4");
+    let folder = tempdir().unwrap();
+    let clip = second_throw(folder.path());
+    let wrong = folder.path().join("wrong clip.mp4");
     std::fs::copy(&clip, &wrong).unwrap();
     let mut person = Person::at(LAPTOP_AT_200);
     first_run(&mut person);
@@ -366,6 +352,4 @@ fn a_wrong_clip_can_be_passed_over() {
     take_tool(&mut person);
     assert!(person.sees("Average of 2 runs"));
     assert!(person.sees("sample throw.mp4") && !person.sees("wrong clip.mp4"));
-    drop(person);
-    std::fs::remove_dir_all(&folder).unwrap();
 }

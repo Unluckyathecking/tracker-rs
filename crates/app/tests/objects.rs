@@ -8,7 +8,7 @@ mod person;
 use eframe::egui::{Event, Key, Modifiers, Popup, pos2, vec2};
 use egui_kittest::kittest::Queryable;
 use person::{LAPTOP, LAPTOP_AT_200, Person};
-use std::path::PathBuf;
+use tempfile::tempdir;
 use tracker_app::model::{Aim, Step, Tool};
 use tracker_core::geom::Point;
 
@@ -21,12 +21,6 @@ fn places(t: f64) -> [Point; 2] {
         Point::new(120.0 + 330.0 * t, 200.0),
         Point::new(500.0 - 210.0 * t, 330.0),
     ]
-}
-
-fn new_folder(name: &str) -> PathBuf {
-    let folder = std::env::temp_dir().join(format!("objects-{name}-{}", std::process::id()));
-    std::fs::create_dir_all(&folder).unwrap();
-    folder
 }
 
 /// Open the clip and follow the first ball to its graph.
@@ -67,8 +61,8 @@ fn assert_both_are_right(person: &Person<'_>) {
 
 #[test]
 fn a_second_object_takes_two_clicks() {
-    let folder = new_folder("two");
-    let clip = balls::two_balls(&folder, FRAMES, places);
+    let folder = tempdir().unwrap();
+    let clip = balls::two_balls(folder.path(), FRAMES, places);
     for size in [LAPTOP_AT_200, LAPTOP] {
         let mut person = Person::at(size);
         follow_one(&mut person, &clip);
@@ -97,14 +91,13 @@ fn a_second_object_takes_two_clicks() {
             assert!(height >= 250.0, "{height} at {size} with {curve:?}");
         }
     }
-    std::fs::remove_dir_all(&folder).unwrap();
 }
 
 /// The row of names must not close what was open with one object.
 #[test]
 fn a_second_object_leaves_the_explanations_open() {
-    let folder = new_folder("open");
-    let clip = balls::two_balls(&folder, FRAMES, places);
+    let folder = tempdir().unwrap();
+    let clip = balls::two_balls(folder.path(), FRAMES, places);
     let mut person = Person::at(LAPTOP);
     follow_one(&mut person, &clip);
     let is_open = |person: &mut Person<'_>, height: f32| {
@@ -140,13 +133,12 @@ fn a_second_object_leaves_the_explanations_open() {
     assert!(!person.sees(rest));
     person.click("More detail");
     assert!(person.sees(rest));
-    std::fs::remove_dir_all(&folder).unwrap();
 }
 
 #[test]
 fn objects_are_chosen_named_hidden_and_removed() {
-    let folder = new_folder("menu");
-    let clip = balls::two_balls(&folder, FRAMES, places);
+    let folder = tempdir().unwrap();
+    let clip = balls::two_balls(folder.path(), FRAMES, places);
     for size in [LAPTOP_AT_200, LAPTOP] {
         let mut person = Person::at(size);
         follow_both(&mut person, &clip);
@@ -196,14 +188,13 @@ fn objects_are_chosen_named_hidden_and_removed() {
         assert_eq!(names(&person), ["Trolley", "Object B"]);
         assert_both_are_right(&person);
     }
-    std::fs::remove_dir_all(&folder).unwrap();
 }
 
 /// It ends the typing, and is no yes to the circle that was on show before.
 #[test]
 fn enter_after_a_name_begins_no_tracking() {
-    let folder = new_folder("enter");
-    let clip = balls::two_balls(&folder, FRAMES, places);
+    let folder = tempdir().unwrap();
+    let clip = balls::two_balls(folder.path(), FRAMES, places);
     let mut person = Person::at(LAPTOP);
     follow_both(&mut person, &clip);
     person.click("It went wrong here");
@@ -221,15 +212,14 @@ fn enter_after_a_name_begins_no_tracking() {
     assert!(session.is_asking() && session.is_settled());
     assert_eq!(session.object().marks.len(), points);
     assert!(person.sees(" Trolley?"), "asks about it by its name");
-    std::fs::remove_dir_all(&folder).unwrap();
 }
 
 /// Clicking the other object's points on the graph chooses it, unless the next click is
 /// for something else. That one would land on the wrong object.
 #[test]
 fn a_click_on_the_graph_chooses_the_object_there() {
-    let folder = new_folder("graph");
-    let clip = balls::two_balls(&folder, FRAMES, places);
+    let folder = tempdir().unwrap();
+    let clip = balls::two_balls(folder.path(), FRAMES, places);
     let mut person = Person::at(LAPTOP);
     follow_both(&mut person, &clip);
     let graph = person.window.get_by(|node| {
@@ -275,14 +265,13 @@ fn a_click_on_the_graph_chooses_the_object_there() {
     person.click("Done");
     person.click_at(at);
     assert_eq!(person.session().chosen_object().place, 0);
-    std::fs::remove_dir_all(&folder).unwrap();
 }
 
 #[test]
 fn both_objects_are_undone_saved_and_opened_again() {
-    let folder = new_folder("saved");
-    let clip = balls::two_balls(&folder, FRAMES, places);
-    let file = folder.join("balls.motion");
+    let folder = tempdir().unwrap();
+    let clip = balls::two_balls(folder.path(), FRAMES, places);
+    let file = folder.path().join("balls.motion");
     let mut person = Person::at(LAPTOP);
     follow_both(&mut person, &clip);
     person.press_with(Modifiers::COMMAND, Key::Z);
@@ -298,7 +287,7 @@ fn both_objects_are_undone_saved_and_opened_again() {
     let question = person.question();
     person.answer(question, &file);
     person.wait("saving", |p| !p.session().is_unsaved());
-    let table = folder.join("balls.csv");
+    let table = folder.path().join("balls.csv");
     person.click("Menu");
     person.click("Save table for a spreadsheet…");
     let question = person.question();
@@ -324,8 +313,8 @@ fn both_objects_are_undone_saved_and_opened_again() {
 /// The menu is for the whole graph and table, and not only for the object that is chosen.
 #[test]
 fn another_unit_is_for_both_objects() {
-    let folder = new_folder("unit");
-    let clip = balls::two_balls(&folder, FRAMES, places);
+    let folder = tempdir().unwrap();
+    let clip = balls::two_balls(folder.path(), FRAMES, places);
     for size in [LAPTOP_AT_200, LAPTOP] {
         let mut person = Person::at(size);
         follow_both(&mut person, &clip);
@@ -342,7 +331,7 @@ fn another_unit_is_for_both_objects() {
             assert!((more / one / 1000.0 - 1.0).abs() < 1e-6, "{one} {more}");
         }
 
-        let table = folder.join(format!("balls-{}.csv", size.x));
+        let table = folder.path().join(format!("balls-{}.csv", size.x));
         let desk = &mut person.window.state_mut().desk;
         desk.save_table_to(table.clone());
         person.wait("all of the table", |_| {
@@ -356,14 +345,13 @@ fn another_unit_is_for_both_objects() {
         person.press_with(Modifiers::COMMAND, Key::Z);
         assert_eq!(last(&person), before);
     }
-    std::fs::remove_dir_all(&folder).unwrap();
 }
 
 /// No mouse at all, from the first graph on.
 #[test]
 fn objects_can_be_chosen_and_changed_with_the_keyboard() {
-    let folder = new_folder("keys");
-    let clip = balls::two_balls(&folder, FRAMES, places);
+    let folder = tempdir().unwrap();
+    let clip = balls::two_balls(folder.path(), FRAMES, places);
     let mut person = Person::at(LAPTOP_AT_200);
     follow_both(&mut person, &clip);
     person.tab_to("Object A");
@@ -377,7 +365,6 @@ fn objects_can_be_chosen_and_changed_with_the_keyboard() {
     person.tab_to("Add another object");
     person.press(Key::Enter);
     assert_eq!(person.session().step(), Step::Object);
-    std::fs::remove_dir_all(&folder).unwrap();
 }
 
 fn choose_here(person: &mut Person<'_>, frame: usize, name: &str) {
@@ -399,8 +386,8 @@ fn on_graph(person: &Person<'_>) -> [Vec<usize>; 2] {
 
 #[test]
 fn a_part_of_the_clip_holds_for_both_objects() {
-    let folder = new_folder("part");
-    let clip = balls::two_balls(&folder, FRAMES, places);
+    let folder = tempdir().unwrap();
+    let clip = balls::two_balls(folder.path(), FRAMES, places);
     for size in [LAPTOP_AT_200, LAPTOP] {
         let mut person = Person::at(size);
         follow_one(&mut person, &clip);
@@ -431,7 +418,7 @@ fn a_part_of_the_clip_holds_for_both_objects() {
             let left_out = Vec::from_iter(left_out);
             assert_eq!(drawn::points(&person, object, false), left_out, "{object}");
         }
-        let table = folder.join(format!("{}.csv", size.x));
+        let table = folder.path().join(format!("{}.csv", size.x));
         person.window.state_mut().desk.save_table_to(table.clone());
         person.wait("the table", |_| {
             std::fs::read_to_string(&table).is_ok_and(|text| text.lines().count() > part.len())
@@ -441,14 +428,13 @@ fn a_part_of_the_clip_holds_for_both_objects() {
         person.click("Undo");
         assert_eq!(on_graph(&person)[1], Vec::from_iter(10..=30), "at {size}");
     }
-    std::fs::remove_dir_all(&folder).unwrap();
 }
 
 /// It is for the menu, whichever one that is.
 #[test]
 fn a_click_on_the_video_that_closes_a_menu_moves_no_point() {
-    let folder = new_folder("menus");
-    let clip = balls::two_balls(&folder, FRAMES, places);
+    let folder = tempdir().unwrap();
+    let clip = balls::two_balls(folder.path(), FRAMES, places);
     let mut person = Person::at(LAPTOP);
     follow_both(&mut person, &clip);
     person.click("Move point");
@@ -464,5 +450,4 @@ fn a_click_on_the_video_that_closes_a_menu_moves_no_point() {
     }
     person.click_on_video(aside);
     assert_ne!(person.session().project(), &before);
-    std::fs::remove_dir_all(&folder).unwrap();
 }
