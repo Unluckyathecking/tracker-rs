@@ -87,8 +87,9 @@ fn a_long_length_is_pasted_whole_or_refused() {
     open_sample(&mut person);
     person.drag_on_video(RULE.0, RULE.1);
     let texts = [
-        format!("30.{} cm", "0".repeat(40)),
+        // First, as a unit that was typed stays for the next number.
         format!("{}12.5", " ".repeat(38)),
+        format!("30.{} cm", "0".repeat(40)),
         format!("0.30{}0.40", "\n".repeat(36)),
     ];
     let read = texts.map(|text| {
@@ -96,7 +97,7 @@ fn a_long_length_is_pasted_whole_or_refused() {
         person.session().typed_length().ok()
     });
     let (cm, m) = (Unit::Centimetres, Unit::Metres);
-    assert_eq!(read, [Some((30.0, cm)), Some((12.5, m)), None]);
+    assert_eq!(read, [Some((12.5, m)), Some((30.0, cm)), None]);
 }
 
 #[test]
