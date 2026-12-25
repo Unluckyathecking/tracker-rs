@@ -12,9 +12,9 @@ The numbers give the order, not dates. "1" means version 1.
 
 | Release | Main contents |
 | --- | --- |
-| 1 | Clip to graph in a few steps, two objects, table, fits, exports |
+| 1 | Clip to graph in a few steps, several objects in one clip, tape measure, table, fits, exports |
 | 1.1 | Guided modes for school practicals |
-| 1.2 | Small, common tools: clip range, tape measure, protractor, energy, calculated columns, your own curves, video export |
+| 1.2 | Small, common tools: protractor, energy, calculated columns, your own curves, video export |
 | 1.3 | Motion models drawn on the video |
 | 1.4 | Centre of mass, then vectors and sums |
 | 1.5 | Moving cameras and known points |
@@ -32,8 +32,9 @@ The numbers give the order, not dates. "1" means version 1.
 | Common video files and animated GIFs | 1 | Read through ffmpeg, which comes with the installer |
 | True frame rate for slow-motion or time-lapse clips | 1 | A "filmed at" setting, with each frame's own time read from the file |
 | Play, pause and step through frames | 1 | Same idea |
-| Start frame, end frame and step size | 1.2 | Drag the ends of the timeline. The whole clip is used unless you change it |
-| Start time, or time zero at a chosen frame | 1.2 | Set from the timeline |
+| Start frame and end frame | 1 | Drag the ends of the timeline. The whole clip is used unless you change it |
+| Time zero at a chosen frame | 1 | Set from the timeline |
+| Step size, or a start time that you type | 1.2 | Set from the timeline |
 | Play speed, looping, jump to a frame or time, zoom | 1.2 | On the timeline and the picture |
 | Several clips open in tabs, with tracks copied between them | 1.9 | Same idea |
 | Numbered images, zipped images, pasted pictures, adding or removing frames | 1.7 | Opened like a clip |
@@ -71,16 +72,17 @@ The numbers give the order, not dates. "1" means version 1.
 
 | Tracker feature | Release | How ours will do it |
 | --- | --- | --- |
-| Autotracker | 1 | Click the object. Its size is found for you and can be changed. Falls, throws, ramps and collisions may have to be marked by hand |
+| Autotracker | 1 | Check the circle that the program shows, then click in it. Its size is found for you and can be changed. Falls, throws, ramps and collisions often have to be marked by hand |
 | Pausing when the match is poor | 1 | The goal is for ours to stop and say so whenever it is unsure. It does not always do that yet |
-| Marking points by hand | 1 | One click a frame, wherever automatic tracking stops |
-| Two objects | 1 | Tracker already takes more, tracked one at a time |
+| Marking points by hand | 1 | One click for each point, from the start or where automatic tracking stops. You choose how many frames each click moves on |
+| Several objects in one clip | 1 | Followed or marked one after another. They share one length and one table |
 | Smoothing the motion | 1 | One control |
 | Choice of smoothing filter, compared with the original | 1.2 | Moving average, Butterworth and Savitzky-Golay |
 | Choice of how speed is worked out, including one for bounces | 1.2 | Mark a bounce, and each side is worked out separately |
 | Nudging points, typing positions, editing many points together | 1.2 | From the picture, table or graph |
 | Finding and filling gaps | 1.2 | Filled points look different, carry a label in exports, and never count as measurements |
-| Names, colours, markers, notes, hiding, locking and copying tracks | 1.2 | A menu on each object |
+| Names, colours, markers and hiding of tracks | 1 | A menu on each object |
+| Notes on tracks, locking and copying them | 1.2 | In the same menu |
 | Trails, paths and labels on the video | 1.2 | Off until you ask |
 | Match settings: extra key frames, shape, drift control, search area, search along a line | 1.6 | Automatic first, with the settings there for hard clips |
 | Marking a point beside the object being followed | 1.6 | Move the mark away from the match |
@@ -93,7 +95,8 @@ The numbers give the order, not dates. "1" means version 1.
 
 | Tracker feature | Release | How ours will do it |
 | --- | --- | --- |
-| Tape measure and protractor | 1.2 | Fixed, or attached to tracked objects, with readings in the table |
+| Tape measure | 1 | Fixed in the picture, with readings in the table |
+| Protractor, and measuring tools attached to tracked objects | 1.2 | With readings in the table |
 | Rulers drawn along the measuring tools | 1.2 | Same idea |
 | Circle fitter | 1.4 | From marked points or a track. Its centre can set the origin and its radius the scale |
 | Drawings and labels on the video | 1.4 | Lines, arrows, ellipses and text, for chosen frames |
@@ -106,7 +109,8 @@ The numbers give the order, not dates. "1" means version 1.
 | Data table beside the graph | 1 | Same idea |
 | Momentum | 1 | For two objects, before and after they collide |
 | Kinetic energy, path length and angular motion | 1.2 | More choices on the graph and table |
-| Any quantity against any other, stacked graphs, comparing objects | 1.2 | One graph until you add more |
+| Comparing objects | 1 | All are drawn on the same graph |
+| Any quantity against any other, stacked graphs | 1.2 | One graph until you add more |
 | Zooming, moving and setting the limits of a graph | 1.2 | Same idea |
 | Picking points on the graph to find them in the video | 1.2 | Works from the table too |
 | Choosing, sorting and formatting columns | 1.2 | Same idea |
@@ -119,7 +123,8 @@ The numbers give the order, not dates. "1" means version 1.
 | --- | --- | --- |
 | Slope and area on a graph | 1 | Gradient and area under the line |
 | Curve fits with uncertainties | 1 | Line, parabola, sine, damped sine and exponential |
-| Fitting only some points, setting values by hand, or holding some fixed | 1.2 | Drag over the part to fit |
+| Fitting only some points | 1 | Drag the two handles on the graph |
+| Setting values in a fit by hand, or holding some fixed | 1.2 | Beside each value |
 | Curves you define, saved for next time | 1.2 | Type the equation |
 | Statistics for all or some points | 1.2 | Smallest, largest, mean, spread, standard error and count |
 | Typing or pasting in other data to plot and fit | 1.3 | Shares the reader used for outside models |
