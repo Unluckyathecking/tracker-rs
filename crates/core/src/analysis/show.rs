@@ -7,7 +7,7 @@ use crate::fit::Fit;
 use crate::geom::Measured;
 use crate::kinematics::State;
 use crate::project::FitChoice;
-use crate::table::{Coverage, Tilt, about_spread, about_to_check};
+use crate::table::{Coverage, Tilt, about_spread, about_to_check, beyond_spread};
 
 /// Something that can be drawn against time.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -116,6 +116,12 @@ impl Analysis {
         } else {
             about
         }
+    }
+
+    /// The part of [`Analysis::about_uncertainties`] and [`Analysis::about_fit`] that can
+    /// wait until it is asked for, where there is little room.
+    pub fn beyond_uncertainties(&self) -> String {
+        beyond_spread(self.tilt)
     }
 
     fn about_table(&self) -> String {

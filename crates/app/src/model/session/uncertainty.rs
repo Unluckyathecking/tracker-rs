@@ -38,4 +38,10 @@ impl Session {
             None => all,
         }
     }
+
+    /// The same with only the first sentence on what ± stands for.
+    pub fn about_uncertainties_in_brief(&self) -> String {
+        let rest = format!(" {}", self.analysis().beyond_uncertainties());
+        self.about_uncertainties().replace(&rest, "")
+    }
 }

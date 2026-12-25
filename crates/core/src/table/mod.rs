@@ -80,15 +80,21 @@ pub enum Tilt {
 
 /// What ± stands for, wherever it is explained.
 pub(crate) fn about_spread(tilt: Tilt) -> String {
+    let rest = beyond_spread(tilt);
+    format!("± allows for small errors in placing the object and your marks. {rest}")
+}
+
+/// What ± does not allow for, and what to do about it.
+pub(crate) fn beyond_spread(tilt: Tilt) -> String {
     let camera = match tilt {
         Tilt::NotCorrected => "moved or was tilted",
         Tilt::Corrected => "moved",
         Tilt::AlongRuler => "moved or was turned to one side",
     };
     format!(
-        "± allows for small errors in placing the object and your marks. It does not cover an \
-         object followed to the wrong place, a wrong length, or a camera that {camera}. Repeat \
-         the experiment. If the results spread by more than ±, use the spread."
+        "It does not cover an object followed to the wrong place, a wrong length, or a camera \
+         that {camera}. Repeat the experiment. If the results spread by more than ±, use the \
+         spread."
     )
 }
 

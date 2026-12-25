@@ -79,7 +79,9 @@ pub fn show(ui: &mut Ui, session: &mut Session, screen: &mut Screen, room: f32, 
         let is_asked_for = screen.detail == Some(true);
         let above = ui.cursor().top() - top + names;
         let height = room_for_detail(ui, room, above, is_asked_for);
-        detail(ui, session, &rest, height);
+        // The names of several objects leave no room for all of it.
+        let in_brief = session.has_several() && !is_asked_for;
+        detail(ui, session, &rest, height, in_brief);
     }
 }
 
@@ -127,7 +129,7 @@ fn has_detail(session: &Session, remarks: &[Remark], cut: bool) -> bool {
 
 /// What explains the numbers. It scrolls if there is little room, so that the graph
 /// keeps the rest.
-fn detail(ui: &mut Ui, session: &mut Session, remarks: &[&Remark], height: f32) {
+fn detail(ui: &mut Ui, session: &mut Session, remarks: &[&Remark], height: f32, in_brief: bool) {
     // A deeper one would dim the only line that shows in a short window.
     ui.spacing_mut().scroll.fade.size = 6.0;
     ScrollArea::vertical()
@@ -141,7 +143,10 @@ fn detail(ui: &mut Ui, session: &mut Session, remarks: &[&Remark], height: f32) 
             if let Some((axis, Ok(fit))) = session.fit() {
                 other_numbers(ui, session, fit, axis);
             }
-            let about = session.about_uncertainties();
+            let about = match in_brief {
+                true => session.about_uncertainties_in_brief(),
+                false => session.about_uncertainties(),
+            };
             if !about.is_empty() {
                 say(ui, &about, false);
             }
