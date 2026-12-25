@@ -22,7 +22,15 @@ use std::ops::{Range, RangeInclusive};
 use tracker_core::geom::Measured;
 
 pub fn show(ui: &mut Ui, session: &mut Session, screen: &mut Screen) {
-    let graph = session.graph();
+    let is_read = reading::is_on(session);
+    let graph = match is_read {
+        // Or its numbers would seem to be those of the curve.
+        true => Graph {
+            curve: Vec::new(),
+            ..session.graph()
+        },
+        false => session.graph(),
+    };
     let shown = screen.shown();
     let now = graph.dots.iter().find(|d| Some(d.frame) == shown).copied();
     let whole = ui.available_height();
@@ -45,10 +53,11 @@ pub fn show(ui: &mut Ui, session: &mut Session, screen: &mut Screen) {
         }))
         .show_separator_line(false)
         .show(ui, |ui| {
-            if screen.reader.is_on() {
-                reading::show(ui, session, &mut screen.reader, &graph, room);
-            } else {
+            if !is_read {
                 results::show(ui, session, screen, room, names);
+            } else if !short {
+                let height = (room - results::GRAPH).max(0.4 * room);
+                reading::show(ui, session, &mut screen.reader, height);
             }
         });
     CentralPanel::no_frame().show(ui, |ui| {
@@ -69,8 +78,8 @@ pub fn show(ui: &mut Ui, session: &mut Session, screen: &mut Screen) {
             to_check::on_key(ui, key, session, screen);
         }
         point(ui, session, &graph, &others, &plot);
-        if screen.reader.is_on() {
-            reading::choose(ui, session, &mut screen.reader, &graph, &plot);
+        if is_read {
+            reading::choose(ui, &mut screen.reader, &graph, &plot);
         } else {
             stretch(ui, session, &plot.transform);
         }

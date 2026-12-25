@@ -2,12 +2,14 @@
 
 use super::graph::{Graph, Kind, quantity};
 use super::words::{tidy_unit, told};
-use super::{End, Session};
-use tracker_core::analysis::{Quantity, unit};
-use tracker_core::fit::{Doubt, Model};
+use super::{End, Remark, Session};
+use tracker_core::analysis::{Row, unit};
+use tracker_core::fit::{Doubt, FitError, Model};
 use tracker_core::geom::Measured;
-use tracker_core::project::FitChoice;
-use tracker_core::stats::{Reading, area, change, summarise};
+use tracker_core::project::{Axis, FitChoice};
+use tracker_core::stats::{Note, area, change};
+
+const FEWEST: usize = 3;
 
 /// From one point of the graph to another, by their frames.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -16,23 +18,16 @@ pub struct Part {
     pub last: usize,
 }
 
-/// One thing that the part says.
-#[derive(Clone, Debug, PartialEq)]
-pub struct PartNumber {
-    pub name: &'static str,
-    /// With its uncertainty and unit, or `not known`.
-    pub value: String,
-    /// What it means here, or why it is not known.
-    pub about: String,
-}
-
 #[derive(Clone, Debug, PartialEq)]
 pub struct PartReading {
-    /// Such as `0.10 s to 0.45 s, 22 points`.
+    /// Such as `Part from 0.10 s to 0.45 s, 22 points`.
     pub stretch: String,
-    pub numbers: Vec<PartNumber>,
-    /// What to know before trusting them.
-    pub notes: Vec<String>,
+    /// Such as `Area = 1.20 ± 0.01 m`, or why there is none.
+    pub numbers: Vec<String>,
+    /// What each of them means here.
+    pub about: Vec<String>,
+    /// What to know before trusting them, the most serious first.
+    pub remarks: Vec<Remark>,
 }
 
 impl Part {
@@ -98,188 +93,227 @@ impl Graph {
 }
 
 impl Session {
-    /// Read a part of the graph on show, or say why it cannot be read.
+    /// Read a part of the graph on show, or say why it cannot be read. The curve that is
+    /// chosen has no say in it.
     pub fn read(&self, part: Part) -> Result<PartReading, String> {
-        const FEWEST: usize = 3;
-        let analysis = self.analysis();
+        let Some(axis) = self.way().axis() else {
+            return Err("Choose Across (x) or Up (y) above the graph to read it.".into());
+        };
         let quantity = quantity(self.kind(), self.way());
-        let is_in = |frame| (part.first..=part.last).contains(&frame);
-        let rows = analysis.rows.iter();
-        let rows = rows.filter(|row| is_in(row.frame) && quantity.of(&row.state).is_some());
-        let rows: Vec<_> = rows.collect();
-        let [first, .., last] = rows[..] else {
+        let is_in = |row: &&Row| {
+            (part.first..=part.last).contains(&row.frame) && quantity.of(&row.state).is_some()
+        };
+        let rows: Vec<&Row> = self.analysis().rows.iter().filter(is_in).collect();
+        let [first, _, .., last] = rows[..] else {
             return Err(too_few(FEWEST));
         };
-        if rows.len() < FEWEST {
-            return Err(too_few(FEWEST));
-        }
-        let (from, to) = (first.state.time, last.state.time);
-        let (times, readings) = analysis.readings(quantity);
-        let both = times.into_iter().zip(readings);
-        let (times, readings): (Vec<f64>, Vec<Reading>) =
-            both.filter(|(t, _)| (from..=to).contains(t)).unzip();
-
-        let (gradient, of_line) = self.gradient_of((first.video_time, last.video_time));
-        let total = self.total(&times, &readings)?;
-        // What is wrong with the object is wrong with every number, so it comes first.
-        let mut notes: Vec<String> = analysis.doubts.iter().map(ToString::to_string).collect();
-        notes.extend(of_line);
-        notes.extend(total.note);
-        let mut numbers = vec![gradient, total.area, total.mean];
-        numbers.extend(self.extremes(&readings)?);
-        if total.is_rough && rows.iter().any(|row| row.run.is_some()) {
-            notes.push(
-                "Tracked points can be off together, and nobody can see by how much. The ± of \
-                 the area and the mean allow for that, so they may be much wider than they need \
-                 be."
-                .into(),
-            );
-        }
-        notes.push(analysis.about_uncertainties());
+        let gradient = self.gradient_of(axis, first, last);
+        let total = self.total(first, last);
         let (start, end) = (self.clock(first.frame), self.clock(last.frame));
         Ok(PartReading {
-            stretch: format!("{start} to {end}, {} points", rows.len()),
-            numbers,
-            notes,
+            stretch: format!("Part from {start} to {end}, {} points", rows.len()),
+            numbers: [gradient.numbers, total.numbers].concat(),
+            about: [gradient.about, total.about].concat(),
+            remarks: self.remarks_on(axis, first, last, gradient.remarks),
         })
     }
 
     /// Of a straight line through the part. Neighbouring speeds are worked out from the same
     /// points, so for a velocity it comes from the places: as steady an acceleration as
     /// makes a velocity graph straight makes a parabola of them.
-    fn gradient_of(&self, between: (f64, f64)) -> (PartNumber, Vec<String>) {
-        let number = |value, about: &str| PartNumber {
-            name: "Gradient",
-            value,
-            about: about.into(),
-        };
-        let unknown = |why: &str| (number("not known".into(), why), Vec::new());
+    fn gradient_of(&self, axis: Axis, first: &Row, last: &Row) -> Said {
         let (model, which, seconds, about) = match self.kind() {
-            Kind::Position => (Model::Line, 1, -1, "The velocity, if it was steady."),
+            Kind::Position => (
+                Model::Line,
+                1,
+                -1,
+                "The gradient is the velocity. It is that of the best straight line through the part.",
+            ),
             Kind::Velocity => (
                 Model::Parabola,
                 2,
                 -2,
-                "The acceleration, if it was steady. It comes from the positions, as neighbouring \
-                 speeds share points.",
+                "The gradient is the acceleration, if that was steady in this part.",
             ),
-            Kind::Acceleration => {
-                return unknown("It is only worked out for a position or a velocity.");
-            }
+            Kind::Acceleration => return Said::default(),
         };
-        let Some(axis) = self.way().axis() else {
-            return unknown("Choose across or up. A size has no steady gradient of its own.");
-        };
-        let between = Some(between);
         let choice = FitChoice {
             axis,
             model,
-            between,
+            between: Some((first.video_time, last.video_time)),
         };
-        let (fit, mut notes) = match self.analysis().fit_with_notes(choice) {
+        let none = |why: &str| Said {
+            numbers: vec![format!("No gradient: {why}")],
+            ..Said::default()
+        };
+        let (fit, notes) = match self.analysis().fit_with_notes(choice) {
             Ok(found) => found,
-            Err(why) => return unknown(&why.to_string()),
+            Err(FitError::TooFewPoints(least)) => return none(&too_few(least)),
+            Err(_) => return none("These points are not enough for one."),
         };
+        let notes = notes.iter().map(|note| Remark::warning(of_part(note)));
         if fit.doubts.contains(&Doubt::Misses) {
-            return unknown("This part is not straight. Choose a shorter one.");
-        }
-        let worth = |doubt: &&Doubt| !doubt.is_about_object() && doubt.is_worth_saying(&fit.doubts);
-        notes.extend(fit.doubts.iter().filter(worth).map(ToString::to_string));
-        let unit = tidy_unit(&unit(&self.analysis().unit, 1, seconds));
-        (number(told(fit.parameters[which], &unit), about), notes)
-    }
-
-    /// The area under the part, and the mean.
-    fn total(&self, times: &[f64], readings: &[Reading]) -> Result<Total, String> {
-        let (from, to) = (times[0], times[times.len() - 1]);
-        let seconds = to - from;
-        if let Some((of, about)) = whose_change(quantity(self.kind(), self.way())) {
-            // Adding up every speed would add up all their errors too. The two ends say the
-            // same, with a much smaller ±.
-            let (times, ends) = self.analysis().readings(of);
-            let at = |time: f64| Some(&ends[times.iter().position(|t| *t == time)?]);
-            let (Some(first), Some(last)) = (at(from), at(to)) else {
-                return Err("There is no value at one of the ends. Choose another part.".into());
+            return Said {
+                remarks: notes.collect(),
+                ..none("This part is not straight. Choose a shorter one.")
             };
-            let area = change(first, last).measured();
-            let mean = Measured::new(area.value / seconds, area.sigma / seconds);
-            return Ok(Total {
-                area: self.number("Area", area, 1, about),
-                mean: self.number("Mean", mean, 0, "The area divided by the time."),
-                note: None,
-                is_rough: false,
-            });
         }
-        let under = area(times, readings, from, to).map_err(|why| why.to_string())?;
-        let mean = summarise(readings).map_err(|why| why.to_string())?.mean;
-        let area = match (self.kind(), self.way()) {
-            (Kind::Acceleration, _) => PartNumber {
-                name: "Area",
-                value: "not known".into(),
-                about: "Choose across or up. Under the size of an acceleration it means nothing."
-                    .into(),
+        let doubts = fit.doubts.iter().filter_map(|doubt| about_line(*doubt));
+        let gap = self.gap(first, last);
+        let unit = unit(&self.analysis().unit, 1, seconds);
+        Said {
+            numbers: vec![number("Gradient", fit.parameters[which], &unit)],
+            about: vec![about.into()],
+            remarks: notes.chain(gap).chain(doubts).collect(),
+        }
+    }
+
+    /// A curve can be drawn over a gap, but nobody saw what happened there.
+    fn gap(&self, first: &Row, last: &Row) -> Option<Remark> {
+        let (times, readings) = self.analysis().readings(quantity(self.kind(), self.way()));
+        let (from, to) = (first.state.time, last.state.time);
+        match area(&times, &readings, from, to).ok()?.note? {
+            Note::Gap { from, to } => Some(Remark::warning(format!(
+                "There are no points between {from:.2} s and {to:.2} s. The gradient is only \
+                 right if nothing else happened there."
+            ))),
+            _ => None,
+        }
+    }
+
+    /// The area under the part and its average. Adding up every speed would add up all their
+    /// errors too. The two ends say the same, with a much smaller ±, and need no guess at
+    /// what happened in a gap.
+    fn total(&self, first: &Row, last: &Row) -> Said {
+        let (of, seconds, about) = match self.kind() {
+            Kind::Position => {
+                return Said {
+                    about: vec!["For an area or an average, draw the velocity.".into()],
+                    ..Said::default()
+                };
+            }
+            Kind::Velocity => (
+                Kind::Position,
+                0,
+                "The area is the displacement, from the positions at both ends. Area below the \
+                 axis counts as negative.",
+            ),
+            Kind::Acceleration => (
+                Kind::Velocity,
+                -1,
+                "The area is the change in velocity, from the velocities at both ends. Area \
+                 below the axis counts as negative.",
+            ),
+        };
+        let (times, ends) = self.analysis().readings(quantity(of, self.way()));
+        let at = |row: &Row| Some(&ends[times.iter().position(|t| *t == row.state.time)?]);
+        let (Some(start), Some(end)) = (at(first), at(last)) else {
+            return Said::default();
+        };
+        let area = change(start, end).measured();
+        let time = last.state.time - first.state.time;
+        let average = Measured::new(area.value / time, area.sigma / time);
+        let unit = |seconds| unit(&self.analysis().unit, 1, seconds);
+        Said {
+            numbers: vec![
+                number("Area", area, &unit(seconds)),
+                number("Average", average, &unit(seconds - 1)),
+            ],
+            about: vec![
+                about.into(),
+                "The average is the area divided by the time.".into(),
+            ],
+            ..Said::default()
+        }
+    }
+
+    fn remarks_on(
+        &self,
+        axis: Axis,
+        first: &Row,
+        last: &Row,
+        of_gradient: Vec<Remark>,
+    ) -> Vec<Remark> {
+        let analysis = self.analysis();
+        let doubts = analysis.doubts.iter().filter(|doubt| doubt.is_warning());
+        let doubts = doubts.map(|doubt| Remark::warning(doubt.to_string()));
+        let unchecked = analysis.unchecked(FitChoice {
+            axis,
+            model: Model::Line,
+            between: Some(self.reach(first, last)),
+        });
+        let is_advice = self.is_check_advice();
+        let unchecked = unchecked.map(|text| match is_advice {
+            true => Remark {
+                text: format!("Note: {}", of_part(&text)),
+                is_warning: false,
+                is_advice,
             },
-            (Kind::Velocity, _) => {
-                let about = "How far it went along its path.";
-                self.number("Area", under.reading.measured(), 1, about)
-            }
-            (Kind::Position, _) => {
-                let about = "Between the graph and the time axis.";
-                self.number("Area", under.reading.measured(), 1, about)
-            }
-        };
-        Ok(Total {
-            area,
-            mean: self.number("Mean", mean.measured(), 0, "Every point counts the same."),
-            note: under.note.map(|note| note.to_string()),
-            is_rough: true,
-        })
+            false => Remark::warning(of_part(&text)),
+        });
+        let zero = self.measured_from();
+        let notes = analysis.notes.iter();
+        let notes = notes.filter(|note| zero != Some(note.as_str()));
+        let notes = notes.cloned().map(Remark::warning);
+        let (warnings, others): (Vec<_>, Vec<_>) =
+            of_gradient.into_iter().partition(|r| r.is_warning);
+        doubts
+            .chain(unchecked)
+            .chain(warnings)
+            .chain(notes)
+            .chain(others)
+            .collect()
     }
 
-    fn extremes(&self, readings: &[Reading]) -> Result<[PartNumber; 2], String> {
-        let found = summarise(readings).map_err(|why| why.to_string())?;
-        let all = [("Lowest", found.minimum), ("Highest", found.maximum)];
-        let about = "Of the points themselves.";
-        Ok(all.map(|(name, reading)| self.number(name, reading.measured(), 0, about)))
-    }
-
-    /// In the unit of the graph, times this many seconds.
-    fn number(&self, name: &'static str, value: Measured, seconds: i32, about: &str) -> PartNumber {
-        let own = match self.kind() {
-            Kind::Position => 0,
-            Kind::Velocity => -1,
-            Kind::Acceleration => -2,
+    /// The times of all points that the numbers come from. The velocity at an end comes from
+    /// a few points on both sides of it.
+    fn reach(&self, first: &Row, last: &Row) -> (f64, f64) {
+        let rows = &self.analysis().rows;
+        let beside = match self.kind() {
+            Kind::Acceleration => self.project().window / 2,
+            _ => 0,
         };
-        let unit = tidy_unit(&unit(&self.analysis().unit, 1, own + seconds));
-        PartNumber {
-            name,
-            value: told(value, &unit),
-            about: about.into(),
-        }
+        let place = |of: &Row| rows.partition_point(|row| row.frame < of.frame);
+        let start = place(first).saturating_sub(beside);
+        let end = (place(last) + beside).min(rows.len() - 1);
+        (rows[start].video_time, rows[end].video_time)
     }
 }
 
-/// The area under a part of the graph, and its mean.
-struct Total {
-    area: PartNumber,
-    mean: PartNumber,
-    note: Option<String>,
-    /// Added up from all the points, with an uncertainty that can be far too wide.
-    is_rough: bool,
+/// What there is to say of one number or two.
+#[derive(Default)]
+struct Said {
+    numbers: Vec<String>,
+    about: Vec<String>,
+    remarks: Vec<Remark>,
 }
 
-/// What the area under a quantity is the change of, and how to say so.
-fn whose_change(quantity: Quantity) -> Option<(Quantity, &'static str)> {
-    const MOVED: &str = "How far it moved, from its positions at both ends. Below the axis \
-                         counts as negative.";
-    const FASTER: &str = "How much the velocity changed, from the velocities at both ends.";
-    match quantity {
-        Quantity::Vx => Some((Quantity::X, MOVED)),
-        Quantity::Vy => Some((Quantity::Y, MOVED)),
-        Quantity::Ax => Some((Quantity::Vx, FASTER)),
-        Quantity::Ay => Some((Quantity::Vy, FASTER)),
-        _ => None,
-    }
+fn number(name: &str, value: Measured, unit: &str) -> String {
+    format!("{name} = {}", told(value, &tidy_unit(unit)))
+}
+
+/// What the core says of a curve, for a part that the user put none through.
+fn of_part(told: &str) -> String {
+    told.replace("The curve uses", "This part uses")
+        .replace("off the curve", "off the rest of this part")
+        .replace("Try another curve", "Choose a shorter part")
+}
+
+/// The same for what makes its ± doubtful.
+fn about_line(doubt: Doubt) -> Option<Remark> {
+    let why = match doubt {
+        Doubt::Linked => "neighbouring points lie off a straight line together",
+        Doubt::TooShort => "there are too few points to tell",
+        Doubt::HardlyMoved | Doubt::Misses => return None,
+    };
+    Some(Remark {
+        text: format!(
+            "The ± of the gradient may be too small, because {why}. If the part looks bent, choose \
+             a shorter one."
+        ),
+        is_warning: false,
+        is_advice: false,
+    })
 }
 
 fn too_few(least: usize) -> String {
@@ -287,147 +321,4 @@ fn too_few(least: usize) -> String {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::model::graph::Way;
-    use crate::model::testing::{FRAMES, RATE, opened, tracked};
-    use tracker_core::calibration::Scale;
-    use tracker_core::geom::Point;
-    use tracker_core::project::{Mark, TrackedObject};
-
-    /// Thrown upwards at 5 m/s, and along at 1.5 m/s, without any error.
-    fn thrown(kind: Kind, way: Way) -> Session {
-        thrown_from(kind, way, |frame| tracked(frame, 0, 0))
-    }
-
-    fn thrown_from(kind: Kind, way: Way, mark: fn(usize) -> Mark) -> Session {
-        let mut opened = opened();
-        let (a, b) = (Point::new(50.0, 100.0), Point::new(50.0, 300.0));
-        opened.project.calibration.scale = Some(Scale::Line { a, b, length: 2.0 });
-        opened.project.calibration.unit = "m".into();
-        let mut object = TrackedObject::new("Ball");
-        let marks = (0..FRAMES).map(|frame| (frame, mark(frame)));
-        object.marks.extend(marks);
-        opened.project.objects.push(object);
-        let mut session = Session::new(opened);
-        session.draw(kind, way);
-        session
-    }
-
-    fn height(frame: usize) -> f64 {
-        let t = frame as f64 / RATE;
-        5.0 * t - 0.5 * 9.81 * t * t
-    }
-
-    /// What it says, which must have an uncertainty that holds the truth.
-    fn check(session: &Session, part: Part, name: &str, truth: f64, unit: &str) {
-        let read = session.read(part).unwrap();
-        let number = read.numbers.iter().find(|n| n.name == name).unwrap();
-        let text = number.value.replace('−', "-");
-        let (value, rest) = text.split_once(" ± ").unwrap_or_else(|| panic!("{text}"));
-        let (half, its_unit) = rest.split_once(' ').unwrap();
-        let [value, half]: [f64; 2] = [value, half].map(|n| n.parse().unwrap());
-        assert!(
-            (value - truth).abs() <= half,
-            "{name}: {text} and not {truth}"
-        );
-        assert_eq!(its_unit, unit, "{name}");
-    }
-
-    #[test]
-    fn a_part_of_a_velocity_gives_the_acceleration_and_how_far_it_moved() {
-        let session = thrown(Kind::Velocity, Way::Up);
-        let part = Part::between(40, 10);
-        check(&session, part, "Gradient", -9.81, "m s⁻²");
-        check(&session, part, "Area", height(40) - height(10), "m");
-        let middle = 5.0 - 9.81 * 25.0 / RATE;
-        check(&session, part, "Mean", middle, "m s⁻¹");
-        check(&session, part, "Highest", 5.0 - 9.81 * 10.0 / RATE, "m s⁻¹");
-        check(&session, part, "Lowest", 5.0 - 9.81 * 40.0 / RATE, "m s⁻¹");
-        let read = session.read(part).unwrap();
-        assert!(read.stretch.ends_with(", 31 points"), "{}", read.stretch);
-    }
-
-    #[test]
-    fn only_a_straight_part_of_a_position_has_a_gradient() {
-        let part = Part::between(5, 45);
-        check(
-            &thrown(Kind::Position, Way::Across),
-            part,
-            "Gradient",
-            1.5,
-            "m s⁻¹",
-        );
-        let up = thrown(Kind::Position, Way::Up);
-        let gradient = &up.read(part).unwrap().numbers[0];
-        assert_eq!(gradient.value, "not known");
-        assert!(gradient.about.contains("not straight"), "{gradient:?}");
-        let mean = (5..=45).map(height).sum::<f64>() / 41.0;
-        check(&up, part, "Mean", mean, "m");
-    }
-
-    #[test]
-    fn what_cannot_be_read_says_why() {
-        for (kind, way) in [
-            (Kind::Velocity, Way::Overall),
-            (Kind::Acceleration, Way::Up),
-            (Kind::Acceleration, Way::Overall),
-        ] {
-            let read = thrown(kind, way).read(Part::between(5, 45)).unwrap();
-            assert_eq!(read.numbers[0].value, "not known", "{kind:?} {way:?}");
-            assert!(read.numbers[0].about.ends_with('.'));
-            // Nor does the area under the size of an acceleration mean anything.
-            let known = if way == Way::Overall && kind == Kind::Acceleration {
-                2
-            } else {
-                1
-            };
-            let others = &read.numbers[known..];
-            assert!(others.iter().all(|n| n.value.contains('±')), "{others:?}");
-        }
-        let session = thrown(Kind::Position, Way::Up);
-        for part in [
-            Part::between(5, 6),
-            Part::between(5, 5),
-            Part::between(200, 300),
-        ] {
-            assert_eq!(session.read(part), Err(too_few(3)));
-        }
-    }
-
-    #[test]
-    fn an_object_that_hardly_moved_is_said_once_and_first() {
-        let doubt = Doubt::HardlyMoved.to_string();
-        for (kind, way) in [(Kind::Position, Way::Up), (Kind::Acceleration, Way::Up)] {
-            let part = Part::between(5, 45);
-            let moving = thrown(kind, way).read(part).unwrap();
-            assert!(!moving.notes.contains(&doubt));
-            let still = thrown_from(kind, way, |frame| Mark {
-                pixel: tracked(0, 0, 0).pixel,
-                ..tracked(frame, 0, 0)
-            });
-            let notes = still.read(part).unwrap().notes;
-            assert_eq!(notes[0], doubt, "{kind:?}");
-            assert!(!notes[1..].contains(&doubt), "{notes:?}");
-        }
-    }
-
-    #[test]
-    fn the_ends_of_a_part_stay_on_points_and_in_order() {
-        let session = thrown(Kind::Position, Way::Up);
-        let graph = session.graph();
-        let whole = Part::whole(&graph).unwrap();
-        assert_eq!(whole, Part::between(0, FRAMES - 1));
-        assert_eq!(
-            Part::between(50, 500).on(&graph),
-            Some(Part::between(50, 59))
-        );
-        assert_eq!(Part::between(400, 500).on(&graph), None);
-        let part = Part::between(10, 20);
-        assert_eq!(part.moved(End::First, 40), Part::between(20, 20));
-        assert_eq!(part.moved(End::Second, 5), Part::between(10, 10));
-        assert_eq!(graph.nearest(12.3 / RATE), Some(12));
-        assert_eq!(graph.along(0, -5), Some(0));
-        assert_eq!(graph.along(55, 50), Some(59));
-    }
-}
+mod tests;

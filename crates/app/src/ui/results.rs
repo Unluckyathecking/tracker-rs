@@ -1,7 +1,6 @@
 //! Under the graph: the best-fit curve, its numbers, and what to be wary of.
 
 use super::objects;
-use super::reading;
 use super::remarks::{Headline, say};
 use super::screen::Screen;
 use super::theme::{is_short, palette};
@@ -25,7 +24,7 @@ const ROOMY: f32 = 480.0;
 
 /// What the graph and its axis need of a window that is not short, for its points to be
 /// told apart. Explanations that nobody asked for may not take it.
-const GRAPH: f32 = 310.0;
+pub const GRAPH: f32 = 310.0;
 
 /// With this much width the main number has its name beside it.
 const NAMED: f32 = 440.0;
@@ -61,10 +60,6 @@ pub fn show(ui: &mut Ui, session: &mut Session, screen: &mut Screen, room: f32, 
         if has_button && (!can_go_below || has_room_for_button(ui)) {
             more_detail(ui, screen, shows_all);
             has_button = false;
-        }
-        // Until the user has said how to go on, a short window has no row to spare for it.
-        if !(is_short(ui) && session.has_stopped()) {
-            reading::button(ui, session, &mut screen.reader);
         }
     });
     if let Some(headline) = here {
