@@ -35,6 +35,11 @@ pub fn drop_escape(ctx: &Context) {
     ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape));
 }
 
+/// It ended the typing in a box, and says nothing about marking by hand.
+pub fn drop_enter(ctx: &Context) {
+    ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Enter));
+}
+
 /// It works everywhere, as the window's own button does.
 pub fn quit(ctx: &Context, desk: &mut Desk) {
     if ctx.input_mut(|i| i.consume_shortcut(&QUIT)) {
