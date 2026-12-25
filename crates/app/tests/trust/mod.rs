@@ -93,6 +93,7 @@ fn plus_or_minus_is_explained_without_a_curve() {
         assert_eq!(count(&person, MEANS), 1, "at {size}");
         person.click("Parabola");
         assert_eq!(count(&person, MEANS), 1, "at {size}");
+        assert_eq!(count(&person, "95 %"), 0, "at {size}");
     }
 }
 

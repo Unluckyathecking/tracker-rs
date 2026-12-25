@@ -4,6 +4,7 @@ mod fall;
 
 use calamine::{Data, Reader, Xlsx};
 use fall::{FRAMES, QUANTITIES, analyse, check_table, curve, fall, value};
+use std::collections::BTreeSet;
 use std::io::{Cursor, Read};
 use tracker_core::analysis::{Analysis, Quantity};
 use tracker_core::export::{Graph, Origin, clipboard, csv, svg, xlsx};
@@ -141,4 +142,48 @@ fn a_workbook_has_the_same_errors() {
     let bars = chart.split_once("<c:errBars>").unwrap().1;
     let bars = bars.split_once("</c:errBars>").unwrap().0;
     assert_eq!(bars.matches(&cells).count(), 2, "{cells} in {bars}");
+}
+
+/// In made-up falls the true value is outside ± too often for that.
+#[test]
+fn nothing_says_that_the_uncertainty_is_a_95_percent_interval() {
+    let (analysis, table, graph, _) = results();
+    let choice = fall().objects[0].fit.unwrap();
+    let copied = clipboard(&table, Decimal::Point);
+    let headings: Vec<&str> = copied.lines().next().unwrap().split('\t').collect();
+    let different: BTreeSet<&str> = headings.iter().copied().collect();
+    assert_eq!(different.len(), headings.len(), "{headings:?}");
+
+    let mut texts = vec![
+        analysis.about_uncertainties(),
+        analysis.about_fit(choice, &analysis.fit(choice).unwrap()),
+        csv(&table, Decimal::Point),
+        copied,
+    ];
+    texts.extend(analysis.notes.iter().cloned());
+    let bars_only = Graph {
+        best_fit: None,
+        ..graph.clone()
+    };
+    // Frames have no error bars.
+    let curve_only = Graph {
+        y: 0,
+        ..graph.clone()
+    };
+    for graph in [&graph, &bars_only, &curve_only] {
+        let drawing = svg(&table, graph, Decimal::Point).unwrap();
+        let words = drawing.split("<text").skip(1);
+        let words = words.filter_map(|text| text.split_once('>')?.1.split_once('<'));
+        let words: Vec<&str> = words.map(|(words, _)| words).collect();
+        texts.push(words.join(" "));
+    }
+    let file = xlsx(&table, &Origin::default(), Some(&graph)).unwrap();
+    let mut archive = zip::ZipArchive::new(Cursor::new(&file[..])).unwrap();
+    for k in 0..archive.len() {
+        let mut part = Vec::new();
+        archive.by_index(k).unwrap().read_to_end(&mut part).unwrap();
+        texts.push(String::from_utf8_lossy(&part).into_owned());
+    }
+    let wrong: Vec<&String> = texts.iter().filter(|text| text.contains("95 %")).collect();
+    assert!(wrong.is_empty(), "{wrong:#?}");
 }
