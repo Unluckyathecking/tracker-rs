@@ -8,7 +8,7 @@ impl Doubt {
     /// Whether it is a warning. The others only help to read the uncertainties.
     pub fn is_warning(self) -> bool {
         match self {
-            Self::HardlyMoved | Self::Misses => true,
+            Self::HardlyMoved | Self::Misses | Self::TwiceEachSwing => true,
             Self::Linked | Self::TooShort => false,
         }
     }

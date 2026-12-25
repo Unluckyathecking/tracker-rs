@@ -302,3 +302,38 @@ fn advice_on_another_object_has_its_name() {
             .any(|w| w.contains("Object A: The object was lost"))
     );
 }
+
+/// Places that may be wrong come first, and then what to do about the wrong period. That the
+/// curve misses is true of every real swing.
+#[test]
+fn the_height_of_a_swing_is_told_between_places_to_check_and_a_curve_that_misses() {
+    let mut s = session();
+    set_length(&mut s, "1");
+    s.track(0, circle(place(0)));
+    let run = started(&mut s);
+    for frame in 0..47 {
+        let mut mark = tracked(frame, 0, run);
+        let turns = 2.0 * mark.time;
+        let angle = 0.5 * (-0.3 * mark.time).exp() * (std::f64::consts::TAU * turns).cos();
+        mark.pixel = Point::new(320.0 + 200.0 * angle.sin(), 60.0 + 200.0 * angle.cos());
+        s.follow_step(&step(frame, Ok(mark)));
+    }
+    for frame in 47..57 {
+        missed(&mut s, frame, Miss::Unlike);
+    }
+    s.follow_ended();
+    s.caught_up();
+    s.draw(Kind::Position, Way::Up);
+    s.set_curve(Some(Model::Sine));
+    let warnings = s.warnings();
+    // At this speed any of them may be wrong.
+    let order = [
+        "The curve uses 46 unchecked places",
+        "For the period of the swing",
+        "The curve misses",
+    ];
+    assert!(warnings.len() >= order.len(), "{warnings:?}");
+    for (warning, words) in warnings.iter().zip(order) {
+        assert!(warning.contains(words), "{warnings:?}");
+    }
+}
