@@ -96,7 +96,7 @@ fn a_fit_that_misses_gives_no_plain_uncertainty_in_any_file() {
         assert!(drawing.contains("The uncertainty does not cover"));
 
         let cells = values_in(xlsx(&table, &Origin::default(), Some(&graph)).unwrap());
-        assert_eq!(cells[0][2].to_string(), "± (95 %)");
+        assert_eq!(cells[0][2].to_string(), "±");
         assert_eq!(cells.len(), 1 + fit.parameters.len());
         for (row, found) in cells[1..].iter().zip(&fit.parameters) {
             assert_eq!(row[1], Data::Float(found.value));
@@ -113,7 +113,7 @@ fn a_fit_that_misses_gives_no_plain_uncertainty_in_any_file() {
             csv(&table, Decimal::Point),
             clipboard(&table, Decimal::Point),
         ] {
-            assert!(text.contains("± y / m (95 %)") && !text.contains("not known,"));
+            assert!(text.contains("± y / m") && !text.contains("not known,"));
         }
     }
 }

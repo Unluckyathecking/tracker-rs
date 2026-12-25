@@ -140,7 +140,11 @@ fn what_an_uncertainty_covers_is_said_beside_the_table_and_the_curve() {
         ..sound.clone()
     };
     let analysis = analyse(&scaled(project(marks()), 40.0));
-    let about = |what: &str| format!("± gives a 95 % interval. {what} {end}");
+    let spread = "± allows for small errors in placing the object and your marks. It does not \
+                  cover an object followed to the wrong place, a wrong length, or a camera that \
+                  moved or was tilted. Repeat the experiment. If the results spread by more than ±, \
+                  use the spread.";
+    let about = |what: &str| format!("{spread} {what} {end}");
     assert_eq!(analysis.about_uncertainties(), about(table));
     assert_eq!(analysis.about_fit(swing, &sound), about(curve));
     // There is no ± then, so nothing is included in it, but these are still not checked.
@@ -180,7 +184,7 @@ fn what_no_uncertainty_covers_is_one_sentence_wherever_there_is_a_scale() {
         width: 1.0,
         height: 1.0,
     });
-    for clip in [&line, &corners] {
+    for (clip, camera) in [(&line, "moved or was tilted"), (&corners, "moved")] {
         let analysis = analyse(clip);
         let said = &analysis.not_covered;
         assert!(said.contains("nearer to the camera") && said.contains("lens"));
@@ -193,6 +197,8 @@ fn what_no_uncertainty_covers_is_one_sentence_wherever_there_is_a_scale() {
             analysis.csv(),
         ] {
             assert_eq!(text.matches(said).count(), 1, "{text}");
+            let camera = format!("or a camera that {camera}. Repeat");
+            assert_eq!(text.matches(&camera).count(), 1, "{text}");
         }
     }
     assert_eq!(analyse(&project(marks())).not_covered, "");
@@ -272,8 +278,7 @@ fn a_table_has_a_line_for_each_mark() {
     let csv = analyse(&project).csv();
     let lines: Vec<&str> = csv.lines().collect();
     assert_eq!(lines.len(), 3);
-    let start =
-        "\u{feff}Frame,\"Video time / s\",\"t / s\",\"x / a,\"\"b\",\"± x / a,\"\"b (95 %)\",";
+    let start = "\u{feff}Frame,\"Video time / s\",\"t / s\",\"x / a,\"\"b\",\"± x / a,\"\"b\",";
     assert!(lines[0].starts_with(start), "{}", lines[0]);
     // Two points give a position but no speed, so nothing has an uncertainty there.
     assert!(lines[2].starts_with("1,0.03333333333333333,0.03333333333333333,0.1,"));
@@ -311,10 +316,7 @@ fn a_unit_never_becomes_a_formula_in_the_table() {
 #[test]
 fn a_table_says_what_its_uncertainties_cover() {
     let analysis = analyse(&scaled(project((0..3).map(|k| (k, mark(k)))), 40.0));
-    let shown = analysis.about_uncertainties();
-    let covers = shown.strip_prefix("± gives a 95 % interval.").unwrap();
-    let start = "Each number in a column headed ± is half the width of a 95 % interval.";
-    let about = format!("{start}{covers}");
+    let about = analysis.about_uncertainties();
     let text = analysis.csv();
     let lines: Vec<&str> = text.lines().collect();
     assert!(

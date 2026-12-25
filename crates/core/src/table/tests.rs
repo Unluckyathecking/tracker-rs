@@ -161,7 +161,7 @@ fn headings_divide_the_symbol_by_the_unit() {
         .iter()
         .map(Column::uncertainty_heading)
         .collect();
-    assert_eq!(spread, [None, Some("± y / m (95 %)".into()), None]);
+    assert_eq!(spread, [None, Some("± y / m".into()), None]);
     assert_eq!(with_unit("v", "m/s²"), "v / (m/s²)");
     assert_eq!(with_unit("n", ""), "n");
 }
@@ -266,7 +266,7 @@ fn a_column_says_where_an_uncertainty_is_not_known() {
     ] {
         let table = Table::new(vec![column(values)]).unwrap();
         let text = crate::export::clipboard(&table, Decimal::Point);
-        assert_eq!(text, format!("T / s\t± T / s (95 %)\n{rows}"));
+        assert_eq!(text, format!("T / s\t± T / s\n{rows}"));
     }
 }
 

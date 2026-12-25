@@ -163,6 +163,7 @@ fn coverage(parts: &[Part<'_>], doubt: &str) -> Coverage {
     Coverage {
         full: each(|coverage| &coverage.full),
         brief: each(|coverage| &coverage.brief),
+        ..*first
     }
 }
 

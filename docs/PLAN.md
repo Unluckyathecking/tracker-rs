@@ -81,14 +81,14 @@ The test object is a disc of radius 12 to 20 px with a marking, contrast at leas
 | Position error, noise of 5 grey levels | RMS at most 0.1 px |
 | Position error after lossy compression (MPEG-4, quality 3) | RMS at most 0.15 px |
 | `g` from a rendered 1 s throw, uneven timing, noise of 5 grey levels | within 0.5 % |
-| Stated 95 % intervals for distance moved, speed and acceleration, tracked throws, at least 200 scenes | hold the truth 90 to 98 % of the time |
+| ± for distance moved, speed and acceleration, tracked throws, at least 200 scenes | holds the truth 90 to 98 % of the time |
 | Object hidden beside an identical one, or colliding with it at up to twice its radius a picture | never swapped |
 | Object fully hidden for 5 or more frames, or leaving the frame, 50 random scenes | no confident point more than 3 px wrong |
 | The same scenes with nothing in the way | flagged in at most 2 of 50 |
 | Opening a clip to a correct graph, as a scripted UI test | at most 6 user actions |
 | Tracking cost at 1080p, 20 px object | at most 2 ms a frame on one core of an i7-10700K |
 
-These are marks to reach, not results. The mark for 95 % intervals does not cover `g` from a curve fitted to a fall. The ± on that `g` does not hold yet, and the [limits](#limits-to-state-in-the-app) say by how much.
+These are marks to reach, not results. The mark for ± does not cover `g` from a curve fitted to a fall. The ± on that `g` does not hold yet, and the [limits](#limits-to-state-in-the-app) say by how much.
 
 Speed is measured against the current version, stage by stage, on the same clips and machine. Whatever the numbers are is what gets reported.
 

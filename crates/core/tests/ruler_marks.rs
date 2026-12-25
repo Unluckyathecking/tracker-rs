@@ -454,12 +454,14 @@ fn what_marks_cover_is_said_and_what_they_do_not() {
         settled.about_fit(swing, &sound),
     ] {
         assert!(about.contains("placing the marks on the ruler"), "{about}");
+        assert!(about.contains("a camera that moved or was turned to one side."));
         assert!(about.contains(not_covered) && !about.contains("cannot change"));
     }
     // Four do not settle a correction.
     let few = analyse(&marked(square, &square.marks(4)));
     assert!(few.not_covered.contains("lens"));
-    assert!(few.about_uncertainties().contains("placing the scale"));
+    let about = few.about_uncertainties();
+    assert!(about.contains("placing the scale") && about.contains("moved or was tilted."));
 }
 
 /// The error differs over the picture, so tools that take one number must get none.

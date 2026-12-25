@@ -47,9 +47,9 @@ fn assert_matches(table: &Table, rows: &[Vec<String>], comma: bool) {
 const HEADINGS: [&str; 7] = [
     "t / s",
     "y / m",
-    "± y / m (95 %)",
+    "± y / m",
     "v / m s⁻¹",
-    "± v / m s⁻¹ (95 %)",
+    "± v / m s⁻¹",
     "Note",
     "left out",
 ];

@@ -214,7 +214,7 @@ fn write_fit(sheet: &mut Worksheet, fit: &BestFit, under: RowNum) -> Result<(), 
     if fit.values.is_empty() {
         return Ok(());
     }
-    for (column, heading) in ["", "value", "± (95 %)", "unit"].into_iter().enumerate() {
+    for (column, heading) in ["", "value", "±", "unit"].into_iter().enumerate() {
         sheet.write_string_with_format(under, column_number(column)?, heading, &bold)?;
     }
     for (index, found) in fit.values.iter().enumerate() {

@@ -82,7 +82,7 @@ fn explanations_get_more_room_when_they_are_asked_for() {
 /// The readout above the graph and the band around its points have one too.
 #[test]
 fn plus_or_minus_is_explained_without_a_curve() {
-    const MEANS: &str = "± gives a 95 % interval.";
+    const MEANS: &str = "± allows for small errors in placing the object and your marks.";
     for size in [LAPTOP_AT_200, LAPTOP] {
         let mut person = Person::at(size);
         graph_the_sample(&mut person);
@@ -93,6 +93,7 @@ fn plus_or_minus_is_explained_without_a_curve() {
         assert_eq!(count(&person, MEANS), 1, "at {size}");
         person.click("Parabola");
         assert_eq!(count(&person, MEANS), 1, "at {size}");
+        assert_eq!(count(&person, "95 %"), 0, "at {size}");
     }
 }
 

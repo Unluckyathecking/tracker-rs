@@ -379,7 +379,7 @@ fn more_detail_says_nothing_twice_and_keeps_each_number_on_one_line() {
         person.wait("tracking to end", |p| p.is_tracked());
         let window = &person.window;
         // What ± stands for is the only thing there is to say.
-        assert_eq!(person.sees("± gives a 95 % interval."), size == LAPTOP);
+        assert_eq!(person.sees("± allows for small errors"), size == LAPTOP);
         window.get_by_label("More detail");
         // There is no room for all of it beside the buttons in the smaller window.
         let hint = window.query_by_label("Click a point to see that moment.");

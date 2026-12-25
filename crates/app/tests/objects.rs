@@ -110,7 +110,7 @@ fn a_second_object_leaves_the_explanations_open() {
     let is_open = |person: &mut Person<'_>, height: f32| {
         person.window.set_size(vec2(LAPTOP.x, height));
         person.look();
-        person.sees("± gives a 95 % interval")
+        person.sees("± allows for small errors")
     };
     let mut height = LAPTOP.y;
     while is_open(&mut person, height - 8.0) {
@@ -122,6 +122,8 @@ fn a_second_object_leaves_the_explanations_open() {
         is_open(&mut person, height) && height < LAPTOP.y,
         "{height}"
     );
+    let rest = "Repeat the experiment.";
+    assert!(person.sees(rest));
     person.click("Add another object");
     person.click_the_circle_at(places(0.0)[1]);
     person.wait("tracking to end", |p| p.is_tracked());
@@ -134,6 +136,10 @@ fn a_second_object_leaves_the_explanations_open() {
     let graph = person.graph_height();
     println!("graph of two objects with explanations: {graph}");
     assert!(graph >= 295.0, "{graph}");
+    // All that ± means takes two more rows, so it waits until somebody asks.
+    assert!(!person.sees(rest));
+    person.click("More detail");
+    assert!(person.sees(rest));
     std::fs::remove_dir_all(&folder).unwrap();
 }
 

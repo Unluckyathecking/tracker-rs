@@ -2,11 +2,12 @@
 
 use super::Analysis;
 use super::runs::in_hundredths;
+use crate::calibration::{Calibration, Scale};
 use crate::fit::Fit;
 use crate::geom::Measured;
 use crate::kinematics::State;
 use crate::project::FitChoice;
-use crate::table::{Coverage, about_to_check};
+use crate::table::{Coverage, Tilt, about_spread, about_to_check, beyond_spread};
 
 /// Something that can be drawn against time.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -98,15 +99,29 @@ pub fn unit(length: &str, lengths: i32, seconds: i32) -> String {
     }
 }
 
+pub(super) fn tilt(calibration: &Calibration) -> Tilt {
+    match calibration.scale {
+        Some(Scale::Rectangle { .. }) => Tilt::Corrected,
+        _ if calibration.along_marks_uncertainty().is_some() => Tilt::AlongRuler,
+        _ => Tilt::NotCorrected,
+    }
+}
+
 impl Analysis {
     /// What the uncertainties in [`Analysis::table`] stand for. Show the notes with it.
     pub fn about_uncertainties(&self) -> String {
-        let about = format!("± gives a 95 % interval.{}", self.about_table());
+        let about = about_spread(self.tilt) + &self.about_table();
         if self.rows.iter().any(|row| row.to_check) {
             format!("{about} {}", about_to_check(self.reason))
         } else {
             about
         }
+    }
+
+    /// The part of [`Analysis::about_uncertainties`] and [`Analysis::about_fit`] that can
+    /// wait until it is asked for, where there is little room.
+    pub fn beyond_uncertainties(&self) -> String {
+        beyond_spread(self.tilt)
     }
 
     fn about_table(&self) -> String {
@@ -120,6 +135,7 @@ impl Analysis {
         let doubt = self.distance_doubt.as_deref().unwrap_or_default();
         let brief = format!("{doubt} {} {tracking}", self.not_covered);
         Coverage {
+            tilt: self.tilt,
             full: format!("{doubt}{}", self.about_table())
                 .trim_start()
                 .to_owned(),
@@ -155,7 +171,7 @@ impl Analysis {
             some => format!(" The scale cannot change {some}, so its error is not in {them}."),
         };
         let about = self.about(&names(with, "and"), &without);
-        format!("± gives a 95 % interval.{about}")
+        about_spread(self.tilt) + &about
     }
 
     /// What the uncertainties of objects that were tracked don't cover, although they allow

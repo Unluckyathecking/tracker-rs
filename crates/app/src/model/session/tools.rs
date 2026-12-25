@@ -283,7 +283,7 @@ mod tests {
         };
         let lengths: Vec<&str> = column("Tape 1 / m");
         assert_eq!(lengths, ["-1.5", "-2.5", "-3.5", "-4.5", "-5.5"]);
-        let halves: Vec<&str> = column("± Tape 1 / m (95 %)");
+        let halves: Vec<&str> = column("± Tape 1 / m");
         assert_eq!(halves, ["0.5"; 5]);
         let notes: Vec<&str> = column("Notes");
         let covered = session.analysis().coverage().full;
