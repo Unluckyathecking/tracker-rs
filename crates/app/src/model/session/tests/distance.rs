@@ -105,6 +105,15 @@ fn a_no_is_about_every_object_and_said_once() {
                 assert_eq!(text.matches(name).count(), 1, "{name} in {text}");
             }
         }
+        let alone = s.table();
+        for (all, alone) in [
+            (&table.coverage().full, &alone.coverage().full),
+            (&table.coverage().brief, &alone.coverage().brief),
+        ] {
+            let own = alone.strip_prefix(&doubt).unwrap().trim();
+            let named = format!("{}: {own}", s.chosen_object().name);
+            assert!(all.contains(&named), "{named} in {all}");
+        }
     }
     // It has no points and no notes then.
     s.restart_object(1);
