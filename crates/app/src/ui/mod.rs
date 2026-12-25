@@ -129,6 +129,7 @@ impl Window {
         let has_menu = asking::is_covered(ui.ctx());
         self.screen.watch_press(ui.ctx());
         keys::drop_held(ui.ctx());
+        widgets::drop_long_pastes(ui);
         if theme::is_short(ui) {
             theme::tighten(ui);
         }

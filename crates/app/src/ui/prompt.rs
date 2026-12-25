@@ -425,7 +425,12 @@ fn pace(ui: &mut Ui, session: &mut Session) {
     let mut every = session.every();
     let last = session.clip.last().max(1);
     let noun = if every == 1 { " frame" } else { " frames" };
-    let field = DragValue::new(&mut every).range(1..=last).suffix(noun);
+    let field = DragValue::new(&mut every)
+        .range(1..=last)
+        // Or the space in "1 2" would be left out, and "1" would count on the way to "12".
+        .custom_parser(|text| text.trim().parse::<u32>().ok().map(f64::from))
+        .update_while_editing(false)
+        .suffix(noun);
     let field = ui
         .add(field)
         .accessible_name("Frames from one point to the next");
