@@ -30,6 +30,12 @@ pub fn drop_long_pastes(ui: &Ui) {
     ui.input_mut(|input| input.events.retain(|event| !is_long(event)));
 }
 
+/// For a box that takes one whole number. By itself such a box would leave out the space
+/// in "1 5", and take 15.
+pub fn whole_number(text: &str) -> Option<f64> {
+    text.trim().parse::<u32>().ok().map(f64::from)
+}
+
 /// The one button that is the obvious next thing to press.
 pub fn main_button(ui: &mut Ui, text: &str) -> Response {
     main_button_if(ui, true, text)
