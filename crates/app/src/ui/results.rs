@@ -39,6 +39,9 @@ pub fn show(ui: &mut Ui, session: &mut Session, screen: &mut Screen, room: f32, 
     curves(ui, session);
     let remarks = session.remarks();
     let open = screen.detail.unwrap_or(room > ROOMY);
+    // The names of several objects leave no room for all of it. The button gives the rest.
+    let in_brief = session.has_several() && screen.detail.is_none();
+    let shows_all = open && !in_brief;
     // Unless the strip above the video has room for it.
     let here = match &screen.headline {
         Some(_) => None,
@@ -55,7 +58,7 @@ pub fn show(ui: &mut Ui, session: &mut Session, screen: &mut Screen, room: f32, 
         // After a long number it would take a row of its own from the graph.
         let can_go_below = is_short(ui) && here.is_some();
         if has_button && (!can_go_below || has_room_for_button(ui)) {
-            more_detail(ui, screen, open);
+            more_detail(ui, screen, shows_all);
             has_button = false;
         }
     });
@@ -65,7 +68,7 @@ pub fn show(ui: &mut Ui, session: &mut Session, screen: &mut Screen, room: f32, 
                 // A little more room for the words can save a line, which the graph gets.
                 ui.spacing_mut().button_padding.x = 4.0;
                 ui.spacing_mut().item_spacing.x = 5.0;
-                more_detail(ui, screen, open);
+                more_detail(ui, screen, shows_all);
                 headline.show(ui);
             });
         } else {
@@ -79,17 +82,15 @@ pub fn show(ui: &mut Ui, session: &mut Session, screen: &mut Screen, room: f32, 
         let is_asked_for = screen.detail == Some(true);
         let above = ui.cursor().top() - top + names;
         let height = room_for_detail(ui, room, above, is_asked_for);
-        // The names of several objects leave no room for all of it.
-        let in_brief = session.has_several() && !is_asked_for;
         detail(ui, session, &rest, height, in_brief);
     }
 }
 
-/// Shows the explanations, or hides them again.
-fn more_detail(ui: &mut Ui, screen: &mut Screen, open: bool) {
-    let button = Button::selectable(open, RichText::new(MORE_DETAIL).small());
+/// Shows all the explanations, or hides them again.
+fn more_detail(ui: &mut Ui, screen: &mut Screen, shows_all: bool) {
+    let button = Button::selectable(shows_all, RichText::new(MORE_DETAIL).small());
     if ui.add(button.frame_when_inactive(true)).clicked() {
-        screen.detail = Some(!open);
+        screen.detail = Some(!shows_all);
     }
 }
 

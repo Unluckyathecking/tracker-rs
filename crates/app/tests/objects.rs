@@ -139,7 +139,6 @@ fn a_second_object_leaves_the_explanations_open() {
     // All that ± means takes two more rows, so it waits until somebody asks.
     assert!(!person.sees(rest));
     person.click("More detail");
-    person.click("More detail");
     assert!(person.sees(rest));
     std::fs::remove_dir_all(&folder).unwrap();
 }
