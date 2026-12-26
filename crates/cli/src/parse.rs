@@ -21,7 +21,7 @@ pub fn positive(text: &str) -> Result<f64, String> {
 }
 
 /// `0.200`, taken as exact, or `0.200+-0.001`. What follows `+-` is the half width of
-/// a 95 % interval, as everywhere the program shows one.
+/// a 95 % interval.
 pub fn mass(text: &str) -> Result<Measured, String> {
     let Some((value, half)) = text.split_once("+-").or_else(|| text.split_once('±')) else {
         return Ok(Measured::new(positive(text)?, 0.0));

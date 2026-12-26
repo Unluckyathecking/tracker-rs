@@ -189,13 +189,13 @@ impl Analysis {
         let scale = if !self.marked.is_empty() {
             // A corrected lens can change phases and periods too.
             format!(
-                " It includes the error of placing the marks on the ruler, which shifts many \
+                " ± includes the error of placing the marks on the ruler, which shifts many \
                  values together. {}",
                 self.not_covered
             )
         } else if self.scale_error > 0.0 {
             format!(
-                " For {with} it includes the error of placing the scale, which shifts them all \
+                " For {with} ± includes the error of placing the scale, which shifts them all \
                  together. {}{without}",
                 self.not_covered
             )
