@@ -1,6 +1,6 @@
 //! What the user should know before trusting the numbers.
 
-use super::runs::{ENOUGH, Used, in_hundredths, is_wanted};
+use super::runs::{ENOUGH, Point, Used, in_hundredths, is_wanted};
 use super::{Row, repeats};
 use crate::project::{Project, TrackedObject, quoted};
 use crate::table::{Decimal, Value};
@@ -8,6 +8,11 @@ use std::collections::{BTreeMap, BTreeSet};
 
 /// Growth of the object that is worth a warning.
 const RESIZED: f64 = 1.1;
+
+/// A followed object with a smaller radius than this, in pixels, is worth a warning. In made-up
+/// falls of balls below it, 3 clips in 4 had a place more than half a radius off, and so had all
+/// those where the true `g` was outside its ±.
+const SMALL: f64 = 8.0;
 
 /// Error of the scale that is worth a warning.
 const LOOSE: f64 = 0.01;
@@ -36,6 +41,7 @@ pub(super) fn notes(
         unscaled(project),
         unknown_rate(project),
         repeats::note(&used.points),
+        small(used),
         resized(used),
         loose_scale(project),
         project.calibration.about_marks(),
@@ -86,6 +92,15 @@ fn unknown_rate(project: &Project) -> Option<String> {
     let ignored = project.filmed_at.is_some() && project.clip.rate <= 0.0;
     ignored.then(|| {
         "This video does not say how fast it plays, so the rate it was filmed at was not used."
+            .into()
+    })
+}
+
+fn small(used: &Used) -> Option<String> {
+    let is_small = |p: &Point| p.mark.run.is_some() && p.mark.radius < SMALL;
+    used.points.iter().any(is_small).then(|| {
+        "This object is small in the picture, so it may have been followed to the wrong place. \
+         Check every place before you trust its ±."
             .into()
     })
 }
