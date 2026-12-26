@@ -153,7 +153,7 @@ mod tests {
         let long = scale(&format!("1,2,3,4=1{}", "m".repeat(LONGEST + 1)));
         assert!(long.unwrap_err().contains("too long"));
         assert!(fit("z=line").is_err());
-        assert!(fit("y=cubic").unwrap_err().contains("parabola"));
+        assert!(fit("y=wiggle").unwrap_err().contains("parabola"));
     }
 
     #[test]
