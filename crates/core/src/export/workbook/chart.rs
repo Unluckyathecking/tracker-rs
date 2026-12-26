@@ -3,7 +3,7 @@
 
 use super::{DATA, WorkbookError, column_number, heading_format, row_number, words_format};
 use crate::export::graph::{BestFit, Graph, check, equation, unchecked};
-use crate::export::{doubts_about, explanations, warnings};
+use crate::export::{ESTIMATED, doubts_about, explanations, warnings};
 use crate::table::{Table, Value, notes_of, unit_text};
 use rust_xlsxwriter::{
     Chart, ChartAxisLabelPosition, ChartErrorBars, ChartErrorBarsType, ChartFont, ChartFormat,
@@ -55,7 +55,8 @@ pub(super) fn write(
 
     let mut chart = Chart::new(ChartType::Scatter);
     chart.set_width(860).set_height(520);
-    add_points(&mut chart, table, &x, &y)?;
+    let are_estimates = graph.shows_estimates(table);
+    add_points(&mut chart, table, &x, &y, are_estimates)?;
     // The last row that is printed.
     let mut last = top + VALUES;
     if let Some(fit) = &graph.best_fit {
@@ -103,15 +104,33 @@ fn write_line(sheet: &mut Worksheet, row: RowNum, words: &str) -> Result<(), Wor
     Ok(())
 }
 
-fn add_points(chart: &mut Chart, table: &Table, x: &Place, y: &Place) -> Result<(), WorkbookError> {
+fn add_points(
+    chart: &mut Chart,
+    table: &Table,
+    x: &Place,
+    y: &Place,
+    are_estimates: bool,
+) -> Result<(), WorkbookError> {
     let last = row_number(table.rows())?;
-    let mut series = vec![("Measured", USED, ChartMarkerType::Circle, "#00324D")];
+    // Hollow, so that nobody takes an estimate for a point that was measured.
+    let (name, inside) = match are_estimates {
+        true => (ESTIMATED, "#FFFFFF"),
+        false => ("Measured", "#00324D"),
+    };
+    let circle = ChartMarkerType::Circle;
+    let mut series = vec![(name, USED, circle, "#00324D", inside)];
     if table.any_left_out() {
-        series.push(("Left out", LEFT_OUT, ChartMarkerType::X, "#8A8A8A"));
+        series.push((
+            "Left out",
+            LEFT_OUT,
+            ChartMarkerType::X,
+            "#8A8A8A",
+            "#8A8A8A",
+        ));
     }
     // Smaller marks where there are many, or they would hide the line.
     let size = if table.rows() > 60 { 3 } else { 6 };
-    for (name, column, marker, color) in series {
+    for (name, column, marker, color, inside) in series {
         let series = chart.add_series();
         series
             .set_name(name)
@@ -123,7 +142,7 @@ fn add_points(chart: &mut Chart, table: &Table, x: &Place, y: &Place) -> Result<
                     .set_size(size)
                     .set_format(
                         ChartFormat::new()
-                            .set_solid_fill(ChartSolidFill::new().set_color(color))
+                            .set_solid_fill(ChartSolidFill::new().set_color(inside))
                             .set_border(ChartLine::new().set_color(color)),
                     ),
             );

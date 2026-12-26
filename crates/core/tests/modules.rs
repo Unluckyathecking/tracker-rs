@@ -42,6 +42,7 @@ const CORE: Rules = Rules {
         "spectrum",
         "light",
         "project",
+        "film",
         "measure",
         "follow",
         "table",

@@ -402,3 +402,28 @@ fn the_workbook_says_what_does_not_follow_a_change() {
     assert!(about(Some(&graph())).contains(note));
     assert!(!about(None).contains(note));
 }
+
+/// So that nobody takes an estimate for a point that was measured.
+#[test]
+fn a_graph_of_estimates_says_so_and_has_hollow_points() {
+    let number = |n: u32| Value::new(f64::from(n), None);
+    let heights = || Column::numbers("Height", "", "m", (0..5).map(number));
+    let chart = |heights: Column| {
+        let times = Column::numbers("Time", "t", "s", (0..5).map(number));
+        let table = Table::new(vec![times, heights]).unwrap();
+        let graph = Graph {
+            x: 0,
+            y: 1,
+            ..Graph::default()
+        };
+        let file = xlsx(&table, &origin(), Some(&graph)).unwrap();
+        part(&file, "xl/charts/chart1.xml")
+    };
+    let label = "Estimated, not measured";
+    let hollow = "<c:spPr><a:solidFill><a:srgbClr val=\"FFFFFF\"/>";
+    let (estimated, measured) = (chart(heights().of_estimates()), chart(heights()));
+    assert!(estimated.contains(label) && estimated.contains(hollow));
+    assert!(!estimated.contains("Measured"), "{estimated}");
+    assert!(measured.contains("Measured"), "{measured}");
+    assert!(!measured.contains(label) && !measured.contains(hollow));
+}

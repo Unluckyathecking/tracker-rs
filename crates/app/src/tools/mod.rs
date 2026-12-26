@@ -57,6 +57,8 @@
 //!   been chosen too, which changes neither, so note [`Session::chosen_object`] as well.
 //! - [`Plugin::columns`] is asked again only after a change to the project, an answer or
 //!   the choice of another object.
+//! - What was worked out for a frame without a point is no measurement. Give it with
+//!   [`Plugin::estimates`], never with a column.
 //! - Say what every number is in, how sure it is, and what that leaves out. For a
 //!   column, [`Column::with_note`] puts that into the saved table. Begin it with the
 //!   name of the tool, as it stands among notes on other columns.
@@ -74,10 +76,10 @@
 mod collisions;
 mod column;
 mod energy;
+mod film;
+mod gaps;
 mod gradient;
 mod protractor;
-mod film;
-mod plugin;
 mod repeats;
 mod statistics;
 mod table;
@@ -92,9 +94,10 @@ pub fn all() -> Vec<Box<dyn Plugin>> {
         Box::<collisions::Collisions>::default(),
         Box::<column::CalculatedColumn>::default(),
         Box::<energy::Energy>::default(),
+        Box::<film::SaveFilm>::default(),
+        Box::<gaps::Gaps>::default(),
         Box::<gradient::Gradient>::default(),
         Box::<protractor::Protractor>::default(),
-        Box::<film::SaveFilm>::default(),
         Box::<repeats::RepeatRuns>::default(),
         Box::<statistics::Statistics>::default(),
         Box::<table::DataTable>::default(),

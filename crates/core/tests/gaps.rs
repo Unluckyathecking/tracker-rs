@@ -542,7 +542,7 @@ fn unsafe_gaps_say_why() {
     assert_eq!(
         Outcome::Refused(GapError::TooFewPoints).note().unwrap(),
         "Filling a gap needs at least 6 measured points on each side of it. \
-         Place some by hand, or leave the gap."
+         Place the missing points by hand, or leave the gap."
     );
 }
 

@@ -3,6 +3,7 @@
 //! A table does not care where its numbers came from. Changing one gives a new
 //! table, so the original can always be gone back to.
 
+mod blank;
 mod objects;
 mod unit;
 mod value;
@@ -37,6 +38,9 @@ pub struct Column {
     pub cells: Cells,
     /// What to know before using its numbers. Exports print it, once if columns share it.
     pub note: String,
+    /// Whether its numbers were worked out for moments at which nothing was measured.
+    /// Whatever is drawn from it says so.
+    pub is_estimate: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -142,6 +146,7 @@ impl Column {
             unit: unit.into(),
             cells: Cells::Numbers(values.into_iter().collect()),
             note: String::new(),
+            is_estimate: false,
         }
     }
 
@@ -152,12 +157,21 @@ impl Column {
             unit: String::new(),
             cells: Cells::Text(notes.into_iter().map(Into::into).collect()),
             note: String::new(),
+            is_estimate: false,
         }
     }
 
     pub fn with_note(self, note: &str) -> Self {
         Self {
             note: note.into(),
+            ..self
+        }
+    }
+
+    /// Say that its numbers are estimates and not measurements.
+    pub fn of_estimates(self) -> Self {
+        Self {
+            is_estimate: true,
             ..self
         }
     }

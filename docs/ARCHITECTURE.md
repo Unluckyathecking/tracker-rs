@@ -49,7 +49,7 @@ Each module may use those above it in this table, and none below it.
 
 [`modules.rs`](../crates/core/tests/modules.rs) checks this order, that of the window's modules, and which crate uses which. It allows no exceptions.
 
-Not all of this can be reached yet. Neither the window nor the command uses `filters`, `gaps`, `bodies`, `custom`, `spectrum`, `light` or `sequence`, and the only export they offer is the table as CSV.
+Not all of this can be reached yet. Neither the window nor the command uses `filters`, `bodies`, `custom`, `spectrum`, `light` or `sequence`, and the only export they offer is the table as CSV.
 
 The core must also build for a browser, which has no threads, files or other programs. `video` leaves out the parts that need them there, and takes pictures through `video::Feed` instead.
 
