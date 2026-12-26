@@ -127,6 +127,7 @@ impl Window {
         self.take_files(ui);
         // Drawing it closes it, and does not take the key.
         let has_menu = asking::is_covered(ui.ctx());
+        let was_typing = ui.ctx().text_edit_focused();
         self.screen.watch_press(ui.ctx());
         keys::drop_held(ui.ctx());
         widgets::drop_long_pastes(ui);
@@ -149,6 +150,9 @@ impl Window {
         dialogs::show(ui.ctx(), &mut self.desk, &mut self.dialog, &mut self.tools);
         if has_menu {
             keys::drop_escape(ui.ctx());
+        }
+        if was_typing {
+            keys::drop_enter(ui.ctx());
         }
         if !asking {
             if let Some(session) = self.desk.session_mut() {
