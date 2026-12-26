@@ -1,6 +1,6 @@
 //! Places that following may have got wrong, until the user has looked at them.
 //!
-//! Three rules mark them, each in a function of its own so that any can change alone.
+//! Four rules mark them, each in a function of its own so that any can change alone.
 
 use super::{Mark, Project, TrackedObject};
 
@@ -28,6 +28,8 @@ pub enum Reason {
     Lost,
     Fast,
     LostAndFast,
+    /// Whatever else went wrong, as this is what to look for.
+    Slid,
 }
 
 impl Reason {
@@ -41,6 +43,11 @@ impl Reason {
                  wrong. Check them, or mark it by hand. This warning stays until all are \
                  checked.",
             ),
+            Self::Slid => Some(
+                "The circle may have slid along the object, so some places may be wrong. Check \
+                 that it stays on the same part, or mark it by hand. This warning stays until \
+                 all are checked.",
+            ),
         }
     }
 
@@ -48,6 +55,8 @@ impl Reason {
     pub(crate) fn and(self, other: Self) -> Self {
         if self == other {
             self
+        } else if self == Self::Slid || other == Self::Slid {
+            Self::Slid
         } else {
             Self::LostAndFast
         }
@@ -143,7 +152,18 @@ impl TrackedObject {
         self.hard_to_follow = true;
     }
 
+    /// A circle that slides does so slowly, with no miss to show it, and never comes back.
+    /// This doubts the places from the first where it can have begun to where that was
+    /// noticed. [`Self::doubt_after_miss`] then does the same for those still to come.
+    pub(crate) fn doubt_if_slid(&mut self, from: usize, noticed: usize) {
+        (from..=noticed).for_each(|frame| self.doubt(frame));
+        self.may_have_slid = true;
+    }
+
     pub fn reason(&self) -> Reason {
+        if self.may_have_slid {
+            return Reason::Slid;
+        }
         match (self.hard_to_follow, self.was_lost) {
             (false, _) => Reason::Lost,
             (true, false) => Reason::Fast,

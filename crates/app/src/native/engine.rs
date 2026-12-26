@@ -401,7 +401,7 @@ mod tests {
         for next in [Job::StopFollowing, follow()] {
             let mut native = native();
             let teller = native.teller(native.follow_turn.next());
-            assert!(teller.tell(News::Step(step(3, Ok(tracked(3, 0, 0))))));
+            assert!(teller.tell(News::Step(Box::new(step(3, Ok(tracked(3, 0, 0)))))));
             assert!(teller.tell(News::FollowingEnded));
             native.start(next);
             let news = native.news();

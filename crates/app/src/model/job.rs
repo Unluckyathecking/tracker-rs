@@ -82,7 +82,7 @@ pub enum News {
     },
     /// What following found in one frame. The first is the frame that was clicked.
     /// Its picture comes as [`Self::Picture`], and is not looked at here.
-    Step(Step),
+    Step(Box<Step>),
     /// Nothing more will come from this run.
     FollowingEnded,
     /// Tracking could not start, or the video failed part way.

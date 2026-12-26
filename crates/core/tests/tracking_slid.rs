@@ -1,0 +1,191 @@
+//! A circle that holds more than the object can stay with the rest and slide along the object.
+//! The places where that may be so are to be checked, and ordinary motions are left alone.
+
+use std::f64::consts::TAU;
+use tracker_core::follow::{Follower, Run, Step, Target};
+use tracker_core::geom::Point;
+use tracker_core::image::Yuv;
+use tracker_core::project::{Clip, Project, Reason, TrackedObject};
+use tracker_core::synth::{Noise, Pose, Ramp, Scene};
+use tracker_core::track::{Hold, Object, Tracker};
+use tracker_core::video::{Codec, Video, encode};
+
+/// How far off a place can be and still be on the same part, in radii.
+const NEAR: f64 = 0.25;
+
+const SMALL: (f64, f64) = (8.0, 20.0);
+const LARGE: (f64, f64) = (30.0, 45.0);
+
+/// Follow the block in a film, as the window and the command line do.
+fn slide(ramp: &Ramp, name: &str, seed: u64) -> Project {
+    let file = format!("tracker-slid-{}-{name}-{seed}.mkv", std::process::id());
+    let path = std::env::temp_dir().join(file);
+    encode(&path, 30.0, Codec::Lossless, None, ramp.pictures(seed)).unwrap();
+    let video = Video::open(&path).unwrap();
+    let mut project = Project::new(Clip::of(&video));
+    project.objects.push(TrackedObject::new("Block"));
+    let target = Target {
+        at: ramp.at(0.0),
+        radius: Some(ramp.radius),
+    };
+    for step in Run::start(&video, 0, usize::MAX, target, 0).unwrap() {
+        project.record(0, &step.unwrap());
+    }
+    std::fs::remove_file(&path).unwrap();
+    project
+}
+
+/// The hand and the ramp match so well that the circle stays with them.
+#[test]
+fn every_place_that_has_slid_along_the_block_is_to_be_checked() {
+    for (name, sizes) in [("small", SMALL), ("large", LARGE)] {
+        let (mut wrong, mut silent) = (0, 0);
+        for seed in 0..12 {
+            let ramp = Ramp::new(seed, sizes, false);
+            let project = slide(&ramp, name, seed);
+            let to_check = project.to_check(0);
+            for (frame, mark) in &project.objects[0].marks {
+                let off = mark.pixel.distance(ramp.at(*frame as f64)) / ramp.radius;
+                wrong += usize::from(off >= NEAR);
+                silent += usize::from(off >= NEAR && !to_check.contains(frame));
+            }
+        }
+        println!("PASSMARK slid along a {name} block: {wrong} places, {silent} not to check");
+        assert!(wrong > 0, "nothing was put to the test");
+        assert_eq!(silent, 0, "{name}");
+    }
+}
+
+/// Whether the circle is said to have slid.
+fn is_told(mut pictures: impl Iterator<Item = Yuv>, at: Point, radius: f64) -> bool {
+    let first = pictures.next().unwrap();
+    let object = Object::sized(&first, at, radius);
+    let mut tracker = Tracker::new(&first, object, 0.0).unwrap();
+    pictures.zip(1..).any(|(picture, k)| {
+        let found = tracker.step(picture, f64::from(k) / 30.0);
+        found.is_ok() && tracker.hold() == Hold::Slid
+    })
+}
+
+/// Where a ball is in picture `k`, in radii.
+type Motion = fn(f64) -> Point;
+
+#[test]
+fn hardly_any_ordinary_motion_is_told() {
+    let motions: [(&str, Motion); 4] = [
+        ("falling", |k| Point::new(6.0, 1.8 + 0.03 * k * k)),
+        ("thrown", |k| {
+            Point::new(2.0 + 0.5 * k, 6.0 - 0.7 * k + 0.04 * k * k)
+        }),
+        ("swinging", |k| {
+            let angle = 0.7 * (0.35 * k).cos();
+            Point::new(6.0 + 5.0 * angle.sin(), 1.0 + 5.0 * angle.cos())
+        }),
+        ("resting, then moving", |k| {
+            Point::new(2.0 + 0.04 * (k - 5.0).max(0.0).powi(2), 4.0)
+        }),
+    ];
+    let mut told = Vec::new();
+    for seed in 0..10 {
+        let mut random = Noise::new(seed + 500);
+        let mut within = |a: f64, b: f64| a + (b - a) * random.uniform();
+        let radius = within(8.0, 30.0);
+        let scene = Scene {
+            width: 2 * (6.0 * radius) as usize,
+            height: 2 * (4.5 * radius) as usize,
+            radius,
+            marking: [within(60.0, 200.0), 128.0, 128.0],
+            noise: within(0.5, 3.0),
+            ..Scene::default()
+        };
+        // As a student draws it.
+        let (size, turn) = (within(0.85, 1.15), within(0.0, TAU));
+        for (name, motion) in motions {
+            let pictures = (0..14).map(|k| {
+                let centre = motion(k as f64) * radius;
+                scene.render(
+                    Pose {
+                        centre,
+                        angle: turn,
+                    },
+                    seed * 100 + k,
+                )
+            });
+            if is_told(pictures, motion(0.0) * radius, size * radius) {
+                told.push(format!("{name} {seed}"));
+            }
+        }
+        // A trolley that fits in the circle, let go by a hand.
+        let ramp = Ramp::new(seed, (20.0, 30.0), true);
+        if is_told(ramp.pictures(seed).into_iter(), ramp.at(0.0), ramp.radius) {
+            told.push(format!("rolling {seed}"));
+        }
+    }
+    println!(
+        "PASSMARK slid, ordinary scenes: {} of 50 told (at most 2)",
+        told.len()
+    );
+    assert!(told.len() <= 2, "{told:?}");
+}
+
+/// A finger that lets go of a ball changes what is beside it. Its outline shows only in colour,
+/// as that of a tennis ball over a light floor.
+#[test]
+fn a_hand_that_lets_go_of_a_ball_is_no_slide() {
+    let scene = Scene {
+        width: 400,
+        height: 300,
+        radius: 40.0,
+        ball: [150.0, 112.0, 128.0],
+        marking: [60.0, 112.0, 128.0],
+        background: [150.0, 128.0, 128.0],
+        noise: 1.0,
+        ..Scene::default()
+    };
+    let at = |k: f64| Point::new(200.0, 150.0 + 0.1 * k * k);
+    let pictures = (0..10).map(|k| {
+        let centre = at(k as f64);
+        let mut picture = scene.render(Pose { centre, angle: 0.4 }, k);
+        let open = 5 * k as usize;
+        for row in 138..162 {
+            for column in 60..168 - open {
+                picture.data[row * scene.width + column] = 90;
+            }
+        }
+        picture
+    });
+    assert!(!is_told(pictures, at(0.0), scene.radius));
+}
+
+/// The reason is kept with the project, and goes with the last place it was given for.
+#[test]
+fn the_reason_is_told_until_the_block_is_followed_again() {
+    let seeds = 0..12;
+    let mut slides = seeds.map(|seed| slide(&Ramp::new(seed, LARGE, false), "reason", seed));
+    let slid = slides.find(|project| project.objects[0].may_have_slid);
+    let project = slid.expect("one that slides");
+    let mut project = Project::from_bytes(&project.to_bytes().unwrap()).unwrap();
+    assert_eq!(project.objects[0].reason(), Reason::Slid);
+    assert!(!Reason::Slid.is_advice());
+    let words = Reason::Slid.of_run().unwrap();
+    let table = project.analyse(&project.objects[0]).unwrap();
+    assert!(table.about_uncertainties().contains(words));
+
+    let ramp = Ramp::new(0, LARGE, true);
+    let first = ramp.pictures(0).remove(0);
+    let run = project.objects[0].next_run();
+    let circle = Target {
+        at: ramp.at(0.0),
+        radius: Some(ramp.radius),
+    };
+    let (_, mark) = Follower::start(&first, 0.0, circle, run).unwrap();
+    let click = Step {
+        frame: 0,
+        found: Ok(mark),
+        end: project.clip.frames - 1,
+        picture: first,
+        slid: None,
+    };
+    project.record(0, &click);
+    assert!(project.to_check(0).is_empty() && !project.objects[0].may_have_slid);
+}

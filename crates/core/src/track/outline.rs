@@ -267,6 +267,18 @@ fn climb(
     (centre, radius)
 }
 
+/// Whether a circle drawn by the user lies on an edge that goes nearly all the way round. It
+/// can be faint, as round part of something long there is none at all.
+pub fn has_edge(crop: &Crop, centre: Point, radius: f64) -> bool {
+    let near = Outline::at(crop, centre, radius, WIDE, 0.0);
+    let settled = near.and_then(|o| o.settled(crop, Clicked::On(centre)));
+    settled.is_some_and(|o| {
+        let grown = o.radius / radius;
+        let is_there = (0.75..1.33).contains(&grown) && o.centre.distance(centre) < 0.3 * radius;
+        is_there && o.edge >= 0.5 * FAINT
+    })
+}
+
 /// The best circle of every size that can have been clicked and has an edge of at least
 /// `faint`. Several can be the same thing.
 pub fn closed(crop: &Crop, click: Clicked, biggest: f64, faint: f64) -> Vec<Outline> {

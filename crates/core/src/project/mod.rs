@@ -108,6 +108,9 @@ pub struct TrackedObject {
     /// frames may have been clicked or marked since.
     #[serde(default)]
     pub was_lost: bool,
+    /// The circle may have slid along it, from the first place to check in some run.
+    #[serde(default)]
+    pub may_have_slid: bool,
     pub fit: Option<FitChoice>,
 }
 
