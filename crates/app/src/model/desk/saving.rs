@@ -5,10 +5,14 @@ use std::path::PathBuf;
 use tracker_core::project::Project;
 
 impl Desk {
-    /// The work that would be lost now, and which state of it this is.
+    /// The work that would be lost now, and which state of it this is. Going back during
+    /// a save to what was saved before counts, as the file is about to hold the other.
     pub fn unsaved_work(&self) -> Option<(Version, &Project)> {
-        let session = self.open.as_ref().filter(|s| s.is_unsaved())?;
-        Some((session.version(self.opened), session.project()))
+        let session = self.open.as_ref()?;
+        let version = session.version(self.opened);
+        let last = self.last_save.as_ref().filter(|_| self.is_saving_work());
+        let is_replaced = last.is_some_and(|save| save.version != version);
+        (session.is_unsaved() || is_replaced).then(|| (version, session.project()))
     }
 
     /// Whether work is on its way to a file, and not only a table.
