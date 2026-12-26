@@ -51,11 +51,13 @@
 //! [`Column::with_note`]: tracker_core::table::Column::with_note
 
 mod collisions;
+mod gradient;
 mod plugin;
 mod repeats;
 mod tape;
 
 pub use crate::ui::{Canvas, Grip};
+pub use gradient::KEY as GRADIENT;
 pub use plugin::{Plugin, Touch};
 
 /// Every tool, new for each clip. The window sorts them by name.
@@ -63,6 +65,7 @@ pub fn all() -> Vec<Box<dyn Plugin>> {
     vec![
         // One to a line. This comment keeps them so.
         Box::<collisions::Collisions>::default(),
+        Box::<gradient::Gradient>::default(),
         Box::<repeats::RepeatRuns>::default(),
         Box::<tape::TapeMeasure>::default(),
     ]

@@ -4,6 +4,8 @@ name: Packages
 on:
   # What the branch itself changes. ffmpeg.yml says why not every push.
   pull_request:
+    # ci.yml says why, and what runs for a draft.
+    types: [opened, synchronize, reopened, ready_for_review]
     paths: &paths
       - packaging/**
       - .github/workflows/package.yml
@@ -86,12 +88,13 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          # The oldest hosted Linux, so that the programs run on older systems too.
-          - { system: linux, os: ubuntu-22.04, triples: x86_64-unknown-linux-gnu }
-          - { system: windows, os: windows-latest, triples: x86_64-pc-windows-msvc }
-          - { system: macos, os: macos-latest, triples: aarch64-apple-darwin x86_64-apple-darwin }
-    name: programs for ${{ matrix.system }}
+        # The oldest hosted Linux, so that the programs run on older systems too.
+        include: ${{ fromJSON(github.event.pull_request.draft
+          && '[{"system":"linux","os":"ubuntu-22.04","triples":"x86_64-unknown-linux-gnu"}]'
+          || '[{"system":"linux","os":"ubuntu-22.04","triples":"x86_64-unknown-linux-gnu"},
+          {"system":"windows","os":"windows-latest","triples":"x86_64-pc-windows-msvc"},
+          {"system":"macos","os":"macos-latest","triples":"aarch64-apple-darwin x86_64-apple-darwin"}]') }}
+    name: programs for ${{ matrix.system }}${{ github.event.pull_request.draft && ' (draft, Linux only)' || '' }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 40
     steps:
@@ -102,6 +105,8 @@ jobs:
       # What gets signed is built from source, not from what an earlier run left.
       - if: ${{ !(github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') }}
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - if: matrix.system == 'linux'
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libwayland-dev
         timeout-minutes: 5
@@ -144,11 +149,12 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - { system: linux, os: ubuntu-latest }
-          - { system: windows, os: windows-latest }
-          - { system: macos, os: macos-latest }
-    name: pack for ${{ matrix.system }}
+        include: ${{ fromJSON(github.event.pull_request.draft
+          && '[{"system":"linux","os":"ubuntu-latest"}]'
+          || '[{"system":"linux","os":"ubuntu-latest"},
+          {"system":"windows","os":"windows-latest"},
+          {"system":"macos","os":"macos-latest"}]') }}
+    name: pack for ${{ matrix.system }}${{ github.event.pull_request.draft && ' (draft, Linux only)' || '' }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     steps:
@@ -252,13 +258,14 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - { system: linux, os: ubuntu-latest, file: "*.tar.gz" }
-          - { system: windows, os: windows-latest, file: "*-setup*.exe" }
-          - { system: windows, os: windows-latest, file: "*-portable*.zip" }
-          - { system: macos, os: macos-latest, file: "*.dmg" }
-          - { system: macos, os: macos-15-intel, file: "*.dmg" }
-    name: try ${{ matrix.file }} on ${{ matrix.os }}
+        include: ${{ fromJSON(github.event.pull_request.draft
+          && '[{"system":"linux","os":"ubuntu-latest","file":"*.tar.gz"}]'
+          || '[{"system":"linux","os":"ubuntu-latest","file":"*.tar.gz"},
+          {"system":"windows","os":"windows-latest","file":"*-setup*.exe"},
+          {"system":"windows","os":"windows-latest","file":"*-portable*.zip"},
+          {"system":"macos","os":"macos-latest","file":"*.dmg"},
+          {"system":"macos","os":"macos-15-intel","file":"*.dmg"}]') }}
+    name: try ${{ matrix.file }} on ${{ matrix.os }}${{ github.event.pull_request.draft && ' (draft, Linux only)' || '' }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     steps:

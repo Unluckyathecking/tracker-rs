@@ -92,7 +92,12 @@ fn a_false_change_of_momentum_always_comes_with_its_likely_causes() {
                 friction,
                 lost: 0.0,
             };
-            let said = [0, 1, 2].map(|inside| said_to_change(&push, marks, inside));
+            let push = &push;
+            let said = std::thread::scope(|scope| {
+                [0, 1, 2]
+                    .map(|inside| scope.spawn(move || said_to_change(push, marks, inside)))
+                    .map(|share| share.join().unwrap())
+            });
             println!(
                 "PASSMARK false change, friction {friction}, {marks} marks a side, 0 to 2 frames of the contact in each: {said:?} %"
             );

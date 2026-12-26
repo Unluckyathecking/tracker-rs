@@ -23,7 +23,7 @@ fn a_problem_goes_away_once_tracking_works() {
     session.skip_length();
     session.track(0, circle(Point::new(9.0, 9.0)));
     let found = step(0, Ok(tracked(0, 0, 0)));
-    engine.news.push_back(News::Step(found));
+    engine.news.push_back(News::Step(Box::new(found)));
     desk.exchange(&mut engine, &mut Pictures::default());
     assert_eq!(desk.problem, None);
 }
@@ -58,7 +58,7 @@ fn following_stops_before_another_file_opens() {
     // Steps already on their way are not kept either.
     engine
         .news
-        .push_back(News::Step(step(0, Ok(tracked(0, 0, 0)))));
+        .push_back(News::Step(Box::new(step(0, Ok(tracked(0, 0, 0))))));
     desk.exchange(&mut engine, &mut Pictures::default());
     assert!(desk.session().unwrap().object().marks.is_empty());
 }
