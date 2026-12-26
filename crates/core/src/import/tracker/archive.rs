@@ -180,7 +180,7 @@ fn names<R: Read + Seek>(zip: &ZipArchive<R>, length: u64) -> Result<Vec<String>
     for index in 0..zip.len() {
         let file = zip.by_index_data(index).map_err(|_| broken())?;
         let name = file.name().map_err(|_| broken())?;
-        if file.enclosed_name().is_none() || leads_out(&name) {
+        if leads_out(&name) {
             return Err(refused("A file in it would be put outside its own folder."));
         }
         if file.is_symlink() {
@@ -217,9 +217,12 @@ fn check_shrunk(size: u64, packed: u64) -> Result<(), ImportError> {
 
 /// Whether a name could be read as a place outside its folder, on any system. Parts
 /// that cancel out are refused as well, since no honest zip has them.
+///
+/// `ZipFile::enclosed_name` is no use here: on Windows it also refuses names that are
+/// only too long or odd for Windows, and no file is written by the name it has.
 fn leads_out(name: &str) -> bool {
-    let has_drive = name.as_bytes().get(1) == Some(&b':');
-    name.starts_with('/') || has_drive || name.contains('\\') || name.split('/').any(|p| p == "..")
+    let is_out = |part: &str| part == ".." || part.as_bytes().get(1) == Some(&b':');
+    name.starts_with('/') || name.contains('\\') || name.split('/').any(is_out)
 }
 
 /// The folder a file is in, with its slash, and its name.

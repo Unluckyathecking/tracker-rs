@@ -255,6 +255,7 @@ fn names_that_lead_out_of_a_zip_are_refused() {
         "videos/../a.mp4",
         "/a.mp4",
         "C:/a.mp4",
+        "videos/C:/a.mp4",
         "videos\\..\\..\\a.mp4",
     ] {
         let why = refusal(zipped(&[PROJECT, (name, b"a")]));
@@ -395,6 +396,17 @@ fn other_files_in_a_zip_are_named() {
         "{line}"
     );
     assert!(!line.contains('\u{202e}'), "{line:?}");
+}
+
+/// Windows cannot write files with these names, but nothing here does.
+#[test]
+fn odd_names_do_no_harm_on_any_system() {
+    let long = format!("{}.pdf", "a".repeat(300));
+    for name in ["why?.pdf", "notes.", "notes ", "con/aux.txt", &long] {
+        let zip = zipped(&[PROJECT, ("videos/a.mp4", b"a"), (name, b"b")]);
+        let archive = Archive::open(Cursor::new(zip)).unwrap();
+        assert_eq!(archive.video_name(), Some("a.mp4"), "{name}");
+    }
 }
 
 /// Never ends, and fails the test if more is read than was allowed.
