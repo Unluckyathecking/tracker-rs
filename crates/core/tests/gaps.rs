@@ -170,37 +170,41 @@ fn stated_intervals_hold_the_truth_for_smooth_motions() {
 
 #[test]
 fn long_gaps_are_either_refused_or_honest() {
-    for (name, motion, count, lengths, sigma) in [
-        ("a throw", throw as fn(f64) -> Point, 36, (13, 24), 0.002),
-        ("a pendulum", pendulum, 90, (11, 18), 0.0005),
-        ("a pendulum", pendulum, 90, (19, 30), 0.0005),
-        ("a dying spring", spring, 90, (7, 12), 0.0005),
-        ("a dying spring", spring, 90, (13, 18), 0.0005),
-        ("a wheel", wheel, 90, (8, 14), 0.0005),
-        ("a wheel", wheel, 90, (15, 21), 0.0005),
-        ("a rough wheel", wheel, 90, (8, 21), 0.005),
-    ] {
-        let Coverage {
-            all,
-            middle,
-            count: found,
-            filled,
-            ..
-        } = coverage(motion, count, lengths, sigma);
-        println!(
-            "PASSMARK gaps of {lengths:?} frames in {name}: coverage {:.1} %, at the middle \
-             {:.1} %, filled {:.1} %",
-            100.0 * all,
-            100.0 * middle,
-            100.0 * filled
-        );
-        if found < 100 {
-            println!("PASSMARK only {found} of those gaps were filled, too few to judge");
-            continue;
+    std::thread::scope(|scope| {
+        for (name, motion, count, lengths, sigma) in [
+            ("a throw", throw as fn(f64) -> Point, 36, (13, 24), 0.002),
+            ("a pendulum", pendulum, 90, (11, 18), 0.0005),
+            ("a pendulum", pendulum, 90, (19, 30), 0.0005),
+            ("a dying spring", spring, 90, (7, 12), 0.0005),
+            ("a dying spring", spring, 90, (13, 18), 0.0005),
+            ("a wheel", wheel, 90, (8, 14), 0.0005),
+            ("a wheel", wheel, 90, (15, 21), 0.0005),
+            ("a rough wheel", wheel, 90, (8, 21), 0.005),
+        ] {
+            scope.spawn(move || {
+                let Coverage {
+                    all,
+                    middle,
+                    count: found,
+                    filled,
+                    ..
+                } = coverage(motion, count, lengths, sigma);
+                println!(
+                    "PASSMARK gaps of {lengths:?} frames in {name}: coverage {:.1} %, \
+                     at the middle {:.1} %, filled {:.1} %",
+                    100.0 * all,
+                    100.0 * middle,
+                    100.0 * filled
+                );
+                if found < 100 {
+                    println!("PASSMARK only {found} of those gaps were filled, too few to judge");
+                    return;
+                }
+                assert!((0.90..=0.98).contains(&all), "{name} {all}");
+                assert!((0.90..=0.98).contains(&middle), "{name} middle {middle}");
+            });
         }
-        assert!((0.90..=0.98).contains(&all), "{name} {all}");
-        assert!((0.90..=0.98).contains(&middle), "{name} middle {middle}");
-    }
+    });
 }
 
 #[test]

@@ -4,6 +4,8 @@ on:
   # Only what the branch itself changes counts here. A push of a rebased branch would
   # be compared with its old tip, and count all that is new on main.
   pull_request:
+    # ci.yml says why, and what runs for a draft.
+    types: [opened, synchronize, reopened, ready_for_review]
     paths: &paths
       - packaging/ffmpeg/**
       - .github/workflows/ffmpeg.yml
@@ -71,6 +73,8 @@ jobs:
             ffmpeg-linux-
             ffmpeg-windows-
             ffmpeg-macos-
+            v0-rust-test-Darwin-arm64-
+            v0-rust-test-Darwin-x64-
         run: .github/passed.sh ffmpeg.yml "$JOBS" "$CACHES"
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         id: macos
@@ -92,7 +96,7 @@ jobs:
       fail-fast: false
       matrix:
         # The oldest hosted Linux, so that the program runs on older systems too.
-        include: ${{ fromJSON(needs.earlier.outputs.macos == 'true'
+        include: ${{ fromJSON((needs.earlier.outputs.macos == 'true' || github.event.pull_request.draft)
           && '[{"target":"linux","os":"ubuntu-22.04"},{"target":"windows","os":"ubuntu-24.04"}]'
           || '[{"target":"linux","os":"ubuntu-22.04"},{"target":"windows","os":"ubuntu-24.04"},{"target":"macos","os":"macos-latest"}]') }}
     name: build ${{ matrix.target }}
@@ -156,12 +160,13 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - { target: linux, os: ubuntu-latest, file: ffmpeg }
-          - { target: windows, os: windows-latest, file: ffmpeg.exe }
-          - { target: macos, os: macos-latest, file: ffmpeg }
-          - { target: macos, os: macos-15-intel, file: ffmpeg }
-    name: test ${{ matrix.target }} on ${{ matrix.os }}
+        include: ${{ fromJSON(github.event.pull_request.draft
+          && '[{"target":"linux","os":"ubuntu-latest","file":"ffmpeg"}]'
+          || '[{"target":"linux","os":"ubuntu-latest","file":"ffmpeg"},
+          {"target":"windows","os":"windows-latest","file":"ffmpeg.exe"},
+          {"target":"macos","os":"macos-latest","file":"ffmpeg"},
+          {"target":"macos","os":"macos-15-intel","file":"ffmpeg"}]') }}
+    name: test ${{ matrix.target }} on ${{ matrix.os }}${{ github.event.pull_request.draft && ' (draft, Linux only)' || '' }}
     runs-on: ${{ matrix.os }}
     # The Intel Mac takes more than four times as long as the other.
     timeout-minutes: ${{ matrix.os == 'macos-15-intel' && 45 || 30 }}
@@ -179,6 +184,12 @@ jobs:
         with:
           name: ffmpeg-${{ matrix.target }}
           path: built
+      # Building the libraries took the Intel Mac longer than some whole runs. The cache
+      # holds only what cargo made, so there is still no other ffmpeg here.
+      - if: runner.os == 'macOS'
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: clips

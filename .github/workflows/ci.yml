@@ -1,7 +1,12 @@
 name: CI
 
 on:
+  # GitHub runs few Macs at once, and every pull request waits for the same ones. So a
+  # draft is tested on Linux only. Marking it ready runs everything, on every system,
+  # and so does each push after that. The Linux checks of a draft say so in their names,
+  # and the others are missing, not skipped, because GitHub counts skipped as passed.
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
   push:
     branches: [main]
   # Lint and Linux tests for a branch that has no pull request yet, or every system
@@ -17,7 +22,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: ci-${{ github.event_name }}-${{ github.ref == 'refs/heads/main' && github.sha || github.ref }}
+  group: ci-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: true
 
 # The cache does not notice a change to the profiles or features in the root
@@ -143,6 +148,7 @@ jobs:
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
 
   test:
+    name: test (${{ matrix.os }})${{ github.event.pull_request.draft && ' (draft, Linux only)' || '' }}
     needs: earlier
     if: ${{ !cancelled() && needs.earlier.outputs.passed != 'true' }}
     strategy:
@@ -150,6 +156,7 @@ jobs:
       matrix:
         # Ubuntu 22.04 has ffmpeg 4.4, the oldest version we support.
         os: ${{ fromJSON(github.event_name == 'workflow_dispatch' && !inputs.all_systems && '["ubuntu-latest"]'
+          || github.event.pull_request.draft && '["ubuntu-latest", "ubuntu-22.04"]'
           || '["ubuntu-latest", "ubuntu-22.04", "windows-latest", "macos-latest"]') }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30

@@ -273,15 +273,19 @@ fn a_shaded_ball_is_found_or_offered_first() {
 /// The opposite: as large as a shaded ball, and something small and blurred is in front.
 #[test]
 fn a_blurred_ball_before_a_small_disc_is_a_question() {
-    for disc in [17.0, 20.0, 30.0] {
-        for (radius, smear) in [(4.0, 6.0), (5.0, 10.0), (6.0, 14.0)] {
-            for (x, y) in [(0.0, 0.0), (0.3, 0.0), (0.0, 0.4)] {
-                let board = (Point::new(x, y) * disc, disc);
-                let name = format!("{radius} before {disc}, {x}, {y}");
-                blurred_ball_before_a_board(&name, board, radius, Point::new(smear, 0.0));
-            }
+    std::thread::scope(|scope| {
+        for disc in [17.0, 20.0, 30.0] {
+            scope.spawn(move || {
+                for (radius, smear) in [(4.0, 6.0), (5.0, 10.0), (6.0, 14.0)] {
+                    for (x, y) in [(0.0, 0.0), (0.3, 0.0), (0.0, 0.4)] {
+                        let board = (Point::new(x, y) * disc, disc);
+                        let name = format!("{radius} before {disc}, {x}, {y}");
+                        blurred_ball_before_a_board(&name, board, radius, Point::new(smear, 0.0));
+                    }
+                }
+            });
         }
-    }
+    });
 }
 
 /// The click is on something of its own, such as a shadow, and has just missed something
