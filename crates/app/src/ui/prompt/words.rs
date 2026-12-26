@@ -55,6 +55,10 @@ fn plain_words(session: &Session, screen: &Screen) -> (String, String) {
             "How long is it really?",
             "The marks on the old line go with it. They no longer correct the picture.",
         ),
+        (Aim::Length, _) if session.takes_length_by_click() => own(
+            "How long is it really?",
+            "Type the length, then click the object.",
+        ),
         (Aim::Length, _) if session.is_drafting() => {
             own("How long is it really?", "Type the length and press Enter.")
         }

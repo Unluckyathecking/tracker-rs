@@ -38,6 +38,7 @@ fn follow(project: &mut Project, start: usize, moves: &[Option<f64>]) {
             found: if found { Ok(mark) } else { Err(Miss::Unlike) },
             end: FRAMES - 1,
             picture: Yuv::new(2, 2, vec![0; 6]).unwrap(),
+            slid: None,
         };
         project.record(0, &step);
     };

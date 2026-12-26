@@ -51,6 +51,7 @@ pub struct Native {
     /// Every thread that may run ffmpeg holds a copy of the first until it ends.
     decoding: (Sender<()>, Receiver<()>),
     writer: Option<Writer>,
+    /// By the open clip.
     seen: LastSeen,
 }
 
@@ -320,6 +321,9 @@ impl Engine for Native {
                     } = *found;
                     match self.use_video(video) {
                         Ok(()) => {
+                            // A save of the clip before may still be on its way, and
+                            // this one has not seen what it holds.
+                            self.seen = LastSeen::default();
                             if let (Some(file), Some(project)) = (&opened.file, in_file) {
                                 self.seen.set(file.clone(), project);
                             }
@@ -378,10 +382,12 @@ fn write_in_order(writings: &Receiver<Writing>, tell: &Sender<Message>, wake: &W
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::model::Version;
     use crate::model::testing::{step, tracked};
     use std::io::ErrorKind;
     use std::thread;
     use tracker_core::demo;
+    use tracker_core::project::Project;
 
     fn native() -> Native {
         Native::new(Arc::new(|| {}))
@@ -401,7 +407,7 @@ mod tests {
         for next in [Job::StopFollowing, follow()] {
             let mut native = native();
             let teller = native.teller(native.follow_turn.next());
-            assert!(teller.tell(News::Step(step(3, Ok(tracked(3, 0, 0))))));
+            assert!(teller.tell(News::Step(Box::new(step(3, Ok(tracked(3, 0, 0)))))));
             assert!(teller.tell(News::FollowingEnded));
             native.start(next);
             let news = native.news();
@@ -497,6 +503,49 @@ mod tests {
             to: 0,
         });
         assert!(matches!(next(&mut native), News::Picture(_)));
+    }
+
+    /// On a slow drive a project can be opened again while it is still being saved. The
+    /// clip on show then began with what was in the file before.
+    #[test]
+    fn what_the_clip_before_saved_is_not_replaced_unasked() {
+        let folder = tempfile::tempdir().unwrap();
+        demo::write(&folder.path().join("a.mp4")).unwrap();
+        let file = folder.path().join("mine.motion");
+        let mut native = native();
+        native.start(Job::Open(folder.path().join("a.mp4")));
+        let News::Opened(first) = next(&mut native) else {
+            panic!("it opens");
+        };
+        let save = |clip, window| Job::Save {
+            project: Box::new(Project {
+                window,
+                ..first.project.clone()
+            }),
+            to: file.clone(),
+            version: Version { clip, revision: 1 },
+            replace: false,
+        };
+        native.start(save(1, 11));
+        assert!(matches!(next(&mut native), News::Saved { .. }));
+
+        let (let_through, is_through) = channel::<()>();
+        native.write(move || {
+            let _ = is_through.recv();
+            News::TableSaved("slow.csv".into())
+        });
+        native.start(save(1, 13));
+        native.start(Job::Open(file.clone()));
+        let news = next(&mut native);
+        assert!(matches!(&news, News::Opened(o) if o.project.window == 11));
+        let_through.send(()).unwrap();
+        assert!(matches!(next(&mut native), News::TableSaved(_)));
+        assert!(matches!(next(&mut native), News::Saved { .. }));
+
+        native.start(save(2, 15));
+        let news = next(&mut native);
+        assert!(matches!(news, News::ChangedElsewhere { .. }), "{news:?}");
+        assert_eq!(Project::open(&file).unwrap().window, 13);
     }
 
     fn next(native: &mut Native) -> News {

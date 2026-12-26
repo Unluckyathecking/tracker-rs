@@ -103,12 +103,13 @@ impl Held {
                 run: Some(run),
                 ..Mark::by_hand(frame as f64 / RATE, place, radius)
             };
-            self.tell(News::Step(follow::Step {
+            self.tell(News::Step(Box::new(follow::Step {
                 frame,
                 found: (frame < start + count).then_some(mark).ok_or(Miss::Unlike),
                 end: FRAMES - 1,
                 picture: Yuv::new(2, 2, vec![0; 6]).unwrap(),
-            }));
+                slid: None,
+            })));
         }
         self.tell(News::FollowingEnded);
     }

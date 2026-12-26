@@ -45,7 +45,8 @@ def packages_for(triple):
             for need in nodes[this]["deps"]
             if any(use["kind"] is None for use in need["dep_kinds"])
         ]
-    return {p["id"]: p for p in data["packages"] if p["id"] in found and p["source"]}
+    found -= set(data["workspace_members"])
+    return {p["id"]: p for p in data["packages"] if p["id"] in found}
 
 
 def notices_in(folder):
