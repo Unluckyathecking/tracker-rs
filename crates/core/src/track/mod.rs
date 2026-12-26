@@ -106,9 +106,13 @@ const CHANGING: f64 = 0.95;
 /// may have been learnt.
 const STILL_THE_OBJECT: f64 = 0.6;
 
-/// Fastest change of size believed, as a fraction per picture. Something hiding
-/// part of the object can look like a faster one.
+/// Fastest change of size believed, as a fraction per picture, beyond one that goes on as in
+/// the pictures before. Something hiding part of the object can look like a faster one.
 const RESIZING: f64 = 0.05;
+
+/// Below half the clicked size, or above twice, too little of the first look is left to tell
+/// the whole object from a part of it, so the circle may have slid. This is the logarithm.
+const OTHER_SIZE: f64 = std::f64::consts::LN_2;
 
 /// Another place explaining this many times more of what has changed means that the circle
 /// may have slid. Up to `BORNE_OUT` nothing is wrong.
@@ -133,7 +137,15 @@ struct Known {
     time: f64,
     pose: Pose,
     /// Changes per second, once two positions are known.
-    rates: Option<(Point, f64)>,
+    rates: Option<Rates>,
+}
+
+#[derive(Clone, Copy, Debug, Default)]
+struct Rates {
+    velocity: Point,
+    spin: f64,
+    /// Of the logarithm of the size, steadied over the last few pictures.
+    growth: f64,
 }
 
 pub struct Tracker {
@@ -149,6 +161,8 @@ pub struct Tracker {
     /// Kept while the circle can still be found to have slid.
     start: Option<Start>,
     hold: Hold,
+    /// Said once, so not to be said again.
+    has_slid: bool,
 }
 
 impl Tracker {
@@ -175,6 +189,7 @@ impl Tracker {
             tied: false,
             start: Start::new(image, &object),
             hold: Hold::Firm,
+            has_slid: false,
         })
     }
 
@@ -213,13 +228,19 @@ impl Tracker {
 
     /// Judge whether the circle has slid. It is followed all the same.
     fn watch(&mut self, image: &Yuv, fix: &Fix) {
+        if self.has_slid {
+            self.hold = Hold::Firm;
+            return;
+        }
         let doubt = self.start.as_ref().map(|start| start.doubt(image, fix));
         self.hold = match doubt {
+            _ if fix.size.ln().abs() > OTHER_SIZE => Hold::Slid,
             Some(doubt) if doubt > MOVED_APART => Hold::Slid,
             Some(doubt) if doubt > BORNE_OUT => Hold::Unsure,
             _ => Hold::Firm,
         };
         if self.hold == Hold::Slid {
+            self.has_slid = true;
             self.start = None;
         }
     }
@@ -321,11 +342,19 @@ impl Tracker {
             pose,
             rates,
         } = self.known;
-        let (velocity, spin) = rates.unwrap_or_default();
+        let Rates {
+            velocity,
+            spin,
+            growth,
+        } = rates.unwrap_or_default();
+        let elapsed = time - then;
+        let most = RESIZING * (self.misses + 1) as f64;
+        // Halfway between no change and the usual one: `look` allows for either.
+        let growth = (0.5 * growth * elapsed).clamp(-most, most);
         Pose {
-            centre: pose.centre + velocity * (time - then),
-            angle: pose.angle + spin * (time - then),
-            size: pose.size,
+            centre: pose.centre + velocity * elapsed,
+            angle: pose.angle + spin * elapsed,
+            size: pose.size * growth.exp(),
         }
     }
 
@@ -386,7 +415,9 @@ impl Tracker {
         let fix = sight.fix;
         let pose = fix.pose();
         let pictures = (self.misses + 1) as f64;
-        let resized = (fix.size / expected.size).ln().abs() > (RESIZING * pictures).min(0.25);
+        let foreseen = (expected.size / self.known.pose.size).ln().abs();
+        let sudden = foreseen + (RESIZING * pictures).min(0.25);
+        let resized = (fix.size / expected.size).ln().abs() > sudden;
         if fix.score < needed || resized {
             Err(Miss::Unlike)
         } else if self.at_edge(image, pose) {
@@ -427,7 +458,13 @@ impl Tracker {
         let rates = (elapsed != 0.0).then(|| {
             let moved = pose.centre - self.known.pose.centre;
             let turned = pose.angle - self.known.pose.angle;
-            (moved * (1.0 / elapsed), turned / elapsed)
+            let grown = (pose.size / self.known.pose.size).ln();
+            let before = self.known.rates.map_or(0.0, |rates| rates.growth);
+            Rates {
+                velocity: moved * (1.0 / elapsed),
+                spin: turned / elapsed,
+                growth: 0.5 * (before + grown / elapsed),
+            }
         });
         self.known = Known {
             time,
