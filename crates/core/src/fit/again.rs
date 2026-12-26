@@ -2,7 +2,7 @@
 
 use super::equations::Meeting;
 use super::solve::refine;
-use super::{Datum, Model, from_first, origin, reference, telling, tidy};
+use super::{Datum, Model, Together, from_first, origin, reference, telling, tidy};
 use crate::geom::Measured;
 use nalgebra::DVector;
 
@@ -24,7 +24,8 @@ impl Curve {
     pub fn moved_to(&self, runs: &[Vec<Datum>]) -> Option<Vec<f64>> {
         let all = from_first(runs, self.first);
         // Links between errors change how certain the curve is, but not where it goes.
-        let (runs, _) = telling(&all, reference(&all), &vec![0.0; all.len()]);
+        let together = vec![Together::default(); all.len()];
+        let (runs, _) = telling(&all, reference(&all), &together);
         let best = refine(self.model, &runs, self.best.clone());
         let chi2 = Meeting::new(self.model, &runs, &best).chi2();
         let (best, _) = origin::moved(self.model, &best, self.first - self.start);
@@ -75,8 +76,9 @@ mod tests {
                     sigma: 0.002,
                 });
             }
-            let find =
-                |runs: &[Vec<Datum>]| fit_runs_from(model, runs, 4.0, None, &[0.0; 2]).unwrap();
+            let find = |runs: &[Vec<Datum>]| {
+                fit_runs_from(model, runs, 4.0, None, &vec![Together::default(); 2]).unwrap()
+            };
             let (_, curve) = find(&runs);
             for by in [-0.01, 0.01] {
                 let mut runs = runs.clone();
