@@ -4,7 +4,7 @@ Open Physics Tracker turns a video of something moving into a correct graph of i
 
 ## The user's job
 
-Open a clip, drag along something of known length, click the object, press Track, read the graph, export. Everything else is optional and has a sensible default.
+Open a clip, drag along something of known length, click the object, check the circle and click in it, read the graph, export. Everything else is optional and has a sensible default.
 
 The goal is at most 6 user actions from opening a clip to a correct graph, and that number must not grow as features arrive. Some paths take more today: see the [limits to state in the app](#limits-to-state-in-the-app). The goal is for an object the program can follow by itself. Marking by hand takes one click a frame. Extra tools stay out of the way until wanted, and any tool can be found by typing its name.
 
@@ -15,7 +15,7 @@ The goal is at most 6 user actions from opening a clip to a correct graph, and t
 - Optional camera correction: a known rectangle for a tilted camera, and points along a straight edge for a bulging lens.
 - Play and step through frames. Click to track, with the object size found automatically and adjustable. Follows in-plane turning and gradual change of size.
 - Stops and asks when it is unsure. Click to carry on, or place points by hand.
-- Two objects in one clip, with their momentum before and after a collision.
+- Several objects in one clip, with the momentum of two of them before and after a collision.
 - Position, speed and acceleration, each with an uncertainty. One smoothing control. A data table beside the graph.
 - Fits to position: line, parabola, sine, damped sine, exponential, with parameter uncertainties. Gradient and area under the line.
 - Undo and redo, save and open, autosave, and a sample clip.
@@ -28,7 +28,7 @@ The goal is at most 6 user actions from opening a clip to a correct graph, and t
 The aim is to do everything Tracker can. [FEATURES.md](FEATURES.md) lists each part and its release.
 
 1. School practicals (1.1): conservation of momentum, then `g` by free fall, pendulum, and mass on a spring.
-2. Small, common tools: clip range, tape measure and protractor, energy, calculated columns, your own curves, video export, a packaged Linux app.
+2. Small, common tools: protractor, energy, calculated columns, your own curves, video export, a packaged Linux app.
 3. Motion models, then centre of mass, then vectors and sums.
 4. Moving cameras, then many objects at once.
 5. Video filters, then image sequences and webcam.
