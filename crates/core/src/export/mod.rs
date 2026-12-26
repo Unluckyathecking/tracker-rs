@@ -3,10 +3,12 @@
 //! Everything here returns text or bytes. Saving them is the caller's job.
 
 mod graph;
+mod sheet;
 mod text;
 mod workbook;
 
 pub use graph::{BestFit, FONT_LICENCE, FitValue, Graph, GraphError, png, svg};
+pub use sheet::{Sheet, SheetColumn};
 pub use text::{clipboard, csv};
 pub use workbook::{Origin, WorkbookError, xlsx};
 

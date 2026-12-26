@@ -77,6 +77,7 @@ mod plugin;
 mod protractor;
 mod repeats;
 mod statistics;
+mod table;
 mod tape;
 
 pub use crate::ui::{Canvas, GraphCanvas, Grip, Plugin, Touch};
@@ -90,6 +91,7 @@ pub fn all() -> Vec<Box<dyn Plugin>> {
         Box::<protractor::Protractor>::default(),
         Box::<repeats::RepeatRuns>::default(),
         Box::<statistics::Statistics>::default(),
+        Box::<table::DataTable>::default(),
         Box::<tape::TapeMeasure>::default(),
     ]
 }

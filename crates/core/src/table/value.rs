@@ -124,6 +124,17 @@ impl Value {
     }
 }
 
+/// A number by itself up to the place of its last useful digit, or as [`Value::rounded`]
+/// writes one that has no uncertainty.
+pub(crate) fn alone(number: f64, last: Option<i32>) -> String {
+    let shown = last.filter(|last| scaled(number, -last).abs() < 1e16);
+    let Some(last) = shown else {
+        return plain(number);
+    };
+    let (value, _, power) = digits(number, 0.0, last);
+    value + &power
+}
+
 /// Power of ten of the first digit. Sixteen figures are written so that a
 /// rounding error in the last place does not turn 10 into 9.999.
 fn exponent(value: f64) -> i32 {
