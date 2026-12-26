@@ -210,12 +210,28 @@ impl Person<'_> {
         // Or the second click would be on something else.
         let now = (self.on_screen(at), self.graph_rect());
         assert_eq!(now, (on_screen, graph));
+        self.say_yes_at(at);
+        true
+    }
+
+    /// Click the middle of the object right after typing the length, without Enter. That
+    /// takes the length and shows a circle, and a second click says yes to it. That one is
+    /// made only as in [`Self::click_the_circle_at`].
+    pub fn click_twice_after_the_length(&mut self, at: Point) {
+        let first = self.on_screen(at);
+        self.click_at(first);
+        self.wait("the question", |p| p.session().is_asking());
+        assert!(self.session().object().marks.is_empty(), "nobody said yes");
+        assert_eq!(self.on_screen(at), first, "the video moved under the hand");
+        self.say_yes_at(at);
+    }
+
+    fn say_yes_at(&mut self, at: Point) {
         let shown = self.session().offered().expect("a circle to say yes to");
         let off = shown.centre.distance(at);
         let is_round_it = off < 0.25 * shown.radius;
         assert!(is_round_it, "{off} from the middle: {shown:?}");
-        self.click_at(on_screen);
-        true
+        self.click_on_video(at);
     }
 
     fn graph_rect(&self) -> Option<Rect> {
