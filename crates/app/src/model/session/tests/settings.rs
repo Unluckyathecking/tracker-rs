@@ -158,3 +158,30 @@ fn using_a_part_of_the_video_counts_from_there_until_it_is_undone() {
     assert_eq!(s.project().zero().place, place(0));
     assert_eq!(start(&s), (0, 0.0, 0.0));
 }
+
+#[test]
+fn an_unlikely_filming_speed_is_told_with_the_results() {
+    let mut session = finished();
+    // The mean rate of a clip is never quite what the camera says.
+    let rate = session.project().clip.rate;
+    for (filmed_at, start) in [
+        (None, None),
+        (Some(1.0), Some("The filming speed is slower")),
+        (Some(0.8 * rate), Some("The filming speed is slower")),
+        (Some(0.999 * rate), None),
+        (Some(rate), None),
+        (Some(240.0), None),
+        (Some(1920.0), None),
+        (Some(24_000.0), Some("The filming speed is faster")),
+    ] {
+        session.set_filmed_at(filmed_at);
+        let remarks = session.remarks();
+        let told = remarks.iter().find(|r| r.text.contains("filming speed"));
+        assert_eq!(told.is_some(), start.is_some(), "{filmed_at:?}");
+        if let (Some(told), Some(start)) = (told, start) {
+            // A time-lapse is right, so it is no warning, but it stays in sight.
+            assert!(told.is_advice && !told.is_warning);
+            assert!(told.text.starts_with(&format!("Note: {start}")));
+        }
+    }
+}
