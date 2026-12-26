@@ -24,7 +24,7 @@ const ROOMY: f32 = 480.0;
 
 /// What the graph and its axis need of a window that is not short, for its points to be
 /// told apart. Explanations that nobody asked for may not take it.
-const GRAPH: f32 = 310.0;
+pub const GRAPH: f32 = 310.0;
 
 /// With this much width the main number has its name beside it.
 const NAMED: f32 = 440.0;
@@ -237,7 +237,7 @@ fn main_number(ui: &mut Ui, session: &Session) {
 }
 
 /// A line of text may end before an uncertainty, but not between a number and its unit.
-fn unbroken(value: &str) -> String {
+pub fn unbroken(value: &str) -> String {
     let tied = value.replace(' ', "\u{a0}");
     tied.replace("\u{a0}±\u{a0}", " ± ")
         .replace(",\u{a0}", ", ")
