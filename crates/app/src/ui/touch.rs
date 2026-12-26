@@ -1,11 +1,11 @@
 //! Clicks and drags on the video for the tool in hand.
 
+use super::plugin::Touch;
 use super::screen::Screen;
 use super::toolbox::Toolbox;
 use super::video::move_cross;
 use super::view::View;
 use crate::model::Session;
-use crate::tools::Touch;
 use eframe::egui::{Response, Ui};
 use tracker_core::geom::Point;
 

@@ -41,6 +41,7 @@ The website has [its own guide](site/README.md).
 
 - **Open pull requests as drafts**, and mark them ready when CI is green.
 - **Keep each change small.** One change to a pull request. Moving code and changing what it does go into separate ones.
+- **Keep the modules in order.** `crates/core/tests/modules.rs` fails if a module uses one that comes after it in [ARCHITECTURE.md](docs/ARCHITECTURE.md), or if a tool is named outside its folder.
 - **Test what you change.** A fix comes with a test that fails without it. The best tests make up a motion whose true values are known and compare.
 - **Never weaken a test to make it pass.** Do not widen a tolerance, remove a case or ignore a test. If you think that a test is wrong, say why in the pull request and change it there on its own.
 - **No LGPL or GPL code**, neither copied, translated nor linked, as the program is under the MIT licence. That includes the original Tracker program, which is GPL. ffmpeg stays a separate program. CI checks the licences of the packages we use. Ask before adding one.
@@ -56,7 +57,7 @@ By contributing you agree that your work is under the [MIT licence](LICENSE).
 
 ### A tool
 
-A tool is something behind the "Tools" button, such as the tape measure. It can draw on the video, show a panel and add columns to the table.
+A tool is something behind the "Tools" button, such as the tape measure. It can draw on the video, show a panel and add columns to the table. It can also have the graph while it is in use.
 
 - New: `crates/app/src/tools/<name>/mod.rs` and `model.rs`, and `crates/app/tests/<name>.rs`.
 - Change: `crates/app/src/tools/mod.rs`, with one `mod` line and one line in `all`. The top of that file explains each step.

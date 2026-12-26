@@ -7,6 +7,7 @@ use super::quit::{WouldLose, ask_first};
 use super::room;
 use super::{Native, Wake};
 use crate::model::Request;
+use crate::tools;
 use crate::ui::{Window, theme};
 use eframe::egui::{Context, Ui, ViewportCommand};
 use std::path::{Path, PathBuf};
@@ -36,7 +37,7 @@ impl Shell {
         );
         let keeper = Keeper::new(copies, wake.clone());
         let engine = Native::new(wake);
-        let mut window = Window::new(Box::new(engine));
+        let mut window = Window::with_tools(Box::new(engine), tools::all);
         if let Some(file) = file {
             window.desk.open_file(file);
         }
