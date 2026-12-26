@@ -294,6 +294,69 @@ fn clicks_after_the_wall_was_followed_do_not_show_that_it_moved() {
     assert!(is_still(&project));
 }
 
+/// A ball rests, is struck and lost, and is then found in one frame for each click.
+#[test]
+fn clicks_on_a_ball_that_was_struck_or_let_go_show_that_it_moved() {
+    // How far it goes in some frames after the last one at rest, in pixels.
+    let motions: [(&str, fn(f64) -> Point); 4] = [
+        ("struck", |k| Point::new(36.0 * k, 0.0)),
+        ("struck and slowed", |k| {
+            Point::new(60.0 * k - 0.5 * k * k, 0.0)
+        }),
+        ("thrown", |k| Point::new(30.0 * k, 1.5 * k * k - 30.0 * k)),
+        ("falling", |k| Point::new(0.0, 5.0 * k * k)),
+    ];
+    for (name, way) in motions {
+        let mut told = [0; 2];
+        for seed in 0..50 {
+            let mut rng = Noise::new(seed);
+            // It goes at some moment before the next picture, and is clicked soon after.
+            let gone = 10.0 + rng.uniform();
+            let first = 12 + (4.0 * rng.uniform()) as usize;
+            let mut project = empty(1920, MARKS);
+            follow(&mut project, 0..11, at_rest, SHARP, &mut rng);
+            let mut unmoved = project.clone();
+            let clicked = Finding {
+                scatter: click(1920) / 2.0_f64.sqrt(),
+                ..SHARP
+            };
+            for frame in first..first + 3 {
+                let path = |t: f64| way((t * RATE - gone).max(0.0));
+                follow(&mut project, frame..frame + 1, path, clicked, &mut rng);
+                follow(&mut unmoved, frame..frame + 1, at_rest, SHARP, &mut rng);
+            }
+            told[0] += u32::from(is_still(&project));
+            told[1] += u32::from(is_still(&unmoved));
+        }
+        let [moved, unmoved] = told;
+        println!("PASSMARK hardly moved, {name}, then clicked: {moved} of 50; at rest: {unmoved}");
+        assert_eq!(told, [0, 50], "{name}");
+    }
+}
+
+/// The wall was followed, and then a ball was clicked that had long gone past.
+#[test]
+fn clicks_on_a_ball_far_from_the_wall_that_was_followed_are_told() {
+    let mut told = 0;
+    for seed in 0..200 {
+        let mut rng = Noise::new(seed);
+        let mut within = |a: f64, b: f64| a + (b - a) * rng.uniform();
+        let (speed, turn) = (within(10.0, 60.0), within(0.0, TAU));
+        // The first click took hold of what was behind the ball, so it began there.
+        let end = within(6.0, 30.0) as usize;
+        let first = end + within(0.0, 5.0) as usize;
+        let mut project = empty(1920, MARKS);
+        follow(&mut project, 0..end, at_rest, SHARP, &mut rng);
+        let ball = |t: f64| Point::new(speed * t * RATE, 0.0).rotated(turn);
+        for frame in first..first + 3 {
+            follow(&mut project, frame..frame + 1, ball, SHARP, &mut rng);
+        }
+        told += u32::from(is_still(&project));
+    }
+    println!("PASSMARK hardly moved, wall, then a ball: {told} of 200 told");
+    assert_eq!(told, 200);
+}
+
 #[test]
 fn nothing_is_said_of_few_marks_or_of_places_put_by_hand() {
     let mut rng = Noise::new(5);
@@ -361,4 +424,44 @@ fn a_click_on_the_wall_behind_a_falling_ball_is_told() {
     std::fs::remove_file(&path).unwrap();
     assert!(is_still(&wall));
     assert!(!is_still(&ball));
+}
+
+/// A ball is struck, and its picture is smeared so far that each click finds it only once.
+#[test]
+fn a_ball_that_was_struck_and_smeared_is_not_told() {
+    const REST: usize = 12;
+    let scene = Scene {
+        noise: 2.0,
+        ..Scene::default()
+    };
+    let centre = |k: f64| Point::new(60.0 + 60.0 * (k - 11.4).max(0.0), 240.0);
+    let path = std::env::temp_dir().join(format!("tracker-struck-{}.mkv", std::process::id()));
+    let pictures = (0..20).map(|k| {
+        let open = (0..16).map(|part| k as f64 + (f64::from(part) - 7.5) / 16.0);
+        let poses = open.map(|k| Pose {
+            centre: centre(k),
+            angle: 0.0,
+        });
+        scene.render_blurred(&poses.collect::<Vec<_>>(), k)
+    });
+    encode(&path, 30.0, Codec::Lossless, None, pictures).unwrap();
+    let video = Video::open(&path).unwrap();
+    let mut project = Project::new(Clip::of(&video));
+    project.objects.push(TrackedObject::new("Ball"));
+    for (run, frame) in [0, REST, REST + 1, REST + 2].into_iter().enumerate() {
+        let target = Target {
+            at: centre(frame as f64),
+            radius: Some(scene.radius),
+        };
+        for step in Run::start(&video, frame, usize::MAX, target, run as u32).unwrap() {
+            project.record(0, &step.unwrap());
+        }
+        if run == 0 {
+            assert!(is_still(&project), "it only rested so far");
+        }
+    }
+    std::fs::remove_file(&path).unwrap();
+    let marks = &project.objects[0].marks;
+    assert_eq!(marks.len(), REST + 3, "one place for each click");
+    assert!(!is_still(&project));
 }
