@@ -1,0 +1,213 @@
+//! The data table: the numbers of the saved table, beside the video.
+
+mod grid;
+mod head;
+mod keys;
+mod model;
+#[cfg(test)]
+mod tests;
+
+use super::Plugin;
+use crate::model::Session;
+use crate::ui::theme::{is_short, palette};
+use eframe::egui::containers::menu::{MenuButton, MenuConfig};
+use eframe::egui::{Button, Label, PopupCloseBehavior, RichText, ScrollArea, Ui};
+use model::{Choices, View};
+use std::rc::Rc;
+use tracker_core::table::Decimal;
+
+#[derive(Default)]
+pub struct DataTable {
+    choices: Choices,
+    /// How wide the columns of a view have to be.
+    widths: Option<(Rc<View>, Vec<f32>)>,
+    /// The frame that was last scrolled to.
+    followed: Option<usize>,
+    /// The rows were put in another order, so show the first.
+    to_top: bool,
+    /// It has just been opened, so the keys are for it.
+    is_new: bool,
+    /// Whether all the notes show, if the student has said so.
+    has_notes: Option<bool>,
+}
+
+impl DataTable {
+    fn widths(&mut self, ui: &Ui, view: &Rc<View>) -> Vec<f32> {
+        if let Some((of, widths)) = &self.widths
+            && Rc::ptr_eq(of, view)
+        {
+            return widths.clone();
+        }
+        let widths = grid::widths(ui, view);
+        self.widths = Some((view.clone(), widths.clone()));
+        self.followed = None;
+        widths
+    }
+
+    /// Its buttons, on one line.
+    fn bar(&mut self, ui: &mut Ui, view: &View) {
+        ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().item_spacing.x = 4.0;
+            if is_short(ui) {
+                ui.spacing_mut().button_padding.x = 6.0;
+            }
+            // Several can be ticked before it closes.
+            let stays = MenuConfig::new().close_behavior(PopupCloseBehavior::CloseOnClickOutside);
+            let menu = MenuButton::new("Columns").config(stays);
+            menu.ui(ui, |ui| self.columns(ui, view));
+            let face = match self.choices.to_copy() {
+                Some(chosen) => format!("Copy {} rows", chosen.rows().count()),
+                None => "Copy all".into(),
+            };
+            let (button, _) = MenuButton::new(face).ui(ui, |ui| self.copying(ui, view));
+            button.on_hover_text("For a spreadsheet, with every digit.");
+            let is_open = self.shows_notes(ui);
+            let button = Button::selectable(is_open, "Notes").frame_when_inactive(true);
+            if ui.add(button).clicked() {
+                self.has_notes = Some(!is_open);
+            }
+        });
+    }
+
+    fn columns(&mut self, ui: &mut Ui, view: &View) {
+        let height = 0.6 * ui.ctx().content_rect().height();
+        let list = ScrollArea::vertical().max_height(height);
+        list.min_scrolled_height(height).show(ui, |ui| {
+            let about = "This is for the window and for what you copy. A saved table has all.";
+            ui.label(RichText::new(about).small().weak());
+            if ui.button("Show all columns").clicked() {
+                self.choices.show_all();
+            }
+            for choice in &view.choices {
+                let mut on = choice.is_shown;
+                if ui.checkbox(&mut on, &choice.label).changed() {
+                    self.choices.show_column(&choice.name, on);
+                }
+            }
+        });
+    }
+
+    fn copying(&mut self, ui: &mut Ui, view: &View) {
+        for (words, decimal) in [
+            ("With points, as in 9.81", Decimal::Point),
+            ("With commas, as in 9,81", Decimal::Comma),
+        ] {
+            if ui.button(words).clicked() {
+                self.copy(ui, view, Some(decimal));
+            }
+        }
+    }
+
+    fn copy(&mut self, ui: &Ui, view: &View, decimal: Option<Decimal>) {
+        ui.ctx().copy_text(self.choices.copy(view, decimal));
+    }
+
+    fn shows_notes(&self, ui: &Ui) -> bool {
+        self.has_notes.unwrap_or(!is_short(ui))
+    }
+
+    /// The notes of the saved table, after what only the graph would warn of, as this stands
+    /// in its place. Warnings always show, and so does what the uncertainties leave out.
+    fn notes(&self, ui: &mut Ui, session: &Session, view: &View, room: f32) {
+        let ink = palette(ui);
+        let is_warning = |note: &&String| note.starts_with("Warning: ");
+        let say = |ui: &mut Ui, note: &str, is_warning: bool| {
+            let ink = if is_warning { ink.on_alert } else { ink.ink };
+            ui.add(Label::new(RichText::new(note).small().color(ink)).wrap());
+        };
+        let all = view.sheet.notes();
+        let mut warnings = session.warnings();
+        warnings.retain(|told| !all.iter().any(|note| note.contains(told.as_str())));
+        let is_open = self.shows_notes(ui);
+        let height = if is_open { 0.4 } else { 0.25 } * room;
+        ScrollArea::vertical()
+            .id_salt("notes on the table")
+            .max_height(height)
+            .min_scrolled_height(height)
+            .auto_shrink([false, true])
+            .show(ui, |ui| {
+                for told in &warnings {
+                    say(ui, told, true);
+                }
+                if is_open {
+                    for note in all {
+                        say(ui, note, is_warning(&note));
+                    }
+                    say(
+                        ui,
+                        "Numbers are rounded here. Copy or save them for every digit.",
+                        false,
+                    );
+                    return;
+                }
+                for note in all.iter().filter(is_warning) {
+                    say(ui, note, true);
+                }
+                let left_out = &session.analysis().not_covered;
+                if !left_out.is_empty() {
+                    say(ui, left_out, false);
+                }
+            });
+    }
+}
+
+impl Plugin for DataTable {
+    /// It saves nothing.
+    fn key(&self) -> &'static str {
+        "table"
+    }
+
+    fn name(&self) -> &'static str {
+        "Data table"
+    }
+
+    fn about(&self) -> &'static str {
+        "See the numbers of every point, beside the video."
+    }
+
+    fn search(&self) -> &'static str {
+        "values rows columns results spreadsheet copy sort list points"
+    }
+
+    fn why_not(&self, session: &Session) -> Option<String> {
+        let mut objects = session.project().objects.iter();
+        let is_empty = objects.all(|object| object.marks.is_empty());
+        is_empty.then(|| "There are no points yet. Track or mark an object first.".into())
+    }
+
+    fn enter(&mut self, _session: &mut Session) {
+        self.is_new = true;
+        self.followed = None;
+    }
+
+    fn leave(&mut self, _session: &mut Session) {
+        self.choices.choose_none();
+    }
+
+    fn hint(&self, _session: &Session) -> String {
+        "Click a row to see that moment. Click a heading to sort.".into()
+    }
+
+    fn has_panel(&self) -> bool {
+        true
+    }
+
+    fn panel(&mut self, ui: &mut Ui, session: &mut Session) {
+        // The panel can scroll, but the rows do that by themselves here.
+        let top = ui.cursor().top();
+        let bottom = ui.clip_rect().bottom();
+        let view = self.choices.view(session);
+        self.bar(ui, &view);
+        self.notes(ui, session, &view, bottom - top);
+        // The buttons may have changed it.
+        let view = self.choices.view(session);
+        if view.rows() == 0 {
+            let why = session.problem().unwrap_or("There are no points yet.");
+            ui.label(why);
+            return;
+        }
+        let widths = self.widths(ui, &view);
+        let height = (bottom - ui.cursor().top()).max(80.0);
+        grid::show(ui, session, self, &view, &widths, height);
+    }
+}

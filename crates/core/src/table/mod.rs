@@ -11,7 +11,7 @@ pub use unit::unit_text;
 pub use value::{Decimal, Value};
 
 pub(crate) use unit::superscript;
-pub(crate) use value::scaled;
+pub(crate) use value::{alone, scaled};
 
 use crate::fit::Doubt;
 use crate::project::Reason;
@@ -417,12 +417,19 @@ impl Table {
         Ok(rows)
     }
 
-    /// The whole table in order of one column. Marks for rows left out or to check move
-    /// with their rows.
+    /// The whole table in order of one column.
     pub fn sorted_by(&self, column: usize, direction: Direction) -> Result<Self, TableError> {
-        let rows = self.order_by(column, direction)?;
+        self.pick(&self.order_by(column, direction)?)
+    }
+
+    /// Only these rows, in this order. Marks for rows left out or to check move with their
+    /// rows.
+    pub fn pick(&self, rows: &[usize]) -> Result<Self, TableError> {
+        if let Some(row) = rows.iter().find(|row| **row >= self.rows()) {
+            return Err(TableError::NoSuchRow(*row));
+        }
         Ok(Self {
-            columns: self.columns.iter().map(|c| c.picked(&rows)).collect(),
+            columns: self.columns.iter().map(|c| c.picked(rows)).collect(),
             left_out: rows.iter().map(|&r| self.left_out[r]).collect(),
             to_check: rows.iter().map(|&r| self.to_check[r]).collect(),
             reason: self.reason,

@@ -71,8 +71,14 @@
 //! [`Work`]: crate::model::Work
 //! [`Column::with_note`]: tracker_core::table::Column::with_note
 
+mod collisions;
+mod column;
+mod energy;
 mod gradient;
+mod protractor;
 mod repeats;
+mod statistics;
+mod table;
 mod tape;
 
 pub use crate::ui::{Canvas, GraphCanvas, Grip, Plugin, Touch};
@@ -81,8 +87,14 @@ pub use crate::ui::{Canvas, GraphCanvas, Grip, Plugin, Touch};
 pub fn all() -> Vec<Box<dyn Plugin>> {
     vec![
         // One to a line. This comment keeps them so.
+        Box::<collisions::Collisions>::default(),
+        Box::<column::CalculatedColumn>::default(),
+        Box::<energy::Energy>::default(),
         Box::<gradient::Gradient>::default(),
+        Box::<protractor::Protractor>::default(),
         Box::<repeats::RepeatRuns>::default(),
+        Box::<statistics::Statistics>::default(),
+        Box::<table::DataTable>::default(),
         Box::<tape::TapeMeasure>::default(),
     ]
 }
