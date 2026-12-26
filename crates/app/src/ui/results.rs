@@ -4,12 +4,12 @@ use super::objects;
 use super::remarks::{Headline, say};
 use super::screen::Screen;
 use super::theme::{is_short, palette};
-use super::widgets::fits;
+use super::widgets::{fits, whole_number};
 use crate::model::{
     Kind, Remark, Session, curve_hint, curve_name, equation, main_parameter, parameters,
 };
 use eframe::egui::{
-    Button, Color32, FontId, RichText, ScrollArea, Slider, TextStyle, Ui, Vec2,
+    Button, Color32, FontId, Id, RichText, ScrollArea, Slider, TextStyle, Ui, UiBuilder, Vec2,
     containers::menu::MenuButton, vec2,
 };
 use tracker_core::fit::{Fit, Model};
@@ -155,7 +155,10 @@ fn detail(ui: &mut Ui, session: &mut Session, remarks: &[&Remark], height: f32, 
                 say(ui, from, false);
             }
             if session.kind() != Kind::Position {
-                smoothing(ui, session);
+                // Or a click on a curve, which adds numbers above this, would lose what
+                // was typed here.
+                let same = UiBuilder::new().scope_id(Id::unique("smoothing"));
+                ui.scope_builder(same, |ui| smoothing(ui, session));
             }
         });
 }
@@ -281,6 +284,9 @@ fn smoothing(ui: &mut Ui, session: &mut Session) {
     ui.horizontal(|ui| {
         let slider = Slider::new(&mut window, MIN_WINDOW..=MAX_WINDOW)
             .step_by(2.0)
+            .custom_parser(whole_number)
+            // Or "1" would count on the way to "15".
+            .update_while_editing(false)
             .text("points smoothed together");
         let slider = ui
             .add_enabled(session.is_settled(), slider)
