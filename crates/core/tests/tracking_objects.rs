@@ -3,7 +3,7 @@
 use tracker_core::geom::Point;
 use tracker_core::image::Yuv;
 use tracker_core::synth::{Pose, Scene};
-use tracker_core::track::{Object, Tracker};
+use tracker_core::track::{Hold, Object, Tracker};
 
 fn pose(k: usize) -> Pose {
     let k = k as f64;
@@ -63,6 +63,55 @@ fn a_ball_coming_closer() {
         ..usual()
     };
     assert!(worst("growing by 60 %", growing) < 0.5);
+}
+
+/// Dropped from beside a camera 1 m above it that looks down. It shrinks by up to 7 % from
+/// one picture to the next, to a third of its size.
+#[test]
+fn a_ball_dropped_away_from_the_camera() {
+    let (middle, off) = (Point::new(320.0, 240.0), Point::new(60.0, -40.0));
+    let away = |k: usize| 1.0 + 0.5 * 9.81 * (k as f64 / 30.0).powi(2);
+    let scene = |k| Scene {
+        radius: 90.0 / away(k),
+        ..usual()
+    };
+    let at = |k| Pose {
+        centre: middle + off * (1.0 / away(k)),
+        angle: 0.0,
+    };
+    let first = scene(0).render(at(0), 0);
+    let object = Object::sized(&first, at(0).centre, scene(0).radius);
+    let mut tracker = Tracker::new(&first, object, 0.0).unwrap();
+    let mut told = Vec::new();
+    for k in 1..20 {
+        let fix = tracker.step(scene(k).render(at(k), k as u64), k as f64 / 30.0);
+        let off = fix.unwrap().centre.distance(at(k).centre);
+        assert!(off < 0.5, "{off:.2} px out in picture {k}");
+        if tracker.hold() == Hold::Slid {
+            told.push(k);
+        }
+    }
+    // Once, when too little is left of the look to be sure that it is still all of the ball.
+    let half = (1..20).find(|k| away(*k) > 2.0).unwrap();
+    assert!(told.len() == 1 && told[0].abs_diff(half) <= 1, "{told:?}");
+}
+
+/// A size that changes at once, and not as in the pictures before, is something else.
+#[test]
+fn a_sudden_change_of_size_is_refused() {
+    for factor in [0.88, 1.13] {
+        let scene = |k| Scene {
+            radius: if k < 8 { 40.0 } else { 40.0 * factor },
+            ..usual()
+        };
+        let first = scene(0).render(pose(0), 0);
+        let object = Object::sized(&first, pose(0).centre, scene(0).radius);
+        let mut tracker = Tracker::new(&first, object, 0.0).unwrap();
+        for k in 1..9 {
+            let found = tracker.step(scene(k).render(pose(k), k as u64), k as f64 / 30.0);
+            assert_eq!(found.is_ok(), k < 8, "{factor} in picture {k}");
+        }
+    }
 }
 
 #[test]
