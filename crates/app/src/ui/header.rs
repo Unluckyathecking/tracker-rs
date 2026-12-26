@@ -2,7 +2,7 @@
 
 use super::dialogs::Dialog;
 use super::signs::{self, Sign};
-use super::theme::{is_short, on_header, palette};
+use super::theme::{is_short, on_header, palette, tighten};
 use super::toolbox::Toolbox;
 use super::widgets::{paint_sign, sign_button};
 use crate::NAME;
@@ -13,6 +13,7 @@ use eframe::egui::{
     containers::menu::{MenuButton, menu_style},
     vec2,
 };
+use tracker_core::export::FORMATS;
 
 /// Below this width there is room for the steps only.
 const ROOMY: f32 = 900.0;
@@ -133,6 +134,9 @@ fn menu(ui: &mut Ui, desk: &mut Desk, dialog: &mut Option<Dialog>) {
         menu_style(ui.style_mut());
         ui.visuals_mut().widgets.active.bg_stroke = has_keyboard;
         ui.spacing_mut().button_padding = vec2(10.0, 4.0);
+        if is_short(ui) {
+            tighten(ui);
+        }
         ui.set_min_width(210.0);
         files(ui, desk);
         ui.separator();
@@ -171,8 +175,18 @@ fn files(ui: &mut Ui, desk: &mut Desk) {
     let graphed = desk.session_mut().is_some_and(|s| s.has_points());
     let table = Button::new("Save table for a spreadsheet…");
     if ui.add_enabled(graphed, table).clicked() {
-        desk.request(Request::AskWhereToPutTable);
+        desk.request(Request::AskWhereToPutTable(&FORMATS[0]));
     }
+    // The others share one line, so that the menu fits however many there are.
+    ui.add_enabled_ui(graphed, |ui| {
+        ui.menu_button("Save table as", |ui| {
+            for format in &FORMATS[1..] {
+                if ui.button(format!("{}…", format.name)).clicked() {
+                    desk.request(Request::AskWhereToPutTable(format));
+                }
+            }
+        });
+    });
 }
 
 /// The line has done its work once there is a graph, and may be in the way.

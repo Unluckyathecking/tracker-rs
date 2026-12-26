@@ -77,13 +77,20 @@ Tests: add a line to `every_model_finds_its_parameters_with_honest_uncertainties
 
 ### An export format
 
-- New: `crates/core/src/export/<name>.rs`, with a function from a `&Table` to text or bytes, and `crates/core/tests/export_<name>.rs`. Use `strips` for the columns, as `text.rs` does. It puts uncertainties and marks into columns of their own. Include the notes and warnings too.
-- Change: `crates/core/src/export/mod.rs`, with a `mod` and a `pub use` line.
+This is another kind of file for the table.
 
-That makes it available from Rust. To offer it to users:
+- New: `crates/core/src/export/<name>.rs`, with a function from a `&Table` and an `&Origin` to the bytes of the file. An `Origin` says how the numbers were made: the video, the scale and so on. If the file can't be made, give a sentence that says why.
+- Change: `crates/core/src/export/mod.rs`, with a `mod` line and an entry in `FORMATS`: its name, its file ending and that function.
 
-- On the command line: an option in `crates/cli/src/export.rs`, and in `track.rs` if it should work straight after tracking.
-- In the window: a button in `crates/app/src/ui/header.rs`, a `Request` in `crates/app/src/model/desk.rs`, the dialog and its answer in `crates/app/src/native/files.rs`, the job in `crates/app/src/model/desk/saving.rs`, and the text itself in `crates/app/src/model/session/tools.rs`.
+The window then has it in the menu under "Save table as", with its own save dialog, and `opt-track` takes a file with that ending after `--table`. Leave CSV first in the list, as it is the usual one.
+
+Get the columns from `strips`, as `text.rs` does. It puts uncertainties and marks into columns of their own. Get the warnings and notes from `remarks`. Names and units can come from a project that a stranger made, so write them in a way that no program takes for a formula.
+
+`crates/core/tests/export_formats.rs` checks all of that for every format in the list, with no line to add. It reads text and zip files of XML. For any other kind of file, teach `words` there to read it. Test what is special about your format in `crates/core/tests/export_<name>.rs`.
+
+With several objects, the window's table has all of them side by side, and the command makes a table of the one that is asked for. A format gets the finished table, so it need not choose.
+
+A picture of a graph is not in this list, as it needs a graph as well as a table.
 
 ### A table column
 

@@ -2,11 +2,21 @@
 
 use super::{Answer, Work};
 use std::path::{Path, PathBuf};
+use tracker_core::export::{Format, Origin};
 use tracker_core::follow::{Circle, Step};
 use tracker_core::geom::Point;
 use tracker_core::image::Yuv;
 use tracker_core::project::Project;
+use tracker_core::table::Table;
 use tracker_core::track::Guess;
+
+/// All that a file with the table is made from, as it was when the user asked for it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct TableToSave {
+    pub format: &'static Format,
+    pub table: Table,
+    pub origin: Origin,
+}
 
 /// Something to do away from the thread that draws.
 #[derive(Clone, Debug, PartialEq)]
@@ -56,7 +66,7 @@ pub enum Job {
         replace: bool,
     },
     SaveTable {
-        text: String,
+        table: Box<TableToSave>,
         to: PathBuf,
     },
     /// Do something slow for a tool. It takes the place of the work before.

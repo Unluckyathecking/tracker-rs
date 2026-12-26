@@ -2,6 +2,7 @@
 
 use super::{Desk, Job, LATER, Request, Saving, TOO_LATE, Version, name};
 use std::path::PathBuf;
+use tracker_core::export::{FORMATS, Format};
 use tracker_core::project::Project;
 
 impl Desk {
@@ -99,10 +100,12 @@ impl Desk {
         }
     }
 
+    /// Save the table as the format that the name ends with, or else as the usual one.
     pub fn save_table_to(&mut self, to: PathBuf) {
         if let Some(session) = &self.open {
-            let text = session.table_text();
-            self.jobs.push(Job::SaveTable { text, to });
+            let format = Format::of(&to).unwrap_or(&FORMATS[0]);
+            let table = Box::new(session.table_for_file(format));
+            self.jobs.push(Job::SaveTable { table, to });
             self.writing.push_back(None);
         }
     }

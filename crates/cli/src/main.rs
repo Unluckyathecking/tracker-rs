@@ -4,6 +4,7 @@ mod export;
 mod output;
 mod parse;
 mod report;
+mod table_file;
 mod track;
 
 use anyhow::{Result, anyhow, ensure};

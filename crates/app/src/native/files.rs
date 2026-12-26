@@ -10,6 +10,7 @@ use std::sync::Arc;
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::task::{Poll, Wake};
 use std::thread::{self, Thread};
+use tracker_core::export::Format;
 
 /// Videos that the core reads.
 const VIDEOS: [&str; 14] = [
@@ -46,7 +47,11 @@ impl Question {
             Request::AskWhereToSave | Request::AskWhereToSaveCopy => {
                 save(desk, path, PROJECT_ENDING, Desk::save_to)
             }
-            Request::AskWhereToPutTable => save(desk, path, "csv", Desk::save_table_to),
+            Request::AskWhereToPutTable(format) => {
+                // Someone who types the ending of another format wants that one.
+                let format = Format::of(&path).unwrap_or(format);
+                save(desk, path, format.ending, Desk::save_table_to)
+            }
             Request::Quit => {}
         }
     }
@@ -109,10 +114,12 @@ impl Dialogs {
                     .set_file_name(format!("{name}.{PROJECT_ENDING}"));
                 self.wait(question, dialog.save_file(), ctx);
             }
-            Request::AskWhereToPutTable => {
+            Request::AskWhereToPutTable(format) => {
+                // Only this one, as not every system changes the ending of the name, or
+                // tells us, if another is chosen here.
                 let dialog = dialog
-                    .add_filter("Table for a spreadsheet", &["csv"])
-                    .set_file_name(format!("{name}.csv"));
+                    .add_filter(format.name, &[format.ending])
+                    .set_file_name(format!("{name}.{}", format.ending));
                 self.wait(question, dialog.save_file(), ctx);
             }
             Request::Quit => self.open = None,
@@ -194,7 +201,10 @@ fn block_on<T>(future: impl Future<Output = T>) -> T {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::model::testing::opened;
+    use crate::model::{Engine, Job, News, Pictures};
     use std::cell::RefCell;
+    use tracker_core::export::FORMATS;
 
     #[test]
     fn a_name_without_its_ending_gets_one_but_replaces_nothing() {
@@ -221,11 +231,54 @@ mod tests {
         assert_eq!(saved.take(), names.map(|name| folder.path().join(name)));
     }
 
+    /// Has one clip to open, and remembers its jobs.
+    struct Fake(Vec<Job>);
+
+    impl Engine for Fake {
+        fn start(&mut self, job: Job) {
+            self.0.push(job);
+        }
+
+        fn news(&mut self) -> Option<News> {
+            let is_first = self.0.is_empty();
+            self.0.push(Job::StopOpening);
+            is_first.then(|| News::Opened(Box::new(opened())))
+        }
+    }
+
+    #[test]
+    fn a_table_is_the_format_that_its_name_ends_with() {
+        let folder = tempfile::tempdir().unwrap();
+        for asked in FORMATS {
+            let ending = asked.ending;
+            for (typed, named) in [
+                ("a.csv", "a.csv".to_owned()),
+                ("a.XLSX", "a.XLSX".to_owned()),
+                ("a", format!("a.{ending}")),
+                ("fall 1.5 m", format!("fall 1.5 m.{ending}")),
+            ] {
+                let (mut desk, mut engine) = (Desk::default(), Fake(Vec::new()));
+                desk.exchange(&mut engine, &mut Pictures::default());
+                let question = Question::new(Request::AskWhereToPutTable(asked), &desk);
+                question.answer(&mut desk, Some(folder.path().join(typed)));
+                desk.exchange(&mut engine, &mut Pictures::default());
+                let saved = engine.0.iter().find_map(|job| match job {
+                    Job::SaveTable { table, to } => Some((table.format, to.clone())),
+                    _ => None,
+                });
+                let (format, to) = saved.expect("the table is saved");
+                assert_eq!(to, folder.path().join(named));
+                assert_eq!(Format::of(&to), Some(format));
+            }
+        }
+    }
+
     #[test]
     fn a_question_for_the_work_waits_for_another_dialog() {
         let mut desk = Desk::default();
         let mut dialogs = Dialogs::new();
-        dialogs.open = Some(Question::new(Request::AskWhereToPutTable, &desk));
+        let table = Request::AskWhereToPutTable(&FORMATS[0]);
+        dialogs.open = Some(Question::new(table, &desk));
         for request in [
             Request::AskWhatToOpen,
             Request::AskWhereToSave,

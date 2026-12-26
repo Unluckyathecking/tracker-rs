@@ -113,14 +113,19 @@ impl Session {
             |note: &String| own.notes.contains(note) || own.distance_doubt.as_ref() == Some(note);
         told.retain(|note| !self.worked.others.is_empty() && !is_own(note));
         told.extend(each);
+        told.extend(self.beyond_shown());
+        told
+    }
+
+    /// Says so if there are more objects than the window and the table have room for.
+    pub(super) fn beyond_shown(&self) -> Option<String> {
         let all = self.project().objects.len();
-        if all > SHOWN {
-            told.push(format!(
+        (all > SHOWN).then(|| {
+            format!(
                 "This project has {all} objects. Only the first {SHOWN} are shown and saved in \
                  the table."
-            ));
-        }
-        told
+            )
+        })
     }
 
     /// Whether there is room for one more.

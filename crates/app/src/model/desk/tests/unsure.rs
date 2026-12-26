@@ -1,4 +1,5 @@
 use super::*;
+use tracker_core::export::FORMATS;
 
 /// The last answer was to save, whether or not the dialog is open yet.
 #[test]
@@ -115,7 +116,7 @@ fn work_that_the_user_gave_up_is_not_kept() {
         }
         desk.leave_without_saving();
         // A table is not the work.
-        desk.request(Request::AskWhereToPutTable);
+        desk.request(Request::AskWhereToPutTable(&FORMATS[0]));
         engine.news.push_back(News::Opened(Box::new(opened())));
         desk.exchange(&mut engine, &mut Pictures::default());
         assert_eq!(desk.unsure().count(), 0);
@@ -250,7 +251,7 @@ fn what_the_user_knows_was_not_saved_goes_if_the_user_says_so() {
 fn another_dialog_that_closes_does_not_take_back_the_save() {
     let (mut desk, mut engine) = desk_with_clip();
     change(&mut desk);
-    desk.request(Request::AskWhereToPutTable);
+    desk.request(Request::AskWhereToPutTable(&FORMATS[0]));
     desk.take_requests();
     desk.open_file("other.mp4".into());
     desk.leave_without_saving();

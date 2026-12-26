@@ -1,6 +1,6 @@
 //! A table as text that spreadsheets read: tab-separated to paste, CSV to open.
 
-use super::{Field, Strip, explanations, strips, warnings};
+use super::{Field, Origin, Strip, remarks, strips};
 use crate::table::{Decimal, Table};
 use unicode_properties::{GeneralCategoryGroup, UnicodeGeneralCategory};
 
@@ -37,16 +37,14 @@ pub fn csv(table: &Table, decimal: Decimal) -> String {
     text
 }
 
-/// Warnings, then what helps to read the uncertainties. Never more than there are rows.
+/// [`csv`] for the list of formats. It has no place for how the numbers were made.
+pub(super) fn file(table: &Table, _: &Origin) -> Result<Vec<u8>, String> {
+    Ok(csv(table, Decimal::Point).into_bytes())
+}
+
+/// What to say about the table. Never more than there are rows.
 fn notes(table: &Table) -> Vec<String> {
-    let about = table.about_uncertainties();
-    let about = about.filter(|_| !table.coverage().full.is_empty());
-    let mut notes = warnings(table.doubts());
-    notes.extend_from_slice(table.warnings_of_objects());
-    notes.extend(table.about_to_check());
-    notes.extend(about);
-    notes.extend(table.column_notes().into_iter().map(str::to_owned));
-    notes.extend(explanations(table.doubts()));
+    let mut notes = remarks(table);
     if notes.len() > table.rows() {
         notes = vec![notes.join(" ")];
     }

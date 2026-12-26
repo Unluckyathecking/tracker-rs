@@ -2,7 +2,7 @@
 
 mod chart;
 
-use super::{Field, Graph, GraphError, Strip, explanations, strips, warnings};
+use super::{Field, Graph, GraphError, Origin, Strip, explanations, strips, warnings};
 use crate::fit::Doubt;
 use crate::table::{CHECK, Table};
 use rust_xlsxwriter::{
@@ -10,21 +10,6 @@ use rust_xlsxwriter::{
     worksheet::RowNum,
 };
 use thiserror::Error;
-
-/// How the numbers were made, in words, so that someone else could check them.
-#[derive(Clone, Debug, Default, PartialEq)]
-pub struct Origin {
-    /// Name of the video.
-    pub video: String,
-    /// Such as `1.00 m is 512.3 pixels`.
-    pub scale: String,
-    /// Such as `240 frames a second, played back at 30`.
-    pub frame_rate: String,
-    /// Such as `Each speed is from a curve through 7 points`.
-    pub smoothing: String,
-    /// Warnings and anything else worth keeping with the data.
-    pub notes: Vec<String>,
-}
 
 #[derive(Debug, Error, PartialEq, Eq)]
 pub enum WorkbookError {
@@ -75,6 +60,17 @@ pub fn xlsx(
     Ok(book.save_to_buffer()?)
 }
 
+/// [`xlsx`] for the list of formats, without a graph.
+pub(super) fn file(table: &Table, origin: &Origin) -> Result<Vec<u8>, String> {
+    xlsx(table, origin, None).map_err(|why| why.to_string())
+}
+
+/// Two characters may not be in an XML file, so with one of them in a name the whole
+/// workbook would not open.
+fn allowed(text: &str) -> String {
+    text.replace(['\u{fffe}', '\u{ffff}'], "\u{fffd}")
+}
+
 const MOST_ROWS: usize = 1_048_576;
 const MOST_COLUMNS: usize = 16_384;
 const DATA: &str = "Data";
@@ -109,7 +105,7 @@ fn write_data(sheet: &mut Worksheet, table: &Table, strips: &[Strip]) -> Result<
     sheet.set_print_fit_to_pages(1, 0);
     for (index, strip) in strips.iter().enumerate() {
         let column = column_number(index)?;
-        sheet.write_string_with_format(0, column, &strip.heading, &heading_format())?;
+        sheet.write_string_with_format(0, column, allowed(&strip.heading), &heading_format())?;
         let longest = strip.fields.iter().map(|f| match f {
             Field::Text(text) => text.chars().count(),
             _ => 0,
@@ -136,7 +132,7 @@ fn write_data(sheet: &mut Worksheet, table: &Table, strips: &[Strip]) -> Result<
                 }
                 // Always text to a spreadsheet, whatever it starts with.
                 Field::Text(text) => {
-                    sheet.write_string_with_format(row, column, *text, &format)?;
+                    sheet.write_string_with_format(row, column, allowed(text), &format)?;
                 }
             }
         }
@@ -225,7 +221,7 @@ fn write_origin(
             words
         };
         sheet.write_string_with_format(row, 0, name, &bold)?;
-        sheet.write_string_with_format(row, 1, words, &plain)?;
+        sheet.write_string_with_format(row, 1, allowed(words), &plain)?;
     }
     Ok(())
 }

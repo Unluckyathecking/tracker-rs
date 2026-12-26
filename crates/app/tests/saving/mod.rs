@@ -2,6 +2,7 @@
 
 use super::*;
 use tracker_app::model::Request;
+use tracker_core::export::FORMATS;
 
 fn save(person: &mut Person<'_>, to: &Path) {
     person.press_with(Modifiers::COMMAND, Key::S);
@@ -129,6 +130,34 @@ fn a_name_chosen_for_one_clip_does_not_save_the_next() {
         // Files are finished before the window is gone.
         drop(person);
         assert!(!folder.join(name).exists(), "{name}");
+    }
+    once_free(|| std::fs::remove_dir_all(&folder));
+}
+
+/// The usual one takes no more clicks than when it was the only one.
+#[test]
+fn the_menu_offers_every_format_in_the_list() {
+    let folder = new_folder("formats");
+    for size in [LAPTOP_AT_200, LAPTOP, Vec2::new(480.0, 320.0)] {
+        let mut person = Person::at(size);
+        graph_the_sample(&mut person);
+        for format in FORMATS {
+            person.click("Menu");
+            if *format == FORMATS[0] {
+                person.click("Save table for a spreadsheet…");
+            } else {
+                person.click("Save table as");
+                person.click(&format!("{}…", format.name));
+            }
+            let question = person.question();
+            assert_eq!(question.request, Request::AskWhereToPutTable(format));
+            let file = folder.join(format!("{}.{}", size.x, format.ending));
+            person.answer(question, &file);
+            person.wait("the table", |_| {
+                file.metadata().is_ok_and(|file| file.len() > 0)
+            });
+            assert!(!person.sees("Not saved"));
+        }
     }
     once_free(|| std::fs::remove_dir_all(&folder));
 }

@@ -5,6 +5,7 @@ mod drawn;
 #[allow(dead_code, reason = "not every test needs all that a person can do")]
 mod person;
 
+use calamine::{Reader, Xlsx, open_workbook};
 use eframe::egui::{Event, Key, Modifiers, Popup, pos2, vec2};
 use egui_kittest::kittest::Queryable;
 use person::{LAPTOP, LAPTOP_AT_200, Person};
@@ -21,6 +22,14 @@ fn places(t: f64) -> [Point; 2] {
         Point::new(120.0 + 330.0 * t, 200.0),
         Point::new(500.0 - 210.0 * t, 330.0),
     ]
+}
+
+/// The first row of a workbook, once all of it is there.
+fn headings(book: &std::path::Path) -> Option<Vec<String>> {
+    let mut book: Xlsx<_> = open_workbook(book).ok()?;
+    let data = book.worksheet_range("Data").ok()?;
+    let first = data.rows().next()?;
+    Some(first.iter().map(ToString::to_string).collect())
 }
 
 /// Open the clip and follow the first ball to its graph.
@@ -299,6 +308,17 @@ fn both_objects_are_undone_saved_and_opened_again() {
     let text = std::fs::read_to_string(&table).unwrap();
     for heading in ["x (Object A) / m", "x (Object B) / m"] {
         assert!(text.contains(heading), "{heading}");
+    }
+    let book = folder.path().join("balls.xlsx");
+    person.click("Menu");
+    person.click("Save table as");
+    person.click("Excel workbook…");
+    let question = person.question();
+    person.answer(question, &book);
+    person.wait("the workbook", |_| headings(&book).is_some());
+    let headings = headings(&book).unwrap();
+    for heading in ["x (Object A) / m", "x (Object B) / m"] {
+        assert!(headings.contains(&heading.to_owned()), "{headings:?}");
     }
 
     let project = person.session().project().clone();
