@@ -1,13 +1,10 @@
 //! The filming speeds side by side, while the length is being set. One click is enough
 //! there, where the list takes two.
 
-use super::{Other, SPEEDS, WHY, field, number, refuse};
+use super::{Other, SPEEDS, WHY, above, field, is_new, number, tell};
 use crate::model::Session;
 use crate::ui::screen::Screen;
-use eframe::egui::{
-    Align, Align2, Area, Button, Color32, Frame, Id, Key, Layout, Order, Popup, Rect, RichText,
-    TextStyle, Ui, vec2,
-};
+use eframe::egui::{Align, Button, Color32, Id, Key, Layout, Popup, RichText, TextStyle, Ui, vec2};
 
 const ASKS: &str = "Slow motion?";
 
@@ -81,6 +78,12 @@ fn speeds(ui: &mut Ui, session: &mut Session, screen: &mut Screen, unit: &str) {
         session.set_filmed_at(rate);
         session.settle();
     }
+    let is_new = is_new(ui, session, screen, filmed_at);
+    // Not while the next one is being typed.
+    let is_said = is_new && screen.speed.is_none();
+    if let Some(doubt) = session.speed_doubt().filter(|_| is_said) {
+        above(ui, ui.min_rect(), |ui| tell(ui, doubt, false));
+    }
     let is_clicked = chosen.is_some() && ui.input(|i| i.pointer.any_click());
     // Or the length typed next would go nowhere. The box for it starts afresh, so one that
     // is half typed is left alone.
@@ -121,7 +124,7 @@ fn another(ui: &mut Ui, session: &mut Session, screen: &mut Screen, is_chosen: b
     // Whoever has gone on to draw the line needs no keyboard here.
     other.wants_keyboard &= enter;
     if let Some(why) = other.refused {
-        say_why(ui, field.rect, why);
+        above(ui, field.rect, |ui| tell(ui, why, true));
     }
     if field.has_focus() || other.refused.is_some() {
         screen.speed = Some(other);
@@ -134,19 +137,4 @@ fn unlisted(session: &Session) -> Other {
     let rate = session.project().filmed_at;
     let rate = rate.filter(|rate| !SPEEDS.contains(rate));
     Other::saying(rate.map_or(String::new(), number))
-}
-
-/// Above the box, where it takes no room and no clicks from the video.
-fn say_why(ui: &Ui, field: Rect, why: &str) {
-    Area::new(Id::unique("why it is no filming speed"))
-        .order(Order::Foreground)
-        .interactable(false)
-        .pivot(Align2::RIGHT_BOTTOM)
-        .fixed_pos(field.right_top() - vec2(0.0, 6.0))
-        .show(ui.ctx(), |ui| {
-            Frame::popup(ui.style()).show(ui, |ui| {
-                ui.set_max_width(250.0);
-                refuse(ui, why);
-            });
-        });
 }

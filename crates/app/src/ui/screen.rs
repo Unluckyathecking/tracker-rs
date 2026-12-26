@@ -55,6 +55,9 @@ pub struct Screen {
     pub replaces_length: bool,
     /// What is typed for the filming speed beside the tape, until it is taken.
     pub speed: Option<Other>,
+    /// Whether the filming speed was the last thing to be set, so that a doubt about it is
+    /// told there and then.
+    pub is_speed_new: bool,
     /// Whether to show everything about the results, if the user has said so.
     pub detail: Option<bool>,
     /// Whether the user wants the bar for places to check where it is optional.
