@@ -308,7 +308,8 @@ fn about_line(doubt: Doubt) -> Option<Remark> {
     let why = match doubt {
         Doubt::Linked => "neighbouring points lie off a straight line together",
         Doubt::TooShort => "there are too few points to tell",
-        Doubt::HardlyMoved | Doubt::Misses => return None,
+        // Neither a line nor a parabola can be half a swing.
+        Doubt::HardlyMoved | Doubt::Misses | Doubt::TwiceEachSwing => return None,
     };
     Some(Remark {
         text: format!(
