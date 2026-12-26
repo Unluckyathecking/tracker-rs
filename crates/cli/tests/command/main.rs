@@ -159,8 +159,8 @@ fn from_sample_clip_to_g_and_a_table() {
 
     // What each ± covers, beside the curve and with the table.
     let covers = [
-        "For lengths, speeds and accelerations it",
-        "For y0, v0 and a it",
+        "For lengths, speeds and accelerations ±",
+        "For y0, v0 and a ±",
         "If tracking is off the same way for several frames, values may be less certain than stated.",
     ];
     assert!(
