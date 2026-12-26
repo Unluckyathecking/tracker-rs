@@ -3,16 +3,17 @@
 //! This never looks for the project's video, which could be a link to another
 //! computer. The marks are enough.
 
-use crate::output::{check_new, name, note, print, shown, write_new};
+use crate::output::{name, note, print, shown};
+use crate::table_file::TableOptions;
 use crate::{parse, report};
 use anyhow::{Context, Result, anyhow, bail, ensure};
 use clap::Args;
 use std::path::PathBuf;
-use tracker_core::export::csv as csv_file;
+use tracker_core::export::Origin;
 use tracker_core::project::{Project, ProjectError, TrackedObject, quoted};
-use tracker_core::table::Decimal;
 
 #[derive(Args)]
+#[command(after_help = "Without a file to write, the table is printed.")]
 pub struct Options {
     project: PathBuf,
     /// Which object, if the project has several
@@ -21,15 +22,12 @@ pub struct Options {
     /// Which object, by its place in the project, counting from 1
     #[arg(long, value_name = "NUMBER", conflicts_with = "object")]
     object_number: Option<usize>,
-    /// Where to write the table. Without it the table is printed
-    #[arg(long, value_name = "FILE")]
-    csv: Option<PathBuf>,
+    #[command(flatten)]
+    table: TableOptions,
 }
 
 pub fn run(options: &Options) -> Result<()> {
-    if let Some(csv) = &options.csv {
-        check_new(csv)?;
-    }
+    let file = options.table.file()?;
     let project = open(options)?;
     let object = choose(&project, options)?;
     let analysis = project.analyse(object)?;
@@ -55,7 +53,7 @@ pub fn run(options: &Options) -> Result<()> {
             (String::new(), analysis.table())
         }
     };
-    let Some(csv) = &options.csv else {
+    let Some(file) = file else {
         // Only the table, so that it can go straight into another program.
         if !curve.is_empty() {
             note(curve.trim_end());
@@ -63,9 +61,20 @@ pub fn run(options: &Options) -> Result<()> {
         report::notes(&table.column_notes());
         return print(&report::piped(&table));
     };
-    write_new(csv, csv_file(&table, Decimal::Point).as_bytes())?;
-    note(&format!("Wrote {}", name(csv)));
+    file.write(&table, &origin(&project, object))?;
     print(&curve)
+}
+
+/// How the numbers were made, for somebody who may only ever see the file.
+fn origin(project: &Project, object: &TrackedObject) -> Origin {
+    let mut origin = Origin::of(project);
+    if project.objects.len() > 1 {
+        origin.notes.push(format!(
+            "The project has several objects. Only {} is in this file.",
+            quoted(&object.name)
+        ));
+    }
+    origin
 }
 
 fn open(options: &Options) -> Result<Project> {

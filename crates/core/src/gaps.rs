@@ -12,7 +12,7 @@ use curve::{Break, Chance, Curve, SURELY, Seen, observed, usual_noise};
 use thiserror::Error;
 
 /// Fewest measured points on each side of a gap. Two more than a cubic needs.
-const LEAST_SIDE: usize = 6;
+pub const LEAST_SIDE: usize = 6;
 
 /// Points to use on each side of a short gap, if they are smooth enough.
 const USUAL_SIDE: usize = 12;
@@ -91,7 +91,7 @@ pub enum GapError {
     OneSided,
     #[error(
         "Filling a gap needs at least {} measured points on each side of it. \
-         Place some by hand, or leave the gap.",
+         Place the missing points by hand, or leave the gap.",
         LEAST_SIDE
     )]
     TooFewPoints,
@@ -108,7 +108,7 @@ pub enum GapError {
     Changed,
     #[error(
         "This gap is too long for how quickly the motion changes, so it was not filled. \
-         Place some points by hand to shorten it."
+         Place the missing points by hand, or leave the gap."
     )]
     TooLong,
 }

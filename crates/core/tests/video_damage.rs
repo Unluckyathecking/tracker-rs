@@ -3,8 +3,11 @@
 mod made;
 
 use made::{Clip, clip, convert};
+use std::num::NonZeroUsize;
+use tracker_core::film::Film;
 use tracker_core::image::Yuv;
-use tracker_core::video::{Codec, Picture, Video, encode};
+use tracker_core::project::{self, ClipRange, Project};
+use tracker_core::video::{Codec, Picture, Stop, Video, encode};
 
 const COUNT: usize = 30;
 
@@ -67,6 +70,35 @@ fn pictures_that_cannot_be_decoded_are_counted() {
     assert_eq!(read(20), (left(20), 3, note(3)));
     let one = "1 picture could not be read and was skipped.";
     assert_eq!(read(22), (left(22), 1, Some(one.into())));
+
+    // A film of it leaves them out too, and the others keep their times.
+    let film = Film {
+        project: Project::new(project::Clip::of(&video)),
+        range: ClipRange {
+            start: 0,
+            end: COUNT - 1,
+            step: NonZeroUsize::MIN,
+        },
+        tracks: Vec::new(),
+        ring: [255; 3],
+        axes: false,
+        words: false,
+    };
+    let to = clip("damage-film.mp4");
+    let notes = film.write(&video, &to.0, &Stop::default(), |_| {}).unwrap();
+    let told = "4 pictures could not be read and are left out. The others keep their times.";
+    assert_eq!(notes, [told]);
+    let written = Video::open(&to.0).unwrap();
+    let times: Vec<f64> = (0..written.frame_count())
+        .map(|n| written.time(n))
+        .collect();
+    let expected: Vec<f64> = left(0).iter().map(|n| video.time(*n)).collect();
+    assert_eq!(times.len(), expected.len());
+    let same = times
+        .iter()
+        .zip(&expected)
+        .all(|(a, b)| (a - b).abs() < 5e-5);
+    assert!(same, "{times:?}");
 }
 
 /// VP8 marks pictures that are only there to help decode others. One wiped out can

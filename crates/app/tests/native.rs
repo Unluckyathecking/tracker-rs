@@ -6,13 +6,15 @@ use std::sync::Arc;
 use std::thread;
 use std::time::{Duration, Instant};
 use tempfile::TempDir;
-use tracker_app::model::{Engine, Job, News, NoVideo, Opened, Picture, Version};
+use tracker_app::model::{Engine, Job, News, NoVideo, Opened, Picture, TableToSave, Version};
 use tracker_app::native::Native;
 use tracker_core::demo;
+use tracker_core::export::{FORMATS, Origin};
 use tracker_core::follow::Circle;
 use tracker_core::image::Yuv;
 use tracker_core::project::Project;
 use tracker_core::synth::Scene;
+use tracker_core::table::{Column, Table};
 use tracker_core::track::Guess;
 use tracker_core::video::{Codec, encode};
 
@@ -474,8 +476,13 @@ fn files_are_written_in_order_and_before_the_program_ends() {
     assert_eq!(told.len(), 20);
     assert_eq!(Project::open(&to).unwrap(), project);
 
+    let small = TableToSave {
+        format: &FORMATS[0],
+        table: Table::new(vec![Column::text("t", ["x"])]).unwrap(),
+        origin: Origin::default(),
+    };
     let table = |path: PathBuf| Job::SaveTable {
-        text: "t,x\n".into(),
+        table: Box::new(small.clone()),
         to: path,
     };
     let nowhere = bench.path("nowhere").join("a.csv");
@@ -485,7 +492,7 @@ fn files_are_written_in_order_and_before_the_program_ends() {
     bench.native.start(table(last.clone()));
     let Bench { native, folder } = bench;
     drop(native);
-    assert_eq!(fs::read_to_string(last).unwrap(), "t,x\n");
+    assert_eq!(fs::read_to_string(last).unwrap(), "\u{feff}t\r\nx\r\n");
     drop(folder);
 }
 

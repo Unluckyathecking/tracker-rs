@@ -28,6 +28,14 @@ pub struct Graph {
     pub best_fit: Option<BestFit>,
 }
 
+impl Graph {
+    /// Whether its points were worked out and not measured.
+    pub(super) fn shows_estimates(&self, table: &Table) -> bool {
+        let mut columns = [self.x, self.y].into_iter();
+        columns.any(|k| table.columns().get(k).is_some_and(|c| c.is_estimate))
+    }
+}
+
 /// A line of best fit that has already been worked out. [`BestFit::new`] makes one
 /// from a [`Fit`](crate::fit::Fit).
 #[derive(Clone, Debug, Default, PartialEq)]

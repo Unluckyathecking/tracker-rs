@@ -152,10 +152,25 @@ fn filters(picture: Picture, video: &Video, stretched: bool) -> String {
         String::new()
     };
     let format = match picture {
-        Picture::Yuv => "yuv420p",
-        Picture::Rgba { .. } => "rgba",
+        Picture::Yuv => "format=yuv420p".into(),
+        Picture::Rgba { .. } => {
+            let matrix = colour_matrix(video.width, video.height);
+            format!("scale=in_color_matrix={matrix}:flags={EXACT},format=rgba")
+        }
     };
-    format!("{scale}showinfo=checksum=0,format={format}")
+    format!("{scale}showinfo=checksum=0,{format}")
+}
+
+/// Without these ffmpeg is faster but makes grey a little pink.
+pub(super) const EXACT: &str = "bicubic+accurate_rnd+full_chroma_int";
+
+/// How the colours of a video of this size are stored. The window goes by the size too,
+/// in `model/colour.rs`, as do players if a file does not say.
+pub(super) fn colour_matrix(width: usize, height: usize) -> &'static str {
+    match width.min(height) {
+        720.. => "bt709",
+        _ => "smpte170m",
+    }
 }
 
 enum Log {

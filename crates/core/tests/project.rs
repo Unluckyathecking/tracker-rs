@@ -89,6 +89,26 @@ fn a_project_comes_back_as_it_was_saved() {
     assert_eq!(Project::open(&file).unwrap(), project);
 }
 
+/// Projects that people have hold these names.
+#[test]
+fn every_curve_is_saved_under_the_name_it_always_had() {
+    for (name, model) in [
+        ("Line", Model::Line),
+        ("Parabola", Model::Parabola),
+        ("Sine", Model::Sine),
+        ("DampedSine", Model::DampedSine),
+        ("Exponential", Model::Exponential),
+    ] {
+        let mut project = full();
+        project.objects[0].fit.as_mut().unwrap().model = model;
+        let mut value = written();
+        value["objects"][0]["fit"] = json!({"axis": "Y", "model": name, "between": [0.1, 0.3]});
+        assert_eq!(read(&value).unwrap(), project, "{name}");
+        let saved: Value = serde_json::from_slice(&project.to_bytes().unwrap()).unwrap();
+        assert_eq!(saved, value, "{name}");
+    }
+}
+
 #[test]
 fn only_a_real_file_beside_the_project_is_taken_for_its_video() {
     let folder = Folder::new("beside");

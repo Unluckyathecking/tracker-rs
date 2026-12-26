@@ -296,7 +296,7 @@ impl Engine for Native {
                 let seen = self.seen.clone();
                 self.write(move || save(&project, to, version, replace, &seen));
             }
-            Job::SaveTable { text, to } => self.write(move || save_table(&text, to)),
+            Job::SaveTable { table, to } => self.write(move || save_table(&table, to)),
             Job::Work(work) => self.work(work),
             Job::StopWork => {
                 self.work_turn.next();
@@ -383,10 +383,11 @@ fn write_in_order(writings: &Receiver<Writing>, tell: &Sender<Message>, wake: &W
 mod tests {
     use super::*;
     use crate::model::Version;
-    use crate::model::testing::{step, tracked};
+    use crate::model::testing::{session, step, tracked};
     use std::io::ErrorKind;
     use std::thread;
     use tracker_core::demo;
+    use tracker_core::export::FORMATS;
     use tracker_core::project::Project;
 
     fn native() -> Native {
@@ -456,8 +457,9 @@ mod tests {
             native.start(Job::Sample);
             let told = native.news();
             assert!(matches!(told, Some(News::NotOpened(why)) if why.contains("Close")));
+            let table = session().table_for_file(&FORMATS[0]);
             native.start(Job::SaveTable {
-                text: String::new(),
+                table: Box::new(table),
                 to: "nowhere/a.csv".into(),
             });
             let told = native.news();

@@ -7,45 +7,57 @@ use nalgebra::{DMatrix, DVector};
 /// new parameter (rows) changes with each old one. Works on the parameters used
 /// inside the solver.
 pub fn moved(model: Model, p: &DVector<f64>, earlier: f64) -> (DVector<f64>, DMatrix<f64>) {
-    let s = earlier;
     let mut q = p.clone();
     let mut change = DMatrix::identity(p.len(), p.len());
-    match model {
-        Model::Line => {
-            q[0] = p[0] - p[1] * s;
-            change[(0, 1)] = -s;
-        }
-        Model::Parabola => {
-            q[0] = p[0] - p[1] * s + p[2] * s * s / 2.0;
-            q[1] = p[1] - p[2] * s;
-            change[(0, 1)] = -s;
-            change[(0, 2)] = s * s / 2.0;
-            change[(1, 2)] = -s;
-        }
-        Model::Sine | Model::DampedSine => {
-            q[2] = p[2] - p[3] * s;
-            change[(2, 3)] = -s;
-        }
-        Model::Exponential => {}
-    }
-    // Size at the new zero of a curve that fades.
-    let rate = match model {
-        Model::DampedSine => Some(4),
-        Model::Exponential => Some(2),
-        _ => None,
-    };
-    if let Some(k) = rate {
-        let growth = (p[k] * s).exp();
-        q[1] = p[1] * growth;
-        change[(1, 1)] = growth;
-        change[(1, k)] = p[1] * s * growth;
-    }
+    (model.shape().moved)(p, earlier, &mut q, &mut change);
     (q, change)
+}
+
+/// For a curve that fades: its size, the parameter at 1, at the new zero. `rate` is the
+/// place of the parameter that says how fast it fades.
+pub fn faded(
+    p: &DVector<f64>,
+    rate: usize,
+    earlier: f64,
+    q: &mut DVector<f64>,
+    change: &mut DMatrix<f64>,
+) {
+    let growth = (p[rate] * earlier).exp();
+    q[1] = p[1] * growth;
+    change[(1, 1)] = growth;
+    change[(1, rate)] = p[1] * earlier * growth;
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn every_curve_stays_where_it_is_when_its_time_counts_from_elsewhere() {
+        for model in Model::ALL {
+            let mut p = model.sample().parameters.to_vec();
+            (model.shape().forms.to_solver)(&mut p);
+            let p = DVector::from_vec(p);
+            for earlier in [-0.4, 0.7] {
+                let (q, change) = moved(model, &p, earlier);
+                for t in [0.0, 0.3, 1.1] {
+                    let [old, new] =
+                        [(&p, t), (&q, t + earlier)].map(|(p, t)| model.inner(p.as_slice(), t));
+                    assert!((old - new).abs() < 1e-12, "{model:?} {t}: {old} {new}");
+                }
+                for k in 0..p.len() {
+                    let by = |h: f64| {
+                        let mut p = p.clone();
+                        p[k] += h;
+                        moved(model, &p, earlier).0
+                    };
+                    let slopes = (by(1e-5) - by(-1e-5)) / 2e-5;
+                    let miss = (slopes - change.column(k)).amax();
+                    assert!(miss < 1e-7, "{model:?} {k}: {miss}");
+                }
+            }
+        }
+    }
 
     #[test]
     fn a_line_moves_as_worked_out_by_hand() {

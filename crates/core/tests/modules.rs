@@ -42,6 +42,8 @@ const CORE: Rules = Rules {
         "spectrum",
         "light",
         "project",
+        "import",
+        "film",
         "measure",
         "follow",
         "table",
@@ -67,7 +69,9 @@ const CRATES: [(&str, &[&str]); 5] = [
 ];
 
 /// Files that have the name of a tool in them, but mean something else by it.
-const NOT_THE_TOOL: [(&str, &str); 1] = [
+const NOT_THE_TOOL: [(&str, &str); 2] = [
+    // The option `--table`.
+    ("crates/cli/src/table_file.rs", "table"),
     // The strip under the video.
     ("crates/app/src/ui/timeline.rs", "tape"),
 ];

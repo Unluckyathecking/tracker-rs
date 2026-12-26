@@ -1,6 +1,7 @@
 //! `opt-track track`: from a click to motion.
 
 use crate::output::{check_new, name, note, pasted, print, shown, write_new};
+use crate::table_file::{TableFile, TableOptions};
 use crate::{open, parse, report};
 use anyhow::{Result, anyhow, ensure};
 use clap::Args;
@@ -8,12 +9,11 @@ use std::num::NonZeroUsize;
 use std::path::{Path, PathBuf, absolute};
 use std::time::Instant;
 use tracker_core::calibration::Scale;
-use tracker_core::export::csv as csv_file;
+use tracker_core::export::Origin;
 use tracker_core::follow::{FollowError, Run, TAKEN_BACK, Target, if_blurred_at_once};
 use tracker_core::geom::{Measured, Point};
 use tracker_core::kinematics::DEFAULT_WINDOW;
 use tracker_core::project::{Clip, ClipRange, FitChoice, Project, ProjectError, TrackedObject};
-use tracker_core::table::Decimal;
 use tracker_core::track::Object;
 use tracker_core::video::Video;
 
@@ -57,12 +57,15 @@ pub struct Options {
     /// How many points each speed and acceleration is worked out from
     #[arg(long, value_name = "POINTS", value_parser = parse::window, default_value_t = DEFAULT_WINDOW)]
     smooth: usize,
-    /// Fit a curve to x or y: line, parabola, sine, damped-sine or exponential
-    #[arg(long, value_name = "AXIS=CURVE", value_parser = parse::fit)]
+    #[arg(
+        long,
+        value_name = "AXIS=CURVE",
+        value_parser = parse::fit,
+        help = format!("Fit a curve to x or y: {}", parse::curves())
+    )]
     fit: Option<FitChoice>,
-    /// Where to write the table
-    #[arg(long, value_name = "FILE")]
-    csv: Option<PathBuf>,
+    #[command(flatten)]
+    table: TableOptions,
     /// Where to save the project, such as throw.motion
     #[arg(long, value_name = "FILE")]
     project: Option<PathBuf>,
@@ -72,7 +75,7 @@ pub struct Options {
 }
 
 pub fn run(options: &Options) -> Result<()> {
-    check_outputs(options)?;
+    let file = check_outputs(options)?;
     let began = Instant::now();
     let video = open(&options.video)?;
     let mut project = set_up(&video, options)?;
@@ -111,23 +114,21 @@ pub fn run(options: &Options) -> Result<()> {
     let curve = options.fit.map(|choice| report::curve(&analysis, choice));
     let curve = curve.transpose();
     report::notes(&analysis.notes);
-    if let Some(path) = &options.csv {
+    if let Some(file) = &file {
         report::notes(&[analysis.about_uncertainties()]);
         let table = match &curve {
             Ok(Some(curve)) => &curve.table,
             _ => &analysis.table(),
         };
-        match write_new(path, csv_file(table, Decimal::Point).as_bytes()) {
-            Ok(()) => note(&format!("Wrote {}", name(path))),
-            Err(why) => {
-                problems.push(format!("{why:#}"));
-                problems.extend(saved.map(|project| {
-                    format!(
-                        "Nothing is lost. To make the table from the project:\n  \
-                         opt-track export {project} --csv table.csv"
-                    )
-                }));
-            }
+        if let Err(why) = file.write(table, &Origin::of(&project)) {
+            problems.push(format!("{why:#}"));
+            problems.extend(saved.map(|project| {
+                format!(
+                    "Nothing is lost. To make the table from the project:\n  \
+                     opt-track export {project} {}",
+                    file.example
+                )
+            }));
         }
     }
     let mut results = format!("{} positions.\n", analysis.rows.len());
@@ -155,18 +156,19 @@ pub fn run(options: &Options) -> Result<()> {
     Ok(())
 }
 
-fn check_outputs(options: &Options) -> Result<()> {
-    let files = [&options.csv, &options.project];
-    for path in files.into_iter().flatten() {
-        check_new(path)?;
+/// Gives the file for the table, if there is to be one.
+fn check_outputs(options: &Options) -> Result<Option<TableFile<'_>>> {
+    let table = options.table.file()?;
+    if let Some(project) = &options.project {
+        check_new(project)?;
+        if let Some(table) = &table {
+            ensure!(
+                absolute(table.path)? != absolute(project)?,
+                "The table and the project need different names."
+            );
+        }
     }
-    if let [Some(csv), Some(project)] = files {
-        ensure!(
-            absolute(csv)? != absolute(project)?,
-            "The table and the project need different names."
-        );
-    }
-    Ok(())
+    Ok(table)
 }
 
 fn save(project: &Project, path: &Path) -> Result<()> {

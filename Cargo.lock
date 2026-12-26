@@ -3342,8 +3342,10 @@ name = "tracker-cli"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "calamine",
  "clap",
  "tracker-core",
+ "zip",
 ]
 
 [[package]]

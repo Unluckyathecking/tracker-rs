@@ -1,19 +1,70 @@
 //! Take results out of the program: into a spreadsheet, a file or a report.
 //!
 //! Everything here returns text or bytes. Saving them is the caller's job.
+//!
+//! To add a kind of file for the table, write its file, then add its `mod` line and its
+//! line in [`FORMATS`]. The window and the command offer whatever is in that list.
 
 mod graph;
+mod origin;
 mod sheet;
 mod text;
 mod workbook;
 
 pub use graph::{BestFit, FONT_LICENCE, FitValue, Graph, GraphError, png, svg};
+pub use origin::Origin;
 pub use sheet::{Sheet, SheetColumn};
 pub use text::{clipboard, csv};
-pub use workbook::{Origin, WorkbookError, xlsx};
+pub use workbook::{WorkbookError, xlsx};
 
 use crate::fit::Doubt;
 use crate::table::{CHECK, Cells, Column, Table, Value};
+use std::path::Path;
+
+/// A kind of file that a table can be saved as.
+#[derive(Debug)]
+pub struct Format {
+    /// What it is, for a line in a menu.
+    pub name: &'static str,
+    /// The ending of its files, in small letters. No other format may have it.
+    pub ending: &'static str,
+    /// The contents of the file, or a sentence that says why there can be none. They have
+    /// to hold all of [`strips`] and [`remarks`], as nobody may see more than the file.
+    /// Text comes from strangers, so no program may take any of it for a formula.
+    pub write: fn(&Table, &Origin) -> Result<Vec<u8>, String>,
+}
+
+/// Every kind of file that the table can be saved as, the usual one first.
+pub static FORMATS: &[Format] = &[
+    Format {
+        name: "Table for a spreadsheet",
+        ending: "csv",
+        write: text::file,
+    },
+    Format {
+        name: "Excel workbook",
+        ending: "xlsx",
+        write: workbook::file,
+    },
+];
+
+impl Format {
+    /// The format that the ending of a file's name stands for, if there is one.
+    pub fn of(path: &Path) -> Option<&'static Self> {
+        let ending = path.extension()?;
+        let mut all = FORMATS.iter();
+        all.find(|format| ending.eq_ignore_ascii_case(format.ending))
+    }
+}
+
+/// No two have the same ending.
+impl PartialEq for Format {
+    fn eq(&self, other: &Self) -> bool {
+        self.ending == other.ending
+    }
+}
+
+impl Eq for Format {}
 
 /// One cell of a spreadsheet.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -32,6 +83,9 @@ struct Strip<'a> {
 
 /// Stands where the size of an uncertainty would.
 const NOT_KNOWN: &str = "not known";
+
+/// What points are called that were worked out where nothing was measured.
+const ESTIMATED: &str = "Estimated, not measured";
 
 /// What to doubt about a graph: its object, whatever is drawn, and its curve if it has one.
 fn doubts_about(table: &Table, graph: &Graph) -> Vec<Doubt> {
@@ -55,6 +109,20 @@ fn explanations(doubts: &[Doubt]) -> Vec<String> {
     let others = doubts.iter().filter(|doubt| !doubt.is_warning());
     let others = others.filter(|doubt| doubt.is_worth_saying(doubts));
     others.map(Doubt::to_string).collect()
+}
+
+/// All that a file has to say about a table besides what is in its rows: warnings, then
+/// what helps to read the uncertainties.
+fn remarks(table: &Table) -> Vec<String> {
+    let about = table.about_uncertainties();
+    let about = about.filter(|_| !table.coverage().full.is_empty());
+    let mut remarks = warnings(table.doubts());
+    remarks.extend_from_slice(table.warnings_of_objects());
+    remarks.extend(table.about_to_check());
+    remarks.extend(about);
+    remarks.extend(table.column_notes().into_iter().map(str::to_owned));
+    remarks.extend(explanations(table.doubts()));
+    remarks
 }
 
 /// Lay a table out as a spreadsheet. Uncertainties get a column of their own, and

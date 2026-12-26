@@ -1,7 +1,7 @@
 //! What the session does for the tools in the list: which one is in hand, what each
 //! keeps in the project, its columns, and its work in the background.
 
-use super::Session;
+use super::{Estimates, Session};
 use crate::model::{Answer, Job, Work};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
@@ -19,6 +19,8 @@ pub(super) struct Tools {
     columns: Vec<Column>,
     /// The frame that each entry of the columns is for, in order.
     frames: Vec<usize>,
+    /// What the tools worked out where nothing was measured.
+    pub(super) estimates: Vec<Estimates>,
     /// Whose work is being done in the background.
     working: Option<&'static str>,
     answers: Vec<(&'static str, Result<Answer, String>)>,
@@ -103,6 +105,7 @@ impl Session {
 
     /// Every point of the chosen object, with the columns of the tools after the others.
     /// It also has the points that are left out, for which tools have nothing, so entries go by frame.
+    /// Estimates stand in rows and columns of their own.
     pub fn table(&self) -> Table {
         let table = self.analysis().table();
         let frames = &table.columns()[0];
@@ -113,10 +116,11 @@ impl Session {
             })
             .collect();
         let columns = self.tools.columns.iter().map(|c| placed(c, &entries));
-        columns.fold(table, |table, column| {
+        let table = columns.fold(table, |table, column| {
             let wider = table.with_column(column);
             wider.expect("the column has an entry for each line")
-        })
+        });
+        self.with_estimates(table)
     }
 
     /// The same for a spreadsheet, with every object and notes on what the

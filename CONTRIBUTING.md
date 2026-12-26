@@ -64,27 +64,38 @@ A tool is something behind the "Tools" button, such as the tape measure. It can 
 
 ### A fitted curve
 
-This is for a curve built into the program. In all of these, look for `Exponential` and add yours beside it.
+This is for a curve built into the program.
 
-| File | What to add |
-| --- | --- |
-| `crates/core/src/fit.rs` | The name in `Model` and in `ALL`, then a line in each `match`. If the solver works with another form of a parameter, as with a period, also change `Fit::at`, `tidy` and the limit on points |
-| `crates/core/src/fit/guess.rs` | Where the solver starts. A sum of fixed shapes needs one call of `linear` |
-| `crates/core/src/fit/origin.rs` | How the parameters change if time counts from another moment |
-| `crates/app/src/model/words.rs` | Its name, when to use it, its equation and words for each parameter |
-| `crates/cli/src/parse.rs`, `crates/cli/src/track.rs` | Its name in an error and in the help |
+- New: `crates/core/src/fit/<name>.rs`, with one `SHAPE`. `line.rs` is the shortest to copy, and `Shape` in `shape.rs` explains each part.
+- Change: `crates/core/src/fit.rs`, with a `mod` line and a line in `curves!`. The name in that line goes into saved projects, so it can never change.
 
-Tests: add a line to `every_model_finds_its_parameters_with_honest_uncertainties` in `fit.rs`, one to `curved` in `crates/core/tests/analysis.rs`, and one to `motion` in `crates/app/src/model/session/tests/units.rs`. The compiler cannot see a curve that is missing from `ALL`, has no test, or is missing from the two texts of the command line. A wave may also belong in `crates/core/src/analysis/swing.rs`, which warns when a height gives half of a period.
+The command line, the window and the reports take their words from there, and the solver finds the slopes from the values. For where it starts, a sum of fixed shapes needs one call of `linear`. If it works better with another form of a parameter, as with a period, give both ways in `forms`, as `sine.rs` does.
+
+The tests that go through every curve use its `sample`. They check its numbers and their ±, its words, and how it changes if time counts from another moment. A wave may also belong in `crates/core/src/analysis/swing.rs`, which warns when a height gives half of a period. Add it to the curves in `crates/core/tests/project.rs` too once it is released, so that its name in files stays.
 
 ### An export format
 
-- New: `crates/core/src/export/<name>.rs`, with a function from a `&Table` to text or bytes, and `crates/core/tests/export_<name>.rs`. Use `strips` for the columns, as `text.rs` does. It puts uncertainties and marks into columns of their own. Include the notes and warnings too.
-- Change: `crates/core/src/export/mod.rs`, with a `mod` and a `pub use` line.
+This is another kind of file for the table.
 
-That makes it available from Rust. To offer it to users:
+- New: `crates/core/src/export/<name>.rs`, with a function from a `&Table` and an `&Origin` to the bytes of the file. An `Origin` says how the numbers were made: the video, the scale and so on. If the file can't be made, give a sentence that says why.
+- Change: `crates/core/src/export/mod.rs`, with a `mod` line and an entry in `FORMATS`: its name, its file ending and that function.
 
-- On the command line: an option in `crates/cli/src/export.rs`, and in `track.rs` if it should work straight after tracking.
-- In the window: a button in `crates/app/src/ui/header.rs`, a `Request` in `crates/app/src/model/desk.rs`, the dialog and its answer in `crates/app/src/native/files.rs`, the job in `crates/app/src/model/desk/saving.rs`, and the text itself in `crates/app/src/model/session/tools.rs`.
+The window then has it in the menu under "Save table as", with its own save dialog, and `opt-track` takes a file with that ending after `--table`. Leave CSV first in the list, as it is the usual one.
+
+Get the columns from `strips`, as `text.rs` does. It puts uncertainties and marks into columns of their own. Get the warnings and notes from `remarks`. Names and units can come from a project that a stranger made, so write them in a way that no program takes for a formula.
+
+`crates/core/tests/export_formats.rs` checks all of that for every format in the list, with no line to add. It reads text and zip files of XML. For any other kind of file, teach `words` there to read it. Test what is special about your format in `crates/core/tests/export_<name>.rs`.
+
+With several objects, the window's table has all of them side by side, and the command makes a table of the one that is asked for. A format gets the finished table, so it need not choose.
+
+A picture of a graph is not in this list, as it needs a graph as well as a table.
+
+### A file of another program
+
+- New: `crates/core/src/import/<name>/`, with a reader that implements `Foreign`, and tests that include files made to do harm. Set a limit to everything in a file, and name in `left_out` whatever is not used.
+- Change: `crates/core/src/import/mod.rs`, with a `mod` line and a choice in `open` by what is in the file, and the help in `crates/cli/src/import.rs` and `main.rs`.
+
+Work from public descriptions of the format, never from the code of a GPL program.
 
 ### A table column
 
@@ -105,11 +116,11 @@ Something else to draw against time, such as the direction of the velocity. It b
 
 | File | What to add |
 | --- | --- |
-| `crates/core/src/analysis/show.rs` | The name in `Quantity` and in `ALL`, then its symbol, name, unit and value. Put it last, because its place in `ALL` is its column |
+| `crates/core/src/analysis/show.rs` | The name in `Quantity` and in `ALL`, then its symbol, name, unit, power of length and value. Put it last, because its place in `ALL` is its column |
 | `crates/app/src/model/graph.rs` | A `Way` for something that belongs to position, velocity or acceleration, or else a new `Kind`. Also its label |
 | `crates/app/src/ui/results.rs` | Only for a new `Kind`: what to say about a fitted curve there |
 
-**The compiler does not see this one:** `value` in `crates/core/src/analysis/mod.rs` and `scale_errors` in `readings.rs` take every quantity to go with the first power of length. For an angle or an energy, both need the right power, or its ± is wrong.
+`lengths` in `show.rs` is the power of length that it goes with, such as 0 for an angle. Its ± is wrong if that is, so a test compares two scales. `unit` there can only write the powers 0 and 1 so far.
 
 Tests: `crates/core/tests/analysis.rs` checks the headings and their places, and `crates/app/tests/graph/mod.rs` checks what is drawn.
 

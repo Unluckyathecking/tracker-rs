@@ -2,7 +2,9 @@
 
 use super::Session;
 use super::tools::placed;
+use crate::model::TableToSave;
 use std::collections::BTreeMap;
+use tracker_core::export::{Format, Origin};
 use tracker_core::table::{CHECK, Cells, Column, Coverage, Table, Value};
 
 const FRAME: usize = 0;
@@ -17,6 +19,17 @@ const SHARED: usize = 3;
 type Moment = (u64, u64);
 
 impl Session {
+    /// The table with every object, and how its numbers were made.
+    pub fn table_for_file(&self, format: &'static Format) -> TableToSave {
+        let mut origin = Origin::of(self.project());
+        origin.notes.extend(self.beyond_shown());
+        TableToSave {
+            format,
+            table: self.table_to_save(),
+            origin,
+        }
+    }
+
     /// With one object it is [`Session::table`]. With several, each has columns of its
     /// own under its name, even if no other has points now, and those of the tools stand
     /// after the ones of the object chosen.
