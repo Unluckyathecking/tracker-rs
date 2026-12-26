@@ -123,7 +123,7 @@ impl Person {
                     ui.set_clip_rect(all);
                     window.ui(&mut ui.new_child(UiBuilder::new().max_rect(all)));
                 },
-                Window::new(Box::new(Native::new(Arc::new(|| {})))),
+                Window::with_tools(Box::new(Native::new(Arc::new(|| {}))), crate::tools::all),
             );
         let mut person = Self(window);
         let project = files.at("throw.motion");
