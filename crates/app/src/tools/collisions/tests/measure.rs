@@ -23,6 +23,19 @@
 //!
 //! For followed objects the window shows no ±. The second count is of what it would be if
 //! it did, with places as strongly linked as the core allows for. It has no limit to meet.
+//!
+//! # What came of the one run
+//!
+//! All three were met, and nothing was changed after it. 975 of 1000 had a result. Held were:
+//!
+//! | | before | after | change |
+//! |---|---|---|---|
+//! | along x | 96.2 % | 95.8 % | 94.6 % |
+//! | along y | 98.3 % | 98.2 % | 97.4 % |
+//!
+//! Momentum was wrongly said to have changed in 3.5 %. Along y, where nothing moves, the ±
+//! before and after is a little wider than it has to be. For followed objects it would
+//! have held only 61 % to 70 %, which is why the window shows none for them.
 
 use super::count::{BOUNCE, Case};
 use super::*;
