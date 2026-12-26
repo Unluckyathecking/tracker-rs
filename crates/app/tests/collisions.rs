@@ -131,13 +131,8 @@ fn momentum_before_and_after_is_measured() {
     let folder = tempdir().unwrap();
     let clip = balls::two_balls(folder.path(), FRAMES, places);
     for size in [SMALLEST, LAPTOP_AT_200, LAPTOP] {
-        // Before the tool is open, the button for a second object can be out of sight in the
-        // smallest window. Everything from there on is done in that size.
-        let is_smallest = size == SMALLEST;
-        let mut person = Person::at(if is_smallest { LAPTOP_AT_200 } else { size });
+        let mut person = Person::at(size);
         follow_both(&mut person, &clip);
-        person.window.set_size(size);
-        person.look();
         weigh_both(&mut person);
         assert!(person.sees("The uncertainty is not known, because neighbouring points"));
         // So nothing is said about whether anything was kept.

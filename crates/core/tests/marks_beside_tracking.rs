@@ -34,8 +34,8 @@ fn clip(
 
 #[test]
 fn g_holds_whatever_the_share_of_places_by_hand() {
-    let mut missed = Vec::new();
-    for sizes in [[4, 10], [10, 5], [10, 10], [20, 10], [40, 20]] {
+    let missed = |sizes| {
+        let mut missed = Vec::new();
         for link in LINKS {
             for (is_hand_first, scatter) in [(false, CLICK), (true, CLICK), (false, CLICK / 2.0)] {
                 let mut rng = Noise::new(9_100);
@@ -54,7 +54,15 @@ fn g_holds_whatever_the_share_of_places_by_hand() {
                 }
             }
         }
-    }
+        missed
+    };
+    let missed: Vec<String> = std::thread::scope(|scope| {
+        [[4, 10], [10, 5], [10, 10], [20, 10], [40, 20]]
+            .map(|sizes| scope.spawn(move || missed(sizes)))
+            .into_iter()
+            .flat_map(|one| one.join().unwrap())
+            .collect()
+    });
     assert!(missed.is_empty(), "{missed:#?}");
 }
 

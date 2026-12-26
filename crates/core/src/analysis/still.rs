@@ -24,8 +24,7 @@ const ERRORS: f64 = 8.0;
 pub(super) fn hardly_moved(object: &TrackedObject, click: f64) -> bool {
     // Runs are not compared. Whoever clicks a fast ball again and again, and gets what is
     // behind it each time, has runs in different places. Places put by hand count as one run.
-    // So this is wrong about a ball that rests, is struck, and is then found in one frame for
-    // each click. Its marks can be the same as those of the wall and two clicks on the ball.
+    // The exception is `was_struck`.
     let mut runs: BTreeMap<Option<u32>, Vec<&Mark>> = BTreeMap::new();
     for mark in object.marks.values() {
         runs.entry(mark.run).or_default().push(mark);
@@ -41,6 +40,30 @@ pub(super) fn hardly_moved(object: &TrackedObject, click: f64) -> bool {
             };
             extent(marks) <= limit
         })
+        && !was_struck(object, &runs, click)
+}
+
+/// Whether the object can have gone from where it rested to where it was found next. A fast
+/// ball is often found in only one frame for each click, so its runs show no motion.
+///
+/// Someone who followed the wall and then clicked a ball has such marks too. But that ball was
+/// already far from there, or the wall was followed again after it.
+fn was_struck(
+    object: &TrackedObject,
+    runs: &BTreeMap<Option<u32>, Vec<&Mark>>,
+    click: f64,
+) -> bool {
+    let marks: Vec<&Mark> = object.marks.values().collect();
+    let rests = |mark: &&Mark| mark.run.is_some() && runs[&mark.run].len() >= ENOUGH;
+    let last = marks.iter().rposition(rests);
+    let Some([rest, first, second, ..]) = last.map(|at| &marks[at..]) else {
+        return false;
+    };
+    // The speed it has next is taken to be the speed it had since, with the error of two clicks.
+    let steps = (first.time - rest.time) / (second.time - first.time);
+    let went = first.pixel.distance(second.pixel);
+    let error = UNLIKELY * click;
+    went > error && rest.pixel.distance(first.pixel) <= went * steps + error * (1.0 + steps)
 }
 
 /// From corner to corner of the smallest upright box around the marks. Unlike the way from the
