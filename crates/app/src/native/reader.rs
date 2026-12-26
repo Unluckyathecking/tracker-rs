@@ -154,7 +154,7 @@ impl Reader {
                 frame: step.frame,
                 image: std::mem::replace(&mut step.picture, nothing),
             });
-            if !tell.tell(News::Step(step)) {
+            if !tell.tell(News::Step(Box::new(step))) {
                 break;
             }
         }

@@ -3,7 +3,7 @@
 use crate::geom::{Cov2, Point};
 use crate::image::Yuv;
 use crate::project::{Mark, Project};
-use crate::track::{Guess, Miss, Object, Tracker};
+use crate::track::{Guess, Hold, Miss, Object, Tracker};
 use crate::video::{Frame, Frames, Picture, Video, VideoError};
 use thiserror::Error;
 
@@ -148,6 +148,11 @@ impl Follower {
         })
     }
 
+    /// Whether the circle is still on the part that was clicked, as of the last picture.
+    pub fn hold(&self) -> Hold {
+        self.tracker.hold()
+    }
+
     /// Whether the object has been missed in every picture since the click.
     pub fn led_nowhere(&self) -> bool {
         !self.found && self.tracker.misses() > 0
@@ -173,6 +178,9 @@ pub struct Step {
     pub end: usize,
     /// The picture searched, so that showing it needs no second decoding.
     pub picture: Yuv,
+    /// The first frame where the circle can have begun to slide along the object, in the one
+    /// step that finds out that it may have.
+    pub slid: Option<usize>,
 }
 
 /// Following under way. The first item is the frame that was clicked, and each
@@ -183,6 +191,8 @@ pub struct Run {
     clicked: Option<Step>,
     frames: Frames,
     end: usize,
+    /// The first frame since the circle was last known to be on the same part.
+    unsure: Option<usize>,
 }
 
 impl Run {
@@ -237,12 +247,14 @@ impl Run {
             found: Ok(mark),
             end,
             picture,
+            slid: None,
         };
         Ok(Self {
             follower,
             clicked: Some(clicked),
             frames,
             end,
+            unsure: None,
         })
     }
 
@@ -260,11 +272,22 @@ impl Run {
     fn step(&mut self, frame: Frame) -> Result<Step, VideoError> {
         let (index, time) = (frame.index, frame.time);
         let picture = frame.into_yuv().ok_or_else(ended)?;
+        let found = self.follower.step(picture.clone(), time);
+        let hold = if found.is_ok() {
+            self.follower.hold()
+        } else {
+            Hold::Unsure
+        };
+        self.unsure = match hold {
+            Hold::Firm => None,
+            Hold::Unsure | Hold::Slid => self.unsure.or(Some(index)),
+        };
         Ok(Step {
             frame: index,
-            found: self.follower.step(picture.clone(), time),
+            found,
             end: self.end,
             picture,
+            slid: self.unsure.filter(|_| hold == Hold::Slid),
         })
     }
 }
@@ -342,8 +365,9 @@ impl Project {
     /// put by hand stay, as they correct the tracking, unless the user has now
     /// clicked the object in that very frame.
     ///
-    /// Around a miss, places are marked for the user to check, and all of them if the object
-    /// moves fast for its size; see [`Project::to_check`].
+    /// Around a miss, places are marked for the user to check, and so are all from where the
+    /// circle may have slid along the object, or all if it moves fast for its size; see
+    /// [`Project::to_check`].
     pub fn record(&mut self, object: usize, step: &Step) {
         let by_hand = |mark: &Mark| mark.run.is_none();
         let old = self.objects[object].marks.get(&step.frame);
@@ -359,6 +383,7 @@ impl Project {
                 // The reasons go with the last place that they were given for.
                 object.hard_to_follow &= !object.to_check.is_empty();
                 object.was_lost &= !object.to_check.is_empty();
+                object.may_have_slid &= !object.to_check.is_empty();
             }
             Ok(_) if is_corrected => {}
             Ok(mark) => {
@@ -378,6 +403,10 @@ impl Project {
                 // where the user has put one, as such a frame is not in `missed`.
                 object.doubt(step.frame);
             }
+        }
+        // Storing a place takes the doubt from it, so this is last.
+        if let Some(from) = step.slid {
+            self.objects[object].doubt_if_slid(from, step.frame);
         }
     }
 }

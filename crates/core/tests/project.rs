@@ -71,6 +71,7 @@ fn full() -> Project {
     ball.to_check = [8, 10].into();
     ball.hard_to_follow = true;
     ball.was_lost = true;
+    ball.may_have_slid = true;
     ball.fit = Some(FitChoice {
         axis: Axis::Y,
         model: Model::Parabola,
@@ -134,6 +135,7 @@ fn a_file_without_the_optional_parts_still_opens() {
             "to_check",
             "hard_to_follow",
             "was_lost",
+            "may_have_slid",
             "fit",
         ] {
             assert!(object.remove(name).is_some(), "{name}");
@@ -145,6 +147,7 @@ fn a_file_without_the_optional_parts_still_opens() {
     assert_eq!(project.calibration.origin, None);
     assert!(project.to_check(0).is_empty());
     assert!(!project.objects[0].hard_to_follow && !project.objects[0].was_lost);
+    assert!(!project.objects[0].may_have_slid);
     assert_eq!(project.objects[0].marks, full().objects[0].marks);
     assert_eq!((project.range, project.time_origin), (None, None));
 }

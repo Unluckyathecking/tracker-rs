@@ -74,12 +74,13 @@ impl Engine for Stuck {
             )
         };
         let step = |frame| {
-            News::Step(follow::Step {
+            News::Step(Box::new(follow::Step {
                 frame,
                 found: (frame < start + found).then(|| mark(frame)).ok_or(why),
                 end,
                 picture: Yuv::new(2, 2, vec![0; 6]).unwrap(),
-            })
+                slid: None,
+            }))
         };
         // The last to come is the first in the list.
         self.news = [News::FollowingEnded]
