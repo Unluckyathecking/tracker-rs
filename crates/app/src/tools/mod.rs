@@ -76,6 +76,8 @@ mod column;
 mod energy;
 mod gradient;
 mod protractor;
+mod film;
+mod plugin;
 mod repeats;
 mod statistics;
 mod table;
@@ -92,6 +94,7 @@ pub fn all() -> Vec<Box<dyn Plugin>> {
         Box::<energy::Energy>::default(),
         Box::<gradient::Gradient>::default(),
         Box::<protractor::Protractor>::default(),
+        Box::<film::SaveFilm>::default(),
         Box::<repeats::RepeatRuns>::default(),
         Box::<statistics::Statistics>::default(),
         Box::<table::DataTable>::default(),

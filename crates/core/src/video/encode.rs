@@ -4,7 +4,7 @@ use super::run::{Running, Stop, everything};
 use super::{VideoError, program};
 use crate::image::Yuv;
 use std::path::Path;
-use std::process::Stdio;
+use std::process::{Command, Stdio};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Codec {
@@ -65,8 +65,17 @@ pub fn encode_until(
     command
         .arg(std::path::absolute(path)?)
         .stdin(Stdio::piped());
-    let mut running = Running::start(&mut command, stop, everything)?;
-    let written = running.write(pictures.map(|picture| picture.data))?;
+    feed(&mut command, pictures.map(|picture| picture.data), stop)
+}
+
+/// Run ffmpeg on what it is handed, and wait until it has written its file.
+pub(super) fn feed(
+    command: &mut Command,
+    pieces: impl Iterator<Item = Vec<u8>>,
+    stop: &Stop,
+) -> Result<(), VideoError> {
+    let mut running = Running::start(command, stop, everything)?;
+    let written = running.write(pieces)?;
     // ffmpeg's own message says more than a broken pipe does.
     let output = running.finish()?;
     if !output.succeeded {

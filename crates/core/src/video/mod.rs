@@ -20,6 +20,8 @@ mod open;
 mod program;
 #[cfg(not(target_arch = "wasm32"))]
 mod run;
+#[cfg(not(target_arch = "wasm32"))]
+mod timed;
 
 pub use clip::{MAX_PIXELS, Source, Video, shown_size};
 #[cfg(not(target_arch = "wasm32"))]
@@ -30,6 +32,8 @@ pub use frames::{Frame, Frames, Picture};
 pub use program::find_ffmpeg;
 #[cfg(not(target_arch = "wasm32"))]
 pub use run::Stop;
+#[cfg(not(target_arch = "wasm32"))]
+pub use timed::{Timed, encode_timed};
 pub use times::{Ratio, Times};
 
 use thiserror::Error;
