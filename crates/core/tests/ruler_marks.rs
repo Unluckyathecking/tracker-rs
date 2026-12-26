@@ -184,54 +184,59 @@ fn the_uncertainty_holds_the_truth_and_is_shared() {
         drop: 0.04,
         up: 2.0,
     };
-    for (name, camera, count, long, error, settled) in [
-        ("a perfect lens", square, 8, 0.7, CAREFUL, 95),
-        ("a bent lens", bent, 8, 0.7, CAREFUL, 95),
-        ("a bent lens and 5 marks", bent, 5, 1.0, CAREFUL, 95),
-        ("a tilted camera", tilted, 8, 0.7, CAREFUL, 95),
-        ("usual clicks, a perfect lens", square, 8, 1.0, CLICK, 45),
-        ("usual clicks, a bent lens", bent, 8, 1.0, CLICK, 45),
-        ("usual clicks, 7 marks", bent, 7, 1.0, CLICK, 30),
-        ("usual clicks, 5 marks", bent, 5, 1.0, CLICK, 25),
-    ] {
-        let mut rng = Noise::new(77);
-        let (mut inside, mut read) = ([0u32; 2], 0);
-        for _ in 0..RUNS {
-            let spacing = long / (count - 1) as f64;
-            let clicks = shaken(&camera.marks_every(spacing, count), error, &mut rng);
-            let start = project(camera);
-            let Ok(found) = start.calibration.with_marks(&clicks, spacing) else {
-                continue;
-            };
-            // The plain line has one error for the whole picture.
-            if found.calibration.scale_uncertainty().is_some() {
-                continue;
-            }
-            let project = Project {
-                calibration: found.calibration,
-                ..start
-            };
-            read += 1;
-            // The table counts from the first mark, which is where the ball starts.
-            let analysis = analyse(&project);
-            let last = analysis.rows.last().unwrap();
-            let fallen = analysis.value(last, Quantity::Y).unwrap();
-            let own = last.state.position.y.sigma;
-            let fallen = Measured::new(fallen.value, (fallen.sigma.powi(2) - own * own).sqrt());
-            for (k, (found, truth)) in [(acceleration(&project), -1.6), (fallen, -0.8)]
-                .into_iter()
-                .enumerate()
-            {
-                inside[k] += u32::from((found.value - truth).abs() < 1.96 * found.sigma);
-            }
+    std::thread::scope(|scope| {
+        for (name, camera, count, long, error, settled) in [
+            ("a perfect lens", square, 8, 0.7, CAREFUL, 95),
+            ("a bent lens", bent, 8, 0.7, CAREFUL, 95),
+            ("a bent lens and 5 marks", bent, 5, 1.0, CAREFUL, 95),
+            ("a tilted camera", tilted, 8, 0.7, CAREFUL, 95),
+            ("usual clicks, a perfect lens", square, 8, 1.0, CLICK, 45),
+            ("usual clicks, a bent lens", bent, 8, 1.0, CLICK, 45),
+            ("usual clicks, 7 marks", bent, 7, 1.0, CLICK, 30),
+            ("usual clicks, 5 marks", bent, 5, 1.0, CLICK, 25),
+        ] {
+            scope.spawn(move || {
+                let mut rng = Noise::new(77);
+                let (mut inside, mut read) = ([0u32; 2], 0);
+                for _ in 0..RUNS {
+                    let spacing = long / (count - 1) as f64;
+                    let clicks = shaken(&camera.marks_every(spacing, count), error, &mut rng);
+                    let start = project(camera);
+                    let Ok(found) = start.calibration.with_marks(&clicks, spacing) else {
+                        continue;
+                    };
+                    // The plain line has one error for the whole picture.
+                    if found.calibration.scale_uncertainty().is_some() {
+                        continue;
+                    }
+                    let project = Project {
+                        calibration: found.calibration,
+                        ..start
+                    };
+                    read += 1;
+                    // The table counts from the first mark, which is where the ball starts.
+                    let analysis = analyse(&project);
+                    let last = analysis.rows.last().unwrap();
+                    let fallen = analysis.value(last, Quantity::Y).unwrap();
+                    let own = last.state.position.y.sigma;
+                    let fallen =
+                        Measured::new(fallen.value, (fallen.sigma.powi(2) - own * own).sqrt());
+                    for (k, (found, truth)) in [(acceleration(&project), -1.6), (fallen, -0.8)]
+                        .into_iter()
+                        .enumerate()
+                    {
+                        inside[k] += u32::from((found.value - truth).abs() < 1.96 * found.sigma);
+                    }
+                }
+                println!("{name}: {inside:?} of {read}");
+                assert!(read > RUNS * settled / 100, "{name}: {read}");
+                assert!(
+                    inside.iter().all(|n| *n > read * 92 / 100),
+                    "{name}: {inside:?}"
+                );
+            });
         }
-        println!("{name}: {inside:?} of {read}");
-        assert!(read > RUNS * settled / 100, "{name}: {read}");
-        assert!(
-            inside.iter().all(|n| *n > read * 92 / 100),
-            "{name}: {inside:?}"
-        );
-    }
+    });
 }
 
 #[test]

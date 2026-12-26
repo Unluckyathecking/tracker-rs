@@ -1,6 +1,7 @@
 //! A table as text that spreadsheets read: tab-separated to paste, CSV to open.
 
 use super::{Field, Strip, explanations, strips, warnings};
+use crate::analysis::Analysis;
 use crate::table::{Decimal, Table};
 use unicode_properties::{GeneralCategoryGroup, UnicodeGeneralCategory};
 
@@ -35,6 +36,13 @@ pub fn csv(table: &Table, decimal: Decimal) -> String {
         text += "\r\n";
     }
     text
+}
+
+impl Analysis {
+    /// [`Analysis::table`] as the contents of a file that spreadsheets open.
+    pub fn csv(&self) -> String {
+        csv(&self.table(), Decimal::Point)
+    }
 }
 
 /// Warnings, then what helps to read the uncertainties. Never more than there are rows.

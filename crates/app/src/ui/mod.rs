@@ -16,10 +16,11 @@ mod length_line;
 mod lens;
 mod looks;
 mod objects;
+mod on_graph;
 mod overlay;
+mod plugin;
 mod prompt;
 mod question;
-mod reading;
 mod remarks;
 mod results;
 mod screen;
@@ -38,10 +39,15 @@ mod view;
 mod welcome;
 mod widgets;
 
+// What a tool is, and all that tools may use from here besides `theme`. Keep it small.
 pub use canvas::{Canvas, Grip};
+pub use on_graph::GraphCanvas;
+pub use plugin::{Plugin, Touch};
+pub use remarks::{Headline, say};
+pub use results::unbroken;
+pub use widgets::fits;
 
 use crate::model::{Desk, Engine, Pictures, Session, Step};
-use crate::tools::{self, Plugin};
 use dialogs::Dialog;
 use eframe::egui::{CentralPanel, Color32, Context, Frame, Panel, Ui};
 use screen::Screen;
@@ -59,11 +65,7 @@ pub struct Window {
 }
 
 impl Window {
-    pub fn new(engine: Box<dyn Engine>) -> Self {
-        Self::with_tools(engine, tools::all)
-    }
-
-    /// With other tools than those in the list. `make` is called for each clip.
+    /// `make` gives the tools, and is called for each clip.
     pub fn with_tools(engine: Box<dyn Engine>, make: fn() -> Vec<Box<dyn Plugin>>) -> Self {
         Self {
             desk: Desk::default(),
@@ -200,14 +202,16 @@ impl Window {
                 .frame(card)
                 .default_size(0.5 * width)
                 .size_range(300.0_f32.min(0.5 * width)..=(width - 240.0).max(0.5 * width))
-                .show(ui, |ui| chart::show(ui, session, &mut self.screen));
-            if theme::is_short(ui) && reading::is_on(session) {
+                .show(ui, |ui| {
+                    chart::show(ui, session, &mut self.screen, &mut self.tools)
+                });
+            if theme::is_short(ui) && self.tools.takes_graph(session) {
                 // Under the graph they would take the room that it needs.
                 let card = Frame::new().fill(theme::palette(ui).panel).inner_margin(4);
                 let height = 0.55 * ui.available_height();
-                Panel::bottom("reading").frame(card).show(ui, |ui| {
-                    reading::show(ui, session, &mut self.screen.reader, height)
-                });
+                Panel::bottom("readings")
+                    .frame(card)
+                    .show(ui, |ui| self.tools.readings(ui, session, height));
             } else if theme::is_short(ui) && session.left_out().is_some() {
                 let card = Frame::new().fill(theme::palette(ui).panel).inner_margin(4);
                 Panel::bottom("left out")

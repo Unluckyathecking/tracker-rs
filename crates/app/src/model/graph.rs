@@ -122,7 +122,8 @@ pub struct Graph {
     pub label: String,
 }
 
-pub(super) fn quantity(kind: Kind, way: Way) -> Quantity {
+/// What the analysis calls it.
+pub fn quantity(kind: Kind, way: Way) -> Quantity {
     match (kind, way) {
         (Kind::Position, Way::Across) => Quantity::X,
         (Kind::Position, _) => Quantity::Y,
@@ -171,6 +172,28 @@ impl Dot {
     pub fn interval(&self) -> (f64, f64) {
         let half = 1.96 * self.sigma;
         (self.value - half, self.value + half)
+    }
+}
+
+impl Graph {
+    /// The frame of the point nearest to a time.
+    pub fn nearest(&self, time: f64) -> Option<usize> {
+        let away = |t: f64| (t - time).abs();
+        let nearest = |a: &&Dot, b: &&Dot| away(a.time).total_cmp(&away(b.time));
+        Some(self.dots.iter().min_by(nearest)?.frame)
+    }
+
+    /// The frame this many points on, or the last there is.
+    pub fn along(&self, frame: usize, by: isize) -> Option<usize> {
+        let at = self.dots.iter().position(|dot| dot.frame == frame)?;
+        let to = at.saturating_add_signed(by).min(self.dots.len() - 1);
+        Some(self.dots[to].frame)
+    }
+
+    /// When the point in this frame is.
+    pub fn time_of(&self, frame: usize) -> Option<f64> {
+        let dot = self.dots.iter().find(|dot| dot.frame == frame)?;
+        Some(dot.time)
     }
 }
 

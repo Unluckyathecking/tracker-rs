@@ -19,7 +19,26 @@
 //!    with clicks and with keys, save it, undo it, leave it with Escape. The tests at
 //!    the end of `tape/model.rs` show how to test numbers without a window.
 //!
+//! A tool for the graph instead of the video is added in the same way. Copy `gradient/`
+//! and `crates/app/tests/gradient.rs`:
+//! - [`Plugin::takes_graph`] says that it has the graph while it is in use, and
+//!   [`Plugin::why_not`] says when there is none ([`Session::step`]).
+//! - [`Plugin::drag_graph`] hears a drag from one point to another. A click still goes to
+//!   that place in the clip.
+//! - [`Plugin::paint_graph`] draws. [`GraphCanvas::handle`] is something to move from point
+//!   to point, with the arrow keys too.
+//! - [`Plugin::readings`] shows the numbers. Put the main one first: a short window has
+//!   room for a few lines only, and the rest has to be scrolled to.
+//! - What is chosen on the graph belongs in the tool's own fields. Nothing tells when a drag
+//!   has ended, so each movement would be a step of its own to undo.
+//! - Points go by their frames. The graph can change to another quantity or object at any
+//!   time, and may then have no point in a frame.
+//!
 //! Keep in mind:
+//! - From `ui` a tool may use only what `ui/mod.rs` hands out: [`Plugin`] and what it draws
+//!   with, `theme`, and a few parts that show text. Nothing of one tool may be handed out in
+//!   this file, or used by another. `crates/core/tests/modules.rs` checks the order of the
+//!   modules, and that no tool is named outside its folder but here.
 //! - Any label must be the only one with that text in the window. "Length" is taken.
 //! - Change the project only with [`Session::set_part`], or [`Session::adjust_part`]
 //!   during a drag and [`Session::settle`] after it. Then undo, redo and saving work.
@@ -44,20 +63,19 @@
 //!
 //! [`Session::set_part`]: crate::model::Session::set_part
 //! [`Session::adjust_part`]: crate::model::Session::adjust_part
+//! [`Session::chosen_object`]: crate::model::Session::chosen_object
 //! [`Session::settle`]: crate::model::Session::settle
 //! [`Session::start_work`]: crate::model::Session::start_work
 //! [`Session::revision`]: crate::model::Session::revision
+//! [`Session::step`]: crate::model::Session::step
 //! [`Work`]: crate::model::Work
 //! [`Column::with_note`]: tracker_core::table::Column::with_note
 
 mod gradient;
-mod plugin;
 mod repeats;
 mod tape;
 
-pub use crate::ui::{Canvas, Grip};
-pub use gradient::KEY as GRADIENT;
-pub use plugin::{Plugin, Touch};
+pub use crate::ui::{Canvas, GraphCanvas, Grip, Plugin, Touch};
 
 /// Every tool, new for each clip. The window sorts them by name.
 pub fn all() -> Vec<Box<dyn Plugin>> {

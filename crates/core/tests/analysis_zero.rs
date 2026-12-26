@@ -147,11 +147,18 @@ fn the_start_of_a_curve_is_as_certain_as_it_says_whatever_it_is_measured_from() 
 /// Made-up strengths, not ones measured in videos.
 #[test]
 fn both_hold_when_neighbouring_frames_are_off_together() {
-    for link in [0.45, 0.85] {
-        println!("PASSMARK a link of {link}:");
-        check(&last_places(link));
-        check(&curves(link));
-    }
+    std::thread::scope(|scope| {
+        let work = [0.45, 0.85].map(|link| {
+            let made = [last_places, curves].map(|made| scope.spawn(move || made(link)));
+            (link, made)
+        });
+        for (link, made) in work {
+            println!("PASSMARK a link of {link}:");
+            for held in made {
+                check(&held.join().unwrap());
+            }
+        }
+    });
 }
 
 #[test]

@@ -1,14 +1,14 @@
 //! The picture on show.
 
 use super::asking::{Pointing, SEEN, is_covered};
-use super::reading::Reader;
 use super::remarks::Headline;
 use super::shown::Shown;
 use super::speed::Other;
 use super::touch::Drag;
 use crate::model::{Aim, Pictures, Session, for_screen};
 use eframe::egui::{
-    ColorImage, Context, Event, Key, Rect, TextureHandle, TextureId, TextureOptions, Vec2, vec2,
+    ColorImage, Context, Event, Key, Pos2, Rect, TextureHandle, TextureId, TextureOptions, Vec2,
+    vec2,
 };
 use tracker_core::geom::Point;
 
@@ -65,8 +65,8 @@ pub struct Screen {
     pub checks: bool,
     /// What the strip above the video says of the results, if it does.
     pub headline: Option<Headline>,
-    /// The part of the graph that is being read.
-    pub reader: Reader,
+    /// Where on the screen the button went down on the graph, for a tool that has it.
+    pub graph_press: Option<Pos2>,
 }
 
 impl Screen {
