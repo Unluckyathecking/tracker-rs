@@ -218,7 +218,7 @@ impl Plugin for CalculatedColumn {
     }
 
     fn search(&self) -> &'static str {
-        "calculate formula equation energy momentum force kinetic potential add"
+        "calculate formula equation force add own"
     }
 
     fn why_not(&self, session: &Session) -> Option<String> {
