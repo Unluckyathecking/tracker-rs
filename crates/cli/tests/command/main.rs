@@ -367,7 +367,7 @@ fn mistakes_are_explained() {
         ("--scale 1,2,3,4==1+1", "number"),
         ("--scale 1,2,3,4=0m", "more than zero"),
         ("--scale -1,2,-1,2=1m", "same place"),
-        ("--fit y=cubic", "parabola"),
+        ("--fit y=wiggle", "parabola"),
     ] {
         let line = format!("track none.mp4 --at 1,1 {more}");
         let said = folder.fails(2, &line.split(' ').collect::<Vec<_>>());

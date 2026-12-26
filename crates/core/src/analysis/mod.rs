@@ -197,7 +197,11 @@ impl Analysis {
             Quantity::Y => self.placed(row, |v| v.y),
             _ => own,
         };
-        Some(self.with_scale(placed, 1, &self.moved_values(row, quantity)?))
+        Some(self.with_scale(
+            placed,
+            quantity.lengths(),
+            &self.moved_values(row, quantity)?,
+        ))
     }
 
     /// What a value would be for each pair in [`Marked`].

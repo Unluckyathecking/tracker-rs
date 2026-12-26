@@ -224,22 +224,39 @@ fn tracking_that_is_off_for_several_frames_is_warned_of_wherever_a_value_is_expl
     }
 }
 
-/// A place for each model, in pixels, with every parameter well settled by it.
-fn curved(model: Model, t: f64) -> f64 {
-    match model {
-        Model::Line => 50.0 + 90.0 * t,
-        Model::Parabola => 50.0 + 90.0 * t + 60.0 * t * t,
-        Model::Sine => 300.0 + 80.0 * (5.0 * t + 0.5).sin(),
-        Model::DampedSine => 300.0 + 80.0 * (-0.4 * t).exp() * (5.0 * t + 0.5).sin(),
-        Model::Exponential => 300.0 - 200.0 * (-1.5 * t).exp(),
+/// The power decides how much the error of the scale does to a value.
+#[test]
+fn every_quantity_goes_with_the_power_of_length_that_it_says() {
+    let marks = (0..30).map(|k| {
+        let t = f64::from(k) / 30.0;
+        let place = Point::new(100.0 + 90.0 * t * t, 300.0 - 50.0 * t - 40.0 * t * t);
+        let mark = Mark {
+            pixel: place,
+            ..tracked(k as usize, 0)
+        };
+        (k as usize, mark)
+    });
+    let short = scaled(project(marks), 40.0);
+    let mut long = short.clone();
+    let Some(Scale::Line { length, .. }) = &mut long.calibration.scale else {
+        panic!("no scale");
+    };
+    *length *= 1.1;
+    let (short, long) = (analyse(&short), analyse(&long));
+    for quantity in Quantity::ALL {
+        let [a, b] = [&short, &long].map(|a| a.value(&a.rows[20], quantity).unwrap().value);
+        let by = 1.1f64.powi(quantity.lengths());
+        assert!((b / a / by - 1.0).abs() < 1e-9, "{quantity:?} {a} {b}");
     }
 }
 
 #[test]
 fn the_scale_is_said_to_matter_for_just_what_it_changes() {
     for model in Model::ALL {
-        let marks = (0..60).map(|k| {
-            let place = Point::new(curved(model, k as f64 / 30.0), 100.0);
+        let sample = model.sample();
+        let marks = (0..sample.points).map(|k| {
+            let along = model.at(sample.parameters, k as f64 / 30.0);
+            let place = Point::new(300.0 + 50.0 * along, 100.0);
             let mark = Mark {
                 pixel: place,
                 ..tracked(k, 0)

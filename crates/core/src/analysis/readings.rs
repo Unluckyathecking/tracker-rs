@@ -49,10 +49,9 @@ impl Analysis {
         marks: usize,
     ) -> Option<Vec<(usize, f64)>> {
         if self.marked.is_empty() {
-            return Some(vec![(
-                SCALE,
-                quantity.of(&row.state)?.value * self.scale_error,
-            )]);
+            let value = quantity.of(&row.state)?.value;
+            let error = value * self.scale_error * f64::from(quantity.lengths());
+            return Some(vec![(SCALE, error)]);
         }
         let moved = self.moved_values(row, quantity)?;
         Some((marks..).zip(self.marked.errors(&moved)).collect())
