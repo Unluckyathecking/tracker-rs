@@ -4,9 +4,9 @@
 //! same way. Such points say less than as many separate ones, and the ordinary sums
 //! would claim several times too much.
 
-use super::Datum;
 use super::assumed::Assumed;
 use super::equations::{Meeting, take_means_out};
+use super::{Datum, Together};
 use crate::geom::small_sample_widening;
 use nalgebra::{DMatrix, DVector};
 use std::f64::consts::PI;
@@ -26,6 +26,9 @@ pub struct Scatter<'a> {
     /// Slow waves over that order, a row for each point.
     waves: DMatrix<f64>,
     assumed: Option<Assumed>,
+    /// What moves the points of a run at once, over the uncertainty of each. Zero where
+    /// nothing does.
+    drift: DVector<f64>,
 }
 
 /// An uncertainty, and about how many linked points say as much as a separate one.
@@ -41,6 +44,7 @@ impl<'a> Scatter<'a> {
         cov: &'a DMatrix<f64>,
         freedom: usize,
         assumed: Option<Assumed>,
+        together: &[&Together],
     ) -> Self {
         let times: Vec<f64> = runs.iter().copied().flatten().map(|d| d.time).collect();
         let mut order: Vec<usize> = (0..times.len()).collect();
@@ -52,6 +56,10 @@ impl<'a> Scatter<'a> {
                 waves[(*i, k)] = (turn * (k + 1) as f64).cos();
             }
         }
+        let drift = runs.iter().zip(together).flat_map(|(run, together)| {
+            let of = |(k, d): (usize, &Datum)| together.drift.get(k).map_or(0.0, |by| by / d.sigma);
+            run.iter().enumerate().map(of)
+        });
         Self {
             runs,
             meeting,
@@ -60,6 +68,7 @@ impl<'a> Scatter<'a> {
             order,
             waves,
             assumed,
+            drift: DVector::from_vec(drift.collect()),
         }
     }
 
@@ -85,14 +94,26 @@ impl<'a> Scatter<'a> {
     }
 
     /// Uncertainty of a sum of such shares, never less than for separate errors or for the
-    /// link that is assumed.
+    /// link that is assumed. What moves whole runs comes on top, as the scatter shows neither
+    /// it nor how large it is.
     pub fn of(&self, shares: &DVector<f64>) -> Spread {
         let seen = self.seen(shares);
         let assumed = self.assumed.as_ref().map_or(0.0, |a| a.sigma(shares));
         Spread {
-            sigma: seen.sigma.max(assumed),
+            sigma: seen.sigma.max(assumed).hypot(self.drifted(shares)),
             ..seen
         }
+    }
+
+    /// Uncertainty of such a sum from what moves whole runs, each in its own way.
+    fn drifted(&self, shares: &DVector<f64>) -> f64 {
+        let (mut from, mut square) = (0, 0.0);
+        for run in self.runs {
+            let part = |v: &DVector<f64>| v.rows(from, run.len()).into_owned();
+            square += part(shares).dot(&part(&self.drift)).powi(2);
+            from += run.len();
+        }
+        square.sqrt()
     }
 
     /// The same from what the points themselves show.

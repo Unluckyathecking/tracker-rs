@@ -217,6 +217,17 @@ impl Fit {
     }
 }
 
+/// What the errors of the points in a run have in common, whether or not it shows.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct Together {
+    /// How much of a point's error the next one is taken to keep.
+    pub link: f64,
+    /// One standard error of something that moves all the points at once, each by this much,
+    /// in order of time. Empty if nothing does. The curve can take it for motion, so the
+    /// scatter does not show it.
+    pub drift: Vec<f64>,
+}
+
 /// Weighted least squares. The points may be in any order.
 pub fn fit(model: Model, data: &[Datum]) -> Result<Fit, FitError> {
     fit_runs(model, &[data], earliest(&[data]))
@@ -227,22 +238,22 @@ pub fn fit(model: Model, data: &[Datum]) -> Result<Fit, FitError> {
 /// lie a little off the curve, by an amount found along with it and given in
 /// [`Fit::offsets`]. The curve's `t` counts from `start`.
 pub fn fit_runs<R: AsRef<[Datum]>>(model: Model, runs: &[R], start: f64) -> Result<Fit, FitError> {
-    let links = vec![0.0; runs.len()];
-    fit_runs_from(model, runs, start, None, &links).map(|(fit, _)| fit)
+    let together = vec![Together::default(); runs.len()];
+    fit_runs_from(model, runs, start, None, &together).map(|(fit, _)| fit)
 }
 
 /// As [`fit_runs`], for values that count from one of the points in the first run. The
 /// first parameter is then uncertain by how the curve lies from that point, which has
 /// a part in both. Also gives the curve to start from if the points move.
 ///
-/// `links` says for each run how much of a point's error the next one is taken to keep,
-/// whether or not that shows. The uncertainties are never less than for separate errors.
+/// `together` has one for each run. The uncertainties are never less than for separate
+/// errors.
 pub(crate) fn fit_runs_from<R: AsRef<[Datum]>>(
     model: Model,
     runs: &[R],
     start: f64,
     zero: Option<usize>,
-    links: &[f64],
+    together: &[Together],
 ) -> Result<(Fit, Curve), FitError> {
     let usable = |d: &Datum| (d.time + d.value + d.sigma).is_finite() && d.sigma > 0.0;
     if !runs.iter().flat_map(|run| run.as_ref()).all(usable) {
@@ -253,7 +264,8 @@ pub(crate) fn fit_runs_from<R: AsRef<[Datum]>>(
     let first = earliest(runs);
     let all = from_first(runs, first);
     let reference = reference(&all);
-    let (runs, links) = telling(&all, reference, links);
+    let (runs, together) = telling(&all, reference, together);
+    let links: Vec<f64> = together.iter().map(|run| run.link).collect();
     let points: usize = runs.iter().map(|run| run.len()).sum();
     let unknown = count + runs.len().saturating_sub(1);
     if points <= unknown {
@@ -273,7 +285,7 @@ pub(crate) fn fit_runs_from<R: AsRef<[Datum]>>(
     let cov = inverse(&meeting.normal()).ok_or(FitError::Undetermined)?;
     // The scatter about the curve sets the noise level, as for derivatives.
     let assumed = Assumed::new(&runs, &links, &meeting, &cov);
-    let scatter = Scatter::new(&runs, &meeting, &cov, points - unknown, assumed);
+    let scatter = Scatter::new(&runs, &meeting, &cov, points - unknown, assumed, &together);
     let offsets = offset::offsets(model, &all, reference, &best, &scatter);
     let (best, change) = origin::moved(model, &best, first - start);
     let spread = |k| {
@@ -311,17 +323,17 @@ fn reference(all: &[Vec<Datum>]) -> usize {
 }
 
 /// The runs that say something about the curve. A later run of one point does not: its
-/// own offset takes it to any. Each comes with its link.
+/// own offset takes it to any. Each comes with what its errors have in common.
 fn telling<'a>(
     all: &'a [Vec<Datum>],
     reference: usize,
-    links: &[f64],
-) -> (Vec<&'a [Datum]>, Vec<f64>) {
+    together: &'a [Together],
+) -> (Vec<&'a [Datum]>, Vec<&'a Together>) {
     all.iter()
-        .zip(links)
+        .zip(together)
         .enumerate()
         .filter(|(k, (run, _))| *k == reference || run.len() > 1)
-        .map(|(_, (run, link))| (run.as_slice(), *link))
+        .map(|(_, (run, together))| (run.as_slice(), together))
         .unzip()
 }
 

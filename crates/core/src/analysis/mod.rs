@@ -9,6 +9,7 @@ mod readings;
 mod repeats;
 mod runs;
 mod show;
+mod smear;
 mod still;
 mod table;
 mod zero;
@@ -18,12 +19,13 @@ pub use left_over::LeftOver;
 pub use show::{Quantity, unit};
 
 use crate::calibration::{CalibrationError, Mapping};
-use crate::fit::{Curve, Datum, Doubt, Fit, FitError, fit_runs_from};
+use crate::fit::{Curve, Datum, Doubt, Fit, FitError, Together, fit_runs_from};
 use crate::geom::{Cov2, Measured, Point};
 use crate::kinematics::{FOLLOWED_LINK, State, Vector, place_widening};
 use crate::project::{Axis, FitChoice, Mark, Project, Reason, TrackedObject, not_checked};
 use crate::table::Tilt;
 use marked::Marked;
+use smear::Smear;
 use std::collections::BTreeMap;
 use std::f64::consts::TAU;
 use zero::ZeroError;
@@ -50,6 +52,7 @@ pub struct Row {
     pub run: Option<u32>,
     /// That error. None for places that share it with no other.
     click: Vector,
+    smear: Smear,
 }
 
 impl Row {
@@ -84,6 +87,7 @@ impl Row {
             },
             run: None,
             click: Vector::default(),
+            smear: Smear::default(),
             ..*self
         }
     }
@@ -241,12 +245,18 @@ impl Analysis {
         let is_zero = |row: &Row| self.zero.frame == Some(row.frame);
         let zero = runs.first().and_then(|run| run.iter().position(is_zero));
         // The errors of separate clicks have nothing to link them.
-        let links: Vec<f64> = runs
+        let together: Vec<Together> = runs
             .iter()
-            .map(|run| run[0].run.map_or(0.0, |_| FOLLOWED_LINK))
+            .map(|run| Together {
+                link: run[0].run.map_or(0.0, |_| FOLLOWED_LINK),
+                drift: run
+                    .iter()
+                    .map(|row| choice.along_axis(row.smear.drift))
+                    .collect(),
+            })
             .collect();
         let data = data(choice, &runs);
-        let (mut found, curve) = fit_runs_from(choice.model, &data, 0.0, zero, &links)?;
+        let (mut found, curve) = fit_runs_from(choice.model, &data, 0.0, zero, &together)?;
         // Separate clicks don't share errors, so few of them hide none. A link that was
         // found still counts: it means the curve is wrong.
         if runs.iter().flatten().all(|row| row.by_hand) {
@@ -370,7 +380,12 @@ impl Analysis {
             far.then(|| notes::off_the_curve(run, size, &self.unit))
         };
         let off = runs.iter().zip(&found.offsets).filter_map(told);
-        left.into_iter().chain(off).collect()
+        // A later run of one point tells the curve nothing.
+        let used = runs.iter().enumerate();
+        let mut used = used.filter(|(k, run)| *k == 0 || run.len() > 1);
+        let is_long = used.any(|(_, run)| run.iter().any(|row| row.smear.is_long));
+        let streak = is_long.then(|| notes::STREAK.to_owned());
+        left.into_iter().chain(streak).chain(off).collect()
     }
 }
 
@@ -398,6 +413,13 @@ impl FitChoice {
         match self.axis {
             Axis::X => v.x,
             Axis::Y => v.y,
+        }
+    }
+
+    fn along_axis(self, p: Point) -> f64 {
+        match self.axis {
+            Axis::X => p.x,
+            Axis::Y => p.y,
         }
     }
 
