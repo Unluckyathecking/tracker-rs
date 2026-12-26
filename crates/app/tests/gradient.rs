@@ -81,7 +81,8 @@ fn a_part_dragged_over_gives_its_gradient_and_area() {
         let whole = stretch(&person);
         let at = person.session().frame();
         person.drag(along(&person, 0.3), along(&person, 0.7));
-        assert_eq!(person.did.len(), before + 3);
+        // The list, a word to find it by, the tool and the drag.
+        assert_eq!(person.did.len(), before + 4);
         assert_ne!(stretch(&person), whole);
         // It has gone along in the clip too.
         assert_ne!(person.session().frame(), at);
