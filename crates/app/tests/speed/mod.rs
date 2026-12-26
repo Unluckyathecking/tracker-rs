@@ -9,6 +9,9 @@ use egui_kittest::kittest::AccessKitNode;
 
 const WHY: &str = "This is not a speed, so nothing was set.";
 
+const SLOWER: &str = "The filming speed is slower than the clip plays.";
+const FASTER: &str = "The filming speed is faster than most cameras can film.";
+
 fn filmed_at(person: &Person<'_>) -> Option<f64> {
     person.session().project().filmed_at
 }
@@ -347,6 +350,49 @@ fn both_clicks_in_one_frame_take_the_speed() {
     person.window.step();
     person.look();
     assert_eq!((filmed_at(&person), is_open(&person)), (Some(240.0), false));
+}
+
+/// The sample plays at 60 pictures a second. One digit in place of three makes every result
+/// wrong by the same factor, but a time-lapse is slower too, so the speed is taken.
+#[test]
+fn an_unlikely_speed_is_taken_and_remarked_on() {
+    for size in [LAPTOP, LAPTOP_AT_200, vec2(480.0, 320.0)] {
+        for (typed, speed, remark) in [
+            ("2", 2.0, Some(SLOWER)),
+            ("24000", 24_000.0, Some(FASTER)),
+            ("60", 60.0, None),
+            ("240", 240.0, None),
+        ] {
+            let mut person = Person::at(size);
+            open_sample(&mut person);
+            person.click("Skip");
+            click_other(&mut person, "Slow motion?");
+            type_slowly(&mut person, typed);
+            assert!(!person.sees(SLOWER), "{typed} is not finished yet");
+            person.press(Key::Enter);
+            assert_eq!((filmed_at(&person), is_open(&person)), (Some(speed), false));
+            for text in [SLOWER, FASTER] {
+                assert_eq!(person.sees(text), remark == Some(text), "{typed} at {size}");
+            }
+            let Some(text) = remark else { continue };
+            is_in_window(&person, text);
+            // It takes no click from the video, and goes with the first one anywhere.
+            person.click("Mark by hand");
+            assert!(!person.sees(text), "{typed} at {size}");
+            // Whoever looks again finds it below the box.
+            person.click(&format!("Filmed at {speed}/s"));
+            is_in_window(&person, text);
+        }
+    }
+}
+
+fn is_in_window(person: &Person<'_>, text: &str) {
+    let is_it = |node: &AccessKitNode<'_>| {
+        node.role() == Role::Label && node.value().is_some_and(|said| said.contains(text))
+    };
+    let all = person.window.ctx.content_rect();
+    let place = person.window.get_by(is_it).rect();
+    assert!(all.contains_rect(place), "{place:?} in {all:?}");
 }
 
 fn click_away(person: &mut Person<'_>) {
