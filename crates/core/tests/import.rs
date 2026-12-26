@@ -4,7 +4,8 @@ mod trk;
 
 use tracker_core::calibration::Scale;
 use tracker_core::geom::{Cov2, Point};
-use tracker_core::import::{ImportError, Imported, UNKNOWN_SIGMA, read};
+use tracker_core::import::tracker::{TIMES_A_CLICK, read};
+use tracker_core::import::{ImportError, Imported};
 use tracker_core::project::Project;
 use tracker_core::video::Video;
 use trk::{FRAMES, TRK, changed, video};
@@ -118,10 +119,9 @@ fn everything_documented_comes_across() {
     assert_eq!(project.clip.name, "given.mp4");
     let opened = read(TRK.as_bytes()).unwrap();
     assert_eq!(opened.video_name(), Some("throw.mp4"));
-    assert!(says(
-        &imported.brought,
-        "\"Ball\": 2 points, mass 0.25 kg, colour #ff0010"
-    ));
+    assert!(says(&imported.brought, "\"Ball\": 2 points, mass 0.25 kg."));
+    // A project keeps one of a few set colours, and none from elsewhere.
+    assert!(says(&imported.left_out, "The colours of the point masses."));
 }
 
 #[test]
@@ -129,12 +129,12 @@ fn points_count_as_put_by_hand_with_a_wide_uncertainty() {
     let imported = import(TRK);
     for mark in imported.project.objects[0].marks.values() {
         assert_eq!(mark.run, None);
-        assert_eq!(mark.cov, Cov2::round(UNKNOWN_SIGMA));
+        assert_eq!(mark.cov, Cov2::round(3.2));
         assert!(mark.radius > 0.0);
     }
     let how = "The file does not say how its points were made.";
     let how = imported.warnings.iter().find(|w| w.starts_with(how));
-    for part in ["within about 4 pixels", "found or filled in can all be off"] {
+    for part in ["within about 6 pixels", "found or filled in can all be off"] {
         assert!(how.unwrap().contains(part), "{how:?}");
     }
     assert!(says(&imported.warnings, CHECK));
@@ -143,6 +143,26 @@ fn points_count_as_put_by_hand_with_a_wide_uncertainty() {
         &imported.warnings,
         "The file does not say how well the calibration stick"
     ));
+}
+
+/// The screen shows a large picture smaller than it is, so a click covers more of it.
+#[test]
+fn points_in_a_larger_picture_are_less_certain() {
+    let text = changed("640.0", "1920.0").replace("480.0", "1080.0");
+    let opened = read(text.as_bytes()).unwrap();
+    let imported = opened.project(&video((1920, 1080), FRAMES, 30)).unwrap();
+    let project = &imported.project;
+    let wanted = TIMES_A_CLICK * project.calibration.click_error();
+    assert!(wanted > 9.0, "{wanted}");
+    for mark in project.objects[0].marks.values() {
+        assert_eq!(mark.cov, Cov2::round(wanted));
+    }
+    let told = |w: &String| w.contains("within about 19 pixels");
+    assert!(
+        imported.warnings.iter().any(told),
+        "{:?}",
+        imported.warnings
+    );
 }
 
 #[test]

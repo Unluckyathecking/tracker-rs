@@ -1,7 +1,7 @@
 //! From what a Tracker file says to a project of our own, once the video is there.
 
 use super::tracks::Body;
-use super::{ImportError, Imported, Opened, UNKNOWN_SIGMA, counted, damaged, named, short};
+use super::{ImportError, Imported, Opened, TIMES_A_CLICK, counted, damaged, named, short};
 use crate::calibration::Scale;
 use crate::geom::{Cov2, Measured};
 use crate::project::{Clip, ClipRange, Mark, Project, TrackedObject, quoted};
@@ -191,7 +191,7 @@ impl Opened {
             ));
             made.warnings.push(
                 "The file does not say how well the calibration stick was placed. Each end counts \
-                 as a careful click. If it was not one, set the scale again."
+                 as a click by hand. If it was placed less carefully, set the scale again."
                     .into(),
             );
         }
@@ -205,7 +205,7 @@ impl Opened {
             if !self.is_filtered {
                 add_points(&mut object, body, video, made);
             }
-            made.brought.push(described(&object, body));
+            made.brought.push(described(&object));
             made.project.objects.push(object);
         }
         if made.project.objects.iter().any(|o| !o.marks.is_empty()) {
@@ -216,7 +216,7 @@ impl Opened {
                  found or filled in can all be off by the same amount, which the uncertainties do \
                  not show. Points that were filled in also scatter too little, which makes the \
                  uncertainties too small.",
-                (1.96 * UNKNOWN_SIGMA).round()
+                (1.96 * sigma(&made.project)).round()
             ));
             made.warnings.push(
                 "Check that the points lie on the objects. Another video, or the same one upside \
@@ -228,8 +228,18 @@ impl Opened {
             let what = "How the point masses were drawn, and which points were key frames.";
             made.left_out.push(what.into());
         }
+        if self.bodies.iter().any(|body| body.colour.is_some()) {
+            let what = "The colours of the point masses. Each object gets one of a few set \
+                        colours here. You can choose another in the window.";
+            made.left_out.push(what.into());
+        }
         masses.tell(self.mass_unit.as_deref(), made);
     }
+}
+
+/// The error of a point, in pixels, before its scatter is looked at.
+fn sigma(project: &Project) -> f64 {
+    TIMES_A_CLICK * project.calibration.click_error()
 }
 
 fn shape(width: f64, height: f64) -> String {
@@ -238,11 +248,12 @@ fn shape(width: f64, height: f64) -> String {
 
 fn add_points(object: &mut TrackedObject, body: &Body, video: &Video, made: &mut Imported) {
     let name = quoted(&body.name);
+    let cov = Cov2::round(sigma(&made.project));
     let there = body.points.range(..video.frame_count());
     object.marks = there
         .map(|(frame, at)| {
             let mark = Mark {
-                cov: Cov2::round(UNKNOWN_SIGMA),
+                cov,
                 ..Mark::by_hand(video.time(*frame), *at, RADIUS)
             };
             (*frame, mark)
@@ -265,7 +276,7 @@ fn add_points(object: &mut TrackedObject, body: &Body, video: &Video, made: &mut
     }
 }
 
-fn described(object: &TrackedObject, body: &Body) -> String {
+fn described(object: &TrackedObject) -> String {
     let points = match object.marks.len() {
         0 => "no points".into(),
         n => counted(n, "point"),
@@ -273,14 +284,10 @@ fn described(object: &TrackedObject, body: &Body) -> String {
     let mass = object
         .mass
         .map(|mass| format!(", mass {} kg", short(mass.value)));
-    let colour = body
-        .colour
-        .map(|[r, g, b]| format!(", colour #{r:02x}{g:02x}{b:02x}"));
     format!(
-        "{}: {points}{}{}.",
+        "{}: {points}{}.",
         quoted(&object.name),
-        mass.unwrap_or_default(),
-        colour.unwrap_or_default()
+        mass.unwrap_or_default()
     )
 }
 

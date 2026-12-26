@@ -2,9 +2,10 @@
 
 mod trk;
 
-use std::io::{Cursor, Write};
+use std::io::{self, Cursor, Read, Seek, SeekFrom, Write};
 use std::time::{Duration, Instant};
-use tracker_core::import::{Archive, ImportError, MAX_BYTES, read};
+use tracker_core::import::tracker::{Archive, MAX_BYTES, read};
+use tracker_core::import::{self, ImportError};
 use trk::{FRAMES, TRK, changed, video};
 use zip::write::SimpleFileOptions;
 use zip::{CompressionMethod, ZipWriter};
@@ -356,4 +357,98 @@ fn a_damaged_zip_is_never_a_panic() {
         bytes[at] ^= 0xff;
         look(bytes);
     }
+}
+
+/// Through the one way in, by what is in the file.
+#[test]
+fn both_kinds_of_file_open_the_same_way() {
+    let given = video((640, 480), FRAMES, 30);
+    let plain = import::open(Cursor::new(TRK)).unwrap();
+    assert_eq!(plain.wanted_video(), Some("throw.mp4"));
+    assert_eq!(plain.packed_video(), None);
+    assert_eq!(plain.project(&given).unwrap().project.objects.len(), 2);
+
+    let zip = zipped(&[PROJECT, ("videos/a.mp4", b"pictures")]);
+    let mut zip = import::open(Cursor::new(zip)).unwrap();
+    assert_eq!(zip.wanted_video(), Some("throw.mp4"));
+    assert_eq!(zip.packed_video(), Some("a.mp4"));
+    let mut out = Vec::new();
+    zip.copy_video(&mut out).unwrap();
+    assert_eq!(out, b"pictures");
+    assert_eq!(zip.project(&given).unwrap().project.objects.len(), 2);
+}
+
+#[test]
+fn other_files_in_a_zip_are_named() {
+    let given = video((640, 480), FRAMES, 30);
+    let left_out = |files: &[(&str, &[u8])]| {
+        let zip = import::open(Cursor::new(zipped(files))).unwrap();
+        let lines = zip.project(&given).unwrap().left_out;
+        lines.into_iter().find(|line| line.contains("in the zip"))
+    };
+    let used: [(&str, &[u8]); 3] = [PROJECT, ("videos/", b""), ("videos/a.mp4", b"a")];
+    assert_eq!(left_out(&used), None);
+    let more: [(&str, &[u8]); 2] = [("html/lesson.pdf", b"a"), ("b\u{202e}.mp4", b"b")];
+    let line = left_out(&[&used[..], &more].concat()).unwrap();
+    assert!(
+        line.starts_with("2 other files in the zip: ") && line.contains("\"lesson.pdf\""),
+        "{line}"
+    );
+    assert!(!line.contains('\u{202e}'), "{line:?}");
+}
+
+/// Never ends, and fails the test if more is read than was allowed.
+struct Endless(usize);
+
+impl Read for Endless {
+    fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
+        self.0 += buffer.len();
+        assert!(self.0 < 4 * MAX_BYTES, "It reads without end.");
+        buffer.fill(b' ');
+        Ok(buffer.len())
+    }
+}
+
+impl Seek for Endless {
+    fn seek(&mut self, _: SeekFrom) -> io::Result<u64> {
+        Ok(0)
+    }
+}
+
+#[test]
+fn a_file_without_end_is_refused() {
+    let why = import::open(Endless(0)).err().unwrap();
+    assert!(matches!(why, ImportError::Refused(_)), "{why}");
+}
+
+#[test]
+fn a_project_in_a_zip_has_the_same_limit() {
+    let mut zip = ZipWriter::new(Cursor::new(Vec::new()));
+    let stored = SimpleFileOptions::default().compression_method(CompressionMethod::Stored);
+    zip.start_file("throw.trk", stored).unwrap();
+    zip.write_all(&vec![b' '; MAX_BYTES + 10]).unwrap();
+    let zip = zip.finish().unwrap();
+    let why = import::open(zip).err().unwrap();
+    assert!(matches!(why, ImportError::Refused(_)), "{why}");
+}
+
+/// Few files, but names that take up more than any honest list.
+#[test]
+fn a_list_of_files_that_is_too_long_is_not_read() {
+    let names: Vec<String> = (0..300).map(|n| format!("{n:060000}")).collect();
+    let files: Vec<(&str, &[u8])> = names.iter().map(|n| (n.as_str(), &b""[..])).collect();
+    let why = refusal(zipped(&files));
+    assert!(matches!(why, ImportError::Damaged(_)), "{why}");
+    let few = refusal(zipped(&files[..200]));
+    assert!(few.to_string().contains("no .trk"), "{few}");
+}
+
+#[test]
+fn more_point_masses_than_anyone_would_mark_are_refused() {
+    let body = r#"<property name="item" type="object">
+        <object class="org.opensourcephysics.cabrillo.tracker.PointMass"/></property>"#;
+    let list = r#"class="java.util.ArrayList">"#;
+    let with = |n: usize| changed(list, &format!("{list}{}", body.repeat(n)));
+    assert!(matches!(why(&with(999)), ImportError::Refused(_)));
+    assert!(read(with(998).as_bytes()).is_ok());
 }

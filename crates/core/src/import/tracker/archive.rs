@@ -41,6 +41,8 @@ pub struct Archive<R> {
     left: Rc<Cell<u64>>,
     project: usize,
     video: Option<(usize, String)>,
+    /// Names of the files that are not used, without their folders, safe to show.
+    others: Vec<String>,
 }
 
 /// A reader that stops after a number of bytes, so that a list with millions of files
@@ -87,11 +89,17 @@ impl<R: Read + Seek> Archive<R> {
         let names = names(&zip, length)?;
         let project = project(&names)?;
         let video = video(&names, &names[project])?;
+        let is_used = |n: usize| n == project || video.as_ref().is_some_and(|(v, _)| n == *v);
+        let others = (0..names.len()).filter(|n| !is_used(*n) && !names[*n].ends_with('/'));
+        let others = others
+            .map(|n| quoted(&cleaned(split(&names[n]).1)))
+            .collect();
         Ok(Self {
             zip,
             left,
             project,
             video,
+            others,
         })
     }
 
@@ -108,6 +116,16 @@ impl<R: Read + Seek> Archive<R> {
     /// What its video is called, if it has one. It is a plain name, without a folder.
     pub fn video_name(&self) -> Option<&str> {
         self.video.as_ref().map(|(_, name)| name.as_str())
+    }
+
+    /// What is in it besides its project and video, in words, if there is anything.
+    pub fn left_out(&self) -> Option<String> {
+        let count = self.others.len();
+        (count > 0).then(|| {
+            let names = super::named(&self.others.iter().cloned().collect());
+            let files = super::counted(count, "other file");
+            format!("{files} in the zip: {names}. Unzip it yourself if you need more from it.")
+        })
     }
 
     /// Copy its video out, if it has one. After an error, what was written is no use.
