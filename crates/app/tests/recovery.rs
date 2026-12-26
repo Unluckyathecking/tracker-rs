@@ -564,6 +564,63 @@ fn nothing_is_promised_where_no_copy_can_be_written() {
     assert!(!told.contains("offered"), "{told}");
 }
 
+/// As when another program has made room on a full disk.
+#[test]
+fn a_copy_that_could_not_be_written_is_tried_again_without_another_change() {
+    let _alone = alone();
+    let place = Place::new();
+    let in_the_way = place.0.path().join("data");
+    std::fs::write(&in_the_way, "").unwrap();
+    let mut program = Program::start(place.copies());
+    program.open(&place.video());
+    program.mark(0);
+    assert!(program.next_problem().contains("save often"));
+    std::fs::remove_file(&in_the_way).unwrap();
+    program.wait("a copy", |_| place.frames_kept() == [[0]]);
+    program.wait("word of it", |p| p.window.state().desk.keeps_copies);
+}
+
+/// The disk is full, for the file and for the copy.
+#[test]
+fn work_that_was_left_is_kept_as_soon_as_that_is_possible() {
+    let _alone = alone();
+    let place = Place::new();
+    let in_the_way = place.0.path().join("data");
+    std::fs::write(&in_the_way, "").unwrap();
+    let (mut program, is_through) = Program::start_saving(&place, file(&place, false));
+    let desk = &mut program.person.window.state_mut().desk;
+    desk.open_file(place.video());
+    assert!(desk.is_waiting_to_leave());
+    desk.leave_without_saving();
+    program.wait("the next clip", |p| p.window.state().desk.opened() == 2);
+    is_through.set(true);
+    while !program.next_problem().contains("could not be saved") {}
+    assert!(place.frames_kept().is_empty());
+    std::fs::remove_file(&in_the_way).unwrap();
+    program.wait("a copy", |_| place.frames_kept() == [[0, 2]]);
+    program.close();
+    assert_eq!(place.frames_kept(), [[0, 2]]);
+}
+
+/// As when a program that tidies up takes away what it does not know.
+#[test]
+fn work_is_still_kept_after_the_folder_of_its_copy_has_gone() {
+    let _alone = alone();
+    let place = Place::new();
+    let mut program = Program::start(place.copies());
+    program.open(&place.video());
+    program.mark(0);
+    program.wait("a copy", |_| place.frames_kept() == [[0]]);
+    let copy = place.copy_file().unwrap();
+    std::fs::remove_dir_all(copy.parent().unwrap()).unwrap();
+    program.mark(2);
+    program.wait("another copy", |_| place.frames_kept() == [[0, 2]]);
+    assert!(program.person.window.state().desk.keeps_copies);
+    drop(program);
+    let left = recoverable(&place.copies()).unwrap();
+    assert_eq!(left.copies.len(), 1);
+}
+
 #[test]
 fn closing_without_waiting_keeps_the_work_unless_it_is_known_to_be_saved() {
     let _alone = alone();

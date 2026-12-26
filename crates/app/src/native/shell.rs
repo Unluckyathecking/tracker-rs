@@ -1,6 +1,6 @@
 //! Joins the window to the computer it runs on.
 
-use super::files::{Dialogs, Question};
+use super::files::Dialogs;
 use super::keeper::{self, Keeper};
 use super::look::Look;
 use super::quit::{WouldLose, ask_first};
@@ -77,12 +77,12 @@ impl eframe::App for Shell {
         self.look.follow(ctx);
         self.dialogs.answer(&mut self.window.desk);
         self.window.exchange(ctx);
-        for request in self.window.desk.take_requests() {
-            if request == Request::Quit {
+        for question in self.dialogs.next(&mut self.window.desk) {
+            if question.request == Request::Quit {
                 ctx.send_viewport_cmd(ViewportCommand::Close);
             } else {
-                let question = Question::new(request, &self.window.desk);
-                self.dialogs.ask(question, &self.name(request), frame, ctx);
+                let name = self.name(question.request);
+                self.dialogs.ask(question, &name, frame, ctx);
             }
         }
         if ctx.input(|i| i.viewport().close_requested()) && !self.window.desk.may_quit() {

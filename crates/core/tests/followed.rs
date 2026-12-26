@@ -13,7 +13,7 @@ use tracker_core::calibration::Scale;
 use tracker_core::fit::Model;
 use tracker_core::geom::{Measured, Point};
 use tracker_core::project::{Axis, FitChoice, Mark};
-use tracker_core::stats::{Note, Reading, area, gradient, summarise};
+use tracker_core::stats::{Note, Reading, area, change, gradient, summarise};
 use tracker_core::synth::Noise;
 
 const CLIPS: usize = 1200;
@@ -393,4 +393,41 @@ fn a_shared_scale_stays_whole_beside_a_bad_click() {
     assert!(share >= 0.92, "{share}");
     // Otherwise this test would prove nothing.
     assert!(shrunk.share("the same, scale shrunk too") < 0.9);
+}
+
+/// These are the areas under a velocity and an acceleration.
+#[test]
+fn changes_from_one_end_to_the_other_hold_and_are_not_far_too_wide() {
+    let kinds = [
+        Kind::Linked(0.0),
+        Kind::Linked(0.45),
+        Kind::Linked(0.85),
+        Kind::Turning(0.02),
+    ];
+    for (kind, count) in kinds.into_iter().flat_map(|k| [(k, 12), (k, 40)]) {
+        let mut rng = Noise::new(8_900 + count as u64);
+        let mut held: [Coverage; 2] = Default::default();
+        for _ in 0..CLIPS / 2 {
+            let off = errors(kind, count, &mut rng);
+            let mut project = project(follow_errors(0..count, 0, off.into_iter()));
+            project.calibration.origin = None;
+            let analysis = analyse(&project);
+            let (from, to) = (2, count - 3);
+            let truths = [
+                place(time(to)).y - place(time(from)).y,
+                -G * (time(to) - time(from)),
+            ];
+            let quantities = [Quantity::Y, Quantity::Vy];
+            for ((coverage, quantity), truth) in held.iter_mut().zip(quantities).zip(truths) {
+                let (_, readings) = analysis.readings(quantity);
+                coverage.add(change(&readings[from], &readings[to]).measured(), truth);
+            }
+        }
+        for (name, coverage) in ["place", "speed"].iter().zip(&held) {
+            let name = format!("change in {name}, {kind:?}, {count} frames");
+            let (share, wide) = (coverage.share(&name), coverage.width(&name));
+            assert!(share >= 0.92, "{name}: {share}");
+            assert!(wide < 8.0, "{name}: {wide}");
+        }
+    }
 }

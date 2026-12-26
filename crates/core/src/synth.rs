@@ -6,9 +6,11 @@
 
 mod drawing;
 mod noise;
+mod ramp;
 mod ripples;
 
 pub use noise::Noise;
+pub use ramp::Ramp;
 
 use crate::geom::Point;
 use crate::image::Yuv;

@@ -10,14 +10,21 @@ use std::collections::{BTreeMap, BTreeSet};
 const RESIZED: f64 = 1.1;
 
 /// A followed object with a smaller radius than this, in pixels, is worth a warning. In made-up
-/// falls of balls from 8 to 14 px the true `g` was outside its ± in 11 to 29 % of the clips.
-const SMALL: f64 = 14.0;
+/// falls of balls below it, 3 clips in 4 had a place more than half a radius off, and so had all
+/// those where the true `g` was outside its ±.
+const SMALL: f64 = 8.0;
 
 /// Error of the scale that is worth a warning.
 const LOOSE: f64 = 0.01;
 
 pub(super) const NONE_IN_STRETCH: &str =
     "The stretch chosen for the curve has no points in use, so all points in use are fitted.";
+
+/// The uncertainty takes the shutter to be open for half the time between pictures.
+pub(super) const STREAK: &str = "In some pictures used for the curve, the object moved more \
+    than twice its own width since the picture before. If it is a long streak there, the ± may \
+    be too small. Check that each circle is on the middle of the streak. Filming closer, or \
+    with more light, helps.";
 
 pub(super) fn notes(
     project: &Project,

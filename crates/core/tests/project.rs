@@ -71,6 +71,7 @@ fn full() -> Project {
     ball.to_check = [8, 10].into();
     ball.hard_to_follow = true;
     ball.was_lost = true;
+    ball.may_have_slid = true;
     ball.fit = Some(FitChoice {
         axis: Axis::Y,
         model: Model::Parabola,
@@ -134,6 +135,7 @@ fn a_file_without_the_optional_parts_still_opens() {
             "to_check",
             "hard_to_follow",
             "was_lost",
+            "may_have_slid",
             "fit",
         ] {
             assert!(object.remove(name).is_some(), "{name}");
@@ -145,6 +147,7 @@ fn a_file_without_the_optional_parts_still_opens() {
     assert_eq!(project.calibration.origin, None);
     assert!(project.to_check(0).is_empty());
     assert!(!project.objects[0].hard_to_follow && !project.objects[0].was_lost);
+    assert!(!project.objects[0].may_have_slid);
     assert_eq!(project.objects[0].marks, full().objects[0].marks);
     assert_eq!((project.range, project.time_origin), (None, None));
 }
@@ -186,6 +189,27 @@ fn a_damaged_or_huge_list_of_places_to_check_is_refused() {
     let long = start.to_owned() + &"0,".repeat(65 << 20) + end;
     let error = Project::from_bytes(long.as_bytes()).unwrap_err();
     assert!(matches!(error, ProjectError::TooLarge), "{error}");
+}
+
+/// Each takes far more memory than its text.
+#[test]
+fn a_project_with_too_many_objects_is_refused() {
+    let with = |count: usize| Project {
+        objects: vec![TrackedObject::new("A"); count],
+        ..full()
+    };
+    let most = with(1000);
+    let again = Project::from_bytes(&most.to_bytes().unwrap()).unwrap();
+    assert_eq!(again, most);
+    let error = with(1001).to_bytes().unwrap_err();
+    assert!(matches!(error, ProjectError::Unsound(_)), "{error}");
+    // The last is no object, which only a reader that goes on to the end can tell.
+    let mut objects = vec![json!({"name": "", "marks": {}}); 1001];
+    objects.push(json!(0));
+    let mut changed = written();
+    changed["objects"] = json!(objects);
+    let error = read(&changed).unwrap_err().to_string();
+    assert!(error.ends_with("It has too many objects."), "{error}");
 }
 
 #[test]

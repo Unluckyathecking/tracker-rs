@@ -54,6 +54,11 @@ impl Request {
             Self::AskWhatToOpen | Self::AskForVideo | Self::AskForAnother | Self::Quit => false,
         }
     }
+
+    /// Whether it asks where the work goes, and not only a table.
+    pub fn asks_for_work(self) -> bool {
+        self.is_to_save() && self != Self::AskWhereToPutTable
+    }
 }
 
 /// A project that was handed over to be saved.
@@ -189,6 +194,12 @@ impl Desk {
 
     pub fn take_requests(&mut self) -> Vec<Request> {
         std::mem::take(&mut self.requests)
+    }
+
+    /// Whether the user is still to be asked where the work goes. A dialog that is open
+    /// now asks something else then.
+    pub(super) fn has_to_ask_where(&self) -> bool {
+        self.requests.iter().any(|request| request.asks_for_work())
     }
 
     /// Open a file that was chosen or dropped.

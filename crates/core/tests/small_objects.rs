@@ -1,4 +1,4 @@
-//! A small object is easily followed to the wrong place, and its ± does not show it.
+//! A small object is easily followed to the wrong place.
 
 use tracker_core::geom::Point;
 use tracker_core::project::{Clip, Mark, Project, TrackedObject};
@@ -30,10 +30,10 @@ fn is_told(radii: &[f64], run: Option<u32>) -> bool {
 
 #[test]
 fn a_small_object_that_was_followed_gets_a_warning() {
-    assert!(is_told(&[13.9; 8], Some(0)));
-    assert!(!is_told(&[14.0; 8], Some(0)));
+    assert!(is_told(&[7.9; 8], Some(0)));
+    assert!(!is_told(&[8.0; 8], Some(0)));
     // It can look smaller further on.
-    assert!(is_told(&[14.5, 14.2, 13.8, 13.5], Some(0)));
+    assert!(is_told(&[8.4, 8.2, 7.8, 7.6], Some(0)));
     // Nobody followed one that was marked by hand.
-    assert!(!is_told(&[8.0; 8], None));
+    assert!(!is_told(&[5.0; 8], None));
 }

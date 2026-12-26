@@ -47,6 +47,7 @@ pub struct Project {
     pub calibration: Calibration,
     /// How many points each speed and acceleration is worked out from.
     pub window: usize,
+    #[serde(deserialize_with = "check::objects")]
     pub objects: Vec<TrackedObject>,
     /// What each tool keeps, by its key.
     #[serde(default, with = "room", skip_serializing_if = "Parts::is_empty")]
@@ -108,6 +109,9 @@ pub struct TrackedObject {
     /// frames may have been clicked or marked since.
     #[serde(default)]
     pub was_lost: bool,
+    /// The circle may have slid along it, from the first place to check in some run.
+    #[serde(default)]
+    pub may_have_slid: bool,
     pub fit: Option<FitChoice>,
 }
 

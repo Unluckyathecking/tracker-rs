@@ -1,6 +1,7 @@
 //! The graph, and what to draw on it.
 
 use super::dots::{Others, band, nearest_other, points};
+use super::reading;
 use super::results;
 use super::screen::Screen;
 use super::theme::{is_short, palette};
@@ -10,8 +11,8 @@ use super::widgets::{Handle, arrows, fits, handle, keep_arrows};
 use super::{looks, objects};
 use crate::model::{Aim, Dot, End, Graph, Kind, Session, told};
 use eframe::egui::{
-    CentralPanel, Color32, ComboBox, FontId, Frame, Margin, Panel, Rangef, RichText, Role, Shape,
-    Stroke, Ui, WidgetInfo, pos2, vec2,
+    CentralPanel, Color32, ComboBox, FontId, Frame, Label, Margin, Panel, Rangef, RichText, Role,
+    Shape, Stroke, Ui, WidgetInfo, pos2, vec2,
 };
 use egui_plot::{
     AxisHints, Line, Plot, PlotPoint, PlotResponse, PlotTransform, PlotUi, Points, VLine,
@@ -21,14 +22,23 @@ use std::ops::{Range, RangeInclusive};
 use tracker_core::geom::Measured;
 
 pub fn show(ui: &mut Ui, session: &mut Session, screen: &mut Screen) {
-    let graph = session.graph();
+    let is_read = reading::is_on(session);
+    let graph = match is_read {
+        // Or its numbers would seem to be those of the curve.
+        true => Graph {
+            curve: Vec::new(),
+            ..session.graph()
+        },
+        false => session.graph(),
+    };
     let shown = screen.shown();
     let now = graph.dots.iter().find(|d| Some(d.frame) == shown).copied();
     let whole = ui.available_height();
     objects::row(ui, session);
     let names = whole - ui.available_height();
     let is_narrow = objects::is_narrow(ui);
-    ui.horizontal(|ui| {
+    // Wrapped, as a reading that sticks out would push the graph out of the window too.
+    ui.horizontal_wrapped(|ui| {
         choose(ui, session);
         if !is_narrow {
             objects::add_to_one(ui, session, true);
@@ -43,7 +53,14 @@ pub fn show(ui: &mut Ui, session: &mut Session, screen: &mut Screen) {
             ..Margin::ZERO
         }))
         .show_separator_line(false)
-        .show(ui, |ui| results::show(ui, session, screen, room, names));
+        .show(ui, |ui| {
+            if !is_read {
+                results::show(ui, session, screen, room, names);
+            } else if !short {
+                let height = (room - results::GRAPH).max(0.4 * room);
+                reading::show(ui, session, &mut screen.reader, height);
+            }
+        });
     CentralPanel::no_frame().show(ui, |ui| {
         let others = session.other_dots();
         let others: Vec<Others> = others.into_iter().map(Others::from).collect();
@@ -62,7 +79,11 @@ pub fn show(ui: &mut Ui, session: &mut Session, screen: &mut Screen) {
             to_check::on_key(ui, key, session, screen);
         }
         point(ui, session, &graph, &others, &plot);
-        stretch(ui, session, &plot.transform);
+        if is_read {
+            reading::choose(ui, &mut screen.reader, &graph, &plot);
+        } else {
+            stretch(ui, session, &plot.transform);
+        }
         units::beside_axes(ui, session, *plot.transform.frame());
     });
 }
@@ -109,10 +130,16 @@ fn readout(ui: &mut Ui, session: &Session, graph: &Graph, now: Option<Dot>) {
         None => ["No point in this frame", "No point here", "No point"].map(String::from),
     };
     let font = FontId::proportional(13.0);
-    let room = ui.available_width();
+    let room = ui.available_size_before_wrap().x;
     let fitting = all.iter().find(|text| fits(ui, text, font.clone(), room));
+    if fitting.is_none() && is_short(ui) {
+        // The graph needs the height of another line more.
+        return;
+    }
     let text = fitting.unwrap_or(&all[2]);
-    ui.label(RichText::new(text).font(font).color(palette(ui).ink));
+    let text = RichText::new(text).font(font).color(palette(ui).ink);
+    // On a line of its own rather than broken in two.
+    ui.add(Label::new(text).extend());
 }
 
 fn plot(

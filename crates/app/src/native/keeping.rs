@@ -3,6 +3,7 @@
 
 use crate::model::{Decision, LeftBehind, Unreadable, Version};
 use std::collections::BTreeMap;
+use std::io::ErrorKind;
 use std::path::Path;
 use std::sync::mpsc::{Receiver, RecvTimeoutError};
 use std::time::{Duration, Instant};
@@ -39,6 +40,7 @@ pub fn keep(folder: &Path, orders: &Receiver<Order>, tell: &dyn Fn(Told)) {
         tell,
         own: None,
         let_go: Vec::new(),
+        not_written: Vec::new(),
         left_behind: BTreeMap::new(),
         failed: false,
     };
@@ -47,9 +49,10 @@ pub fn keep(folder: &Path, orders: &Receiver<Order>, tell: &dyn Fn(Told)) {
     let mut waiting: Option<Box<Project>> = None;
     let mut due = Instant::now();
     loop {
-        let order = match waiting {
-            Some(_) => orders.recv_timeout(due.saturating_duration_since(Instant::now())),
-            None => orders.recv().map_err(RecvTimeoutError::from),
+        let order = if waiting.is_some() || !copies.not_written.is_empty() {
+            orders.recv_timeout(due.saturating_duration_since(Instant::now()))
+        } else {
+            orders.recv().map_err(RecvTimeoutError::from)
         };
         match order {
             Ok(Order::Keep(project)) => waiting = Some(project),
@@ -59,7 +62,7 @@ pub fn keep(folder: &Path, orders: &Receiver<Order>, tell: &dyn Fn(Told)) {
             }
             Ok(Order::LetGo(version, project)) => {
                 waiting = None;
-                copies.let_go(version, &project);
+                copies.let_go(version, project);
             }
             Ok(Order::Saved(version)) => copies.saved(version),
             Ok(Order::Decided(decision)) => {
@@ -71,9 +74,11 @@ pub fn keep(folder: &Path, orders: &Receiver<Order>, tell: &dyn Fn(Told)) {
             }
             Err(end) => {
                 if let Some(project) = waiting.take() {
-                    copies.write(&project);
-                    due = Instant::now() + PAUSE;
+                    // What fails now may work later, even if nothing more is changed.
+                    waiting = (!copies.write(&project)).then_some(project);
                 }
+                copies.write_let_go();
+                due = Instant::now() + PAUSE;
                 if end == RecvTimeoutError::Disconnected {
                     return;
                 }
@@ -90,6 +95,8 @@ struct Copies<'a> {
     /// Copies of what was being saved when its clip was left. They stay unless that
     /// worked.
     let_go: Vec<(Version, WorkingCopy)>,
+    /// What should be among those, but could not be written yet.
+    not_written: Vec<(Version, Box<Project>)>,
     /// While they are here, no other window is offered them.
     left_behind: BTreeMap<u64, Recoverable>,
     /// Whether the last copy could not be written. Only a change of that is told.
@@ -113,19 +120,28 @@ impl Copies<'_> {
         }
     }
 
-    fn write(&mut self, project: &Project) {
-        let result = match &mut self.own {
+    /// Returns whether that worked.
+    fn write(&mut self, project: &Project) -> bool {
+        let mut result = match &mut self.own {
             Some(own) => own.keep(project),
-            None => WorkingCopy::new(self.folder)
-                .map_err(ProjectError::from)
-                .and_then(|copy| self.own.insert(copy).keep(project)),
+            None => self.write_anew(project),
         };
+        if matches!(&result, Err(ProjectError::Io(why)) if why.kind() == ErrorKind::NotFound) {
+            // Something else has cleared its folder away.
+            result = self.write_anew(project);
+        }
         match &result {
             Err(why) if !self.failed => (self.tell)(Told::NotKept(why.to_string())),
             Ok(()) if self.failed => (self.tell)(Told::Kept),
             _ => {}
         }
         self.failed = result.is_err();
+        !self.failed
+    }
+
+    fn write_anew(&mut self, project: &Project) -> Result<(), ProjectError> {
+        let copy = WorkingCopy::new(self.folder)?;
+        self.own.insert(copy).keep(project)
     }
 
     /// A copy that cannot be removed is offered the next time, and does no harm.
@@ -135,14 +151,45 @@ impl Copies<'_> {
         }
     }
 
-    fn let_go(&mut self, version: Version, project: &Project) {
-        self.write(project);
+    fn let_go(&mut self, version: Version, project: Box<Project>) {
+        let is_written = self.write(&project);
+        // If not, it is still better than nothing.
         if let Some(copy) = self.own.take() {
+            self.let_go.push((version, copy));
+        }
+        if !is_written {
+            self.not_written.push((version, project));
+        }
+    }
+
+    /// Try again to write what could not be when its clip was left.
+    fn write_let_go(&mut self) {
+        while let Some((version, project)) = self.not_written.pop() {
+            let Ok(copy) = self.copy_of(&project) else {
+                // That has been told.
+                self.not_written.push((version, project));
+                return;
+            };
+            // It takes the place of an older state.
+            self.saved(version);
             self.let_go.push((version, copy));
         }
     }
 
+    /// One of its own, or none at all.
+    fn copy_of(&self, project: &Project) -> Result<WorkingCopy, ProjectError> {
+        let mut copy = WorkingCopy::new(self.folder)?;
+        match copy.keep(project) {
+            Ok(()) => Ok(copy),
+            Err(why) => {
+                let _ = copy.discard();
+                Err(why)
+            }
+        }
+    }
+
     fn saved(&mut self, version: Version) {
+        self.not_written.retain(|(of, _)| *of != version);
         for (_, copy) in self.let_go.extract_if(.., |(of, _)| *of == version) {
             let _ = copy.discard();
         }

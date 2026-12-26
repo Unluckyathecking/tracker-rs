@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use tracker_core::project::{Project, ProjectError, write_whole};
 
-/// Project files as this window last read or wrote them.
+/// Project files as one clip in this window last read or wrote them.
 #[derive(Clone, Default)]
 pub struct LastSeen(Arc<Mutex<HashMap<PathBuf, Project>>>);
 
