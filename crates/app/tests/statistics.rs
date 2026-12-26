@@ -23,7 +23,7 @@ fn draw(person: &mut Person<'_>, kind: Kind, way: Way) {
 fn start(person: &mut Person<'_>) {
     person.click("Tools");
     // A small window has no room for the whole list.
-    person.type_text("spread");
+    person.type_text("statistics");
     person.click("Statistics");
     assert_eq!(person.session().in_hand(), Some("statistics"));
 }
