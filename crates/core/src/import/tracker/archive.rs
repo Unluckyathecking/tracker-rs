@@ -30,8 +30,9 @@ const SMALL: u64 = 1 << 20;
 const LIST_BYTES: u64 = 16 << 20;
 
 /// Endings of files that hold a whole video.
-const VIDEOS: [&str; 13] = [
+const VIDEOS: [&str; 14] = [
     "mp4", "mov", "m4v", "avi", "mkv", "webm", "wmv", "flv", "mpg", "mpeg", "ogv", "3gp", "mts",
+    "gif",
 ];
 
 /// An open `.trz`.

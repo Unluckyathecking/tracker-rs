@@ -101,7 +101,22 @@ fn finish(foreign: &dyn Foreign, video: &Path, options: &Options) -> Result<Impo
     Ok(imported)
 }
 
+/// Endings of single pictures. Tracker can use a row of them as a video.
+const PICTURES: [&str; 5] = ["png", "jpg", "jpeg", "bmp", "tif"];
+
 fn no_video(foreign: &dyn Foreign) -> String {
+    let picture = foreign.wanted_video().filter(|name| {
+        let ending = Path::new(name).extension().and_then(|e| e.to_str());
+        ending.is_some_and(|e| PICTURES.iter().any(|p| e.eq_ignore_ascii_case(p)))
+    });
+    if let Some(picture) = picture {
+        return format!(
+            "The video of this project is a row of separate pictures, such as {}, which cannot be \
+             opened here. Make one video from them with another program, with every picture once, \
+             in the same order and at the same size. Then add it to the command with --video.",
+            quoted(picture)
+        );
+    }
     let called = foreign
         .wanted_video()
         .map(|video| format!(" It was called {}.", quoted(video)));

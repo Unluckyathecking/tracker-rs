@@ -57,6 +57,30 @@ fn a_zipped_project_comes_with_its_video_and_says_what_is_missing() {
 }
 
 #[test]
+fn a_file_saved_by_tracker_opens_with_its_video() {
+    let folder = Folder::new("saved trz");
+    let saved = include_bytes!("../../../core/tests/trk/saved.trz");
+    fs::write(folder.0.join("old.trz"), saved).unwrap();
+    let said = folder.works(&IMPORT);
+    assert!(said.results.contains("\"mass A\": 19 points"));
+    assert!(folder.0.join("throw.gif").exists());
+    let said = folder.works(&["export", "new.motion"]);
+    assert_eq!(said.results.lines().count(), 20, "{}", said.results);
+}
+
+#[test]
+fn a_project_of_separate_pictures_says_what_to_do() {
+    let folder = Folder::new("pictures trk");
+    let text = trk().replace("videos/throw.mp4", "videos/ball01.PNG");
+    fs::write(folder.0.join("old.trz"), text).unwrap();
+    let said = folder.fails(1, &IMPORT);
+    assert!(
+        said.contains("\"ball01.PNG\"") && said.contains("Make one video"),
+        "{said}"
+    );
+}
+
+#[test]
 fn nothing_there_is_overwritten_or_left_half_done() {
     let folder = Folder::with_clip("trz twice");
     zip(&folder, &trk());

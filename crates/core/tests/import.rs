@@ -2,13 +2,14 @@
 
 mod trk;
 
+use std::io::Cursor;
 use tracker_core::calibration::Scale;
 use tracker_core::geom::{Cov2, Point};
 use tracker_core::import::tracker::{TIMES_A_CLICK, read};
-use tracker_core::import::{ImportError, Imported};
+use tracker_core::import::{self, ImportError, Imported};
 use tracker_core::project::Project;
 use tracker_core::video::Video;
-use trk::{FRAMES, TRK, changed, video};
+use trk::{FRAMES, SAVED, TRK, changed, video};
 
 fn usual() -> Video {
     video((640, 480), FRAMES, 30)
@@ -47,6 +48,44 @@ fn positions_and_times_are_those_that_tracker_shows() {
     assert_eq!(shown.len(), wanted.len());
     for (shown, wanted) in shown.iter().flatten().zip(wanted.iter().flatten()) {
         assert!((shown - wanted).abs() < 1e-9, "{shown} is not {wanted}");
+    }
+}
+
+/// What Tracker showed in its own table for the file that it saved: t, x and y.
+const SHOWN: [[f64; 3]; 18] = [
+    [0.040, 0.479, 0.478],
+    [0.080, 0.697, 0.633],
+    [0.120, 0.918, 0.762],
+    [0.160, 1.127, 0.877],
+    [0.200, 1.333, 0.977],
+    [0.240, 1.534, 1.051],
+    [0.280, 1.739, 1.109],
+    [0.320, 1.931, 1.143],
+    [0.360, 2.122, 1.170],
+    [0.400, 2.305, 1.165],
+    [0.440, 2.495, 1.149],
+    [0.480, 2.672, 1.112],
+    [0.520, 2.844, 1.050],
+    [0.560, 3.014, 0.980],
+    [0.600, 3.185, 0.877],
+    [0.640, 3.346, 0.767],
+    [0.680, 3.503, 0.633],
+    [0.720, 3.656, 0.483],
+];
+
+#[test]
+fn a_file_saved_by_tracker_gives_the_numbers_that_it_showed() {
+    let opened = import::open(Cursor::new(SAVED)).unwrap();
+    assert_eq!(opened.packed_video(), Some("throw.gif"));
+    let project = opened.project(&video((640, 480), 20, 25)).unwrap().project;
+    let rows = project.analyse(&project.objects[0]).unwrap().rows;
+    // The first row was out of sight in the table.
+    assert_eq!(rows.len(), SHOWN.len() + 1);
+    for (row, [t, x, y]) in rows[1..].iter().zip(SHOWN) {
+        let place = row.state.position;
+        let off = [row.state.time - t, place.x.value - x, place.y.value - y];
+        // Its table is rounded to a thousandth.
+        assert!(off.iter().all(|off| off.abs() < 0.000_51), "{t}: {off:?}");
     }
 }
 
