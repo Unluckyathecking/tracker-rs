@@ -50,6 +50,7 @@
 //! [`Work`]: crate::model::Work
 //! [`Column::with_note`]: tracker_core::table::Column::with_note
 
+mod collisions;
 mod plugin;
 mod repeats;
 mod tape;
@@ -61,6 +62,7 @@ pub use plugin::{Plugin, Touch};
 pub fn all() -> Vec<Box<dyn Plugin>> {
     vec![
         // One to a line. This comment keeps them so.
+        Box::<collisions::Collisions>::default(),
         Box::<repeats::RepeatRuns>::default(),
         Box::<tape::TapeMeasure>::default(),
     ]
