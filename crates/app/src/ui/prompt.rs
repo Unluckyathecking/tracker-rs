@@ -58,7 +58,11 @@ pub fn show(ui: &mut Ui, desk: &mut Desk, screen: &mut Screen, tools: &Toolbox) 
     Panel::top("next step").frame(frame).show(ui, |ui| {
         let has_no_problem = desk.problem.is_none();
         let asks = desk.session().filter(|s| has_no_problem && is_about(s));
-        let least = asks.map_or(0.0, |session| question::height(ui, session, screen));
+        // The click that takes the length is about the object, and the video must not move
+        // after it either.
+        let is_next = |s: &&Session| is_about(s) || s.takes_length_by_click();
+        let next = desk.session().filter(|s| has_no_problem && is_next(s));
+        let least = next.map_or(0.0, |session| question::height(ui, session, screen));
         let keeps_still = asks.is_none_or(question::keeps_still);
         let is_stacked = asks.is_some() && question::is_narrow(ui);
         ui.set_min_height(height.max(least));
@@ -79,6 +83,7 @@ pub fn show(ui: &mut Ui, desk: &mut Desk, screen: &mut Screen, tools: &Toolbox) 
             if let Err(why) = done.inner {
                 desk.problem = Some(why);
             }
+            screen.strip = ui.min_rect().height();
             return;
         }
         // Not all the height there is, or the strip would stay as high as it ever was.
@@ -215,6 +220,10 @@ fn plain_words(session: &Session, screen: &Screen) -> (String, String) {
         (Aim::Length, _) if session.drops_marks() => own(
             "How long is it really?",
             "The marks on the old line go with it. They no longer correct the picture.",
+        ),
+        (Aim::Length, _) if session.takes_length_by_click() => own(
+            "How long is it really?",
+            "Type the length, then click the object.",
         ),
         (Aim::Length, _) if session.is_drafting() => {
             own("How long is it really?", "Type the length and press Enter.")

@@ -180,7 +180,18 @@ fn point(
         && !(by_pointer && screen.closes)
         && let Some(at) = if by_pointer { pointer } else { screen.cross }
     {
-        click(session, screen, aim, at);
+        let is_typed = !session.length_text.trim().is_empty();
+        let is_next = screen.first_end.is_none() && session.takes_length_by_click();
+        if by_pointer && is_typed && is_next {
+            if session.typed_length().is_err() {
+                // As after Enter, back to what cannot be read.
+                screen.wants_length = true;
+                return target;
+            }
+            session.set_length();
+        }
+        // No circle was on show before the length was set, so this only asks about one.
+        click(session, screen, session.aim(), at);
     } else if let (Some(first), Some(at)) = (screen.first_end, target) {
         session.draw_line(first, at);
     }

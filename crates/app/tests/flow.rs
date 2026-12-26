@@ -74,13 +74,15 @@ fn a_clip_becomes_a_correct_graph_in_a_few_actions() {
     }
 }
 
-/// Choosing it is two of them, a button and a file. Dropping it is one.
+/// Choosing it is two of them, a button and a file. Dropping it is one. The click on the
+/// ball sets the length too, but without Enter the program always asks, so where it would
+/// have been sure that takes as many.
 #[test]
 fn a_clip_of_ones_own_takes_as_few_actions() {
     let folder = new_folder("own");
     let video = folder.join("throw.mp4");
     demo::write(&video).unwrap();
-    for is_dropped in [true, false] {
+    for (is_dropped, enters) in [(true, true), (true, false), (false, true), (false, false)] {
         let mut person = Person::at(LAPTOP);
         if is_dropped {
             person.drop_file(&video);
@@ -92,21 +94,26 @@ fn a_clip_of_ones_own_takes_as_few_actions() {
         person.wait("the clip to open", |p| p.shows_video());
         person.drag_on_video(demo::ROD.0, demo::ROD.1);
         person.type_text("1");
-        person.press(Key::Enter);
-        let has_asked = person.click_the_circle_at(demo::pixel(0.0));
+        let has_asked = if enters {
+            person.press(Key::Enter);
+            person.click_the_circle_at(demo::pixel(0.0))
+        } else {
+            person.click_twice_after_the_length(demo::pixel(0.0));
+            true
+        };
         person.wait("tracking to end", |p| p.is_tracked());
         assert_graph_is_right(&person);
-        let way = if is_dropped {
-            "dropped clip"
-        } else {
-            "file dialog"
+        let way = match (is_dropped, enters) {
+            (true, true) => "dropped clip, Enter",
+            (true, false) => "dropped clip, no Enter",
+            (false, true) => "file dialog, Enter",
+            (false, false) => "file dialog, no Enter",
         };
-        person.tell_actions(&format!("{way} to graph"), has_asked);
+        person.tell_actions(&format!("{way}, to graph"), has_asked);
         assert!(person.did.len() <= MOST_ACTIONS, "{:#?}", person.did);
-        // The curve is one more, and only fits in with a dropped file. The click on the
-        // ball could accept the length too, but it may be meant to draw the line again.
+        // The curve is one more, and only fits in with a dropped file.
         person.click("Parabola");
-        person.tell_actions(&format!("{way} to curve"), has_asked);
+        person.tell_actions(&format!("{way}, to curve"), has_asked);
         let most = MOST_ACTIONS + usize::from(!is_dropped);
         assert!(person.did.len() <= most, "{:#?}", person.did);
     }
