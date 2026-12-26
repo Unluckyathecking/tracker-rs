@@ -244,3 +244,21 @@ fn what_the_user_knows_was_not_saved_goes_if_the_user_says_so() {
         assert_eq!(desk.unsure().count(), 0);
     }
 }
+
+/// Closing the window and saving after all, while a dialog for the table is open.
+#[test]
+fn another_dialog_that_closes_does_not_take_back_the_save() {
+    let (mut desk, mut engine) = desk_with_clip();
+    change(&mut desk);
+    desk.request(Request::AskWhereToPutTable);
+    desk.take_requests();
+    desk.open_file("other.mp4".into());
+    desk.leave_without_saving();
+    desk.quit();
+    desk.save_and_leave();
+    desk.nothing_chosen();
+    assert_eq!(desk.leaving(), Some(&Leaving::Quit));
+    engine.news.push_back(News::Opened(Box::new(opened())));
+    desk.exchange(&mut engine, &mut Pictures::default());
+    assert_eq!(desk.unsure().count(), 1, "it was to be saved");
+}

@@ -80,10 +80,18 @@ impl Read for Pipe {
     }
 }
 
-/// All that can be read.
-pub fn everything(mut pipe: impl Read) -> io::Result<Vec<u8>> {
+/// Bytes kept of what ffmpeg writes in words, enough to list a million pictures.
+const MOST: u64 = 256 << 20;
+
+/// All that it writes, unless that is more than any real video needs.
+pub fn everything(pipe: impl Read) -> io::Result<Vec<u8>> {
     let mut data = Vec::new();
-    pipe.read_to_end(&mut data).map(|_| data)
+    let read = pipe.take(MOST + 1).read_to_end(&mut data)?;
+    if read as u64 > MOST {
+        let message = "It has too much to say about this file, which may be damaged.";
+        return Err(io::Error::other(message));
+    }
+    Ok(data)
 }
 
 /// What came of running ffmpeg.
@@ -216,6 +224,15 @@ mod tests {
         assert!(matches!(start(&stop), Some(VideoError::Io(_))));
         stop.stop();
         assert!(matches!(start(&stop), Some(VideoError::Cancelled)));
+    }
+
+    /// A small file can make it list the same pictures millions of times.
+    #[test]
+    fn only_so_much_is_kept_of_what_ffmpeg_writes() {
+        let most = usize::try_from(MOST).unwrap();
+        let read = |bytes| everything(io::repeat(b'0').take(bytes)).map(|data| data.len());
+        assert_eq!(read(MOST).unwrap(), most);
+        assert!(read(MOST + 1).is_err());
     }
 
     #[test]

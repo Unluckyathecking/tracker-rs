@@ -18,9 +18,9 @@ const VIDEOS: [&str; 14] = [
 ];
 
 /// Something asked in a dialog of the system.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Question {
-    request: Request,
+    pub request: Request,
     /// Counts the clips opened, as there may be another by the time of the answer.
     clip: u64,
 }
@@ -56,7 +56,7 @@ pub struct Dialogs {
     out: Sender<(Question, Option<PathBuf>)>,
     answers: Receiver<(Question, Option<PathBuf>)>,
     /// One at a time.
-    open: bool,
+    open: Option<Question>,
 }
 
 impl Dialogs {
@@ -65,16 +65,32 @@ impl Dialogs {
         Self {
             out,
             answers,
-            open: false,
+            open: None,
         }
+    }
+
+    /// The questions to put now. One about where the work goes waits for a dialog that
+    /// asks something else, as the user would think that it is being saved.
+    pub fn next(&self, desk: &mut Desk) -> Vec<Question> {
+        let mut now = Vec::new();
+        for request in desk.take_requests() {
+            let question = Question::new(request, desk);
+            let is_other = self.open.is_some_and(|open| open != question);
+            if is_other && request.asks_for_work() {
+                desk.request(request);
+            } else {
+                now.push(question);
+            }
+        }
+        now
     }
 
     /// Put a question. `name` is the clip's name without its ending.
     pub fn ask(&mut self, question: Question, name: &str, frame: &eframe::Frame, ctx: &Context) {
-        if self.open {
+        if self.open.is_some() {
             return;
         }
-        self.open = true;
+        self.open = Some(question);
         let dialog = AsyncFileDialog::new().set_parent(frame);
         let all: Vec<&str> = VIDEOS.into_iter().chain([PROJECT_ENDING, "json"]).collect();
         // macOS needs dialogs to be made on this thread, but not waited for.
@@ -99,7 +115,7 @@ impl Dialogs {
                     .set_file_name(format!("{name}.csv"));
                 self.wait(question, dialog.save_file(), ctx);
             }
-            Request::Quit => self.open = false,
+            Request::Quit => self.open = None,
         }
     }
 
@@ -125,7 +141,7 @@ impl Dialogs {
     /// Pass on what was chosen.
     pub fn answer(&mut self, desk: &mut Desk) {
         while let Ok((question, path)) = self.answers.try_recv() {
-            self.open = false;
+            self.open = None;
             question.answer(desk, path);
         }
     }
@@ -203,6 +219,32 @@ mod tests {
         assert_eq!(choose("d.csv"), None);
         let names = ["a.csv", "b.csv", "fall 1.5 m.csv", "C.CSV", "d.csv"];
         assert_eq!(saved.take(), names.map(|name| folder.path().join(name)));
+    }
+
+    #[test]
+    fn a_question_for_the_work_waits_for_another_dialog() {
+        let mut desk = Desk::default();
+        let mut dialogs = Dialogs::new();
+        dialogs.open = Some(Question::new(Request::AskWhereToPutTable, &desk));
+        for request in [
+            Request::AskWhatToOpen,
+            Request::AskWhereToSave,
+            Request::Quit,
+        ] {
+            desk.request(request);
+        }
+        let now: Vec<_> = dialogs.next(&mut desk).iter().map(|q| q.request).collect();
+        assert_eq!(now, [Request::AskWhatToOpen, Request::Quit]);
+        assert!(dialogs.next(&mut desk).is_empty());
+        dialogs.open = None;
+        let now = dialogs.next(&mut desk);
+        assert_eq!(now.len(), 1);
+        assert_eq!(now[0].request, Request::AskWhereToSave);
+        // The dialog for it is open already.
+        dialogs.open = Some(now[0]);
+        desk.request(Request::AskWhereToSave);
+        dialogs.next(&mut desk);
+        assert!(desk.take_requests().is_empty());
     }
 
     #[test]

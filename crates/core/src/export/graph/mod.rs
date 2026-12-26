@@ -118,7 +118,7 @@ pub(super) fn unchecked(table: &Table, graph: &Graph) -> Result<Option<String>, 
     let reason = table.reason();
     let lost = match reason {
         Reason::Lost => ", near where the object was lost,",
-        Reason::Fast | Reason::LostAndFast => "",
+        Reason::Fast | Reason::LostAndFast | Reason::Slid => "",
     };
     let places = match count {
         0 => return Ok(None),

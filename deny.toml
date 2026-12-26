@@ -26,6 +26,12 @@ exceptions = [{ allow = ["OFL-1.1", "Ubuntu-font-1.0"], crate = "epaint_default_
 multiple-versions = "allow"
 wildcards = "deny"
 allow-wildcard-paths = true
+# These say they are MIT, so the check above lets them through. But they turn KDE's
+# protocol files into code, and those files say "LGPL-2.1-or-later".
+deny = [
+    { crate = "wayland-protocols-plasma", reason = "blur.xml and others are LGPL-2.1-or-later" },
+    { crate = "wayland-protocols-misc", reason = "server-decoration.xml is LGPL-2.1-or-later" },
+]
 
 [sources]
 unknown-registry = "deny"
