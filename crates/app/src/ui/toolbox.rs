@@ -66,6 +66,9 @@ impl Toolbox {
             let columns = self.tools.iter().flat_map(|tool| tool.columns(session));
             let columns = columns.collect();
             session.set_tool_columns(columns);
+            let estimates = self.tools.iter().filter_map(|tool| tool.estimates(session));
+            let estimates = estimates.collect();
+            session.set_estimates(estimates);
             self.columns_of = now;
         }
     }

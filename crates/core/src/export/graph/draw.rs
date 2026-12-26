@@ -3,7 +3,7 @@
 use super::axis::{Axis, Tick};
 use super::words::{equation, escaped, fitted, paragraph, width, wrapped};
 use super::{FitValue, Graph, GraphError, Point, curve, points, unchecked};
-use crate::export::{doubts_about, explanations, warnings};
+use crate::export::{ESTIMATED, doubts_about, explanations, warnings};
 use crate::fit::Doubt;
 use crate::table::{Column, Decimal, Table, notes_of, superscript, with_unit};
 use std::fmt::Write;
@@ -61,6 +61,7 @@ pub(super) fn drawing(
         unchecked: unchecked(table, graph)?,
         brief: &table.coverage().brief,
         notes: notes_of([x_column, y_column]),
+        are_estimates: graph.shows_estimates(table),
     };
     let top = header(&mut body, graph, &points, &about, decimal);
     let frame = Frame {
@@ -72,7 +73,7 @@ pub(super) fn drawing(
         y,
     };
     frame.draw_axes(&mut body, x_column, y_column);
-    frame.draw_points(&mut body, &points);
+    frame.draw_points(&mut body, &points, about.are_estimates);
     frame.draw_curve(&mut body, curve, &points);
     let height = frame.bottom + 2.0 * HEADING + SMALL + MARGIN;
     let about = match graph.title.trim() {
@@ -122,6 +123,7 @@ const MIDDLE: &str = " text-anchor=\"middle\"";
 enum Sample {
     Point,
     LeftOut,
+    Estimate,
     Line,
     Nothing,
 }
@@ -136,6 +138,8 @@ struct About<'a> {
     brief: &'a str,
     /// Those of the two columns.
     notes: Vec<&'a str>,
+    /// Whether its points were worked out and not measured.
+    are_estimates: bool,
 }
 
 /// Title, what each mark means, and the values found by the fit. Kept above the
@@ -182,7 +186,10 @@ fn key(
     about: &About,
     decimal: Decimal,
 ) -> Vec<Vec<(Sample, String)>> {
-    let mut marks = vec![(Sample::Point, "Measured".to_owned())];
+    let mut marks = vec![match about.are_estimates {
+        true => (Sample::Estimate, ESTIMATED.to_owned()),
+        false => (Sample::Point, "Measured".to_owned()),
+    }];
     let left_out = points.iter().filter(|p| p.left_out).count();
     if left_out > 0 {
         marks.push((Sample::LeftOut, format!("Left out ({left_out})")));
@@ -259,6 +266,7 @@ impl Sample {
         match self {
             Self::Point => dot(body, middle, y, 4.5),
             Self::LeftOut => cross(body, middle, y, 4.5),
+            Self::Estimate => ring(body, middle, y, 4.5),
             Self::Line => {
                 let end = x + 0.8 * SAMPLE;
                 let _ = writeln!(
@@ -275,6 +283,15 @@ fn dot(body: &mut String, x: f64, y: f64, r: f64) {
     let _ = writeln!(
         body,
         "<circle cx=\"{x:.2}\" cy=\"{y:.2}\" r=\"{r:.2}\" fill=\"{POINT}\"/>"
+    );
+}
+
+/// Hollow, so that nobody takes it for a point that was measured.
+fn ring(body: &mut String, x: f64, y: f64, r: f64) {
+    let _ = writeln!(
+        body,
+        "<circle cx=\"{x:.2}\" cy=\"{y:.2}\" r=\"{r:.2}\" fill=\"#ffffff\" \
+         stroke=\"{POINT}\" stroke-width=\"1.5\"/>"
     );
 }
 
@@ -346,7 +363,7 @@ impl Frame {
         (0.4 * spacing).clamp(1.8, 4.5)
     }
 
-    fn draw_points(&self, body: &mut String, points: &[Point]) {
+    fn draw_points(&self, body: &mut String, points: &[Point], are_estimates: bool) {
         let size = self.mark_size(points);
         for left_out in [true, false] {
             let group = || points.iter().filter(|p| p.left_out == left_out);
@@ -362,6 +379,8 @@ impl Frame {
                 let (x, y) = (self.across(p.x.value()), self.up(p.y.value()));
                 if left_out {
                     cross(body, x, y, size);
+                } else if are_estimates {
+                    ring(body, x, y, size);
                 } else {
                     dot(body, x, y, size);
                 }

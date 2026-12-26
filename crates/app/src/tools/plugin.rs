@@ -1,7 +1,7 @@
 //! What a tool can do. Only the first three have to be written.
 
 use super::Canvas;
-use crate::model::{Answer, Session};
+use crate::model::{Answer, Estimates, Session};
 use eframe::egui::Ui;
 use tracker_core::geom::Point;
 use tracker_core::table::Column;
@@ -91,6 +91,13 @@ pub trait Plugin {
     /// Two of all the tools' columns must not have the same name.
     fn columns(&self, _session: &Session) -> Vec<Column> {
         Vec::new()
+    }
+
+    /// Places of the chosen object that were worked out for frames without a point. The
+    /// saved table has them in rows and columns of their own that say so. Nothing else
+    /// sees them. Asked for when the columns are.
+    fn estimates(&self, _session: &Session) -> Option<Estimates> {
+        None
     }
 
     /// What [`Session::start_work`] came to, or a sentence on why it came to nothing.
