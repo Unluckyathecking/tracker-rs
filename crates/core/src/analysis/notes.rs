@@ -15,6 +15,12 @@ const LOOSE: f64 = 0.01;
 pub(super) const NONE_IN_STRETCH: &str =
     "The stretch chosen for the curve has no points in use, so all points in use are fitted.";
 
+/// The uncertainty takes the shutter to be open for half the time between pictures.
+pub(super) const STREAK: &str = "In some pictures used for the curve, the object moved more \
+    than twice its own width since the picture before. If it is a long streak there, the ± may \
+    be too small. Check that each circle is on the middle of the streak. Filming closer, or \
+    with more light, helps.";
+
 pub(super) fn notes(
     project: &Project,
     object: &TrackedObject,

@@ -1,5 +1,6 @@
 //! Which marks are used, and how certain each one is.
 
+use super::smear::{Smear, smears};
 use super::{LeftOut, Row, click_error};
 use crate::calibration::Mapping;
 use crate::geom::Cov2;
@@ -200,7 +201,16 @@ pub(super) fn rows(
         } else {
             differentiate_runs(&samples, project.window)
         };
-        for (point, state) in kind.concat().into_iter().zip(states.concat()) {
+        let smears = kind.iter().flat_map(|run| {
+            let run: Vec<Point> = run.iter().map(|p| **p).collect();
+            match is_followed {
+                true => smears(&run, mapping),
+                false => vec![Smear::default(); run.len()],
+            }
+        });
+        let smears: Vec<Smear> = smears.collect();
+        let points = kind.concat().into_iter();
+        for ((point, state), smear) in points.zip(states.concat()).zip(smears) {
             rows.push(Row {
                 frame: point.frame,
                 video_time: point.mark.time,
@@ -213,6 +223,7 @@ pub(super) fn rows(
                 click: point
                     .run
                     .map_or_else(Vector::default, |_| click_error(mapping, &point.mark)),
+                smear,
             });
         }
     }

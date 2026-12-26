@@ -38,6 +38,8 @@ fn fall((width, height): (usize, usize), error: f64, rng: &mut Noise) -> Project
     });
     project.objects.push(TrackedObject::new("Ball"));
     let start = clicked(1.6 * metre, 0.1 * metre, error, rng);
+    // The same ball at every size of picture, as it blurs by how far it moves for its size.
+    let radius = 9.0 * width as f64 / 854.0;
     for frame in 0..30 {
         let time = frame as f64 / RATE;
         let scatter = if frame == 0 { 0.0 } else { 0.05 };
@@ -45,7 +47,7 @@ fn fall((width, height): (usize, usize), error: f64, rng: &mut Noise) -> Project
         let mark = Mark {
             cov: Cov2::round(scatter),
             run: Some(0),
-            ..Mark::by_hand(time, clicked(place.x, place.y, scatter, rng), 9.0)
+            ..Mark::by_hand(time, clicked(place.x, place.y, scatter, rng), radius)
         };
         project.put(0, frame, mark);
     }
