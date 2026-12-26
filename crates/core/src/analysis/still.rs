@@ -16,11 +16,16 @@ const ERRORS: f64 = 8.0;
 /// Whether an object was followed for a while, and no mark shows it anywhere else than its
 /// run began. `click` is the error of a click in pixels.
 ///
+/// This only helps with a camera that stands still. If the picture shakes by more than the
+/// limit, or one place of a run lies further off, nothing is told.
+///
 /// Every mark counts, even those that are not used. Something that rests in the part of the
 /// video that is used, and moves in another, is no mistake.
 pub(super) fn hardly_moved(object: &TrackedObject, click: f64) -> bool {
     // Runs are not compared. Whoever clicks a fast ball again and again, and gets what is
     // behind it each time, has runs in different places. Places put by hand count as one run.
+    // So this is wrong about a ball that rests, is struck, and is then found in one frame for
+    // each click. Its marks can be the same as those of the wall and two clicks on the ball.
     let mut runs: BTreeMap<Option<u32>, Vec<&Mark>> = BTreeMap::new();
     for mark in object.marks.values() {
         runs.entry(mark.run).or_default().push(mark);

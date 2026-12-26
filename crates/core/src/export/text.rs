@@ -1,7 +1,7 @@
 //! A table as text that spreadsheets read: tab-separated to paste, CSV to open.
 
 use super::{Field, Strip, explanations, strips, warnings};
-use crate::table::{Decimal, Table, about_to_check};
+use crate::table::{Decimal, Table};
 use unicode_properties::{GeneralCategoryGroup, UnicodeGeneralCategory};
 
 /// Text to copy and paste into a spreadsheet.
@@ -42,7 +42,8 @@ fn notes(table: &Table) -> Vec<String> {
     let about = table.about_uncertainties();
     let about = about.filter(|_| !table.coverage().full.is_empty());
     let mut notes = warnings(table.doubts());
-    notes.extend(table.any_to_check().then(about_to_check));
+    notes.extend_from_slice(table.warnings_of_objects());
+    notes.extend(table.about_to_check());
     notes.extend(about);
     notes.extend(table.column_notes().into_iter().map(str::to_owned));
     notes.extend(explanations(table.doubts()));

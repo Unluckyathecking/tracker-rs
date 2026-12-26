@@ -10,7 +10,7 @@ order: 3
 <p>Not connected with Open Source Physics or its Tracker program.</p>
 
 <h2>Which should you use?</h2>
-{{if ready}}{{else}}<p class="note"><strong>To analyse a video today, use Tracker.</strong> Ours is still being built and there is nothing to download yet. Everything this page says about ours is a plan.</p>
+{{if ready}}{{else}}<p class="note"><strong>To analyse a video today, use Tracker.</strong> Ours is still being built and there is nothing to download yet. Some of what this page says about ours is still a plan.</p>
 {{end}}<ul>
 <li><strong>Choose Tracker</strong> if you want to build a model of the motion and lay it over the video, find a centre of mass, draw vectors, study spectra, or work in a language other than English.</li>
 <li><strong>{{if ready}}Try ours{{else}}Ours may suit you, once it is ready,{{end}}</strong> if you want to go from a phone video to a graph with only the tools you need on show, and with the uncertainty shown on every point.</li>
@@ -21,11 +21,10 @@ order: 3
 <li>Models built from equations or forces, including two objects that act on each other. This is one of its main strengths.</li>
 <li>Centre of mass, vectors and sums of vectors.</li>
 <li>Reference frames that move, and a scale or origin that changes during the video, for when the camera moves.</li>
-<li>Many objects in one video. Ours {{if ready}}follows{{else}}will start with{{end}} two.</li>
 <li>Brightness and colour along a line, which is how it measures spectra.</li>
 <li>Filters that brighten a video or show the motion as a strobe picture.</li>
 <li>Videos made from a set of numbered pictures.</li>
-<li>A tape measure, a protractor and a tool that fits circles, for measuring inside the picture.</li>
+<li>A protractor and a tool that fits circles, for measuring inside the picture. Ours has only a tape measure.</li>
 <li>Curves and calculated columns that you define yourself. Until ours has them, you {{if ready}}can{{else}}will be able to{{end}} copy the numbers to a spreadsheet.</li>
 <li>Exporting the video with the tracks drawn on it.</li>
 <li>A library of shared videos and experiments, and pages of instructions that go with them.</li>
@@ -38,7 +37,7 @@ order: 3
 <ul>
 <li><strong>Uncertainty from the start.</strong> Each position, speed and acceleration has its own ±, worked out from how well the object could be placed in each frame. Tracker gives uncertainties for the curves it fits. We did not find them for each point in its public pages.</li>
 <li><strong>A simple start.</strong> You see only what you need to get from a video to a graph. Extra tools stay out of the way until you want them. Tracker can also hide features to make it simpler for beginners.</li>
-<li><strong>Asking when unsure.</strong> When ours is not certain it has the right object, it stops and says so. For free fall, throws, ramps and collisions, you may have to mark the object by hand, one click a frame. Tracker can stop on a poor match too, and lets you choose when.</li>
+<li><strong>Asking when unsure.</strong> Ours shows a circle for you to check before it follows anything. It stops when it cannot find the object, and marks places that may be wrong. It does not always notice a mistake, so you still have to check. Falls, throws, ramps and collisions <a href="/guides/#marking">often have to be marked by hand</a>. Tracker can stop on a poor match too, and lets you choose when.</li>
 </ul>
 
 <h2>Side by side</h2>
@@ -49,7 +48,7 @@ order: 3
 <tr><th scope="row">Source code</th><td>Open</td><td>Open</td></tr>
 <tr><th scope="row">To install</th><td>Windows, macOS, Linux</td><td>{{installs}}. Linux is planned for later</td></tr>
 <tr><th scope="row">In a browser</th><td>Yes, <a href="https://opensourcephysics.github.io/tracker-online/">Tracker Online</a></td><td>{{inBrowser}}</td></tr>
-<tr><th scope="row">Following an object</th><td>Automatic, or by hand</td><td>Automatic, or by hand. Falls, throws, ramps and collisions may have to be marked by hand</td></tr>
+<tr><th scope="row">Following an object</th><td>Automatic, or by hand</td><td>Automatic, or by hand. Falls, throws, ramps and collisions often have to be marked by hand</td></tr>
 <tr><th scope="row">Tilted cameras and wide-angle lenses</th><td>Can be corrected</td><td>Can be corrected</td></tr>
 <tr><th scope="row">Lines and curves fitted to a graph</th><td>Yes, including your own</td><td>Yes, a short list</td></tr>
 <tr><th scope="row">Your data</th><td>Says it collects no personal data</td><td>Collects none</td></tr>

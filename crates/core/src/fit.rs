@@ -61,7 +61,9 @@ pub enum Doubt {
     /// object. [`Project::analyse`](crate::project::Project::analyse) finds this, not the fit.
     ///
     /// The words also hold for something that really is at rest, or that only turns.
-    #[error("This object hardly moved in the picture. Is the circle round the right thing?")]
+    #[error(
+        "This object hardly moved in the picture. Is the circle round the right thing? If it lay still at first, check that all points are on it."
+    )]
     HardlyMoved,
     /// Something is wrong, and the parameters may mean little. Their uncertainties rest on
     /// the points scattering about the right curve, so here they can come out far too small
@@ -97,6 +99,14 @@ pub enum Doubt {
         "The uncertainty may be too small, because there are too few points to tell. Mark more points if you can. Long stretches on one side of the curve may mean it is the wrong shape. If you see that, try another curve."
     )]
     TooShort,
+    /// The height of a pendulum gives half the period of its swing. The value and its
+    /// uncertainty are right for the height. Only
+    /// [`Analysis::fit`](crate::analysis::Analysis::fit) can tell, as it also has the sideways
+    /// position.
+    #[error(
+        "For the period of the swing, plot the sideways position (x). The height goes up and down twice in each full swing, there and back, so this T is only half the period."
+    )]
+    TwiceEachSwing,
 }
 
 #[derive(Clone, Copy, Debug, Error, PartialEq, Eq)]

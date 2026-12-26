@@ -1,6 +1,7 @@
 //! Keys that work wherever the keyboard is, except in a text box.
 
 use super::dialogs::Dialog;
+use super::screen::Screen;
 use super::toolbox::Toolbox;
 use crate::model::{Aim, Desk, Request, Session, Step, Tool};
 use eframe::egui::{Context, Event, Key, KeyboardShortcut, Modifiers};
@@ -29,6 +30,16 @@ pub fn drop_held(ctx: &Context) {
     });
 }
 
+/// It was for a menu, and says nothing about a tool or about tracking.
+pub fn drop_escape(ctx: &Context) {
+    ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape));
+}
+
+/// It ended the typing in a box, and says nothing about marking by hand.
+pub fn drop_enter(ctx: &Context) {
+    ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Enter));
+}
+
 /// It works everywhere, as the window's own button does.
 pub fn quit(ctx: &Context, desk: &mut Desk) {
     if ctx.input_mut(|i| i.consume_shortcut(&QUIT)) {
@@ -36,7 +47,13 @@ pub fn quit(ctx: &Context, desk: &mut Desk) {
     }
 }
 
-pub fn act(ctx: &Context, desk: &mut Desk, dialog: &mut Option<Dialog>, tools: &mut Toolbox) {
+pub fn act(
+    ctx: &Context,
+    desk: &mut Desk,
+    dialog: &mut Option<Dialog>,
+    tools: &mut Toolbox,
+    screen: &Screen,
+) {
     let pressed = |keys: KeyboardShortcut| ctx.input_mut(|i| i.consume_shortcut(&keys));
     if pressed(OPEN) {
         desk.request(Request::AskWhatToOpen);
@@ -77,7 +94,7 @@ pub fn act(ctx: &Context, desk: &mut Desk, dialog: &mut Option<Dialog>, tools: &
     // These also mean something to whatever has the keyboard.
     if !ctx.egui_wants_keyboard_input() {
         if session.aim() == Aim::Object(Tool::Mark) && session.is_done(Step::Object) {
-            mend(ctx, session);
+            mend(ctx, session, screen);
         }
         travel(ctx, session);
     }
@@ -85,7 +102,14 @@ pub fn act(ctx: &Context, desk: &mut Desk, dialog: &mut Option<Dialog>, tools: &
 
 /// Keys for marking by hand. The arrows are taken here before they move through the
 /// clip.
-fn mend(ctx: &Context, session: &mut Session) {
+fn mend(ctx: &Context, session: &mut Session, screen: &Screen) {
+    // Moving a place says that it is right, which nobody can tell before a look at it, nor
+    // with a key held down since the one before. This has to ask before the presses are taken.
+    let is_repeat = |event: &Event| matches!(event, Event::Key { repeat: true, .. });
+    let is_held = ctx.input(|i| i.events.iter().any(is_repeat));
+    let here = session.frame();
+    let has_looked = screen.takes_answers(here) && !is_held;
+    let is_early = !has_looked && session.to_check().contains(&here);
     let count = |held, key| ctx.input_mut(|i| i.count_and_consume_key(held, key)) as f64;
     let along = |on, back| {
         let ten = count(Modifiers::SHIFT, on) - count(Modifiers::SHIFT, back);
@@ -95,7 +119,7 @@ fn mend(ctx: &Context, session: &mut Session) {
         along(Key::ArrowRight, Key::ArrowLeft),
         along(Key::ArrowDown, Key::ArrowUp),
     );
-    if by != Point::default() {
+    if by != Point::default() && !is_early {
         session.nudge(by);
     }
     if count(Modifiers::NONE, Key::Backspace) > 0.0 {
@@ -113,9 +137,9 @@ fn travel(ctx: &Context, session: &mut Session) {
     let one = count(Modifiers::NONE, Key::ArrowRight) - count(Modifiers::NONE, Key::ArrowLeft)
         + count(Modifiers::NONE, Key::PageDown)
         - count(Modifiers::NONE, Key::PageUp);
-    let last = session.clip.last();
+    let (start, last) = session.used_part();
     let end = if count(Modifiers::NONE, Key::Home) > 0 {
-        Some(0)
+        Some(start)
     } else if count(Modifiers::NONE, Key::End) > 0 {
         Some(last)
     } else {

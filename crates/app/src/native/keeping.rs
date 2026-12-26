@@ -28,6 +28,8 @@ pub enum Told {
     LeftBehind(Vec<LeftBehind>),
     OutOfReach(String),
     NotKept(String),
+    /// It works again.
+    Kept,
 }
 
 /// Do as ordered until the window closes.
@@ -90,7 +92,7 @@ struct Copies<'a> {
     let_go: Vec<(Version, WorkingCopy)>,
     /// While they are here, no other window is offered them.
     left_behind: BTreeMap<u64, Recoverable>,
-    /// Whether the last copy could not be written. That is told once.
+    /// Whether the last copy could not be written. Only a change of that is told.
     failed: bool,
 }
 
@@ -118,10 +120,10 @@ impl Copies<'_> {
                 .map_err(ProjectError::from)
                 .and_then(|copy| self.own.insert(copy).keep(project)),
         };
-        if let Err(why) = &result
-            && !self.failed
-        {
-            (self.tell)(Told::NotKept(why.to_string()));
+        match &result {
+            Err(why) if !self.failed => (self.tell)(Told::NotKept(why.to_string())),
+            Ok(()) if self.failed => (self.tell)(Told::Kept),
+            _ => {}
         }
         self.failed = result.is_err();
     }

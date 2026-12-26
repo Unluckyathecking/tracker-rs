@@ -1,12 +1,13 @@
 //! The picture on show.
 
-use super::asking::Pointing;
+use super::asking::{Pointing, SEEN, is_covered};
 use super::remarks::Headline;
 use super::shown::Shown;
+use super::speed::Other;
 use super::touch::Drag;
-use crate::model::{Pictures, Session, for_screen};
+use crate::model::{Aim, Pictures, Session, for_screen};
 use eframe::egui::{
-    ColorImage, Context, Event, Key, TextureHandle, TextureId, TextureOptions, Vec2, vec2,
+    ColorImage, Context, Event, Key, Rect, TextureHandle, TextureId, TextureOptions, Vec2, vec2,
 };
 use tracker_core::geom::Point;
 
@@ -16,12 +17,22 @@ pub struct Screen {
     /// The part of the video that the texture shows, in the video's pixels.
     covers: Vec2,
     shown: Option<usize>,
+    /// How long a place to check has been on show with its picture.
+    place: Shown,
+    /// Whether the button was down before that was long enough.
+    is_early: bool,
     /// Whether the clip has no picture for the frame on show.
     blank: bool,
     /// Where the keyboard points on the video, in its pixels.
     pub cross: Option<Point>,
+    /// What a click on the video meant when it was last drawn.
+    pub aim: Option<Aim>,
     /// The first end of a line, while the second is being chosen.
     pub first_end: Option<Point>,
+    /// The room that the picture had when it was last drawn.
+    pub room: Option<Rect>,
+    /// Where on the video the line is held, while it is moved as a whole.
+    pub line_grip: Option<Point>,
     /// The button is down on the video or on a handle there. The picture stays until it
     /// is let go, or the pointer would mean something in another one.
     pub is_held: bool,
@@ -31,19 +42,43 @@ pub struct Screen {
     pub strip: f32,
     /// How long the keyboard has been free for a yes.
     pub free: Shown,
+    /// Whether the button last went down to close a menu, or for the rest of a double click
+    /// that did. It then means nothing on the video.
+    pub closes: bool,
+    /// How long no menu has been open, once one was.
+    clear: Option<Shown>,
     /// What is being dragged with a tool from the list.
     pub drag: Option<Drag>,
     /// The length has just been drawn and needs a number.
     pub wants_length: bool,
     /// The box for the length has just been gone to, so typing replaces what it says.
     pub replaces_length: bool,
+    /// What is typed for the filming speed beside the tape, until it is taken.
+    pub speed: Option<Other>,
     /// Whether to show everything about the results, if the user has said so.
     pub detail: Option<bool>,
+    /// Whether the user wants the bar for places to check where it is optional.
+    pub checks: bool,
     /// What the strip above the video says of the results, if it does.
     pub headline: Option<Headline>,
 }
 
 impl Screen {
+    /// See what the button goes down for. Before anything is drawn, as the menu that a
+    /// click closes is gone by the time the video is.
+    pub fn watch_press(&mut self, ctx: &Context) {
+        let is_covered = is_covered(ctx);
+        if ctx.input(|i| i.pointer.any_pressed()) {
+            self.closes = is_covered || self.clear.is_some_and(|clear| !clear.is_seen());
+        }
+        if is_covered {
+            self.clear = Some(Shown::default());
+        } else if let Some(clear) = &mut self.clear {
+            let double = ctx.options(|options| options.input_options.max_double_click_delay);
+            clear.draw(ctx, double);
+        }
+    }
+
     /// The frame on show. Clicks belong to this one, even if another has been asked
     /// for.
     pub fn shown(&self) -> Option<usize> {
@@ -59,6 +94,27 @@ impl Screen {
     pub fn picture(&self) -> Option<(TextureId, Vec2)> {
         let texture = self.texture.as_ref().filter(|_| !self.blank)?;
         Some((texture.id(), self.covers))
+    }
+
+    /// Whether a press can be about the place to check in this frame, and not about the one
+    /// before it.
+    pub fn takes_answers(&self, frame: usize) -> bool {
+        self.is_ready(frame) && !self.blank && self.place.is_seen() && !self.is_early
+    }
+
+    /// Once everything has been drawn, count how long the place to check in this frame has
+    /// been on show. It begins again after another frame, a menu or a dialog.
+    pub fn watch_place(&mut self, ctx: &Context, frame: Option<usize>) {
+        let (is_down, is_pressed) = ctx.input(|i| (i.pointer.any_down(), i.pointer.any_pressed()));
+        // A click that waited can still be let go in a later drawing, and a button that is
+        // held may have gone down for the place before.
+        let was_early = self.is_early && !is_pressed;
+        self.is_early = is_down && (was_early || !self.place.is_seen());
+        if frame.is_some_and(|frame| self.is_ready(frame) && !self.blank) {
+            self.place.draw(ctx, SEEN);
+        } else {
+            self.place = Shown::default();
+        }
     }
 
     pub fn is_ready(&self, frame: usize) -> bool {
@@ -94,9 +150,11 @@ impl Screen {
             }
             self.covers = vec2(shown.covers.0 as f32, shown.covers.1 as f32);
             self.shown = Some(picture.frame);
+            self.place = Shown::default();
             self.blank = false;
         } else if pictures.has_none(frame) {
             self.shown = Some(frame);
+            self.place = Shown::default();
             self.blank = true;
         }
     }

@@ -52,7 +52,8 @@ fn clips(link: f64, rng: &mut Noise) -> Vec<(&'static str, Project)> {
     let mut beside = from_a_mark(&follow_linked(5..40, 0, link, rng));
     let mut other = TrackedObject::new("B");
     other.marks = follow_linked(0..40, 0, link, rng).into_iter().collect();
-    beside.objects.push(other);
+    // All count from the first in the list.
+    beside.objects.insert(0, other);
     vec![
         ("tracked from zero", from_a_mark(&whole)),
         ("tracked from zero, left out", left_out),

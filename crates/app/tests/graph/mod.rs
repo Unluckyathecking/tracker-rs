@@ -218,7 +218,7 @@ fn a_curve_that_misses_its_points_says_so_and_has_no_plus_or_minus() {
         assert!(person.sees("the uncertainties of these values are not known."));
         assert!(person.sees("Any error in the times, the length given for the scale"));
         assert!(person.sees("Try another curve, or fit only part of the motion."));
-        assert!(!person.sees("± gives a 95 % interval"));
+        assert!(!person.sees("± allows for small errors"));
         let other = spaced(text(&person, "Position at t = 0: y0 = "));
         assert!(other.ends_with(", uncertainty not known"), "{other}");
     }
@@ -291,7 +291,7 @@ fn a_curve_has_the_same_numbers_on_every_graph() {
 }
 
 /// Every shape on show, one by one.
-fn shapes(person: &Person<'_>) -> Vec<Shape> {
+pub fn shapes(person: &Person<'_>) -> Vec<Shape> {
     fn open(shape: &Shape, all: &mut Vec<Shape>) {
         match shape {
             Shape::Vec(shapes) => shapes.iter().for_each(|shape| open(shape, all)),
@@ -305,7 +305,7 @@ fn shapes(person: &Person<'_>) -> Vec<Shape> {
     all
 }
 
-fn graph_rect(person: &Person<'_>) -> Rect {
+pub fn graph_rect(person: &Person<'_>) -> Rect {
     let is_graph = |label: String| label.starts_with("Graph of");
     let graph = person
         .window
@@ -422,7 +422,10 @@ fn check(person: &Person<'_>, model: Model, kind: Kind) {
         (Kind::Acceleration, Way::Overall) => "Size of the acceleration (m s⁻²)",
     };
     let points = graph.dots.len();
-    let name = format!("Graph of {named} against time, {points} points");
+    // The sample falls fast, so all but the click are to be checked.
+    let to_check = session.to_check().len();
+    assert_eq!(to_check, session.object().marks.len() - 1, "{what}");
+    let name = format!("Graph of {named} against time, {points} points, {to_check} to check");
     assert!(
         person.window.query_by_label(&name).is_some(),
         "{what}: {name}"

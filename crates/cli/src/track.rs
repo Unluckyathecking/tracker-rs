@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf, absolute};
 use std::time::Instant;
 use tracker_core::calibration::Scale;
 use tracker_core::export::csv as csv_file;
-use tracker_core::follow::{FollowError, Run, TAKEN_BACK, Target};
+use tracker_core::follow::{FollowError, Run, TAKEN_BACK, Target, if_blurred_at_once};
 use tracker_core::geom::{Measured, Point};
 use tracker_core::kinematics::DEFAULT_WINDOW;
 use tracker_core::project::{Clip, ClipRange, FitChoice, Project, ProjectError, TrackedObject};
@@ -266,6 +266,7 @@ fn follow(video: &Video, project: &mut Project, options: &Options) -> Result<Opt
         why => anyhow!(shown(&why.to_string())),
     })?;
     let mut reached = start;
+    // The first frame without it, and why, if it has not been found since.
     let mut lost = None;
     let mut damaged = None;
     for step in run.by_ref() {
@@ -286,24 +287,31 @@ fn follow(video: &Video, project: &mut Project, options: &Options) -> Result<Opt
                 "Following an object of radius {:.1} px at {:.1}, {:.1}",
                 mark.radius, mark.pixel.x, mark.pixel.y
             )),
-            Ok(_) => {}
-            Err(why) => lost = Some(why),
+            Ok(_) => lost = None,
+            // Later reasons come from looking only where it is expected by then.
+            Err(why) => {
+                lost.get_or_insert((reached, why));
+            }
         }
         project.record(0, &step);
     }
     let led_nowhere = run.led_nowhere();
-    match lost {
-        Some(why) if run.gave_up() => {
-            note(&format!("Stopped at frame {reached}. {why}"));
-            let ask = project.check_before(0, reached);
-            if let Some(ask) = ask.filter(|_| !led_nowhere) {
-                note(&ask.words);
-            }
-        }
-        _ if reached < end && damaged.is_none() => note(&format!(
+    let ask = lost.and_then(|_| project.check_before(0, reached));
+    let ask = ask.filter(|_| !led_nowhere);
+    if let Some((from, why)) = lost {
+        note(&if run.gave_up() {
+            format!("Stopped at frame {reached}. {why}")
+        } else {
+            format!("Lost at frame {from}. {why}")
+        });
+    }
+    if let Some(ask) = &ask {
+        note(&ask.words);
+    }
+    if reached < end && damaged.is_none() && !run.gave_up() {
+        note(&format!(
             "Note: The video has no pictures after frame {reached}, though it lists more."
-        )),
-        _ => {}
+        ));
     }
     if led_nowhere {
         project.take_back_click(0, start);
@@ -311,5 +319,53 @@ fn follow(video: &Video, project: &mut Project, options: &Options) -> Result<Opt
             "{TAKEN_BACK} To mark it by hand, open the clip in the window."
         ));
     }
+    let blur = lost.and_then(|(from, why)| {
+        if led_nowhere {
+            if_blurred_at_once(why)
+        } else {
+            project.if_blurred(0, from, why)
+        }
+    });
+    if let Some(words) = blur {
+        note(words);
+    }
+    tell_of_others(project, ask.map_or(0, |ask| ask.frames.len()));
     Ok(damaged)
+}
+
+/// Say if there are more places to check than those just before the object was lost.
+fn tell_of_others(project: &Project, asked: usize) {
+    let count = project.to_check(0).len();
+    let reason = project.objects[0].reason();
+    if let Some(words) = reason.of_run().filter(|_| count > 0) {
+        note(&format!(
+            "{}: {words} Places that have not been checked: {count}.",
+            reason.label()
+        ));
+    } else if count > asked {
+        note(&not_checked(count));
+    }
+}
+
+fn not_checked(count: usize) -> String {
+    if count == 1 {
+        return "Warning: 1 place near where the object was lost has not been checked. \
+                It may be wrong."
+            .into();
+    }
+    format!(
+        "Warning: {count} places near where the object was lost have not been checked. \
+         Some may be wrong."
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::not_checked;
+
+    #[test]
+    fn one_place_is_told_as_one() {
+        assert!(not_checked(1).contains("1 place near") && not_checked(1).contains(" has not "));
+        assert!(not_checked(2).contains("2 places near") && not_checked(2).contains(" have not "));
+    }
 }

@@ -161,7 +161,7 @@ fn headings_divide_the_symbol_by_the_unit() {
         .iter()
         .map(Column::uncertainty_heading)
         .collect();
-    assert_eq!(spread, [None, Some("± y / m (95 %)".into()), None]);
+    assert_eq!(spread, [None, Some("± y / m".into()), None]);
     assert_eq!(with_unit("v", "m/s²"), "v / (m/s²)");
     assert_eq!(with_unit("n", ""), "n");
 }
@@ -266,7 +266,7 @@ fn a_column_says_where_an_uncertainty_is_not_known() {
     ] {
         let table = Table::new(vec![column(values)]).unwrap();
         let text = crate::export::clipboard(&table, Decimal::Point);
-        assert_eq!(text, format!("T / s\t± T / s (95 %)\n{rows}"));
+        assert_eq!(text, format!("T / s\t± T / s\n{rows}"));
     }
 }
 
@@ -282,4 +282,26 @@ fn a_row_to_check_keeps_its_mark_when_columns_and_rows_move() {
     assert!(!chosen.with_left_out(0, true).unwrap().any_to_check());
     let missing = sample().with_to_check(4, true);
     assert_eq!(missing, Err(TableError::NoSuchRow(4)));
+}
+
+#[test]
+fn a_table_of_several_objects_keeps_what_each_warns_of() {
+    let still = sample().with_doubts(vec![Doubt::HardlyMoved, Doubt::Linked]);
+    let lost = sample().with_to_check(2, true).unwrap();
+    let plain = sample();
+    let each = [("Wall", &still), ("Ball", &lost), ("Cart", &plain)];
+    let table = lost.clone().with_warnings_of(each);
+    let told = [
+        format!("Warning: Wall: {}", Doubt::HardlyMoved),
+        format!("Ball: {}", about_to_check(Reason::Lost)),
+    ];
+    let sorted = table.sorted_by(1, Direction::Up).unwrap();
+    let chosen = table.choose(&[2]).unwrap();
+    for table in [&table, &sorted, &chosen] {
+        assert_eq!(table.warnings_of_objects(), told);
+        assert_eq!(table.about_to_check(), None);
+    }
+    // With nothing to say of any, it still speaks for itself.
+    let table = lost.clone().with_warnings_of([("Cart", &plain)]);
+    assert_eq!(table.about_to_check(), Some(about_to_check(Reason::Lost)));
 }

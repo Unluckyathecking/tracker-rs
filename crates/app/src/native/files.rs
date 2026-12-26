@@ -38,12 +38,11 @@ impl Question {
             return;
         };
         if self.request.is_to_save() && self.clip != desk.opened() {
-            return desk.refuse_to_save(
-                "Not saved: the name was chosen for the clip that was open before.".into(),
-            );
+            return desk.refuse_name_for(self.clip);
         }
         match self.request {
             Request::AskWhatToOpen | Request::AskForVideo => desk.open_file(path),
+            Request::AskForAnother => desk.open_another(path),
             Request::AskWhereToSave | Request::AskWhereToSaveCopy => {
                 save(desk, path, PROJECT_ENDING, Desk::save_to)
             }
@@ -84,7 +83,7 @@ impl Dialogs {
                 let dialog = dialog.add_filter("Videos and projects", &all);
                 self.wait(question, dialog.pick_file(), ctx);
             }
-            Request::AskForVideo => {
+            Request::AskForVideo | Request::AskForAnother => {
                 let dialog = dialog.add_filter("Videos", &VIDEOS);
                 self.wait(question, dialog.pick_file(), ctx);
             }

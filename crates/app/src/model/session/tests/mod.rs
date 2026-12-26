@@ -4,14 +4,21 @@ use tracker_core::fit::Model;
 use tracker_core::follow::Circle;
 use tracker_core::track::Miss;
 
+mod another;
 mod asking;
 mod by_hand;
+mod distance;
 mod exports;
 mod following;
+mod line;
+mod objects;
+mod range;
+mod saved;
 mod settings;
 mod still;
 mod to_check;
 mod units;
+mod zero;
 
 fn set_length(s: &mut Session, text: &str) {
     s.draw_line(Point::new(50.0, 100.0), Point::new(50.0, 200.0));
@@ -114,7 +121,7 @@ fn a_new_line_changes_nothing_until_its_length_is_given() {
 }
 
 #[test]
-fn a_project_with_several_objects_keeps_them_all_and_says_so() {
+fn a_project_with_several_objects_keeps_them_all() {
     let mut opened = crate::model::testing::opened();
     for name in ["Cue ball", "Red"] {
         opened.project.objects.push(TrackedObject::new(name));
@@ -124,9 +131,8 @@ fn a_project_with_several_objects_keeps_them_all_and_says_so() {
     let mut s = Session::new(opened);
     assert_eq!((s.object().name.as_str(), s.frame()), ("Red", 5));
     assert_eq!(s.project(), &before);
-    let remarks = s.remarks();
-    let told = remarks.iter().find(|r| r.text.contains("\"Red\"")).unwrap();
-    assert!(!told.is_warning, "nothing is wrong");
+    let names: Vec<&str> = s.objects().iter().map(|o| o.name.as_str()).collect();
+    assert_eq!(names, ["Cue ball", "Red"]);
     s.use_tool(Some(Tool::Follow));
     follow(&mut s, 10, 20);
     assert_eq!(s.project().objects[0], before.objects[0]);

@@ -38,10 +38,11 @@ pub enum Job {
         picture: Yuv,
         at: Point,
     },
-    /// Follow what the circle holds from frame `start` on. Its marks get the number
-    /// `run`.
+    /// Follow what the circle holds from frame `start` to frame `end`. Its marks get the
+    /// number `run`.
     Follow {
         start: usize,
+        end: usize,
         circle: Circle,
         run: u32,
     },

@@ -173,6 +173,72 @@ fn another_unit_changes_the_numbers_and_not_the_lengths() {
     assert_eq!(s.unit(), Some(Unit::Millimetres));
 }
 
+/// All that has a unit and numbers: the columns of the table to save, and the graphs and
+/// curve of each object while it is chosen.
+fn shown(s: &mut Session) -> Vec<(String, String, Vec<Measured>)> {
+    let table = s.table_to_save();
+    let columns = table.columns().iter().map(|column| {
+        let cells = (0..column.len()).filter_map(|row| column.value(row));
+        let cells = cells.map(|cell| Measured::new(cell.value(), cell.half().unwrap_or(0.0)));
+        let name = column.label().to_owned();
+        (name, column.unit.clone(), cells.collect())
+    });
+    let mut all: Vec<_> = columns.collect();
+    for place in [0, 1] {
+        s.choose_object(place);
+        for kind in Kind::ALL {
+            s.draw(kind, Way::Up);
+            let graph = s.graph();
+            let others = s.other_dots().into_iter().flat_map(|(_, dots)| dots);
+            let dots = graph.dots.into_iter().chain(others);
+            let dots = dots.map(|dot| Measured::new(dot.value, dot.sigma));
+            all.push((format!("{kind:?} {place}"), graph.unit, dots.collect()));
+        }
+        let fit = s.fit().unwrap().1.as_ref().unwrap();
+        let unit = s.analysis().unit.clone();
+        all.push((format!("curve {place}"), unit, fit.parameters.to_vec()));
+    }
+    all
+}
+
+/// The unit belongs to the project, but each object has results of its own.
+#[test]
+fn another_unit_is_right_for_every_object() {
+    let mut s = objects::two();
+    s.draw(Kind::Position, Way::Up);
+    for place in [0, 1] {
+        s.choose_object(place);
+        s.set_curve(Some(Model::Parabola));
+    }
+    let (project, text) = (s.project().clone(), s.table_text());
+    let before = shown(&mut s);
+    s.change_unit(Unit::Centimetres);
+    let after = shown(&mut s);
+    assert_eq!(before.len(), after.len());
+    for ((name, unit, one), (_, new, more)) in before.iter().zip(&after) {
+        let (wanted, by) = if unit.starts_with('m') {
+            (format!("c{unit}"), 100.0)
+        } else {
+            (unit.clone(), 1.0)
+        };
+        assert_eq!((new, more.len()), (&wanted, one.len()), "{name}");
+        let same = one.iter().zip(more).all(|(a, b)| is_times(*b, *a, by));
+        assert!(same, "{name}: {one:?} {more:?}");
+    }
+
+    let centimetres = s.table_text();
+    let heading = centimetres.lines().next().unwrap();
+    for name in ["Object A", "Object B"] {
+        assert!(heading.contains(&format!("y ({name}) / cm")), "{heading}");
+    }
+    assert!(!heading.contains("/ m"), "{heading}");
+    assert_eq!(objects::reopened(&s).table_text(), centimetres);
+    s.undo();
+    assert_eq!((s.project(), s.table_text()), (&project, text));
+    s.redo();
+    assert_eq!(s.table_text(), centimetres);
+}
+
 #[test]
 fn the_unit_of_a_rectangle_can_be_changed_too() {
     let mut opened = opened();
@@ -215,4 +281,76 @@ fn a_unit_that_is_not_known_stays_as_it_is() {
             assert_eq!(s.project().calibration, before, "{unit}");
         }
     }
+}
+
+/// What the menu goes back to after each of these is typed over the one before.
+fn unit_after(texts: &[&str]) -> Unit {
+    let mut s = session();
+    for text in texts {
+        let before = std::mem::replace(&mut s.length_text, (*text).into());
+        s.retyped(&before);
+    }
+    s.length_unit
+}
+
+#[test]
+fn a_typed_unit_is_kept_for_the_next_number() {
+    use Unit::{Centimetres, Metres, Millimetres};
+    let cases: [(&[&str], Unit); 12] = [
+        (&["100 cm", "30"], Centimetres),
+        (&["100 cm", "", "3", "30"], Centimetres),
+        (
+            &["1", "10", "100", "100 ", "100 c", "100 cm", "3"],
+            Centimetres,
+        ),
+        // Deleting " mm" passes through "m", which nobody typed.
+        (&["100 mm", "100 m", "100 ", "100", "10"], Millimetres),
+        (&["100 mm", "100 m", "30"], Metres),
+        (&["100 cm", "100 mm", "3"], Millimetres),
+        (&["30 cm", "30 miles", "3"], Centimetres),
+        // The number is refused for its comma, but not the unit.
+        (&["1,000 mm", "1000"], Millimetres),
+        (&["1,000 cm", "1000"], Centimetres),
+        (&["1,000 mm", "1,000 m", "1,000", "1000"], Millimetres),
+        (&["100 cms", "30"], Centimetres),
+        // This passes through "m" too.
+        (
+            &["5 m", "5 mi", "5 millimetre", "5 millimetres", "3"],
+            Millimetres,
+        ),
+    ];
+    for (texts, unit) in cases {
+        assert_eq!(unit_after(texts), unit, "{texts:?}");
+    }
+}
+
+#[test]
+fn a_unit_from_the_menu_wins_over_one_after_a_refused_number() {
+    let mut s = session();
+    s.length_text = "1,000 mm".into();
+    s.retyped("");
+    s.choose_unit(Unit::Centimetres);
+    assert_eq!(s.length_text, "1,000");
+    s.length_text = "1000".into();
+    s.retyped("1,000");
+    assert_eq!(s.typed_length(), Ok((1000.0, Unit::Centimetres)));
+}
+
+#[test]
+fn only_another_unit_for_the_same_number_is_asked_about() {
+    let mut s = session();
+    let asked = |s: &Session| s.same_number();
+    s.draw_line(Point::new(50.0, 100.0), Point::new(50.0, 200.0));
+    s.length_text = "1 cm".into();
+    assert_eq!(asked(&s), None);
+    set_length(&mut s, "1");
+    s.go_to(Step::Length);
+    assert_eq!(asked(&s), None);
+    s.choose_unit(Unit::Centimetres);
+    assert_eq!(asked(&s), Some(("1 m".into(), "1 cm".into())));
+    s.length_text = "100".into();
+    assert_eq!(asked(&s), None);
+    s.length_text = "1 cm".into();
+    s.draw_line(Point::new(0.0, 0.0), Point::new(90.0, 0.0));
+    assert_eq!(asked(&s), None);
 }

@@ -2,11 +2,12 @@
 
 use super::Analysis;
 use super::runs::in_hundredths;
+use crate::calibration::{Calibration, Scale};
 use crate::fit::Fit;
 use crate::geom::Measured;
 use crate::kinematics::State;
 use crate::project::FitChoice;
-use crate::table::{Coverage, about_to_check};
+use crate::table::{Coverage, Tilt, about_spread, about_to_check, beyond_spread};
 
 /// Something that can be drawn against time.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -98,15 +99,29 @@ pub fn unit(length: &str, lengths: i32, seconds: i32) -> String {
     }
 }
 
+pub(super) fn tilt(calibration: &Calibration) -> Tilt {
+    match calibration.scale {
+        Some(Scale::Rectangle { .. }) => Tilt::Corrected,
+        _ if calibration.along_marks_uncertainty().is_some() => Tilt::AlongRuler,
+        _ => Tilt::NotCorrected,
+    }
+}
+
 impl Analysis {
-    /// What the uncertainties in [`Analysis::table`] stand for.
+    /// What the uncertainties in [`Analysis::table`] stand for. Show the notes with it.
     pub fn about_uncertainties(&self) -> String {
-        let about = format!("± gives a 95 % interval.{}", self.about_table());
+        let about = about_spread(self.tilt) + &self.about_table();
         if self.rows.iter().any(|row| row.to_check) {
-            format!("{about} {}", about_to_check())
+            format!("{about} {}", about_to_check(self.reason))
         } else {
             about
         }
+    }
+
+    /// The part of [`Analysis::about_uncertainties`] and [`Analysis::about_fit`] that can
+    /// wait until it is asked for, where there is little room.
+    pub fn beyond_uncertainties(&self) -> String {
+        beyond_spread(self.tilt)
     }
 
     fn about_table(&self) -> String {
@@ -116,9 +131,15 @@ impl Analysis {
     /// The same without what ± means, and in one line. [`Analysis::table`] carries it.
     pub fn coverage(&self) -> Coverage {
         let tracking = self.if_tracking_is_off().unwrap_or_default();
+        // The notes are not in a file that is made from the table.
+        let doubt = self.distance_doubt.as_deref().unwrap_or_default();
+        let brief = format!("{doubt} {} {tracking}", self.not_covered);
         Coverage {
-            full: self.about_table().trim_start().to_owned(),
-            brief: format!("{} {tracking}", self.not_covered).trim().to_owned(),
+            tilt: self.tilt,
+            full: format!("{doubt}{}", self.about_table())
+                .trim_start()
+                .to_owned(),
+            brief: brief.trim().to_owned(),
         }
     }
 
@@ -150,7 +171,7 @@ impl Analysis {
             some => format!(" The scale cannot change {some}, so its error is not in {them}."),
         };
         let about = self.about(&names(with, "and"), &without);
-        format!("± gives a 95 % interval.{about}")
+        about_spread(self.tilt) + &about
     }
 
     /// What the uncertainties of objects that were tracked don't cover, although they allow
@@ -168,13 +189,13 @@ impl Analysis {
         let scale = if !self.marked.is_empty() {
             // A corrected lens can change phases and periods too.
             format!(
-                " It includes the error of placing the marks on the ruler, which shifts many \
+                " ± includes the error of placing the marks on the ruler, which shifts many \
                  values together. {}",
                 self.not_covered
             )
         } else if self.scale_error > 0.0 {
             format!(
-                " For {with} it includes the error of placing the scale, which shifts them all \
+                " For {with} ± includes the error of placing the scale, which shifts them all \
                  together. {}{without}",
                 self.not_covered
             )

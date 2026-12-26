@@ -7,10 +7,15 @@ mod asking;
 mod canvas;
 mod chart;
 mod dialogs;
+mod distance;
+mod dots;
 mod given;
 mod header;
 mod keys;
+mod length_line;
 mod lens;
+mod looks;
+mod objects;
 mod overlay;
 mod prompt;
 mod question;
@@ -22,8 +27,10 @@ mod signs;
 mod speed;
 pub mod theme;
 mod timeline;
+mod to_check;
 mod toolbox;
 mod touch;
+mod trim;
 mod units;
 mod video;
 mod view;
@@ -32,7 +39,7 @@ mod widgets;
 
 pub use canvas::{Canvas, Grip};
 
-use crate::model::{Desk, Engine, Pictures, Step};
+use crate::model::{Desk, Engine, Pictures, Session, Step};
 use crate::tools::{self, Plugin};
 use dialogs::Dialog;
 use eframe::egui::{CentralPanel, Color32, Context, Frame, Panel, Ui};
@@ -118,7 +125,12 @@ impl Window {
 
     pub fn ui(&mut self, ui: &mut Ui) {
         self.take_files(ui);
+        // Drawing it closes it, and does not take the key.
+        let has_menu = asking::is_covered(ui.ctx());
+        let was_typing = ui.ctx().text_edit_focused();
+        self.screen.watch_press(ui.ctx());
         keys::drop_held(ui.ctx());
+        widgets::drop_long_pastes(ui);
         if theme::is_short(ui) {
             theme::tighten(ui);
         }
@@ -136,13 +148,24 @@ impl Window {
             || self.desk.missing().is_some()
             || !self.desk.offered().is_empty();
         dialogs::show(ui.ctx(), &mut self.desk, &mut self.dialog, &mut self.tools);
+        if has_menu {
+            keys::drop_escape(ui.ctx());
+        }
+        if was_typing {
+            keys::drop_enter(ui.ctx());
+        }
         if !asking {
             if let Some(session) = self.desk.session_mut() {
                 asking::answer(ui.ctx(), session, &self.screen);
             }
-            keys::act(ui.ctx(), &mut self.desk, &mut self.dialog, &mut self.tools);
+            let (dialog, tools) = (&mut self.dialog, &mut self.tools);
+            keys::act(ui.ctx(), &mut self.desk, dialog, tools, &self.screen);
         }
         asking::watch_keyboard(ui.ctx(), &mut self.screen, !asking);
+        let is_covered = asking || asking::is_covered(ui.ctx());
+        let to_judge = self.desk.session().filter(|_| !is_covered);
+        let to_judge = to_judge.and_then(Session::place_to_judge);
+        self.screen.watch_place(ui.ctx(), to_judge);
         self.tell_tools();
     }
 
@@ -158,7 +181,8 @@ impl Window {
         let Some(session) = self.desk.session_mut() else {
             return;
         };
-        timeline::show(ui, session, &self.screen);
+        timeline::show(ui, session, &mut self.screen);
+        to_check::bar(ui, session, &self.screen);
         let width = ui.available_width();
         let margin = if theme::is_short(ui) { 5 } else { 12 };
         let card = Frame::new()

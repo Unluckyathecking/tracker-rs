@@ -1,18 +1,25 @@
 //! The program as a user runs it.
 
+mod blurred;
+mod lost;
 mod same;
 mod still;
 mod strangers;
+mod stretch;
 
 use std::fs;
+use std::ops::Range;
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
+use tracker_core::analysis::{AboutLine, Distance};
 use tracker_core::calibration::Scale;
 use tracker_core::demo;
 use tracker_core::fit::Model;
 use tracker_core::geom::Point;
 use tracker_core::image::Yuv;
-use tracker_core::project::{Axis, BEFORE_A_MISS, Clip, FitChoice, Mark, Project, TrackedObject};
+use tracker_core::project::{
+    Axis, BEFORE_A_MISS, Clip, FAST, FitChoice, Mark, Project, TrackedObject,
+};
 use tracker_core::synth::{Pose, Scene};
 use tracker_core::video::{Codec, encode};
 
@@ -152,8 +159,8 @@ fn from_sample_clip_to_g_and_a_table() {
 
     // What each ± covers, beside the curve and with the table.
     let covers = [
-        "For lengths, speeds and accelerations it",
-        "For y0, v0 and a it",
+        "For lengths, speeds and accelerations ±",
+        "For y0, v0 and a ±",
         "If tracking is off the same way for several frames, values may be less certain than stated.",
     ];
     assert!(
@@ -404,6 +411,24 @@ fn a_project_with_several_objects_needs_a_choice() {
     assert_eq!(height("two", "--object", "Blue"), "-100");
     assert_eq!(height("two", "--object-number", "2"), "-100");
 
+    // Seen before the first of them was, which leaves that one's numbers alone.
+    let mut late = made_up(&["Red", "Blue"]);
+    late.objects[0].marks.retain(|frame, _| *frame >= 2);
+    folder.save("late", &late);
+    let times = |object: &str| -> Vec<f64> {
+        let table = folder.works(&["export", "late", "--object", object]);
+        let rows = table.results.lines().skip(1);
+        rows.map(|row| row.split(',').nth(2).unwrap().parse().unwrap())
+            .collect()
+    };
+    let is_near = |times: &[f64], real: &[f64]| {
+        assert_eq!(times.len(), real.len());
+        let mut pairs = times.iter().zip(real);
+        assert!(pairs.all(|(a, b)| (a - b).abs() < 1e-6), "{times:?}");
+    };
+    is_near(&times("Red"), &[0.0, 0.04, 0.08]);
+    is_near(&times("Blue"), &[-0.08, -0.04, 0.0, 0.04, 0.08]);
+
     folder.save("same", &made_up(&["Bob's", "Bob's"]));
     let said = folder.fails(1, &["export", "same", "--object", "Bob's"]);
     assert!(said.contains("\n  2  \"Bob's\""), "{said}");
@@ -459,35 +484,73 @@ fn positions_alone_need_no_warning_about_speeds() {
     }
 }
 
-#[test]
-fn places_near_a_loss_are_to_check_until_confirmed() {
-    let folder = Folder::new("lost");
+/// A clip of a ball that rolls along, except that it is not there in some frames.
+fn write_rolling(folder: &Folder, name: &str, gone: Range<u64>) {
     let pictures = (0..40).map(|k| {
-        // It rolls along, and then it is not there.
-        let x = if k < 20 {
-            100.0 + 5.0 * k as f64
-        } else {
+        let x = if gone.contains(&k) {
             -500.0
+        } else {
+            100.0 + 5.0 * k as f64
         };
         let centre = Point::new(x, 200.0);
         Scene::default().render(Pose { centre, angle: 0.0 }, k)
     });
-    encode(
-        &folder.0.join("a.mkv"),
-        30.0,
-        Codec::Lossless,
-        None,
-        pictures,
-    )
-    .unwrap();
-    let unsure = "Some may be wrong, and the ± does not allow for that.";
+    encode(&folder.0.join(name), 30.0, Codec::Lossless, None, pictures).unwrap();
+}
+
+#[test]
+fn an_object_found_again_leaves_places_to_check() {
+    let folder = Folder::new("again");
+    write_rolling(&folder, "a.mkv", 15..18);
+    let track = "track a.mkv --at 100,200 --project a";
+    let said = folder.works(&track.split(' ').collect::<Vec<_>>()).notes;
+    let project = Project::open(&folder.0.join("a")).unwrap();
+    let count = project.to_check(0).len();
+    // Those before it was gone, and all from where it was found again.
+    assert!(count > BEFORE_A_MISS + 10, "{count}: {said}");
+    assert!(!said.contains("Stopped"), "{said}");
+    let warning = format!(
+        "Warning: {count} places near where the object was lost have not been checked. \
+         Some may be wrong."
+    );
+    assert_eq!(said.matches(&warning).count(), 1, "{said}");
+}
+
+#[test]
+fn every_place_of_a_fast_object_is_to_check() {
+    let folder = Folder::with_clip("fast");
+    let said = folder.works(&with(&["--fit", "y=parabola", "--project", "a"]));
+    let project = Project::open(&folder.0.join("a")).unwrap();
+    // All but the click.
+    let count = demo::FRAMES - 1;
+    assert_eq!(project.to_check(0).len(), count);
+    let warning = format!("Note: {FAST} Places that have not been checked: {count}.");
+    assert_eq!(said.notes.matches(&warning).count(), 1, "{}", said.notes);
+    assert!(said.results.contains(FAST), "{}", said.results);
+    let all = said.notes + &said.results;
+    assert!(!all.contains("was lost"), "{all}");
+}
+
+#[test]
+fn places_near_a_loss_are_to_check_until_confirmed() {
+    let folder = Folder::new("lost");
+    write_rolling(&folder, "a.mkv", 20..40);
+    let unsure = "Some may be wrong, and the uncertainty does not allow for that.";
     let ask = format!("Check the last {BEFORE_A_MISS} places before this. {unsure}");
     let warning = format!("Warning: The curve uses {BEFORE_A_MISS} unchecked places. {unsure}");
     let track = "track a.mkv --at 100,200 --fit x=line --project a";
-    let said = folder.works(&track.split(' ').collect::<Vec<_>>()).notes;
+    let all = folder.works(&track.split(' ').collect::<Vec<_>>());
+    // Straight under the numbers, even if only the results are kept.
+    assert!(
+        all.results.ends_with(&format!("\n{warning}\n")),
+        "{}",
+        all.results
+    );
+    let said = all.notes;
     let mut after = said.lines().skip_while(|line| !line.starts_with("Stopped"));
     assert_eq!(after.nth(1), Some(ask.as_str()), "{said}");
-    assert_eq!(said.matches(&warning).count(), 1, "{said}");
+    // Those places were just pointed out.
+    assert!(!said.contains("near where the object was lost"), "{said}");
 
     let mut project = Project::open(&folder.0.join("a")).unwrap();
     project.confirm(0, &project.to_check(0));
@@ -502,6 +565,46 @@ fn places_near_a_loss_are_to_check_until_confirmed() {
         );
         let columns = said.results.matches(",\"Check this place\",").count();
         assert_eq!(columns, times, "{}", said.results);
+    }
+}
+
+/// It is typed in the window, and wrong lengths are as wrong here.
+#[test]
+fn a_line_at_another_distance_is_said_of_every_result() {
+    let folder = Folder::new("distance");
+    let mut project = made_up(&["Ball"]);
+    project.calibration.scale = Some(Scale::Line {
+        a: Point::new(0.0, 0.0),
+        b: Point::new(100.0, 0.0),
+        length: 1.0,
+    });
+    let mut save = |file: &str, distance, fit| {
+        let hidden = false;
+        let about = AboutLine { hidden, distance };
+        project.set_part(AboutLine::KEY, &about).unwrap();
+        project.objects[0].fit = fit;
+        folder.save(file, &project);
+    };
+    let line = FitChoice {
+        axis: Axis::X,
+        model: Model::Line,
+        between: None,
+    };
+    let (far, motion) = (2.5, 2.0);
+    let nearer = Distance::Other { line: far, motion };
+    save("no", nearer, None);
+    save("no with a curve", nearer, Some(line));
+    save("yes", Distance::Same, Some(line));
+    let doubt = "Every length is too large: divide it by about 1.25.";
+    let general = "nearer to the camera or further away";
+    for (file, times) in [("no", 1), ("no with a curve", 1), ("yes", 0)] {
+        let said = folder.works(&["export", file]);
+        let csv = format!("{file}.csv");
+        folder.works(&["export", file, "--csv", &csv]);
+        for text in [&said.notes, &said.results, &folder.read(&csv)] {
+            assert_eq!(text.matches(doubt).count(), times, "{file}: {text}");
+            assert_eq!(text.contains(general), times == 1, "{file}: {text}");
+        }
     }
 }
 
@@ -562,4 +665,44 @@ fn very_small_results_are_not_shown_as_zero() {
     let speed = speed.unwrap();
     assert!(speed.starts_with("(2.5"), "{said}");
     assert!(speed.ends_with(") × 10⁻⁹ m/s"), "{said}");
+}
+
+/// Its height goes up and down twice in each swing, and a sine wave through it looks right.
+#[test]
+fn the_height_of_a_pendulum_sends_you_to_its_sideways_position() {
+    const PERIOD: f64 = 1.6;
+    let folder = Folder::new("swing");
+    // A quarter of a radian to each side, on a string of 320 pixels.
+    let bob = |k: u64| {
+        let angle = 0.25 * (std::f64::consts::TAU * k as f64 / 30.0 / PERIOD).cos();
+        Point::new(320.0 + 320.0 * angle.sin(), 60.0 + 320.0 * angle.cos())
+    };
+    let pose = |k| Pose {
+        centre: bob(k),
+        angle: 0.0,
+    };
+    let pictures = (0..90).map(|k| Scene::default().render(pose(k), k));
+    let clip = folder.0.join("a.mkv");
+    encode(&clip, 30.0, Codec::Lossless, None, pictures).unwrap();
+    let start = bob(0);
+    let at = format!("{:.0},{:.0}", start.x, start.y);
+    let warning = "Warning: For the period of the swing, plot the sideways position (x). ";
+    for (axis, period, times) in [("y", PERIOD / 2.0, 1), ("x", PERIOD, 0)] {
+        let fit = format!("{axis}=sine");
+        let track = [
+            "track", "a.mkv", "--at", &at, "--fit", &fit, "--csv", "a.csv",
+        ];
+        let said = folder.works(&track);
+        let found = said
+            .results
+            .lines()
+            .find_map(|line| line.strip_prefix("  T = "));
+        let found = found.unwrap().trim_start_matches('(');
+        let end = found.find(|c: char| c != '.' && !c.is_ascii_digit());
+        let found: f64 = found[..end.unwrap()].parse().unwrap();
+        assert!((found - period).abs() < 0.01, "{axis}: {}", said.results);
+        assert_eq!(said.notes.matches(warning).count(), times, "{}", said.notes);
+        assert_eq!(folder.read("a.csv").matches(warning).count(), times);
+        fs::remove_file(folder.0.join("a.csv")).unwrap();
+    }
 }

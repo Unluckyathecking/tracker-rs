@@ -12,14 +12,16 @@ mod saving;
 mod speed;
 mod steps;
 mod stuck;
+mod to_check;
 mod trust;
+mod typing;
 mod writing;
 
 use clips::phone;
 use eframe::egui::{Key, Modifiers, Role, Vec2, pos2};
 use egui_kittest::kittest::Queryable;
 use person::sample::{go_to, graph_the_sample, open_sample};
-use person::{LAPTOP, LAPTOP_AT_200, Person};
+use person::{LAPTOP, LAPTOP_AT_200, Person, SMALLEST};
 use std::path::{Path, PathBuf};
 use std::thread::sleep;
 use std::time::{Duration, Instant};
@@ -293,8 +295,10 @@ fn the_graph_leads_back_to_the_video() {
     person.click_on_video(at);
     let marks = &person.session().object().marks;
     assert!(marks[&frame].run.is_none() && marks[&frame].pixel.distance(at) < 1.0);
-    let every = person.session().every();
-    assert_eq!(person.session().frame(), frame + every);
+    // It moved fast, so the next one is to be checked too.
+    let to_check = person.session().to_check();
+    let next = to_check.iter().find(|next| **next > frame);
+    assert_eq!(Some(&person.session().frame()), next);
     person.click("Done");
 }
 
@@ -343,7 +347,10 @@ fn the_graph_is_large_enough_on_a_small_screen() {
         person.click_the_circle_at(demo::pixel(0.0));
         person.wait("tracking to end", |p| p.is_tracked());
         person.click("Parabola");
-        person.find("No scale is set, so lengths are in pixels.");
+        // With the note that it moved fast, both of them in sight.
+        let told = "No scale is set, so lengths are in pixels. Note: This object moved fast for its size, so some places may be wrong.";
+        let told = person.window.get_by_label_contains(told).rect();
+        assert!(person.window.ctx.content_rect().contains_rect(told));
         heights.push((scale, "a warning", scale * person.graph_height()));
     }
     println!("{heights:#?}");
@@ -373,7 +380,7 @@ fn more_detail_says_nothing_twice_and_keeps_each_number_on_one_line() {
         person.wait("tracking to end", |p| p.is_tracked());
         let window = &person.window;
         // What ± stands for is the only thing there is to say.
-        assert_eq!(person.sees("± gives a 95 % interval."), size == LAPTOP);
+        assert_eq!(person.sees("± allows for small errors"), size == LAPTOP);
         window.get_by_label("More detail");
         // There is no room for all of it beside the buttons in the smaller window.
         let hint = window.query_by_label("Click a point to see that moment.");

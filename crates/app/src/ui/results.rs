@@ -1,14 +1,15 @@
 //! Under the graph: the best-fit curve, its numbers, and what to be wary of.
 
+use super::objects;
 use super::remarks::{Headline, say};
 use super::screen::Screen;
 use super::theme::{is_short, palette};
-use super::widgets::fits;
+use super::widgets::{fits, whole_number};
 use crate::model::{
     Kind, Remark, Session, curve_hint, curve_name, equation, main_parameter, parameters,
 };
 use eframe::egui::{
-    Button, Color32, FontId, RichText, ScrollArea, Slider, TextStyle, Ui, Vec2,
+    Button, Color32, FontId, Id, RichText, ScrollArea, Slider, TextStyle, Ui, UiBuilder, Vec2,
     containers::menu::MenuButton, vec2,
 };
 use tracker_core::fit::{Fit, Model};
@@ -30,11 +31,17 @@ const NAMED: f32 = 440.0;
 
 const MORE_DETAIL: &str = "More detail";
 
-pub fn show(ui: &mut Ui, session: &mut Session, screen: &mut Screen, room: f32) {
+/// There is `room` for the graph and this. The `names` of several objects have taken some
+/// already, which comes from the details too, so that they cost the graph nothing.
+pub fn show(ui: &mut Ui, session: &mut Session, screen: &mut Screen, room: f32, names: f32) {
+    let room = room + names;
     let top = ui.cursor().top();
     curves(ui, session);
     let remarks = session.remarks();
     let open = screen.detail.unwrap_or(room > ROOMY);
+    // The names of several objects leave no room for all of it. The button gives the rest.
+    let in_brief = session.has_several() && screen.detail.is_none();
+    let shows_all = open && !in_brief;
     // Unless the strip above the video has room for it.
     let here = match &screen.headline {
         Some(_) => None,
@@ -43,19 +50,25 @@ pub fn show(ui: &mut Ui, session: &mut Session, screen: &mut Screen, room: f32) 
     let headline = screen.headline.as_ref().or(here.as_ref());
     let cut = headline.is_some_and(|headline| headline.is_cut);
     let mut has_button = has_detail(session, &remarks, cut);
+    let is_told = |remark: &Remark| headline.is_some_and(|headline| headline.tells(remark));
+    let rest = remarks.iter().filter(|remark| cut || !is_told(remark));
+    let rest: Vec<&Remark> = rest.collect();
     ui.horizontal_wrapped(|ui| {
         main_number(ui, session);
         // After a long number it would take a row of its own from the graph.
         let can_go_below = is_short(ui) && here.is_some();
         if has_button && (!can_go_below || has_room_for_button(ui)) {
-            more_detail(ui, screen, open);
+            more_detail(ui, screen, shows_all);
             has_button = false;
         }
     });
     if let Some(headline) = here {
         if has_button {
             ui.horizontal(|ui| {
-                more_detail(ui, screen, open);
+                // A little more room for the words can save a line, which the graph gets.
+                ui.spacing_mut().button_padding.x = 4.0;
+                ui.spacing_mut().item_spacing.x = 5.0;
+                more_detail(ui, screen, shows_all);
                 headline.show(ui);
             });
         } else {
@@ -66,19 +79,18 @@ pub fn show(ui: &mut Ui, session: &mut Session, screen: &mut Screen, room: f32) 
         left_out(ui, session);
     }
     if open {
-        let from = if cut { 0 } else { 1 };
-        let rest = remarks.get(from..).unwrap_or_default();
         let is_asked_for = screen.detail == Some(true);
-        let height = room_for_detail(ui, room, ui.cursor().top() - top, is_asked_for);
-        detail(ui, session, rest, height);
+        let above = ui.cursor().top() - top + names;
+        let height = room_for_detail(ui, room, above, is_asked_for);
+        detail(ui, session, &rest, height, in_brief);
     }
 }
 
-/// Shows the explanations, or hides them again.
-fn more_detail(ui: &mut Ui, screen: &mut Screen, open: bool) {
-    let button = Button::selectable(open, RichText::new(MORE_DETAIL).small());
+/// Shows all the explanations, or hides them again.
+fn more_detail(ui: &mut Ui, screen: &mut Screen, shows_all: bool) {
+    let button = Button::selectable(shows_all, RichText::new(MORE_DETAIL).small());
     if ui.add(button.frame_when_inactive(true)).clicked() {
-        screen.detail = Some(!open);
+        screen.detail = Some(!shows_all);
     }
 }
 
@@ -118,7 +130,7 @@ fn has_detail(session: &Session, remarks: &[Remark], cut: bool) -> bool {
 
 /// What explains the numbers. It scrolls if there is little room, so that the graph
 /// keeps the rest.
-fn detail(ui: &mut Ui, session: &mut Session, remarks: &[Remark], height: f32) {
+fn detail(ui: &mut Ui, session: &mut Session, remarks: &[&Remark], height: f32, in_brief: bool) {
     // A deeper one would dim the only line that shows in a short window.
     ui.spacing_mut().scroll.fade.size = 6.0;
     ScrollArea::vertical()
@@ -132,12 +144,21 @@ fn detail(ui: &mut Ui, session: &mut Session, remarks: &[Remark], height: f32) {
             if let Some((axis, Ok(fit))) = session.fit() {
                 other_numbers(ui, session, fit, axis);
             }
-            let about = session.about_uncertainties();
+            let about = match in_brief {
+                true => session.about_uncertainties_in_brief(),
+                false => session.about_uncertainties(),
+            };
             if !about.is_empty() {
                 say(ui, &about, false);
             }
+            if let Some(from) = session.measured_from() {
+                say(ui, from, false);
+            }
             if session.kind() != Kind::Position {
-                smoothing(ui, session);
+                // Or a click on a curve, which adds numbers above this, would lose what
+                // was typed here.
+                let same = UiBuilder::new().scope_id(Id::unique("smoothing"));
+                ui.scope_builder(same, |ui| smoothing(ui, session));
             }
         });
 }
@@ -145,7 +166,8 @@ fn detail(ui: &mut Ui, session: &mut Session, remarks: &[Remark], height: f32) {
 fn curves(ui: &mut Ui, session: &mut Session) {
     let chosen = session.curve_chosen().map(|f| f.model);
     let can = session.way().axis().is_some() && session.is_settled();
-    ui.horizontal(|ui| {
+    let is_narrow = objects::is_narrow(ui);
+    let has_room = ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = 5.0;
         ui.label("Best fit");
         for model in COMMON {
@@ -168,7 +190,16 @@ fn curves(ui: &mut Ui, session: &mut Session) {
                 }
             });
         });
+        // A row that is wider than its place would push what is under it out of sight.
+        let has_room = ui.available_width() >= ui.spacing().interact_size.x;
+        if is_narrow && has_room {
+            objects::add_to_one(ui, session, false);
+        }
+        has_room
     });
+    if is_narrow && !has_room.inner {
+        objects::add_to_one(ui, session, false);
+    }
 }
 
 fn curve(ui: &mut Ui, can: bool, model: Model, chosen: bool) -> bool {
@@ -253,6 +284,9 @@ fn smoothing(ui: &mut Ui, session: &mut Session) {
     ui.horizontal(|ui| {
         let slider = Slider::new(&mut window, MIN_WINDOW..=MAX_WINDOW)
             .step_by(2.0)
+            .custom_parser(whole_number)
+            // Or "1" would count on the way to "15".
+            .update_while_editing(false)
             .text("points smoothed together");
         let slider = ui
             .add_enabled(session.is_settled(), slider)

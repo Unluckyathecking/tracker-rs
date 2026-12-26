@@ -7,7 +7,7 @@ use crate::model::{Job, Pictures};
 use tracker_core::follow::Circle;
 use tracker_core::geom::Point;
 use tracker_core::project::Mark;
-use tracker_core::track::{Guess, Object};
+use tracker_core::track::{Guess, Miss, Object};
 
 /// A click this share of the radius outside an outline still means it.
 const NEAR: f64 = 0.35;
@@ -21,7 +21,7 @@ pub(super) struct Asking {
     /// computer never has a row of them to do.
     under_way: Option<u64>,
     question: Option<Question>,
-    /// Questions asked so far.
+    /// Grows with each question, and when nothing is asked any more.
     questions: u64,
     /// The circle being drawn.
     circle: Option<(Point, f64)>,
@@ -58,7 +58,7 @@ enum Kind {
     Is(Choice),
     Draw,
     /// Tracking lost the object at once with this circle.
-    DrawAgain(Point, f64),
+    DrawAgain(Point, f64, Miss),
 }
 
 /// Whether the outline on show is the object.
@@ -84,6 +84,10 @@ impl Choice {
 impl Session {
     /// The pointer rests here, so look for a circle to show.
     pub fn look_at(&mut self, frame: usize, at: Point) {
+        if !self.is_in_part(frame) {
+            self.look_away();
+            return;
+        }
         let is_known = |p: &Place| p.is_click || (p.frame == frame && p.at == at);
         if !self.asking.place.as_ref().is_some_and(is_known) {
             self.look_for(frame, at, false, Look::Wanted);
@@ -182,6 +186,10 @@ impl Session {
     /// what would.
     pub(super) fn ask_about(&mut self, frame: usize, at: Point) {
         self.pause();
+        if !self.is_in_part(frame) {
+            self.show_nearest_used(frame);
+            return;
+        }
         let known = self.asking.place.take();
         let known = known.filter(|p| p.frame == frame && p.at == at);
         self.stop_asking();
@@ -203,7 +211,6 @@ impl Session {
 
     fn open(&mut self, frame: usize, at: Option<Point>, kind: Kind) {
         self.stop_asking();
-        self.asking.questions += 1;
         self.asking.question = Some(Question { frame, at, kind });
     }
 
@@ -217,9 +224,10 @@ impl Session {
     }
 
     /// The object was lost at once with the circle of this mark, which is gone again.
-    pub(super) fn ask_again(&mut self, frame: usize, clicked: Mark) {
+    pub(super) fn ask_again(&mut self, frame: usize, clicked: Mark, why: Miss) {
         self.show(frame);
-        self.open(frame, None, Kind::DrawAgain(clicked.pixel, clicked.radius));
+        let again = Kind::DrawAgain(clicked.pixel, clicked.radius, why);
+        self.open(frame, None, again);
     }
 
     /// The question in the frame asked for.
@@ -238,7 +246,8 @@ impl Session {
         self.asking.question.as_ref()?.at
     }
 
-    /// Grows with each question, so that a new one can be told from the one before.
+    /// Grows with each question and when one is dropped, so that an answer to one before can
+    /// be told.
     pub fn questions(&self) -> u64 {
         self.asking.questions
     }
@@ -253,7 +262,14 @@ impl Session {
 
     /// Whether tracking has just lost the object at once, so that nothing was kept.
     pub fn was_lost_at_once(&self) -> bool {
-        matches!(self.question(), Some(Kind::DrawAgain(..)))
+        self.why_lost_at_once().is_some()
+    }
+
+    pub(super) fn why_lost_at_once(&self) -> Option<Miss> {
+        match self.question()? {
+            Kind::DrawAgain(.., why) => Some(*why),
+            _ => None,
+        }
     }
 
     /// The outlines that the object may have, and which of them is on show.
@@ -274,6 +290,13 @@ impl Session {
     /// that, as it is pressed out of habit where a click is made on what it means.
     pub fn is_chosen(&self) -> bool {
         matches!(self.question(), Some(Kind::Is(choice)) if choice.is_chosen)
+    }
+
+    /// Which of several outlines the user has turned to, counted from one, and how many
+    /// there are.
+    pub fn which_chosen(&self) -> Option<(usize, usize)> {
+        let (all, shown) = self.choices();
+        (self.is_chosen() && all.len() > 1).then_some((shown + 1, all.len()))
     }
 
     pub fn has_other_outlines(&self) -> bool {
@@ -310,9 +333,31 @@ impl Session {
         }
     }
 
+    /// The outline that a click means where several hold it, until the user has turned to
+    /// one: the one with the nearest middle, as people click the middle of what they mean.
+    /// In 7 such clicks on real clips that was right 6 times, and the smallest 3 times.
+    fn singled_out(&self, at: Point) -> Option<usize> {
+        if self.is_chosen() {
+            return None;
+        }
+        let away = |o: &Object| at.distance(o.centre);
+        let all = self.choices().0.iter().enumerate();
+        let holding = all.filter(|(_, o)| away(o) <= o.radius);
+        if holding.clone().count() < 2 {
+            return None;
+        }
+        let nearest = holding.min_by(|(_, a), (_, b)| away(a).total_cmp(&away(b)));
+        nearest.map(|(n, _)| n)
+    }
+
     /// A click inside the outline on show says yes. On another it only shows that one, as
-    /// nobody has seen it yet.
+    /// nobody has seen it yet. Where several hold it, it says yes to none, and only asks
+    /// about one of them.
     pub(super) fn answer(&mut self, frame: usize, at: Point) {
+        if let Some(number) = self.singled_out(at) {
+            self.show_outline(number);
+            return;
+        }
         let (all, shown) = self.choices();
         let outside = |o: &Object| at.distance(o.centre) - o.radius;
         let is_near = |o: &Object| outside(o) <= NEAR * o.radius;
@@ -332,7 +377,10 @@ impl Session {
 
     /// Follow what this circle holds. It has to have been on show in that frame.
     pub fn track(&mut self, frame: usize, circle: Circle) {
-        if self.is_settled() {
+        if !self.is_in_part(frame) {
+            // Nothing found there would reach the graph.
+            self.show_nearest_used(frame);
+        } else if self.is_settled() {
             self.follow(frame, circle);
         }
     }
@@ -340,7 +388,7 @@ impl Session {
     /// The circle being drawn, or else the one that lost the object.
     pub fn circle(&self) -> Option<(Point, f64)> {
         self.asking.circle.or(match self.question() {
-            Some(Kind::DrawAgain(middle, radius)) => Some((*middle, *radius)),
+            Some(Kind::DrawAgain(middle, radius, _)) => Some((*middle, *radius)),
             _ => None,
         })
     }
@@ -392,8 +440,10 @@ impl Session {
         self.asking.circle = None;
     }
 
-    /// Something else is being done now. An answer still on its way is for nothing.
+    /// Something else is being done now. An answer still on its way is for nothing, and so
+    /// is a button that is still down.
     pub(super) fn stop_asking(&mut self) {
+        self.asking.questions += 1;
         self.asking.place = None;
         self.asking.question = None;
         self.asking.circle = None;

@@ -163,7 +163,8 @@ jobs:
           - { target: macos, os: macos-15-intel, file: ffmpeg }
     name: test ${{ matrix.target }} on ${{ matrix.os }}
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 30
+    # The Intel Mac takes more than four times as long as the other.
+    timeout-minutes: ${{ matrix.os == 'macos-15-intel' && 45 || 30 }}
     defaults:
       run:
         shell: bash

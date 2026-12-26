@@ -2,6 +2,7 @@
 
 use super::files::{Dialogs, Question};
 use super::keeper::{self, Keeper};
+use super::look::Look;
 use super::quit::{WouldLose, ask_first};
 use super::room;
 use super::{Native, Wake};
@@ -18,6 +19,7 @@ pub struct Shell {
     /// Whether the window has been made to fit the screen.
     fits: bool,
     keeper: Keeper,
+    look: Look,
 }
 
 impl Shell {
@@ -26,7 +28,13 @@ impl Shell {
         theme::apply(ctx);
         let waker = ctx.clone();
         let wake: Wake = Arc::new(move || waker.request_repaint());
-        let keeper = Keeper::new(keeper::folder(), wake.clone());
+        let copies = keeper::folder();
+        // Beside the copies, as their folder is for nothing else.
+        let look = Look::new(
+            ctx,
+            copies.as_ref().map(|copies| copies.with_file_name("look")),
+        );
+        let keeper = Keeper::new(copies, wake.clone());
         let engine = Native::new(wake);
         let mut window = Window::new(Box::new(engine));
         if let Some(file) = file {
@@ -40,6 +48,7 @@ impl Shell {
             would_lose,
             fits: false,
             keeper,
+            look,
         }
     }
 
@@ -65,6 +74,7 @@ impl Shell {
 impl eframe::App for Shell {
     fn logic(&mut self, ctx: &Context, frame: &mut eframe::Frame) {
         self.fits = self.fits || room::fit(ctx);
+        self.look.follow(ctx);
         self.dialogs.answer(&mut self.window.desk);
         self.window.exchange(ctx);
         for request in self.window.desk.take_requests() {

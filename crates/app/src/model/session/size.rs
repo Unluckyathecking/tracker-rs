@@ -5,8 +5,12 @@ use tracker_core::follow::Circle;
 use tracker_core::geom::Point;
 
 impl Session {
-    /// Centre and radius of what is followed, in the frame asked for.
+    /// Centre and radius of what is followed, in the frame asked for. There is none
+    /// where the clip is not used, as nothing is followed there.
     pub fn outline(&self) -> Option<(Point, f64)> {
+        if !self.is_in_part(self.frame) {
+            return None;
+        }
         let mark = self.object().marks.get(&self.frame)?;
         mark.run?;
         Some((mark.pixel, self.resizing.unwrap_or(mark.radius)))
@@ -23,7 +27,8 @@ impl Session {
         }
     }
 
-    /// Follow the object again at the new size, from where it was clicked.
+    /// Follow the object again at the new size, from where it was clicked, or from the
+    /// start of the part used if that is later.
     pub fn use_size(&mut self) {
         let Some(radius) = self.resizing.take() else {
             return;
@@ -37,6 +42,11 @@ impl Session {
             .rev()
             .find(|(_, m)| m.run == here.run && m.is_click())
             .map_or((self.frame, here), |(frame, mark)| (*frame, *mark));
+        let start = self.used_part().0;
+        let click = marks
+            .range(start..=self.frame)
+            .find(|(_, m)| click.0 < start && m.run == here.run)
+            .map_or(click, |(frame, mark)| (*frame, *mark));
         // It may have grown since the click by coming closer.
         let radius = radius * click.1.radius / here.radius;
         let centre = click.1.pixel;

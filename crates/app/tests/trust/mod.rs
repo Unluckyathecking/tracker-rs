@@ -59,6 +59,15 @@ fn explanations_get_more_room_when_they_are_asked_for() {
     graph_the_sample(&mut person);
     person.click("Parabola");
     draw(&mut person, Kind::Velocity);
+    // The bar for the places to check takes the room in which they would show unasked.
+    assert!(person.graph_height() >= 250.0);
+    let session = person.window.state_mut().desk.session_mut().unwrap();
+    for frame in session.to_check() {
+        session.show(frame);
+        session.confirm();
+    }
+    assert!(session.to_check().is_empty());
+    person.look();
     let by_itself = person.graph_height();
     // Closed, and opened again.
     person.click("More detail");
@@ -73,7 +82,7 @@ fn explanations_get_more_room_when_they_are_asked_for() {
 /// The readout above the graph and the band around its points have one too.
 #[test]
 fn plus_or_minus_is_explained_without_a_curve() {
-    const MEANS: &str = "± gives a 95 % interval.";
+    const MEANS: &str = "± allows for small errors in placing the object and your marks.";
     for size in [LAPTOP_AT_200, LAPTOP] {
         let mut person = Person::at(size);
         graph_the_sample(&mut person);
@@ -84,6 +93,7 @@ fn plus_or_minus_is_explained_without_a_curve() {
         assert_eq!(count(&person, MEANS), 1, "at {size}");
         person.click("Parabola");
         assert_eq!(count(&person, MEANS), 1, "at {size}");
+        assert_eq!(count(&person, "95 %"), 0, "at {size}");
     }
 }
 
@@ -158,7 +168,9 @@ fn neighbours_that_miss_the_curve_together_are_told() {
 /// The last places before the object was lost may be wrong already.
 #[test]
 fn a_curve_through_places_to_check_says_so_beside_its_number() {
-    const WHY: &str = "The curve uses 5 unchecked places.";
+    // It is fast before it goes behind the post, so this comes before how many there are.
+    const WHY: &str =
+        "The object was lost, and it moved fast for its size, so some places may be wrong.";
     const ASK: &str = "Check the last 5 places before this.";
     let folder = new_folder("unchecked");
     let clip = clips::hidden(&folder);
@@ -171,7 +183,9 @@ fn a_curve_through_places_to_check_says_so_beside_its_number() {
         person.wait("tracking to stop", |p| p.is_tracked());
         person.session().trouble().expect("the post hides it");
         assert!(person.sees(ASK), "at {size}");
-        assert_eq!(count(&person, WHY), 0, "at {size}");
+        // Without a curve it only stands with what ± means, which a short window leaves out.
+        let with_the_meaning = usize::from(size == LAPTOP);
+        assert_eq!(count(&person, WHY), with_the_meaning, "at {size}");
 
         person.click("Parabola");
         assert!(person.sees(ASK), "at {size}");
@@ -260,4 +274,52 @@ fn an_object_that_hardly_moved_is_told_before_anything_else() {
     let mut person = Person::at(LAPTOP);
     graph_the_sample(&mut person);
     assert_eq!(count(&person, WHY), 0);
+}
+
+/// Half the period of a pendulum looks like a good answer, so this is said before anything
+/// else.
+#[test]
+fn the_height_of_a_swing_sends_you_to_its_sideways_position() {
+    const ADVICE: &str = "For the period of the swing, plot the sideways position (x).";
+    const WHY: &str = "so this T is only half the period.";
+    // Two swings on a string of 300 pixels.
+    let bob = |frame: usize| {
+        let turns = 2.0 * frame as f64 / demo::FRAMES as f64;
+        let angle = 0.4 * (std::f64::consts::TAU * turns).cos();
+        Point::new(320.0 + 300.0 * angle.sin(), 60.0 + 300.0 * angle.cos())
+    };
+    for size in [LAPTOP_AT_200, LAPTOP] {
+        let mut person = Person::at(size);
+        graph_the_sample(&mut person);
+        let session = person.window.state_mut().desk.session_mut().unwrap();
+        for frame in 0..demo::FRAMES {
+            session.show(frame);
+            let from = session.object().marks[&frame].pixel;
+            session.nudge(bob(frame) - from);
+            session.settle();
+        }
+        // The window would rather show the sideways position of a swing.
+        draw(&mut person, Kind::Position);
+        person.click("More");
+        person.click("Sine wave");
+        assert_eq!(doubts(&person)[0], Doubt::TwiceEachSwing, "at {size}");
+        assert_eq!(count(&person, ADVICE), 1, "at {size}");
+        let told = person.window.get_by_label_contains(ADVICE).rect();
+        let all = person.window.ctx.content_rect();
+        assert!(all.contains_rect(told), "at {size}: {told:?}");
+        let height = LAPTOP.x / size.x * person.graph_height();
+        assert!(height >= 250.0, "{height} at {size}");
+        if size == LAPTOP_AT_200 {
+            person.click("More detail");
+        }
+        assert!(person.sees(WHY), "at {size}");
+
+        // There the period is the one of the swing, and nothing is said.
+        let desk = &mut person.window.state_mut().desk;
+        let session = desk.session_mut().unwrap();
+        session.draw(Kind::Position, Way::Across);
+        session.set_curve(Some(Model::Sine));
+        person.look();
+        assert!(!person.sees(WHY) && !person.sees(ADVICE), "at {size}");
+    }
 }

@@ -301,6 +301,22 @@ impl Iterator for Run {
 /// What to say when [`Project::take_back_click`] has taken a mark away.
 pub const TAKEN_BACK: &str = "The object was lost straight after the click, so nothing was followed and the point there was removed.";
 
+/// What helps if the object was lost in a blur. It does not say that it was.
+pub const IF_BLURRED: &str =
+    "If it is a blur here, film with more light, or at 60 pictures a second or more.";
+
+/// Radii from one picture to the next from which an object may well be a blur.
+const FAST: f64 = 2.0;
+
+/// Pictures between two places that still tell how fast the object was at the end.
+const NEAR: usize = 2;
+
+/// [`IF_BLURRED`], if following lost the object straight after the click because it could not
+/// make it out. No speed is known then, but the words claim nothing.
+pub fn if_blurred_at_once(why: Miss) -> Option<&'static str> {
+    matches!(why, Miss::Unlike | Miss::Vague).then_some(IF_BLURRED)
+}
+
 impl Project {
     /// Take the clicked mark away. Only for a run that has ended and [led
     /// nowhere](Run::led_nowhere): nothing shows that the right thing was found there, so it
@@ -311,6 +327,21 @@ impl Project {
         marks.remove(&clicked)
     }
 
+    /// [`IF_BLURRED`], if following could not make the object out in frame `lost` and it had
+    /// moved fast just before. Places put by hand do not count.
+    pub fn if_blurred(&self, object: usize, lost: usize, why: Miss) -> Option<&'static str> {
+        let marks = &self.objects[object].marks;
+        let mut earlier = marks.range(..lost).rev().filter(|(_, m)| m.run.is_some());
+        let (last, end) = earlier.next()?;
+        let (before, start) = earlier.next()?;
+        let clicked = marks.values().find(|m| m.is_click() && m.run == end.run)?;
+        let pictures = last - before;
+        let step = end.pixel.distance(start.pixel) / pictures as f64;
+        let is_near = last + 1 == lost && pictures <= NEAR;
+        let is_fast = step >= FAST * clicked.radius;
+        if_blurred_at_once(why).filter(|_| is_near && is_fast)
+    }
+
     /// Keep what a step found.
     ///
     /// A click starts afresh, so what tracking found before in the frames ahead goes,
@@ -318,7 +349,8 @@ impl Project {
     /// put by hand stay, as they correct the tracking, unless the user has now
     /// clicked the object in that very frame.
     ///
-    /// Around a miss, places are marked for the user to check; see [`Project::to_check`].
+    /// Around a miss, places are marked for the user to check, and all of them if the object
+    /// moves fast for its size; see [`Project::to_check`].
     pub fn record(&mut self, object: usize, step: &Step) {
         let by_hand = |mark: &Mark| mark.run.is_none();
         let old = self.objects[object].marks.get(&step.frame);
@@ -331,10 +363,14 @@ impl Project {
                 object.marks.retain(|f, m| !ahead(*f) || by_hand(m));
                 object.missed.retain(|f| !ahead(*f));
                 object.to_check.retain(|f| !ahead(*f));
+                // The reasons go with the last place that they were given for.
+                object.hard_to_follow &= !object.to_check.is_empty();
+                object.was_lost &= !object.to_check.is_empty();
             }
             Ok(_) if is_corrected => {}
             Ok(mark) => {
                 self.put(object, step.frame, mark);
+                self.objects[object].doubt_if_fast(step.frame);
                 self.objects[object].doubt_after_miss(step.frame);
             }
             Err(_) => {
@@ -347,7 +383,7 @@ impl Project {
                 object.doubt_before_miss(step.frame);
                 // Not a place to look at, but `doubt_after_miss` has to know of it even
                 // where the user has put one, as such a frame is not in `missed`.
-                object.to_check.insert(step.frame);
+                object.doubt(step.frame);
             }
         }
     }

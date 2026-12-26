@@ -265,11 +265,17 @@ impl Engine for Native {
                 picture,
                 at,
             } => self.look(request, picture, at),
-            Job::Follow { start, circle, run } => {
+            Job::Follow {
+                start,
+                end,
+                circle,
+                run,
+            } => {
                 let tell = self.teller(self.follow_turn.next());
                 match &self.orders {
                     Some(orders) => orders.follow(Follow {
                         start,
+                        end,
                         circle,
                         run,
                         tell,
@@ -505,6 +511,7 @@ mod tests {
     fn follow() -> Job {
         Job::Follow {
             start: 0,
+            end: 59,
             circle: tracker_core::follow::Circle::Drawn {
                 centre: Point::new(1.0, 1.0),
                 radius: 5.0,

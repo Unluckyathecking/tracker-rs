@@ -152,6 +152,28 @@ fn the_last_mark_can_be_nudged_and_is_shown() {
 }
 
 #[test]
+fn going_back_and_nudging_keep_to_the_part_used() {
+    let mut s = by_hand();
+    for frame in [0, 2, 4, 6, 8] {
+        s.click(frame, place(frame));
+    }
+    s.move_part(End::First, 4);
+    s.move_part(End::Second, 6);
+    for frame in [4, 4] {
+        s.back();
+        assert_eq!(s.frame(), frame);
+    }
+    // Nothing before this frame is used.
+    s.show(2);
+    s.nudge(Point::new(1.0, 0.0));
+    assert_eq!(s.object().marks[&2].pixel, place(2));
+    s.show(9);
+    s.nudge(Point::new(1.0, 0.0));
+    assert_eq!((s.frame(), s.object().marks[&8].pixel), (6, place(8)));
+    assert_ne!(s.object().marks[&6].pixel, place(6));
+}
+
+#[test]
 fn nudges_in_neighbouring_frames_are_undone_apart() {
     let mut s = by_hand();
     s.click(0, place(0));

@@ -1,19 +1,21 @@
 //! What is drawn on top of the video: the known length, the points and the axes.
 
+use super::length_line;
 use super::lens::Lens;
+use super::looks;
 use super::screen::Screen;
 use super::theme::palette;
+use super::to_check::sign;
 use super::view::View;
 use super::widgets::handle;
-use crate::model::{Aim, End, Session, Step, Tool};
+use crate::model::{Aim, Session, Step, Tool};
 use eframe::egui::{
     Align2, Color32, FontId, Painter, Pos2, Rect, Shape, Stroke, StrokeKind, Ui, Vec2, pos2, vec2,
 };
-use tracker_core::calibration::Scale;
 use tracker_core::geom::Point;
 
 pub fn show(ui: &Ui, session: &mut Session, screen: &mut Screen, view: View) {
-    line(ui, session, screen, view);
+    length_line::show(ui, session, screen, view);
     points(ui, session, screen, view);
     if session.step() == Step::Graph {
         axes(ui, session, screen, view);
@@ -47,14 +49,17 @@ pub fn dashed(painter: &Painter, (middle, radius): (Pos2, f32), colour: Color32)
         middle + radius * Vec2::angled(angle)
     };
     let edge: Vec<Pos2> = (0..=CORNERS).map(corner).collect();
+    // Fewer dashes would not look like a circle.
+    let length = std::f32::consts::TAU * radius;
+    let dash = 0.5 * length / (length / 10.0).round().max(5.0);
     for (width, colour) in [(3.5, Color32::from_black_alpha(170)), (1.5, colour)] {
         let line = Stroke::new(width, colour);
-        painter.extend(Shape::dashed_line(&edge, line, 5.0, 5.0));
+        painter.extend(Shape::dashed_line(&edge, line, dash, dash));
     }
 }
 
-/// Text on a dark plate, kept inside the picture.
-pub fn plate(painter: &Painter, inside: Rect, at: Pos2, text: &str) {
+/// Text on a dark plate, kept inside the picture. Returns where the plate is.
+pub fn plate(painter: &Painter, inside: Rect, at: Pos2, text: &str) -> Rect {
     let font = FontId::proportional(13.5);
     let text = painter.layout_no_wrap(text.into(), font, Color32::WHITE);
     let room = inside.shrink(2.0);
@@ -64,70 +69,10 @@ pub fn plate(painter: &Painter, inside: Rect, at: Pos2, text: &str) {
         min.x.min(room.right() - size.x).max(room.left()),
         min.y.min(room.bottom() - size.y).max(room.top()),
     );
-    painter.rect_filled(
-        Rect::from_min_size(min, size),
-        4.0,
-        Color32::from_black_alpha(190),
-    );
+    let plate = Rect::from_min_size(min, size);
+    painter.rect_filled(plate, 4.0, Color32::from_black_alpha(190));
     painter.galley(min + vec2(6.0, 3.0), text, Color32::WHITE);
-}
-
-fn line(ui: &Ui, session: &mut Session, screen: &mut Screen, view: View) {
-    let Some((a, b)) = session.line() else {
-        return;
-    };
-    let active = session.aim() == Aim::Length;
-    let (a, b) = (view.to_screen(a), view.to_screen(b));
-    let colour = palette(ui).now;
-    let painter = ui.painter().with_clip_rect(view.rect.expand(2.0));
-    outlined(&painter, [a, b], if active { 3.0 } else { 1.5 }, colour);
-    let across = (b - a).normalized().rot90() * if active { 0.0 } else { 6.0 };
-    for end in [a, b] {
-        outlined(&painter, [end - across, end + across], 1.5, colour);
-    }
-    let known = matches!(
-        session.project().calibration.scale,
-        Some(Scale::Line { .. })
-    );
-    if known && !session.is_drafting() {
-        // Past the upper end, away from the axes and what moves beside the line.
-        let (low, high) = if a.y > b.y { (a, b) } else { (b, a) };
-        let at = high + (high - low).normalized() * 20.0;
-        plate(&painter, view.rect, at, &known_length(session));
-    }
-    // The end being chosen is under the pointer, and a handle would take the click.
-    if active && screen.first_end.is_none() {
-        ends(ui, session, screen, view);
-    }
-}
-
-fn known_length(session: &Session) -> String {
-    let calibration = &session.project().calibration;
-    match calibration.scale {
-        Some(Scale::Line { length, .. }) => format!("{length} {}", calibration.unit),
-        _ => String::new(),
-    }
-}
-
-fn ends(ui: &Ui, session: &mut Session, screen: &mut Screen, view: View) {
-    for (end, name) in [
-        (End::First, "First end of the line"),
-        (End::Second, "Second end of the line"),
-    ] {
-        let Some((a, b)) = session.line() else {
-            return;
-        };
-        let at = view.to_screen(if end == End::First { a } else { b });
-        let handle = handle(ui, at, name, view.scale);
-        handle.paint(ui, at, palette(ui).now);
-        screen.is_held |= handle.is_held();
-        if let Some(by) = handle.moved {
-            session.move_end(end, view.to_video(at + by));
-        }
-        if handle.is_let_go() {
-            session.settle();
-        }
-    }
+    plate
 }
 
 fn points(ui: &Ui, session: &Session, screen: &Screen, view: View) {
@@ -135,17 +80,30 @@ fn points(ui: &Ui, session: &Session, screen: &Screen, view: View) {
     let painter = ui.painter().with_clip_rect(view.rect);
     let marking = session.aim() == Aim::Object(Tool::Mark);
     // Fainter while marking, or they would hide what to click.
-    let (edge, fill) = if marking {
-        (Color32::from_white_alpha(70), p.data.gamma_multiply(0.5))
-    } else {
-        (Color32::from_white_alpha(200), p.data)
-    };
-    let marks = &session.object().marks;
-    for mark in marks.values() {
-        let at = view.to_screen(mark.pixel);
-        painter.circle_filled(at, 3.4, edge);
-        painter.circle_filled(at, 2.4, fill);
+    let (edge, strength) = if marking { (70, 0.5) } else { (200, 1.0) };
+    let edge = Color32::from_white_alpha(edge);
+    for (object, marks) in session.marks() {
+        let fill = looks::colour(ui, object.look).gamma_multiply(strength);
+        let to_check = session.project().to_check(object.place);
+        for (frame, mark) in marks {
+            let at = view.to_screen(mark.pixel);
+            // None of these is outside the part used.
+            if to_check.binary_search(frame).is_ok() {
+                sign(&painter, at, 6.0, Stroke::new(4.0, edge));
+                sign(&painter, at, 6.0, Stroke::new(2.0, fill));
+                continue;
+            }
+            let (outer, inner, middle) = if session.uses(*frame) {
+                (edge, fill, 2.4)
+            } else {
+                // Empty, as it is not on the graph.
+                (fill, Color32::WHITE.gamma_multiply(strength), 1.9)
+            };
+            looks::paint(&painter, object.look, at, 3.4, outer);
+            looks::paint(&painter, object.look, at, middle, inner);
+        }
     }
+    let marks = &session.object().marks;
     let Some(mark) = screen.shown().and_then(|frame| marks.get(&frame)) else {
         return;
     };

@@ -71,9 +71,9 @@ fn the_data_sheet_holds_full_numbers_and_plain_text() {
     let expected = [
         "t / s",
         "y / m",
-        "± y / m (95 %)",
+        "± y / m",
         "v / m s⁻¹",
-        "± v / m s⁻¹ (95 %)",
+        "± v / m s⁻¹",
         "Note",
         "left out",
     ];
@@ -145,7 +145,8 @@ fn the_workbook_says_how_it_was_made() {
     assert_eq!(line("Scale"), "1.00 m is 512.3 pixels");
     assert_eq!(line("Smoothing"), "Not recorded");
     assert_eq!(line("Note"), "=1+1 is only a note");
-    assert!(line("Uncertainty").contains("95 %") && line("Left out").contains("not used"));
+    assert!(line("Uncertainty").starts_with("± allows for small errors"));
+    assert!(line("Left out").contains("not used"));
 }
 
 #[test]
@@ -238,6 +239,20 @@ fn what_to_know_first_is_on_the_page_with_the_graph() {
         // The numbers that are drawn stay where the graph looks for them.
         assert_eq!(at(&sheet, 1, 14), at(&self::sheet(&file, "Data"), 1, 1));
     }
+}
+
+/// The page may be all that is printed, so the line under the values has to be on it.
+#[test]
+fn a_warning_about_places_to_check_is_on_the_paper_above_and_below() {
+    let table = common::throw().with_to_check(0, true).unwrap();
+    let file = xlsx(&table, &origin(), Some(&graph())).unwrap();
+    let sheet = sheet(&file, "Graph");
+    let above = at(&sheet, 0, 0);
+    assert!(above.to_string().starts_with("Warning: A place"), "{above}");
+    // It moves the graph and the values one row down.
+    assert_eq!(at(&sheet, 30, 0).to_string(), "y₀");
+    assert_eq!(at(&sheet, 31, 0), above);
+    assert!(part(&file, "xl/workbook.xml").contains("Graph!$A$1:$N$32"));
 }
 
 #[test]

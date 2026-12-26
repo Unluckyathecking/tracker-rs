@@ -15,7 +15,10 @@ pub fn tidy_unit(unit: &str) -> String {
 /// What to do when tracking stops for this reason.
 pub fn advice(why: Miss) -> &'static str {
     match why {
-        Miss::Edge => "If it has left the picture, you are finished. If not, click it to carry on.",
+        Miss::Edge => {
+            "If all of the object still shows, click it to carry on. If it is leaving, you are finished."
+        }
+        Miss::Outline => "Move along to where it is farther from the edge, then click it.",
         Miss::Tied | Miss::Ambiguous => "Click the right one to carry on.",
         Miss::Unlike => {
             "Click it to carry on. If something is in front of it, first move along to where it shows again."

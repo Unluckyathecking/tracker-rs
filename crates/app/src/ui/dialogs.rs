@@ -63,15 +63,17 @@ fn leaving(ctx: &Context, desk: &mut Desk) {
         Some(Leaving::Quit) => ("close", "Close without saving"),
         _ => ("open the other one", "Open without saving"),
     };
+    let lost = desk.leaves_behind().map_or_else(
+        || format!("If you {verb} now, what you have done since you last saved is lost."),
+        str::to_owned,
+    );
     let refused = desk.problem.clone();
     let response = modal(ctx, |ui| {
         ui.heading("Save your work first?");
         if let Some(why) = refused {
             ui.label(RichText::new(why).color(palette(ui).on_alert));
         }
-        ui.label(format!(
-            "If you {verb} now, what you have done since you last saved is lost."
-        ));
+        ui.label(lost);
         ui.add_space(8.0);
         ui.horizontal_wrapped(|ui| {
             if main_button(ui, "Save").clicked() {
@@ -94,10 +96,18 @@ fn still_saving(ctx: &Context, desk: &mut Desk) {
         Some(Leaving::Quit) => ("The window closes", "Close without waiting"),
         _ => ("The other one opens", "Open without waiting"),
     };
+    // Nobody keeps a copy of a table.
+    let rest = match (desk.is_saving_work(), desk.keeps_copies) {
+        (false, _) => "",
+        (true, true) => {
+            " Work that was not saved is then offered the next time the program starts."
+        }
+        (true, false) => " Work that was not saved is then lost.",
+    };
     let response = modal(ctx, |ui| {
         ui.heading("Still saving");
         ui.label(format!(
-            "{then} as soon as your file is written. If you do not wait, the file may be missing or out of date. Work that was not saved is then offered the next time the program starts."
+            "{then} as soon as your file is written. If you do not wait, the file may be missing or out of date.{rest}"
         ));
         ui.add_space(8.0);
         ui.horizontal_wrapped(|ui| {
@@ -184,7 +194,7 @@ fn left_behind(ctx: &Context, desk: &mut Desk) {
         if let Some(why) = refused {
             ui.label(RichText::new(why).color(palette(ui).on_alert));
         }
-        ui.label("The program stopped before this was saved.");
+        ui.label("This may not have been saved.");
         let room = (ui.ctx().content_rect().height() - 230.0).max(80.0);
         ScrollArea::vertical().max_height(room).show(ui, |ui| {
             for one in &offered {
@@ -277,7 +287,7 @@ fn keys(ui: &mut Ui) {
             "Page Up, Page Down".into(),
             "One frame back or on, also while marking",
         ),
-        ("Home, End".into(), "First or last frame"),
+        ("Home, End".into(), "Start or end of the part used"),
         ("Tab".into(), "Next button, handle, video or graph"),
         ("Arrows, Enter".into(), "Aim and click on the video"),
         ("Arrows".into(), "Marking by hand: move the last point"),

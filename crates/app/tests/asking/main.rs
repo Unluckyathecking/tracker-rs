@@ -6,12 +6,15 @@
 mod person;
 
 mod held;
+mod menu;
 mod real;
 mod seen;
+mod several;
+mod told;
 mod twice;
 
 use eframe::egui::{Event, Key, Modifiers, PointerButton, Pos2, Vec2};
-use egui_kittest::kittest::Queryable;
+use egui_kittest::kittest::{AccessKitNode, Queryable};
 use held::{Held, object};
 use person::{LAPTOP, LAPTOP_AT_200, Person};
 use tracker_app::model::{Aim, Tool};
@@ -280,6 +283,29 @@ fn the_words_fit_the_way_the_question_was_asked() {
     }
 }
 
+/// As it is for somebody with a mouse.
+#[test]
+fn once_one_of_several_is_chosen_the_keyboard_is_asked_about_that_one() {
+    let middle = Point::new(160.0, 120.0);
+    let (ball, wall) = (object(middle, 20.0), object(middle, 80.0));
+    for size in SIZES {
+        let (mut person, held) = person_at(size);
+        enter_in_the_middle(&mut person, &held, Guess::Unclear(vec![ball, wall]));
+        let place = person.on_screen(middle);
+        assert!(person.sees("Which circle is the object?"));
+        person.press(Key::ArrowRight);
+        assert_eq!(person.session().offered(), Some(wall));
+        assert!(!person.sees("Which circle is the object?"), "at {size}");
+        assert!(person.sees("Is this the object?"), "at {size}");
+        let hint = "If so, press Enter. Arrow keys show another. If none, choose Draw it.";
+        assert!(person.sees(hint), "at {size}");
+        let asks = |name: String| name.starts_with("Video. Is this the object?");
+        let is_video = |node: &AccessKitNode<'_>| node.label().is_some_and(asks);
+        assert!(person.window.query_by(is_video).is_some(), "at {size}");
+        assert_eq!(person.on_screen(middle), place, "at {size}");
+    }
+}
+
 /// A box gives up the keyboard with the Enter that ends the typing, and its list closes.
 /// Neither that one nor the second of two quick ones is about the circle.
 #[test]
@@ -347,10 +373,11 @@ fn enter_on_the_video_answers_what_was_asked_with_the_mouse() {
     }
 }
 
-/// The likeliest is on show already, so a click on it costs one action. Enter is pressed
-/// out of habit, so there it has to be chosen first.
+/// The likeliest is on show already. But the board holds each click on the ball as well, so
+/// the first one only asks about the ball. Enter is pressed out of habit, so there it has to
+/// be chosen first.
 #[test]
-fn one_more_action_says_yes_to_the_likeliest_of_several() {
+fn the_likeliest_of_several_takes_a_yes_of_its_own() {
     let (ball, board) = (
         object(HERE, 15.0),
         object(HERE + Point::new(30.0, 0.0), 70.0),
@@ -371,6 +398,9 @@ fn one_more_action_says_yes_to_the_likeliest_of_several() {
     let edge = person.on_screen(HERE + Point::new(-12.0, 0.0));
     move_to(&mut person, edge);
     quick_click(&mut person, edge);
+    pass(&mut person, 0.6);
+    assert!(held.followed().is_empty());
+    quick_click(&mut person, edge);
     assert_eq!(held.followed(), [Circle::Found(ball)]);
     assert_eq!(held.looks().len(), 1);
 
@@ -378,6 +408,9 @@ fn one_more_action_says_yes_to_the_likeliest_of_several() {
     tap(&mut person, HERE);
     held.answer(guess());
     pass(&mut person, 0.6);
+    tap(&mut person, HERE + Point::new(10.0, 0.0));
+    pass(&mut person, 0.6);
+    assert!(held.followed().is_empty());
     tap(&mut person, HERE + Point::new(10.0, 0.0));
     assert_eq!(held.followed(), [Circle::Found(ball)]);
     assert_eq!(held.looks().len(), 1);
@@ -704,6 +737,39 @@ fn a_circle_is_drawn_with_two_clicks_or_the_keyboard() {
     person.press_with(Modifiers::SHIFT, Key::ArrowDown);
     person.press(Key::Enter);
     assert_drawn(&held, Point::new(160.0, 120.0), 10.0);
+}
+
+#[test]
+fn the_middle_of_a_circle_does_not_begin_a_line() {
+    for size in [LAPTOP_AT_200, LAPTOP] {
+        let (mut person, held) = person_at(size);
+        let at = person.on_screen(HERE);
+        move_to(&mut person, at);
+        quick_click(&mut person, at);
+        held.answer(Guess::Nothing);
+        pass(&mut person, 0.6);
+        let at = person.on_screen(HERE);
+        move_to(&mut person, at);
+        quick_click(&mut person, at);
+        assert_eq!(aim(&person), Aim::Circle);
+        assert!(person.session().is_drawing(), "at {size}");
+
+        person.click("Step: Length");
+        assert_eq!(aim(&person), Aim::Length);
+        let ends = [Point::new(150.0, 60.0), Point::new(150.0, 160.0)];
+        let on_screen = ends.map(|end| person.on_screen(end));
+        move_to(&mut person, on_screen[0]);
+        pass(&mut person, 0.2);
+        assert_eq!(person.session().line(), None, "at {size}");
+        quick_click(&mut person, on_screen[0]);
+        // The words may have changed the room for the picture.
+        let last = person.on_screen(ends[1]);
+        move_to(&mut person, last);
+        quick_click(&mut person, last);
+        let (a, b) = person.session().line().expect("a line was drawn");
+        assert!(a.distance(ends[0]) < 0.01, "{a:?} at {size}");
+        assert!(b.distance(ends[1]) < 0.01, "{b:?} at {size}");
+    }
 }
 
 /// A place put by hand is where the user clicks, and nothing is looked for.

@@ -22,6 +22,10 @@ pub const CLICK_SIGMA: f64 = 0.5;
 /// same sharp corners again and again, on the screens they use, and take the scatter.
 const POINTS_ACROSS: f64 = 800.0;
 
+/// Said instead of doubting it.
+const AS_FAR: &str =
+    "The uncertainty takes the scale to be as far from the camera as the object, as you said";
+
 /// What fixes the size of things.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 pub enum Scale {
@@ -260,17 +264,22 @@ impl Calibration {
     }
 
     /// What [`Calibration::scale_uncertainty`] cannot tell, as a sentence for the user. A
-    /// kind of scale that settles one of these has only to leave it out here.
-    pub fn not_covered(&self) -> String {
+    /// kind of scale that settles one of these has only to leave it out here. `is_as_far` if
+    /// the user said that the scale was as far from the camera as the object.
+    pub(crate) fn not_covered(&self, is_as_far: bool) -> String {
         const DISTANCE: &str = "a scale nearer to the camera or further away than the object";
         const LENS: &str = "a lens that bends the picture";
-        let limits: &[&str] = match self.scale {
-            None => return String::new(),
-            // The uncertainty then covers what the marks leave open about the lens.
-            Some(Scale::Line { .. }) if self.along_marks_uncertainty().is_some() => &[DISTANCE],
-            Some(Scale::Line { .. } | Scale::Rectangle { .. }) => &[DISTANCE, LENS],
-        };
-        format!("The uncertainty does not cover {}.", limits.join(", or "))
+        if self.scale.is_none() {
+            return String::new();
+        }
+        // Marks along a ruler tell about the lens, and the uncertainty covers the rest.
+        let has_lens = self.along_marks_uncertainty().is_none();
+        match (is_as_far, has_lens) {
+            (false, true) => format!("The uncertainty does not cover {DISTANCE}, or {LENS}."),
+            (false, false) => format!("The uncertainty does not cover {DISTANCE}."),
+            (true, true) => format!("{AS_FAR}, and does not cover {LENS}."),
+            (true, false) => format!("{AS_FAR}."),
+        }
     }
 }
 

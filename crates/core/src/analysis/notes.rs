@@ -12,6 +12,9 @@ const RESIZED: f64 = 1.1;
 /// Error of the scale that is worth a warning.
 const LOOSE: f64 = 0.01;
 
+pub(super) const NONE_IN_STRETCH: &str =
+    "The stretch chosen for the curve has no points in use, so all points in use are fitted.";
+
 pub(super) fn notes(
     project: &Project,
     object: &TrackedObject,
@@ -23,6 +26,7 @@ pub(super) fn notes(
     }
     // The most serious first, as there may be room to show only one.
     [
+        project.distance_doubt(),
         unscaled(project),
         unknown_rate(project),
         repeats::note(&used.points),
@@ -42,6 +46,23 @@ pub(super) fn notes(
     .into_iter()
     .flatten()
     .collect()
+}
+
+impl Project {
+    /// Those of [`Analysis::notes`](super::Analysis::notes) that are about the scale or the
+    /// video, and so the same for every object.
+    pub fn notes_for_all(&self) -> Vec<String> {
+        [
+            self.distance_doubt(),
+            unscaled(self),
+            unknown_rate(self),
+            loose_scale(self),
+            self.calibration.about_marks(),
+        ]
+        .into_iter()
+        .flatten()
+        .collect()
+    }
 }
 
 /// `1 frame` or `2 frames`.
@@ -83,19 +104,17 @@ fn left_out(object: &TrackedObject) -> Option<String> {
 /// Why the table does not start from nothing, if the user did not choose that.
 fn zero_elsewhere(project: &Project, object: &TrackedObject, rows: &[Row]) -> Option<String> {
     let (owner, frame, first) = project.first_mark()?;
-    rows.first()?;
-    let own = object.marks.get(&frame);
-    let used = own.filter(|_| !object.left_out.contains(&frame));
-    let time = project.time_origin.is_none() && used.is_none();
-    let place =
-        project.calibration.origin.is_none() && used.is_none_or(|own| own.pixel != first.pixel);
+    let start = rows.first()?.frame;
+    let is_there = start == frame && object.marks[&start].pixel == first.pixel;
+    let time = project.time_origin.is_none() && start != frame;
+    let place = project.calibration.origin.is_none() && !is_there;
     let what = match (time, place) {
         (true, true) => "Time and place count",
         (true, false) => "Time counts",
         (false, true) => "Place counts",
         (false, false) => return None,
     };
-    Some(if own == Some(first) {
+    Some(if owner == object {
         format!("{what} from the first point, in frame {frame}, though you left it out.")
     } else {
         let name = quoted(&owner.name);

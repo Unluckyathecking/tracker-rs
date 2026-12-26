@@ -3,6 +3,7 @@
 //! A table does not care where its numbers came from. Changing one gives a new
 //! table, so the original can always be gone back to.
 
+mod objects;
 mod unit;
 mod value;
 
@@ -13,6 +14,7 @@ pub(crate) use unit::superscript;
 pub(crate) use value::scaled;
 
 use crate::fit::Doubt;
+use crate::project::Reason;
 use std::cmp::Ordering;
 use thiserror::Error;
 
@@ -48,28 +50,65 @@ pub struct Table {
     columns: Vec<Column>,
     left_out: Vec<bool>,
     to_check: Vec<bool>,
+    reason: Reason,
     coverage: Coverage,
     doubts: Vec<Doubt>,
+    /// Warnings with the names of the objects they are about.
+    of_objects: Vec<String>,
 }
 
 /// Which errors the uncertainties in a table include, and which they do not. Empty if
 /// there is nothing to say.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Coverage {
+    pub tilt: Tilt,
     pub full: String,
     /// One line, for where there is little room.
     pub brief: String,
+}
+
+/// Whether the scale corrects the picture of a camera that was tilted.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Tilt {
+    #[default]
+    NotCorrected,
+    /// By the corners of a rectangle.
+    Corrected,
+    /// By marks on a ruler, which do not show a tilt to its side.
+    AlongRuler,
+}
+
+/// What ± stands for, wherever it is explained.
+pub(crate) fn about_spread(tilt: Tilt) -> String {
+    let rest = beyond_spread(tilt);
+    format!("± allows for small errors in placing the object and your marks. {rest}")
+}
+
+/// What ± does not allow for, and what to do about it.
+pub(crate) fn beyond_spread(tilt: Tilt) -> String {
+    let camera = match tilt {
+        Tilt::NotCorrected => "moved or was tilted",
+        Tilt::Corrected => "moved",
+        Tilt::AlongRuler => "moved or was turned to one side",
+    };
+    format!(
+        "It does not cover an object followed to the wrong place, a wrong length, or a camera \
+         that {camera}. Repeat the experiment. If the results spread by more than ±, use the \
+         spread."
+    )
 }
 
 /// The heading of the column that exports add for [`Table::is_to_check`].
 pub const CHECK: &str = "Check this place";
 
 /// What to say beside a table with rows to check.
-pub(crate) fn about_to_check() -> String {
-    format!(
-        "Some places near where the object was lost may be wrong. In a saved table they say yes \
-         under \"{CHECK}\". The ± does not allow for that."
-    )
+pub(crate) fn about_to_check(reason: Reason) -> String {
+    let wrong = match reason.of_run() {
+        Some(words) => format!("{words} In a saved table, places that have not been checked"),
+        None => "Some places near where the object was lost may be wrong. In a saved table they"
+            .to_owned(),
+    };
+    format!("{wrong} say yes under \"{CHECK}\". The uncertainty does not allow for that.")
 }
 
 #[derive(Clone, Debug, Error, PartialEq, Eq)]
@@ -165,7 +204,7 @@ impl Column {
     pub fn uncertainty_heading(&self) -> Option<String> {
         let mut values = (0..self.len()).filter_map(|row| self.value(row));
         let any = values.any(|v| v.half().is_some() || v.is_not_known());
-        any.then(|| format!("± {} (95 %)", self.heading()))
+        any.then(|| format!("± {}", self.heading()))
     }
 
     fn picked(&self, rows: &[usize]) -> Self {
@@ -238,8 +277,10 @@ impl Table {
             columns,
             left_out: vec![false; expected],
             to_check: vec![false; expected],
+            reason: Reason::default(),
             coverage: Coverage::default(),
             doubts: Vec::new(),
+            of_objects: Vec::new(),
         })
     }
 
@@ -283,8 +324,8 @@ impl Table {
     pub(crate) fn about_uncertainties(&self) -> Option<String> {
         let mut columns = self.columns.iter();
         columns.any(|c| c.uncertainty_heading().is_some()).then(|| {
-            let full = &self.coverage.full;
-            let start = "Each number in a column headed ± is half the width of a 95 % interval.";
+            let Coverage { tilt, full, .. } = &self.coverage;
+            let start = about_spread(*tilt);
             format!("{start} {full}").trim_end().to_owned()
         })
     }
@@ -340,6 +381,15 @@ impl Table {
         Ok(self)
     }
 
+    /// Say why rows are to check.
+    pub(crate) fn with_reason(self, reason: Reason) -> Self {
+        Self { reason, ..self }
+    }
+
+    pub(crate) fn reason(&self) -> Reason {
+        self.reason
+    }
+
     /// Only these columns, in this order.
     pub fn choose(&self, columns: &[usize]) -> Result<Self, TableError> {
         if columns.is_empty() {
@@ -351,8 +401,10 @@ impl Table {
             columns: chosen?,
             left_out: self.left_out.clone(),
             to_check: self.to_check.clone(),
+            reason: self.reason,
             coverage: self.coverage.clone(),
             doubts: self.doubts.clone(),
+            of_objects: self.of_objects.clone(),
         })
     }
 
@@ -373,8 +425,10 @@ impl Table {
             columns: self.columns.iter().map(|c| c.picked(&rows)).collect(),
             left_out: rows.iter().map(|&r| self.left_out[r]).collect(),
             to_check: rows.iter().map(|&r| self.to_check[r]).collect(),
+            reason: self.reason,
             coverage: self.coverage.clone(),
             doubts: self.doubts.clone(),
+            of_objects: self.of_objects.clone(),
         })
     }
 }

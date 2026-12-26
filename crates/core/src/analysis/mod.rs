@@ -1,5 +1,6 @@
 //! From marks in a video to motion in real units.
 
+mod distance;
 mod doubt;
 mod left_over;
 mod marked;
@@ -9,9 +10,11 @@ mod repeats;
 mod runs;
 mod show;
 mod still;
+mod swing;
 mod table;
 mod zero;
 
+pub use distance::{AboutLine, Distance, FARTHEST};
 pub use left_over::LeftOver;
 pub use show::{Quantity, unit};
 
@@ -19,7 +22,8 @@ use crate::calibration::{CalibrationError, Mapping};
 use crate::fit::{Curve, Datum, Doubt, Fit, FitError, fit_runs_from};
 use crate::geom::{Cov2, Measured, Point};
 use crate::kinematics::{FOLLOWED_LINK, State, Vector, place_widening};
-use crate::project::{Axis, FitChoice, Mark, Project, TrackedObject, may_be_wrong};
+use crate::project::{Axis, FitChoice, Mark, Project, Reason, TrackedObject, not_checked};
+use crate::table::Tilt;
 use marked::Marked;
 use std::collections::BTreeMap;
 use std::f64::consts::TAU;
@@ -59,6 +63,10 @@ impl Row {
             x: wider(self.state.position.x),
             y: wider(self.state.position.y),
         }
+    }
+
+    fn is_within(&self, (from, to): (f64, f64)) -> bool {
+        (from..=to).contains(&self.video_time)
     }
 
     /// The same place, with all of its own error and that of its click as its own.
@@ -115,9 +123,15 @@ pub struct Analysis {
     zero: ZeroError,
     /// The error of a click, in pixels of the video.
     click_error: f64,
+    tilt: Tilt,
+    /// Why places are to check, if any are.
+    pub reason: Reason,
     /// One sentence on what no uncertainty here covers. Show it in sight beside any value
     /// that a scale changes, and not beside others, such as a period. Empty without a scale.
     pub not_covered: String,
+    /// Why every length is wrong, if the user said that the scale was not as far from the
+    /// camera as the object. It is the first of the notes too.
+    pub distance_doubt: Option<String>,
 }
 
 impl Project {
@@ -140,7 +154,10 @@ impl Project {
                 .unwrap_or(f64::INFINITY),
             marked: Marked::new(self, object)?,
             click_error: self.calibration.click_error(),
-            not_covered: self.calibration.not_covered(),
+            tilt: show::tilt(&self.calibration),
+            reason: object.reason(),
+            not_covered: self.not_covered(),
+            distance_doubt: self.distance_doubt(),
         })
     }
 }
@@ -236,6 +253,10 @@ impl Analysis {
         if runs.iter().flatten().all(|row| row.by_hand) {
             found.doubts.retain(|doubt| *doubt != Doubt::TooShort);
         }
+        if self.is_half_a_swing(choice, &found) {
+            // First, as the others about a curve matter less and only one is always in sight.
+            found.doubts.insert(0, Doubt::TwiceEachSwing);
+        }
         let doubts = self.doubts.iter().copied().chain(found.doubts).collect();
         found.doubts = doubts;
         // Every model starts with the height it is drawn at. The click of that run and
@@ -259,7 +280,7 @@ impl Analysis {
             self.with_scale(placed, *lengths, &moved)
         });
         let parameters = parameters.collect();
-        let notes = self.off_the_curve(choice, &runs, &found);
+        let notes = self.notes_on_curve(choice, &runs, &found);
         Ok((
             Fit {
                 parameters,
@@ -276,8 +297,8 @@ impl Analysis {
         Some((times().reduce(f64::min)?, times().reduce(f64::max)?))
     }
 
-    /// What to show as a warning beside a curve while any place that it uses is still to be
-    /// checked.
+    /// What to show beside a curve, as [`Reason::is_advice`] says, while any place that it
+    /// uses is still to be checked.
     pub fn unchecked(&self, choice: FitChoice) -> Option<String> {
         let runs = self.runs(choice);
         // A later run of one point tells the curve nothing.
@@ -292,8 +313,8 @@ impl Analysis {
             1 => "an unchecked place".to_owned(),
             n => format!("{n} unchecked places"),
         };
-        let wrong = may_be_wrong(count);
-        Some(format!("The curve uses {places}. {wrong}"))
+        let told = format!("The curve uses {places}");
+        Some(not_checked(&told, count, self.reason))
     }
 
     /// The parameters of the same curve for each pair in [`Marked`].
@@ -311,11 +332,18 @@ impl Analysis {
         self.marked.each(moved).ok_or(FitError::Undetermined)
     }
 
+    /// The times chosen for the curve. If they hold no point now, they count again once
+    /// their points are back.
+    fn stretch(&self, choice: FitChoice) -> Option<(f64, f64)> {
+        let has_points = |times: &(f64, f64)| self.rows.iter().any(|row| row.is_within(*times));
+        choice.between.filter(has_points)
+    }
+
     /// The rows that a curve is drawn through, by run. It goes through the first, the
     /// run that says most about where it is.
     fn runs(&self, choice: FitChoice) -> Vec<Vec<Row>> {
-        let (from, to) = choice.between.unwrap_or((f64::NEG_INFINITY, f64::INFINITY));
-        let is_in = |row: &&Row| (from..=to).contains(&row.video_time);
+        let between = self.stretch(choice);
+        let is_in = |row: &&Row| between.is_none_or(|times| row.is_within(times));
         let mut sizes: BTreeMap<Option<u32>, usize> = BTreeMap::new();
         for row in self.rows.iter().filter(is_in) {
             *sizes.entry(row.run).or_default() += 1;
@@ -335,7 +363,9 @@ impl Analysis {
         runs
     }
 
-    fn off_the_curve(&self, choice: FitChoice, runs: &[Vec<Row>], found: &Fit) -> Vec<String> {
+    fn notes_on_curve(&self, choice: FitChoice, runs: &[Vec<Row>], found: &Fit) -> Vec<String> {
+        let is_left = choice.between != self.stretch(choice);
+        let left = is_left.then(|| notes::NONE_IN_STRETCH.to_owned());
         let click = |run: &[Row]| choice.along(run[0].click).sigma;
         let told = |(run, offset): (&Vec<Row>, &Option<Measured>)| {
             let offset = (*offset)?;
@@ -344,7 +374,8 @@ impl Analysis {
             let size = found.value(Measured::new(offset.value.abs(), offset.sigma))?;
             far.then(|| notes::off_the_curve(run, size, &self.unit))
         };
-        runs.iter().zip(&found.offsets).filter_map(told).collect()
+        let off = runs.iter().zip(&found.offsets).filter_map(told);
+        left.into_iter().chain(off).collect()
     }
 }
 

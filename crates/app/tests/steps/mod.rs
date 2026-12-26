@@ -36,6 +36,7 @@ fn opening_the_menu_for_slow_motion_changes_nothing() {
     for rate in [0.5, 0.0] {
         let mut person = Person::with(LAPTOP, Box::new(gap::Gap::at_rate(rate)));
         person.wait("the clip to open", |p| p.shows_video());
+        person.click("Skip");
         person.click("Slow motion?");
         person.find("Not slow motion");
         assert_eq!(person.session().project().filmed_at, None, "{rate}");

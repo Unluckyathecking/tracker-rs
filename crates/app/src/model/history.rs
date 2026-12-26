@@ -11,6 +11,8 @@ struct Entry {
     label: &'static str,
     /// Different for every state there has been.
     revision: u64,
+    /// The revision it began with, which stays while more is added to it.
+    step: u64,
     project: Project,
 }
 
@@ -30,6 +32,7 @@ impl History {
         let now = Entry {
             label: "",
             revision: 0,
+            step: 0,
             project,
         };
         Self {
@@ -47,6 +50,11 @@ impl History {
 
     pub fn revision(&self) -> u64 {
         self.now.revision
+    }
+
+    /// Different for every step to undo, and the same for all that is added to one.
+    pub fn step(&self) -> u64 {
+        self.now.step
     }
 
     /// Make a change that can be undone. Nothing is recorded if nothing changed.
@@ -106,9 +114,11 @@ impl History {
         if project == self.now.project {
             return false;
         }
+        let revision = self.next_revision();
         let entry = Entry {
             label,
-            revision: self.next_revision(),
+            revision,
+            step: revision,
             project,
         };
         self.past.push(std::mem::replace(&mut self.now, entry));
@@ -159,6 +169,23 @@ mod tests {
         assert_eq!(window(&history), 14);
         history.undo();
         assert_eq!(window(&history), first);
+    }
+
+    #[test]
+    fn what_is_added_belongs_to_the_same_step() {
+        let mut history = History::new(project());
+        let first = history.step();
+        history.edit("tracking", |p| p.window = 9);
+        let (step, revision) = (history.step(), history.revision());
+        history.extend(|p| p.window = 10);
+        assert_eq!(history.step(), step);
+        assert_ne!(history.revision(), revision);
+        history.edit("tracking", |p| p.window = 11);
+        assert_ne!(history.step(), step);
+        history.undo();
+        assert_eq!(history.step(), step);
+        history.undo();
+        assert_eq!(history.step(), first);
     }
 
     #[test]

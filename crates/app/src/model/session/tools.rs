@@ -35,7 +35,7 @@ impl Session {
     pub fn pick_up(&mut self, key: &'static str) {
         if self.is_settled() {
             self.pause();
-            self.draft = None;
+            self.drop_line();
             self.settle();
             self.tools.in_hand = Some(key);
         }
@@ -101,8 +101,8 @@ impl Session {
         self.tools.frames = frames;
     }
 
-    /// Every point with the columns of the tools after the others. It also has the points
-    /// that are left out, for which tools have nothing, so entries go by frame.
+    /// Every point of the chosen object, with the columns of the tools after the others.
+    /// It also has the points that are left out, for which tools have nothing, so entries go by frame.
     pub fn table(&self) -> Table {
         let table = self.analysis().table();
         let frames = &table.columns()[0];
@@ -119,10 +119,11 @@ impl Session {
         })
     }
 
-    /// The same for a spreadsheet, with notes on what the uncertainties cover.
+    /// The same for a spreadsheet, with every object and notes on what the
+    /// uncertainties cover.
     pub fn table_text(&self) -> String {
-        // Units come from the project. This stops them from running as formulas.
-        export::csv(&self.table(), Decimal::Point)
+        // Units and names come from the project. This stops them from running as formulas.
+        export::csv(&self.table_to_save(), Decimal::Point)
     }
 
     /// Do slow work in the background. It takes the place of any that is still going.
@@ -170,7 +171,7 @@ impl Session {
 }
 
 /// The column with these of its entries, and nothing where there is none.
-fn placed(column: &Column, entries: &[Option<usize>]) -> Column {
+pub(super) fn placed(column: &Column, entries: &[Option<usize>]) -> Column {
     let cells = match &column.cells {
         Cells::Numbers(values) => {
             let values = entries.iter().map(|entry| entry.and_then(|k| values[k]));
@@ -282,7 +283,7 @@ mod tests {
         };
         let lengths: Vec<&str> = column("Tape 1 / m");
         assert_eq!(lengths, ["-1.5", "-2.5", "-3.5", "-4.5", "-5.5"]);
-        let halves: Vec<&str> = column("± Tape 1 / m (95 %)");
+        let halves: Vec<&str> = column("± Tape 1 / m");
         assert_eq!(halves, ["0.5"; 5]);
         let notes: Vec<&str> = column("Notes");
         let covered = session.analysis().coverage().full;

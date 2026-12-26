@@ -122,7 +122,7 @@ fn a_graph_says_what_it_shows() {
         "Measured",
         "Left out (1)",
         "Best fit: y = y₀ + v₀ t + a t² / 2",
-        "Error bars and ± show 95 % intervals.",
+        "Error bars and ± allow for small errors in placing the object and your marks.",
         "0,2",
     ] {
         assert!(

@@ -1,6 +1,7 @@
 //! Following the object from one circle.
 
 use super::change::TAKE_BACK;
+use super::zero::Basis;
 use super::{Aim, Session, Step, Tool};
 use crate::model::Job;
 use tracker_core::follow::{self, Circle};
@@ -15,6 +16,8 @@ pub(super) struct Following {
     is_drawn: bool,
     /// The object before the click, and where tracking had stopped then.
     before: (TrackedObject, Option<Trouble>),
+    /// What was measured from somewhere else before the click, if that was being told.
+    basis: Option<Basis>,
     /// Whether the object has been found where it was clicked.
     begun: bool,
     /// Whether it has been found in any frame after that.
@@ -39,21 +42,25 @@ impl Session {
     }
 
     pub fn trouble(&self) -> Option<Trouble> {
+        // Nobody needs the object where the clip is not used.
         self.trouble
+            .filter(|trouble| self.is_in_part(trouble.frame))
     }
 
-    /// Which places before the one where tracking stopped may be wrong, if any. The why
-    /// is told beside the numbers, as there is no room for it where this is shown.
-    pub fn check_before(&self) -> Option<String> {
-        let lost = self.trouble?.frame;
-        let ask = self.project().check_before(self.object, lost)?;
-        ask.words.split_inclusive('.').next().map(str::to_owned)
+    /// What helps against a blur, if the object moved fast just before tracking stopped, or
+    /// was lost straight after the click.
+    pub fn if_blurred(&self) -> Option<&'static str> {
+        if let Some(why) = self.why_lost_at_once() {
+            return follow::if_blurred_at_once(why);
+        }
+        let Trouble { frame, why } = self.trouble?;
+        self.project().if_blurred(self.object, frame, why)
     }
 
     /// Whether tracking stopped short and the user has not said yet how to go on.
     pub fn has_stopped(&self) -> bool {
         let is_free = self.tool.is_none() && self.asked_aim().is_none();
-        self.trouble.is_some() && is_free && self.step == Step::Graph
+        self.trouble().is_some() && is_free && self.step == Step::Graph
     }
 
     /// Whether another click is needed and the last one led no further. Marking by hand
@@ -78,6 +85,7 @@ impl Session {
             start,
             is_drawn: matches!(circle, Circle::Drawn { .. }),
             before: (self.object().clone(), self.trouble),
+            basis: self.worked.before.clone(),
             begun: false,
             found: false,
             points,
@@ -85,7 +93,12 @@ impl Session {
         });
         self.show(start);
         let run = self.object().next_run();
-        self.jobs.push(Job::Follow { start, circle, run });
+        self.jobs.push(Job::Follow {
+            start,
+            end: self.used_part().1,
+            circle,
+            run,
+        });
     }
 
     /// Keep what was found in one frame. The first is the click itself: points
@@ -175,7 +188,8 @@ impl Session {
             return false;
         };
         self.trouble = following.lost;
-        let Some(clicked) = self.take_back(&following) else {
+        let clicked = self.take_back(&following);
+        let (Some(clicked), Some(lost)) = (clicked, following.lost) else {
             return false;
         };
         self.trouble = following.before.1;
@@ -184,7 +198,7 @@ impl Session {
         if !self.is_done(Step::Object) {
             self.step = Step::Object;
         }
-        self.ask_again(following.start, clicked);
+        self.ask_again(following.start, clicked, lost.why);
         true
     }
 
@@ -200,12 +214,18 @@ impl Session {
             clicked = p.take_back_click(object, following.start);
             if clicked.is_some() {
                 let object = &mut p.objects[object];
-                object.marks.clone_from(&before.marks);
-                object.missed.clone_from(&before.missed);
-                object.left_out.clone_from(&before.left_out);
-                object.to_check.clone_from(&before.to_check);
+                // What the user can set during a run stays.
+                *object = TrackedObject {
+                    name: object.name.clone(),
+                    mass: object.mass,
+                    fit: object.fit,
+                    ..before.clone()
+                };
             }
         });
+        if clicked.is_some() {
+            self.worked.before.clone_from(&following.basis);
+        }
         clicked
     }
 
@@ -237,26 +257,38 @@ impl Session {
     pub fn finish(&mut self) {
         self.trouble = None;
         self.put_down();
-        if let Some(last) = self.object().marks.keys().next_back().copied() {
+        let end = self.used_part().1;
+        if let Some((&last, _)) = self.object().marks.range(..=end).next_back() {
             self.show(last);
         }
     }
 
     /// From the frame shown on, tracking followed the wrong thing. Take those points
-    /// away and be ready for a click here. Points put by hand stay.
+    /// away and be ready for a click here. Points put by hand stay, and so do those
+    /// after the part used.
     pub fn went_wrong_here(&mut self) {
         if !self.is_settled() {
             return;
         }
-        let (object, from) = (self.object, self.frame);
+        if !self.is_in_part(self.frame) {
+            self.show_used();
+            return;
+        }
+        let (object, wrong) = (self.object, self.frame..=self.used_part().1);
         self.edit("removing wrong points", |p| {
             let object = &mut p.objects[object];
-            object.marks.retain(|f, m| *f < from || m.run.is_none());
-            object.missed.retain(|f| *f < from);
+            let stays = |f: &usize| !wrong.contains(f);
+            object.marks.retain(|f, m| stays(f) || m.run.is_none());
+            object.missed.retain(stays);
         });
+        self.click_again(self.way_to_mark);
+    }
+
+    /// Be ready for a click where points have just been taken away.
+    pub(super) fn click_again(&mut self, tool: Tool) {
         self.trouble = None;
         self.found_nothing = false;
-        self.use_tool(Some(self.way_to_mark));
+        self.use_tool(Some(tool));
         if !self.is_done(Step::Object) {
             self.step = Step::Object;
         }

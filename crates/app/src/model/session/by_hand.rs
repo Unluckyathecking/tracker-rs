@@ -21,17 +21,20 @@ impl Session {
         self.stop_asking();
         if frame != self.nearest_used(frame) {
             // A mark in a frame that is not used would not reach the graph.
-            self.show(self.nearest_used(frame));
+            self.show_nearest_used(frame);
             return;
         }
         let at = self.inside(at);
+        let is_checking = self.to_check().contains(&frame);
         self.edit_mark(frame, at);
         self.trouble = None;
         self.found_nothing = false;
         self.tool = Some(Tool::Mark);
         self.marking = true;
         self.step = Step::Graph;
-        self.move_on_from(frame);
+        if !(is_checking && self.check_after(frame)) {
+            self.move_on_from(frame);
+        }
     }
 
     /// Mark by hand from here on. The circle that lost the object at once was on show and
@@ -65,8 +68,13 @@ impl Session {
     /// Go back to the mark before this frame, to look at it or put it again.
     pub fn back(&mut self) {
         self.pause();
-        let before = self.object().marks.range(..self.frame).next_back();
-        let frame = before.map_or(self.frame.saturating_sub(self.every()), |(f, _)| *f);
+        let mut before = self.object().marks.range(..self.frame);
+        let frame = before
+            .rfind(|(frame, _)| self.is_in_part(**frame))
+            .map_or_else(
+                || self.nearest_used(self.frame.saturating_sub(self.every())),
+                |(frame, _)| *frame,
+            );
         self.show(frame);
     }
 
@@ -77,7 +85,8 @@ impl Session {
         if !self.is_settled() {
             return;
         }
-        let last = self.object().marks.range(..=self.frame).next_back();
+        let mut before = self.object().marks.range(..=self.frame);
+        let last = before.rfind(|(frame, _)| self.is_in_part(**frame));
         let Some((frame, mark)) = last.map(|(frame, mark)| (*frame, *mark)) else {
             return;
         };
@@ -146,7 +155,7 @@ impl Session {
     }
 
     /// The frame that is used, closest to this one.
-    fn nearest_used(&self, frame: usize) -> usize {
+    pub(super) fn nearest_used(&self, frame: usize) -> usize {
         self.project().range.map_or(frame, |range| {
             let (start, step) = (range.start, step(range));
             let last = (range.end - start) / step;
@@ -156,7 +165,11 @@ impl Session {
     }
 
     pub(super) fn show_used(&mut self) {
-        self.show(self.nearest_used(self.frame));
+        self.show_nearest_used(self.frame);
+    }
+
+    pub(super) fn show_nearest_used(&mut self, frame: usize) {
+        self.show(self.nearest_used(frame));
     }
 }
 

@@ -8,7 +8,7 @@ use tracker_core::calibration::Scale;
 use tracker_core::export::{BestFit, Graph, GraphError, Origin, clipboard, csv, png, svg, xlsx};
 use tracker_core::fit::{Doubt, FitError, Model};
 use tracker_core::geom::{Cov2, Point};
-use tracker_core::project::{Axis, Clip, FitChoice, Mark, Project, TrackedObject};
+use tracker_core::project::{Axis, Clip, FAST, FitChoice, Mark, Project, TrackedObject};
 use tracker_core::table::{Decimal, Direction, Table};
 
 /// Frames a second in the file. It was filmed at four times that.
@@ -279,7 +279,12 @@ fn doubts_are_said_once_wherever_the_curve_is() {
     let project = bounce();
     let analysis = analyse(&project);
     let mut fit = analysis.fit(RISE).unwrap();
-    fit.doubts = vec![Doubt::TooShort, Doubt::Linked, Doubt::Misses];
+    fit.doubts = vec![
+        Doubt::TwiceEachSwing,
+        Doubt::TooShort,
+        Doubt::Linked,
+        Doubt::Misses,
+    ];
     let table = analysis.table_with_fit(RISE, &fit);
     let mut graph = drawn(&project, RISE);
     let between = analysis.fitted_between(RISE);
@@ -289,20 +294,26 @@ fn doubts_are_said_once_wherever_the_curve_is() {
     let draw = |graph| printed(&svg(&table, graph, Decimal::Point).unwrap());
     let page = page(&table, Some(&graph));
     let page: Vec<String> = page.into_iter().map(|(_, words)| words).collect();
-    let warning = format!("Warning: {}", Doubt::Misses);
+    let [twice, warning] =
+        [Doubt::TwiceEachSwing, Doubt::Misses].map(|doubt| format!("Warning: {doubt}"));
     for (text, uncertainty) in [
-        (csv(&table, Decimal::Point), "± is half the width"),
-        (clipboard(&table, Decimal::Point), "± is half the width"),
-        (page.join("\n"), "± is half the width"),
-        (draw(&graph), "Error bars show"),
-        (draw(&left_over), "Error bars show"),
+        (csv(&table, Decimal::Point), "± allows for small errors"),
+        (
+            clipboard(&table, Decimal::Point),
+            "± allows for small errors",
+        ),
+        (page.join("\n"), "± allows for small errors"),
+        (draw(&graph), "Error bars allow"),
+        (draw(&left_over), "Error bars allow"),
     ] {
-        // The warning, and what ± means for the points.
-        let order = [warning.as_str(), uncertainty];
+        // The warnings, and what ± means for the points.
+        let order = [twice.as_str(), warning.as_str(), uncertainty];
         let places = order.map(|words| text.find(words));
         assert!(places.iter().all(Option::is_some), "{order:?} in {text}");
         assert!(places.is_sorted(), "{places:?} in {text}");
-        assert_eq!(text.matches(&Doubt::Misses.to_string()).count(), 1);
+        for doubt in [Doubt::TwiceEachSwing, Doubt::Misses] {
+            assert_eq!(text.matches(&doubt.to_string()).count(), 1);
+        }
         assert!(!text.contains("may be too small"), "{text}");
     }
     // Without the warning, the others help to read the uncertainties.
@@ -310,7 +321,7 @@ fn doubts_are_said_once_wherever_the_curve_is() {
         fit.doubts = vec![doubt];
         let table = analysis.table_with_fit(RISE, &fit);
         let text = csv(&table, Decimal::Point);
-        let order = ["± is half the width", &doubt.to_string()].map(|words| text.find(words));
+        let order = ["± allows for small errors", &doubt.to_string()].map(|words| text.find(words));
         assert!(
             order[0].is_some() && order.is_sorted(),
             "{order:?} in {text}"
@@ -399,11 +410,9 @@ fn what_the_scale_leaves_uncertain_is_said_wherever_uncertainties_are() {
         assert_eq!(first.is_some(), has_scale);
         assert!(first.is_none_or(|line| line.contains("font-size=\"15.00\"")));
         let shown = analysis.about_uncertainties();
-        let covers = shown.strip_prefix("± gives a 95 % interval. ").unwrap();
-        assert_eq!(covers.contains(&sentence), has_scale);
+        assert_eq!(shown.contains(&sentence), has_scale);
         let said = about(&table);
-        let start = "Each number in a column headed ± is half the width of a 95 % interval.";
-        assert_eq!(said, format!("{start} {covers}"));
+        assert_eq!(said, shown);
         // Choosing and sorting columns must not lose it.
         let y = Quantity::Y.column();
         let part = table.choose(&[Analysis::TIME_COLUMN, y]).unwrap();
@@ -433,12 +442,12 @@ fn to_check(frames: &[usize]) -> Project {
 
 #[test]
 fn places_to_check_are_warned_of_wherever_they_are_drawn_or_listed() {
-    let unsure = "may be wrong, and the ± does not allow for that.";
+    let unsure = "may be wrong, and the uncertainty does not allow for that.";
     let several = format!(
-        "Warning: 2 places near where the object was lost have not been checked. Some {unsure}"
+        "Warning: 2 places on this graph, near where the object was lost, have not been checked. Some {unsure}"
     );
     let one = format!(
-        "Warning: A place near where the object was lost has not been checked. It {unsure}"
+        "Warning: A place on this graph, near where the object was lost, has not been checked. It {unsure}"
     );
     // The last two are not among those that the curve goes through.
     for (frames, warning) in [
@@ -459,12 +468,18 @@ fn places_to_check_are_warned_of_wherever_they_are_drawn_or_listed() {
             sheet.rows().map(line).collect()
         };
         let beside = sheet("Graph").concat().join("\n");
-        for text in [&words, &beside] {
+        // In a workbook it is above the graph, and again under the values.
+        for (text, times) in [(&words, 1), (&beside, 2)] {
             let expected = warning.map_or(0, |warning| text.matches(warning).count());
-            assert_eq!(expected, usize::from(warning.is_some()), "{text}");
+            assert_eq!(expected, times * usize::from(warning.is_some()), "{text}");
             let any = text.matches("near where the object was lost").count();
             assert_eq!(any, expected, "{text}");
         }
+        let lines = sheet("Graph");
+        let values = lines.iter().position(|line| line[1] == "value").unwrap();
+        let count = graph.best_fit.as_ref().unwrap().values.len();
+        let under = lines.get(values + count + 1).map_or("", |line| &line[0]);
+        assert_eq!(under, warning.map_or("", |warning| warning));
 
         let data = sheet("Data");
         let column = data[0].iter().position(|name| name == "Check this place");
@@ -477,9 +492,38 @@ fn places_to_check_are_warned_of_wherever_they_are_drawn_or_listed() {
         let told = about.iter().filter(|line| line[0] == "Check this place");
         let told: Vec<&String> = told.map(|line| &line[1]).collect();
         assert_eq!(told.len(), usize::from(warning.is_some()));
-        let end = "The ± does not allow for that.";
+        let end = "The uncertainty does not allow for that.";
         assert!(told.iter().all(|words| words.ends_with(end)), "{told:?}");
     }
+}
+
+/// The reason comes first, and stands above the graph and under the values.
+#[test]
+fn a_run_that_is_hard_to_follow_is_warned_of_wherever_it_is_drawn() {
+    let mut project = to_check(&[43, 44]);
+    project.objects[0].hard_to_follow = true;
+    let lost = "Warning: The object was lost, and it moved fast for its size, so some places may \
+                be wrong. Check them, or mark it by hand. This warning stays until all are \
+                checked.";
+    for (was_lost, reason) in [(false, format!("Note: {FAST}")), (true, lost.to_owned())] {
+        project.objects[0].was_lost = was_lost;
+        is_told_wherever_it_is_drawn(&project, &reason);
+    }
+}
+
+fn is_told_wherever_it_is_drawn(project: &Project, reason: &str) {
+    let (table, graph) = (analyse(project).table(), drawn(project, RISE));
+    let warning = format!(
+        "{reason} 2 places on this graph have not been checked, and the uncertainty does not \
+         allow for that."
+    );
+    let words = printed(&svg(&table, &graph, Decimal::Point).unwrap());
+    assert_eq!(words.matches(&warning).count(), 1, "{words}");
+    let file = xlsx(&table, &Origin::default(), Some(&graph)).unwrap();
+    let mut book: Xlsx<_> = calamine::open_workbook_from_rs(Cursor::new(file)).unwrap();
+    let sheet = book.worksheet_range("Graph").unwrap();
+    let cells = sheet.used_cells().map(|(_, _, cell)| cell.to_string());
+    assert_eq!(cells.filter(|cell| *cell == warning).count(), 2);
 }
 
 /// A picture is made from the drawing, so there the warning takes room.
