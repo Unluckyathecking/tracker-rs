@@ -6,6 +6,7 @@ mod same;
 mod still;
 mod strangers;
 mod stretch;
+mod tables;
 
 use std::fs;
 use std::ops::Range;

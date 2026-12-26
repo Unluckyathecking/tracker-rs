@@ -1,6 +1,6 @@
 //! Writes projects and tables, but not over what somebody else has saved.
 
-use crate::model::{News, Version};
+use crate::model::{News, TableToSave, Version};
 use std::collections::HashMap;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -70,8 +70,12 @@ pub fn save(
     News::Saved { to, version }
 }
 
-pub fn save_table(text: &str, to: PathBuf) -> News {
-    match write_whole(&to, text.as_bytes()) {
+pub fn save_table(table: &TableToSave, to: PathBuf) -> News {
+    let bytes = match (table.format.write)(&table.table, &table.origin) {
+        Ok(bytes) => bytes,
+        Err(why) => return News::Failed(why),
+    };
+    match write_whole(&to, &bytes) {
         Ok(()) => News::TableSaved(to),
         Err(why) => not_written(&why),
     }
@@ -86,7 +90,8 @@ fn not_written(why: &io::Error) -> News {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::model::testing::project;
+    use crate::model::testing::{project, session};
+    use tracker_core::export::Format;
 
     /// As when a virus scanner or a copying program holds it for a moment. Nobody
     /// knows then whether it was changed. A folder cannot be read on any system.
@@ -103,5 +108,23 @@ mod tests {
             matches!(&news, News::Failed(why) if why.contains("try again")),
             "{news:?}"
         );
+    }
+
+    /// A workbook can be too big to make. The user has to hear why, and to keep what
+    /// was in the file before.
+    #[test]
+    fn a_table_that_cannot_be_made_replaces_nothing() {
+        static FAULTY: Format = Format {
+            name: "Faulty",
+            ending: "faulty",
+            write: |_, _| Err("There is too much.".into()),
+        };
+        let folder = tempfile::tempdir().unwrap();
+        let to = folder.path().join("a.faulty");
+        std::fs::write(&to, "mine").unwrap();
+        let table = session().table_for_file(&FAULTY);
+        let news = save_table(&table, to.clone());
+        assert!(matches!(&news, News::Failed(why) if why == "There is too much."));
+        assert_eq!(std::fs::read_to_string(to).unwrap(), "mine");
     }
 }

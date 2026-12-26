@@ -11,6 +11,7 @@ use super::{
 };
 use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
+use tracker_core::export::Format;
 use tracker_core::project::Project;
 
 /// Something the user has to wait for.
@@ -42,7 +43,7 @@ pub enum Request {
     AskWhereToSave,
     /// The same, for a copy beside the project's own file.
     AskWhereToSaveCopy,
-    AskWhereToPutTable,
+    AskWhereToPutTable(&'static Format),
     Quit,
 }
 
@@ -50,14 +51,14 @@ impl Request {
     /// Whether it asks for a file to write what is open now.
     pub fn is_to_save(self) -> bool {
         match self {
-            Self::AskWhereToSave | Self::AskWhereToSaveCopy | Self::AskWhereToPutTable => true,
+            Self::AskWhereToSave | Self::AskWhereToSaveCopy | Self::AskWhereToPutTable(_) => true,
             Self::AskWhatToOpen | Self::AskForVideo | Self::AskForAnother | Self::Quit => false,
         }
     }
 
     /// Whether it asks where the work goes, and not only a table.
     pub fn asks_for_work(self) -> bool {
-        self.is_to_save() && self != Self::AskWhereToPutTable
+        self.is_to_save() && !matches!(self, Self::AskWhereToPutTable(_))
     }
 }
 
