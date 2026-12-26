@@ -22,6 +22,8 @@ fn draw(person: &mut Person<'_>, kind: Kind, way: Way) {
 
 fn start(person: &mut Person<'_>) {
     person.click("Tools");
+    // A small window has no room for the whole list.
+    person.type_text("gradient");
     person.click("Gradient and area");
     assert_eq!(person.session().in_hand(), Some("gradient"));
 }
