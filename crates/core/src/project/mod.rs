@@ -8,8 +8,10 @@ mod room;
 mod to_check;
 mod write;
 
+pub(crate) use check::cleaned;
 pub use check::{LONGEST, quoted};
 pub use file::ProjectError;
+pub(crate) use file::plain_name;
 pub use recovery::{LeftBehind, Recoverable, WorkingCopy, recoverable};
 pub use room::Parts;
 pub(crate) use to_check::not_checked;
