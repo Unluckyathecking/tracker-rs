@@ -131,6 +131,9 @@ impl Desk {
 
     /// The user closed a file dialog without choosing.
     pub fn nothing_chosen(&mut self) {
+        if self.has_to_ask_where() {
+            return;
+        }
         self.asks_where = false;
         self.stay();
     }
