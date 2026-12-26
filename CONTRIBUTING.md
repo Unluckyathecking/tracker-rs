@@ -63,17 +63,14 @@ A tool is something behind the "Tools" button, such as the tape measure. It can 
 
 ### A fitted curve
 
-This is for a curve built into the program. In all of these, look for `Exponential` and add yours beside it.
+This is for a curve built into the program.
 
-| File | What to add |
-| --- | --- |
-| `crates/core/src/fit.rs` | The name in `Model` and in `ALL`, then a line in each `match`. If the solver works with another form of a parameter, as with a period, also change `Fit::at`, `tidy` and the limit on points |
-| `crates/core/src/fit/guess.rs` | Where the solver starts. A sum of fixed shapes needs one call of `linear` |
-| `crates/core/src/fit/origin.rs` | How the parameters change if time counts from another moment |
-| `crates/app/src/model/words.rs` | Its name, when to use it, its equation and words for each parameter |
-| `crates/cli/src/parse.rs`, `crates/cli/src/track.rs` | Its name in an error and in the help |
+- New: `crates/core/src/fit/<name>.rs`, with one `SHAPE`. `line.rs` is the shortest to copy, and `Shape` in `shape.rs` explains each part.
+- Change: `crates/core/src/fit.rs`, with a `mod` line and a line in `curves!`. The name in that line goes into saved projects, so it can never change.
 
-Tests: add a line to `every_model_finds_its_parameters_with_honest_uncertainties` in `fit.rs`, one to `curved` in `crates/core/tests/analysis.rs`, and one to `motion` in `crates/app/src/model/session/tests/units.rs`. The compiler cannot see a curve that is missing from `ALL`, has no test, or is missing from the two texts of the command line. A wave may also belong in `crates/core/src/analysis/swing.rs`, which warns when a height gives half of a period.
+The command line, the window and the reports take their words from there, and the solver finds the slopes from the values. For where it starts, a sum of fixed shapes needs one call of `linear`. If it works better with another form of a parameter, as with a period, give both ways in `forms`, as `sine.rs` does.
+
+The tests that go through every curve use its `sample`. They check its numbers and their ±, its words, and how it changes if time counts from another moment. A wave may also belong in `crates/core/src/analysis/swing.rs`, which warns when a height gives half of a period. Add it to the curves in `crates/core/tests/project.rs` too once it is released, so that its name in files stays.
 
 ### An export format
 

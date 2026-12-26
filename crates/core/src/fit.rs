@@ -2,11 +2,17 @@
 
 mod again;
 mod assumed;
+mod damped_sine;
 mod equations;
+mod exponential;
 mod guess;
+mod line;
 mod offset;
 mod origin;
+mod parabola;
 mod related;
+mod shape;
+mod sine;
 mod solve;
 
 use crate::geom::Measured;
@@ -15,17 +21,36 @@ use assumed::Assumed;
 use equations::{Meeting, inverse};
 use related::{Scatter, Spread};
 use serde::{Deserialize, Serialize};
+use shape::Shape;
+pub use shape::{Sample, Words};
 use solve::solve;
-use std::f64::consts::TAU;
 use thiserror::Error;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub enum Model {
-    Line,
-    Parabola,
-    Sine,
-    DampedSine,
-    Exponential,
+/// Lists the curves, each as its file and its name in the program.
+macro_rules! curves {
+    ($($file:ident: $name:ident),* $(,)?) => {
+        /// A curve that can be fitted. Projects are saved with these names.
+        #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+        pub enum Model { $($name),* }
+
+        impl Model {
+            /// In the order in which they are offered.
+            pub const ALL: [Self; [$(Self::$name),*].len()] = [$(Self::$name),*];
+
+            fn shape(self) -> &'static Shape {
+                match self { $(Self::$name => &$file::SHAPE),* }
+            }
+        }
+    };
+}
+
+// A name must stay as it is, or projects that were saved with it no longer open.
+curves! {
+    line: Line,
+    parabola: Parabola,
+    sine: Sine,
+    damped_sine: DampedSine,
+    exponential: Exponential,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -124,104 +149,10 @@ pub enum FitError {
     Undetermined,
 }
 
-/// The time to look for a period grows with the square of the number of points.
-const MOST_FOR_A_PERIOD: usize = 20_000;
-
-impl Model {
-    pub const ALL: [Self; 5] = [
-        Self::Line,
-        Self::Parabola,
-        Self::Sine,
-        Self::DampedSine,
-        Self::Exponential,
-    ];
-
-    pub fn name(self) -> &'static str {
-        match self {
-            Self::Line => "Line",
-            Self::Parabola => "Parabola",
-            Self::Sine => "Sine",
-            Self::DampedSine => "Damped sine",
-            Self::Exponential => "Exponential",
-        }
-    }
-
-    pub fn equation(self) -> &'static str {
-        match self {
-            Self::Line => "x0 + v t",
-            Self::Parabola => "x0 + v0 t + a t^2 / 2",
-            Self::Sine => "c + A sin(2 pi t / T + p)",
-            Self::DampedSine => "c + A exp(-t / tau) sin(2 pi t / T + p)",
-            Self::Exponential => "c + A exp(-k t)",
-        }
-    }
-
-    /// Name and power of length and time in each parameter's unit.
-    pub fn parameters(self) -> &'static [(&'static str, i32, i32)] {
-        match self {
-            Self::Line => &[("x0", 1, 0), ("v", 1, -1)],
-            Self::Parabola => &[("x0", 1, 0), ("v0", 1, -1), ("a", 1, -2)],
-            Self::Sine => &[("c", 1, 0), ("A", 1, 0), ("p", 0, 0), ("T", 0, 1)],
-            Self::DampedSine => &[
-                ("c", 1, 0),
-                ("A", 1, 0),
-                ("p", 0, 0),
-                ("T", 0, 1),
-                ("tau", 0, 1),
-            ],
-            Self::Exponential => &[("c", 1, 0), ("A", 1, 0), ("k", 0, -1)],
-        }
-    }
-
-    /// The right-hand side for something with a symbol of its own: a height `y` starts
-    /// at `y0`.
-    pub fn equation_for(self, symbol: &str) -> String {
-        self.starting(symbol, self.equation())
-    }
-
-    /// As [`Model::parameters`], named as in [`Model::equation_for`].
-    pub fn parameters_for(self, symbol: &str) -> Vec<(String, i32, i32)> {
-        let parameters = self.parameters().iter();
-        parameters
-            .map(|&(name, up, across)| (self.starting(symbol, name), up, across))
-            .collect()
-    }
-
-    /// `x0` stays where the new name would stand for two things, or for nothing.
-    fn starting(self, symbol: &str, text: &str) -> String {
-        let name = format!("{symbol}0");
-        let taken = |p: &(&str, i32, i32)| p.0 == name || p.0 == symbol;
-        let taken = self.parameters().iter().any(taken);
-        let is_symbol = !symbol.is_empty() && symbol.chars().all(char::is_alphanumeric);
-        match is_symbol && !taken {
-            true => text.replace("x0", &name),
-            false => text.to_owned(),
-        }
-    }
-
-    /// Value of the curve for the parameters used inside the solver, which
-    /// replace the period by angular frequency and the decay time by its rate.
-    fn inner(self, p: &[f64], t: f64) -> f64 {
-        match self {
-            Self::Line => p[0] + p[1] * t,
-            Self::Parabola => p[0] + p[1] * t + p[2] * t * t / 2.0,
-            Self::Sine => p[0] + p[1] * (p[3] * t + p[2]).sin(),
-            Self::DampedSine => p[0] + p[1] * (-p[4] * t).exp() * (p[3] * t + p[2]).sin(),
-            Self::Exponential => p[0] + p[1] * (-p[2] * t).exp(),
-        }
-    }
-}
-
 impl Fit {
     pub fn at(&self, time: f64) -> f64 {
-        let mut p: Vec<f64> = self.parameters.iter().map(|m| m.value).collect();
-        if matches!(self.model, Model::Sine | Model::DampedSine) {
-            p[3] = TAU / p[3];
-        }
-        if self.model == Model::DampedSine {
-            p[4] = 1.0 / p[4];
-        }
-        self.model.inner(&p, time - self.start)
+        let values: Vec<f64> = self.parameters.iter().map(|m| m.value).collect();
+        self.model.at(&values, time - self.start)
     }
 }
 
@@ -267,8 +198,8 @@ pub(crate) fn fit_runs_from<R: AsRef<[Datum]>>(
     if points <= unknown {
         return Err(FitError::TooFewPoints(unknown + 1));
     }
-    if matches!(model, Model::Sine | Model::DampedSine) && points > MOST_FOR_A_PERIOD {
-        return Err(FitError::TooManyPoints(MOST_FOR_A_PERIOD));
+    if let Some(most) = model.shape().most_points.filter(|most| points > *most) {
+        return Err(FitError::TooManyPoints(most));
     }
     let best = solve(model, &runs)?;
     let curve = Curve {
@@ -297,7 +228,7 @@ pub(crate) fn fit_runs_from<R: AsRef<[Datum]>>(
         .zip(&spreads)
         .map(|(value, spread)| Measured::new(*value, spread.sigma))
         .collect();
-    tidy(model, &mut parameters);
+    (model.shape().forms.to_shown)(&mut parameters);
     let known = |m: &Measured| m.value.is_finite() && m.sigma.is_finite();
     if !parameters.iter().chain(offsets.iter().flatten()).all(known) {
         return Err(FitError::Undetermined);
@@ -383,28 +314,12 @@ fn from_first<R: AsRef<[Datum]>>(runs: &[R], first: f64) -> Vec<Vec<Datum>> {
         .collect()
 }
 
-/// Turn rates into periods, and keep amplitude positive and phase in one turn.
-fn tidy(model: Model, p: &mut [Measured]) {
-    let invert = |m: Measured, top: f64| {
-        Measured::new(top / m.value, (top * m.sigma / (m.value * m.value)).abs())
-    };
-    if matches!(model, Model::Sine | Model::DampedSine) {
-        if p[1].value < 0.0 {
-            p[1].value = -p[1].value;
-            p[2].value += TAU / 2.0;
-        }
-        p[2].value = p[2].value.rem_euclid(TAU);
-        p[3] = invert(p[3], TAU);
-    }
-    if model == Model::DampedSine {
-        p[4] = invert(p[4], 1.0);
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::synth::Noise;
+    use guess::MOST_FOR_A_PERIOD;
+    use std::f64::consts::TAU;
 
     fn data(n: usize, sigma: f64, rng: &mut Noise, f: impl Fn(f64) -> f64) -> Vec<Datum> {
         (0..n)
@@ -419,31 +334,25 @@ mod tests {
             .collect()
     }
 
-    fn check(model: Model, truth: &[f64], n: usize) {
+    fn check(model: Model) {
+        let (truth, n) = (model.sample().parameters, model.sample().points);
         // Late in a long video, where times are large.
         const LATE: f64 = 600.0;
         const RUNS: u32 = 400;
         let mut rng = Noise::new(3);
         let mut inside = vec![0u32; truth.len()];
         for _ in 0..RUNS {
-            let mut p = truth.to_vec();
-            if matches!(model, Model::Sine | Model::DampedSine) {
-                p[3] = TAU / p[3];
-            }
-            if model == Model::DampedSine {
-                p[4] = 1.0 / p[4];
-            }
             let mut points = data(n, 0.0, &mut rng, |_| 0.0);
             let first = points[0].time;
             for d in &mut points {
                 let t = d.time - first;
                 d.time = LATE + t;
-                d.value = model.inner(&p, t) + 0.002 * rng.gaussian();
+                d.value = model.at(truth, t) + 0.002 * rng.gaussian();
                 d.sigma = 0.002;
             }
             let found = fit(model, &points).unwrap();
             assert!(found.rms < 0.004, "{model:?} rms {}", found.rms);
-            assert!((found.at(LATE + 0.5) - model.inner(&p, 0.5)).abs() < 0.004);
+            assert!((found.at(LATE + 0.5) - model.at(truth, 0.5)).abs() < 0.004);
             for (k, (m, t)) in found.parameters.iter().zip(truth).enumerate() {
                 inside[k] += u32::from((m.value - t).abs() < 1.96 * m.sigma);
             }
@@ -463,11 +372,26 @@ mod tests {
 
     #[test]
     fn every_model_finds_its_parameters_with_honest_uncertainties() {
-        check(Model::Line, &[0.2, 1.5], 30);
-        check(Model::Parabola, &[0.2, 4.0, -9.81], 30);
-        check(Model::Sine, &[0.1, 0.3, 1.0, 1.4], 90);
-        check(Model::DampedSine, &[0.1, 0.3, 1.0, 0.8, 2.5], 120);
-        check(Model::Exponential, &[1.0, -0.8, 2.0], 60);
+        for model in Model::ALL {
+            check(model);
+        }
+    }
+
+    #[test]
+    fn every_model_says_all_about_itself() {
+        for model in Model::ALL {
+            let (count, words) = (model.parameters().len(), model.words());
+            assert_eq!(model.sample().parameters.len(), count, "{model:?}");
+            assert_eq!(words.parameters.len(), count, "{model:?}");
+            assert!(words.main < count, "{model:?}");
+            let same = Model::ALL.into_iter().filter(|other| {
+                other.name().eq_ignore_ascii_case(model.name()) || other.words().name == words.name
+            });
+            assert_eq!(same.count(), 1, "{model:?}");
+            for (name, ..) in model.parameters() {
+                assert!(model.equation().contains(name), "{model:?} {name}");
+            }
+        }
     }
 
     #[test]

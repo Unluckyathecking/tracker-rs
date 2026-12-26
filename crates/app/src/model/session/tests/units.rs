@@ -16,13 +16,7 @@ pub(super) const METRE: [(&str, &str, f64); 3] = [
 
 /// Metres right of and above the start, with a motion that suits the curve.
 fn motion(model: Model, t: f64) -> Point {
-    let up = match model {
-        Model::Line => 0.4 + 1.2 * t,
-        Model::Parabola => 5.0 * t - 0.5 * 9.81 * t * t,
-        Model::Sine => 0.5 * (9.0 * t + 0.3).sin(),
-        Model::DampedSine => 0.8 * (-1.2 * t).exp() * (12.0 * t).sin(),
-        Model::Exponential => 1.5 * (1.0 - (-3.0 * t).exp()),
-    };
+    let up = model.at(model.sample().parameters, t);
     Point::new(1.5 * t, up)
 }
 

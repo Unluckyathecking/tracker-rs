@@ -30,24 +30,12 @@ pub fn advice(why: Miss) -> &'static str {
 }
 
 pub fn curve_name(model: Model) -> &'static str {
-    match model {
-        Model::Line => "Straight line",
-        Model::Parabola => "Parabola",
-        Model::Sine => "Sine wave",
-        Model::DampedSine => "Fading sine wave",
-        Model::Exponential => "Exponential",
-    }
+    model.words().name
 }
 
 /// When to use a curve.
 pub fn curve_hint(model: Model) -> &'static str {
-    match model {
-        Model::Line => "For a steady velocity",
-        Model::Parabola => "For a steady acceleration",
-        Model::Sine => "For something that swings or bounces on a spring",
-        Model::DampedSine => "For a swing that dies away",
-        Model::Exponential => "For something that slows towards a limit",
-    }
+    model.words().hint
 }
 
 fn letter(axis: Axis) -> &'static str {
@@ -59,32 +47,14 @@ fn letter(axis: Axis) -> &'static str {
 
 pub fn equation(model: Model, axis: Axis) -> String {
     let s = letter(axis);
-    match model {
-        Model::Line => format!("{s} = {s}0 + v t"),
-        Model::Parabola => format!("{s} = {s}0 + v0 t + ½ a t²"),
-        Model::Sine => format!("{s} = c + A sin(2π t / T + p)"),
-        Model::DampedSine => format!("{s} = c + A exp(−t / τ) sin(2π t / T + p)"),
-        Model::Exponential => format!("{s} = c + A exp(−k t)"),
-    }
+    let curve = model.words().equation.replace("x0", &format!("{s}0"));
+    format!("{s} = {curve}")
 }
 
 /// Words, symbol, and value with its uncertainty and unit, for each number in a
 /// fitted curve.
 pub fn parameters(fit: &Fit, axis: Axis, length: &str) -> Vec<(&'static str, String, String)> {
-    // Zero need not be where the fitted part starts.
-    let words: &[&str] = match fit.model {
-        Model::Line => &["Position at t = 0:", "Velocity"],
-        Model::Parabola => &["Position at t = 0:", "Velocity at t = 0:", "Acceleration"],
-        Model::Sine => &["Middle", "Amplitude", "Phase", "Period"],
-        Model::DampedSine => &[
-            "Middle",
-            "Amplitude at t = 0:",
-            "Phase",
-            "Period",
-            "Fading time",
-        ],
-        Model::Exponential => &["Final position", "Distance to go at t = 0:", "Rate"],
-    };
+    let words = fit.model.words().parameters;
     let names = fit.model.parameters();
     words
         .iter()
@@ -104,11 +74,7 @@ pub fn parameters(fit: &Fit, axis: Axis, length: &str) -> Vec<(&'static str, Str
 
 /// The number most people fit this curve for, by its place in [`parameters`].
 pub fn main_parameter(model: Model) -> usize {
-    match model {
-        Model::Line => 1,
-        Model::Parabola | Model::Exponential => 2,
-        Model::Sine | Model::DampedSine => 3,
-    }
+    model.words().main
 }
 
 /// Units for lengths too small or large for plain digits, in metres. Nobody films

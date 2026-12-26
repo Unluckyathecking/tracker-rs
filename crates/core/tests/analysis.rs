@@ -224,22 +224,13 @@ fn tracking_that_is_off_for_several_frames_is_warned_of_wherever_a_value_is_expl
     }
 }
 
-/// A place for each model, in pixels, with every parameter well settled by it.
-fn curved(model: Model, t: f64) -> f64 {
-    match model {
-        Model::Line => 50.0 + 90.0 * t,
-        Model::Parabola => 50.0 + 90.0 * t + 60.0 * t * t,
-        Model::Sine => 300.0 + 80.0 * (5.0 * t + 0.5).sin(),
-        Model::DampedSine => 300.0 + 80.0 * (-0.4 * t).exp() * (5.0 * t + 0.5).sin(),
-        Model::Exponential => 300.0 - 200.0 * (-1.5 * t).exp(),
-    }
-}
-
 #[test]
 fn the_scale_is_said_to_matter_for_just_what_it_changes() {
     for model in Model::ALL {
-        let marks = (0..60).map(|k| {
-            let place = Point::new(curved(model, k as f64 / 30.0), 100.0);
+        let sample = model.sample();
+        let marks = (0..sample.points).map(|k| {
+            let along = model.at(sample.parameters, k as f64 / 30.0);
+            let place = Point::new(300.0 + 50.0 * along, 100.0);
             let mark = Mark {
                 pixel: place,
                 ..tracked(k, 0)

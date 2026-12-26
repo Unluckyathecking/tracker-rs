@@ -2,7 +2,7 @@
 
 use super::equations::Meeting;
 use super::solve::refine;
-use super::{Datum, Model, from_first, origin, reference, telling, tidy};
+use super::{Datum, Model, from_first, origin, reference, telling};
 use crate::geom::Measured;
 use nalgebra::DVector;
 
@@ -32,7 +32,7 @@ impl Curve {
             .iter()
             .map(|value| Measured::new(*value, 0.0))
             .collect();
-        tidy(self.model, &mut parameters);
+        (self.model.shape().forms.to_shown)(&mut parameters);
         let values: Vec<f64> = parameters.iter().map(|m| m.value).collect();
         (chi2.is_finite() && values.iter().all(|value| value.is_finite())).then_some(values)
     }
@@ -64,7 +64,13 @@ mod tests {
     #[test]
     fn it_finds_what_a_fresh_search_does() {
         let mut rng = Noise::new(12);
-        for (model, truth) in CURVES {
+        let samples = Model::ALL.map(|model| {
+            let mut truth = model.sample().parameters.to_vec();
+            (model.shape().forms.to_solver)(&mut truth);
+            (model, truth)
+        });
+        let samples = samples.iter().map(|(model, truth)| (*model, &truth[..]));
+        for (model, truth) in CURVES.into_iter().chain(samples) {
             let mut runs = vec![Vec::new(), Vec::new()];
             for k in 0..60 {
                 let time = f64::from(k) / 30.0;

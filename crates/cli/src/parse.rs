@@ -96,6 +96,13 @@ pub fn scale(text: &str) -> Result<(Scale, String), String> {
     Ok((scale, unit.to_owned()))
 }
 
+/// Every curve as it is typed, such as `line, parabola or damped-sine`.
+pub fn curves() -> String {
+    let names = Model::ALL.map(|model| model.name().to_lowercase().replace(' ', "-"));
+    let (last, others) = names.split_last().expect("there are curves");
+    format!("{} or {last}", others.join(", "))
+}
+
 pub fn fit(text: &str) -> Result<FitChoice, String> {
     let (axis, curve) = text
         .split_once('=')
@@ -109,9 +116,7 @@ pub fn fit(text: &str) -> Result<FitChoice, String> {
     let model = Model::ALL
         .into_iter()
         .find(|m| m.name().eq_ignore_ascii_case(&wanted))
-        .ok_or_else(|| {
-            format!("`{curve}` is not line, parabola, sine, damped-sine or exponential")
-        })?;
+        .ok_or_else(|| format!("`{curve}` is not {}", curves()))?;
     Ok(FitChoice {
         axis,
         model,
@@ -159,5 +164,8 @@ mod tests {
     #[test]
     fn curves_go_by_name() {
         assert_eq!(fit("x=damped-sine").unwrap().model, Model::DampedSine);
+        for name in curves().replace(" or ", ", ").split(", ") {
+            assert!(fit(&format!("y={name}")).is_ok(), "{name}");
+        }
     }
 }
