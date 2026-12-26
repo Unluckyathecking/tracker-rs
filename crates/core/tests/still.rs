@@ -298,8 +298,11 @@ fn clicks_after_the_wall_was_followed_do_not_show_that_it_moved() {
 #[test]
 fn clicks_on_a_ball_that_was_struck_or_let_go_show_that_it_moved() {
     // How far it goes in some frames after the last one at rest, in pixels.
-    let motions: [(&str, fn(f64) -> Point); 4] = [
-        ("struck", |k| Point::new(36.0 * k, 0.0)),
+    let motions = [
+        (
+            "struck",
+            (|k| Point::new(36.0 * k, 0.0)) as fn(f64) -> Point,
+        ),
         ("struck and slowed", |k| {
             Point::new(60.0 * k - 0.5 * k * k, 0.0)
         }),
