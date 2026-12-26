@@ -13,6 +13,8 @@ pub mod custom;
 pub mod demo;
 pub mod export;
 pub mod expr;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod film;
 pub mod filters;
 pub mod fit;
 pub mod follow;

@@ -1,5 +1,6 @@
 //! What a tool draws with, in the video's own pixels at any zoom.
 
+use super::looks::colour;
 use super::overlay::{outlined, plate};
 use super::theme::palette;
 use super::view::View;
@@ -51,6 +52,11 @@ impl Canvas<'_> {
     /// The colour for what a tool draws.
     pub fn colour(&self) -> Color32 {
         palette(self.ui).now
+    }
+
+    /// The colour that an object is drawn in, given its `look`.
+    pub fn colour_of(&self, look: usize) -> Color32 {
+        colour(self.ui, look)
     }
 
     /// A line with dark edges, which shows on any picture.
