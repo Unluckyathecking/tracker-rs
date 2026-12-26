@@ -59,6 +59,7 @@
 //!
 //! [`Session::set_part`]: crate::model::Session::set_part
 //! [`Session::adjust_part`]: crate::model::Session::adjust_part
+//! [`Session::chosen_object`]: crate::model::Session::chosen_object
 //! [`Session::settle`]: crate::model::Session::settle
 //! [`Session::start_work`]: crate::model::Session::start_work
 //! [`Session::revision`]: crate::model::Session::revision

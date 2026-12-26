@@ -7,8 +7,11 @@ use eframe::egui::{Key, Pos2, Shape, Stroke, Ui};
 use egui_kittest::kittest::{NodeT, Queryable};
 use person::sample::graph_the_sample;
 use person::{LAPTOP, LAPTOP_AT_200, Person, SMALLEST};
+use std::sync::Arc;
 use tracker_app::model::{Aim, Kind, Session, Step, Way};
+use tracker_app::native::Native;
 use tracker_app::tools::{GraphCanvas, Plugin};
+use tracker_app::ui::Window;
 
 const END: &str = "End of the rise";
 const WIDTH: f32 = 2.5;
@@ -116,7 +119,9 @@ fn line(person: &Person<'_>) -> Option<[Pos2; 2]> {
 #[test]
 fn a_tool_can_have_the_graph_with_one_line_in_the_list() {
     for size in [SMALLEST, LAPTOP_AT_200, LAPTOP] {
-        let mut person = Person::with_tools(size, only_this);
+        let engine = Box::new(Native::new(Arc::new(|| {})));
+        let window = Window::with_tools(engine, only_this);
+        let mut person = Person::at_window(0.25, size, window);
         graph_the_sample(&mut person);
         draw(&mut person, Kind::Position);
         person.click("Parabola");
