@@ -251,14 +251,18 @@ impl Session {
             },
             false => Remark::warning(of_part(&text)),
         });
+        let distance = &analysis.distance_doubt;
         let zero = self.measured_from();
         let notes = analysis.notes.iter();
         let notes = notes.filter(|note| zero != Some(note.as_str()));
+        // Every number is wrong then, and not only the gradient.
+        let notes = notes.filter(|note| distance.as_ref() != Some(*note));
         let notes = notes.cloned().map(Remark::warning);
         let (warnings, others): (Vec<_>, Vec<_>) =
             of_gradient.into_iter().partition(|r| r.is_warning);
         doubts
             .chain(unchecked)
+            .chain(distance.clone().map(Remark::warning))
             .chain(warnings)
             .chain(notes)
             .chain(others)

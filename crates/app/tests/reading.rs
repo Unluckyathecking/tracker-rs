@@ -36,10 +36,11 @@ fn along(person: &Person<'_>, part: f32) -> Pos2 {
     graph.left_center().lerp(graph.right_center(), part)
 }
 
-/// The text that has this in it, which must be all inside the window.
+/// The text that has this in it, which must be all inside the window. Lines cannot end at
+/// some of its spaces, but they read the same.
 fn text(person: &Person<'_>, part: &str) -> String {
     let node = person.window.get_by(|node| {
-        let text = node.value().unwrap_or_default();
+        let text = node.value().unwrap_or_default().replace('\u{a0}', " ");
         node.role() == Role::Label && text.contains(part)
     });
     let (rect, all): (Rect, Rect) = (node.rect(), person.window.ctx.content_rect());
@@ -87,6 +88,15 @@ fn a_part_dragged_over_gives_its_gradient_and_area() {
         let (area, _) = number(&person, "Area");
         let (average, _) = number(&person, "Average");
         assert_eq!(area < 0.0, average < 0.0);
+        // None of them is broken over two lines.
+        for name in ["Gradient", "Area", "Average"] {
+            let starts = |text: String| text.starts_with(name) && text.contains('±');
+            let number = person
+                .window
+                .get_by(|node| node.value().is_some_and(starts) && node.role() == Role::Label);
+            let height = number.rect().height();
+            assert!(height < 35.0, "{name} at {size}: {height}");
+        }
         // Before anybody scrolls.
         text(&person, "The uncertainty does not cover ");
         assert_graph_is_large(&person, &format!("one object at {size}"));
@@ -187,9 +197,14 @@ fn places_to_check_are_told_beside_the_numbers() {
         assert!(!person.session().to_check().is_empty());
         draw(&mut person, Kind::Velocity, Way::Up);
         start(&mut person);
-        text(&person, "Note: ");
+        // At least its first sentence is in sight, above the whole note if there is little
+        // room.
+        let notes = person.window.query_all_by_label_contains("Note: ");
+        let top = notes
+            .map(|note| note.rect())
+            .min_by(|a, b| a.top().total_cmp(&b.top()));
+        assert!(person.window.ctx.content_rect().contains_rect(top.unwrap()));
         number(&person, "Gradient");
-        // Even if the first words are all there is room for.
         let all = person.window.query_all_by_label_contains("This part uses ");
         assert_eq!(all.count(), 1, "at {size}");
     }

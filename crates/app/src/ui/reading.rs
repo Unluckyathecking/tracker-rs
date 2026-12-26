@@ -3,10 +3,10 @@
 use super::remarks::{Headline, say};
 use super::results::unbroken;
 use super::theme::{is_short, palette};
-use super::widgets::handle;
+use super::widgets::{fits, handle};
 use crate::model::{End, Graph, Kind, Part, PartReading, Remark, Session, Step, Way};
 use crate::tools::GRADIENT;
-use eframe::egui::{Button, Pos2, Rect, Response, RichText, ScrollArea, Ui, pos2};
+use eframe::egui::{Button, FontId, Pos2, Rect, Response, RichText, ScrollArea, Ui, pos2};
 use egui_plot::{PlotPoint, PlotResponse, PlotTransform};
 
 /// What the numbers were worked out from: the state of the project, the object, the graph
@@ -85,12 +85,19 @@ fn numbers(ui: &mut Ui, session: &Session, reader: &mut Reader, read: &PartReadi
     });
     ui.horizontal_wrapped(|ui| {
         ui.spacing_mut().item_spacing.x = 18.0;
+        let font = FontId::proportional(15.0);
+        let start = ui.cursor().left();
         for number in &read.numbers {
             let number = match number.contains(" = ") {
                 true => unbroken(number),
                 false => number.clone(),
             };
-            ui.label(RichText::new(number).size(15.0));
+            // A number must not be read without its uncertainty.
+            let left = ui.available_size_before_wrap().x;
+            if ui.cursor().left() > start && !fits(ui, &number, font.clone(), left) {
+                ui.end_row();
+            }
+            ui.label(RichText::new(number).font(font.clone()));
         }
     });
     let headline = Headline::new(ui, &read.remarks, !is_short(ui));

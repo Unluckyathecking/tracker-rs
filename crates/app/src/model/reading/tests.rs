@@ -1,6 +1,7 @@
 use super::*;
 use crate::model::graph::Way;
 use crate::model::testing::{FRAMES, RATE, opened, tracked};
+use tracker_core::analysis::Distance;
 use tracker_core::calibration::Scale;
 use tracker_core::geom::Point;
 use tracker_core::project::{Project, TrackedObject};
@@ -186,6 +187,25 @@ fn a_gap_is_told_and_does_not_change_the_area() {
     let gap = "There are no points between 0.32 s and 0.58 s.";
     assert!(told(across).contains(gap), "{}", told(across));
     assert!(!told(Part::between(3, 18)).contains("no points between"));
+}
+
+/// A gap only matters to the gradient.
+#[test]
+fn that_every_length_is_wrong_is_said_once_and_before_a_gap() {
+    let mut session = thrown_with(Kind::Velocity, Way::Up, |project| {
+        project.objects[0]
+            .marks
+            .retain(|frame, _| !(20..35).contains(frame));
+    });
+    let (line, motion) = (2.5, 2.0);
+    session
+        .set_distance(Distance::Other { line, motion })
+        .unwrap();
+    let told = remarks(&session, Part::between(8, 50));
+    let doubt = session.project().distance_doubt().unwrap();
+    assert_eq!(told[0], doubt);
+    assert!(told[1].starts_with("There are no points between"));
+    assert!(!told[1..].contains(&doubt), "{told:?}");
 }
 
 /// Down to the unit that somebody made up.
