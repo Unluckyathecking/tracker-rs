@@ -2,11 +2,11 @@
 
 use super::canvas::Canvas;
 use super::on_graph::{GraphCanvas, dragged};
+use super::plugin::{Plugin, Touch};
 use super::screen::Screen;
 use super::theme::palette;
 use super::view::View;
 use crate::model::{Graph, Session};
-use crate::tools::{Plugin, Touch};
 use eframe::egui::{Button, Key, Pos2, RichText, ScrollArea, TextEdit, Ui, vec2};
 use egui_plot::PlotResponse;
 use std::cell::Cell;

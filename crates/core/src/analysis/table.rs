@@ -1,8 +1,7 @@
 //! Results as a table, ready to be drawn or saved.
 
 use super::{Analysis, LeftOut, Quantity, Row};
-use crate::export::csv;
-use crate::table::{Column, Decimal, Table, Value};
+use crate::table::{Column, Table, Value};
 
 /// A line of the table: a point that is used, or one that is only shown.
 #[derive(Clone, Copy)]
@@ -118,11 +117,6 @@ impl Analysis {
             .collect();
         lines.sort_by_key(|line| line.frame());
         lines
-    }
-
-    /// [`Analysis::table`] as the contents of a file that spreadsheets open.
-    pub fn csv(&self) -> String {
-        csv(&self.table(), Decimal::Point)
     }
 }
 

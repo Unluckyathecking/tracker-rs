@@ -14,8 +14,8 @@ struct Rules {
     folder: &'static str,
     /// Every module. Each may use those before it, and none after it.
     order: &'static [&'static str],
-    /// What is used against that order today: a module, and what it uses. Only take from
-    /// this list. Nothing else may join it.
+    /// What is used against that order: a module, and what it uses. There is nothing
+    /// today, and nothing may join it.
     exceptions: &'static [(&'static str, &'static str)],
 }
 
@@ -48,17 +48,13 @@ const CORE: Rules = Rules {
         "analysis",
         "export",
     ],
-    exceptions: &[("analysis", "export::csv")],
+    exceptions: &[],
 };
 
 const APP: Rules = Rules {
     folder: "crates/app",
-    order: &["model", "tools", "ui", "native"],
-    exceptions: &[
-        ("tools", "ui::Canvas"),
-        ("tools", "ui::Grip"),
-        ("tools", "ui::theme"),
-    ],
+    order: &["model", "ui", "tools", "native"],
+    exceptions: &[],
 };
 
 /// Each crate and those of ours that it may use.

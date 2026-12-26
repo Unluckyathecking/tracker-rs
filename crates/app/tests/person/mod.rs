@@ -15,6 +15,7 @@ use std::thread::sleep;
 use std::time::{Duration, Instant};
 use tracker_app::model::{Engine, Session, Step};
 use tracker_app::native::{Native, Question};
+use tracker_app::tools;
 use tracker_app::ui::{Window, theme};
 use tracker_core::geom::Point;
 
@@ -65,7 +66,7 @@ impl Person<'_> {
 
     /// With this many seconds from one drawing to the next.
     pub fn in_steps(seconds: f32, size: Vec2, engine: Box<dyn Engine>) -> Self {
-        Self::at_window(seconds, size, Window::new(engine))
+        Self::at_window(seconds, size, Window::with_tools(engine, tools::all))
     }
 
     /// At a window made in another way, such as one with other tools.

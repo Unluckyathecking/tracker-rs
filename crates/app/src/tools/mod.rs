@@ -35,6 +35,10 @@
 //!   time, and may then have no point in a frame.
 //!
 //! Keep in mind:
+//! - From `ui` a tool may use only what `ui/mod.rs` hands out: [`Plugin`] and what it draws
+//!   with, `theme`, and a few parts that show text. Nothing of one tool may be handed out in
+//!   this file, or used by another. `crates/core/tests/modules.rs` checks the order of the
+//!   modules, and that no tool is named outside its folder but here.
 //! - Any label must be the only one with that text in the window. "Length" is taken.
 //! - Change the project only with [`Session::set_part`], or [`Session::adjust_part`]
 //!   during a drag and [`Session::settle`] after it. Then undo, redo and saving work.
@@ -68,12 +72,10 @@
 //! [`Column::with_note`]: tracker_core::table::Column::with_note
 
 mod gradient;
-mod plugin;
 mod repeats;
 mod tape;
 
-pub use crate::ui::{Canvas, GraphCanvas, Grip};
-pub use plugin::{Plugin, Touch};
+pub use crate::ui::{Canvas, GraphCanvas, Grip, Plugin, Touch};
 
 /// Every tool, new for each clip. The window sorts them by name.
 pub fn all() -> Vec<Box<dyn Plugin>> {

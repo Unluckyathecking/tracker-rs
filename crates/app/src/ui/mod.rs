@@ -18,6 +18,7 @@ mod looks;
 mod objects;
 mod on_graph;
 mod overlay;
+mod plugin;
 mod prompt;
 mod question;
 mod remarks;
@@ -38,14 +39,15 @@ mod view;
 mod welcome;
 mod widgets;
 
+// What a tool is, and all that tools may use from here besides `theme`. Keep it small.
 pub use canvas::{Canvas, Grip};
 pub use on_graph::GraphCanvas;
-pub(crate) use remarks::{Headline, say};
-pub(crate) use results::unbroken;
-pub(crate) use widgets::fits;
+pub use plugin::{Plugin, Touch};
+pub use remarks::{Headline, say};
+pub use results::unbroken;
+pub use widgets::fits;
 
 use crate::model::{Desk, Engine, Pictures, Session, Step};
-use crate::tools::{self, Plugin};
 use dialogs::Dialog;
 use eframe::egui::{CentralPanel, Color32, Context, Frame, Panel, Ui};
 use screen::Screen;
@@ -63,11 +65,7 @@ pub struct Window {
 }
 
 impl Window {
-    pub fn new(engine: Box<dyn Engine>) -> Self {
-        Self::with_tools(engine, tools::all)
-    }
-
-    /// With other tools than those in the list. `make` is called for each clip.
+    /// `make` gives the tools, and is called for each clip.
     pub fn with_tools(engine: Box<dyn Engine>, make: fn() -> Vec<Box<dyn Plugin>>) -> Self {
         Self {
             desk: Desk::default(),

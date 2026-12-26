@@ -46,7 +46,7 @@ Each module may use those above it in this table, and none below it.
 | `analysis` | The motion of one object of a project: its rows, notes, doubts, fits and table |
 | `export` | A table or graph as text, a workbook or a picture |
 
-One use goes the other way today: `analysis` calls `export::csv`. Do not add more.
+[`modules.rs`](../crates/core/tests/modules.rs) checks this order, that of the window's modules, and which crate uses which. It allows no exceptions.
 
 Not all of this can be reached yet. Neither the window nor the command uses `filters`, `gaps`, `bodies`, `custom`, `spectrum`, `light` or `sequence`, and the only export they offer is the table as CSV.
 
@@ -57,13 +57,13 @@ The core must also build for a browser, which has no threads, files or other pro
 | Module | Job | May use |
 | --- | --- | --- |
 | `model` | What the window knows, and how each action changes it. It does not draw, read files, start threads or decode | the core |
-| `tools` | The tools behind the "Tools" button, each in a folder of its own | `model`, and `Canvas`, `Grip` and `theme` of `ui` |
-| `ui` | Draws the model and passes on what the user does. It never waits | `model`, `tools` |
+| `ui` | Draws the model and passes on what the user does. It never waits | `model` |
+| `tools` | The tools behind the "Tools" button, each in a folder of its own | `model`, and what `ui/mod.rs` hands out for tools: `Plugin` and `Touch`, `Canvas`, `Grip` and `GraphCanvas`, `theme`, and `Headline`, `say`, `unbroken` and `fits` for text |
 | `native` | Files, threads and ffmpeg | all of them |
 
 - `Desk` holds what is open and what is being saved. `Session` is the open clip and its project.
 - The model asks for slow work with a `Job`. `native` does it through the `Engine` trait and sends back `News`.
-- A tool implements `Plugin` in `tools/plugin.rs`. The window knows tools only through that trait and the list `tools::all`, so nothing outside `tools/` may name one.
+- A tool implements `Plugin` in `ui/plugin.rs`. `ui` knows tools only through that trait. `native` gives the list `tools::all` to `Window::with_tools`. Nothing outside `tools/` may name a tool, and `tools/mod.rs` may not hand out a part of one.
 
 ## From clip to graph
 
