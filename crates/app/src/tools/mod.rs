@@ -74,6 +74,7 @@
 mod gradient;
 mod collisions;
 mod energy;
+mod column;
 mod plugin;
 mod protractor;
 mod repeats;
@@ -91,6 +92,7 @@ pub fn all() -> Vec<Box<dyn Plugin>> {
         Box::<collisions::Collisions>::default(),
         Box::<protractor::Protractor>::default(),
         Box::<energy::Energy>::default(),
+        Box::<column::CalculatedColumn>::default(),
         Box::<repeats::RepeatRuns>::default(),
         Box::<statistics::Statistics>::default(),
         Box::<table::DataTable>::default(),

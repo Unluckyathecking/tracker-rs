@@ -20,7 +20,7 @@ mod parse;
 mod steps;
 mod unknown;
 
-use lex::lex;
+use lex::{Token, lex};
 use steps::Op;
 use thiserror::Error;
 pub use unknown::unknown_names;
@@ -37,6 +37,13 @@ pub struct ExprError {
     /// is missing there.
     pub at: usize,
     pub message: String,
+}
+
+/// Whether something may be called this in a formula: one word that means nothing yet.
+pub fn can_be_name(text: &str) -> bool {
+    let pieces = lex(text, &[] as &[&str]).unwrap_or_default();
+    let is_word = pieces.first().map(|piece| piece.token) == Some(Token::Word(text));
+    is_word && !parse::is_built_in(text)
 }
 
 impl ExprError {

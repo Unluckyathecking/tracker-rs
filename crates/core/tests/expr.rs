@@ -1,7 +1,7 @@
 //! Formulas against answers worked out by hand or from tables.
 
 use std::f64::consts::{E, FRAC_PI_2, PI};
-use tracker_core::expr::{Expr, MAX_LENGTH, MAX_NESTING, unknown_names};
+use tracker_core::expr::{Expr, MAX_LENGTH, MAX_NESTING, can_be_name, unknown_names};
 use tracker_core::synth::Noise;
 
 const NAMES: [&str; 6] = ["t", "x", "v0", "a", "T", "θ"];
@@ -382,4 +382,18 @@ fn a_name_that_only_ends_like_the_variable_is_a_name() {
     }
     // There is no such function, so it cannot be used as one.
     assert!(run("max(x)", "x").is_err());
+}
+
+#[test]
+fn a_name_is_one_word_that_means_nothing_yet() {
+    for name in ["m", "KE", "v_0", "Kinetic_energy", "θ", "x2", "E"] {
+        assert!(can_be_name(name), "{name}");
+        assert!(Expr::parse(name, &[name]).is_ok(), "{name}");
+    }
+    let long = "a".repeat(MAX_LENGTH + 1);
+    for name in [
+        "", " ", " m", "m ", "a b", "2x", "x+1", "pi", "e", "sin", "Sqrt", "if", "=m", &long,
+    ] {
+        assert!(!can_be_name(name), "{name}");
+    }
 }
