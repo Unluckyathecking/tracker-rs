@@ -29,6 +29,9 @@ const GRAPH: f32 = 310.0;
 /// With this much width the main number has its name beside it.
 const NAMED: f32 = 440.0;
 
+/// With this much width the buttons for the curves have a label before them.
+const LABELLED: f32 = 290.0;
+
 const MORE_DETAIL: &str = "More detail";
 
 /// There is `room` for the graph and this. The `names` of several objects have taken some
@@ -167,9 +170,12 @@ fn curves(ui: &mut Ui, session: &mut Session) {
     let chosen = session.curve_chosen().map(|f| f.model);
     let can = session.way().axis().is_some() && session.is_settled();
     let is_narrow = objects::is_narrow(ui);
-    let has_room = ui.horizontal(|ui| {
+    // Wrapped, as the name of a chosen curve can be long.
+    let has_room = ui.horizontal_wrapped(|ui| {
         ui.spacing_mut().item_spacing.x = 5.0;
-        ui.label("Best fit");
+        if ui.available_width() > LABELLED {
+            ui.label("Best fit");
+        }
         for model in COMMON {
             if curve(ui, can, model, chosen == Some(model)) {
                 session.set_curve((chosen != Some(model)).then_some(model));
@@ -191,7 +197,7 @@ fn curves(ui: &mut Ui, session: &mut Session) {
             });
         });
         // A row that is wider than its place would push what is under it out of sight.
-        let has_room = ui.available_width() >= ui.spacing().interact_size.x;
+        let has_room = ui.available_size_before_wrap().x >= ui.spacing().interact_size.x;
         if is_narrow && has_room {
             objects::add_to_one(ui, session, false);
         }
