@@ -4,6 +4,13 @@ use super::*;
 use eframe::egui::Event;
 use tracker_app::model::Unit;
 
+/// Click the one box for a number that is not a length.
+fn click_box(person: &mut Person<'_>) {
+    let field = person.window.get_by(|node| node.role() == Role::SpinButton);
+    let at = field.rect().center();
+    person.click_at(at);
+}
+
 fn paste(person: &mut Person<'_>, text: &str) {
     person.window.event(Event::Paste(text.into()));
     person.look();
@@ -37,9 +44,7 @@ fn two_numbers_are_not_joined_into_a_number_of_frames() {
         ("1.5", true, 3),
         ("0.30 m", true, 3),
     ] {
-        let field = person.window.get_by(|node| node.role() == Role::SpinButton);
-        let at = field.rect().center();
-        person.click_at(at);
+        click_box(&mut person);
         if is_pasted {
             paste(&mut person, text);
         } else {
@@ -61,9 +66,7 @@ fn a_number_of_frames_counts_for_the_click_that_leaves_its_box() {
     person.click_on_video(demo::pixel(0.0));
     person.wait("the next picture", |p| p.window.state().is_up_to_date());
     let frame = person.session().frame();
-    let field = person.window.get_by(|node| node.role() == Role::SpinButton);
-    let at = field.rect().center();
-    person.click_at(at);
+    click_box(&mut person);
     person.type_text("7");
     person.click_on_video(demo::pixel(person.session().clip.time(frame)));
     assert_eq!(person.session().frame(), frame + 7);
@@ -133,4 +136,65 @@ fn a_huge_text_from_the_middle_button_does_not_either() {
         person.look();
         assert_eq!(person.session().length_text, "0.75");
     }
+}
+
+/// Enter means that elsewhere, but here it only ends the typing.
+#[test]
+fn enter_in_the_box_for_frames_skips_no_frame() {
+    let mut person = Person::at(LAPTOP);
+    open_sample(&mut person);
+    person.click("Skip");
+    person.click("Mark by hand");
+    person.click_on_video(demo::pixel(0.0));
+    let frame = person.session().frame();
+    click_box(&mut person);
+    person.type_text("7");
+    person.press(Key::Enter);
+    let session = person.session();
+    assert_eq!((session.every(), session.frame()), (7, frame));
+    person.press(Key::Enter);
+    assert_eq!(person.session().frame(), frame + 7);
+}
+
+/// The graph of the velocity, with room for all that is under it.
+fn graph_the_velocity() -> Person<'static> {
+    let mut person = Person::at(Vec2::new(1920.0, 1080.0));
+    graph_the_sample(&mut person);
+    let session = person.window.state_mut().desk.session_mut();
+    session.unwrap().draw(Kind::Velocity, Way::Up);
+    person.look();
+    person
+}
+
+fn smoothed(person: &Person<'_>) -> usize {
+    person.session().project().window
+}
+
+#[test]
+fn points_smoothed_together_are_one_whole_number() {
+    let mut person = graph_the_velocity();
+    let before = smoothed(&person);
+    assert_ne!(before, 15);
+    let texts = ["1 5", "1\n5", "1,5", "9.5", "9 m", " 15\n", "1 1"];
+    let taken = texts.map(|text| {
+        click_box(&mut person);
+        paste_over(&mut person, text);
+        person.press(Key::Enter);
+        smoothed(&person)
+    });
+    assert_eq!(taken, [before, before, before, before, before, 15, 15]);
+}
+
+#[test]
+fn points_smoothed_together_count_once_the_box_is_left() {
+    let mut person = graph_the_velocity();
+    let before = smoothed(&person);
+    click_box(&mut person);
+    for key in ["1", "5"] {
+        person.type_text(key);
+        assert_eq!(smoothed(&person), before);
+    }
+    // Its numbers come above the box.
+    person.click("Parabola");
+    assert_eq!(smoothed(&person), 15);
 }
