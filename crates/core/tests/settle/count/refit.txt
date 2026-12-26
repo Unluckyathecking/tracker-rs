@@ -1,0 +1,64 @@
+//! Lab: fit the saved clips again. (Uncommitted.)
+use tracker_core::{
+    fit::Model,
+    project::{Axis, FitChoice, Project},
+};
+#[test]
+fn refit() {
+    let Ok(folder) = std::env::var("LAB_IN") else {
+        return;
+    };
+    let mut names: Vec<_> = std::fs::read_dir(folder)
+        .unwrap()
+        .map(|f| f.unwrap().path())
+        .collect();
+    names.sort();
+    for name in names {
+        let text = std::fs::read_to_string(&name).unwrap();
+        let Ok(all) = serde_json::from_str::<serde_json::Value>(&text) else {
+            continue;
+        };
+        let project: Project = serde_json::from_value(all["project"].clone()).unwrap();
+        let released = all["released"].as_f64().unwrap();
+        let analysis = project.analyse(&project.objects[0]).unwrap();
+        let rows: Vec<_> = analysis
+            .rows
+            .iter()
+            .map(|r| {
+                serde_json::json!([
+                    r.frame,
+                    r.state.time,
+                    r.state.position.y.value,
+                    r.state.position.y.sigma,
+                    r.run
+                ])
+            })
+            .collect();
+        if std::env::var("ROWS").is_ok() {
+            println!(
+                "ROWS|{}|{}",
+                name.file_name().unwrap().to_str().unwrap(),
+                serde_json::json!(rows)
+            );
+        }
+        for (which, between) in [("all", None), ("fall", Some((released, 1e9)))] {
+            let choice = FitChoice {
+                axis: Axis::Y,
+                model: Model::Parabola,
+                between,
+            };
+            let out = match analysis.fit_with_notes(choice) {
+                Ok((fit, notes)) => {
+                    let p = fit.parameters[2];
+                    serde_json::json!({"g": -p.value, "sigma": p.sigma, "doubts": format!("{:?}", fit.doubts), "rms": fit.rms, "notes": notes.len()})
+                }
+                Err(why) => serde_json::json!({"error": format!("{why:?}")}),
+            };
+            println!(
+                "FIT|{}|{which}|{}|{out}",
+                name.file_name().unwrap().to_str().unwrap(),
+                project.to_check(0).len()
+            );
+        }
+    }
+}

@@ -404,10 +404,17 @@ fn falls(part: u64, big: bool) {
         ]
     };
     let kinds: Vec<(String, Causes)> = if std::env::var("SIZES").is_ok() {
-        [8.0, 9.5, 11.0, 12.5]
-            .into_iter()
-            .flat_map(|from| sized(&format!("step {from}"), (from, from + 1.5)))
-            .collect()
+        [
+            (8.0, 9.5),
+            (9.5, 11.0),
+            (11.0, 12.5),
+            (12.5, 14.0),
+            (14.0, 16.0),
+            (16.0, 20.0),
+        ]
+        .into_iter()
+        .flat_map(|(from, to)| sized(&format!("step {from}"), (from, to)))
+        .collect()
     } else {
         // And some around the smallest size that is settled.
         let kinds = kinds.into_iter().map(|(name, on)| (name.to_owned(), on));
