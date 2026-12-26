@@ -28,7 +28,7 @@ fn person_with_a_graph(size: Vec2) -> Person<'static> {
 
 fn take_columns(person: &mut Person<'_>) {
     person.press_with(Modifiers::COMMAND, Key::T);
-    person.type_text("energy");
+    person.type_text("formula");
     person.press(Key::Enter);
     assert_eq!(person.session().in_hand(), Some("column"));
 }

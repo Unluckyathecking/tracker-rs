@@ -213,17 +213,14 @@ impl Toolbox {
             .max_height(room)
             .min_scrolled_height(room);
         list.show(ui, |ui| {
-            let found = self
-                .tools
-                .iter()
-                .filter(|tool| fits(&***tool, &self.search));
+            let found = found(&self.tools, &self.search);
             let mut none = true;
             for tool in found {
                 none = false;
-                let why = why_not(&**tool, session);
+                let why = why_not(tool, session);
                 let can_use = why.is_none();
                 // Enter takes the first that can be used.
-                if row(ui, &**tool, why) || (entered && can_use && chosen.is_none()) {
+                if row(ui, tool, why) || (entered && can_use && chosen.is_none()) {
                     chosen = Some(tool.key());
                 }
             }
@@ -246,11 +243,19 @@ fn why_not(tool: &dyn Plugin, session: &Session) -> Option<String> {
     }
 }
 
-/// Whether every word looked for is somewhere in what the tool says about itself.
-fn fits(tool: &dyn Plugin, search: &str) -> bool {
-    let all = format!("{} {} {}", tool.name(), tool.search(), tool.about()).to_lowercase();
+/// The tools that every word looked for fits. Those with all of them in their names come
+/// first, so that "energy" does not lead to another tool that has to do with it.
+fn found<'a>(tools: &'a [Box<dyn Plugin>], search: &str) -> Vec<&'a dyn Plugin> {
     let search = search.to_lowercase();
-    search.split_whitespace().all(|word| all.contains(word))
+    let fits = |text: String| {
+        let text = text.to_lowercase();
+        search.split_whitespace().all(|word| text.contains(word))
+    };
+    let tools = tools.iter().map(|tool| &**tool);
+    let (mut found, others): (Vec<_>, Vec<_>) = tools.partition(|tool| fits(tool.name().into()));
+    let about = |tool: &&dyn Plugin| format!("{} {} {}", tool.name(), tool.search(), tool.about());
+    found.extend(others.into_iter().filter(|tool| fits(about(tool))));
+    found
 }
 
 /// A button, with what it is for or why it is greyed out under it.
@@ -327,11 +332,7 @@ mod tests {
     #[test]
     fn a_tool_is_found_by_any_of_its_words() {
         let tools = crate::tools::all();
-        let found = |search: &str| {
-            tools
-                .iter()
-                .any(|t| t.key() == "tape" && fits(&**t, search))
-        };
+        let found = |search: &str| found(&tools, search).iter().any(|t| t.key() == "tape");
         for search in [
             "",
             "tape",
@@ -343,5 +344,22 @@ mod tests {
             assert!(found(search), "{search}");
         }
         assert!(!found("tape xyzzy"));
+    }
+
+    #[test]
+    fn a_tool_with_the_word_in_its_name_comes_first() {
+        let toolbox = Toolbox::new(crate::tools::all);
+        for (search, first) in [
+            ("energy", "Energy"),
+            ("momentum", "Collision"),
+            ("formula", "Calculated column"),
+            ("table", "Data table"),
+        ] {
+            let names: Vec<_> = found(&toolbox.tools, search)
+                .iter()
+                .map(|t| t.name())
+                .collect();
+            assert_eq!(names.first(), Some(&first), "{search}: {names:?}");
+        }
     }
 }
