@@ -16,10 +16,10 @@ mod length_line;
 mod lens;
 mod looks;
 mod objects;
+mod on_graph;
 mod overlay;
 mod prompt;
 mod question;
-mod reading;
 mod remarks;
 mod results;
 mod screen;
@@ -39,6 +39,10 @@ mod welcome;
 mod widgets;
 
 pub use canvas::{Canvas, Grip};
+pub use on_graph::GraphCanvas;
+pub(crate) use remarks::{Headline, say};
+pub(crate) use results::unbroken;
+pub(crate) use widgets::fits;
 
 use crate::model::{Desk, Engine, Pictures, Session, Step};
 use crate::tools::{self, Plugin};
@@ -196,14 +200,16 @@ impl Window {
                 .frame(card)
                 .default_size(0.5 * width)
                 .size_range(300.0_f32.min(0.5 * width)..=(width - 240.0).max(0.5 * width))
-                .show(ui, |ui| chart::show(ui, session, &mut self.screen));
-            if theme::is_short(ui) && reading::is_on(session) {
+                .show(ui, |ui| {
+                    chart::show(ui, session, &mut self.screen, &mut self.tools)
+                });
+            if theme::is_short(ui) && self.tools.takes_graph(session) {
                 // Under the graph they would take the room that it needs.
                 let card = Frame::new().fill(theme::palette(ui).panel).inner_margin(4);
                 let height = 0.55 * ui.available_height();
-                Panel::bottom("reading").frame(card).show(ui, |ui| {
-                    reading::show(ui, session, &mut self.screen.reader, height)
-                });
+                Panel::bottom("readings")
+                    .frame(card)
+                    .show(ui, |ui| self.tools.readings(ui, session, height));
             } else if theme::is_short(ui) && session.left_out().is_some() {
                 let card = Frame::new().fill(theme::palette(ui).panel).inner_margin(4);
                 Panel::bottom("left out")

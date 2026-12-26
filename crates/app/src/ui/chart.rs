@@ -1,11 +1,11 @@
 //! The graph, and what to draw on it.
 
 use super::dots::{Others, band, nearest_other, points};
-use super::reading;
 use super::results;
 use super::screen::Screen;
 use super::theme::{is_short, palette};
 use super::to_check;
+use super::toolbox::Toolbox;
 use super::units;
 use super::widgets::{Handle, arrows, fits, handle, keep_arrows};
 use super::{looks, objects};
@@ -21,10 +21,10 @@ use egui_plot::{
 use std::ops::{Range, RangeInclusive};
 use tracker_core::geom::Measured;
 
-pub fn show(ui: &mut Ui, session: &mut Session, screen: &mut Screen) {
-    let is_read = reading::is_on(session);
-    let graph = match is_read {
-        // Or its numbers would seem to be those of the curve.
+pub fn show(ui: &mut Ui, session: &mut Session, screen: &mut Screen, tools: &mut Toolbox) {
+    let is_taken = tools.takes_graph(session);
+    let graph = match is_taken {
+        // Or the numbers of the tool would seem to be those of the curve.
         true => Graph {
             curve: Vec::new(),
             ..session.graph()
@@ -53,11 +53,11 @@ pub fn show(ui: &mut Ui, session: &mut Session, screen: &mut Screen) {
         }))
         .show_separator_line(false)
         .show(ui, |ui| {
-            if !is_read {
+            if !is_taken {
                 results::show(ui, session, screen, room, names);
             } else if !short {
                 let height = (room - results::GRAPH).max(0.4 * room);
-                reading::show(ui, session, &mut screen.reader, height);
+                tools.readings(ui, session, height);
             }
         });
     CentralPanel::no_frame().show(ui, |ui| {
@@ -78,8 +78,8 @@ pub fn show(ui: &mut Ui, session: &mut Session, screen: &mut Screen) {
             to_check::on_key(ui, key, session, screen);
         }
         point(ui, session, &graph, &others, &plot);
-        if is_read {
-            reading::choose(ui, &mut screen.reader, &graph, &plot);
+        if is_taken {
+            tools.on_graph(ui, session, &graph, &plot, &mut screen.graph_press);
         } else {
             stretch(ui, session, &plot.transform);
         }

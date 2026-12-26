@@ -1,12 +1,14 @@
 //! The tools of the list in the window: finding one, using it and leaving it.
 
 use super::canvas::Canvas;
+use super::on_graph::{GraphCanvas, dragged};
 use super::screen::Screen;
 use super::theme::palette;
 use super::view::View;
-use crate::model::Session;
+use crate::model::{Graph, Session};
 use crate::tools::{Plugin, Touch};
-use eframe::egui::{Button, Key, RichText, ScrollArea, TextEdit, Ui, vec2};
+use eframe::egui::{Button, Key, Pos2, RichText, ScrollArea, TextEdit, Ui, vec2};
+use egui_plot::PlotResponse;
 use std::cell::Cell;
 use tracker_core::geom::Point;
 
@@ -134,6 +136,53 @@ impl Toolbox {
                 .id_salt(tool.key())
                 .auto_shrink(false)
                 .show(ui, |ui| tool.panel(ui, session));
+        }
+    }
+
+    /// Whether the tool in use has the graph.
+    pub fn takes_graph(&self, session: &Session) -> bool {
+        let tool = self.in_hand(session);
+        tool.is_some_and(|tool| tool.takes_graph() && tool.why_not(session).is_none())
+    }
+
+    /// Pass on a drag along the graph to the tool that has it, and let it draw there.
+    /// `pressed` keeps where the button went down.
+    pub fn on_graph(
+        &mut self,
+        ui: &Ui,
+        session: &mut Session,
+        graph: &Graph,
+        plot: &PlotResponse<()>,
+        pressed: &mut Option<Pos2>,
+    ) {
+        let drag = dragged(ui, pressed, graph, plot);
+        let canvas = GraphCanvas {
+            ui,
+            transform: plot.transform,
+            graph,
+        };
+        let key = session.in_hand();
+        for tool in self.tools.iter_mut().filter(|t| key == Some(t.key())) {
+            if let Some((from, to)) = drag {
+                tool.drag_graph(session, from, to);
+            }
+            tool.paint_graph(&canvas, session);
+        }
+    }
+
+    /// What the tool that has the graph says, in the place of the results of the curve. It
+    /// takes at most this height.
+    pub fn readings(&mut self, ui: &mut Ui, session: &mut Session, height: f32) {
+        // A deeper one would dim the last line that shows in a short window.
+        ui.spacing_mut().scroll.fade.size = 6.0;
+        let key = session.in_hand();
+        for tool in self.tools.iter_mut().filter(|t| key == Some(t.key())) {
+            ScrollArea::vertical()
+                .id_salt((tool.key(), "readings"))
+                .max_height(height)
+                .min_scrolled_height(height)
+                .auto_shrink([false, true])
+                .show(ui, |ui| tool.readings(ui, session));
         }
     }
 

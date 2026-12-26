@@ -13,7 +13,6 @@ mod job;
 mod left_behind;
 mod length;
 mod pictures;
-mod reading;
 mod session;
 #[cfg(test)]
 pub(crate) mod testing;
@@ -23,13 +22,12 @@ mod work;
 pub use colour::{Shown, for_screen};
 pub use desk::{Busy, Desk, Leaving, Request};
 pub use distance::read_distance;
-pub use graph::{Dot, Graph, Kind, Way};
+pub use graph::{Dot, Graph, Kind, Way, quantity};
 pub use history::History;
 pub use job::{Clip, Engine, Job, News, NoVideo, Opened, Picture, Version, is_project};
 pub use left_behind::{Decision, LeftBehind, Unreadable};
 pub use length::Unit;
 pub use pictures::Pictures;
-pub use reading::{Part, PartReading};
 pub use session::{Aim, End, LOOKS, Listed, Remark, Session, Step, Tool, Trouble};
 pub use words::{
     advice, curve_hint, curve_name, equation, main_parameter, parameters, tidy_unit, told,

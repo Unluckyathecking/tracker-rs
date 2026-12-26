@@ -15,6 +15,7 @@ use std::thread::sleep;
 use std::time::{Duration, Instant};
 use tracker_app::model::{Engine, Session, Step};
 use tracker_app::native::{Native, Question};
+use tracker_app::tools::Plugin;
 use tracker_app::ui::{Window, theme};
 use tracker_core::geom::Point;
 
@@ -63,8 +64,18 @@ impl Person<'_> {
         Self::in_steps(0.25, size, engine)
     }
 
+    /// With these in the list of tools.
+    pub fn with_tools(size: Vec2, make: fn() -> Vec<Box<dyn Plugin>>) -> Self {
+        let engine = Box::new(Native::new(Arc::new(|| {})));
+        Self::at_window(0.25, size, Window::with_tools(engine, make))
+    }
+
     /// With this many seconds from one drawing to the next.
     pub fn in_steps(seconds: f32, size: Vec2, engine: Box<dyn Engine>) -> Self {
+        Self::at_window(seconds, size, Window::new(engine))
+    }
+
+    fn at_window(seconds: f32, size: Vec2, window: Window) -> Self {
         let window = Harness::builder()
             .with_size(size)
             .with_step_dt(seconds)
@@ -77,7 +88,7 @@ impl Person<'_> {
                     ui.set_clip_rect(all);
                     window.ui(&mut ui.new_child(UiBuilder::new().max_rect(all)));
                 },
-                Window::new(engine),
+                window,
             );
         let did = Vec::new();
         let mut person = Self { window, did };

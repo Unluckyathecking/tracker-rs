@@ -1,5 +1,5 @@
 use super::*;
-use crate::model::graph::Way;
+use crate::model::Way;
 use crate::model::testing::{FRAMES, RATE, opened, tracked};
 use tracker_core::analysis::Distance;
 use tracker_core::calibration::Scale;

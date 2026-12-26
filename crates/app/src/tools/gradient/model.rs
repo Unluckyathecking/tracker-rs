@@ -1,8 +1,6 @@
 //! What a part of the graph says: its gradient, the area under it and its average.
 
-use super::graph::{Graph, Kind, quantity};
-use super::words::{tidy_unit, told};
-use super::{End, Remark, Session};
+use crate::model::{End, Graph, Kind, Remark, Session, quantity, tidy_unit, told};
 use tracker_core::analysis::{Row, unit};
 use tracker_core::fit::{Doubt, FitError, Model};
 use tracker_core::geom::Measured;
@@ -70,32 +68,10 @@ impl Part {
     }
 }
 
-impl Graph {
-    /// The frame of the point nearest to a time.
-    pub fn nearest(&self, time: f64) -> Option<usize> {
-        let away = |t: f64| (t - time).abs();
-        let nearest = |a: &&super::Dot, b: &&super::Dot| away(a.time).total_cmp(&away(b.time));
-        Some(self.dots.iter().min_by(nearest)?.frame)
-    }
-
-    /// The frame this many points on, or the last there is.
-    pub fn along(&self, frame: usize, by: isize) -> Option<usize> {
-        let at = self.dots.iter().position(|dot| dot.frame == frame)?;
-        let to = at.saturating_add_signed(by).min(self.dots.len() - 1);
-        Some(self.dots[to].frame)
-    }
-
-    /// When the point in this frame is.
-    pub fn time_of(&self, frame: usize) -> Option<f64> {
-        let dot = self.dots.iter().find(|dot| dot.frame == frame)?;
-        Some(dot.time)
-    }
-}
-
 impl Session {
     /// Read a part of the graph on show, or say why it cannot be read. The curve that is
     /// chosen has no say in it.
-    pub fn read(&self, part: Part) -> Result<PartReading, String> {
+    pub(super) fn read(&self, part: Part) -> Result<PartReading, String> {
         let Some(axis) = self.way().axis() else {
             return Err("Choose Across (x) or Up (y) above the graph to read it.".into());
         };

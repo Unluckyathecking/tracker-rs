@@ -1,6 +1,6 @@
 //! What a tool can do. Only the first three have to be written.
 
-use super::Canvas;
+use super::{Canvas, GraphCanvas};
 use crate::model::{Answer, Session};
 use eframe::egui::Ui;
 use tracker_core::geom::Point;
@@ -85,6 +85,25 @@ pub trait Plugin {
     /// What stands beside the video while the tool is in use, in the place of the
     /// graph. It scrolls if it is long. The name of the tool is above the video.
     fn panel(&mut self, _ui: &mut Ui, _session: &mut Session) {}
+
+    /// Whether it has the graph while it is in use. The best-fit curve, its handles and its
+    /// numbers are put away meanwhile, and the next three are asked for. A tool with a
+    /// [`Self::panel`] cannot have it too, as that stands in its place.
+    fn takes_graph(&self) -> bool {
+        false
+    }
+
+    /// The pointer has been dragged along the graph, from the point of one frame to that of
+    /// another. It comes again with every movement, and nothing tells when the button is let
+    /// go. The clip goes along with the pointer as well.
+    fn drag_graph(&mut self, _session: &mut Session, _from: usize, _to: usize) {}
+
+    /// Draw on the graph, over its points. Not asked while there are fewer than two.
+    fn paint_graph(&mut self, _canvas: &GraphCanvas<'_>, _session: &mut Session) {}
+
+    /// What it reads from the graph. It stands under the graph, or under the video if the
+    /// window is short. It scrolls if it is long.
+    fn readings(&mut self, _ui: &mut Ui, _session: &mut Session) {}
 
     /// Columns for the table, with an entry for each row of [`Session::analysis`],
     /// in that order. Asked for when the project has changed or an answer has come.
