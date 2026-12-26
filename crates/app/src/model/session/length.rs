@@ -205,6 +205,12 @@ impl Session {
         self.leave_length();
     }
 
+    /// Whether a click on the video takes the typed length and is about the object too. Only
+    /// for the first line, before there is an object: later the box may hold an old number.
+    pub fn takes_length_by_click(&self) -> bool {
+        self.is_drafting() && !self.is_done(Step::Length) && !self.is_done(Step::Object)
+    }
+
     /// The unit that everything is measured in, if it is one of those on offer.
     pub fn unit(&self) -> Option<Unit> {
         let calibration = &self.project().calibration;

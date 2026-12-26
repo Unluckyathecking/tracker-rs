@@ -47,6 +47,7 @@ pub struct Project {
     pub calibration: Calibration,
     /// How many points each speed and acceleration is worked out from.
     pub window: usize,
+    #[serde(deserialize_with = "check::objects")]
     pub objects: Vec<TrackedObject>,
     /// What each tool keeps, by its key.
     #[serde(default, with = "room", skip_serializing_if = "Parts::is_empty")]
