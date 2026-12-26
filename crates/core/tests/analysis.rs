@@ -114,11 +114,11 @@ fn what_an_uncertainty_covers_is_said_beside_the_table_and_the_curve() {
         model: Model::Sine,
         between: None,
     };
-    let table = "For lengths, speeds and accelerations it includes the error of placing the \
+    let table = "For lengths, speeds and accelerations ± includes the error of placing the \
                  scale, which shifts them all together. The uncertainty does not cover a scale \
                  nearer to the camera or further away than the object, or a lens that bends the \
                  picture.";
-    let curve = "For c and A it includes the error of placing the scale, which shifts them all \
+    let curve = "For c and A ± includes the error of placing the scale, which shifts them all \
                  together. The uncertainty does not cover a scale nearer to the camera or further \
                  away than the object, or a lens that bends the picture. The scale cannot change p \
                  or T, so its error is not in them.";

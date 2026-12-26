@@ -9,7 +9,7 @@ use tracker_core::table::{Decimal, Table};
 
 /// A curve that was fitted.
 pub struct Curve {
-    /// The curve, a line for each number in it with its 95 % interval, and a warning if
+    /// The curve, a line for each number in it with its ±, and a warning if
     /// nobody has checked some of the places it uses, which goes wherever the numbers go.
     pub text: String,
     /// Results, and how far each point lies from the curve.
