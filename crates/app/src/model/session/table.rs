@@ -20,7 +20,7 @@ impl Session {
     /// With one object it is [`Session::table`]. With several, each has columns of its
     /// own under its name, even if no other has points now, and those of the tools stand
     /// after the ones of the object chosen.
-    pub(super) fn table_to_save(&self) -> Table {
+    pub fn table_to_save(&self) -> Table {
         let others = self.worked.others.iter();
         let others = others.map(|other| (other.place, other.analysis.table()));
         let mut all: Vec<(usize, Table)> = others.chain([(self.object, self.table())]).collect();

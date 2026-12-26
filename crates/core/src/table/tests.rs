@@ -196,6 +196,20 @@ fn sorting_keeps_rows_together_and_missing_values_last() {
 }
 
 #[test]
+fn rows_are_picked_with_their_marks() {
+    let table = sample().with_left_out(2, true).unwrap();
+    let table = table.with_to_check(0, true).unwrap();
+    let picked = table.pick(&[2, 0]).unwrap();
+    assert_eq!(picked.rows(), 2);
+    assert!(picked.is_left_out(0) && !picked.is_left_out(1));
+    assert!(picked.is_to_check(1) && !picked.is_to_check(0));
+    let first = |table: &Table, row| table.columns()[0].value(row);
+    assert_eq!(first(&picked, 0), first(&table, 2));
+    assert_eq!(first(&picked, 1), first(&table, 0));
+    assert_eq!(table.pick(&[0, 4]), Err(TableError::NoSuchRow(4)));
+}
+
+#[test]
 fn leaving_a_row_out_keeps_it_in_the_table() {
     let table = sample().with_left_out(0, true).unwrap();
     assert_eq!((table.rows(), table.any_left_out()), (4, true));

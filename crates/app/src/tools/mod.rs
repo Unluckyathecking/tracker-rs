@@ -52,6 +52,7 @@
 
 mod plugin;
 mod repeats;
+mod table;
 mod tape;
 
 pub use crate::ui::{Canvas, Grip};
@@ -62,6 +63,7 @@ pub fn all() -> Vec<Box<dyn Plugin>> {
     vec![
         // One to a line. This comment keeps them so.
         Box::<repeats::RepeatRuns>::default(),
+        Box::<table::DataTable>::default(),
         Box::<tape::TapeMeasure>::default(),
     ]
 }

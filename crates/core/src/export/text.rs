@@ -38,7 +38,7 @@ pub fn csv(table: &Table, decimal: Decimal) -> String {
 }
 
 /// Warnings, then what helps to read the uncertainties. Never more than there are rows.
-fn notes(table: &Table) -> Vec<String> {
+pub(super) fn notes(table: &Table) -> Vec<String> {
     let about = table.about_uncertainties();
     let about = about.filter(|_| !table.coverage().full.is_empty());
     let mut notes = warnings(table.doubts());
@@ -97,13 +97,14 @@ fn rows(table: &Table, strips: &[Strip], decimal: Decimal, separator: &str) -> V
         .collect()
 }
 
+pub(super) fn one_line(text: &str) -> String {
+    let line = text.chars().map(|c| if c.is_control() { ' ' } else { c });
+    line.collect::<String>().trim().to_owned()
+}
+
 /// Text on one line that a spreadsheet shows and never runs.
 fn cell(text: &str, quoted: bool) -> String {
-    let line: String = text
-        .chars()
-        .map(|c| if c.is_control() { ' ' } else { c })
-        .collect();
-    let safe = defused(line.trim());
+    let safe = defused(&one_line(text));
     if (quoted && !safe.is_empty()) || safe.contains([',', ';', '"']) {
         format!("\"{}\"", safe.replace('"', "\"\""))
     } else {
