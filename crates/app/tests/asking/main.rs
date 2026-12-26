@@ -12,8 +12,9 @@ mod seen;
 mod several;
 mod told;
 mod twice;
+mod typed;
 
-use eframe::egui::{Event, Key, Modifiers, PointerButton, Pos2, Vec2};
+use eframe::egui::{Event, Key, Modifiers, PointerButton, Pos2, Role, Vec2};
 use egui_kittest::kittest::{AccessKitNode, Queryable};
 use held::{Held, object};
 use person::{LAPTOP, LAPTOP_AT_200, Person};
