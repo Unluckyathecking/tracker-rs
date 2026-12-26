@@ -224,6 +224,32 @@ fn tracking_that_is_off_for_several_frames_is_warned_of_wherever_a_value_is_expl
     }
 }
 
+/// The power decides how much the error of the scale does to a value.
+#[test]
+fn every_quantity_goes_with_the_power_of_length_that_it_says() {
+    let marks = (0..30).map(|k| {
+        let t = f64::from(k) / 30.0;
+        let place = Point::new(100.0 + 90.0 * t * t, 300.0 - 50.0 * t - 40.0 * t * t);
+        let mark = Mark {
+            pixel: place,
+            ..tracked(k as usize, 0)
+        };
+        (k as usize, mark)
+    });
+    let short = scaled(project(marks), 40.0);
+    let mut long = short.clone();
+    let Some(Scale::Line { length, .. }) = &mut long.calibration.scale else {
+        panic!("no scale");
+    };
+    *length *= 1.1;
+    let (short, long) = (analyse(&short), analyse(&long));
+    for quantity in Quantity::ALL {
+        let [a, b] = [&short, &long].map(|a| a.value(&a.rows[20], quantity).unwrap().value);
+        let by = 1.1f64.powi(quantity.lengths());
+        assert!((b / a / by - 1.0).abs() < 1e-9, "{quantity:?} {a} {b}");
+    }
+}
+
 #[test]
 fn the_scale_is_said_to_matter_for_just_what_it_changes() {
     for model in Model::ALL {

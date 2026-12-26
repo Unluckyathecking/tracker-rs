@@ -61,10 +61,21 @@ impl Quantity {
     }
 
     pub fn unit(self, length: &str) -> String {
+        let seconds = match self {
+            Self::X | Self::Y => 0,
+            Self::Vx | Self::Vy | Self::Speed => -1,
+            Self::Ax | Self::Ay | Self::Acceleration => -2,
+        };
+        unit(length, self.lengths(), seconds)
+    }
+
+    /// The power of length that it goes with, so how much an error of the scale does to it:
+    /// 0 for an angle, 2 for the square of a speed.
+    pub fn lengths(self) -> i32 {
         match self {
-            Self::X | Self::Y => unit(length, 1, 0),
-            Self::Vx | Self::Vy | Self::Speed => unit(length, 1, -1),
-            Self::Ax | Self::Ay | Self::Acceleration => unit(length, 1, -2),
+            Self::X | Self::Y => 1,
+            Self::Vx | Self::Vy | Self::Speed => 1,
+            Self::Ax | Self::Ay | Self::Acceleration => 1,
         }
     }
 

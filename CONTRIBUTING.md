@@ -101,11 +101,11 @@ Something else to draw against time, such as the direction of the velocity. It b
 
 | File | What to add |
 | --- | --- |
-| `crates/core/src/analysis/show.rs` | The name in `Quantity` and in `ALL`, then its symbol, name, unit and value. Put it last, because its place in `ALL` is its column |
+| `crates/core/src/analysis/show.rs` | The name in `Quantity` and in `ALL`, then its symbol, name, unit, power of length and value. Put it last, because its place in `ALL` is its column |
 | `crates/app/src/model/graph.rs` | A `Way` for something that belongs to position, velocity or acceleration, or else a new `Kind`. Also its label |
 | `crates/app/src/ui/results.rs` | Only for a new `Kind`: what to say about a fitted curve there |
 
-**The compiler does not see this one:** `value` in `crates/core/src/analysis/mod.rs` and `scale_errors` in `readings.rs` take every quantity to go with the first power of length. For an angle or an energy, both need the right power, or its ± is wrong.
+`lengths` in `show.rs` is the power of length that it goes with, such as 0 for an angle. Its ± is wrong if that is, so a test compares two scales. `unit` there can only write the powers 0 and 1 so far.
 
 Tests: `crates/core/tests/analysis.rs` checks the headings and their places, and `crates/app/tests/graph/mod.rs` checks what is drawn.
 
