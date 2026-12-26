@@ -85,6 +85,13 @@ That makes it available from Rust. To offer it to users:
 - On the command line: an option in `crates/cli/src/export.rs`, and in `track.rs` if it should work straight after tracking.
 - In the window: a button in `crates/app/src/ui/header.rs`, a `Request` in `crates/app/src/model/desk.rs`, the dialog and its answer in `crates/app/src/native/files.rs`, the job in `crates/app/src/model/desk/saving.rs`, and the text itself in `crates/app/src/model/session/tools.rs`.
 
+### A file of another program
+
+- New: `crates/core/src/import/<name>/`, with a reader that implements `Foreign`, and tests that include files made to do harm. Set a limit to everything in a file, and name in `left_out` whatever is not used.
+- Change: `crates/core/src/import/mod.rs`, with a `mod` line and a choice in `open` by what is in the file, and the help in `crates/cli/src/import.rs` and `main.rs`.
+
+Work from public descriptions of the format, never from the code of a GPL program.
+
 ### A table column
 
 If it belongs to a tool, give it in the tool's `columns`. No other file changes.

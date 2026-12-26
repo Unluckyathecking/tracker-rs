@@ -40,6 +40,7 @@ Each module may use those above it in this table, and none below it.
 | `spectrum` | The frequencies in a quantity |
 | `light` | How bright parts of a picture are, and spectra |
 | `project` | Everything set and measured for one video, and its file |
+| `import` | Project files of other programs. `import::open` is the only way in |
 | `measure` | Lengths, angles and circles on a calibrated picture |
 | `follow` | Follows an object through a video and records it in the project |
 | `table` | Columns of results, with units and rounding |
