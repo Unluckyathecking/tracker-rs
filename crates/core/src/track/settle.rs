@@ -4,7 +4,7 @@
 //! longer than wide it can sit towards one end. Edges at both ends of a line are balanced.
 
 use super::crop::{Crop, Region};
-use super::find::{FAINT, Object};
+use super::find::{FAINT, MIN_RADIUS, Object};
 use crate::geom::Point;
 use crate::image::Yuv;
 use std::f64::consts::TAU;
@@ -123,6 +123,70 @@ fn median(mut all: Vec<f64>) -> f64 {
     all.sort_unstable_by(f64::total_cmp);
     let n = all.len();
     0.5 * (all[n / 2] + all[(n - 1) / 2])
+}
+
+impl Object {
+    pub fn by_step(self, image: &Yuv) -> Option<Self> {
+        let region = Region {
+            centre: self.centre,
+            half: 2.0 * self.radius + 8.0,
+        };
+        let crop = Crop::cut(image, self.plane, region);
+        let (mut best, mut most) = (self, merit(&crop, &self));
+        let mut step = (self.radius / 5.0).max(1.0);
+        while step > FINEST {
+            let better = neighbours(best, step)
+                .into_iter()
+                .filter(|one| one.radius >= MIN_RADIUS)
+                .map(|one| (one, merit(&crop, &one)))
+                .max_by(|a, b| a.1.total_cmp(&b.1));
+            match better {
+                Some((one, merit)) if merit > most => (best, most) = (one, merit),
+                _ => step /= 2.0,
+            }
+        }
+        near_a(&self, &best).then_some(best)
+    }
+}
+
+fn near_a(a: &Object, other: &Object) -> bool {
+    let (small, big) = (a.radius.min(other.radius), a.radius.max(other.radius));
+    a.centre.distance(other.centre) <= AWAY * a.radius && big <= 1.15 * small
+}
+
+fn neighbours(one: Object, step: f64) -> [Object; 6] {
+    let moved = |x, y, r| Object {
+        centre: one.centre + Point::new(x, y),
+        radius: one.radius + r,
+        ..one
+    };
+    [
+        moved(step, 0.0, 0.0),
+        moved(-step, 0.0, 0.0),
+        moved(0.0, step, 0.0),
+        moved(0.0, -step, 0.0),
+        moved(0.0, 0.0, step),
+        moved(0.0, 0.0, -step),
+    ]
+}
+
+/// A marking can have a stronger edge than the object it is on, so let size count too.
+fn merit(crop: &Crop, one: &Object) -> f64 {
+    let gap = (0.12 * one.radius).max(1.0);
+    let step = ring(crop, one.centre, one.radius + gap) - ring(crop, one.centre, one.radius - gap);
+    step.abs() * one.radius.sqrt()
+}
+
+/// Mean value around a circle.
+fn ring(crop: &Crop, centre: Point, radius: f64) -> f64 {
+    let sum: f32 = (0..AROUND)
+        .map(|k| {
+            let out = Point::new(radius, 0.0).rotated(TAU * k as f64 / AROUND as f64);
+            let (x, y) = crop.inside(centre + out);
+            crop.linear(x, y)
+        })
+        .sum();
+    f64::from(sum) / AROUND as f64
 }
 
 #[cfg(test)]

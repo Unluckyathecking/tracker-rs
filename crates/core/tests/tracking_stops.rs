@@ -1,6 +1,12 @@
 //! Lab: what comes of carrying on after a miss, or stopping. Balls let go in front of a wall, with everything that makes them hard, one at
 #![allow(dead_code, unused_imports, unused_mut)]
 //! a time and together.
+thread_local!(static ARM: std::cell::Cell<&'static str> = const { std::cell::Cell::new("today") });
+pub fn arm() -> &'static str {
+    ARM.with(|a| a.get())
+}
+#[macro_export]
+macro_rules! say { ($($a:tt)*) => { println!("{}@{}", $crate::arm(), format!($($a)*)) } }
 mod answer;
 mod settle;
 use answer::{Ball, answer};
@@ -184,6 +190,9 @@ impl Fall {
         let swept = self.swept(k as f64);
         let count = (swept / 0.7).ceil().max(1.0) as usize;
         let poses: Vec<Point> = (0..count).map(|n| self.at(when(n, count))).collect();
+        let first =
+            poses.iter().map(|p| p.y).fold(f64::INFINITY, f64::min) - 1.5 * self.radius - 3.0;
+        let last = poses.iter().map(|p| p.y).fold(0.0, f64::max) + 1.5 * self.radius + 3.0;
         let mut data = Vec::new();
         for (plane, size) in [(0, 1), (1, 2), (2, 2)] {
             let (w, h) = (self.width / size, self.height / size);
@@ -192,11 +201,6 @@ impl Fall {
                 for i in 0..w {
                     let p = Point::new(i as f64 + 0.5, j as f64 + 0.5) * size as f64;
                     let mut value = self.behind(plane, p);
-                    let first = poses.iter().map(|p| p.y).fold(f64::INFINITY, f64::min)
-                        - 1.5 * self.radius
-                        - 3.0;
-                    let last =
-                        poses.iter().map(|p| p.y).fold(0.0, f64::max) + 1.5 * self.radius + 3.0;
                     if p.y > first && p.y < last {
                         let mut sum = 0.0;
                         for centre in &poses {
@@ -234,27 +238,31 @@ fn pack(values: &mut [f64], w: usize, h: usize, step: f64) {
     for top in (0..h / 8).map(|j| 8 * j) {
         for left in (0..w / 8).map(|i| 8 * i) {
             let mut block = [[0.0; 8]; 8];
+            let mut half = [[0.0; 8]; 8];
+            for (y, row) in half.iter_mut().enumerate() {
+                for (u, cell) in row.iter_mut().enumerate() {
+                    *cell = (0..8)
+                        .map(|x| values[(top + y) * w + left + x] * wave[u][x])
+                        .sum();
+                }
+            }
             for (v, row) in block.iter_mut().enumerate() {
                 for (u, cell) in row.iter_mut().enumerate() {
-                    let mut sum = 0.0;
-                    for y in 0..8 {
-                        for x in 0..8 {
-                            sum += values[(top + y) * w + left + x] * wave[u][x] * wave[v][y];
-                        }
-                    }
+                    let sum: f64 = (0..8).map(|y| half[y][u] * wave[v][y]).sum();
                     let q = step * (1.0 + 0.25 * (u + v) as f64);
                     *cell = (sum / q).round() * q;
                 }
             }
+            let mut half = [[0.0; 8]; 8];
+            for (v, row) in half.iter_mut().enumerate() {
+                for (x, cell) in row.iter_mut().enumerate() {
+                    *cell = (0..8).map(|u| block[v][u] * wave[u][x]).sum();
+                }
+            }
             for y in 0..8 {
                 for x in 0..8 {
-                    let mut sum = 0.0;
-                    for (v, row) in block.iter().enumerate() {
-                        for (u, cell) in row.iter().enumerate() {
-                            sum += cell * wave[u][x] * wave[v][y];
-                        }
-                    }
-                    values[(top + y) * w + left + x] = sum;
+                    values[(top + y) * w + left + x] =
+                        (0..8).map(|v| half[v][x] * wave[v][y]).sum();
                 }
             }
         }
@@ -335,9 +343,10 @@ impl Paint {
 /// The ones looked at before, or new ones.
 fn seeds() -> Vec<u64> {
     match std::env::var("SEEDS").as_deref() {
+        Ok("all") => (500..580).chain(600..700).chain(1200..1350).collect(),
         Ok("new") => (680..700).chain(1200..1350).collect(),
         // For the one last count only. Nobody has looked at these.
-        Ok("final") => (1350..1500).collect(),
+        Ok("final") => panic!("closed"),
         _ => (500..580).chain(600..680).collect(),
     }
 }
@@ -665,7 +674,7 @@ fn demo_rate() -> f64 {
 #[test]
 fn still_pictures() {
     // In one job only, or they would be counted twice.
-    if std::env::var("SEEDS").is_ok_and(|s| s == "old") && settle::is_on() {
+    if std::env::var("SEEDS").is_ok() {
         settle::stills();
     }
 }
@@ -673,7 +682,7 @@ fn still_pictures() {
 /// The same clips with and without settling, in a job each.
 #[test]
 fn passing_clips() {
-    if std::env::var("SEEDS").is_ok_and(|s| s == "old") {
+    {
         std::thread::scope(|s| {
             for part in 0..4 {
                 s.spawn(move || settle::passing::clips(part));
@@ -686,6 +695,35 @@ fn passing_clips() {
 /// it gives up. As in the window, a click that led nowhere is taken back.
 #[allow(clippy::too_many_arguments)]
 fn student(
+    head: &str,
+    pictures: &[Yuv],
+    truths: &[Point],
+    misses: &[Point],
+    smears: &[f64],
+    radius: f64,
+    rate: f64,
+    fall: Option<(f64, f64)>,
+) {
+    let arms = std::env::var("ARMS").unwrap();
+    for arm in arms.split(',') {
+        if arm == "step"
+            && (head.contains("small") || head.starts_with("near") || head.starts_with("pass"))
+        {
+            continue;
+        }
+        ARM.with(|a| {
+            a.set(match arm {
+                "today" => "today",
+                "rim" => "rim",
+                "step" => "step",
+                _ => panic!(),
+            })
+        });
+        one_student(head, pictures, truths, misses, smears, radius, rate, fall);
+    }
+}
+#[allow(clippy::too_many_arguments)]
+fn one_student(
     head: &str,
     pictures: &[Yuv],
     truths: &[Point],
@@ -722,7 +760,7 @@ fn student(
         };
         let said = answer(&pictures[from], truths[from] + misses[from], ball, &mut eye);
         let (centre, size) = settle::shape(said.circle);
-        println!(
+        say!(
             "ASK|{head}|{from}|{}|{}|{:.3}|{:.3}|{:.3}",
             said.found,
             said.said,
@@ -732,7 +770,7 @@ fn student(
         );
         let yes = std::time::Instant::now();
         let circle = settle::after_the_yes(&pictures[from], said.circle, ball, &|told| {
-            println!("SETTLE|{head}|{from}|{}|{told}", said.said);
+            say!("SETTLE|{head}|{from}|{}|{told}", said.said);
         });
         let settling = yes.elapsed().as_micros();
         let centre = settle::shape(circle).0;
@@ -760,7 +798,7 @@ fn student(
             let found = follower.step(picture.clone(), time(k));
             if k == from + 1 {
                 let spent = yes.elapsed().as_micros();
-                println!("SPENT|{head}|{from}|{settling}|{spent}");
+                say!("SPENT|{head}|{from}|{settling}|{spent}");
             }
             match &found {
                 Ok(m) => {
@@ -781,10 +819,10 @@ fn student(
                 break;
             }
         }
-        println!("{line}");
+        say!("{line}");
         if follower.led_nowhere() {
             project.objects[0] = before;
-            println!("BACK|{head}|{from}");
+            say!("BACK|{head}|{from}");
         }
         // From the picture after the last place found, the student carries on by hand. A click
         // that led nowhere is taken back, so then that is the clicked picture itself.
@@ -796,7 +834,7 @@ fn student(
                 let off = Point::new(hand.gaussian(), hand.gaussian()) * scatter;
                 project.put(0, k, Mark::by_hand(time(k), *truth + off, radius));
             }
-            println!("HAND|{head}|{next}|{}", pictures.len());
+            say!("HAND|{head}|{next}|{}", pictures.len());
             break;
         }
         from = if follower.gave_up() {
@@ -805,13 +843,21 @@ fn student(
             pictures.len()
         };
     }
-    println!("CLICKS|{head}|{}|{clicks}|{refused}", pictures.len());
+    say!("CLICKS|{head}|{}|{clicks}|{refused}", pictures.len());
+    if let (Some((gain, released)), Ok(folder)) = (fall, std::env::var("LAB_OUT")) {
+        let truths: Vec<[f64; 2]> = truths.iter().map(|p| [p.x, p.y]).collect();
+        let all = serde_json::json!({"head": head, "gain": gain, "released": released, "radius": radius,
+            "rate": rate, "truths": truths, "smears": smears, "clicks": clicks,
+            "project": serde_json::to_value(&project).unwrap()});
+        let name = head.replace([' ', ',', '|'], "_");
+        std::fs::write(format!("{folder}/{}_{name}.json", arm()), all.to_string()).unwrap();
+    }
     if let Some((gain, released)) = fall {
         // As the button does it, and then with only the fall itself in use.
         curve(head, "all", &project, None, gain);
         curve(head, "fall", &project, Some((released, 1e9)), gain);
     } else {
-        println!("CHECK|{head}|all|{:?}", project.to_check(0));
+        say!("CHECK|{head}|all|{:?}", project.to_check(0));
     }
 }
 
@@ -823,10 +869,10 @@ fn curve(head: &str, which: &str, project: &Project, between: Option<(f64, f64)>
         between,
     };
     let analysis = project.analyse(&project.objects[0]).unwrap();
-    println!("CHECK|{head}|{which}|{:?}", project.to_check(0));
-    println!("WITHOUT|{head}|{which}|{}", without_lone(project, choice));
+    say!("CHECK|{head}|{which}|{:?}", project.to_check(0));
+    say!("WITHOUT|{head}|{which}|{}", without_lone(project, choice));
     match analysis.fit_with_notes(choice) {
-        Ok((fit, notes)) => println!(
+        Ok((fit, notes)) => say!(
             "CURVE|{head}|{which}|{:.4}|{:?}|{:?}|{notes:?}",
             -gain,
             fit.parameters
@@ -835,7 +881,7 @@ fn curve(head: &str, which: &str, project: &Project, between: Option<(f64, f64)>
                 .collect::<Vec<_>>(),
             fit.doubts
         ),
-        Err(why) => println!("CURVE|{head}|{which}|{:.4}|{why:?}", -gain),
+        Err(why) => say!("CURVE|{head}|{which}|{:.4}|{why:?}", -gain),
     }
 }
 

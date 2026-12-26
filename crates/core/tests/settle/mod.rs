@@ -11,7 +11,7 @@ use tracker_core::track::Object;
 
 /// Whether circles are settled, or followed as they are, which is what the program does today.
 pub fn is_on() -> bool {
-    std::env::var("SETTLE").is_ok_and(|s| s == "rim")
+    crate::arm() != "today"
 }
 
 pub fn shape(circle: Circle) -> (Point, f64) {
@@ -34,9 +34,15 @@ pub fn after_the_yes(picture: &Yuv, agreed: Circle, ball: Ball, tell: &dyn Fn(St
         return agreed;
     }
     let from = object(picture, agreed);
-    let new = from.settled(picture);
+    let old = crate::arm() == "step";
+    let new = if old {
+        from.by_step(picture)
+    } else {
+        from.settled(picture)
+    };
     tell(line(from, new, ball));
     match (agreed, new) {
+        (Circle::Found(_), Some(new)) if old => Circle::Found(new),
         (Circle::Found(_), Some(new)) => Circle::Settled(new),
         _ => agreed,
     }
