@@ -73,6 +73,7 @@
 
 mod gradient;
 mod repeats;
+mod statistics;
 mod tape;
 
 pub use crate::ui::{Canvas, GraphCanvas, Grip, Plugin, Touch};
@@ -83,6 +84,7 @@ pub fn all() -> Vec<Box<dyn Plugin>> {
         // One to a line. This comment keeps them so.
         Box::<gradient::Gradient>::default(),
         Box::<repeats::RepeatRuns>::default(),
+        Box::<statistics::Statistics>::default(),
         Box::<tape::TapeMeasure>::default(),
     ]
 }
