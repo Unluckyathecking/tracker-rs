@@ -188,6 +188,27 @@ fn a_damaged_or_huge_list_of_places_to_check_is_refused() {
     assert!(matches!(error, ProjectError::TooLarge), "{error}");
 }
 
+/// Each takes far more memory than its text.
+#[test]
+fn a_project_with_too_many_objects_is_refused() {
+    let with = |count: usize| Project {
+        objects: vec![TrackedObject::new("A"); count],
+        ..full()
+    };
+    let most = with(1000);
+    let again = Project::from_bytes(&most.to_bytes().unwrap()).unwrap();
+    assert_eq!(again, most);
+    let error = with(1001).to_bytes().unwrap_err();
+    assert!(matches!(error, ProjectError::Unsound(_)), "{error}");
+    // The last is no object, which only a reader that goes on to the end can tell.
+    let mut objects = vec![json!({"name": "", "marks": {}}); 1001];
+    objects.push(json!(0));
+    let mut changed = written();
+    changed["objects"] = json!(objects);
+    let error = read(&changed).unwrap_err().to_string();
+    assert!(error.ends_with("It has too many objects."), "{error}");
+}
+
 #[test]
 fn a_newer_file_is_known_whatever_else_it_holds() {
     let newer = json!({"version": 2, "objects": "kept some other way"});
