@@ -6,6 +6,8 @@
 use super::{Clip, FitChoice, Mark, Project, TrackedObject, room};
 use crate::calibration::{Calibration, MOST_MARKS, Scale};
 use crate::geom::{Cov2, Point};
+use serde::de::{Deserializer, Error, SeqAccess, Visitor};
+use std::fmt;
 use std::ops::RangeInclusive;
 
 /// The largest picture side the program reads.
@@ -28,6 +30,37 @@ const OUTSIDE: f64 = 10.0;
 
 /// Characters in a name or a unit, as many as the name of a file can have.
 pub const LONGEST: usize = 255;
+
+/// The window shows far fewer. An object takes much more memory than its text.
+const MOST_OBJECTS: usize = 1000;
+
+pub(super) const TOO_MANY: &str = "It has too many objects.";
+
+/// Read the objects, and stop at the first one too many.
+pub(super) fn objects<'de, D: Deserializer<'de>>(from: D) -> Result<Vec<TrackedObject>, D::Error> {
+    from.deserialize_seq(Objects)
+}
+
+struct Objects;
+
+impl<'de> Visitor<'de> for Objects {
+    type Value = Vec<TrackedObject>;
+
+    fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("a list of objects")
+    }
+
+    fn visit_seq<A: SeqAccess<'de>>(self, mut from: A) -> Result<Self::Value, A::Error> {
+        let mut all = Vec::new();
+        while let Some(object) = from.next_element()? {
+            if all.len() == MOST_OBJECTS {
+                return Err(A::Error::custom(TOO_MANY));
+            }
+            all.push(object);
+        }
+        Ok(all)
+    }
+}
 
 /// What is wrong with a project, in words.
 pub(super) fn check(project: &Project) -> Result<(), String> {
@@ -62,6 +95,7 @@ pub(super) fn check(project: &Project) -> Result<(), String> {
         "Its scale or axes are impossible.",
     )?;
     room::check(&project.tools)?;
+    need(project.objects.len() <= MOST_OBJECTS, TOO_MANY)?;
     project
         .objects
         .iter()

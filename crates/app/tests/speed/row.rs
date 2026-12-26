@@ -257,3 +257,34 @@ fn a_speed_typed_beside_the_tape_is_not_used_for_the_next_clip() {
     drop(person);
     once_free(|| std::fs::remove_dir_all(&folder));
 }
+
+#[test]
+fn an_unlikely_speed_beside_the_tape_is_remarked_on() {
+    for size in [LAPTOP_AT_200, LAPTOP] {
+        let mut person = begin(size);
+        let before = video(&person);
+        person.click(BOX);
+        type_slowly(&mut person, "2");
+        assert!(!person.sees(SLOWER), "it is not finished yet");
+        // Drawing the line takes it, and goes on as ever.
+        person.drag_on_video(RULE.0, RULE.1);
+        assert_eq!(filmed_at(&person), Some(2.0), "at {size}");
+        assert_eq!(video(&person), before, "at {size}");
+        is_in_window(&person, SLOWER);
+        person.type_text("1");
+        assert_eq!(length_text(&person), "1");
+        assert!(person.sees(SLOWER), "at {size}");
+        person.press(Key::Enter);
+        assert_eq!(person.session().step(), Step::Object);
+        // It is still beside the speed, which is a button now.
+        is_in_window(&person, SLOWER);
+
+        let mut person = begin(size);
+        person.click(BOX);
+        type_slowly(&mut person, "2");
+        person.press(Key::Enter);
+        assert!(person.sees(SLOWER), "at {size}");
+        person.click("Filmed at 240/s");
+        assert!(!person.sees(SLOWER), "at {size}");
+    }
+}

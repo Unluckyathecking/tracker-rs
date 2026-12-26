@@ -369,7 +369,8 @@ impl Session {
     /// would stop reading warnings if every fall that is right had one.
     fn advice(&self) -> impl Iterator<Item = Remark> {
         let own = self.unchecked().filter(|_| self.is_check_advice());
-        let all = own.into_iter().chain(self.advice_on_others());
+        let speed = self.speed_doubt().map(String::from);
+        let all = speed.into_iter().chain(own).chain(self.advice_on_others());
         all.map(|text| Remark {
             text: format!("Note: {text}"),
             is_warning: false,

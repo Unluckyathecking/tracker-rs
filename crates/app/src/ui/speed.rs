@@ -12,8 +12,8 @@ use super::screen::Screen;
 use super::theme::palette;
 use crate::model::Session;
 use eframe::egui::{
-    Area, Context, Event, Id, Key, Modifiers, Order, PointerButton, Popup, PopupCloseBehavior,
-    Response, Sense, Stroke, TextEdit, Ui,
+    Align2, Area, Context, Event, Frame, Id, Key, Modifiers, Order, PointerButton, Popup,
+    PopupCloseBehavior, Rect, Response, Sense, Stroke, TextEdit, Ui,
     accesskit::Live,
     containers::menu::{MenuButton, MenuConfig},
     vec2,
@@ -107,6 +107,7 @@ pub fn button(
     told: &Told,
     is_short: bool,
 ) {
+    let speed = session.project().filmed_at;
     let typed = screen.speed.take();
     let refused = typed.and_then(|mut other| (!other.take(session)).then_some(other));
     let id = Id::unique("another filming speed");
@@ -140,7 +141,34 @@ pub fn button(
             data.remove::<Other>(id);
         }
     });
+    let is_new = is_new(ui, session, screen, speed);
+    if let Some(doubt) = session.speed_doubt().filter(|_| is_new && !is_open) {
+        above(ui, button.rect, |ui| tell(ui, doubt, false));
+    }
     told.explain(button, is_short);
+}
+
+/// Whether the speed has been set, here, since the last press of the mouse. It was `before`
+/// ahead of this frame.
+fn is_new(ui: &Ui, session: &Session, screen: &mut Screen, before: Option<f64>) -> bool {
+    screen.is_speed_new &= !ui.input(|i| i.pointer.any_pressed());
+    screen.is_speed_new |= session.project().filmed_at != before;
+    screen.is_speed_new
+}
+
+/// Above what it is about, where it takes no room and no clicks from the video.
+fn above(ui: &Ui, place: Rect, add: impl FnOnce(&mut Ui)) {
+    Area::new(Id::unique("about the filming speed"))
+        .order(Order::Foreground)
+        .interactable(false)
+        .pivot(Align2::RIGHT_BOTTOM)
+        .fixed_pos(place.right_top() - vec2(0.0, 6.0))
+        .show(ui.ctx(), |ui| {
+            Frame::popup(ui.style()).show(ui, |ui| {
+                ui.set_max_width(250.0);
+                add(ui);
+            });
+        });
 }
 
 enum Outside {
@@ -258,15 +286,22 @@ fn speeds(ui: &mut Ui, session: &mut Session, other: &mut Other) {
         ui.close();
     }
     if let Some(why) = other.refused {
-        ui.vertical(|ui| refuse(ui, why));
+        ui.vertical(|ui| tell(ui, why, true));
+    } else if let Some(doubt) = session.speed_doubt().filter(|_| !other.is_typed()) {
+        ui.vertical(|ui| tell(ui, doubt, false));
     }
 }
 
-fn refuse(ui: &mut Ui, why: &str) {
-    let why = say(ui, why, true);
+fn tell(ui: &mut Ui, text: &str, is_refusal: bool) {
+    let said = say(ui, text, is_refusal);
     // A screen reader reads it out.
+    let live = if is_refusal {
+        Live::Assertive
+    } else {
+        Live::Polite
+    };
     ui.ctx()
-        .accesskit_node_builder(why.id, |node| node.set_live(Live::Assertive));
+        .accesskit_node_builder(said.id, |node| node.set_live(live));
 }
 
 /// Returns whether the keyboard has finished with the box.

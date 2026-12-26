@@ -249,3 +249,28 @@ fn closing_goes_on_if_another_clip_comes_while_the_last_is_saved() {
     desk.exchange(&mut engine, &mut Pictures::default());
     assert_eq!(desk.take_requests(), [Request::Quit]);
 }
+
+/// The file will hold what was undone, so what is open is in no file.
+#[test]
+fn work_undone_during_a_save_is_asked_about() {
+    for fails in [false, true] {
+        let (mut desk, mut engine) = desk_with_saved_file();
+        desk.save();
+        desk.exchange(&mut engine, &mut Pictures::default());
+        desk.session_mut().unwrap().undo();
+        assert!(desk.unsaved_work().is_some());
+        desk.open_file("other.mp4".into());
+        assert_eq!(desk.busy(), None);
+        assert!(desk.leaving().is_some() && !desk.is_waiting_to_leave());
+        desk.stay();
+        if fails {
+            let failed = News::Failed("The disk is full.".into());
+            engine.news.push_back(failed);
+        } else {
+            save_done(&mut engine);
+        }
+        desk.exchange(&mut engine, &mut Pictures::default());
+        // After a failure the file still holds what is open.
+        assert_eq!(desk.unsaved_work().is_some(), !fails);
+    }
+}

@@ -71,9 +71,9 @@ impl Project {
         let damaged = |why: serde_json::Error| {
             let why = why.to_string();
             // Where in the file that was helps nobody.
-            let too_much = why.starts_with(room::TOO_MUCH);
-            let why = if too_much { room::TOO_MUCH } else { &why };
-            ProjectError::Damaged(check::cleaned(why))
+            let limits = [room::TOO_MUCH, check::TOO_MANY];
+            let limit = limits.into_iter().find(|limit| why.starts_with(limit));
+            ProjectError::Damaged(check::cleaned(limit.unwrap_or(&why)))
         };
         // Later versions may differ anywhere else, so look at this alone first.
         let Header { version } = serde_json::from_slice(bytes).map_err(damaged)?;
