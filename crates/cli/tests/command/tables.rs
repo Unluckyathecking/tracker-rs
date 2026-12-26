@@ -33,8 +33,10 @@ fn every_format_in_the_list_can_be_asked_for() {
         }
     }
     for format in FORMATS {
-        for ending in [format.ending.to_owned(), format.ending.to_uppercase()] {
-            let name = format!("a {ending}.{ending}");
+        let endings = [format.ending.to_owned(), format.ending.to_uppercase()];
+        // Names that differ in more than capitals, which are one file on a Mac and on Windows.
+        for (name, ending) in ["small", "capitals"].into_iter().zip(endings) {
+            let name = format!("{name}.{ending}");
             let said = folder.works(&["export", "a", "--table", &name]);
             assert!(said.notes.contains(&format!("Wrote {name}")));
             assert!(folder.0.join(name).metadata().unwrap().len() > 0);
