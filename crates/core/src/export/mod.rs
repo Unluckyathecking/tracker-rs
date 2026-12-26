@@ -31,6 +31,9 @@ struct Strip<'a> {
 /// Stands where the size of an uncertainty would.
 const NOT_KNOWN: &str = "not known";
 
+/// What points are called that were worked out where nothing was measured.
+const ESTIMATED: &str = "Estimated, not measured";
+
 /// What to doubt about a graph: its object, whatever is drawn, and its curve if it has one.
 fn doubts_about(table: &Table, graph: &Graph) -> Vec<Doubt> {
     let of_curve = graph.best_fit.as_ref().map_or(&[][..], |fit| &fit.doubts);

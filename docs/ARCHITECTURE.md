@@ -48,7 +48,7 @@ Each module may use those above it in this table, and none below it.
 
 One use goes the other way today: `analysis` calls `export::csv`. Do not add more.
 
-Not all of this can be reached yet. Neither the window nor the command uses `filters`, `gaps`, `bodies`, `custom`, `spectrum`, `light` or `sequence`, and the only export they offer is the table as CSV.
+Not all of this can be reached yet. Neither the window nor the command uses `filters`, `bodies`, `custom`, `spectrum`, `light` or `sequence`, and the only export they offer is the table as CSV.
 
 The core must also build for a browser, which has no threads, files or other programs. `video` leaves out the parts that need them there, and takes pictures through `video::Feed` instead.
 

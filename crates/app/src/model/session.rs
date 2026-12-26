@@ -4,6 +4,7 @@ mod another;
 mod asking;
 mod by_hand;
 mod change;
+mod estimated;
 mod following;
 mod kept;
 mod length;
@@ -35,6 +36,7 @@ use tracker_core::project::{Axis, FitChoice, Project, TrackedObject};
 const LOST: &str = "The object was not found in the last";
 
 pub(super) use another::Next;
+pub use estimated::{Estimated, Estimates};
 pub use following::Trouble;
 pub use kept::LOOKS;
 pub use length::End;
