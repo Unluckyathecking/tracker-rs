@@ -6,9 +6,10 @@ use super::to_check::sign;
 use super::view::View;
 use crate::model::{Listed, Session};
 use eframe::egui::{
-    Color32, FontId, Painter, Rect, Shape, Stroke, StrokeKind, Ui, Vec2, pos2, vec2,
+    Color32, FontId, Galley, Painter, Rect, Shape, Stroke, StrokeKind, Ui, Vec2, pos2, vec2,
 };
 use std::ops::RangeInclusive;
+use std::sync::Arc;
 use tracker_core::geom::Point;
 use tracker_core::trail::{Label, Reach, Room, Trail, Wish, pieces};
 
@@ -41,8 +42,90 @@ pub fn line(
     }
 }
 
-/// Say of which objects some places to check are not drawn, in a corner of the picture. No
-/// choice may hide that there are any. It is fainter where a click means something.
+/// Where it is said of which objects some places to check are not drawn. No choice may hide
+/// that there are any.
+struct Notice {
+    size: Vec2,
+    /// The corner of the picture that has the fewest points, so that it is not in the way.
+    is_right: bool,
+    is_low: bool,
+}
+
+/// More rows would hide much of the picture.
+const ROWS: usize = 3;
+/// The sign in front of each row.
+const SIGN: f32 = 18.0;
+
+impl Notice {
+    /// Room for as much as there may be to say in any frame, so that it stays where it is
+    /// while the clip plays. None if the tracks hide nothing.
+    fn new(painter: &Painter, session: &Session, view: View) -> Option<Self> {
+        let project = session.project();
+        let mut texts = Vec::new();
+        for (object, _) in session.marks() {
+            let count = project.to_check(object.place).len();
+            if count > 0 && session.trail(object).reach != Reach::Whole {
+                texts.push(to_check(session, object, count));
+            }
+        }
+        if texts.len() > ROWS {
+            texts.push(others_to_check(texts.len()));
+        }
+        let rows = texts.len().min(ROWS);
+        let sizes = texts.into_iter().map(|text| row(painter, text, 1.0).size());
+        let largest = sizes.reduce(Vec2::max)?;
+        let size = vec2(
+            largest.x + SIGN + 6.0,
+            rows as f32 * (largest.y + 6.0) - 2.0,
+        );
+        let corners = [(false, true), (true, true), (false, false), (true, false)];
+        let notices = corners.map(|(is_right, is_low)| Self {
+            size,
+            is_right,
+            is_low,
+        });
+        let hides = |notice: &Self| {
+            let covered = notice.rect(view).expand(8.0);
+            let marks = session.marks().flat_map(|(_, marks)| marks.values());
+            marks
+                .filter(|mark| covered.contains(view.to_screen(mark.pixel)))
+                .count()
+        };
+        notices.into_iter().min_by_key(hides)
+    }
+
+    fn rect(&self, view: View) -> Rect {
+        let room = view.rect.shrink(3.0);
+        let x = match self.is_right {
+            true => room.right() - self.size.x,
+            false => room.left(),
+        };
+        let y = match self.is_low {
+            true => room.bottom() - self.size.y,
+            false => room.top(),
+        };
+        Rect::from_min_size(pos2(x, y), self.size)
+    }
+}
+
+fn to_check(session: &Session, object: &Listed, count: usize) -> String {
+    match session.has_several() {
+        true => format!("{}: {count} to check", short_name(&object.name)),
+        false => format!("{count} to check"),
+    }
+}
+
+fn others_to_check(objects: usize) -> String {
+    format!("{objects} more objects to check")
+}
+
+fn row(painter: &Painter, text: String, strength: f32) -> Arc<Galley> {
+    let white = Color32::WHITE.gamma_multiply(strength);
+    painter.layout_no_wrap(text, FontId::proportional(13.0), white)
+}
+
+/// Say of which objects some places to check are not drawn now. It is fainter where a click
+/// means something.
 pub fn out_of_sight(
     ui: &Ui,
     painter: &Painter,
@@ -51,46 +134,53 @@ pub fn out_of_sight(
     now: usize,
     takes_clicks: bool,
 ) {
-    /// More would hide much of the picture.
-    const MOST: usize = 3;
-    const SIDE: f32 = 18.0;
     let strength = if takes_clicks { 0.5 } else { 1.0 };
-    let has_several = session.has_several();
     let objects = session.marks().filter_map(|(object, _)| {
         let count = session.checks_out_of_sight(object, now)?;
         Some((object, count))
     });
     let mut objects: Vec<_> = objects.collect();
+    if objects.is_empty() {
+        return;
+    }
+    let Some(notice) = Notice::new(painter, session, view) else {
+        return;
+    };
     // The one that is chosen comes first.
     objects.reverse();
-    let mut rows: Vec<(usize, String)> = Vec::new();
-    for (object, count) in objects.iter().take(MOST) {
-        let name = if has_several {
-            format!("{}: ", short_name(&object.name))
-        } else {
-            String::new()
+    let rows = objects.iter().take(ROWS);
+    let rows = rows.map(|(object, count)| (object.look, to_check(session, object, *count)));
+    let mut rows: Vec<_> = rows.collect();
+    if let Some((_, text)) = rows.last_mut().filter(|_| objects.len() > ROWS) {
+        *text = others_to_check(objects.len() + 1 - ROWS);
+    }
+    let rows = rows.into_iter();
+    let rows: Vec<_> = rows
+        .map(|(look, text)| (look, row(painter, text, strength)))
+        .collect();
+    let room = notice.rect(view);
+    let height: f32 = rows.iter().map(|(_, text)| text.size().y + 6.0).sum();
+    let mut top = match notice.is_low {
+        true => room.bottom() + 2.0 - height,
+        false => room.top(),
+    };
+    let white = Color32::WHITE.gamma_multiply(strength);
+    for (look, text) in rows {
+        let size = text.size() + vec2(SIGN + 6.0, 4.0);
+        let left = match notice.is_right {
+            true => room.right() - size.x,
+            false => room.left(),
         };
-        rows.push((object.look, format!("{name}{count} to check")));
-    }
-    if let Some((_, text)) = rows.last_mut().filter(|_| objects.len() > MOST) {
-        *text = format!("{} more objects to check", objects.len() + 1 - MOST);
-    }
-    let mut bottom = view.rect.bottom() - 3.0;
-    for (look, text) in rows.into_iter().rev() {
-        let white = Color32::WHITE.gamma_multiply(strength);
-        let text = painter.layout_no_wrap(text, FontId::proportional(13.0), white);
-        let size = vec2(text.size().x + SIDE + 6.0, text.size().y + 4.0);
-        let min = pos2(view.rect.left() + 3.0, bottom - size.y);
-        let plate = Rect::from_min_size(min, size);
+        let plate = Rect::from_min_size(pos2(left, top), size);
         let dark = Color32::from_black_alpha(190).gamma_multiply(strength);
         painter.rect_filled(plate, 4.0, dark);
-        let at = pos2(min.x + 0.5 * SIDE + 1.0, plate.center().y + 1.0);
+        let at = pos2(left + 0.5 * SIGN + 1.0, plate.center().y + 1.0);
         let colour = looks::colour(ui, look).gamma_multiply(strength);
         // As the points have them, with an edge that shows on the plate.
         sign(painter, at, 5.0, Stroke::new(3.0, white));
         sign(painter, at, 5.0, Stroke::new(1.5, colour));
-        painter.galley(min + vec2(SIDE + 2.0, 2.0), text, white);
-        bottom = min.y - 2.0;
+        painter.galley(plate.min + vec2(SIGN + 2.0, 2.0), text, white);
+        top = plate.bottom() + 2.0;
     }
 }
 
@@ -156,7 +246,7 @@ impl Beside {
             trails: trails.collect(),
         };
         if self.made_for.as_ref() != Some(&made_for) || self.room.is_none() {
-            let mut room = room(session, &labelled, view);
+            let mut room = room(painter, session, &labelled, view);
             self.lasting = place(&mut room, session, &labelled, view, None);
             self.passing = (
                 now,
@@ -245,10 +335,14 @@ fn point(size: Vec2) -> Point {
 }
 
 /// The picture without labels, and what they should not cover.
-fn room(session: &Session, labelled: &[Labelled<'_>], view: View) -> Room {
+fn room(painter: &Painter, session: &Session, labelled: &[Labelled<'_>], view: View) -> Room {
     let sizes = labelled.iter().map(|one| one.size);
     let largest = sizes.fold(Vec2::ZERO, Vec2::max);
     let mut room = Room::new(point(view.rect.size()), point(largest), GAP);
+    if let Some(notice) = Notice::new(painter, session, view) {
+        let rect = notice.rect(view);
+        room.reserve(point(rect.min - view.rect.min), point(rect.size()));
+    }
     for (object, marks) in session.marks() {
         let is_lasting = session.trail(object).reach.is_lasting();
         let to_check = session.project().to_check(object.place);
@@ -295,7 +389,7 @@ fn place(
         let object = &session.project().objects[one.object.place];
         let frames = reach.frames(&object.marks, now.unwrap_or(usize::MAX));
         let Some(frames) = frames else { continue };
-        for (frame, order) in one.trail.labelled(object, frames) {
+        for (frame, order) in one.trail.labelled(object, session.project().range, frames) {
             wishes.push(Wish {
                 at: from_corner(view, object.marks[&frame].pixel),
                 size: point(one.size),

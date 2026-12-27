@@ -292,33 +292,40 @@ fn why_not(tool: &dyn Plugin, session: &Session) -> Option<String> {
     }
 }
 
-/// The tools that every word looked for fits. Those with all of them in their names come
-/// first, so that "energy" does not lead to another tool that has to do with it. A name that
-/// only has them inside its words comes last, if they are words that another tool is to be
-/// found by: "lab" is not "label".
+/// The tools that every word looked for fits, with the one that is meant first, as Enter
+/// takes that.
 fn found<'a>(tools: &'a [Box<dyn Plugin>], search: &str) -> Vec<&'a dyn Plugin> {
     let search = search.to_lowercase();
-    let fits = |text: String| {
-        let text = text.to_lowercase();
-        search.split_whitespace().all(|word| text.contains(word))
-    };
-    let is_whole = |text: &str| {
-        let text = text.to_lowercase();
-        let mut looked_for = search.split_whitespace();
-        looked_for.all(|word| text.split_whitespace().any(|whole| whole == word))
-    };
-    let tools = tools.iter().map(|tool| &**tool);
-    let is_meant = tools.clone().any(|tool| is_whole(tool.search()));
-    let (mut found, others): (Vec<_>, Vec<_>) =
-        tools.partition(|tool| fits(tool.name().into()) && (!is_meant || is_whole(tool.name())));
-    let about = |tool: &&dyn Plugin| format!("{} {} {}", tool.name(), tool.search(), tool.about());
-    let mut others: Vec<_> = others
-        .into_iter()
-        .filter(|tool| fits(about(tool)))
-        .collect();
-    others.sort_by_key(|tool| fits(tool.name().into()));
-    found.extend(others);
-    found
+    let ranks = tools.iter().filter_map(|tool| {
+        let words = search.split_whitespace();
+        let ranks = words
+            .map(|word| rank(&**tool, word))
+            .collect::<Option<Vec<_>>>()?;
+        Some((ranks.into_iter().max(), &**tool))
+    });
+    let mut ranks: Vec<_> = ranks.collect();
+    // Those of the same rank stay in the order of the list.
+    ranks.sort_by_key(|(rank, _)| *rank);
+    ranks.into_iter().map(|(_, tool)| tool).collect()
+}
+
+/// How far down a tool comes when this word is looked for, if it has it at all.
+fn rank(tool: &dyn Plugin, word: &str) -> Option<usize> {
+    let [name, search, about] =
+        [tool.name(), tool.search(), tool.about()].map(|text| text.to_lowercase());
+    let begins = |text: &str| text.split_whitespace().any(|own| own.starts_with(word));
+    let is_in = |text: &str| text.split_whitespace().any(|own| own == word);
+    let ranks = [
+        // "turn" is Turning, though the protractor is to be found by it.
+        name.starts_with(word) || is_in(&name),
+        // "lab" is the guide, and not "labels".
+        is_in(&search),
+        begins(&name),
+        begins(&search),
+        // "rows" is not "Arrows" as long as there is anything better.
+        [name, search, about].iter().any(|text| text.contains(word)),
+    ];
+    ranks.iter().position(|fits| *fits)
 }
 
 /// A button, with what it is for or why it is greyed out beside it.
@@ -422,6 +429,9 @@ mod tests {
             ("table", "Data table"),
             ("grad", "Gradient and area"),
             ("rows", "Data table"),
+            ("turn", "Turning"),
+            ("lab", "Guided practical"),
+            ("label", "Trails and labels"),
         ] {
             let names: Vec<_> = found(&toolbox.tools, search)
                 .iter()

@@ -84,6 +84,7 @@ impl Trail {
     pub fn labelled(
         &self,
         object: &TrackedObject,
+        used: Option<ClipRange>,
         frames: RangeInclusive<usize>,
     ) -> Vec<(usize, usize)> {
         let Some(labels) = self.labels else {
@@ -93,7 +94,9 @@ impl Trail {
             let own = object.marks.range(frames);
             return own.map(|(frame, _)| (*frame, 0)).collect();
         }
-        let nth = object.marks.keys().step_by(labels.every.max(1));
+        let own = object.marks.keys();
+        let own = own.filter(|frame| used.is_none_or(|used| used.uses(**frame)));
+        let nth = own.step_by(labels.every.max(1));
         let nth = nth.enumerate();
         let nth = nth.map(|(order, frame)| (*frame, order));
         nth.skip_while(|(frame, _)| frame < frames.start())
@@ -156,6 +159,8 @@ pub struct Room {
     points: HashMap<(i64, i64), Vec<Point>>,
     /// The middle and the radius of each circle that is on show. There are few.
     rings: Vec<(Point, f64)>,
+    /// Where something else is written. There are few, of any size.
+    reserved: Vec<Area>,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -193,6 +198,7 @@ impl Room {
             taken: HashMap::new(),
             points: HashMap::new(),
             rings: Vec::new(),
+            reserved: Vec::new(),
         }
     }
 
@@ -208,6 +214,12 @@ impl Room {
     fn take(&mut self, area: Area) {
         let cell = self.cell((area.min + area.max) * 0.5);
         self.taken.entry(cell).or_default().push(area);
+    }
+
+    /// Something else is written here, from this corner on.
+    pub fn reserve(&mut self, min: Point, size: Point) {
+        let max = min + size;
+        self.reserved.push(Area { min, max });
     }
 
     /// A circle around what was followed, which labels stay out of.
@@ -289,6 +301,7 @@ impl Room {
         self.is_inside(area.min)
             && self.is_inside(area.max)
             && !self.around(&self.taken, area).any(|other| area.meets(other))
+            && !self.reserved.iter().any(|other| area.meets(other))
             // The label of its own point is a little further away than this.
             && self.rings.iter().all(|(middle, radius)| area.distance(*middle) > radius + 1.0)
     }
@@ -384,18 +397,32 @@ mod tests {
                 every,
             }),
         };
-        let whole = trail(Reach::Whole, 4).labelled(&object, 3..=19);
+        let whole = trail(Reach::Whole, 4).labelled(&object, None, 3..=19);
         assert_eq!(whole, [(3, 0), (8, 1), (12, 2), (16, 3)]);
         // The same points have one wherever it is cut off.
-        let last = trail(Reach::Last(5), 4).labelled(&object, 10..=14);
+        let last = trail(Reach::Last(5), 4).labelled(&object, None, 10..=14);
         assert_eq!(last, [(12, 2)]);
-        assert_eq!(trail(Reach::Now, 4).labelled(&object, 9..=9), [(9, 0)]);
-        assert_eq!(trail(Reach::Whole, 0).labelled(&object, 3..=19).len(), 16);
+        assert_eq!(
+            trail(Reach::Now, 4).labelled(&object, None, 9..=9),
+            [(9, 0)]
+        );
+        // An imported track may begin before the part in use, or have points between its steps.
+        let part = ClipRange {
+            start: 4,
+            end: 18,
+            step: NonZeroUsize::new(2).unwrap(),
+        };
+        let used = trail(Reach::Whole, 4).labelled(&object, Some(part), 3..=19);
+        assert_eq!(used, [(4, 0), (12, 1)]);
+        assert_eq!(
+            trail(Reach::Whole, 0).labelled(&object, None, 3..=19).len(),
+            16
+        );
         let none = Trail {
             labels: None,
             ..trail(Reach::Whole, 1)
         };
-        assert_eq!(none.labelled(&object, 3..=19), []);
+        assert_eq!(none.labelled(&object, None, 3..=19), []);
     }
 
     const SIZE: Point = Point { x: 40.0, y: 14.0 };
@@ -485,6 +512,13 @@ mod tests {
             assert!(area.distance(others[1]) > 20.0, "{area:?}");
             assert_eq!(room.covered(&area), 0, "{area:?}");
         }
+        // Nor is anything written over.
+        let mut room = Room::new(Point::new(200.0, 200.0), SIZE, 8.0);
+        room.reserve(Point::new(0.0, 100.0), Point::new(200.0, 100.0));
+        let below = Point::new(100.0, 150.0);
+        let corners = room.place(&wishes([at, below]));
+        assert!(corners[0].is_some_and(|corner| corner.y + SIZE.y <= 100.0));
+        assert_eq!(corners[1], None);
         // At the top left there is room below and to the right only.
         let mut room = Room::new(Point::new(200.0, 200.0), SIZE, 8.0);
         let corner = room.place(&wishes([Point::new(2.0, 9.0)]))[0].unwrap();

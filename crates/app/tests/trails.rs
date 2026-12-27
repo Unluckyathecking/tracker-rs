@@ -237,6 +237,57 @@ fn places_to_check_are_told_whatever_is_chosen() {
     }
 }
 
+/// The place of these words, which stand on a plate.
+fn plate(person: &Person<'_>, words: &str) -> Rect {
+    let shapes = &person.window.output().shapes;
+    let mut places = shapes.iter().filter_map(|shape| match &shape.shape {
+        Shape::Text(text) if text.galley.text() == words => Some(text.visual_bounding_rect()),
+        _ => None,
+    });
+    places.next().expect("it is drawn")
+}
+
+#[test]
+fn what_is_to_check_is_told_where_no_points_or_labels_are() {
+    for size in [SMALLEST, LAPTOP] {
+        // The sample is thrown from the bottom left to the bottom right.
+        let mut first = Person::at(LAPTOP);
+        graph_the_sample(&mut first);
+        let mut person = open_with(size, &first, |project| {
+            let marks = project.objects[0].marks.clone();
+            // By hand, so that they can have labels, wherever the picture has room.
+            let mut dots = TrackedObject::new("Dots");
+            for (n, (frame, mark)) in marks.iter().enumerate() {
+                let at = Point::new(20.0 + 10.0 * (n % 60) as f64, 30.0);
+                dots.marks.insert(*frame, Mark::by_hand(mark.time, at, 5.0));
+            }
+            project.objects.push(dots);
+        });
+        let count = person.session().project().to_check(0).len();
+        show(&mut person, 40);
+        open_tool(&mut person);
+        choose(&mut person, "All points up to now");
+        choose(&mut person, "Frame number");
+        choose(&mut person, "Same for every object");
+        let name = person.session().project().objects[0].name.clone();
+        let told = plate(&person, &format!("{name}: {count} to check"));
+        for object in &person.session().project().objects {
+            for mark in object.marks.values() {
+                assert!(!told.contains(person.on_screen(mark.pixel)), "at {size}");
+            }
+        }
+        let labels = labels(&person, &numbers(&person));
+        assert!(!labels.is_empty());
+        assert!(
+            !labels.iter().any(|(_, rect)| rect.intersects(told)),
+            "at {size}"
+        );
+        // It stays there while the clip goes on.
+        show(&mut person, 50);
+        assert_eq!(plate(&person, &format!("{name}: {count} to check")), told);
+    }
+}
+
 /// Whether these words are drawn on the video.
 fn says(person: &Person<'_>, words: &str) -> bool {
     let shapes = &person.window.output().shapes;

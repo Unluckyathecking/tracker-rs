@@ -378,7 +378,8 @@ impl<'a> Overlay<'a> {
             let Some(frames) = trail.reach.frames(&object.marks, index) else {
                 continue;
             };
-            let labelled = trail.labelled(object, frames).into_iter();
+            let labelled = trail.labelled(object, self.film.project.range, frames);
+            let labelled = labelled.into_iter();
             for (frame, order) in labelled.filter(|(frame, _)| self.film.range.uses(*frame)) {
                 let mark = &object.marks[&frame];
                 let at = placed(mark.pixel, self.scale);
@@ -401,19 +402,10 @@ impl<'a> Overlay<'a> {
         placed.collect()
     }
 
-    /// Real time from the zero point, as in tables and graphs, with enough digits to
-    /// tell frames apart.
+    /// Real time from the zero point, as the window says it.
     fn time(&self, in_clip: f64) -> String {
-        const QUICK: f64 = 500.0;
         let project = &self.film.project;
-        let scale = project.time_scale();
-        let digits = if project.clip.rate / scale > QUICK {
-            5
-        } else {
-            3
-        };
-        let time = plain((in_clip - project.zero().time) * scale, digits);
-        format!("{time} s")
+        project.time_in_words((in_clip - project.zero().time) * project.time_scale())
     }
 }
 
@@ -460,16 +452,6 @@ fn shortened(name: &str) -> String {
         short.push('…');
     }
     short
-}
-
-/// A number without a sign on nought.
-fn plain(value: f64, digits: usize) -> String {
-    let text = format!("{value:.digits$}");
-    match text.strip_prefix('-') {
-        Some(rest) if rest.chars().all(|c| matches!(c, '0' | '.')) => rest.into(),
-        Some(rest) => format!("−{rest}"),
-        None => text,
-    }
 }
 
 struct Pen<'a> {
@@ -659,13 +641,6 @@ fn paint([red, green, blue, strength]: [u8; 4]) -> Paint<'static> {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn nought_has_no_sign() {
-        assert_eq!(plain(-0.0001, 3), "0.000");
-        assert_eq!(plain(-0.0006, 3), "−0.001");
-        assert_eq!(plain(1.25, 3), "1.250");
-    }
 
     #[test]
     fn a_long_name_is_cut() {

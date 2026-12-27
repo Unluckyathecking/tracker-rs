@@ -118,7 +118,10 @@ impl Choices {
 
     fn put(&mut self, choice: Choice) {
         self.all.retain(|other| other.object != choice.object);
-        self.all.push(choice);
+        // Without a choice the saved video has its own usual look, so none is left behind.
+        if choice.trail() != Choice::usual(choice.object).trail() {
+            self.all.push(choice);
+        }
         self.all.sort_by_key(|choice| choice.object);
     }
 
@@ -209,6 +212,35 @@ mod tests {
         }
     }
 
+    fn joined(object: u32) -> Choice {
+        Choice {
+            is_joined: true,
+            ..Choice::usual(object)
+        }
+    }
+
+    /// Or the saved video would no longer have its own.
+    #[test]
+    fn going_back_step_by_step_is_the_usual_look_again() {
+        let mut session = followed(0..0);
+        let ball = session.objects()[0].number;
+        let usual = Choice::usual(ball);
+        let time = Choice {
+            label: Label::Time,
+            last: 3,
+            every: 2,
+            ..usual
+        };
+        Choices::choose(&mut session, time).unwrap();
+        assert_eq!(Choices::of(&session).unwrap().trails().len(), 1);
+        let none = Choice {
+            label: Label::None,
+            ..time
+        };
+        Choices::choose(&mut session, none).unwrap();
+        assert!(session.project().tools.is_empty());
+    }
+
     #[test]
     fn a_choice_is_kept_for_its_object_and_undone() {
         let mut session = followed(0..0);
@@ -217,9 +249,9 @@ mod tests {
         let [ball, cart] = [0, 1].map(|place| session.objects()[place].number);
         Choices::choose(&mut session, chosen(ball)).unwrap();
         session.settle();
-        Choices::choose_for_all(&mut session, Choice::usual(ball)).unwrap();
+        Choices::choose_for_all(&mut session, joined(ball)).unwrap();
         let now = Choices::of(&session).unwrap();
-        assert_eq!(now.all, [ball, cart].map(Choice::usual));
+        assert_eq!(now.all, [ball, cart].map(joined));
         assert_eq!(session.can_undo(), Some("trails of all objects"));
         session.undo();
         let now = Choices::of(&session).unwrap();
