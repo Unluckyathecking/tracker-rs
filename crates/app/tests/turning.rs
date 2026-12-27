@@ -17,9 +17,10 @@ const PIVOT: Point = Point::new(330.0, 400.0);
 
 const SIZES: [Vec2; 3] = [SMALLEST, LAPTOP_AT_200, LAPTOP];
 
+/// Of the turning tool, whichever unit it is in.
 fn column(session: &Session, name: &str) -> Column {
     let mut columns = session.tool_columns().iter();
-    let column = columns.find(|column| column.name == name);
+    let column = columns.find(|column| column.name.trim_end_matches(" in degrees") == name);
     column.expect("the tool has a column").clone()
 }
 
@@ -115,6 +116,43 @@ fn degrees_become_radians_and_back() {
         person.press_with(Modifiers::COMMAND, Key::Z);
         assert_eq!(first(person.session()), degrees);
     }
+}
+
+/// A formula has the name of a column in it and not its unit. It must not go on with numbers
+/// that are 57 times as large.
+#[test]
+fn a_formula_for_one_unit_stops_in_the_other() {
+    let mut person = Person::at(LAPTOP);
+    graph_the_sample(&mut person);
+    take_it(&mut person);
+    person.click_on_video(PIVOT);
+    person.click("Radians");
+    person.press(Key::Escape);
+    person.press_with(Modifiers::COMMAND, Key::T);
+    person.type_text("formula");
+    person.press(Key::Enter);
+    for text in ["Rim speed", "m/s", "Angular_velocity*0.15"] {
+        person.type_text(text);
+        person.press(Key::Tab);
+    }
+    person.press_with(Modifiers::SHIFT, Key::Tab);
+    person.press(Key::Enter);
+    let speed = |session: &Session| column(session, "Rim speed").value(20).map(|v| v.value());
+    let turning = column(person.session(), "Angular velocity").value(20);
+    let right = turning.unwrap().value() * 0.15;
+    assert!((speed(person.session()).unwrap() - right).abs() < 1e-9);
+
+    take_it(&mut person);
+    person.click("Degrees");
+    assert_eq!(speed(person.session()), None);
+    person.press(Key::Escape);
+    person.press_with(Modifiers::COMMAND, Key::T);
+    person.type_text("formula");
+    person.press(Key::Enter);
+    assert!(person.sees("There is nothing called Angular_velocity."));
+    person.press(Key::Escape);
+    person.press_with(Modifiers::COMMAND, Key::Z);
+    assert_eq!(speed(person.session()), Some(right));
 }
 
 /// No mouse at all.

@@ -35,13 +35,22 @@ pub enum Why {
     TooFew,
 }
 
-/// How long a whole turn took, on average.
+/// How long a whole turn took, on average over whole turns.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Round {
     pub period: Measured,
     pub frequency: Measured,
-    pub turns: f64,
-    pub is_steady: bool,
+    /// How many were timed.
+    pub turns: usize,
+    /// Whether they all took as long. Not known from one.
+    pub is_steady: Option<bool>,
+}
+
+/// One angle, and how fast it changes there if that is known.
+struct Seen {
+    time: f64,
+    angle: Measured,
+    velocity: Option<Measured>,
 }
 
 #[derive(Debug, Default)]
@@ -174,7 +183,11 @@ impl Work {
                     Some(other.angular_acceleration?.value - now.value)
                 })
             });
-            ends.push((pair.sample.time, angle));
+            ends.push(Seen {
+                time: pair.sample.time,
+                angle,
+                velocity,
+            });
             self.rows[pair.row] = Ok(At {
                 angle,
                 velocity,
@@ -280,7 +293,12 @@ fn solve(pairs: &[Pair], by: Point, window: usize, followed: bool) -> Option<(Tu
     let whole = find(pairs)?;
     let mut turns = Turns::new();
     for part in pairs.chunk_by(|a, b| a.runs == b.runs) {
-        let rates = find(part).map_or_else(Vec::new, |found| found.turns);
+        // Mostly there is one click, and nothing to work out again.
+        let rates = if part.len() == pairs.len() {
+            whole.turns.clone()
+        } else {
+            find(part).map_or_else(Vec::new, |found| found.turns)
+        };
         turns.extend(part.iter().map(|pair| {
             let turn = at_time(&whole.turns, pair.sample.time)?;
             let rate = at_time(&rates, pair.sample.time);
@@ -299,45 +317,91 @@ fn at_time(turns: &[Turn], time: f64) -> Option<&Turn> {
     k.ok().map(|k| &turns[k])
 }
 
-/// From the first angle to the last, if there is a whole turn between them and it never
-/// clearly turned back.
-fn round(angles: &[(f64, Measured)]) -> Option<Round> {
-    let (first, last) = (angles.first()?, angles.last()?);
-    let turned = last.1.value - first.1.value;
-    if turned.abs() < TAU {
+/// Times whole turns, from when the object is at the first angle to when it is there again.
+/// A part of a turn is left out: where the turning is uneven, as in a circle that stands
+/// upright, it takes more or less than its share of the time.
+///
+/// Nothing if there is no whole turn, or if it clearly turned back or stood still.
+fn round(seen: &[Seen]) -> Option<Round> {
+    let (first, last) = (seen.first()?, seen.last()?);
+    let way = (last.angle.value - first.angle.value).signum();
+    let gone = |at: &Seen| (at.angle.value - first.angle.value) * way;
+    let turns = (gone(last) / TAU).floor() as usize;
+    if turns == 0 {
         return None;
     }
-    let mut furthest = first.1;
-    for (_, angle) in angles {
-        let on = (angle.value - furthest.value) * turned.signum();
-        if on > 0.0 {
-            furthest = *angle;
-        } else if -on > 3.0 * angle.sigma.hypot(furthest.sigma) {
+    let mut furthest = first;
+    for at in seen {
+        let back = gone(furthest) - gone(at);
+        if back <= 0.0 {
+            furthest = at;
+        } else if back > 3.0 * at.angle.sigma.hypot(furthest.angle.sigma) {
             return None;
         }
     }
-    let rate = |from: &(f64, Measured), to: &(f64, Measured)| {
-        let time = to.0 - from.0;
-        Measured::new(
-            (to.1.value - from.1.value).abs() / time,
-            from.1.sigma.hypot(to.1.sigma) / time,
-        )
+    let mut times = vec![Measured::new(
+        first.time,
+        first.angle.sigma / speed(seen, 0)?,
+    )];
+    let mut k = 1;
+    for turn in 1..=turns {
+        let goal = turn as f64 * TAU;
+        while gone(&seen[k]) < goal {
+            k += 1;
+        }
+        times.push(passing(seen, k, |at| goal - gone(at))?);
+    }
+    let took = |from: usize, to: usize| {
+        let (from, to) = (times[from], times[to]);
+        Measured::new(to.value - from.value, from.sigma.hypot(to.sigma))
     };
-    let all = rate(first, last);
-    let half = f64::midpoint(first.0, last.0);
-    let middle = angles.partition_point(|(time, _)| *time < half);
-    let middle = angles
-        .get(middle)
-        .filter(|at| at.0 > first.0 && at.0 < last.0)?;
-    let halves = [rate(first, middle), rate(middle, last)];
-    let changed = (halves[1].value - halves[0].value).abs();
-    let is_steady = changed <= 3.0 * halves[0].sigma.hypot(halves[1].sigma);
+    let is_as_long =
+        |a: Measured, b: Measured| (a.value - b.value).abs() <= 3.0 * a.sigma.hypot(b.sigma);
+    // Turn with turn, and the first half of them with the last for a slow change.
+    let half = turns / 2;
+    let is_steady = (turns > 1).then(|| {
+        (1..turns).all(|k| is_as_long(took(k - 1, k), took(k, k + 1)))
+            && is_as_long(took(0, half), took(turns - half, turns))
+    });
+    let all = took(0, turns);
     let part = all.sigma / all.value;
-    let (period, frequency) = (TAU / all.value, all.value / TAU);
+    let period = all.value / turns as f64;
     Some(Round {
         period: Measured::new(period, period * part),
-        frequency: Measured::new(frequency, frequency * part),
-        turns: turned.abs() / TAU,
+        frequency: Measured::new(1.0 / period, part / period),
+        turns,
         is_steady,
     })
+}
+
+/// When the object passed an angle between the points `k - 1` and `k`. `left` is how far it
+/// still had to go at a point.
+fn passing(seen: &[Seen], k: usize, left: impl Fn(&Seen) -> f64) -> Option<Measured> {
+    let (a, b) = (&seen[k - 1], &seen[k]);
+    let (to_go, over) = (left(a), -left(b));
+    let part = to_go / (to_go + over);
+    let gap = b.time - a.time;
+    let (before, after) = (speed(seen, k - 1)?, speed(seen, k)?);
+    let speed = f64::midpoint(before, after);
+    // A straight line between two points misses the bend between them by up to this.
+    let bend = (after - before).abs() * gap / 8.0;
+    let sigma = a.angle.sigma.max(b.angle.sigma).hypot(bend);
+    Some(Measured::new(a.time + part * gap, sigma / speed))
+}
+
+/// In radians a second, whichever way. Nothing where it may as well stand still.
+fn speed(seen: &[Seen], k: usize) -> Option<f64> {
+    let (a, b) = (
+        &seen[k.saturating_sub(1)],
+        &seen[(k + 1).min(seen.len() - 1)],
+    );
+    let time = b.time - a.time;
+    let beside = Measured::new(
+        (b.angle.value - a.angle.value) / time,
+        a.angle.sigma.hypot(b.angle.sigma) / time,
+    );
+    // At the ends of a track, the fitted speed can be less sure than the points beside it.
+    let fitted = seen[k].velocity.filter(|fit| fit.sigma < beside.sigma);
+    let speed = fitted.unwrap_or(beside);
+    (speed.value.abs() > 3.0 * speed.sigma).then_some(speed.value.abs())
 }

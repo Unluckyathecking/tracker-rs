@@ -9,7 +9,9 @@ use tracker_core::table::{Column, Tilt, Value};
 pub const START: &str = "The axes have not been moved, so their origin is where the first object \
     started. An object seldom turns about that. Move the axes, or click the point on the video.";
 
-const AVERAGE: &str = "The turning got faster or slower, so these are averages.";
+const AVERAGE: &str = "They did not all take as long, so these are averages.";
+
+const ONE: &str = "One turn does not show whether the next takes as long.";
 
 const COUNTS: &str = "Angles count anticlockwise from the x axis and go on past a whole turn.";
 
@@ -40,6 +42,15 @@ impl Quantity {
             Self::Angle => "Angle about the point",
             Self::Velocity => "Angular velocity",
             Self::Acceleration => "Angular acceleration",
+        }
+    }
+
+    /// A formula uses a column by its name. If this were the same for both units, a change of
+    /// the unit would make the formula's numbers 57 times too large without a word.
+    pub fn column(self, unit: Unit) -> String {
+        match unit {
+            Unit::Degrees => format!("{} in degrees", self.name()),
+            Unit::Radians => self.name().into(),
         }
     }
 
@@ -88,10 +99,11 @@ pub fn round(round: &Round) -> [String; 2] {
 }
 
 pub fn about_round(round: &Round) -> String {
-    let turns = format!("Over {:.1} turns.", round.turns);
+    let many = format!("Timed over {} whole turns.", round.turns);
     match round.is_steady {
-        true => turns,
-        false => format!("{turns} {AVERAGE}"),
+        None => format!("Timed over 1 whole turn. {ONE}"),
+        Some(true) => many,
+        Some(false) => format!("{many} {AVERAGE}"),
     }
 }
 
@@ -153,7 +165,13 @@ pub fn columns(session: &Session, settings: &Settings, work: &Work) -> Vec<Colum
             Value::measured(quantity.of(at, settings.unit)?)
         });
         let unit = quantity.unit(settings.unit);
-        Column::numbers(quantity.name(), quantity.symbol(), &unit, values).with_note(&note)
+        Column::numbers(
+            &quantity.column(settings.unit),
+            quantity.symbol(),
+            &unit,
+            values,
+        )
+        .with_note(&note)
     };
     Quantity::ALL.map(column).into()
 }
