@@ -626,3 +626,23 @@ fn a_tape_agrees_with_the_method_as_tried_out() {
         }
     }
 }
+
+#[test]
+fn separate_errors_of_marks_make_up_the_whole() {
+    let camera = Camera {
+        drop: 0.08,
+        up: 0.0,
+    };
+    let analysis = analyse(&marked(camera, &camera.marks(8)));
+    let shared = analysis.shared_errors().unwrap();
+    for (k, row) in analysis.rows.iter().enumerate() {
+        let own = analysis.own_error(row);
+        let all = shared.iter().map(|shifts| shifts[k]).chain([own]);
+        let sum = all.map(|shift| shift.0[1].powi(2)).sum::<f64>().sqrt();
+        let shown = analysis.value(row, Quantity::Y).unwrap().sigma;
+        assert!(
+            (sum - shown).abs() <= 1e-9 * shown.max(1e-9),
+            "{k}: {sum} {shown}"
+        );
+    }
+}

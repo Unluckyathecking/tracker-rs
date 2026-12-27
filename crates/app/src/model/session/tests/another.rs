@@ -50,6 +50,26 @@ fn next_of(first: &mut Session, opened: Opened) -> Session {
     first.take_another().unwrap().begin(opened)
 }
 
+/// Another tool's list would be gone for good.
+#[test]
+fn what_other_tools_give_comes_along_and_nothing_else_does() {
+    let mut first = first();
+    first.set_part("lost", "test", &vec![7]).unwrap();
+    // Without a next clip there is nothing to give it to.
+    first.take_along("bell", &vec![3]);
+    assert_eq!(first.take_going_on(), None);
+
+    first.ask_for_another(KEY, &vec![1, 2]).unwrap();
+    assert_eq!(first.take_going_on(), Some((KEY.to_owned(), false)));
+    assert_eq!(first.take_going_on(), None, "told once");
+    first.take_along("bell", &vec![3]);
+    let next = first.take_another().unwrap().begin(opened());
+    let part = |key: &str| next.part::<Vec<i32>>(key).unwrap();
+    assert_eq!(part(KEY), [1, 2]);
+    assert_eq!(part("bell"), [3]);
+    assert_eq!(part("lost"), [0; 0]);
+}
+
 /// A clip of another size and speed, as from another phone.
 fn other_phone() -> Opened {
     let mut opened = opened();

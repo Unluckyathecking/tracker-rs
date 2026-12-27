@@ -5,7 +5,7 @@ use crate::model::{Opened, Unit};
 use serde::{Serialize, de::DeserializeOwned};
 use tracker_core::calibration::{Calibration, Scale};
 use tracker_core::geom::Point;
-use tracker_core::project::{Clip, FitChoice, Parts, Project, TrackedObject};
+use tracker_core::project::{Clip, FitChoice, Project, TrackedObject};
 
 /// What the strip above the video asks until the step of the length is done.
 #[derive(Clone, Debug)]
@@ -35,7 +35,10 @@ pub(super) struct Setup {
 #[derive(Clone, Debug)]
 pub(in crate::model) struct Next {
     setup: Setup,
-    tools: Parts,
+    /// With what the tools keep for it.
+    start: Project,
+    /// The tool that asked for it, until the others have heard of it.
+    asked_by: Option<String>,
     /// Whether the clip that is open is no run.
     is_instead: bool,
 }
@@ -72,13 +75,33 @@ impl Session {
     {
         let mut start = Project::new(setup.clip.clone());
         start.set_part(key, part)?;
-        let tools = start.tools;
         self.another = Some(Box::new(Next {
             setup,
-            tools,
+            start,
+            asked_by: Some(key.to_owned()),
             is_instead,
         }));
         Ok(())
+    }
+
+    /// The tool that has just asked for another clip, and whether it is one instead of this.
+    /// Told once, for the other tools to keep theirs.
+    pub fn take_going_on(&mut self) -> Option<(String, bool)> {
+        let next = self.another.as_mut()?;
+        Some((next.asked_by.take()?, next.is_instead))
+    }
+
+    /// What the tool with this key begins with on the next clip, if another tool has asked
+    /// for one. The clip is not asked for if there is no room for it, as it would be lost.
+    pub fn take_along<T>(&mut self, key: &str, part: &T)
+    where
+        T: Serialize + DeserializeOwned + Default + PartialEq,
+    {
+        if let Some(next) = &mut self.another
+            && next.start.set_part(key, part).is_err()
+        {
+            self.another = None;
+        }
     }
 
     pub(in crate::model) fn take_another(&mut self) -> Option<Box<Next>> {
@@ -172,7 +195,7 @@ impl Next {
     /// The clip that was chosen, set up like the last one. The length is left for the
     /// user to confirm, because a camera that has moved would make every number wrong.
     pub(in crate::model) fn begin(self, mut opened: Opened) -> Session {
-        let Self { setup, tools, .. } = self;
+        let Self { setup, start, .. } = self;
         let project = &mut opened.project;
         let size = |clip: &Clip| (clip.width, clip.height);
         let same_size = size(&project.clip) == size(&setup.clip);
@@ -196,7 +219,7 @@ impl Next {
         }
         project.window = setup.window;
         project.objects = vec![setup.object.clone()];
-        project.tools = tools;
+        project.tools = start.tools;
 
         let old = &setup.calibration;
         let taken = Taken {

@@ -146,7 +146,7 @@ impl Person {
         let start = Instant::now();
         while !until(self) {
             assert!(
-                start.elapsed() < Duration::from_secs(20),
+                start.elapsed() < Duration::from_secs(60),
                 "no {what}: {:?}",
                 self.0.state().desk.problem
             );

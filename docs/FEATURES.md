@@ -140,9 +140,9 @@ The numbers give the order, not dates. "1" means version 1. Some parts of later 
 
 | Tracker feature | Release | Now | How ours does it, or will |
 | --- | --- | --- | --- |
-| Models from position equations or from forces, in x and y or polar form | 1.3 | No | Type the equations and see the motion on the video |
-| Adjusting a model by dragging its numbers | 1.3 | No | The video and graph follow |
-| Models that start from a tracked object, run for part of a clip, or hand over to another | 1.3 | No | Same idea |
+| Models from position equations or from forces, in x and y or polar form | 1.3 | Partly | Type the equations, or begin with a ready-made model, and see the motion on the video and the graph, with how far it is from the points. In x and y so far, polar form later |
+| Adjusting a model by dragging its numbers | 1.3 | Yes | The video and graph follow |
+| Models that start from a tracked object, run for part of a clip, or hand over to another | 1.3 | Partly | Starts at the first point or at the point in the current frame. The rest later |
 | Two bodies with forces between them | 1.3 | No | After models of one object |
 | Models from a spreadsheet or simulation, updating as they change | 1.3 | No | From a file or the clipboard. A direct link to simulations comes last |
 | Turning a model into an ordinary track | 1.3 | No | Same idea |
@@ -199,7 +199,7 @@ We did not find these on the public pages we read, but Tracker may still have th
 | Autosave and a sample clip | 1 | Yes | Nothing lost in a crash, and something to try first |
 | Command line | 1 | Yes | For repeating the same work on many clips |
 | Averages of repeated runs | 1 | Yes | The next clip with the same settings, and the mean of all the runs with its spread |
-| Guided modes for school practicals | 1.1 | No | Conservation of momentum first, then g by free fall, pendulum, and mass on a spring |
+| Guided modes for school practicals | 1.1 | Partly | Led step by step to g by free fall or from a pendulum, or to the constant of a spring. Momentum has the tool "Collision", without a guide |
 
 ## What was checked
 
