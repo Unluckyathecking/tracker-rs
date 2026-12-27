@@ -82,6 +82,7 @@ mod collisions;
 mod column;
 mod energy;
 mod film;
+mod frequencies;
 mod gaps;
 mod gradient;
 mod guide;
@@ -103,6 +104,7 @@ pub fn all() -> Vec<Box<dyn Plugin>> {
         Box::<column::CalculatedColumn>::default(),
         Box::<energy::Energy>::default(),
         Box::<film::SaveFilm>::default(),
+        Box::<frequencies::Frequencies>::default(),
         Box::<gaps::Gaps>::default(),
         Box::<gradient::Gradient>::default(),
         Box::<predict::Predict>::default(),
