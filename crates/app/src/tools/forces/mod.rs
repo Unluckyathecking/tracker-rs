@@ -584,11 +584,11 @@ impl Plugin for Forces {
     }
 
     fn about(&self) -> &'static str {
-        "Put forces on the video as arrows, and get their sum."
+        "Put weight, tension and other forces on the video, and get their sum."
     }
 
     fn search(&self) -> &'static str {
-        // Not "gravity", "balance", "drag" or "add", which Enter takes to other tools.
+        // Not "arrows", "gravity", "balance", "drag" or "add", which Enter takes to other tools.
         "vector weight tension normal friction thrust lift newton resultant components free body \
          equilibrium"
     }
