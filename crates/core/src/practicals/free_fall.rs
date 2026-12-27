@@ -2,6 +2,7 @@
 
 use super::{Check, Practical, Seen};
 use crate::fit::Model;
+use crate::notation::degrees;
 use crate::project::Axis;
 
 /// Axes turned by less than this, in radians, make g less than a thousandth too small.
@@ -57,8 +58,8 @@ fn check(seen: &Seen<'_>) -> Check {
         cause: "The axes are turned, and y may not be straight up.",
         remarks: if is_turned {
             vec![format!(
-                "The axes are turned by {:.0}°. This is g only if y is straight up.",
-                seen.turned.to_degrees()
+                "The axes are turned by {}. This is g only if y is straight up.",
+                degrees(seen.turned.to_degrees(), 0)
             )]
         } else if seen.along_rectangle {
             vec![ALONG_RECTANGLE.into()]

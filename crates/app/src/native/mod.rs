@@ -16,6 +16,7 @@ mod sample;
 mod saving;
 mod scene;
 mod shell;
+mod taste;
 mod tell;
 mod unpacked;
 
@@ -30,6 +31,7 @@ pub use tell::Wake;
 use std::io;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::thread;
+use tracker_core::notation;
 
 /// What to say if a thread fails in a way nobody thought of.
 const BROKEN: &str = "Something went wrong inside the program. Save your work, then try again.";
@@ -43,6 +45,12 @@ const NO_ROOM: &str =
 type Start = fn(Box<dyn FnOnce() + Send>) -> io::Result<()>;
 
 fn start_thread(work: Box<dyn FnOnce() + Send>) -> io::Result<()> {
+    // What it writes has to look as in the window.
+    let notation = notation::now();
+    let work = move || {
+        notation::set(notation);
+        work();
+    };
     thread::Builder::new().spawn(work).map(drop)
 }
 

@@ -9,6 +9,7 @@ use tracker_core::analysis::Analysis;
 use tracker_core::calibration::{CalibrationError, Mapping};
 use tracker_core::geom::{Cov2, Measured, Point};
 use tracker_core::measure::{Circle, MeasureError, Place, Ruler, is_in_view};
+use tracker_core::notation::degrees;
 use tracker_core::project::Project;
 
 pub const KEY: &str = "circle";
@@ -355,15 +356,17 @@ impl Found {
             }
             Some(spread) => remarks.push((
                 format!(
-                    "The points go {round:.0}° round it, and are typically {} off it.",
+                    "The points go {} round it, and are typically {} off it.",
+                    degrees(round, 0),
                     stray(spread)
                 ),
                 false,
             )),
             None => remarks.push((
                 format!(
-                    "The points go {round:.0}° round it. Any 3 points are on some circle, so \
-                     click more to see whether this one is right."
+                    "The points go {} round it. Any 3 points are on some circle, so \
+                     click more to see whether this one is right.",
+                    degrees(round, 0)
                 ),
                 false,
             )),

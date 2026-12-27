@@ -3,6 +3,7 @@
 //! Each part draws one piece of the model and turns what the user does into calls
 //! on it. Nothing here waits for anything.
 
+mod along;
 mod asking;
 mod brought;
 mod canvas;
@@ -44,6 +45,7 @@ mod welcome;
 mod widgets;
 
 // What a tool is, and all that tools may use from here besides `theme`. Keep it small.
+pub use along::{Along, power as power_of};
 pub use canvas::{Canvas, Grip};
 pub use chart::{is_clear_of_ends, number as number_on_axis, steps};
 pub use dots::points;
@@ -61,6 +63,7 @@ use dialogs::Dialog;
 use eframe::egui::{CentralPanel, Color32, Context, Frame, Panel, Ui};
 use screen::Screen;
 use toolbox::Toolbox;
+use tracker_core::notation::{self, Units};
 
 pub struct Window {
     pub desk: Desk,
@@ -101,6 +104,10 @@ impl Window {
     /// Take in news from the background and send it new work.
     pub fn exchange(&mut self, ctx: &Context) {
         self.desk.exchange(&mut *self.engine, &mut self.pictures);
+        match self.desk.session_mut() {
+            Some(session) => session.follow_notation(),
+            None => notation::set_units(Units::default()),
+        }
         if self.clip != self.desk.opened() {
             self.clip = self.desk.opened();
             self.screen = Screen::default();

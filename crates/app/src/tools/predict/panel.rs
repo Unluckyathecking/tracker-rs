@@ -12,6 +12,7 @@ use eframe::egui::{
     Button, ComboBox, DragValue, Id, Key, Modifiers, RichText, TextEdit, Ui, UiBuilder,
 };
 use std::cell::Cell;
+use tracker_core::notation;
 use tracker_core::predict::{Law, READY, START, Wrong};
 
 /// Longer than anything that is taken, so that what is pasted is refused and not cut.
@@ -380,5 +381,8 @@ impl Predict {
             say(ui, &told, false);
         }
         say(ui, &words::names(made.law, &made.lengths_in), false);
+        if let Some(about) = notation::in_equations() {
+            say(ui, &about, false);
+        }
     }
 }

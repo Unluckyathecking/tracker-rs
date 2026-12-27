@@ -3,6 +3,7 @@
 use super::{BestFit, FitValue, Graph, GraphError, points};
 use crate::analysis::Analysis;
 use crate::fit::{Fit, Model};
+use crate::notation::{self, Turn, Units};
 use crate::project::FitChoice;
 use crate::table::{Column, Decimal, Table, superscript, unit_text};
 
@@ -49,6 +50,37 @@ impl Graph {
             ..BestFit::default()
         });
         Ok(graph)
+    }
+}
+
+impl Graph {
+    /// The same for its table in these units, as from [`Table::in_units`].
+    pub(in crate::export) fn in_units(mut self, table: &Table, units: Units) -> Self {
+        let turn = |column: usize| table.columns().get(column).map(|c| units.turn(&c.unit));
+        if let (Some(fit), Some(x), Some(y)) = (&mut self.best_fit, turn(self.x), turn(self.y)) {
+            turn_all(&mut fit.curve, &x, &y);
+            for value in &mut fit.values {
+                *value = value.clone().in_units(units);
+            }
+        }
+        self
+    }
+}
+
+impl FitValue {
+    pub(super) fn in_units(self, units: Units) -> Self {
+        let turn = units.turn(&self.unit);
+        Self {
+            value: self.value.turned(&turn),
+            unit: turn.unit,
+            ..self
+        }
+    }
+}
+
+pub(super) fn turn_all(points: &mut [(f64, f64)], x: &Turn, y: &Turn) {
+    for point in points {
+        *point = (x.value(point.0), y.value(point.1));
     }
 }
 
@@ -125,7 +157,8 @@ fn time_from(name: &str, fit: &Fit, span: f64, across: &Column, decimal: Decimal
         true => format!("({name})"),
         false => name.to_owned(),
     };
-    let start = fit.start;
+    let turn = notation::now().units.turn(&across.unit);
+    let (start, span) = (turn.value(fit.start), turn.value(span));
     if start == 0.0 {
         return plain;
     }
@@ -140,7 +173,7 @@ fn time_from(name: &str, fit: &Fit, span: f64, across: &Column, decimal: Decimal
         return plain;
     }
     let sign = if start > 0.0 { '-' } else { '+' };
-    let shift = format!("{} {}", decimal.write(text), unit_text(&across.unit));
+    let shift = format!("{} {}", decimal.write(text), unit_text(&turn.unit));
     format!("({name} {sign} {})", shift.trim_end())
 }
 

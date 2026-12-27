@@ -2,6 +2,7 @@
 
 use super::work::{HALF, Work};
 use crate::model::Session;
+use tracker_core::notation::{seconds, typed as typed_number, written};
 use tracker_core::predict::{Law, Stopped, Verdict};
 
 pub const NOT_MEASURED: &str = "The dashed line and the hollow square are the model. Nothing \
@@ -49,17 +50,17 @@ fn trimmed(number: &str) -> &str {
 
 /// For a box, where it can be typed again.
 pub fn typed(value: f64) -> String {
-    digits(value, 5)
+    written(&digits(value, 5))
 }
 
 /// For a sentence.
 fn told(value: f64) -> String {
-    digits(value, 2).replace('-', "−")
+    written(&digits(value, 2)).replace('-', "−")
 }
 
 /// The number typed, with a comma for a point if that is how it was meant.
 pub fn read(text: &str) -> Option<f64> {
-    let text = text.trim().replace('−', "-");
+    let text = typed_number(text.trim()).ok()?.replace('−', "-");
     if let Some((whole, rest)) = text.split_once(',') {
         // `1,000` could be either.
         let is_whole = !matches!(whole, "" | "0" | "-0" | "-");
@@ -261,8 +262,9 @@ pub fn notes(session: &Session, work: &Work) -> Vec<(String, bool)> {
 fn why_stopped(stopped: Stopped, law: Law) -> String {
     match stopped {
         Stopped::NoValue(at) => format!(
-            "The model stops at {at:.3} s. The formulas have no value there, as when dividing by \
-             zero, or it is too large."
+            "The model stops at {}. The formulas have no value there, as when dividing by \
+             zero, or it is too large.",
+            seconds(at, 3)
         ),
         Stopped::TooQuick(at) | Stopped::TooLong(at) => {
             let rest = match law {
@@ -270,8 +272,9 @@ fn why_stopped(stopped: Stopped, law: Law) -> String {
                 _ => " If there is friction in it, it may have come to rest.",
             };
             format!(
-                "The model stops at {at:.3} s. It changes too quickly there, or there is too much \
-                 to work out.{rest}"
+                "The model stops at {}. It changes too quickly there, or there is too much \
+                 to work out.{rest}",
+                seconds(at, 3)
             )
         }
     }

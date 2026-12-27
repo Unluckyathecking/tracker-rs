@@ -4,6 +4,7 @@ use super::model::{Change, Mass, Settings, Work};
 use super::work::Verdict;
 use crate::model::{Session, told};
 use tracker_core::geom::Measured;
+use tracker_core::notation::{self, seconds, written};
 
 pub const NOT_UPRIGHT: &str = "Without y as the height there is no potential energy, and no sum. \
     This is so for axes along a slope, and for a clip filmed from above.";
@@ -41,11 +42,13 @@ pub fn mass(mass: &Mass) -> String {
     let Mass {
         kilograms, half, ..
     } = mass;
-    if *half > 0.0 {
-        format!("{kilograms} ± {half} kg")
+    let turn = notation::now().units.turn("kg");
+    let (mass, half, unit) = (turn.value(*kilograms), turn.value(*half), &turn.unit);
+    written(&if half > 0.0 {
+        format!("{mass} ± {half} {unit}")
     } else {
-        format!("{kilograms} kg, taken as exact")
-    }
+        format!("{mass} {unit}, taken as exact")
+    })
 }
 
 /// What the energies are worked out from and what their ± leaves out.
@@ -56,9 +59,10 @@ pub fn about(session: &Session, work: &Work<'_>) -> Vec<String> {
     }
     if work.is_upright {
         said.push(format!(
-            "Potential energy counts from the zero of the axes, with g = {} m s⁻² taken as \
+            "Potential energy counts from the zero of the axes, with g = {} {} taken as \
              exact and y taken as straight up. Below the zero it is negative.",
-            work.settings.gravity()
+            gravity(&work.settings),
+            gravity_unit()
         ));
         said.extend([LINKED, NOT_COVERED].map(str::to_owned));
     } else {
@@ -81,9 +85,9 @@ pub fn note(session: &Session, work: &Work<'_>) -> String {
 /// The change of the sum over the clip as a number.
 pub fn change(change: &Change) -> String {
     format!(
-        "From {:.2} s to {:.2} s the sum changed by {}.",
-        change.from,
-        change.to,
+        "From {} to {} the sum changed by {}.",
+        seconds(change.from, 2),
+        seconds(change.to, 2),
         told(change.by, "J")
     )
 }
@@ -117,7 +121,14 @@ fn rounded_up(number: f64) -> f64 {
 
 /// What stands in the box for g.
 pub fn gravity(settings: &Settings) -> String {
-    settings.gravity().to_string()
+    let turn = notation::now().units.turn(GRAVITY);
+    written(&turn.value(settings.gravity()).to_string())
+}
+
+const GRAVITY: &str = "m s⁻²";
+
+pub fn gravity_unit() -> String {
+    notation::now().units.turn(GRAVITY).unit
 }
 
 #[cfg(test)]

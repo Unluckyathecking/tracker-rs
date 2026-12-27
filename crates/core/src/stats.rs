@@ -33,6 +33,7 @@ pub use column::calculate;
 pub use graph::{area, gradient};
 
 use crate::geom::Measured;
+use crate::notation::seconds;
 use nalgebra::DMatrix;
 use std::collections::{BTreeMap, BTreeSet};
 use thiserror::Error;
@@ -59,7 +60,9 @@ pub struct Answer {
 #[derive(Clone, Copy, Debug, Error, PartialEq)]
 pub enum Note {
     #[error(
-        "There are no points between {from:.3} s and {to:.3} s, so this relies on a guess at what happened there."
+        "There are no points between {} and {}, so this relies on a guess at what happened there.",
+        seconds(*from, 3),
+        seconds(*to, 3)
     )]
     Gap { from: f64, to: f64 },
     #[error(
@@ -86,7 +89,11 @@ pub enum StatsError {
     TooFewPoints(usize),
     #[error("Each point needs its own time, in order.")]
     TimesOutOfOrder,
-    #[error("Choose times between the first point at {from:.3} s and the last at {to:.3} s.")]
+    #[error(
+        "Choose times between the first point at {} and the last at {}.",
+        seconds(*from, 3),
+        seconds(*to, 3)
+    )]
     Outside { from: f64, to: f64 },
     #[error("The formula has no value here.")]
     NoValue,

@@ -3,7 +3,7 @@
 use super::{Remark, Session};
 use crate::model::{Dot, quantity};
 use tracker_core::export::{Part, Picture, Subject};
-use tracker_core::table::Decimal;
+use tracker_core::notation;
 
 /// Fewer have no scale to draw them to.
 const FEWEST: usize = 2;
@@ -39,7 +39,7 @@ impl Session {
         });
         let subjects: Vec<_> = subjects.collect();
         let quantity = quantity(self.kind(), self.way());
-        let drawn = Picture::of_motion(&subjects, quantity, Decimal::Point);
+        let drawn = Picture::of_motion(&subjects, quantity, notation::now().style.decimal);
         let drawn = match (self.curve_chosen(), self.fit()) {
             (Some(choice), Some((_, Ok(fit)))) if with_curve => drawn.and_then(|picture| {
                 let of = (self.analysis(), choice, quantity);

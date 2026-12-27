@@ -12,6 +12,7 @@ use model::{Now, Stage, Weighed, mass};
 use std::cell::RefCell;
 use std::rc::Rc;
 use tracker_core::geom::Measured;
+use tracker_core::notation::{self, written};
 use tracker_core::practicals::momentum::{
     Answer, EQUATION, FILM, HOW, Meeting, Moment, NAME, Outcome, REASONS, Sides,
 };
@@ -357,7 +358,12 @@ impl Colliding {
         };
         let is_this = |typed: &Typed| typed.object == object.number && typed.is_half == is_half;
         let typed = self.typed.iter().find(|typed| is_this(typed));
-        let saved = || saved.map(|mass| format!("{mass} kg")).unwrap_or_default();
+        let turn = notation::now().units.turn("kg");
+        let saved = || {
+            saved
+                .map(|mass| written(&format!("{} {}", turn.value(mass), turn.unit)))
+                .unwrap_or_default()
+        };
         let mut text = typed.map_or_else(saved, |typed| typed.text.clone());
         let field = ui
             .horizontal_wrapped(|ui| {

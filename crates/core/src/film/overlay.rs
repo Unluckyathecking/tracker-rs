@@ -3,6 +3,7 @@
 use super::letters::Line;
 use super::{Film, Shape, Track};
 use crate::geom::Point;
+use crate::notation::seconds;
 use crate::project::TrackedObject;
 use crate::video::Video;
 use resvg::tiny_skia::{
@@ -200,8 +201,8 @@ impl<'a> Overlay<'a> {
         } else {
             3
         };
-        let time = plain((in_clip - project.zero().time) * scale, digits);
-        format!("t = {time} s")
+        let time = seconds((in_clip - project.zero().time) * scale, digits);
+        format!("t = {}", signed(&time))
     }
 }
 
@@ -235,13 +236,12 @@ fn shortened(name: &str) -> String {
     short
 }
 
-/// A number without a sign on nought.
-fn plain(value: f64, digits: usize) -> String {
-    let text = format!("{value:.digits$}");
+/// With a true minus sign, but none on nought.
+fn signed(text: &str) -> String {
     match text.strip_prefix('-') {
-        Some(rest) if rest.chars().all(|c| matches!(c, '0' | '.')) => rest.into(),
+        Some(rest) if !rest.contains(|c| matches!(c, '1'..='9')) => rest.into(),
         Some(rest) => format!("−{rest}"),
-        None => text,
+        None => text.into(),
     }
 }
 
@@ -432,6 +432,10 @@ fn paint([red, green, blue, strength]: [u8; 4]) -> Paint<'static> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn plain(value: f64, digits: usize) -> String {
+        signed(&format!("{value:.digits$}"))
+    }
 
     #[test]
     fn nought_has_no_sign() {

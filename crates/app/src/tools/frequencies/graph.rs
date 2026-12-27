@@ -2,6 +2,7 @@
 
 use super::words::hertz;
 use super::work::Found;
+use crate::ui::Along;
 use crate::ui::theme::palette;
 use eframe::egui::{Align2, RichText, Ui, vec2};
 use egui_plot::{AxisHints, GridMark, Line, Plot, PlotPoint, PlotPoints, Points, Text};
@@ -82,15 +83,18 @@ pub fn show(ui: &mut Ui, found: &Found, unit: &str, is_whole: bool, height_of_al
             (k + 1, PlotPoint::new(at, top))
         })
         .collect();
-    let across = AxisHints::new_x()
+    let across = Along::new("Hz", 0.0)
+        .on(AxisHints::new_x())
         .label(words("Frequency (Hz)".into()))
         // The ticks are never close together.
         .label_spacing(1.0..=2.0);
+    let up = Along::new(unit, highest);
+    let strength = up.label("Strength");
     let plot = Plot::new("frequencies")
         .height(height_of_all)
         .custom_x_axes(vec![across])
         .x_grid_spacer(move |_| ticks(end))
-        .y_axis_label(words(format!("Strength ({unit})")))
+        .custom_y_axes(vec![up.on(AxisHints::new_y()).label(words(strength))])
         .include_x(0.0)
         .include_x(end)
         .include_y(0.0)

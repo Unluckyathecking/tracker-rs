@@ -5,6 +5,7 @@
 //! part as it is.
 
 use super::{Project, room};
+use crate::notation::Units;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::Value;
@@ -21,7 +22,17 @@ const NEWER: &str = "This project was saved by a newer version of the program, w
 /// Said if a part would come back as something else.
 const CHANGED: &str = "This cannot be saved as it is, so nothing has changed.";
 
+/// The units that a project is shown in are kept as a part, so that programs which do not know
+/// them keep them, and nothing that is worked out can depend on them.
+pub const UNITS: &str = "units";
+
 impl Project {
+    /// The units to show numbers in, for whoever writes something for people. Those that
+    /// cannot be read are the usual ones, which every table and graph names.
+    pub fn units(&self) -> Units {
+        self.part(UNITS).unwrap_or_default()
+    }
+
     /// What a tool has saved, or its default if that is nothing.
     pub fn part<T: DeserializeOwned + Default>(&self, key: &str) -> Result<T, String> {
         match self.tools.get(key) {

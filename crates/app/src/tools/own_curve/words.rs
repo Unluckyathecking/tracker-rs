@@ -6,8 +6,8 @@ use tracker_core::analysis::{Quantity, Row, unit_of};
 use tracker_core::custom::CustomError;
 use tracker_core::fit::{Doubt, Model};
 use tracker_core::geom::Measured;
+use tracker_core::notation::{self, typed as typed_number, written};
 use tracker_core::project::{Axis, FitChoice};
-use tracker_core::table::Decimal;
 
 pub const NO_POINTS: &str = "There are no points to fit a curve to.";
 
@@ -59,7 +59,10 @@ pub fn why(error: &CustomError) -> String {
         CustomError::NoValue(t) => format!(
             "The equation has no value or no slope at t = {}. Type other starting values, or \
              leave that point out.",
-            tidy_number(*t) + "\u{a0}s"
+            {
+                let turn = notation::now().units.turn("s");
+                tidy_number(turn.value(*t)) + "\u{a0}" + &turn.unit
+            }
         ),
         CustomError::NotSettled => "No curve like this was found near the points. Check the \
              equation, or type a starting value for some of its numbers."
@@ -85,9 +88,9 @@ pub fn typed(value: f64) -> String {
     let size: i32 = power.parse().unwrap_or_default();
     if (-5..7).contains(&size) {
         let places = (DIGITS - 1 - size).max(0) as usize;
-        trimmed(&format!("{value:.places$}")).into()
+        written(trimmed(&format!("{value:.places$}")))
     } else {
-        format!("{}e{power}", trimmed(number))
+        written(&format!("{}e{power}", trimmed(number)))
     }
 }
 
@@ -105,7 +108,7 @@ fn trimmed(number: &str) -> &str {
 
 /// The number typed, with a comma for a point if that is how it was meant.
 pub fn read(text: &str) -> Option<f64> {
-    let text = text.trim().replace('−', "-");
+    let text = typed_number(text.trim()).ok()?.replace('−', "-");
     if let Some((whole, rest)) = text.split_once(',') {
         // `1,000` could be either.
         let is_whole = !matches!(whole, "" | "0" | "-0" | "-");
@@ -132,12 +135,14 @@ pub fn numbers(names: &[String], question: &Question, found: &Found) -> Vec<Stri
     let each = each.enumerate().map(|(k, ((name, value), unit))| {
         let unit = unit.unwrap_or_default();
         if question.held[k].is_some() {
+            let turn = notation::now().units.turn(&unit);
             let unit = if unit.is_empty() {
                 unit
             } else {
-                format!(" {unit}")
+                format!(" {}", turn.unit)
             };
-            return format!("{name} = {}{unit}, held", tidy_number(value.value));
+            let value = tidy_number(turn.value(value.value));
+            return format!("{name} = {value}{unit}, held");
         }
         format!("{name} = {}", told_of(found, *value, &unit))
     });
@@ -147,7 +152,7 @@ pub fn numbers(names: &[String], question: &Question, found: &Found) -> Vec<Stri
 fn told_of(found: &Found, value: Measured, unit: &str) -> String {
     match found.fit.value(value) {
         Some(value) if value.is_not_known() => {
-            let text = value.with_unit(Decimal::Point, unit);
+            let text = value.told(unit);
             match text.strip_prefix('-') {
                 Some(rest) => format!("−{rest}"),
                 None => text,

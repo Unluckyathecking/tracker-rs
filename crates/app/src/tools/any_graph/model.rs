@@ -2,12 +2,14 @@
 //! line through them. All of it comes from [`Session::table`].
 
 use crate::model::{Dot, Session, tidy_unit, told};
+use crate::ui::power_of;
 use serde::{Deserialize, Serialize};
 use std::rc::Rc;
 use tracker_core::analysis::{Analysis, Quantity};
 use tracker_core::fit::{Common, Neighbours, Pair, Straight, StraightDoubt, straight};
 use tracker_core::geom::Measured;
-use tracker_core::table::{Column, Decimal, Table, Value};
+use tracker_core::notation;
+use tracker_core::table::{Column, Table, Value};
 
 pub const KEY: &str = "any_graph";
 
@@ -76,7 +78,7 @@ impl Axis {
             name: name.unwrap_or(&column.name).into(),
             symbol: column.label().into(),
             unit: tidy_unit(&column.unit),
-            power: power(largest),
+            power: power_of(largest),
         }
     }
 
@@ -109,16 +111,6 @@ impl Axis {
     }
 }
 
-/// None for numbers that are short as they are.
-fn power(largest: f64) -> i32 {
-    if largest == 0.0 || (1e-2..1e5).contains(&largest) {
-        return 0;
-    }
-    let power = 3 * (largest.log10() / 3.0).floor() as i32;
-    // Beyond this the power itself is no number any more.
-    power.clamp(-300, 300)
-}
-
 fn with_unit(name: &str, unit: &str) -> String {
     match unit {
         "" => name.into(),
@@ -131,7 +123,7 @@ fn in_words(value: Value, unit: &str) -> String {
     if let Some(half) = value.half() {
         return told(Measured::new(value.value(), half / 1.96), unit);
     }
-    let text = value.with_unit(Decimal::Point, unit);
+    let text = value.told(unit);
     match text.strip_prefix('-') {
         Some(rest) => format!("−{rest}"),
         None => text,
@@ -240,11 +232,13 @@ fn show(analysis: &Analysis, table: &Table, saved: &Saved) -> Shown {
         found.copied().ok_or_else(|| gone(name))
     };
     let graph = || {
-        let (across, up) = (find(Side::Across)?, find(Side::Up)?);
+        let units = notation::now().units;
+        let shown = |(place, column): (usize, &Column)| (place, column.clone().in_units(units));
+        let (across, up) = (shown(find(Side::Across)?), shown(find(Side::Up)?));
         let columns = Columns {
             analysis,
-            across,
-            up,
+            across: (across.0, &across.1),
+            up: (up.0, &up.1),
         };
         Ok(columns.view(table, saved.line))
     };

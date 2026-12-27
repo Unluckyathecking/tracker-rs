@@ -7,6 +7,7 @@ use std::sync::Arc;
 use std::sync::mpsc::{Receiver, TryRecvError, channel};
 use std::thread;
 use tracker_core::image::Yuv;
+use tracker_core::notation;
 
 const FAILED: &str = "The line could not be read: something went wrong inside the program.";
 
@@ -34,8 +35,10 @@ impl Looker {
         }
         let (out, answer) = channel();
         let (ask, ctx) = (Ask::new(session, which), ctx.clone());
+        let notation = notation::now();
         // If it does not start, the other end hears that nothing will come.
         let _ = thread::Builder::new().spawn(move || {
+            notation::set(notation);
             // However it ends, the window looks again.
             let _again = Again(ctx);
             // Dropped before that, so that the window finds the answer or that none comes.

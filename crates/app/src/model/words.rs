@@ -3,8 +3,9 @@
 use tracker_core::analysis::unit;
 use tracker_core::fit::{Fit, Model};
 use tracker_core::geom::Measured;
+use tracker_core::notation::{self, Powers};
 use tracker_core::project::Axis;
-use tracker_core::table::{Decimal, Value, unit_text};
+use tracker_core::table::{Value, unit_text};
 use tracker_core::track::Miss;
 
 /// `m/s^2` as it is printed, `m s⁻²`.
@@ -87,10 +88,19 @@ pub fn told(value: Measured, unit: &str) -> String {
     told_as(value, unit, Value::measured)
 }
 
+/// An angle in degrees, in the unit that was chosen. A degree sign stands right after its
+/// number.
+pub fn told_angle(degrees: Measured) -> String {
+    match notation::now().units.turn("°").is_none() {
+        true => told(degrees, "") + "°",
+        false => told(degrees, "°"),
+    }
+}
+
 /// `value_of` knows whether the uncertainty is known.
 fn told_as(value: Measured, unit: &str, value_of: impl Fn(Measured) -> Option<Value>) -> String {
     let written = |value, unit: &str| {
-        let text = value_of(value).map(|value| value.with_unit(Decimal::Point, unit));
+        let text = value_of(value).map(|value| value.told(unit));
         text.map_or("not known".into(), |text| minus(&text))
     };
     let text = written(value, unit);
@@ -100,7 +110,8 @@ fn told_as(value: Measured, unit: &str, value_of: impl Fn(Measured) -> Option<Va
         true => Measured::new(value.value, 0.0),
         false => value,
     };
-    if !text.contains('×') {
+    let may_change = notation::now().style.powers == Powers::WhereLong;
+    if !text.contains('×') || !may_change {
         return text;
     }
     let other = in_other_unit(value, unit).map(|(value, unit)| written(value, &unit));

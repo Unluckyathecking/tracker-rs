@@ -3,6 +3,7 @@
 use super::fringes::Seen;
 use super::model::{quantity, time};
 use crate::model::Session;
+use crate::ui::Along;
 use crate::ui::theme::palette;
 use eframe::egui::{Color32, CursorIcon, Rangef, Ui, vec2};
 use egui_plot::{
@@ -36,18 +37,21 @@ fn show(
     ui: &mut Ui,
     id: &str,
     height: f32,
-    (across, up): (&str, &str),
+    (name, across, up): (&str, Along, &str),
     draw: impl FnOnce(&mut PlotUi<'_>),
 ) -> PlotResponse<()> {
+    let light = Along::new("", 0.0);
     Plot::new(id)
         .height(height)
         .custom_x_axes(vec![
-            AxisHints::new_x()
-                .label(across)
+            across
+                .clone()
+                .on(AxisHints::new_x())
+                .label(across.label(name))
                 .label_spacing(Rangef::new(16.0, 32.0)),
         ])
-        .x_grid_spacer(marks)
-        .y_axis_label(up)
+        .x_grid_spacer(move |seen| across.marks(seen, marks))
+        .custom_y_axes(vec![light.on(AxisHints::new_y()).label(up)])
         .allow_zoom(false)
         .allow_drag(false)
         .allow_scroll(false)
@@ -81,17 +85,23 @@ pub fn along(ui: &mut Ui, name: &str, seen: &Seen, colour: Channel, height: f32)
         .collect();
     let limits = seen.at_limits(colour);
     let p = palette(ui);
-    let axis = format!("Distance ({})", seen.unit);
-    let shown = show(ui, name, height, (&axis, quantity(colour)), |plot| {
-        plot.line(
-            Line::new("", PlotPoints::from(points))
-                .color(p.data)
-                .width(1.8),
-        );
-        at_limits(plot, limits, p.fit);
-        plot.points(Points::new("", peaks.clone()).radius(5.0).color(p.ink));
-        plot.points(Points::new("", peaks).radius(3.0).color(p.now));
-    });
+    let across = Along::new(&seen.unit, 0.0);
+    let shown = show(
+        ui,
+        name,
+        height,
+        ("Distance", across, quantity(colour)),
+        |plot| {
+            plot.line(
+                Line::new("", PlotPoints::from(points))
+                    .color(p.data)
+                    .width(1.8),
+            );
+            at_limits(plot, limits, p.fit);
+            plot.points(Points::new("", peaks.clone()).radius(5.0).color(p.ink));
+            plot.points(Points::new("", peaks).radius(3.0).color(p.now));
+        },
+    );
     shown
         .response
         .accessible_name(format!("Small graph of brightness along {name}"));
@@ -135,15 +145,21 @@ pub fn over_time(
     let limits = thinned(readings.iter().filter(is_at_limit).map(point).collect());
     let p = palette(ui);
     let now = VLine::new("", time(session, session.frame()));
-    let shown = show(ui, name, height, ("Time (s)", quantity(colour)), |plot| {
-        plot.vline(now.color(p.now).width(2.0));
-        plot.line(
-            Line::new("", PlotPoints::from(points))
-                .color(p.data)
-                .width(1.8),
-        );
-        at_limits(plot, limits, p.fit);
-    });
+    let shown = show(
+        ui,
+        name,
+        height,
+        ("Time", Along::time(), quantity(colour)),
+        |plot| {
+            plot.vline(now.color(p.now).width(2.0));
+            plot.line(
+                Line::new("", PlotPoints::from(points))
+                    .color(p.data)
+                    .width(1.8),
+            );
+            at_limits(plot, limits, p.fit);
+        },
+    );
     let response = shown.response.on_hover_cursor(CursorIcon::PointingHand);
     let clicked = response.clicked().then(|| response.interact_pointer_pos());
     response.accessible_name(format!("Small graph of brightness in {name}"));

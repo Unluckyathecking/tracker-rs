@@ -10,6 +10,7 @@ use crate::ui::theme::{is_short, is_small};
 use crate::ui::{is_meant, main_button, say};
 use eframe::egui::{ComboBox, DragValue, Grid, ProgressBar, RichText, Ui};
 use tracker_core::light::{Channel, Reading};
+use tracker_core::notation::{typed, written};
 
 /// A line at an angle to the fringes crosses them further apart than they are.
 const ACROSS: &str = "Draw the line straight across the fringes. At an angle, the distance reads \
@@ -186,6 +187,10 @@ impl Brightness {
                     .speed(0.2)
                     .max_decimals(1)
                     .update_while_editing(false)
+                    .custom_formatter(|width, places| {
+                        written(&eframe::emath::format_with_decimals_in_range(width, places))
+                    })
+                    .custom_parser(|text| typed(text.trim()).ok()?.replace(',', ".").parse().ok())
                     .suffix(" pixels across");
                 ui.add(field).labelled_by(label.id)
             })
@@ -207,7 +212,7 @@ impl Brightness {
         let now = readings.binary_search_by_key(&frame, |(frame, _)| *frame);
         let now = now.ok().map(|at| readings[at].1);
         let text = match now {
-            Some(reading) => format!("{:.1}", reading.mean.of(colour)),
+            Some(reading) => written(&format!("{:.1}", reading.mean.of(colour))),
             None => "not read".into(),
         };
         main_number(ui, "Mean brightness in this frame", &text);

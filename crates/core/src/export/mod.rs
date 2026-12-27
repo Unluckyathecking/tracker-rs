@@ -22,7 +22,8 @@ pub use text::{clipboard, csv};
 pub use workbook::{WorkbookError, xlsx};
 
 use crate::fit::Doubt;
-use crate::table::{CHECK, Cells, Column, Table, Value};
+use crate::notation;
+use crate::table::{CHECK, Cells, Column, Table, Value, with_unit};
 use std::path::Path;
 
 /// A kind of file that a table can be saved as.
@@ -153,7 +154,9 @@ fn strips(table: &Table) -> Vec<Strip<'_>> {
 }
 
 fn column_strips(column: &Column) -> Vec<Strip<'_>> {
+    let turn = notation::now().units.turn(&column.unit);
     let number = |value: &Option<Value>, part: fn(Value) -> Option<f64>| {
+        let value = value.map(|value| value.turned(&turn));
         let number = value.and_then(|v| Some(Field::Number(part(v)?, v.last_place())));
         number.unwrap_or(Field::Empty)
     };
@@ -171,12 +174,11 @@ fn column_strips(column: &Column) -> Vec<Strip<'_>> {
             values.iter().map(half).collect(),
         ),
     };
-    let main = Strip {
-        heading: column.heading(),
-        fields,
-    };
-    let beside = column.uncertainty_heading().map(|heading| Strip {
-        heading,
+    let heading = with_unit(column.label(), &turn.unit);
+    let halves_heading = format!("± {heading}");
+    let main = Strip { heading, fields };
+    let beside = column.uncertainty_heading().map(|_| Strip {
+        heading: halves_heading,
         fields: halves,
     });
     [Some(main), beside].into_iter().flatten().collect()

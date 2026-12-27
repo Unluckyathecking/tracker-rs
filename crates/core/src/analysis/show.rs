@@ -6,6 +6,7 @@ use crate::calibration::{Calibration, Scale};
 use crate::fit::Fit;
 use crate::geom::Measured;
 use crate::kinematics::State;
+use crate::notation::written;
 use crate::project::FitChoice;
 use crate::table::{Coverage, Tilt, about_spread, about_to_check, beyond_spread};
 
@@ -261,7 +262,7 @@ impl Analysis {
              uncertainty of a position includes the error of your clicks where it matters, taken \
              as {} px for a followed object. Points followed from one click share it, so \
              distances between them are known better.",
-            in_hundredths(self.click_error)
+            written(&in_hundredths(self.click_error).to_string())
         )
     }
 

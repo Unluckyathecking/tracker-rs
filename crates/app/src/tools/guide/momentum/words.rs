@@ -2,7 +2,7 @@
 
 use super::model::Stage;
 use tracker_core::geom::Measured;
-use tracker_core::table::{Decimal, Value};
+use tracker_core::table::Value;
 
 pub const MOMENTUM: &str = "kg m s⁻¹";
 pub const ENERGY: &str = "J";
@@ -70,7 +70,7 @@ pub fn told(value: Measured, unit: &str, is_known: bool) -> String {
 
 fn without(value: Measured, unit: &str) -> String {
     let value = Value::measured(value).map(Value::not_known);
-    let text = value.map(|value| value.with_unit(Decimal::Point, unit));
+    let text = value.map(|value| value.told(unit));
     let text = text.unwrap_or_else(|| "not known".into());
     // Short enough for one line, as it stands beside every number.
     let text = text.replace(", uncertainty not known", " (± not known)");

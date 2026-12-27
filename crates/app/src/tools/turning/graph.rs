@@ -4,9 +4,11 @@ use super::model::Unit;
 use super::words::Quantity;
 use super::work::Work;
 use crate::model::Session;
+use crate::ui::Along;
 use crate::ui::theme::palette;
 use eframe::egui::{Sense, Stroke, Ui, vec2};
 use egui_plot::{AxisHints, GridInput, GridMark, Line, Plot, PlotPoints, Points, VLine};
+use tracker_core::notation::written;
 
 /// Of all points, or a long clip would be slow to draw.
 const MOST_POINTS: usize = 2000;
@@ -42,17 +44,20 @@ pub fn show(
     }
     let here = rows.iter().find(|row| row.frame == session.frame());
     let p = palette(ui);
-    let side = format!("{} ({})", quantity.symbol(), quantity.unit(unit));
-    let time = AxisHints::new_x().label("Time (s)");
+    let largest = found.iter().map(|at| at.2.abs()).fold(0.0, f64::max);
+    let (on_x, on_y) = (Along::time(), Along::new(&quantity.unit(unit), largest));
+    let (lines_x, lines_y) = (on_x.clone(), on_y.clone());
+    let side = on_y.label(quantity.symbol());
+    let time = AxisHints::new_x().label(on_x.label("Time"));
     let plot = Plot::new("turning")
         .height(height)
         .custom_x_axes(vec![time.label_spacing(ROOM[0] - 1.0..=ROOM[0])])
         .y_axis_label(side)
         .grid_spacing(LEAST_GAP..=300.0)
-        .x_grid_spacer(|seen| marks(&seen, ROOM[0]))
-        .y_grid_spacer(|seen| marks(&seen, ROOM[1]))
-        .x_axis_formatter(|mark, _| number(mark))
-        .y_axis_formatter(|mark, _| number(mark))
+        .x_grid_spacer(move |seen| lines_x.marks(seen, |seen| marks(&seen, ROOM[0])))
+        .y_grid_spacer(move |seen| lines_y.marks(seen, |seen| marks(&seen, ROOM[1])))
+        .x_axis_formatter(move |mark, _| number(on_x.mark(mark)))
+        .y_axis_formatter(move |mark, _| number(on_y.mark(mark)))
         .sense(Sense::click())
         .allow_zoom(false)
         .allow_drag(false)
@@ -121,7 +126,7 @@ fn number(mark: GridMark) -> String {
     if text.trim_matches(['-', '0', '.']).is_empty() {
         return "0".to_owned();
     }
-    text.replace('-', "−")
+    written(&text).replace('-', "−")
 }
 
 #[cfg(test)]

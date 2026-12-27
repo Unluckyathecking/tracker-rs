@@ -1,5 +1,6 @@
 //! The graph, and what to draw on it.
 
+use super::along::Along;
 use super::dots::{Others, band, nearest_other, points};
 use super::lines;
 use super::results;
@@ -23,6 +24,7 @@ use egui_plot::{
 };
 use std::ops::{Range, RangeInclusive};
 use tracker_core::geom::Measured;
+use tracker_core::notation::written;
 
 /// A graph with its axes is low below this height.
 const LOW: f32 = 100.0;
@@ -208,21 +210,29 @@ fn plot(
     let p = palette(ui);
     let colours = looks::colours(ui);
     let words = |text: String| RichText::new(text).size(13.0).color(p.ink);
+    let largest = graph.dots.iter().map(|dot| dot.value.abs());
+    let up = Along::new(&graph.unit, largest.fold(0.0, f64::max));
+    let along = Along::time();
     // The full words need this much height, turned on their side.
     let across = if ui.available_height() > 190.0 {
-        graph.label.clone()
+        up.label(graph.name)
     } else {
-        format!("{} ({})", graph.symbol, graph.unit)
+        up.label(graph.symbol)
     };
     let room = ui.available_size();
     // So low that a line for the words would take half of it, the numbers have the unit.
     let is_low = room.y < LOW;
+    let (on_x, on_y) = (along.clone(), up.clone());
     let time = AxisHints::new_x()
-        .label(words(if is_low { "" } else { "Time (s)" }.into()))
+        .label(words(match is_low {
+            true => String::new(),
+            false => along.label("Time"),
+        }))
         .formatter(move |mark, range| {
-            let mut text = number(mark.value, mark.step_size);
+            let mut text = on_x.number(mark.value, mark.step_size);
             if is_low {
-                text.push_str("\u{a0}s");
+                text.push('\u{a0}');
+                text.push_str(&on_x.unit());
             }
             let half = 1.0 + 3.7 * text.chars().count() as f32;
             let fits = is_clear_of_ends(mark.value, range, half / room.x);
@@ -234,7 +244,7 @@ fn plot(
         .formatter(move |mark, range| {
             let fits = is_clear_of_ends(mark.value, range, 10.0 / room.y);
             if fits {
-                number(mark.value, mark.step_size)
+                on_y.number(mark.value, mark.step_size)
             } else {
                 String::new()
             }
@@ -246,9 +256,11 @@ fn plot(
         .x_grid_spacer(uniform_grid_spacer(move |grid| {
             // With their unit the numbers are longer.
             let apart = if is_low { 7.0 } else { 4.5 };
-            steps(apart * grid.base_step_size)
+            along.steps(apart * grid.base_step_size)
         }))
-        .y_grid_spacer(uniform_grid_spacer(|grid| steps(2.5 * grid.base_step_size)))
+        .y_grid_spacer(uniform_grid_spacer(move |grid| {
+            up.steps(2.5 * grid.base_step_size)
+        }))
         .grid_color(p.line)
         .grid_fade(0.6)
         .allow_zoom(false)
@@ -294,7 +306,7 @@ pub fn number(value: f64, step: f64) -> String {
     if text == "-0" {
         "0".into()
     } else {
-        text.replace('-', "−")
+        written(text).replace('-', "−")
     }
 }
 

@@ -68,6 +68,12 @@ pub trait Plugin {
         ""
     }
 
+    /// Whether it shows nothing itself, and only sets how other things look. Then it gives way
+    /// to the others when somebody looks for a tool.
+    fn is_setting(&self) -> bool {
+        false
+    }
+
     /// Why it cannot be used now, in one sentence that says what to do about it. It
     /// gets no touches and shows no panel meanwhile. Give the error of
     /// [`Session::part`] here.

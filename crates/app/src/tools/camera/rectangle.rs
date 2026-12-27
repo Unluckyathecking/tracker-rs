@@ -6,6 +6,7 @@ use crate::ui::{is_meant, main_button_if, say, unit_menu};
 use eframe::egui::{Id, Key, TextEdit, Ui};
 use tracker_core::calibration::{Scale, in_order};
 use tracker_core::geom::Point;
+use tracker_core::notation::written;
 
 /// What no rectangle can put right. It belongs beside every result of one.
 const PLANE: &str = "Only motion flat against the rectangle comes out right. Anything nearer to \
@@ -54,9 +55,9 @@ impl Rectangle {
         };
         let unit = session.unit();
         let typed = |length: f64| match unit {
-            Some(_) => length.to_string(),
+            Some(_) => written(&length.to_string()),
             // Without its unit, it would be taken for a length in the one on the menu.
-            None => format!("{length} {}", calibration.unit()),
+            None => written(&format!("{length} {}", calibration.unit())),
         };
         Self {
             corners: corners.to_vec(),

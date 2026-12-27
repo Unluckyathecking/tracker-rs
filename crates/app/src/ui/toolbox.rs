@@ -298,7 +298,9 @@ fn why_not(tool: &dyn Plugin, session: &Session) -> Option<String> {
 }
 
 /// The tools that every word looked for fits. Those with all of them in their names come
-/// first, so that "energy" does not lead to another tool that has to do with it.
+/// first, so that "energy" does not lead to another tool that has to do with it. One that only
+/// sets how things look has to be asked for by the beginning of its name for that, so that
+/// "numbers" leads to the numbers.
 fn found<'a>(tools: &'a [Box<dyn Plugin>], search: &str) -> Vec<&'a dyn Plugin> {
     let search = search.to_lowercase();
     let fits = |text: String| {
@@ -306,7 +308,10 @@ fn found<'a>(tools: &'a [Box<dyn Plugin>], search: &str) -> Vec<&'a dyn Plugin> 
         search.split_whitespace().all(|word| text.contains(word))
     };
     let tools = tools.iter().map(|tool| &**tool);
-    let (mut found, others): (Vec<_>, Vec<_>) = tools.partition(|tool| fits(tool.name().into()));
+    let (mut found, others): (Vec<_>, Vec<_>) = tools.partition(|tool| {
+        let is_meant = !tool.is_setting() || tool.name().to_lowercase().starts_with(search.trim());
+        is_meant && fits(tool.name().into())
+    });
     let about = |tool: &&dyn Plugin| format!("{} {} {}", tool.name(), tool.search(), tool.about());
     found.extend(others.into_iter().filter(|tool| fits(about(tool))));
     found
@@ -411,6 +416,8 @@ mod tests {
             ("momentum", "Collision"),
             ("formula", "Calculated column"),
             ("table", "Data table"),
+            ("numbers", "Data table"),
+            ("units", "Units and numbers"),
         ] {
             let names: Vec<_> = found(&toolbox.tools, search)
                 .iter()

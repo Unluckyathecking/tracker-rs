@@ -5,6 +5,7 @@ use crate::model::{Opened, Unit};
 use serde::{Serialize, de::DeserializeOwned};
 use tracker_core::calibration::{Calibration, Scale};
 use tracker_core::geom::Point;
+use tracker_core::notation::written;
 use tracker_core::project::{Clip, FitChoice, Project, TrackedObject};
 
 /// What the strip above the video asks until the step of the length is done.
@@ -142,7 +143,9 @@ impl Session {
         match calibration.scale {
             Some(Scale::Line { length, .. }) => {
                 let unit = Unit::from_symbol(&calibration.unit);
-                unit.map_or_else(Default::default, |unit| (length.to_string(), unit))
+                unit.map_or_else(Default::default, |unit| {
+                    (written(&length.to_string()), unit)
+                })
             }
             _ => (self.length_text.clone(), self.length_unit),
         }
@@ -317,6 +320,7 @@ impl Taken {
     fn of_the_line(&self) -> (String, &'static str) {
         let title = match self.filmed_at {
             Some(rate) => {
+                let rate = written(&rate.to_string());
                 format!("Does the line fit, and was this filmed at {rate} frames a second too?")
             }
             None if self.lost_speed => "Does this line fit? Set slow motion again.".into(),
@@ -333,6 +337,7 @@ impl Taken {
     fn of_a_new_line(&self) -> (String, &'static str) {
         let title = match self.filmed_at {
             Some(rate) => {
+                let rate = written(&rate.to_string());
                 format!("Draw the line again. Was this filmed at {rate} frames a second too?")
             }
             None if self.lost_speed => "Draw the line and set slow motion again.".into(),
@@ -365,7 +370,10 @@ impl Taken {
             _ => "The filming speed is from the last clip.",
         };
         let title = match self.filmed_at {
-            Some(rate) => format!("Was this filmed at {rate} frames a second too?"),
+            Some(rate) => {
+                let rate = written(&rate.to_string());
+                format!("Was this filmed at {rate} frames a second too?")
+            }
             None if self.lost_speed => "Set slow motion again for this clip.".into(),
             None if !self.moved_axes && self.has_lens => "Is this the same camera?".into(),
             None if !self.moved_axes => return None,

@@ -13,6 +13,7 @@ pub(crate) use check::cleaned;
 pub use check::{LONGEST, quoted};
 pub use file::ProjectError;
 pub(crate) use file::plain_name;
+pub use parts::UNITS;
 pub use recovery::{LeftBehind, Recoverable, WorkingCopy, recoverable};
 pub use room::Parts;
 pub use same::has_same;

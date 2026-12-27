@@ -13,6 +13,7 @@ use eframe::egui::{Color32, ComboBox, RichText, Stroke, Ui};
 use model::{About, Settings, Unit};
 use std::cell::RefCell;
 use std::rc::Rc;
+use tracker_core::notation::{self, seconds};
 use tracker_core::table::Column;
 use words::Quantity;
 use work::Work;
@@ -88,6 +89,17 @@ impl Turns {
     }
 
     fn units(&mut self, ui: &mut Ui, session: &mut Session, unit: Unit) {
+        // What the whole project has wins, and this choice would do nothing.
+        if let Some(angle) = notation::now().units.angle {
+            let unit = match angle {
+                notation::Angle::Degrees => "degrees",
+                notation::Angle::Radians => "radians",
+            };
+            ui.label(format!(
+                "Angles are in {unit}, as chosen in “Units and numbers”."
+            ));
+            return;
+        }
         let mut chosen = unit;
         ui.horizontal_wrapped(|ui| {
             ui.radio_value(&mut chosen, Unit::Degrees, "Degrees");
@@ -122,7 +134,7 @@ fn now(ui: &mut Ui, session: &Session, work: &Work, unit: Unit) {
         ui.label("There is no point in this frame. Move along the video to one.");
         return;
     };
-    ui.label(RichText::new(format!("At {:.2} s", rows[k].state.time)).strong());
+    ui.label(RichText::new(format!("At {}", seconds(rows[k].state.time, 2))).strong());
     match &work.rows[k] {
         Err(why) => {
             ui.label(RichText::new(words::why(*why)).color(palette(ui).on_alert));

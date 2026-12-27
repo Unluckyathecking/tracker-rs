@@ -6,6 +6,7 @@ use serde::{Deserialize, Serialize};
 use std::ops::RangeInclusive;
 use tracker_core::fit::{Doubt, Fit};
 use tracker_core::geom::Measured;
+use tracker_core::notation::{self, typed, typed_mass_places, written};
 use tracker_core::practicals::{Found, Kind, Practical, find};
 use tracker_core::project::FitChoice;
 use tracker_core::stats::average;
@@ -406,8 +407,8 @@ fn short(text: &str) -> String {
     format!("{start}…")
 }
 
-/// A length in metres or a mass in kilograms, as people type it. Without a unit it is in
-/// one of these.
+/// A length in metres or a mass in kilograms, as people type it. Without a unit a
+/// length is in metres, and a mass in the unit that was chosen.
 pub fn read(kind: Kind, text: &str, example: &str) -> Result<f64, String> {
     let wrong = || format!("Type a number above zero with its unit, such as {example}.");
     let value = match kind {
@@ -419,7 +420,8 @@ pub fn read(kind: Kind, text: &str, example: &str) -> Result<f64, String> {
             let text = text.trim();
             let digits = text.trim_end_matches(|c: char| c.is_alphabetic() || c.is_whitespace());
             let places = match &text[digits.len()..].trim().to_lowercase()[..] {
-                "" | "kg" => 0,
+                "" => typed_mass_places(),
+                "kg" => 0,
                 "g" => -3,
                 "mg" => -6,
                 _ => return Err(wrong()),
@@ -436,19 +438,33 @@ pub fn read(kind: Kind, text: &str, example: &str) -> Result<f64, String> {
 
 /// A value to compare with, in the unit that stands beside the box. That may be typed too.
 pub fn read_known(practical: &Practical, text: &str) -> Result<f64, String> {
-    let digits = text.trim().trim_end_matches(practical.unit);
+    let turn = notation::now().units.turn(practical.unit);
+    let text = text.trim();
+    let digits = text.trim_end_matches(&turn.unit);
     let wrong = || {
-        let Practical { example, unit, .. } = practical;
+        let unit = &turn.unit;
+        let example = known_example(practical);
         format!("Type a number above zero in {unit}, such as {example}.")
     };
-    let value = number(digits.trim()).ok_or_else(wrong)??;
+    let value = turn.back(number(digits.trim()).ok_or_else(wrong)??);
     Some(value)
         .filter(|value| SENSIBLE.contains(value))
         .ok_or_else(wrong)
 }
 
+/// A likely value to compare with, in the unit beside the box.
+pub fn known_example(practical: &Practical) -> String {
+    let turn = notation::now().units.turn(practical.unit);
+    let example = practical.example.parse().map(|value| turn.value(value));
+    written(&example.map_or(practical.example.into(), |value: f64| value.to_string()))
+}
+
 /// With a comma or a point.
 fn number(text: &str) -> Option<Result<f64, String>> {
+    let text = &*match typed(text) {
+        Ok(text) => text,
+        Err(asks) => return Some(Err(asks)),
+    };
     if let Some((whole, rest)) = text.split_once(',')
         && !whole.trim_start_matches('0').is_empty()
         && rest.len() == 3

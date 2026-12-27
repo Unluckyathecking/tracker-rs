@@ -6,7 +6,8 @@ use crate::model::{Answer, Job, Work};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use tracker_core::export;
-use tracker_core::table::{Cells, Column, Decimal, Table};
+use tracker_core::notation;
+use tracker_core::table::{Cells, Column, Table};
 
 /// Said if a tool tries to change something while points are arriving.
 const WAIT: &str = "Wait until tracking has finished, or stop it first.";
@@ -48,9 +49,10 @@ impl Session {
         self.tools.in_hand = None;
     }
 
-    /// Changes whenever the project does.
+    /// Changes whenever the project does, or the way in which numbers are written.
     pub fn revision(&self) -> u64 {
-        self.history.revision()
+        // No project is changed so often that the two could meet.
+        self.history.revision() ^ (notation::now().style.number() << 56)
     }
 
     /// What a tool has saved in the project, or its default. It comes from a file, so
@@ -127,7 +129,7 @@ impl Session {
     /// uncertainties cover.
     pub fn table_text(&self) -> String {
         // Units and names come from the project. This stops them from running as formulas.
-        export::csv(&self.table_to_save(), Decimal::Point)
+        export::csv(&self.table_to_save(), notation::now().style.decimal)
     }
 
     /// Do slow work in the background. It takes the place of any that is still going.

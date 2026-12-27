@@ -6,7 +6,8 @@ use super::marks::{Shape, colour, colour_of_bars};
 use super::picture::{Kind, Set, short};
 use super::words::{equation, escaped, fitted, paragraph, width, wrapped};
 use super::{FitValue, GraphError, NamedLine, Part, Picture, Point};
-use crate::table::{Decimal, Value, unit_text};
+use crate::notation::Style;
+use crate::table::{Value, unit_text};
 use std::fmt::Write;
 
 pub(super) const WIDTH: f64 = 800.0;
@@ -31,14 +32,18 @@ pub(super) struct Drawing {
 }
 
 pub(super) fn drawing(picture: &Picture) -> Result<Drawing, GraphError> {
-    let decimal = picture.decimal;
+    drawn(&picture.shown())
+}
+
+fn drawn(picture: &Picture) -> Result<Drawing, GraphError> {
+    let style = picture.notation.style;
     let points = || picture.sets.iter().flat_map(|set| &set.points);
     let curve = picture.curve.as_ref().map_or(&[][..], |c| &c.points);
     // A tool may have no value for some of the times.
     let lines = || picture.lines.iter().flat_map(NamedLine::pieces).flatten();
     let ends = extent(points().map(|p| p.y), curve.iter().map(|c| c.1));
     let (low, high) = with_room(ends, lines().map(|at| at[1]));
-    let y = Axis::new(low, high, decimal, |_| true).ok_or(GraphError::ImpossibleSize)?;
+    let y = Axis::new(low, high, style, |_| true).ok_or(GraphError::ImpossibleSize)?;
     let left = MARGIN + 1.5 * HEADING + widest(&y.ticks) + 12.0;
     let right = WIDTH - 2.0 * MARGIN;
 
@@ -46,7 +51,7 @@ pub(super) fn drawing(picture: &Picture) -> Result<Drawing, GraphError> {
     let (low, high) = with_room(ends, lines().map(|at| at[0]));
     let room = right - left;
     let fit = |t: &[Tick]| 1.3 * widest(t) * (t.len() - 1) as f64 <= room;
-    let x = Axis::new(low, high, decimal, fit).ok_or(GraphError::ImpossibleSize)?;
+    let x = Axis::new(low, high, style, fit).ok_or(GraphError::ImpossibleSize)?;
 
     // One that is nowhere on the graph has no place in the key either.
     let lines = picture.lines.iter();
@@ -230,7 +235,11 @@ fn key(picture: &Picture, lines: &[&str]) -> Vec<Vec<Piece>> {
     if let Some(curve) = &picture.curve {
         marks.push((Sample::Line(LINE, None), curve.label.clone()));
         for v in &curve.values {
-            let words = format!("{} = {}", equation(&v.symbol), amount(v, picture.decimal));
+            let words = format!(
+                "{} = {}",
+                equation(&v.symbol),
+                amount(v, picture.notation.style)
+            );
             values.push((Sample::Nothing, words));
         }
     }
@@ -313,16 +322,16 @@ fn footer(body: &mut String, picture: &Picture, below: f64) -> f64 {
 }
 
 /// `(1.234 ± 0.012) m`, with a true minus sign.
-fn amount(found: &FitValue, decimal: Decimal) -> String {
+fn amount(found: &FitValue, style: Style) -> String {
     let unit = unit_text(&found.unit);
     if found.value.is_not_known() {
-        let text = found.value.with_unit(decimal, &unit);
+        let text = found.value.styled(style, &unit);
         return match text.strip_prefix('-') {
             Some(size) => format!("−{size}"),
             None => text,
         };
     }
-    let number = found.value.rounded(decimal).replace('-', "−");
+    let number = found.value.styled(style, "").replace('-', "−");
     let text = match number.contains('±') && !number.starts_with('(') {
         true => format!("({number}) {unit}"),
         false => format!("{number} {unit}"),

@@ -1,7 +1,7 @@
 //! The command line gives the same values and uncertainties as every other export.
 
 #[path = "../../../core/tests/fall/mod.rs"]
-mod fall;
+pub mod fall;
 
 use super::Folder;
 use fall::{analyse, check_table, curve};

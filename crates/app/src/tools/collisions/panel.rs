@@ -7,7 +7,7 @@ use crate::ui::theme::palette;
 use eframe::egui::{Button, CollapsingHeader, ComboBox, Response, RichText, Role, Ui, WidgetInfo};
 use tracker_core::bodies::{Collision, Moving};
 use tracker_core::geom::Measured;
-use tracker_core::table::{Decimal, Value};
+use tracker_core::table::Value;
 
 const MOMENTUM: &str = "kg m s⁻¹";
 const SPEED: &str = "m s⁻¹";
@@ -20,7 +20,7 @@ type Told = fn(Measured, &str) -> String;
 /// so here it is short enough to stay on one line.
 fn told_without(value: Measured, unit: &str) -> String {
     let value = Value::measured(value).map(Value::not_known);
-    let text = value.map(|value| value.with_unit(Decimal::Point, unit));
+    let text = value.map(|value| value.told(unit));
     let text = text.unwrap_or_else(|| "not known".into());
     let text = text.replace(", uncertainty not known", " (±\u{a0}unknown)");
     // A true minus sign, as in all other numbers here.

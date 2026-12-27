@@ -18,6 +18,7 @@ use eframe::egui::{
     containers::menu::{MenuButton, MenuConfig},
     vec2,
 };
+use tracker_core::notation::typed;
 
 /// Filming speeds that phones offer.
 const SPEEDS: [f64; 4] = [120.0, 240.0, 480.0, 960.0];
@@ -88,7 +89,7 @@ impl Other {
 
 /// A decimal comma does as well as a point, but "1,000" may be a thousand.
 fn speed(text: &str) -> Result<f64, &'static str> {
-    let text = text.trim();
+    let text = &*typed(text.trim()).map_err(|_| TWO_MEANINGS)?;
     let after = text.split_once(',').map(|(_, after)| after);
     if after.is_some_and(|after| after.len() == 3 && after.parse::<u32>().is_ok()) {
         return Err(TWO_MEANINGS);

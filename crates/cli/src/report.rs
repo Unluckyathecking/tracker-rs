@@ -37,7 +37,7 @@ pub fn curve(analysis: &Analysis, choice: FitChoice) -> Result<Curve, FitError> 
     for ((name, length, time), value) in choice.parameters().iter().zip(&fit.parameters) {
         let unit = unit(&analysis.unit, *length, *time);
         let value = fit.value(*value).ok_or(FitError::Undetermined)?;
-        text += &format!("  {name} = {}\n", value.with_unit(Decimal::Point, &unit));
+        text += &format!("  {name} = {}\n", value.told(&unit));
     }
     if let Some(warning) = analysis.unchecked(choice) {
         text += &format!("{}: {warning}\n", analysis.reason.label());

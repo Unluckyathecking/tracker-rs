@@ -1,6 +1,7 @@
 //! Reading a length the way people type it.
 
 use std::ops::RangeInclusive;
+use tracker_core::notation::typed;
 
 /// Lengths that a project can be saved with, in whatever unit it has.
 const SAVED: RangeInclusive<f64> = 1e-18..=1e18;
@@ -62,6 +63,7 @@ impl Unit {
         } else {
             Self::typed(text).ok_or(EXAMPLE)?
         };
+        let digits = &*typed(digits)?;
         if is_ambiguous(digits) {
             let (without, point) = (digits.replace(',', ""), digits.replace(',', "."));
             return Err(format!(

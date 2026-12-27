@@ -2,6 +2,7 @@
 
 use super::Session;
 use tracker_core::analysis::Row;
+use tracker_core::notation;
 
 impl Session {
     /// The frame asked for.
@@ -61,8 +62,7 @@ impl Session {
         let project = self.project();
         let step = project.time_scale() / project.clip.rate;
         let digits = (1.0 - step.log10().floor()).clamp(3.0, 6.0) as usize;
-        let text = format!("{time:.digits$} s");
-        text.replace('-', "−")
+        notation::seconds(time, digits).replace('-', "−")
     }
 
     pub fn is_playing(&self) -> bool {

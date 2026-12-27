@@ -9,6 +9,7 @@ use crate::model::{Session, told};
 use crate::ui::theme::palette;
 use eframe::egui::{RichText, TextEdit, Ui};
 use model::{Settings, Work};
+use tracker_core::notation::{self, seconds, written};
 use tracker_core::table::Column;
 
 /// A box to type in.
@@ -65,20 +66,23 @@ impl Energy {
         let object = session.chosen_object().number;
         let settings = Settings::of(session).unwrap_or_default();
         let mass = settings.mass(session, object);
+        let turn = notation::now().units.turn("kg");
+        let in_box = |kilograms: f64| written(&turn.value(kilograms).to_string());
         let saved = match into {
-            Field::Mass => mass.map_or(String::new(), |mass| mass.kilograms.to_string()),
+            Field::Mass => mass.map_or(String::new(), |mass| in_box(mass.kilograms)),
             Field::Half => mass
                 .filter(|mass| mass.half > 0.0)
-                .map_or(String::new(), |mass| mass.half.to_string()),
+                .map_or(String::new(), |mass| in_box(mass.half)),
             Field::Gravity => words::gravity(&settings),
         };
+        let usual = words::gravity(&Settings::default());
         let is_this = |typed: &Typed| typed.into == into && typed.object == object;
         let typed = self.typed.iter().position(is_this);
         let mut text = typed.map_or(saved, |k| self.typed[k].text.clone());
         let hint = match into {
             Field::Mass => "e.g. 58 g",
             Field::Half => "e.g. 1 g",
-            Field::Gravity => "9.81",
+            Field::Gravity => &usual,
         };
         let field = ui
             .horizontal_wrapped(|ui| {
@@ -144,7 +148,7 @@ fn now(ui: &mut Ui, session: &Session, work: &Work<'_>) {
         ui.label("There is no speed at this point, so no energy. It takes three points or more.");
         return;
     };
-    ui.label(RichText::new(format!("At {:.2} s", row.state.time)).strong());
+    ui.label(RichText::new(format!("At {}", seconds(row.state.time, 2))).strong());
     let mut line = |name: &str, energy| {
         // The number, its ± and its unit stay on one line.
         let energy = told(energy, "J").replace(' ', "\u{a0}");
@@ -227,8 +231,9 @@ impl Plugin for Energy {
             true => format!("Mass of {name}"),
             false => "Mass".into(),
         };
-        self.field(ui, session, Field::Mass, &of, "kg");
-        self.field(ui, session, Field::Half, "± on this mass", "kg");
+        let kilograms = notation::now().units.turn("kg").unit;
+        self.field(ui, session, Field::Mass, &of, &kilograms);
+        self.field(ui, session, Field::Half, "± on this mass", &kilograms);
         if let Some(work) = Work::of(session) {
             ui.add_space(8.0);
             for doubt in session.analysis().doubts.iter().filter(|d| d.is_warning()) {
@@ -245,7 +250,7 @@ impl Plugin for Energy {
         ui.add_space(8.0);
         self.height(ui, session);
         if Settings::of(session).is_ok_and(|settings| settings.is_upright(session)) {
-            self.field(ui, session, Field::Gravity, "g", "m s⁻²");
+            self.field(ui, session, Field::Gravity, "g", &words::gravity_unit());
         }
         let small = |text: &str| RichText::new(text).size(13.0);
         if session.has_several() {

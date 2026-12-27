@@ -2,6 +2,7 @@
 
 use std::ops::RangeInclusive;
 use tracker_core::geom::Measured;
+use tracker_core::notation::{self, typed, written};
 
 /// Masses that make sense for something filmed, in kilograms.
 pub const SENSIBLE: RangeInclusive<f64> = 1e-9..=1e9;
@@ -21,11 +22,11 @@ pub fn read_mass(text: &str) -> Result<Measured, String> {
     };
     let (mass, own) = split(mass)?;
     let (half, unit) = half.map_or(Ok(("0", None)), split)?;
-    let places = own.or(unit).ok_or(EXAMPLE)?;
+    let places = own.or(unit).ok_or_else(|| written(EXAMPLE))?;
     let value = kilograms(mass, places)?;
     let half = kilograms(half, unit.unwrap_or(places))?;
     if !SENSIBLE.contains(&value) {
-        return Err(EXAMPLE.into());
+        return Err(written(EXAMPLE));
     }
     if !(0.0..value).contains(&half) {
         return Err("The uncertainty has to be smaller than the mass.".into());
@@ -35,19 +36,19 @@ pub fn read_mass(text: &str) -> Result<Measured, String> {
 
 /// A mass as it would be typed.
 pub fn write_mass(mass: Measured) -> String {
-    let (unit, places) = if mass.value < 1.0 {
-        ("g", 3)
-    } else {
-        ("kg", 0)
+    let is_small = match notation::now().units.mass {
+        Some(unit) => unit == notation::Mass::Grams,
+        None => mass.value < 1.0,
     };
+    let (unit, places) = if is_small { ("g", 3) } else { ("kg", 0) };
     // Turning it into standard uncertainties and back must not add any digits.
     let half = move_point(&format!("{:.2e}", HALF * mass.sigma), 0);
     let shown = |kilograms: f64| move_point(&kilograms.to_string(), places).unwrap_or(kilograms);
     let value = shown(mass.value);
-    match half.filter(|half| *half > 0.0) {
+    written(&match half.filter(|half| *half > 0.0) {
         Some(half) => format!("{value} ± {} {unit}", shown(half)),
         None => format!("{value} {unit}"),
-    }
+    })
 }
 
 /// The number, and how many places the point moves to turn it into kilograms, if there
@@ -60,14 +61,14 @@ fn split(text: &str) -> Result<(&str, Option<i32>), String> {
         "kg" => Some(0),
         "g" => Some(-3),
         "mg" => Some(-6),
-        _ => return Err(EXAMPLE.into()),
+        _ => return Err(written(EXAMPLE)),
     };
     Ok((digits, places))
 }
 
 /// A number with a point or a comma in it.
 fn number(digits: &str) -> Result<f64, String> {
-    let digits = digits.trim();
+    let digits = &*typed(digits.trim())?;
     // The comma in `1,000` could mark thousands or decimals.
     let is_ambiguous = digits.split_once(',').is_some_and(|(whole, rest)| {
         whole != "0" && rest.len() == 3 && rest.chars().all(|c| c.is_ascii_digit())
@@ -79,13 +80,13 @@ fn number(digits: &str) -> Result<f64, String> {
         ));
     }
     let value = digits.replace(',', ".").parse();
-    value.map_err(|_| EXAMPLE.to_owned())
+    value.map_err(|_| written(EXAMPLE))
 }
 
 fn kilograms(digits: &str, places: i32) -> Result<f64, String> {
     let value = number(digits)?;
     let value = move_point(&value.to_string(), places);
-    value.ok_or_else(|| EXAMPLE.into())
+    value.ok_or_else(|| written(EXAMPLE))
 }
 
 /// Dividing by 1000 would leave digits that nobody typed.

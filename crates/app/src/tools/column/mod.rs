@@ -12,7 +12,8 @@ use eframe::egui::text::{CCursor, CCursorRange};
 use eframe::egui::{Key, Modifiers, Response, RichText, TextEdit, Ui};
 use model::{Calculated, Columns, LONGEST_FORMULA, Refused};
 use sheet::Sheet;
-use tracker_core::table::{Column, Decimal};
+use tracker_core::notation::{self, seconds};
+use tracker_core::table::Column;
 
 /// [`Session::revision`] and the number of the chosen object.
 type State = (u64, u32);
@@ -178,9 +179,9 @@ fn readings(session: &Session, column: &Column) -> Vec<String> {
     let shown = here.or_else(|| values().position(|value| value.is_some()));
     let mut told = Vec::new();
     if let Some((row, value)) = shown.and_then(|row| Some((row, column.value(row)?))) {
-        let value = value.with_unit(Decimal::Point, &tidy_unit(&column.unit));
+        let value = value.told(&tidy_unit(&column.unit));
         let time = rows[row].state.time;
-        told.push(format!("At {time:.3} s: {value}").replace('-', "−"));
+        told.push(format!("At {}: {value}", seconds(time, 3)).replace('-', "−"));
     }
     let all = rows.len();
     let empty = values().filter(Option::is_none).count();
@@ -253,6 +254,9 @@ impl Plugin for CalculatedColumn {
         ui.label(small(&format!(
             "Lengths are in {unit} and times in s. Nothing checks that your unit fits."
         )));
+        if let Some(about) = notation::in_equations() {
+            ui.label(small(&about));
+        }
         let all = Columns::of(session).unwrap_or_default().all;
         if all.is_empty() {
             ui.label(small(NAMES));

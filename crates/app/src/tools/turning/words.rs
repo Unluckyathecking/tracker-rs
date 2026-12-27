@@ -2,7 +2,7 @@
 
 use super::model::{About, Settings, Unit};
 use super::work::{At, Round, Why, Work};
-use crate::model::{Session, told};
+use crate::model::{Session, told, told_angle};
 use tracker_core::geom::Measured;
 use tracker_core::table::{Column, Tilt, Value};
 
@@ -83,7 +83,7 @@ impl Quantity {
     pub fn told(self, at: &At, unit: Unit) -> String {
         match self.of(at, unit) {
             // A degree sign stands right after its number.
-            Some(angle) if self == Self::Angle && unit == Unit::Degrees => told(angle, "") + "°",
+            Some(angle) if self == Self::Angle && unit == Unit::Degrees => told_angle(angle),
             Some(value) => told(value, &self.unit(unit)),
             None => "not known here".into(),
         }

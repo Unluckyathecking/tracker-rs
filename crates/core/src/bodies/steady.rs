@@ -5,6 +5,7 @@ use super::lines::{Lines, MIN_FRAMES, fit_lines};
 use super::{Body, BodyError, SAME_FRAME, shared_frames};
 use crate::geom::{Measured, Point};
 use crate::kinematics::{Sample, Vector};
+use crate::notation::seconds;
 use serde::{Deserialize, Serialize};
 use std::fmt;
 
@@ -17,7 +18,8 @@ pub struct Span {
 
 impl fmt::Display for Span {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "between {:.3} s and {:.3} s", self.from, self.to)
+        let [from, to] = [self.from, self.to].map(|time| seconds(time, 3));
+        write!(f, "between {from} and {to}")
     }
 }
 

@@ -2,6 +2,7 @@
 
 use super::{Field, Origin, Strip, remarks, strips};
 use crate::analysis::Analysis;
+use crate::notation;
 use crate::table::{Decimal, Table};
 use unicode_properties::{GeneralCategoryGroup, UnicodeGeneralCategory};
 
@@ -47,7 +48,7 @@ impl Analysis {
 
 /// [`csv`] for the list of formats. It has no place for how the numbers were made.
 pub(super) fn file(table: &Table, _: &Origin) -> Result<Vec<u8>, String> {
-    Ok(csv(table, Decimal::Point).into_bytes())
+    Ok(csv(table, notation::now().style.decimal).into_bytes())
 }
 
 /// What to say about the table. Never more than there are rows.

@@ -5,11 +5,13 @@ use super::zero::Basis;
 use super::{Aim, Session};
 use tracker_core::analysis::Analysis;
 use tracker_core::fit::Fit;
+use tracker_core::notation::{self, Notation};
 
 #[derive(Clone, Debug, Default)]
 pub(super) struct Worked {
-    /// The state of the project, and the object that the rest is about.
-    of: Option<(u64, usize)>,
+    /// The state of the project, the object that the rest is about, and how numbers are
+    /// written in the notes.
+    of: Option<(u64, usize, Notation)>,
     pub analysis: Analysis,
     pub problem: Option<String>,
     pub fit: Option<Result<Fit, String>>,
@@ -46,9 +48,16 @@ pub(super) struct Other {
 }
 
 impl Session {
+    /// Show all numbers as this project and this person want them. For the start of each
+    /// picture of the window, as another project may have been open in the last one.
+    pub fn follow_notation(&mut self) {
+        self.work();
+    }
+
     /// Work out the graph again if anything changed.
     pub(super) fn work(&mut self) {
-        let of = Some((self.history.revision(), self.object));
+        notation::set_units(self.project().units());
+        let of = Some((self.history.revision(), self.object, notation::now()));
         if self.worked.of == of {
             return;
         }

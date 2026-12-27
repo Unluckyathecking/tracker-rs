@@ -4,7 +4,7 @@ use super::model::{Listed, counted, is_known, name};
 use std::collections::BTreeMap;
 use tracker_core::fit::Doubt;
 use tracker_core::stats::Average;
-use tracker_core::table::{Decimal, Value};
+use tracker_core::table::Value;
 
 /// With fewer runs than this, their spread says little.
 const ENOUGH: usize = 6;
@@ -51,7 +51,7 @@ pub fn about(average: &Average, list: &[Listed], unit: &str) -> Vec<String> {
     let half = |sigma: f64| {
         // Two figures, as in the average itself.
         let half = format!("{:.1e}", 1.96 * sigma).parse().unwrap_or(f64::NAN);
-        let half = Value::new(half, None).map(|half| half.with_unit(Decimal::Point, unit));
+        let half = Value::new(half, None).map(|half| half.told(unit));
         half.unwrap_or_else(|| "not known".into())
     };
     let random = half(average.random);
