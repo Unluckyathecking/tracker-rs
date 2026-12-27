@@ -4,7 +4,7 @@
 mod person;
 
 use eframe::egui::{Key, Modifiers, Pos2, Role, Shape, Vec2};
-use egui_kittest::kittest::Queryable;
+use egui_kittest::kittest::{NodeT, Queryable};
 use person::sample::graph_the_sample;
 use person::{LAPTOP, LAPTOP_AT_200, Person, SMALLEST};
 use serde::Deserialize;
@@ -323,5 +323,27 @@ fn it_says_when_the_axes_have_moved_under_typed_numbers() {
         person.tab_to("The numbers are right");
         person.press(Key::Enter);
         assert!(!says(&person, OLD), "{size}");
+    }
+}
+
+/// Under the verdict, the notes and the menus they were far down a panel of a few lines.
+#[test]
+fn the_first_number_is_in_sight_in_a_low_window() {
+    for size in [SMALLEST, LAPTOP_AT_200] {
+        for (model, number) in [("Throw", "g ="), ("Constant speed", "t0 =")] {
+            let mut person = Person::at(size);
+            graph_the_sample(&mut person);
+            take_model(&mut person);
+            person.window.get_by_label(model).scroll_to_me();
+            person.look();
+            person.click(model);
+            let play = person.window.get_by_label("Play").rect();
+            let all = person.window.query_all_by_label(number);
+            let boxes: Vec<_> = all
+                .filter(|n| n.accesskit_node().role() == Role::SpinButton)
+                .collect();
+            let there = boxes.first().expect("a box").rect();
+            assert!(there.bottom() < play.top(), "{model}: {there:?} at {size}");
+        }
     }
 }

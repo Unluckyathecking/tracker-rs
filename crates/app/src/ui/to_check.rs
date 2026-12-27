@@ -4,6 +4,7 @@
 use super::remarks::say;
 use super::screen::Screen;
 use super::theme::{is_short, is_small, palette};
+use super::widgets::is_meant;
 use crate::model::{Dot, Session, Tool};
 use eframe::egui::{
     Button, FontId, Frame, Margin, Painter, Panel, Pos2, Rect, Role, ScrollArea, Sense, Shape,
@@ -260,7 +261,7 @@ fn button(
     // Nobody can judge a place before its picture is on show. Two of these go on to the next
     // place, which the same press may not settle as well. A button that is greyed out would
     // lose the keyboard, so they only ignore a press that comes too soon.
-    button.clicked() && screen.takes_answers(here)
+    is_meant(&button) && screen.takes_answers(here)
 }
 
 fn judge(ui: &mut Ui, session: &mut Session, screen: &Screen, places: &[usize]) {

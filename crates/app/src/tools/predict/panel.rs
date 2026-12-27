@@ -5,8 +5,8 @@ use super::Predict;
 use super::model::{self, Begin, Made};
 use super::words;
 use crate::model::{Session, tidy_unit};
-use crate::ui::say;
-use crate::ui::theme::palette;
+use crate::ui::theme::{is_short, palette};
+use crate::ui::{is_meant, say};
 use eframe::egui::text::{CCursor, CCursorRange};
 use eframe::egui::{
     Button, ComboBox, DragValue, Id, Key, Modifiers, RichText, TextEdit, Ui, UiBuilder,
@@ -68,18 +68,30 @@ impl Predict {
             self.begin(ui, session);
             return;
         };
+        // In a low window what is changed most comes first, with what came of it.
+        let is_low = is_short(ui);
+        let has_numbers = !made.numbers.is_empty();
+        if is_low && has_numbers {
+            self.numbers(ui, session, &made);
+        } else if is_low {
+            self.start(ui, session, &made);
+        }
         self.result(ui, session, &made);
         ui.add_space(4.0);
         self.choose(ui, session, &made);
-        self.numbers(ui, session, &made);
+        if !is_low {
+            self.numbers(ui, session, &made);
+        }
         self.formulas(ui, session, &made);
-        self.start(ui, session, &made);
+        if !is_low || has_numbers {
+            self.start(ui, session, &made);
+        }
         if std::mem::take(&mut self.is_let_go) {
             session.settle();
         }
         ui.add_space(4.0);
         self.notes(ui, session, &made);
-        if ui.button("Remove model").clicked() {
+        if is_meant(&ui.button("Remove model")) {
             self.typed = None;
             self.problem = model::remove(session).err();
         }

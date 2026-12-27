@@ -6,6 +6,7 @@ mod model;
 
 use super::{Canvas, Plugin};
 use crate::model::{Estimates, Session, told};
+use crate::ui::is_meant;
 use crate::ui::theme::{is_short, palette};
 use eframe::egui::{Color32, RichText, Stroke, Ui};
 use estimate::{Found, NOT_MEASURED, Place};
@@ -89,7 +90,7 @@ impl Gaps {
                 Some(_) => (format!("Remove estimates for {small}"), model::empty),
                 None => (format!("Estimate {small}"), model::fill),
             };
-            if ui.button(words).clicked() {
+            if is_meant(&ui.button(words)) {
                 let refused = change(session, gap).err();
                 self.refused = refused.map(|why| (*gap, state(session), why));
             }

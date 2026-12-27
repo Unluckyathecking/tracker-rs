@@ -2,7 +2,7 @@
 
 use super::{Canvas, grid, handles, is_waiting, percent};
 use crate::model::{Corrected, Session};
-use crate::ui::{main_button_if, say};
+use crate::ui::{is_meant, main_button_if, say};
 use eframe::egui::Ui;
 use tracker_core::calibration::{FEWEST_ON_EDGE as FEWEST, Scale};
 use tracker_core::geom::Point;
@@ -103,12 +103,12 @@ impl Edge {
                 if ui.button("Take back the last point").clicked() {
                     self.points.pop();
                 }
-                if ui.button("Place the points again").clicked() {
+                if is_meant(&ui.button("Place the points again")) {
                     self.points.clear();
                 }
             }
             if session.project().calibration.lens.bulge != 0.0
-                && ui.button("Remove the lens correction").clicked()
+                && is_meant(&ui.button("Remove the lens correction"))
             {
                 done = Some(session.remove_edge());
             }

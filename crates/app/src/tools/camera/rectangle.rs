@@ -2,7 +2,7 @@
 
 use super::{Canvas, grid, handles, is_waiting, percent};
 use crate::model::{Corrected, Session, Unit};
-use crate::ui::{main_button_if, say, unit_menu};
+use crate::ui::{is_meant, main_button_if, say, unit_menu};
 use eframe::egui::{Id, Key, TextEdit, Ui};
 use tracker_core::calibration::{Scale, in_order};
 use tracker_core::geom::Point;
@@ -207,7 +207,7 @@ impl Rectangle {
         }
         ui.label(PLANE);
         ui.horizontal_wrapped(|ui| {
-            if !self.corners.is_empty() && ui.button("Place the corners again").clicked() {
+            if !self.corners.is_empty() && is_meant(&ui.button("Place the corners again")) {
                 *self = Self {
                     unit: self.unit,
                     ..Self::default()
@@ -216,7 +216,7 @@ impl Rectangle {
             if session.project().calibration.has_rectangle() {
                 let button = ui.button("Remove the rectangle");
                 let hint = "Lengths will be in pixels until you set one.";
-                if button.on_hover_text(hint).clicked() {
+                if is_meant(&button.on_hover_text(hint)) {
                     done = Some(session.remove_rectangle());
                 }
             }
