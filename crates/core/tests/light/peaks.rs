@@ -185,9 +185,15 @@ fn many_fringes_are_placed_quickly() {
     let apart = 20.13;
     let image = fringes(1920, 10.0, apart, 3.0, &mut rng);
     let profile = read(&image, LEVEL, 1919.0, 5.0);
-    let clock = std::time::Instant::now();
-    let found = peaks(&profile, Channel::Overall);
-    let (taken, count) = (clock.elapsed(), found.peaks.len());
+    // The fastest of a few, as other tests may keep the computer busy for a while.
+    let time = || {
+        let clock = std::time::Instant::now();
+        let found = peaks(&profile, Channel::Overall);
+        (clock.elapsed(), found)
+    };
+    let tries = [time(), time(), time()];
+    let (taken, found) = tries.into_iter().min_by_key(|(taken, _)| *taken).unwrap();
+    let count = found.peaks.len();
     let miss = |p: &Peak| {
         let place = (p.distance.value - 10.0) / apart;
         apart * (place - place.round()).abs()

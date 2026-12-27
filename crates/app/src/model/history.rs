@@ -84,6 +84,14 @@ impl History {
         self.now.revision = self.next_revision();
     }
 
+    /// Give the clip another name in every state, as that is no change of the user's.
+    pub fn rename_clip(&mut self, name: &str) {
+        let others = self.past.iter_mut().chain(&mut self.future);
+        for entry in others.chain([&mut self.now]) {
+            name.clone_into(&mut entry.project.clip.name);
+        }
+    }
+
     pub fn undo(&mut self) -> Option<&'static str> {
         self.settle();
         let before = self.past.pop()?;
