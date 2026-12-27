@@ -138,8 +138,9 @@ impl Pictures {
 
     /// Expect nothing more of what was asked for. Following takes the place of
     /// showing, so the rest of it will not come.
-    fn give_up_waiting(&mut self) {
-        self.asked = None;
+    /// Returns whether there was anything.
+    pub fn give_up_waiting(&mut self) -> bool {
+        self.asked.take().is_some()
     }
 
     /// What to ask for so that `frame` and those after it are ready. Nothing if

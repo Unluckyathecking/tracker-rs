@@ -51,6 +51,12 @@ impl Step for Average {
         self.frames
     }
 
+    /// It combines fewer then, as at the beginning of a clip.
+    fn fill_gaps(&self, from: Vec<Option<Arc<Yuv>>>) -> Option<Vec<Arc<Yuv>>> {
+        from.last()?.as_ref()?;
+        Some(from.into_iter().flatten().collect())
+    }
+
     fn fill(&self, from: &[Arc<Yuv>], plane: usize, top: usize, rows: &mut [u8]) {
         let width = from[0].plane(plane).1;
         let none = if plane == 0 { BLACK } else { NEUTRAL };

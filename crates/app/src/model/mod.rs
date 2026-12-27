@@ -26,7 +26,7 @@ pub use changed::Edition;
 pub use colour::{Shown, for_screen};
 pub use desk::{Busy, Desk, Leaving, Request};
 pub use distance::read_distance;
-pub use effect::{Before, Effect, Maker, Makers};
+pub use effect::{Before, Effect, Maker, Makers, NoPicture};
 pub use graph::{Dot, Graph, Kind, Way, quantity};
 pub use history::History;
 pub use job::{

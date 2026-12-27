@@ -393,8 +393,12 @@ impl Desk {
                 }
             }
             News::WorkDone { tool, answer } => self.with_session(|s| s.work_done(tool, answer)),
-            News::Painted { request, picture } => {
-                self.with_session(|s| s.painted(request, picture));
+            News::Painted {
+                request,
+                picture,
+                has_gaps,
+            } => {
+                self.with_session(|s| s.painted(request, picture, has_gaps));
             }
             News::AllPainted { request } => self.with_session(|s| s.all_painted(request)),
             News::FollowingEnded => self.with_session(Session::follow_ended),

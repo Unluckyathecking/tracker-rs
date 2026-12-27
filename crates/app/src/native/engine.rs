@@ -387,6 +387,9 @@ impl Engine for Native {
                     tell,
                 });
             }
+            Job::PausePainting => {
+                self.paint_turn.next();
+            }
             Job::StopPainting => self.stop_painting(),
         }
     }
@@ -560,6 +563,14 @@ mod tests {
         assert!(matches!(
             next(&mut native),
             News::Painted { request: 2, .. }
+        ));
+        // The rest is given up, but not what was read for it.
+        native.start(Job::PausePainting);
+        assert!(native.news().is_none() && native.painter.is_some());
+        native.start(paint(3));
+        assert!(matches!(
+            next(&mut native),
+            News::Painted { request: 3, .. }
         ));
         // Nothing of it comes once it is stopped.
         native.start(Job::StopPainting);

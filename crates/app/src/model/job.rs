@@ -93,6 +93,8 @@ pub enum Job {
         from: usize,
         to: usize,
     },
+    /// The rest of what was asked for is not wanted now. More may be later.
+    PausePainting,
     /// There are no effects any more, so nothing has to be kept for them.
     StopPainting,
 }
@@ -117,6 +119,8 @@ pub enum News {
     Painted {
         request: u64,
         picture: Picture,
+        /// Whether some frames that belong in it are not, as they cannot be read.
+        has_gaps: bool,
     },
     /// This request is done. Any that did not come cannot be made.
     AllPainted {

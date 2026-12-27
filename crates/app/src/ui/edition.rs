@@ -37,6 +37,12 @@ fn words(session: &Session, screen: &Screen) -> Words {
             "Changed picture. Tracking uses the original.",
             true,
         ),
+        Edition::WithGaps(_) => (
+            "Changed",
+            "Changed, with frames missing",
+            "Changed picture, without earlier frames that cannot be read. Tracking uses the original.",
+            true,
+        ),
         Edition::Refused => (
             "Not changed",
             "Original: change failed",
@@ -47,6 +53,12 @@ fn words(session: &Session, screen: &Screen) -> Words {
             "Original",
             "Original picture",
             "Original picture, as tracking uses that.",
+            false,
+        ),
+        Edition::Original if session.needs_original() => (
+            "Original",
+            "Original picture",
+            "Original picture, to check what tracking saw.",
             false,
         ),
         Edition::Original => (
@@ -117,7 +129,7 @@ fn switch(ui: &mut Ui, session: &mut Session) {
     } else {
         "Show original"
     };
-    let button = ui.add_enabled(!session.is_following(), Button::new(name));
+    let button = ui.add_enabled(!session.needs_original(), Button::new(name));
     let button = button.on_hover_text(format!("Key: {}", KEY.name()));
     let button = button.on_disabled_hover_text("Tracking uses the original.");
     if button.clicked() {
@@ -149,7 +161,7 @@ fn careful(ui: &mut Ui, session: &Session) {
 /// Nobody has to look for the button.
 pub fn on_key(ctx: &Context, session: &mut Session) {
     let is_pressed = ctx.input_mut(|i| i.consume_key(Modifiers::NONE, KEY));
-    if is_pressed && !session.effects().is_empty() && !session.is_following() {
+    if is_pressed && !session.effects().is_empty() && !session.needs_original() {
         session.see_original(!session.sees_original());
     }
 }

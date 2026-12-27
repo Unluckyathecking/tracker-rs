@@ -121,7 +121,7 @@ impl Window {
         }
         if let Some(session) = self.desk.session_mut() {
             self.screen.update(ctx, session, &self.pictures);
-            if let Some(job) = session.next_painting() {
+            if let Some(job) = session.next_painting(ctx.input(|i| i.time)) {
                 self.engine.start(job);
             }
             // Two at once would keep the one that is waited for back.

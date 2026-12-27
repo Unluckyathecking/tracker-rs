@@ -127,7 +127,13 @@ impl Screen {
     /// Whether a press can be about the place to check in this frame, and not about the one
     /// before it.
     pub fn takes_answers(&self, frame: usize) -> bool {
-        self.is_ready(frame) && !self.blank && self.place.is_seen() && !self.is_early
+        self.shows_original(frame) && self.place.is_seen() && !self.is_early
+    }
+
+    /// What tracking found can only be judged on this.
+    fn shows_original(&self, frame: usize) -> bool {
+        let is_changed = matches!(self.edition, Edition::Changed(_) | Edition::WithGaps(_));
+        self.is_ready(frame) && !self.blank && !is_changed
     }
 
     /// Once everything has been drawn, count how long the place to check in this frame has
@@ -138,7 +144,7 @@ impl Screen {
         // held may have gone down for the place before.
         let was_early = self.is_early && !is_pressed;
         self.is_early = is_down && (was_early || !self.place.is_seen());
-        if frame.is_some_and(|frame| self.is_ready(frame) && !self.blank) {
+        if frame.is_some_and(|frame| self.shows_original(frame)) {
             self.place.draw(ctx, SEEN);
         } else {
             self.place = Shown::default();
@@ -211,8 +217,14 @@ impl Screen {
         self.is_slow = awaited && now - since >= SLOW;
         if !awaited {
             self.waits = None;
-        } else if !self.is_slow {
-            ctx.request_repaint_after(Duration::from_secs_f64(SLOW - (now - since)));
+        } else {
+            // Other settings do not wait for it for ever either.
+            let next = if self.is_slow {
+                SLOW
+            } else {
+                SLOW - (now - since)
+            };
+            ctx.request_repaint_after(Duration::from_secs_f64(next));
         }
     }
 }

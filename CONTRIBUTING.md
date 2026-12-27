@@ -127,7 +127,7 @@ If every table should have it, add it in `Analysis::table` in `crates/core/src/a
 
 ### A video filter
 
-- New: `crates/core/src/filters/<name>.rs`, with a struct that implements `Describe` and a `Step`. If each brightness is changed by itself, `Lookup` is the step, as in `negative.rs`.
+- New: `crates/core/src/filters/<name>.rs`, with a struct that implements `Describe` and a `Step`. If each brightness is changed by itself, `Lookup` is the step, as in `negative.rs`. If it combines frames, `fill_gaps` says what it does without one that cannot be read.
 - Change: `crates/core/src/filters/mod.rs`, with a `mod` line and a line in `filters!`.
 
 Tests in `crates/core/tests/filters` try every filter with its `example`. Add one there for what yours does. `caution` must be honest about whether the filter can move a tracked place, as the window shows it to whoever marks points by hand. The window needs a name, a beginning and the settings of yours in `crates/app/src/tools/filtering/settings.rs`.

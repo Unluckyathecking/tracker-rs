@@ -3,14 +3,32 @@
 
 use std::fmt;
 use std::sync::Arc;
-use tracker_core::image::Yuv;
+use tracker_core::filters::{FilterError, Made};
 
-/// Gives the picture of a frame as it was before, or `None` if it cannot be had.
-pub type Before<'a> = dyn FnMut(usize) -> Option<Arc<Yuv>> + 'a;
+/// Why there is no picture of a frame.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NoPicture {
+    /// It cannot be read or made, now or later. One made of several can do without it, but
+    /// has to say so in [`Made::has_gaps`].
+    Never,
+    /// Nobody waits for it any more, or too much has failed. It may come another time, so
+    /// nothing may be made without it: that could be kept, and shown later as if it were
+    /// whole.
+    NotNow,
+}
+
+impl From<FilterError> for NoPicture {
+    fn from(_: FilterError) -> Self {
+        Self::Never
+    }
+}
+
+/// Gives the picture of a frame as it was before.
+pub type Before<'a> = dyn FnMut(usize) -> Result<Made, NoPicture> + 'a;
 
 /// Makes the picture of a frame. It is kept from one to the next, so it can hold what the
 /// next one is likely to need.
-pub type Maker = Box<dyn FnMut(usize, &mut Before<'_>) -> Option<Arc<Yuv>> + Send>;
+pub type Maker = Box<dyn FnMut(usize, &mut Before<'_>) -> Result<Made, NoPicture> + Send>;
 
 type Begin = dyn Fn() -> Maker + Send + Sync;
 
@@ -74,12 +92,12 @@ impl Makers {
     }
 
     /// `video` gives the video's own pictures.
-    pub fn picture(&mut self, frame: usize, video: &mut Before<'_>) -> Option<Arc<Yuv>> {
+    pub fn picture(&mut self, frame: usize, video: &mut Before<'_>) -> Result<Made, NoPicture> {
         make(&mut self.0, frame, video)
     }
 }
 
-fn make(makers: &mut [Maker], frame: usize, video: &mut Before<'_>) -> Option<Arc<Yuv>> {
+fn make(makers: &mut [Maker], frame: usize, video: &mut Before<'_>) -> Result<Made, NoPicture> {
     match makers.split_last_mut() {
         None => video(frame),
         Some((last, before)) => last(frame, &mut |frame| make(before, frame, video)),
@@ -89,15 +107,16 @@ fn make(makers: &mut [Maker], frame: usize, video: &mut Before<'_>) -> Option<Ar
 #[cfg(test)]
 mod tests {
     use super::*;
+    use tracker_core::image::Yuv;
 
     /// Adds the brightness of the frame before, and then `more`.
     fn adding(more: u8) -> Effect {
         Effect::new("lamp", &more, move || {
             Box::new(move |frame, before| {
                 let last = before(frame.saturating_sub(1))?;
-                let mut now = (*before(frame)?).clone();
-                now.data[0] += last.data[0] + more;
-                Some(Arc::new(now))
+                let mut now = (*before(frame)?.picture).clone();
+                now.data[0] += last.picture.data[0] + more;
+                Ok(Arc::new(now).into())
             })
         })
     }
@@ -106,14 +125,18 @@ mod tests {
     fn effects_work_on_what_the_ones_before_them_make() {
         let mut video = |frame: usize| {
             let data = vec![frame as u8, 0, 0, 0, 0, 0];
-            (frame < 5).then(|| Arc::new(Yuv::new(2, 2, data).unwrap()))
+            if frame >= 5 {
+                return Err(NoPicture::Never);
+            }
+            Ok(Made::from(Arc::new(Yuv::new(2, 2, data).unwrap())))
         };
         let mut makers = Makers::new(&[adding(10), adding(0)]);
         // Frames 2 and 3 become 1 + 2 + 10 and 2 + 3 + 10.
         let made = makers.picture(3, &mut video).unwrap();
-        assert_eq!(made.data[0], 13 + 15);
-        assert!(makers.picture(5, &mut video).is_none());
-        assert_eq!(Makers::new(&[]).picture(4, &mut video), video(4));
+        assert_eq!(made.picture.data[0], 13 + 15);
+        assert_eq!(makers.picture(5, &mut video).unwrap_err(), NoPicture::Never);
+        let same = Makers::new(&[]).picture(4, &mut video).unwrap();
+        assert_eq!(same.picture, video(4).unwrap().picture);
     }
 
     #[test]

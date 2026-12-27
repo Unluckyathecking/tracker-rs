@@ -1,6 +1,9 @@
 //! Fading trails.
 
-use super::{BLACK, Clip, Describe, FilterError, Greys, MOST_FRAMES, Object, Step, WHITE, within};
+use super::{
+    BLACK, Clip, Describe, FilterError, Greys, MOST_FRAMES, Object, Step, WHITE, first_for_gaps,
+    within,
+};
 use crate::image::Yuv;
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
@@ -43,6 +46,10 @@ impl Step for Trails {
 
     fn most_needed(&self) -> usize {
         self.frames
+    }
+
+    fn fill_gaps(&self, from: Vec<Option<Arc<Yuv>>>) -> Option<Vec<Arc<Yuv>>> {
+        first_for_gaps(from)
     }
 
     fn fill(&self, from: &[Arc<Yuv>], plane: usize, top: usize, rows: &mut [u8]) {

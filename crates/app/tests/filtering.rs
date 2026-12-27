@@ -14,7 +14,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::thread::sleep;
 use std::time::{Duration, Instant};
-use tracker_app::model::{Engine, Job, News, Tool, for_screen};
+use tracker_app::model::{Effect, Engine, Job, News, Tool, for_screen};
 use tracker_app::native::{Native, RULE};
 use tracker_app::tools;
 use tracker_app::ui::{Window, theme};
@@ -28,6 +28,9 @@ use tracker_core::video::{self, Video};
 const CHANGED: &str = "Changed picture. Tracking uses the original.";
 const KEPT: &str = "Original picture. The changes are kept.";
 const FOLLOWED: &str = "Original picture, as tracking uses that.";
+const JUDGED: &str = "Original picture, to check what tracking saw.";
+const GAPS: &str =
+    "Changed picture, without earlier frames that cannot be read. Tracking uses the original.";
 const SIZES: [Vec2; 3] = [SMALLEST, LAPTOP_AT_200, LAPTOP];
 
 /// Find it by what it does and not by its name.
@@ -236,6 +239,9 @@ fn tracking_uses_the_original_and_says_so() {
         p.is_tracked()
     });
     assert!(seen.get(), "it was said while the ball was followed");
+    // The ball was fast, so the place on show is one to check.
+    waits_for(&mut person, JUDGED);
+    person.press(Key::Home);
     waits_for(&mut person, CHANGED);
     let marks = |person: &Person<'_>| person.session().object().marks.clone();
     let (plain, changed) = (marks(&plain), marks(&person));
@@ -531,4 +537,146 @@ fn marks_by_hand_go_where_they_are_put_on_the_changed_picture() {
         assert!(mark.pixel.distance(at) < 1.0, "{mark:?}");
     }
     assert!(is_told(&person, CHANGED));
+}
+
+/// Some filters show an object where it was a little earlier.
+#[test]
+fn what_tracking_found_is_judged_on_the_original() {
+    let (folder, file) = folder_with_clip();
+    let mut person = Person::at(LAPTOP);
+    person.drop_file(&folder.path().join("a.mp4"));
+    person.wait("the clip", |p| p.shows_video());
+    take_tool(&mut person);
+    add(&mut person, "Negative");
+    person.press(Key::Escape);
+    waits_for(&mut person, CHANGED);
+    person.drag_on_video(RULE.0, RULE.1);
+    person.type_text("1");
+    let ball = person.on_screen(demo::pixel(0.0));
+    person.click_at(ball);
+    person.wait("the question", |p| p.session().offered().is_some());
+    waits_for(&mut person, JUDGED);
+    // There is no way back to the changed one before the answer.
+    person.press(Key::O);
+    assert!(is_told(&person, JUDGED));
+    assert_eq!(person.on_screen(demo::pixel(0.0)), ball, "it moved");
+    person.click_at(ball);
+    person.wait("tracking to end", |p| p.is_tracked());
+    person.window.state_mut().desk.save_to(file.clone());
+    person.wait("saving", |p| !p.session().is_unsaved());
+    drop(person);
+
+    let text = std::fs::read_to_string(&file).unwrap();
+    let mut project: serde_json::Value = serde_json::from_str(&text).unwrap();
+    project["objects"][0]["to_check"] = serde_json::json!([8, 20]);
+    std::fs::write(&file, project.to_string()).unwrap();
+    for size in SIZES {
+        let mut person = Person::at(size);
+        person.drop_file(&file);
+        person.wait("the project", |p| p.shows_video());
+        assert_eq!(person.session().to_check(), [8, 20]);
+        waits_for(&mut person, CHANGED);
+        if person
+            .window
+            .query_by_label("Next place to check")
+            .is_none()
+        {
+            person.click("Show the places to check");
+        }
+        person.click("Next place to check");
+        assert_eq!(person.session().frame(), 8);
+        waits_for(&mut person, JUDGED);
+        person.wait("its picture", |p| p.window.state().is_up_to_date());
+        person.click("This is right");
+        assert_eq!(person.session().to_check(), [20], "at {size}");
+        waits_for(&mut person, JUDGED);
+        // Any other frame is as before.
+        person.press(Key::Home);
+        waits_for(&mut person, CHANGED);
+    }
+}
+
+/// Makes the pictures that come from the painter look as in a clip with damage.
+struct Damaged(Native);
+
+impl Engine for Damaged {
+    fn start(&mut self, job: Job) {
+        self.0.start(job);
+    }
+
+    fn news(&mut self) -> Option<News> {
+        let mut news = self.0.news();
+        if let Some(News::Painted { has_gaps, .. }) = &mut news {
+            *has_gaps = true;
+        }
+        news
+    }
+}
+
+#[test]
+fn a_picture_made_without_some_frames_says_so() {
+    for size in SIZES {
+        let engine = Damaged(Native::new(Arc::new(|| {})));
+        let mut person = Person::with(size, Box::new(engine));
+        open_sample(&mut person);
+        take_tool(&mut person);
+        add(&mut person, "Trails");
+        waits_for(&mut person, GAPS);
+        person.find("Show original");
+    }
+}
+
+/// Paints for ever, and notes how many effects each request has.
+struct Slow {
+    own: Native,
+    asked: Rc<RefCell<Vec<Effect>>>,
+}
+
+impl Engine for Slow {
+    fn start(&mut self, job: Job) {
+        match job {
+            Job::Paint { effects, .. } => self.asked.borrow_mut().extend(effects),
+            job => self.own.start(job),
+        }
+    }
+
+    fn news(&mut self) -> Option<News> {
+        self.own.news()
+    }
+}
+
+#[test]
+fn a_filter_that_takes_long_can_be_given_up_for_another() {
+    let asked = Rc::<RefCell<Vec<_>>>::default();
+    let engine = Slow {
+        own: Native::new(Arc::new(|| {})),
+        asked: asked.clone(),
+    };
+    let mut person = Person::with(LAPTOP, Box::new(engine));
+    open_sample(&mut person);
+    take_tool(&mut person);
+    add(&mut person, "Trails");
+    person.wait("the first request", |_| asked.borrow().len() == 1);
+    add(&mut person, "Negative");
+    person.wait("another", |_| asked.borrow().len() > 1);
+    assert!(asked.borrow()[0] != asked.borrow()[1]);
+}
+
+#[test]
+fn saving_a_video_says_that_it_shows_the_original() {
+    const NOTE: &str = "The video shows the original picture, and not the changed one.";
+    let mut person = Person::at(LAPTOP);
+    graph_the_sample(&mut person);
+    let take_film = |person: &mut Person<'_>| {
+        person.press_with(Modifiers::COMMAND, Key::T);
+        person.type_text("export film");
+        person.press(Key::Enter);
+        person.find("Save the video…");
+    };
+    take_film(&mut person);
+    assert!(!person.sees(NOTE), "there is only one");
+    take_tool(&mut person);
+    add(&mut person, "Negative");
+    take_film(&mut person);
+    assert!(person.sees(NOTE));
 }

@@ -6,11 +6,12 @@
 use super::guarded;
 use super::in_use::InUse;
 use super::tell::Teller;
-use crate::model::{Effect, Makers, News, Picture};
+use crate::model::{Effect, Makers, News, NoPicture, Picture};
 use std::collections::BTreeMap;
 use std::iter::once;
 use std::sync::Arc;
 use std::sync::mpsc::Receiver;
+use tracker_core::filters::Made;
 use tracker_core::image::Yuv;
 use tracker_core::video::{self, Frames, Video};
 
@@ -79,6 +80,8 @@ impl Painter {
         }
         if self.effects != order.effects {
             self.makers = Makers::new(&order.effects);
+            // Someone who changes them may do so because nothing came.
+            self.source.held.forget_missing();
             self.effects.clone_from(&order.effects);
         }
         let Order {
@@ -91,16 +94,20 @@ impl Painter {
         let size = (self.source.video.width, self.source.video.height);
         for frame in frames {
             let (source, tell) = (&mut self.source, &order.tell);
-            let made = self.makers.picture(frame, &mut |f| source.picture(f, tell));
+            let made = self
+                .makers
+                .picture(frame, &mut |f| Ok(source.picture(f, tell)?.into()));
             if !tell.is_current() {
                 return;
             }
             // Clicks would be about another place in one of another size.
-            if let Some(image) = made.filter(|made| (made.width, made.height) == size) {
-                let image = Arc::unwrap_or_clone(image);
+            let is_right = |made: &Made| (made.picture.width, made.picture.height) == size;
+            if let Some(made) = made.ok().filter(is_right) {
+                let image = Arc::unwrap_or_clone(made.picture);
                 tell.tell(News::Painted {
                     request: order.request,
                     picture: Picture { frame, image },
+                    has_gaps: made.has_gaps,
                 });
             }
         }
@@ -139,9 +146,9 @@ enum Read {
 }
 
 impl Source {
-    fn picture(&mut self, frame: usize, tell: &Teller) -> Option<Arc<Yuv>> {
+    fn picture(&mut self, frame: usize, tell: &Teller) -> Result<Arc<Yuv>, NoPicture> {
         if let Some(known) = self.held.get(frame) {
-            return known;
+            return known.ok_or(NoPicture::Never);
         }
         let near = |s: &Stream| (s.next..=s.next + WORTH_READING).contains(&frame);
         let mut stream = self.stream.take().filter(near);
@@ -159,13 +166,13 @@ impl Source {
                 None => Read::Ended,
             };
             match read {
-                Read::Found(picture) => return Some(picture),
-                Read::Stopped => return None,
+                Read::Found(picture) => return Ok(picture),
+                Read::Stopped => return Err(NoPicture::NotNow),
                 Read::Absent => break,
                 Read::Ended => {
                     self.failures += 1;
                     if self.failures > MOST_FAILURES {
-                        return None;
+                        return Err(NoPicture::NotNow);
                     }
                     if is_last_try {
                         break;
@@ -176,7 +183,7 @@ impl Source {
             }
         }
         self.held.add(frame, None);
-        None
+        Err(NoPicture::Never)
     }
 
     /// Do something that waits for ffmpeg.
@@ -232,6 +239,11 @@ impl Held {
         self.uses += 1;
         *used = self.uses;
         Some(picture.clone())
+    }
+
+    /// Try those again that could not be read.
+    fn forget_missing(&mut self) {
+        self.pictures.retain(|_, (_, picture)| picture.is_some());
     }
 
     fn add(&mut self, frame: usize, picture: Option<Arc<Yuv>>) {
@@ -303,7 +315,9 @@ mod tests {
         let mut told = vec![Vec::new()];
         for message in inbox {
             match message.what {
-                What::News(News::Painted { request, picture }) => {
+                What::News(News::Painted {
+                    request, picture, ..
+                }) => {
                     assert_eq!(request as usize + 1, told.len());
                     let last = told.last_mut().unwrap();
                     last.push((picture.frame, picture.image));
@@ -350,7 +364,7 @@ mod tests {
         let folder = tempfile::tempdir().unwrap();
         let broken = Effect::new("lamp", &"broken", || Box::new(|_, _| panic!("on purpose")));
         let small = Effect::new("lamp", &"small", || {
-            Box::new(|_, _| Some(Arc::new(Yuv::new(2, 2, vec![0; 6]).unwrap())))
+            Box::new(|_, _| Ok(Arc::new(Yuv::new(2, 2, vec![0; 6]).unwrap()).into()))
         });
         let orders = [
             (broken, [0, 0, 3]),
@@ -404,11 +418,16 @@ mod tests {
         std::fs::write(&video.path, b"nothing").unwrap();
         let (out, _inbox) = channel();
         let tell = Teller::new(Turn::default().next(), out, Arc::new(|| {}));
-        assert!(painter.source.picture(last, &tell).is_none());
+        assert_eq!(painter.source.picture(last, &tell), Err(NoPicture::Never));
         let failures = painter.source.failures;
         assert!(failures > 0);
-        assert!(painter.source.picture(last, &tell).is_none());
+        assert_eq!(painter.source.picture(last, &tell), Err(NoPicture::Never));
         assert_eq!(painter.source.failures, failures);
+        // Too much of that says nothing about the next one.
+        painter.source.failures = MOST_FAILURES;
+        assert_eq!(painter.source.picture(0, &tell), Err(NoPicture::NotNow));
+        painter.source.held.forget_missing();
+        assert!(painter.source.held.get(last).is_none());
     }
 
     #[test]

@@ -1,6 +1,6 @@
 //! The list of filters for the clip, as it is saved, and the pictures that it makes.
 
-use crate::model::{Effect, Maker, Session};
+use crate::model::{Effect, Maker, NoPicture, Session};
 use serde::{Deserialize, Serialize};
 use tracker_core::filters::{Chain, Clip, Filter, FilterError, Player};
 
@@ -8,6 +8,12 @@ pub const KEY: &str = "filtering";
 
 /// As many as can be on at once.
 const MOST: usize = 16;
+
+/// The memory that they may take, in bytes, besides the pictures kept ready to show and the
+/// originals. The core allows more, for a program that keeps none of those.
+const ROOM: f64 = 256e6;
+
+const TOO_LARGE: &str = "These filters need too much memory for a video of this size. Use fewer filters, or combine fewer frames.";
 
 /// One filter in the list.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -33,6 +39,14 @@ fn clip(session: &Session) -> Clip {
     }
 }
 
+fn check(filters: &[Filter], clip: Clip) -> Result<(), String> {
+    match Chain::new(filters, clip) {
+        Ok(chain) if chain.bytes() <= ROOM => Ok(()),
+        Ok(_) | Err(FilterError::TooMuchMemory) => Err(TOO_LARGE.into()),
+        Err(why) => Err(why.to_string()),
+    }
+}
+
 impl Changes {
     pub fn of(session: &Session) -> Result<Self, String> {
         let changes: Self = session.part(KEY)?;
@@ -46,14 +60,14 @@ impl Changes {
     }
 
     /// Those that are on have to work together, and any that is off by itself.
-    fn check(&self, clip: Clip) -> Result<(), FilterError> {
+    fn check(&self, clip: Clip) -> Result<(), String> {
         if self.all.len() > MOST {
-            return Err(FilterError::TooManyFilters);
+            return Err(FilterError::TooManyFilters.to_string());
         }
         for change in self.all.iter().filter(|change| !change.is_on) {
-            Chain::new(std::slice::from_ref(&change.filter), clip)?;
+            check(std::slice::from_ref(&change.filter), clip)?;
         }
-        Chain::new(&self.on(), clip).map(drop)
+        check(&self.on(), clip)
     }
 
     fn on(&self) -> Vec<Filter> {
@@ -73,7 +87,7 @@ impl Changes {
     }
 
     fn checked(self, session: &Session) -> Result<Self, String> {
-        self.check(clip(session)).map_err(|why| why.to_string())?;
+        self.check(clip(session))?;
         Ok(self)
     }
 
@@ -152,9 +166,12 @@ impl Changes {
 fn maker(filters: &[Filter], clip: Clip) -> Maker {
     let mut player = Chain::new(filters, clip).ok().map(Player::new);
     Box::new(move |frame, before| {
-        let player = player.as_mut()?;
-        let made = player.picture(frame, |frame| before(frame).ok_or(FilterError::NoFrame));
-        made.ok()
+        let player = player.as_mut().ok_or(NoPicture::Never)?;
+        let made = player.picture_with_gaps(frame, |frame| match before(frame) {
+            Err(NoPicture::Never) => Ok(None),
+            made => made.map(Some),
+        })?;
+        made.ok_or(NoPicture::Never)
     })
 }
 
@@ -164,7 +181,7 @@ mod tests {
     use crate::model::Makers;
     use crate::model::testing::{FRAMES, session};
     use std::sync::Arc;
-    use tracker_core::filters::{Background, Levels, Negative, Object, Strobe};
+    use tracker_core::filters::{Average, Background, Combine, Levels, Negative, Object, Strobe};
     use tracker_core::image::Yuv;
 
     fn levels(brightness: f64) -> Filter {
@@ -289,9 +306,9 @@ mod tests {
         let shown = |session: &Session| {
             let effect = Changes::effect(session).unwrap();
             let mut makers = Makers::new(&[effect]);
-            let made = makers.picture(5, &mut |_| Some(grey.clone())).unwrap();
-            assert!(makers.picture(6, &mut |_| None).is_none());
-            made.data[0]
+            let made = makers.picture(5, &mut |_| Ok(grey.clone().into())).unwrap();
+            assert!(makers.picture(6, &mut |_| Err(NoPicture::Never)).is_err());
+            made.picture.data[0]
         };
         // Black is 16 and white 235.
         assert_eq!(shown(&session), 251 - 100 + 20);
@@ -301,5 +318,48 @@ mod tests {
         assert_eq!(shown(&session), 251 - 100);
         Changes::turn(&mut session, 1, false).unwrap();
         assert!(Changes::effect(&session).is_none());
+    }
+
+    #[test]
+    fn frames_that_cannot_be_read_are_left_out_unless_they_may_still_come() {
+        let mut session = session();
+        let frames = 4;
+        let combine = Combine::Mean;
+        Changes::add(&mut session, Filter::Average(Average { frames, combine })).unwrap();
+        let (width, height) = (session.clip.width, session.clip.height);
+        let of = |value| Yuv::new(width, height, vec![value; Yuv::byte_len(width, height)]);
+        let mut makers = Makers::new(&[Changes::effect(&session).unwrap()]);
+        let mut make = |why| {
+            makers.picture(5, &mut |frame| match frame {
+                4 => Err(why),
+                _ => Ok(Arc::new(of(100 + 10 * (frame as u8 - 2)).unwrap()).into()),
+            })
+        };
+        // It is kept by nobody, or it would be shown later as if it were whole.
+        assert_eq!(make(NoPicture::NotNow).unwrap_err(), NoPicture::NotNow);
+        let made = make(NoPicture::Never).unwrap();
+        assert!(made.has_gaps);
+        // The mean of 100, 110 and 130.
+        assert_eq!(made.picture.data[0], 113);
+    }
+
+    #[test]
+    fn filters_that_would_fill_the_memory_are_refused() {
+        let mean = |frames| {
+            let combine = Combine::Mean;
+            [Filter::Average(Average { frames, combine })]
+        };
+        let clip = |width, height| Clip {
+            width,
+            height,
+            frames: 900,
+        };
+        assert_eq!(check(&mean(50), clip(1920, 1080)), Ok(()));
+        // A 4K picture takes 12.4 MB.
+        assert_eq!(check(&mean(15), clip(3840, 2160)), Ok(()));
+        for frames in [25, 50] {
+            let why = check(&mean(frames), clip(3840, 2160)).unwrap_err();
+            assert_eq!(why, TOO_LARGE);
+        }
     }
 }
