@@ -3,7 +3,7 @@
 #[allow(dead_code, reason = "not every test needs all that a person can do")]
 mod person;
 
-use eframe::egui::{Color32, Key, Modifiers, Pos2, Shape, Vec2};
+use eframe::egui::{Color32, Event, Key, Modifiers, PointerButton, Pos2, Shape, Vec2};
 use egui_kittest::kittest::{NodeT, Queryable};
 use person::sample::{go_to, graph_the_sample, open_sample};
 use person::{LAPTOP, LAPTOP_AT_200, Person, SMALLEST};
@@ -14,8 +14,8 @@ use tracker_core::project::Project;
 const SIZES: [Vec2; 3] = [SMALLEST, LAPTOP_AT_200, LAPTOP];
 
 /// Of the first three forces, and of their sum.
-const FIRST: Color32 = Color32::from_rgb(0x7C, 0xCB, 0xFF);
-const SECOND: Color32 = Color32::from_rgb(0xFF, 0x9A, 0x55);
+const FIRST: Color32 = Color32::from_rgb(0x5F, 0xD6, 0xA6);
+const SECOND: Color32 = Color32::from_rgb(0xBE, 0xA2, 0xFF);
 const SUM: Color32 = Color32::WHITE;
 
 const START: Point = Point::new(320.0, 200.0);
@@ -374,6 +374,64 @@ fn it_can_be_put_away_and_hides_nothing_to_click() {
         click(&mut person, &format!("Delete force {number}"));
     }
     assert!(tips(&person, FIRST).is_empty());
+}
+
+/// Another tool has places of its own to click.
+#[test]
+fn it_is_not_drawn_while_another_tool_is_in_use() {
+    let mut person = begin(LAPTOP);
+    assert!(!is_on(&person, "Fit the picture"));
+    draw_two(&mut person);
+    assert!(is_on(&person, "Fit the picture"));
+    person.press_with(Modifiers::COMMAND, Key::T);
+    person.type_text("protractor");
+    person.press(Key::Enter);
+    assert_eq!(person.session().in_hand(), Some("protractor"));
+    assert!(tips(&person, FIRST).is_empty() && tips(&person, SUM).is_empty());
+    person.press(Key::Escape);
+    assert_eq!(tips(&person, FIRST).len(), 1);
+}
+
+fn is_on(person: &Person<'_>, name: &str) -> bool {
+    let button = person.window.get_by_label(name);
+    !button.accesskit_node().is_disabled()
+}
+
+/// The steps of a slow hand are smaller than the rounding of what is saved.
+#[test]
+fn a_slow_drag_goes_as_far_as_a_quick_one() {
+    let mut person = begin(LAPTOP);
+    draw_two(&mut person);
+    // So short that a pixel is worth a whole newton and more.
+    for _ in 0..4 {
+        click(&mut person, "Shorter arrows");
+    }
+    fill(&mut person, "Size of force 2", "80");
+    let from = handle(&person, "Tip of force 2");
+    let tip = tips(&person, SECOND)[0];
+    let button = |pos, pressed| Event::PointerButton {
+        pos,
+        button: PointerButton::Primary,
+        pressed,
+        modifiers: Modifiers::NONE,
+    };
+    let to = |n: usize| from + Vec2::new(0.3 * n as f32, 0.0);
+    let moves = (1..=200).map(|n| Event::PointerMoved(to(n)));
+    let start = [Event::PointerMoved(from), button(from, true)];
+    for event in start
+        .into_iter()
+        .chain(moves)
+        .chain([button(to(200), false)])
+    {
+        person.window.event(event);
+        person.window.step();
+    }
+    person.look();
+    let moved = tips(&person, SECOND)[0] - tip;
+    assert!(
+        (moved.x - 60.0).abs() < 8.0 && moved.y.abs() < 3.0,
+        "{moved:?}"
+    );
 }
 
 #[test]

@@ -438,3 +438,56 @@ fn nothing_is_worked_out_twice() {
     session.undo();
     assert!(!Rc::ptr_eq(&first, &tool.view(&session, 0).unwrap()));
 }
+
+#[test]
+fn sums_keep_every_place_that_was_typed() {
+    let mut session = session();
+    let mut tool = drawn(&mut session, &[(400.0, 200.0), (380.0, 200.0)]);
+    let mut says = |a: &str, b: &str| {
+        typed(&mut tool, &mut session, 1, Field::Size, a);
+        typed(&mut tool, &mut session, 2, Field::Size, b);
+        let view = View::of(&session, 0).unwrap();
+        let sum = view.sum.as_ref().unwrap();
+        words::size(&view, sum, "N").replace('\u{a0}', " ")
+    };
+    assert_eq!(says("15000", "12"), "Sum: 15012 N at 0°");
+    assert_eq!(says("1234567", "0.25"), "Sum: 1234567.25 N at 0°");
+    assert_eq!(says("0.1", "0.2"), "Sum: 0.3 N at 0°");
+    typed(&mut tool, &mut session, 2, Field::Direction, "90");
+    let view = View::of(&session, 0).unwrap();
+    let parts = words::parts(&view, view.sum.as_ref().unwrap(), "N");
+    assert_eq!(
+        parts.replace('\u{a0}', " "),
+        "Along x: 0.1 N\nAlong y: 0.2 N"
+    );
+}
+
+#[test]
+fn a_new_unit_takes_the_old_uncertainty_away() {
+    let mut session = session();
+    let mut tool = drawn(&mut session, &[(400.0, 200.0)]);
+    typed(&mut tool, &mut session, 1, Field::Half, "0.2");
+    // The same unit again changes nothing.
+    typed(&mut tool, &mut session, 1, Field::Size, "5 N");
+    assert_eq!(diagram(&session).all[0].half, Some(0.2));
+    assert_eq!(tool.problem, None);
+    typed(&mut tool, &mut session, 1, Field::Size, "0.005 kN");
+    let force = diagram(&session).all[0].clone();
+    assert_eq!((force.unit.as_str(), force.half), ("kN", None));
+    assert!(tool.problem.unwrap().contains("type the ± again"));
+}
+
+#[test]
+fn no_scale_makes_a_force_that_cannot_be_read_again() {
+    for length in [*steps::RANGE.start(), *steps::RANGE.end()] {
+        let mut session = session();
+        let mut tool = Forces::default();
+        tool.edit(&mut session, "", |d| d.length = Some(length));
+        tool.add(&mut session, 0, START, Point::new(400.0, 200.0));
+        assert!(tool.problem.as_ref().unwrap().contains("out of range"));
+        let view = tool.view(&session, 0).unwrap();
+        tool.add_usual(&mut session, &view);
+        assert_eq!(tool.problem, None);
+        assert_eq!(diagram(&session).all.len(), 1);
+    }
+}

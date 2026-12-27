@@ -16,6 +16,9 @@ const LONGEST_UNIT: usize = 12;
 /// What a size may be, in its unit.
 pub const SIZES: std::ops::RangeInclusive<f64> = 1e-9..=1e9;
 
+pub const OUT_OF_RANGE: &str =
+    "At this scale that size is out of range. Change the length of the arrows first.";
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Force {
@@ -216,6 +219,9 @@ impl Diagram {
         start: Point,
         (size, turn): (f64, f64),
     ) -> Result<(), String> {
+        if !SIZES.contains(&size) {
+            return Err(OUT_OF_RANGE.into());
+        }
         let last = self.all.last().map_or(0, |force| force.number);
         let number = last.checked_add(1).filter(|_| self.all.len() < MOST);
         let number = number.ok_or("There is no room for more forces. Delete one first.")?;

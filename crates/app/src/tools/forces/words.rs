@@ -14,13 +14,33 @@ fn tied(text: &str) -> String {
     text.replace(' ', "\u{a0}")
 }
 
-/// With a ± only if there is one. Without, four figures are enough for any drawing.
-fn number(value: Measured, unit: &str) -> String {
-    let short = |value: f64| format!("{value:.3e}").parse().unwrap_or(value);
-    match value.sigma > 0.0 {
-        true => told(value, unit),
-        false => told(Measured::new(short(value.value), 0.0), unit),
+/// How many decimals the finest of these sizes has.
+fn places(view: &View) -> i32 {
+    let decimals = |size: f64| size.to_string().split_once('.').map_or(0, |(_, d)| d.len());
+    let all = view.shown.iter().map(|one| decimals(one.force.size));
+    all.max().unwrap_or(0) as i32
+}
+
+/// With a ± only if there is one. Without, four figures are enough for any drawing, but
+/// nothing that was typed is cut.
+fn number(value: Measured, unit: &str, places: i32) -> String {
+    let size = value.value.abs();
+    if value.sigma > 0.0 || size != 0.0 && !(1e-3..1e9).contains(&size) {
+        return told(value, unit);
     }
+    let first = if size > 0.0 {
+        size.log10().floor() as i32
+    } else {
+        0
+    };
+    // Past twelve figures there may be some that the computer made up.
+    let places = places.max(3 - first).min(11 - first).max(0) as usize;
+    let text = format!("{:.places$}", value.value);
+    let text = match text.contains('.') {
+        true => text.trim_end_matches('0').trim_end_matches('.'),
+        false => &text,
+    };
+    format!("{text} {unit}").replace('-', "\u{2212}")
 }
 
 fn degrees(angle: Measured) -> String {
@@ -34,16 +54,18 @@ fn degrees(angle: Measured) -> String {
     }
 }
 
-pub fn size(sum: &Sum, unit: &str) -> String {
-    let size = tied(&number(sum.size, &tidy_unit(unit)));
+pub fn size(view: &View, sum: &Sum, unit: &str) -> String {
+    let size = tied(&number(sum.size, &tidy_unit(unit), places(view)));
     match sum.direction {
         Some(angle) => format!("Sum: {size} at {}", tied(&degrees(angle))),
         None => format!("Sum: {size}"),
     }
 }
 
-pub fn parts(sum: &Sum, unit: &str) -> String {
-    let [x, y] = sum.parts.map(|part| tied(&number(part, &tidy_unit(unit))));
+pub fn parts(view: &View, sum: &Sum, unit: &str) -> String {
+    let [x, y] = sum
+        .parts
+        .map(|part| tied(&number(part, &tidy_unit(unit), places(view))));
     format!("Along x: {x}\nAlong y: {y}")
 }
 
@@ -100,7 +122,7 @@ pub fn scale(session: &Session, view: &View) -> String {
         true => "1 of each unit".to_owned(),
         false => tied(&format!("1 {}", tidy_unit(unit))),
     };
-    let pixels = tied(&number(Measured::new(view.length, 0.0), "px"));
+    let pixels = tied(&number(Measured::new(view.length, 0.0), "px", 0));
     let calibration = &session.project().calibration;
     let Some(Ok(plane)) = view.plane.as_ref().filter(|_| calibration.scale.is_some()) else {
         return format!("{one} is drawn {pixels} long.");

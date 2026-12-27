@@ -14,15 +14,16 @@ pub const BEYOND: f32 = 13.0;
 
 /// Light ones that differ in brightness as well, for people who see some colours alike. All
 /// have dark edges, so they are the same in the light and the dark look, as the video is.
-/// The names tell them apart without any colour.
+/// The names tell them apart without any colour. None is one that the arrows of the measured
+/// motion have, as both can be on the video.
 pub fn colour(number: u32) -> Color32 {
     const ALL: [Color32; 6] = [
-        Color32::from_rgb(0x7C, 0xCB, 0xFF),
-        Color32::from_rgb(0xFF, 0x9A, 0x55),
-        Color32::from_rgb(0xF5, 0xE6, 0x5C),
-        Color32::from_rgb(0xF2, 0x9A, 0xD0),
         Color32::from_rgb(0x5F, 0xD6, 0xA6),
-        Color32::from_rgb(0xC4, 0xB0, 0xFF),
+        Color32::from_rgb(0xBE, 0xA2, 0xFF),
+        Color32::from_rgb(0xC3, 0xEA, 0x5A),
+        Color32::from_rgb(0xFF, 0x7F, 0x7F),
+        Color32::from_rgb(0x3F, 0xE0, 0xE6),
+        Color32::from_rgb(0xDD, 0xBB, 0x8E),
     ];
     ALL[(number.max(1) - 1) as usize % ALL.len()]
 }

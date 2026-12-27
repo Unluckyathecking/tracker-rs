@@ -4,7 +4,7 @@
 //! picture. So a right angle between two forces is one on the real surface, also if the
 //! camera saw that at a slant.
 
-use super::model::{Diagram, Force, SIZES};
+use super::model::{Diagram, Force, OUT_OF_RANGE, SIZES};
 use super::sum::{Part, Sum};
 use crate::model::Session;
 use tracker_core::calibration::Mapping;
@@ -101,7 +101,7 @@ impl Plane {
         let turn = to_place(by.y.atan2(by.x).to_degrees(), (1.0 / pixels).to_degrees());
         let turn = turn.rem_euclid(360.0);
         if !SIZES.contains(&size) {
-            return Err("At this scale that size is out of range. Change the scale first.".into());
+            return Err(OUT_OF_RANGE.into());
         }
         Ok(Some((size, if turn >= 360.0 { 0.0 } else { turn })))
     }

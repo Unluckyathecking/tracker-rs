@@ -51,30 +51,39 @@ impl Sum {
         let middle = 0.5 * (xx + yy);
         let off = (0.5 * (xx - yy)).hypot(xy);
         let most = middle + off;
-        let direction = direction(sum, (xx, xy, yy), (most, (middle - off).max(0.0)));
-        let square = match direction {
-            Some(_) => {
-                let (cos, sin) = (sum.x / size, sum.y / size);
-                cos * cos * xx + 2.0 * sin * cos * xy + sin * sin * yy
-            }
-            // Which way it is out matters then, and nobody knows it.
-            None => most,
-        };
+        let least = (middle - off).max(0.0);
+        // Whether nothing at all lies inside the ellipse. One without a width is a line.
+        let is_flat = least <= 1e-12 * most;
+        let across = xx * sum.y.powi(2) - 2.0 * xy * sum.x * sum.y + yy * sum.x.powi(2);
+        let holds_nothing = !is_flat && across <= BOTH * BOTH * most * least;
+        let half = out(sum, (xx, xy, yy), if holds_nothing { BOTH } else { 1.0 });
         Self {
             parts: [told(sum.x, xx), told(sum.y, yy)],
-            size: told(size, square),
-            direction,
+            size: Measured::new(size, half / HALF),
+            direction: direction(sum, (xx, xy, yy)).filter(|_| !holds_nothing),
         }
     }
 }
 
+/// How far the size of the sum could be from what it seems: that of the nearest and of the
+/// furthest point of the ellipse. An error across a small sum makes it longer, so the share
+/// of the errors along it would not do.
+fn out(sum: Point, (xx, xy, yy): (f64, f64, f64), scale: f64) -> f64 {
+    const PARTS: u32 = 360;
+    let side = xx.sqrt();
+    let slant = if side > 0.0 { xy / side } else { 0.0 };
+    let rest = (yy - slant * slant).max(0.0).sqrt();
+    let sizes = (0..PARTS).map(|n| {
+        let (sin, cos) = (f64::from(n) / f64::from(PARTS) * std::f64::consts::TAU).sin_cos();
+        let by = Point::new(side * cos, slant * cos + rest * sin);
+        (sum + by * scale).length() - sum.length()
+    });
+    sizes.map(f64::abs).fold(0.0, f64::max)
+}
+
 /// With the interval of Fieller (1954) for two numbers that are both uncertain. There is
-/// none if the sum could as well be nothing.
-fn direction(
-    sum: Point,
-    (xx, xy, yy): (f64, f64, f64),
-    (most, least): (f64, f64),
-) -> Option<Measured> {
+/// none if the sum could as well be nothing along its own line.
+fn direction(sum: Point, (xx, xy, yy): (f64, f64, f64)) -> Option<Measured> {
     let size = sum.length();
     if size == 0.0 {
         return None;
@@ -84,12 +93,7 @@ fn direction(
     let across = (sin * sin * xx - 2.0 * sin * cos * xy + cos * cos * yy).max(0.0);
     let both = sin * cos * (yy - xx) + (cos * cos - sin * sin) * xy;
     let rest = size * size - along;
-    // Whether nothing at all lies inside the ellipse. One without a width is a line, which
-    // `rest` is enough for.
-    let area = most * least;
-    let is_flat = least <= 1e-12 * most;
-    let holds_nothing = !is_flat && size * size * across <= BOTH * BOTH * area;
-    if rest <= 0.0 || holds_nothing {
+    if rest <= 0.0 {
         return None;
     }
     let root = (both * both + rest * across).sqrt();
@@ -160,9 +164,46 @@ mod tests {
         assert_eq!(found.direction.unwrap().sigma, 0.0);
         // Across the first, the second only turns the sum.
         let found = sum(&[(100.0, None, 0.0), (1e-6, Some(1.0), 90.0)]);
-        assert!(found.size.sigma < 1e-6);
+        let half = found.size.sigma * HALF;
+        assert!((half - 0.005).abs() < 1e-4, "{half}");
         let half = found.direction.unwrap().sigma * HALF;
         assert!((half - 0.01_f64.to_degrees()).abs() < 1e-3, "{half}");
+    }
+
+    /// An error across a small sum can only make it longer, and it is seldom small.
+    #[test]
+    fn a_small_sum_of_large_forces_is_not_told_too_well() {
+        let mut noise = Noise::new(5);
+        // Two that nearly cancel, and a small one across them.
+        for (halves, small) in [
+            ([2.0, 0.0, 0.0], 2.0),
+            ([1.0, 1.0, 0.1], 2.0),
+            ([1.0, 1.0, 1.0], 0.0),
+        ] {
+            let real: [(f64, f64); 3] = [(10.0, 270.0), (10.0, 90.0), (small, 0.0)];
+            let real: Vec<Part> = (0..3)
+                .map(|n| (real[n].0, Some(halves[n]), real[n].1.to_radians()))
+                .collect();
+            let truth = Sum::of(&real).size.value;
+            let is_in = |_: &u32| {
+                let out: Vec<Part> = real
+                    .iter()
+                    .map(|(size, half, way)| {
+                        (size + half.unwrap() / HALF * noise.gaussian(), *half, *way)
+                    })
+                    .collect();
+                let found = Sum::of(&out).size;
+                (found.value - truth).abs() <= HALF * found.sigma + 1e-9
+            };
+            let share = (0..4000).filter(is_in).count() as f64 / 4000.0;
+            assert!(share > 0.93, "{halves:?}: {share}");
+        }
+        let found = sum(&[
+            (10.0, Some(2.0), 270.0),
+            (10.0, None, 90.0),
+            (2.0, None, 0.0),
+        ]);
+        assert!(near(found.size.sigma * HALF, 8f64.sqrt() - 2.0));
     }
 
     /// Of many sums that are a little out, as many are within ± as it says.

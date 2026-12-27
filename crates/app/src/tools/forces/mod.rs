@@ -41,6 +41,16 @@ struct Typed {
     refused: Option<String>,
 }
 
+/// A tip that is being dragged. What is saved of it is rounded, and a slow drag would never
+/// get past the rounding.
+#[derive(Clone, Copy)]
+struct Held {
+    number: u32,
+    tip: Point,
+    /// The size and the turn that came of it, to notice any other change.
+    drawn: (f64, f64),
+}
+
 #[derive(Default)]
 pub struct Forces {
     typed: Vec<Typed>,
@@ -48,6 +58,7 @@ pub struct Forces {
     first: Option<Point>,
     /// The force that is being dragged out, from its start to the pointer.
     draft: Option<(Point, Point)>,
+    held: Option<Held>,
     /// Whether new forces are for the frame on show only.
     is_only_here: bool,
     /// Why the last change was not made.
@@ -94,7 +105,11 @@ impl Typed {
             Field::Size => {
                 let (size, unit) = typed::size(text)?;
                 force.size = size;
-                force.unit = unit.unwrap_or(std::mem::take(&mut force.unit));
+                if let Some(unit) = unit.filter(|unit| *unit != force.unit) {
+                    // The ± was in the old one.
+                    force.half = None;
+                    force.unit = unit;
+                }
             }
             Field::Half => force.half = typed::half(text, &force.unit)?,
             // It is not a text by itself. See `put`.
@@ -107,7 +122,16 @@ impl Typed {
 impl Forces {
     fn take_all(&mut self, session: &mut Session) {
         self.typed.sort_by_key(|typed| typed.into);
+        let before = Diagram::of(session).unwrap_or_default().all;
         self.typed.retain_mut(|typed| !typed.take(session));
+        let after = Diagram::of(session).unwrap_or_default().all;
+        // Only a new unit beside the size takes a ± away. An emptied box needs no word.
+        let is_lost = |(old, new): (&Force, &Force)| {
+            old.half.is_some() && new.half.is_none() && old.unit != new.unit
+        };
+        if before.iter().zip(&after).any(is_lost) {
+            self.problem = Some("The unit is another one now, so type the ± again in it.".into());
+        }
     }
 
     /// The diagram of a frame. Nothing if what is saved cannot be used.
@@ -171,6 +195,7 @@ impl Forces {
         let mark = session.object().marks.get(&frame).map(|mark| mark.pixel);
         let from = mark.unwrap_or(Point::new(w / 2.0, h / 2.0));
         let size = steps::round(0.2 * w.min(h) / view.length);
+        let size = size.clamp(*model::SIZES.start(), *model::SIZES.end());
         // Down first, as that is where most diagrams begin.
         let way = [270.0, 90.0, 0.0, 180.0][view.shown.len() % 4];
         let drawn = (size, model::turn(session, way));
@@ -203,10 +228,19 @@ impl Forces {
             let number = one.force.number;
             let grip = canvas.handle(&format!("Tip of force {number}"), place);
             if let (Some(to), Ok(plane)) = (grip.to, plane) {
-                let tip = to - (place - real);
+                let drawn = (one.force.size, one.force.turn);
+                let is_same = |held: &Held| (held.number, held.drawn) == (number, drawn);
+                let from = self.held.filter(is_same).map_or(real, |held| held.tip);
+                let tip = from + (to - place);
                 self.drag_tip(session, plane, one.tail, tip, (number, view.length));
+                let drawn = Diagram::of(session).ok().and_then(|mut diagram| {
+                    let force = diagram.get(number)?;
+                    Some((force.size, force.turn))
+                });
+                self.held = drawn.map(|drawn| Held { number, tip, drawn });
             }
             if grip.is_let_go {
+                self.held = None;
                 session.settle();
             }
         }
@@ -430,8 +464,8 @@ impl Forces {
         let unit = &first.force.unit;
         match &view.sum {
             Ok(sum) => {
-                ui.label(RichText::new(words::size(sum, unit)).strong());
-                ui.label(words::parts(sum, unit));
+                ui.label(RichText::new(words::size(view, sum, unit)).strong());
+                ui.label(words::parts(view, sum, unit));
                 if let Some(about) = words::about_sum(view, sum) {
                     ui.label(RichText::new(about).size(13.0));
                 }
@@ -452,7 +486,8 @@ impl Forces {
                     self.edit(session, "length of the arrows", |d| d.length = Some(to));
                 }
             }
-            if is_meant(&ui.button("Fit the picture")) {
+            let fit = ui.add_enabled(!view.shown.is_empty(), Button::new("Fit the picture"));
+            if is_meant(&fit) {
                 match fitting(session, view) {
                     Some(to) => self.edit(session, "length of the arrows", |d| d.length = Some(to)),
                     None => {
@@ -611,8 +646,8 @@ impl Plugin for Forces {
     }
 
     fn paint(&mut self, canvas: &Canvas<'_>, session: &mut Session) {
-        // They would be in the way of what has to be clicked.
-        let is_free = matches!(session.aim(), Aim::Nothing | Aim::InHand);
+        // They would be in the way of what has to be clicked, also for another tool.
+        let is_free = canvas.is_active || session.aim() == Aim::Nothing;
         let Some(frame) = canvas.frame.filter(|_| is_free) else {
             return;
         };
