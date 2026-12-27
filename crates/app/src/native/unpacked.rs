@@ -175,7 +175,15 @@ fn numbered(video: &Path, number: usize) -> String {
 /// Copy a file to where there is none. After an error there is none either.
 fn copy_new(from: &Path, to: &Path, stop: &Stop) -> io::Result<()> {
     let mut read = File::open(from)?;
-    let mut file = File::create_new(to)?;
+    let mut file = File::create_new(to).map_err(|why| {
+        // Windows only says that it may not when a folder has the name.
+        let is_folder = fs::symlink_metadata(to).is_ok_and(|about| about.is_dir());
+        if is_folder {
+            io::ErrorKind::AlreadyExists.into()
+        } else {
+            why
+        }
+    })?;
     let copied = copy(&mut read, &mut file, stop).and_then(|()| flush(&file));
     drop(file);
     copied.inspect_err(|_| {
