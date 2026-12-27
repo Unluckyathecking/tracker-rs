@@ -31,9 +31,10 @@ use view::Pose;
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Fix {
     pub centre: Point,
-    /// From how well the two pictures match. It tends to be low by a factor of two
-    /// or three, because scenery behind the rim misleads evenly, so derivatives
-    /// and fits rescale it to the scatter they see. It leaves out errors shared by
+    /// From how well the two pictures match, widened by what trials showed that to
+    /// miss. On made-up clips the error was within it in about 80 % of places and
+    /// within twice it in 95 %, less in heavily coded ones and before scenery, so
+    /// derivatives and fits still go by the scatter they see. It leaves out errors shared by
     /// the whole track, such as scenery in the clicked view (about 0.02 px in
     /// tests) or a click off the centre of something that turns.
     pub cov: Cov2,
@@ -124,8 +125,11 @@ const OTHER_SIZE: f64 = std::f64::consts::LN_2;
 const MOVED_APART: f64 = 1.5;
 const BORNE_OUT: f64 = 1.0;
 
-/// Worst standard uncertainty accepted, in pixels.
-const MAX_SIGMA: f64 = 1.0;
+/// Worst standard uncertainty accepted, in pixels. By brightness it is stated three times as
+/// large as the misfit shows, and a limit of 1 would lose small fast balls that were found
+/// rightly.
+const MAX_SIGMA: f64 = 3.0;
+const MAX_SIGMA_IN_COLOUR: f64 = 1.0;
 
 /// How far a place is from where something may have got to since it was seen at
 /// `from`: anywhere between staying put and moving as the followed object did. An
@@ -450,11 +454,16 @@ impl Tracker {
         let foreseen = (expected.size / self.known.pose.size).ln().abs();
         let sudden = foreseen + (RESIZING * pictures).min(0.25);
         let resized = (fix.size / expected.size).ln().abs() > sudden;
+        let vague = if self.object.plane == 0 {
+            MAX_SIGMA
+        } else {
+            MAX_SIGMA_IN_COLOUR
+        };
         if fix.score < needed || resized {
             Err(Miss::Unlike)
         } else if self.at_edge(image, pose) {
             Err(self.edge())
-        } else if fix.cov.sigma_max() > MAX_SIGMA {
+        } else if fix.cov.sigma_max() > vague {
             Err(Miss::Vague)
         } else {
             Ok(sight)

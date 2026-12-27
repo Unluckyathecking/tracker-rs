@@ -43,15 +43,24 @@ pub struct Pattern {
     columns: Vec<[f32; UNKNOWNS]>,
     /// Every sample trusted alike.
     all: Trust,
+    /// As `all`, but it cannot turn. For a plain ball in brightness.
+    held: Option<Trust>,
     /// Cut from a colour plane.
     is_colour: bool,
-    /// Middle of a round outline, if it has one and is cut from a colour plane.
+    /// Middle of a round outline, if it has one. In brightness only if the ball is plain.
     pivot: Option<Point>,
 }
 
-/// Error of a place in a colour plane that leaves nothing in the misfit, in pixels, as when
-/// coding moves the whole outline. Found by trial.
-const UNSEEN: f64 = 0.02;
+/// Error of a place that leaves nothing in the misfit, in pixels, as when coding moves the
+/// whole outline or repeats a picture. Found by trial, in a colour plane and in brightness.
+const UNSEEN_IN_COLOUR: f64 = 0.02;
+const UNSEEN: f64 = 0.01;
+
+/// How many times larger the variance of a place in brightness is than the misfit shows, from
+/// linked noise, scenery, blur and coding together. Found by trial on clips from raw to heavily
+/// coded: a little too much for raw ones, a little too small for heavily coded ones. Few samples
+/// need no more of it.
+const WIDENING: f64 = 3.0 * 3.0;
 
 /// Where the middle of a round outline is. Its slopes all point at it, so turning the object
 /// about it changes nothing there. `None` if there is no such outline near the drawn one.
@@ -99,6 +108,104 @@ fn middle_of_outline(offsets: &[Point], slopes: &[(f32, f32)], radius: f64) -> O
     (is_round && middle.length() <= FAR * radius).then_some(middle)
 }
 
+/// Where the middle of a plain ball is in brightness. `None` if it shows a mark by which it can
+/// be seen to turn, or has no clear outline.
+///
+/// The rule for colour is of no use here. Shading and scenery at the outline make it miss half
+/// of the plain balls, and it takes a ball with a spot inside a clean outline for a plain one.
+fn middle_of_plain(offsets: &[Point], slopes: &[(f32, f32)], radius: f64) -> Option<Point> {
+    /// The outline is sought this near the drawn one at first, as a share of the radius.
+    const NEAR: f64 = 0.25;
+    /// And then this near the one found, as a share of the radius and at least in pixels.
+    const NARROW: (f64, f64) = (0.1, 2.0);
+    const ROUNDS: usize = 3;
+    /// A circle further off its middle was not drawn round this outline.
+    const FAR: f64 = 0.3;
+    /// How much of the slopes at the outline may point past the middle. Found by trial.
+    const ASTRAY: f64 = 0.03;
+    /// Only what is well inside the outline tells of marks.
+    const INSIDE: f64 = 0.85;
+    /// How strong slopes round the middle may be on average, beyond what noise has everywhere,
+    /// as a share of those at the outline, squared. A mark shows less on a small ball, in pixels,
+    /// and one that turns must not be held. Found by trial.
+    const MARKED: f64 = 0.002;
+    const MARKED_SMALL: f64 = 0.001;
+    const SMALL: f64 = 10.0;
+    const FEWEST: usize = 5;
+    /// Spread of a normal curve over its median distance from the middle.
+    const TO_SIGMA: f64 = 1.4826;
+
+    let all = || {
+        let slopes = slopes.iter().map(|(x, y)| (f64::from(*x), f64::from(*y)));
+        offsets.iter().copied().zip(slopes)
+    };
+    let past = |from: Point, (x, y): (f64, f64)| from.x * y - from.y * x;
+    let (mut middle, mut out, mut astray) = (Point::default(), radius, 0.0);
+    for round in 0..ROUNDS {
+        let band = if round == 0 {
+            NEAR * radius
+        } else {
+            (NARROW.0 * radius).max(NARROW.1)
+        };
+        // Steep slopes belong to the outline, faint ones to scenery and noise.
+        let rim: Vec<(Point, (f64, f64), f64)> = all()
+            .filter(|(o, _)| (o.distance(middle) - out).abs() <= band)
+            .map(|(o, (x, y))| (o, (x, y), x * x + y * y))
+            .collect();
+        // Least squares for the place that the lines along all slopes pass closest to.
+        let (mut xx, mut xy, mut yy, mut right) = (0.0, 0.0, 0.0, Point::default());
+        for (o, (x, y), steep) in &rim {
+            (xx, xy, yy) = (xx + steep * x * x, xy + steep * x * y, yy + steep * y * y);
+            right = right + Point::new(*y, -*x) * (steep * past(*o, (*x, *y)));
+        }
+        let spread = xx * yy - xy * xy;
+        if spread <= 1e-6 * (xx + yy).powi(2) {
+            return None;
+        }
+        middle = Point::new(
+            (xx * right.x + xy * right.y) / spread,
+            (xy * right.x + yy * right.y) / spread,
+        );
+        if middle.length() > FAR * radius {
+            return None;
+        }
+        let total = xx + yy;
+        let mean = |f: &dyn Fn(Point, (f64, f64)) -> f64| {
+            let sum: f64 = rim
+                .iter()
+                .map(|(o, s, steep)| steep * f(*o - middle, *s))
+                .sum();
+            sum / total
+        };
+        out = mean(&|from, (x, y)| (x * x + y * y) * from.length());
+        astray = mean(&|from, slope| {
+            past(from, slope).powi(2) / from.length().powi(2).max(f64::MIN_POSITIVE)
+        });
+    }
+    if astray >= ASTRAY {
+        return None;
+    }
+    // The slopes round the middle are what a turn shows in.
+    let mut round: Vec<f64> = all()
+        .map(|(o, slope)| (o - middle, slope))
+        .filter(|(from, _)| from.length() < INSIDE * out && from.length() > 0.0)
+        .map(|(from, slope)| (past(from, slope) / from.length()).abs())
+        .collect();
+    if round.len() < FEWEST {
+        return None;
+    }
+    let mean = round.iter().map(|r| r * r).sum::<f64>() / round.len() as f64;
+    let half = round.len() / 2;
+    let typical = TO_SIGMA * *round.select_nth_unstable_by(half, f64::total_cmp).1;
+    let (steep, count) = all()
+        .filter(|(o, _)| (o.distance(middle) - out).abs() < 1.0)
+        .fold((0.0, 0.0), |(sum, n), (_, (x, y))| {
+            (sum + x * x + y * y, n + 1.0)
+        });
+    let marked = if radius < SMALL { MARKED_SMALL } else { MARKED };
+    ((mean - typical * typical).abs() * count < marked * steep).then_some(middle)
+}
+
 /// Weights for a shape. Scenery just outside the outline misleads, so an object
 /// with a pattern of its own is cut off at its outline. A plain one has nothing
 /// but its outline, so there reach past it, and allow for a size slightly wrong.
@@ -135,10 +242,17 @@ fn mask(offsets: &[Point], slopes: &[(f32, f32)], shape: Shape, step: f64) -> Ve
 struct Trust {
     weights: Vec<f32>,
     solve: Normal,
+    /// The object is not allowed to turn.
+    is_held: bool,
 }
 
 impl Trust {
-    fn new(columns: &[[f32; UNKNOWNS]], weights: Vec<f32>, radius: f64) -> Option<Self> {
+    fn new(
+        columns: &[[f32; UNKNOWNS]],
+        weights: Vec<f32>,
+        radius: f64,
+        is_held: bool,
+    ) -> Option<Self> {
         let mut upper = [[0.0f32; UNKNOWNS]; UNKNOWNS];
         for (c, w) in columns.iter().zip(&weights) {
             for (i, row) in upper.iter_mut().enumerate() {
@@ -159,8 +273,15 @@ impl Trust {
             let shows = normal[(k, k)] > HOLD * patterned;
             normal[(k, k)] += if shows { HOLD } else { 1e3 } * patterned;
         }
+        if is_held {
+            normal[(TURN, TURN)] += 1e9 * patterned;
+        }
         let solve = normal.cholesky()?.inverse();
-        Some(Self { weights, solve })
+        Some(Self {
+            weights,
+            solve,
+            is_held,
+        })
     }
 }
 
@@ -214,15 +335,23 @@ impl Pattern {
                 [light, 1.0, -sx, -sy, y * sx - x * sy, -(x * sx + y * sy)]
             })
             .collect();
+        let pivot = match shape {
+            Shape::Disc(radius) if is_colour => middle_of_outline(&offsets, &slopes, radius),
+            Shape::Disc(radius) => middle_of_plain(&offsets, &slopes, radius),
+            Shape::Block(_) => None,
+        };
+        let held = if pivot.is_some() && !is_colour {
+            Some(Trust::new(&columns, weights.clone(), radius, true)?)
+        } else {
+            None
+        };
         Some(Self {
             radius,
             side: (2 * half + 1) as usize,
-            all: Trust::new(&columns, weights, radius)?,
+            all: Trust::new(&columns, weights, radius, false)?,
+            held,
             is_colour,
-            pivot: match shape {
-                Shape::Disc(radius) if is_colour => middle_of_outline(&offsets, &slopes, radius),
-                _ => None,
-            },
+            pivot,
             offsets,
             columns,
         })
@@ -233,25 +362,47 @@ impl Pattern {
     }
 
     /// Slide, turn, resize and relight the pattern until it matches best.
+    ///
+    /// Nothing shows whether a plain ball turns, so it is held. What seems to be a turn is noise,
+    /// and would swing a point beside the middle round it. Only where it then matches badly, as
+    /// when a streak changes its direction, may it turn.
     pub fn fit(&self, crop: &Crop, from: Pose) -> Option<Match> {
+        /// A match worse than this, or with a size more different than this, is tried again.
+        /// Found by trial: blurred balls of 6 to 9 pixels are lost otherwise.
+        const GOOD: f64 = 0.95;
+        const SAME_SIZE: f64 = 0.01;
+        let Some(held) = &self.held else {
+            return self.fit_with(crop, from, &self.all);
+        };
+        let upright = Pose { angle: 0.0, ..from };
+        let still = self.fit_with(crop, upright, held);
+        let is_good =
+            |m: &Match| m.score > GOOD && (m.pose.size / from.size).ln().abs() < SAME_SIZE;
+        if still.as_ref().is_some_and(is_good) {
+            return still;
+        }
+        let free = self.fit_with(crop, from, &self.all);
+        match (still, free) {
+            (Some(still), Some(free)) if free.score <= still.score => Some(still),
+            (still, free) => free.or(still),
+        }
+    }
+
+    fn fit_with(&self, crop: &Crop, from: Pose, all: &Trust) -> Option<Match> {
         const STEPS: usize = 20;
         const CAREFUL_STEPS: usize = 10;
         const SETTLED: f64 = 1e-3;
         let mut pose = from;
         for _ in 0..STEPS {
             let last = pose;
-            pose = self.improve(
-                last,
-                from,
-                &self.explain(&self.sample(crop, last), &self.all),
-            )?;
+            pose = self.improve(last, from, &self.explain(&self.sample(crop, last), all))?;
             if pose.centre.distance(last.centre) < 10.0 * SETTLED {
                 break;
             }
         }
         // Scenery behind the rim, glints and anything in front do not move with
         // the object. Now that it nearly fits, give them less say.
-        let mut trust = self.judge_samples(&self.sample(crop, pose), &self.all)?;
+        let mut trust = self.judge_samples(&self.sample(crop, pose), all)?;
         for _ in 0..CAREFUL_STEPS {
             let last = pose;
             let seen = self.sample(crop, last);
@@ -348,7 +499,7 @@ impl Pattern {
             .zip(&self.all.weights)
             .map(|(e, w)| w / (1.0 + (e / scale).powi(2)))
             .collect();
-        Trust::new(&self.columns, weights, self.radius)
+        Trust::new(&self.columns, weights, self.radius, trust.is_held)
     }
 
     fn report(&self, crop: &Crop, pose: Pose, trust: &Trust) -> Match {
@@ -374,10 +525,9 @@ impl Pattern {
 
     /// How far the misfit at each pixel pushes the position, summed allowing for
     /// neighbouring misfits being alike (White 1980; Conley 1999). Averaging the
-    /// pushes over 3 x 3 before squaring counts pairs up to two pixels apart.
-    ///
-    /// In a colour plane the average is over 5 x 5, [`widening`](Self::widening) allows for
-    /// what that misses, and [`UNSEEN`] for what no misfit shows.
+    /// pushes over 5 x 5 before squaring counts pairs up to four pixels apart.
+    /// [`widening`](Self::widening) allows for what that misses, and [`UNSEEN`] for what no
+    /// misfit shows.
     fn position_cov(&self, misfit: &[f32], gain: f64, trust: &Trust) -> Cov2 {
         let row = |k: usize| -> [f32; UNKNOWNS] {
             std::array::from_fn(|c| (trust.solve[(k, c)] / gain) as f32)
@@ -400,30 +550,28 @@ impl Pattern {
             .zip(&self.columns)
             .map(|((e, w), c)| [e * w * dot(&rx, c), e * w * dot(&ry, c)])
             .collect();
-        let reach = if self.is_colour { 2 } else { 1 };
-        let cov = self.sum_squares(&push, reach);
-        if self.is_colour {
-            let k = self.widening();
-            Cov2 {
-                xx: k * cov.xx,
-                xy: k * cov.xy,
-                yy: k * cov.yy,
-            } + Cov2::round(UNSEEN)
+        let cov = self.sum_squares(&push);
+        let (k, unseen) = if self.is_colour {
+            (self.widening(), UNSEEN_IN_COLOUR)
         } else {
-            cov
-        }
+            (WIDENING, UNSEEN)
+        };
+        Cov2 {
+            xx: k * cov.xx,
+            xy: k * cov.xy,
+            yy: k * cov.yy,
+        } + Cov2::round(unseen)
     }
 
-    /// Squares of the pushes, each averaged with those up to `reach` pixels away.
-    fn sum_squares(&self, push: &[[f32; 2]], reach: usize) -> Cov2 {
+    /// Squares of the pushes, each averaged with those up to two pixels away.
+    fn sum_squares(&self, push: &[[f32; 2]]) -> Cov2 {
+        const REACH: usize = 2;
         let n = self.side;
-        let across = (2 * reach + 1) as f64;
-        // Weights vanish at the border, so a reach of one loses nothing by skipping it.
-        let skipped = if reach == 1 { 1 } else { 0 };
-        let around = |k: usize| k.saturating_sub(reach)..(k + reach + 1).min(n);
+        let across = (2 * REACH + 1) as f64;
+        let around = |k: usize| k.saturating_sub(REACH)..(k + REACH + 1).min(n);
         let mut cov = Cov2::default();
-        for j in skipped..n - skipped {
-            for i in skipped..n - skipped {
+        for j in 0..n {
+            for i in 0..n {
                 let mut sum = [0.0f32; 2];
                 for row in around(j) {
                     for p in &push[row * n..][around(i)] {
