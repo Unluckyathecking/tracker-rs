@@ -77,28 +77,38 @@ fn read(name: &str, ending: &str) -> String {
     text.replace("\r\n", "\n")
 }
 
-/// How far a number may be off, as a part of it. The same program on another processor can end
-/// in another last digit, as the libraries for mathematics take other instructions there, and
-/// other systems have sines and roots of their own. On the machine that wrote the numbers,
-/// `EXACT=1` asks for every digit.
-fn allowed() -> f64 {
+/// How far a value and its ± may be off, as a part of them. On the machine that wrote the
+/// numbers, `EXACT=1` asks for every digit.
+///
+/// The same program ends in other last digits with another library for mathematics. That of
+/// Ubuntu 26.04 for newer processors does so. Values hardly notice, but the ± comes from
+/// rounds of fitting that stop when they are near enough, and there a last digit grows. With
+/// that library, the ± of one curve was off by 3 parts in 10^8, and all else by less.
+fn allowed() -> [f64; 2] {
     if std::env::var_os("EXACT").is_some() {
-        0.0
+        [0.0, 0.0]
     } else if cfg!(all(target_os = "linux", target_arch = "x86_64")) {
-        1e-12
+        [1e-12, 1e-6]
     } else {
-        1e-9
+        [1e-9, 1e-6]
     }
 }
 
 fn is_same(now: &str, then: &str) -> bool {
-    let allowed = allowed();
-    let is_near = |(now, then): (&str, &str)| match (now.parse::<f64>(), then.parse::<f64>()) {
-        (Ok(now), Ok(then)) => now == then || (now - then).abs() <= allowed * then.abs().max(1e-3),
-        _ => now == then,
+    // A name, a number that counts, the value and its ±.
+    let parts = |line: &str| -> Option<(String, [f64; 2])> {
+        let mut parts = line.rsplitn(3, ' ');
+        let (error, value) = (parts.next()?.parse().ok()?, parts.next()?.parse().ok()?);
+        Some((parts.next()?.into(), [value, error]))
     };
-    let is_alike = now.split(' ').count() == then.split(' ').count();
-    now == then || (is_alike && now.split(' ').zip(then.split(' ')).all(is_near))
+    let (Some((name, now_is)), Some((other, then_was))) = (parts(now), parts(then)) else {
+        return now == then;
+    };
+    let is_near = |k: usize| {
+        let off = (now_is[k] - then_was[k]).abs();
+        now_is[k] == then_was[k] || off <= allowed()[k] * then_was[k].abs().max(1e-3)
+    };
+    now == then || (name == other && is_near(0) && is_near(1))
 }
 
 #[test]
