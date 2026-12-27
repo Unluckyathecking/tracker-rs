@@ -43,7 +43,7 @@ Checked on 27 December 2026. "Done" means that a test covers it and it was seen 
 | Apps for Windows and macOS | Partly | Packed and started by automatic tests. Not signed, not tried by a person |
 | Command line, and use from Rust | Done | |
 
-Also there already, some of it planned for later releases: the protractor, statistics, energy, calculated columns, gaps, a video with the track, averages of repeated runs, a guide through four school practicals, motion models, a circle through points or a track, the motion of one object as seen from another, your own curves, a graph of any quantity against any other, the frequencies in a motion, brightness along a line and in a region, filters for the picture on show, arrows on the video, centre of mass, turning about a point, the distance along the path, and opening Tracker's files, in the window or with `opt-track import`.
+Also there already, some of it planned for later releases: the protractor, statistics, energy, calculated columns, gaps, a video with the track, averages of repeated runs, a guide through four school practicals, motion models, a circle through points or a track, the motion of one object as seen from another, your own curves, a graph of any quantity against any other, the frequencies in a motion, brightness along a line and in a region, filters for the picture on show, arrows on the video, force diagrams, centre of mass, turning about a point, the distance along the path, and opening Tracker's files, in the window or with `opt-track import`.
 
 ### Before a release
 
@@ -65,7 +65,7 @@ The aim is to do everything Tracker can. [FEATURES.md](FEATURES.md) lists each p
 
 1. School practicals (1.1): the guide through `g` by free fall, a pendulum, a mass on a spring and conservation of momentum is there.
 2. The rest of the small, common tools: more choices for exports, a packaged Linux app.
-3. The rest of motion models, then sums of vectors.
+3. The rest of motion models.
 4. Moving cameras, then many objects at once.
 5. Tracking through video filters, then image sequences and webcam.
 6. Spectroscopy.

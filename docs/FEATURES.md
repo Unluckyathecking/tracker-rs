@@ -150,7 +150,7 @@ The numbers give the order, not dates. "1" means version 1. Some parts of later 
 | Turning a model into an ordinary track | 1.3 | No | Same idea |
 | Centre of mass | 1.4 | Yes | Choose the objects to include and type their masses. ± only if all points are marked by hand |
 | Arrows for velocity, acceleration, momentum and net force | 1.4 | Partly | On the video, for the chosen object, with ± and units. No arrow where its direction is not known. They can be stretched, but not moved to the origin |
-| Force diagrams: vectors, tip-to-tail and sums | 1.4 | No | On a video, a picture or a blank page |
+| Force diagrams: vectors, tip-to-tail and sums | 1.4 | Partly | On a video, with a ± for the sum. Not yet on a picture or a blank page |
 
 ## Light and spectra
 
