@@ -9,11 +9,12 @@ use super::widgets::{paint_sign, sign_button};
 use crate::NAME;
 use crate::model::{Desk, Request, Step};
 use eframe::egui::{
-    Align, Button, Checkbox, Color32, Frame, Label, Layout, Margin, Panel, RichText, Role, Sense,
-    ThemePreference, Ui, WidgetInfo,
+    Align, Align2, Area, Button, Checkbox, Color32, Frame, Id, Label, Layout, Margin, Order, Panel,
+    RichText, Role, Sense, ThemePreference, Ui, WidgetInfo,
     containers::menu::{MenuButton, menu_style},
     vec2,
 };
+use std::time::Duration;
 use tracker_core::export::FORMATS;
 
 /// Below this width there is room for the steps only.
@@ -126,14 +127,46 @@ fn tools_button(ui: &mut Ui) -> bool {
 }
 
 fn notice(ui: &mut Ui, desk: &Desk) {
+    let Some(notice) = &desk.notice else {
+        return;
+    };
     // Less would not hold a word.
     if ui.available_width() < 40.0 {
-        return;
-    }
-    if let Some(notice) = &desk.notice {
+        pass_by(ui, notice);
+    } else {
         let text = RichText::new(notice).small().color(palette(ui).header_weak);
         ui.add(Label::new(text).truncate());
     }
+}
+
+/// Say it over the window for a moment. Clicks go through it.
+fn pass_by(ui: &Ui, notice: &str) {
+    /// Seconds.
+    const LONG: f64 = 4.0;
+    let ctx = ui.ctx();
+    let now = ctx.input(|i| i.time);
+    let id = Id::unique("notice that passes by");
+    let last: Option<(String, f64)> = ctx.data(|data| data.get_temp(id));
+    let since = match last {
+        Some((said, since)) if said == notice => since,
+        _ => {
+            ctx.data_mut(|data| data.insert_temp(id, (notice.to_owned(), now)));
+            now
+        }
+    };
+    let left = LONG - (now - since);
+    if left <= 0.0 {
+        return;
+    }
+    ctx.request_repaint_after(Duration::from_secs_f64(left));
+    let style = ctx.style_of(ctx.theme());
+    Area::new(id)
+        .order(Order::Tooltip)
+        .interactable(false)
+        .anchor(Align2::CENTER_BOTTOM, vec2(0.0, -36.0))
+        .show(ctx, |ui| {
+            Frame::popup(&style).show(ui, |ui| ui.label(notice));
+        });
 }
 
 fn menu(ui: &mut Ui, desk: &mut Desk, dialog: &mut Option<Dialog>, tools: &mut Toolbox) {
