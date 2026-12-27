@@ -49,6 +49,8 @@ pub struct Zoom {
     corner: usize,
     /// The graph could not be zoomed, which the menu says.
     must_say: bool,
+    /// The sign with the menu.
+    sign: Option<Id>,
 }
 
 /// What a graph shows, as far as its axes go.
@@ -183,6 +185,7 @@ impl Zoom {
 pub fn button(ui: &mut Ui, session: &mut Session, zoom: &mut Zoom, axes: [&str; 2]) {
     let can = session.is_settled() && zoom.ends.is_some();
     let button = sign_button(ui, can, Sign::Zoom, NAME, NAME);
+    zoom.sign = Some(button.id);
     if std::mem::take(&mut zoom.must_say) {
         Popup::open_id(ui.ctx(), Popup::default_response_id(&button));
     }
@@ -262,8 +265,8 @@ fn menu(ui: &mut Ui, session: &mut Session, zoom: &mut Zoom, names: [&str; 2]) {
         }
     });
     let keys = format!(
-        "Or use the wheel, two fingers, or + and −. {} and an arrow moves the graph, and 0 \
-         shows all points. Curves and numbers still use every point.",
+        "Over the graph, use the wheel, two fingers, + and −, or 0 for all points. {} and an \
+         arrow moves the graph. Curves and numbers still use every point.",
         command(ui)
     );
     ui.label(RichText::new(keys).small());
@@ -407,7 +410,20 @@ pub fn act(
             ui.input_mut(|i| i.smooth_scroll_delta = Vec2::ZERO);
         }
     }
-    keys(ui, session, zoom);
+    let is_over = at.is_some_and(|at| axes_at(ui, frame, at).is_some());
+    let is_here = is_over || has_keyboard(ui, zoom);
+    keys(ui, session, zoom, is_here);
+}
+
+/// Whether the keyboard is on the graph, on something in it or on its sign.
+fn has_keyboard(ui: &Ui, zoom: &Zoom) -> bool {
+    let ctx = ui.ctx();
+    let Some(id) = ctx.memory(|memory| memory.focused()) else {
+        return false;
+    };
+    let is_inside = |rect: Rect| ui.max_rect().contains(rect.center());
+    let place = ctx.read_response(id).map(|response| response.rect);
+    zoom.sign == Some(id) || place.is_some_and(is_inside)
 }
 
 /// Move the graph along with a drag.
@@ -461,18 +477,24 @@ fn drags(ui: &Ui, session: &mut Session, zoom: &mut Zoom, plot: &PlotResponse<()
     }
 }
 
-/// They work wherever the keyboard is, except in a text box, a menu or a dialog. Those with
-/// Ctrl and a sign or a number make the whole window larger, so these are without.
-fn keys(ui: &Ui, session: &mut Session, zoom: &mut Zoom) {
+/// None works in a text box, a menu or a dialog. Those with Ctrl and a sign or a number make
+/// the whole window larger, so these are without. They are only for the graph if the pointer
+/// or the keyboard `is_here`, as the video can be made larger too.
+fn keys(ui: &Ui, session: &mut Session, zoom: &mut Zoom, is_here: bool) {
     let ctx = ui.ctx();
     if ctx.text_edit_focused() || is_covered(ctx) {
         return;
     }
     let count = |held, key| ctx.input_mut(|i| i.count_and_consume_key(held, key)) as f64;
     let plain = Modifiers::NONE;
-    let closer = count(plain, Key::Plus) + count(plain, Key::Equals) - count(plain, Key::Minus);
-    if closer != 0.0 {
-        zoom.zoom(ui, session, ZOOM.powf(closer));
+    if is_here {
+        let closer = count(plain, Key::Plus) + count(plain, Key::Equals) - count(plain, Key::Minus);
+        if closer != 0.0 {
+            zoom.zoom(ui, session, ZOOM.powf(closer));
+        }
+        if count(plain, Key::Num0) > 0.0 && !session.limits_of(&zoom.graph).is_none() {
+            zoom.show_all(ui, session);
+        }
     }
     let along = |on, back| MOVE * (count(Modifiers::COMMAND, on) - count(Modifiers::COMMAND, back));
     let by = [
@@ -480,9 +502,6 @@ fn keys(ui: &Ui, session: &mut Session, zoom: &mut Zoom) {
         along(Key::ArrowUp, Key::ArrowDown),
     ];
     zoom.step(ui, session, by);
-    if count(plain, Key::Num0) > 0.0 && !session.limits_of(&zoom.graph).is_none() {
-        zoom.show_all(ui, session);
-    }
 }
 
 /// Says on a graph with limits how many points are in view, with a button for all of them. It

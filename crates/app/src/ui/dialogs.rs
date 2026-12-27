@@ -338,7 +338,10 @@ fn keys(ui: &mut Ui) {
         ("Enter".into(), "Marking by hand: skip this frame"),
         ("Delete".into(), "Delete the point in this frame"),
         ("Esc".into(), "Stop tracking, or put a tool away"),
-        ("+ − 0".into(), "Graph closer, further, or all points"),
+        (
+            "+ − 0".into(),
+            "Over the graph: closer, further, all points",
+        ),
         (format!("{command} arrows"), "Move the graph"),
         (format!("{command} T"), "Find a tool"),
         (format!("{command} O"), "Open"),

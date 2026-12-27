@@ -72,7 +72,7 @@ pub struct Screen {
     /// Where on the screen the button went down on the graph, for a tool that has it.
     pub graph_press: Option<Pos2>,
     /// What is going on with the limits of the graph.
-    pub zoom: Zoom,
+    pub graph_zoom: Zoom,
 }
 
 impl Screen {

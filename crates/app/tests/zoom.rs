@@ -49,6 +49,12 @@ fn graph(person: &Person<'_>) -> (Rect, String) {
     (node.rect(), node.accesskit_node().label().unwrap())
 }
 
+/// Go to the graph with the keyboard alone.
+fn go_to_graph(person: &mut Person<'_>) {
+    let name = graph(person).1;
+    person.tab_to(&name);
+}
+
 /// A place on the graph, by how far along and up it is.
 fn at(person: &Person<'_>, across: f32, up: f32) -> Pos2 {
     let rect = graph(person).0;
@@ -277,6 +283,7 @@ fn the_keyboard_does_all_of_it() {
         let mut person = Person::at(size);
         graph_the_sample(&mut person);
         let frame = person.session().frame();
+        go_to_graph(&mut person);
         person.press(Key::Plus);
         person.press(Key::Equals);
         let near = person.session().limits().x.expect("it zooms in");
@@ -459,6 +466,7 @@ fn every_graph_has_its_own_limits_and_the_project_keeps_them() {
     let saved = tracker_core::project::Project::open(&file).unwrap();
     assert_eq!(&saved, person.session().project());
     // The graph is part of what is saved.
+    go_to_graph(&mut person);
     person.press(Key::Plus);
     assert!(person.session().is_unsaved());
 }
@@ -557,10 +565,41 @@ fn a_picture_has_the_limits_of_the_graph() {
     };
     let whole = svg(&person);
     assert!(!whole.contains("points are in view"));
+    go_to_graph(&mut person);
     person.press(Key::Plus);
     person.press(Key::Plus);
     let (seen, all) = points(&person);
     let near = svg(&person);
     assert!(near.contains(&format!("{seen} of {all} points are in view")));
     assert!(near.matches("<circle").count() < whole.matches("<circle").count());
+}
+
+/// The video can be made larger as well, so the graph only takes what is meant for it.
+#[test]
+fn the_signs_are_for_the_graph_only_on_the_graph() {
+    for size in SIZES {
+        let mut person = Person::at(size);
+        graph_the_sample(&mut person);
+        let on_graph = at(&person, 0.5, 0.5);
+        let on_video = Pos2::new(60.0, on_graph.y);
+        let move_to = |person: &mut Person<'_>, at| {
+            person.window.event(Event::PointerMoved(at));
+            person.look();
+        };
+        move_to(&mut person, on_video);
+        for key in [Key::Plus, Key::Equals, Key::Minus] {
+            person.press(key);
+            assert!(person.session().limits().is_none(), "{key:?} at {size}");
+        }
+        move_to(&mut person, on_graph);
+        person.press(Key::Plus);
+        assert!(!person.session().limits().is_none(), "at {size}");
+        move_to(&mut person, on_video);
+        person.press(Key::Num0);
+        assert!(!person.session().limits().is_none(), "at {size}");
+        // The keyboard on the sign is as good as the pointer.
+        person.tab_to(SIGN);
+        person.press(Key::Num0);
+        assert!(person.session().limits().is_none(), "at {size}");
+    }
 }
