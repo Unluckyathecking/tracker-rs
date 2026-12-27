@@ -283,7 +283,13 @@ impl OwnData {
                     self.change(session, |saved| saved.choose(side, usable[k]));
                 }
                 ui.label("±");
-                let now = half.map_or("None", |k| &names[k]);
+                // The whole word would be cut off in the smallest window.
+                let none = if ui.available_width() < 80.0 {
+                    "No"
+                } else {
+                    "None"
+                };
+                let now = half.map_or(none, |k| &names[k]);
                 let all = usable.iter().map(|k| (names[*k].clone(), Some(*k) == half));
                 let none = ("None".to_owned(), half.is_none());
                 let all: Vec<_> = [none].into_iter().chain(all).collect();
