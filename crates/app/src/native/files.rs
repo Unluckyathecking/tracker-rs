@@ -10,7 +10,7 @@ use std::sync::Arc;
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::task::{Poll, Wake};
 use std::thread::{self, Thread};
-use tracker_core::export::Format;
+use tracker_core::export::{Format, PictureFormat};
 
 /// Videos that the core reads.
 const VIDEOS: [&str; 14] = [
@@ -51,6 +51,10 @@ impl Question {
                 // Someone who types the ending of another format wants that one.
                 let format = Format::of(&path).unwrap_or(format);
                 save(desk, path, format.ending, Desk::save_table_to)
+            }
+            Request::AskWhereToPutPicture(format) => {
+                let format = PictureFormat::of(&path).unwrap_or(format);
+                save(desk, path, format.ending, Desk::save_picture_to)
             }
             Request::Quit => {}
         }
@@ -117,6 +121,12 @@ impl Dialogs {
             Request::AskWhereToPutTable(format) => {
                 // Only this one, as not every system changes the ending of the name, or
                 // tells us, if another is chosen here.
+                let dialog = dialog
+                    .add_filter(format.name, &[format.ending])
+                    .set_file_name(format!("{name}.{}", format.ending));
+                self.wait(question, dialog.save_file(), ctx);
+            }
+            Request::AskWhereToPutPicture(format) => {
                 let dialog = dialog
                     .add_filter(format.name, &[format.ending])
                     .set_file_name(format!("{name}.{}", format.ending));
@@ -201,10 +211,10 @@ fn block_on<T>(future: impl Future<Output = T>) -> T {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::model::testing::opened;
+    use crate::model::testing::{followed, opened};
     use crate::model::{Engine, Job, News, Pictures};
     use std::cell::RefCell;
-    use tracker_core::export::FORMATS;
+    use tracker_core::export::{FORMATS, PICTURES};
 
     #[test]
     fn a_name_without_its_ending_gets_one_but_replaces_nothing() {
@@ -269,6 +279,36 @@ mod tests {
                 let (format, to) = saved.expect("the table is saved");
                 assert_eq!(to, folder.path().join(named));
                 assert_eq!(Format::of(&to), Some(format));
+            }
+        }
+    }
+
+    #[test]
+    fn a_picture_is_the_kind_that_its_name_ends_with() {
+        let folder = tempfile::tempdir().unwrap();
+        let picture = followed(0..0).picture(true).unwrap();
+        for asked in PICTURES {
+            let ending = asked.ending;
+            for (typed, named) in [
+                ("a.png", "a.png".to_owned()),
+                ("a.SVG", "a.SVG".to_owned()),
+                ("fall 1.5 m", format!("fall 1.5 m.{ending}")),
+                ("a.csv", format!("a.csv.{ending}")),
+            ] {
+                let (mut desk, mut engine) = (Desk::default(), Fake(Vec::new()));
+                desk.exchange(&mut engine, &mut Pictures::default());
+                desk.ask_where_to_put(picture.clone(), asked);
+                let request = desk.take_requests()[0];
+                let question = Question::new(request, &desk);
+                question.answer(&mut desk, Some(folder.path().join(typed)));
+                desk.exchange(&mut engine, &mut Pictures::default());
+                let saved = engine.0.iter().find_map(|job| match job {
+                    Job::SavePicture { format, to, .. } => Some((*format, to.clone())),
+                    _ => None,
+                });
+                let (format, to) = saved.expect("the picture is saved");
+                assert_eq!(to, folder.path().join(named));
+                assert_eq!(PictureFormat::of(&to), Some(format));
             }
         }
     }

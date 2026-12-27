@@ -11,7 +11,7 @@ use super::{
 };
 use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
-use tracker_core::export::Format;
+use tracker_core::export::{Format, Picture, PictureFormat};
 use tracker_core::project::Project;
 
 /// Something the user has to wait for.
@@ -44,6 +44,7 @@ pub enum Request {
     /// The same, for a copy beside the project's own file.
     AskWhereToSaveCopy,
     AskWhereToPutTable(&'static Format),
+    AskWhereToPutPicture(&'static PictureFormat),
     Quit,
 }
 
@@ -51,14 +52,20 @@ impl Request {
     /// Whether it asks for a file to write what is open now.
     pub fn is_to_save(self) -> bool {
         match self {
-            Self::AskWhereToSave | Self::AskWhereToSaveCopy | Self::AskWhereToPutTable(_) => true,
+            Self::AskWhereToSave
+            | Self::AskWhereToSaveCopy
+            | Self::AskWhereToPutTable(_)
+            | Self::AskWhereToPutPicture(_) => true,
             Self::AskWhatToOpen | Self::AskForVideo | Self::AskForAnother | Self::Quit => false,
         }
     }
 
-    /// Whether it asks where the work goes, and not only a table.
+    /// Whether it asks where the work goes, and not only a table or a picture.
     pub fn asks_for_work(self) -> bool {
-        self.is_to_save() && !matches!(self, Self::AskWhereToPutTable(_))
+        match self {
+            Self::AskWhereToPutTable(_) | Self::AskWhereToPutPicture(_) => false,
+            _ => self.is_to_save(),
+        }
     }
 }
 
@@ -92,8 +99,10 @@ pub struct Desk {
     /// Do what was asked once the project has been saved.
     leave_after_saving: bool,
     /// Files handed over to be written that nothing has been heard of yet, first to
-    /// last. A table has no version.
+    /// last. A table or a picture has no version.
     writing: VecDeque<Option<Version>>,
+    /// The graph as it was when the user asked to save it, until its file has a name.
+    picture: Option<Box<Picture>>,
     /// The last save of the open clip, until it is done.
     last_save: Option<Saving>,
     /// Work whose name was refused, until it gets another or is given up. An older save
@@ -293,6 +302,7 @@ impl Desk {
             News::Saved { .. }
             | News::ChangedElsewhere { .. }
             | News::TableSaved(_)
+            | News::PictureSaved(_)
             // They are written one after another. The user may have given up on it.
             | News::Failed(_) => self.writing.pop_front().flatten(),
             _ => None,
@@ -358,7 +368,7 @@ impl Desk {
                     self.problem = Some(why);
                 }
             }
-            News::TableSaved(file) => {
+            News::TableSaved(file) | News::PictureSaved(file) => {
                 self.notice = Some(format!("Saved {}", name(&file)));
                 // Not while the user still has to say where to save the rest.
                 if !self.has_unsaved_work() {

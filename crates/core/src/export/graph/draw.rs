@@ -1,11 +1,11 @@
 //! The drawing itself, as SVG.
 
 use super::axis::{Axis, Tick};
+use super::marks::{Shape, colour, colour_of_bars};
+use super::picture::Set;
 use super::words::{equation, escaped, fitted, paragraph, width, wrapped};
-use super::{FitValue, Graph, GraphError, Point, curve, points, unchecked};
-use crate::export::{ESTIMATED, doubts_about, explanations, warnings};
-use crate::fit::Doubt;
-use crate::table::{Column, Decimal, Table, notes_of, superscript, with_unit};
+use super::{FitValue, GraphError, NamedLine, Part, Picture, Point};
+use crate::table::{Decimal, Value, unit_text};
 use std::fmt::Write;
 
 pub(super) const WIDTH: f64 = 800.0;
@@ -17,13 +17,11 @@ const SMALL: f64 = 15.0;
 /// Room for a sample of a marker or line in front of its description.
 const SAMPLE: f64 = 36.0;
 
-// Dark points, a mid-tone line and pale crosses stay apart in black and white.
-// The hues are told apart with every common kind of colour blindness (Okabe and
-// Ito 2008), and the shapes differ as well.
-const POINT: &str = "#00324d";
-const BAR: &str = "#5b7a8c";
+/// Of the curve that was fitted, and of lines from tools.
 const LINE: &str = "#d55e00";
-const LEFT_OUT: &str = "#8a8a8a";
+const NAMED: &str = "#111111";
+/// How the lines of tools are broken, so that nobody needs to see their colours.
+const DASHES: [&str; 4] = ["9 5", "2 4", "14 4 2 4", "5 3"];
 
 pub(super) struct Drawing {
     pub svg: String,
@@ -31,39 +29,26 @@ pub(super) struct Drawing {
     pub height: f64,
 }
 
-/// The graph as a drawing that stays sharp at any size.
-pub fn svg(table: &Table, graph: &Graph, decimal: Decimal) -> Result<String, GraphError> {
-    drawing(table, graph, decimal).map(|drawing| drawing.svg)
-}
-
-pub(super) fn drawing(
-    table: &Table,
-    graph: &Graph,
-    decimal: Decimal,
-) -> Result<Drawing, GraphError> {
-    let points = points(table, graph)?;
-    let curve = curve(graph)?;
-    let (x_column, y_column) = (table.column(graph.x)?, table.column(graph.y)?);
-    let (low, high) = extent(points.iter().map(|p| p.y), curve.iter().map(|c| c.1));
+pub(super) fn drawing(picture: &Picture) -> Result<Drawing, GraphError> {
+    let decimal = picture.decimal;
+    let points = || picture.sets.iter().flat_map(|set| &set.points);
+    let curve = picture.curve.as_ref().map_or(&[][..], |c| &c.points);
+    // A tool may have no value for some of the times.
+    let lines = || picture.lines.iter().flat_map(NamedLine::pieces).flatten();
+    let ends = extent(points().map(|p| p.y), curve.iter().map(|c| c.1));
+    let (low, high) = with_room(ends, lines().map(|at| at[1]));
     let y = Axis::new(low, high, decimal, |_| true).ok_or(GraphError::ImpossibleSize)?;
     let left = MARGIN + 1.5 * HEADING + widest(&y.ticks) + 12.0;
     let right = WIDTH - 2.0 * MARGIN;
 
-    let (low, high) = extent(points.iter().map(|p| p.x), curve.iter().map(|c| c.0));
+    let ends = extent(points().map(|p| p.x), curve.iter().map(|c| c.0));
+    let (low, high) = with_room(ends, lines().map(|at| at[0]));
     let room = right - left;
     let fit = |t: &[Tick]| 1.3 * widest(t) * (t.len() - 1) as f64 <= room;
     let x = Axis::new(low, high, decimal, fit).ok_or(GraphError::ImpossibleSize)?;
 
     let mut body = String::new();
-    let about = About {
-        doubts: doubts_about(table, graph),
-        of_objects: table.warnings_of_objects(),
-        unchecked: unchecked(table, graph)?,
-        brief: &table.coverage().brief,
-        notes: notes_of([x_column, y_column]),
-        are_estimates: graph.shows_estimates(table),
-    };
-    let top = header(&mut body, graph, &points, &about, decimal);
+    let top = header(&mut body, picture);
     let frame = Frame {
         left,
         right,
@@ -72,12 +57,27 @@ pub(super) fn drawing(
         x,
         y,
     };
-    frame.draw_axes(&mut body, x_column, y_column);
-    frame.draw_points(&mut body, &points, about.are_estimates);
-    frame.draw_curve(&mut body, curve, &points);
-    let height = frame.bottom + 2.0 * HEADING + SMALL + MARGIN;
-    let about = match graph.title.trim() {
-        "" => format!("{} against {}", y_column.heading(), x_column.heading()),
+    if let Some(part) = &picture.part {
+        frame.shade(&mut body, part);
+    }
+    frame.draw_axes(&mut body, picture);
+    let size = frame.mark_size(points().count() / picture.sets.len().max(1));
+    if let Some(part) = &picture.part {
+        frame.draw_ends(&mut body, part);
+    }
+    for set in &picture.sets {
+        frame.draw_points(&mut body, set, size);
+    }
+    frame.draw_curve(&mut body, curve, size);
+    frame.draw_lines(&mut body, picture);
+    let below = frame.bottom + 2.0 * HEADING + SMALL + MARGIN;
+    let height = footer(&mut body, picture, below);
+    let about = match picture.title.trim() {
+        "" => format!(
+            "{} against {}",
+            picture.up.heading(0),
+            picture.across.heading(0)
+        ),
         title => title.to_owned(),
     };
     let svg = format!(
@@ -91,11 +91,22 @@ pub(super) fn drawing(
     Ok(Drawing { svg, height })
 }
 
+/// Lines from tools may go on past the points, but not so far that nobody can see the
+/// points any more. The rest of such a line is cut off.
+fn with_room((low, high): (f64, f64), lines: impl Iterator<Item = f64>) -> (f64, f64) {
+    let spread = match high - low {
+        0.0 => 0.1 * high.abs(),
+        spread => spread,
+    };
+    let least = low - spread;
+    let most = high + spread;
+    lines.fold((low, high), |(low, high), at| {
+        (low.min(at.max(least)), high.max(at.min(most)))
+    })
+}
+
 /// Smallest and largest of the points with their error bars, and of the line.
-fn extent(
-    points: impl Iterator<Item = crate::table::Value>,
-    curve: impl Iterator<Item = f64>,
-) -> (f64, f64) {
+fn extent(points: impl Iterator<Item = Value>, curve: impl Iterator<Item = f64>) -> (f64, f64) {
     points
         .map(|v| (v.value(), v.half().unwrap_or(0.0)))
         .chain(curve.map(|c| (c, 0.0)))
@@ -119,91 +130,129 @@ fn text(body: &mut String, words: &str, size: f64, (x, y): (f64, f64), more: &st
 
 const MIDDLE: &str = " text-anchor=\"middle\"";
 
+/// What stands in front of a description.
 #[derive(Clone, Copy)]
 enum Sample {
-    Point,
-    LeftOut,
-    Estimate,
-    Line,
+    Mark(Shape, usize),
+    /// A colour, and how the line is broken.
+    Line(&'static str, Option<&'static str>),
+    Shade,
     Nothing,
 }
 
-/// What to say about the numbers themselves.
-struct About<'a> {
-    doubts: Vec<Doubt>,
-    of_objects: &'a [String],
-    /// A warning that some places may be wrong.
-    unchecked: Option<String>,
-    /// What the uncertainties do not cover. It is only said where there are any.
-    brief: &'a str,
-    /// Those of the two columns.
-    notes: Vec<&'a str>,
-    /// Whether its points were worked out and not measured.
-    are_estimates: bool,
-}
+type Piece = (Sample, String);
 
-/// Title, what each mark means, and the values found by the fit. Kept above the
-/// graph, where they cannot cover a point. Returns where the graph may start.
-fn header(
-    body: &mut String,
-    graph: &Graph,
-    points: &[Point],
-    about: &About,
-    decimal: Decimal,
-) -> f64 {
+/// Title, what each mark means, and the values that were found. Kept above the graph,
+/// where they cannot cover a point. Returns where the graph may start.
+fn header(body: &mut String, picture: &Picture) -> f64 {
     let room = WIDTH - 2.0 * MARGIN;
     let mut y = MARGIN;
-    for line in paragraph(&graph.title, TITLE, room) {
+    for line in paragraph(&picture.title, TITLE, room) {
         y += 1.3 * TITLE;
         let size = fitted(&line, TITLE, room);
         text(body, &line, size, (WIDTH / 2.0, y - 0.3 * TITLE), MIDDLE);
     }
-    for group in key(graph, points, about, decimal) {
-        let widths: Vec<f64> = group
-            .iter()
-            .map(|(s, t)| s.room() + width(t, SMALL))
-            .collect();
-        for line in wrapped(&widths, 1.6 * SMALL, room) {
+    for group in key(picture) {
+        y = pieces(body, &group, y);
+    }
+    if !picture.about.is_below {
+        for line in lines_about(picture) {
             y += 1.6 * SMALL;
-            let mut x = MARGIN;
-            for index in line {
-                let (sample, words) = &group[index];
-                sample.draw(body, x, y - 0.35 * SMALL);
-                let left = room - sample.room();
-                let size = fitted(words, SMALL, left);
-                text(body, words, size, (x + sample.room(), y), "");
-                x += widths[index] + 1.6 * SMALL;
-            }
+            sentence(body, &line, y);
         }
     }
     y + 1.4 * SMALL
 }
 
+/// Smaller only if a single word is longer than the line.
+fn sentence(body: &mut String, line: &str, y: f64) {
+    let size = fitted(line, SMALL, WIDTH - 2.0 * MARGIN);
+    text(body, line, size, (MARGIN, y), "");
+}
+
+/// Pieces beside each other, on as many lines as they need. Returns where the next may go.
+fn pieces(body: &mut String, group: &[Piece], mut y: f64) -> f64 {
+    let room = WIDTH - 2.0 * MARGIN;
+    let widths: Vec<f64> = group
+        .iter()
+        .map(|(s, t)| s.room() + width(t, SMALL))
+        .collect();
+    for line in wrapped(&widths, 1.6 * SMALL, room) {
+        y += 1.6 * SMALL;
+        let mut x = MARGIN;
+        for index in line {
+            let (sample, words) = &group[index];
+            sample.draw(body, x, y - 0.35 * SMALL);
+            let left = room - sample.room();
+            let size = fitted(words, SMALL, left);
+            text(body, words, size, (x + sample.room(), y), "");
+            x += widths[index] + 1.6 * SMALL;
+        }
+    }
+    y
+}
+
 /// Pieces of the key. Each group starts on a new line.
-fn key(
-    graph: &Graph,
-    points: &[Point],
-    about: &About,
-    decimal: Decimal,
-) -> Vec<Vec<(Sample, String)>> {
-    let mut marks = vec![match about.are_estimates {
-        true => (Sample::Estimate, ESTIMATED.to_owned()),
-        false => (Sample::Point, "Measured".to_owned()),
-    }];
-    let left_out = points.iter().filter(|p| p.left_out).count();
-    if left_out > 0 {
-        marks.push((Sample::LeftOut, format!("Left out ({left_out})")));
+fn key(picture: &Picture) -> Vec<Vec<Piece>> {
+    let mut sets: Vec<&Set> = picture.sets.iter().collect();
+    sets.sort_by_key(|set| set.place);
+    let mut marks: Vec<Piece> = Vec::new();
+    for set in &sets {
+        for (shape, words) in set.kinds() {
+            let look = match shape {
+                // It is the same for all of them.
+                Shape::ToCheck | Shape::Square if sets.len() > 1 && words != set.name => 0,
+                _ => set.look,
+            };
+            if !marks
+                .iter()
+                .any(|(_, told)| *told == words && sets.len() > 1)
+            {
+                marks.push((Sample::Mark(shape, look), words));
+            }
+        }
     }
     let mut values = Vec::new();
-    if let Some(fit) = &graph.best_fit {
-        marks.push((Sample::Line, fit.label()));
-        for v in &fit.values {
-            let words = format!("{} = {}", equation(&v.symbol), amount(v, decimal));
+    if let Some(curve) = &picture.curve {
+        marks.push((Sample::Line(LINE, None), curve.label.clone()));
+        for v in &curve.values {
+            let words = format!("{} = {}", equation(&v.symbol), amount(v, picture.decimal));
             values.push((Sample::Nothing, words));
         }
     }
-    let bars = points.iter().any(|p| p.x.half().or(p.y.half()).is_some());
-    let spreads = values.iter().any(|(_, words)| words.contains('±'));
+    let lines = picture.lines.iter().zip(DASHES.iter().cycle());
+    let lines = lines.map(|(line, dashes)| {
+        let sample = Sample::Line(NAMED, Some(*dashes));
+        (sample, line.name.clone())
+    });
+    marks.extend(lines);
+    let read = picture.part.iter().flat_map(|part| part.readings.iter());
+    let read = read.enumerate().map(|(k, words)| match k {
+        0 => {
+            let name = picture.name_on_top();
+            let of = name.map_or(String::new(), |name| format!("{name}: "));
+            (Sample::Shade, format!("{of}{words}"))
+        }
+        _ => (Sample::Nothing, words.clone()),
+    });
+    vec![marks, values, read.collect()]
+}
+
+/// What to know about the numbers: what may be wrong first, then what the uncertainties
+/// stand for.
+fn lines_about(picture: &Picture) -> Vec<String> {
+    let about = &picture.about;
+    let mut told: Vec<&str> = about.warnings.iter().map(String::as_str).collect();
+    let after_warnings = told.len();
+    told.extend(about.remarks.iter().map(String::as_str));
+
+    let mut points = picture.sets.iter().flat_map(|set| &set.points);
+    let bars = points.any(|p| p.x.half().or(p.y.half()).is_some());
+    let fitted = picture.curve.iter().flat_map(|curve| &curve.values);
+    let read = picture.part.iter().flat_map(|part| &part.readings);
+    let mut read = read.filter(|words| words.contains('±'));
+    let spreads = fitted.map(|v| v.value.half()).any(|half| half.is_some());
+    let spreads = spreads || read.next().is_some();
     let note = match (bars, spreads) {
         (true, true) => {
             "Error bars and ± allow for small errors in placing the object and your marks."
@@ -212,24 +261,43 @@ fn key(
         (false, true) => "± allows for small errors in placing the object and your marks.",
         (false, false) => "",
     };
-    let mut groups = vec![marks, values];
-    groups.extend(sentences(warnings(&about.doubts)));
-    groups.extend(sentences(about.of_objects.to_vec()));
-    groups.extend(sentences(about.unchecked.iter().cloned().collect()));
-    let fitted = graph.best_fit.iter().flat_map(|fit| &fit.values);
-    if bars || fitted.map(|v| v.value.half()).any(|half| half.is_some()) {
-        groups.extend(sentences(vec![note.to_owned(), about.brief.to_owned()]));
+    if bars || spreads {
+        told.push(note);
+        // One may say all that another says, and more.
+        let brief = about.brief.iter().enumerate().filter(|(k, brief)| {
+            let mut others = about.brief.iter().enumerate();
+            !others
+                .any(|(n, other)| n != *k && other.contains(*brief) && (other != *brief || n < *k))
+        });
+        told.extend(brief.map(|(_, brief)| brief.as_str()));
     }
-    groups.extend(sentences(
-        about.notes.iter().map(|&note| note.into()).collect(),
-    ));
-    groups.extend(sentences(explanations(&about.doubts)));
-    groups
+    told.extend(about.notes.iter().map(String::as_str));
+    let of_part = picture.part.iter().flat_map(|part| &part.warnings);
+    let is_new = |text: &&String| !told.iter().any(|told| told.contains(text.as_str()));
+    let of_part: Vec<&str> = of_part.filter(is_new).map(String::as_str).collect();
+    told.splice(after_warnings..after_warnings, of_part);
+
+    let lines = told.into_iter();
+    lines
+        .flat_map(|words| paragraph(words, SMALL, WIDTH - 2.0 * MARGIN))
+        .collect()
+}
+
+/// The same under the graph, if it goes there. Returns how high the picture is.
+fn footer(body: &mut String, picture: &Picture, below: f64) -> f64 {
+    let mut y = below;
+    if picture.about.is_below {
+        for line in lines_about(picture) {
+            sentence(body, &line, y + 0.6 * SMALL);
+            y += 1.4 * SMALL;
+        }
+    }
+    y
 }
 
 /// `(1.234 ± 0.012) m`, with a true minus sign.
 fn amount(found: &FitValue, decimal: Decimal) -> String {
-    let unit = crate::table::unit_text(&found.unit);
+    let unit = unit_text(&found.unit);
     if found.value.is_not_known() {
         let text = found.value.with_unit(decimal, &unit);
         return match text.strip_prefix('-') {
@@ -245,14 +313,6 @@ fn amount(found: &FitValue, decimal: Decimal) -> String {
     text.trim_end().to_owned()
 }
 
-/// Long texts, split so that they keep their size.
-fn sentences(texts: Vec<String>) -> impl Iterator<Item = Vec<(Sample, String)>> {
-    let lines = texts
-        .into_iter()
-        .flat_map(|text| paragraph(&text, SMALL, WIDTH - 2.0 * MARGIN));
-    lines.map(|line| vec![(Sample::Nothing, line)])
-}
-
 impl Sample {
     fn room(self) -> f64 {
         match self {
@@ -262,16 +322,24 @@ impl Sample {
     }
 
     fn draw(self, body: &mut String, x: f64, y: f64) {
-        let middle = x + 0.4 * SAMPLE;
+        let end = x + 0.8 * SAMPLE;
         match self {
-            Self::Point => dot(body, middle, y, 4.5),
-            Self::LeftOut => cross(body, middle, y, 4.5),
-            Self::Estimate => ring(body, middle, y, 4.5),
-            Self::Line => {
-                let end = x + 0.8 * SAMPLE;
+            Self::Mark(shape, look) => {
+                shape.draw(body, (x + 0.4 * SAMPLE, y), 4.5, colour(look));
+            }
+            Self::Line(colour, dashes) => {
+                let broken = broken(dashes);
                 let _ = writeln!(
                     body,
-                    "<path d=\"M{x:.2} {y:.2}H{end:.2}\" stroke=\"{LINE}\" stroke-width=\"2.5\"/>"
+                    "<path d=\"M{x:.2} {y:.2}H{end:.2}\" stroke=\"{colour}\" stroke-width=\"2.5\"{broken}/>"
+                );
+            }
+            Self::Shade => {
+                let (t, w) = (y - 6.0, 0.8 * SAMPLE);
+                let _ = writeln!(
+                    body,
+                    "<rect x=\"{x:.2}\" y=\"{t:.2}\" width=\"{w:.2}\" height=\"12\" {SHADE} \
+                     {EDGE}/>"
                 );
             }
             Self::Nothing => {}
@@ -279,31 +347,15 @@ impl Sample {
     }
 }
 
-fn dot(body: &mut String, x: f64, y: f64, r: f64) {
-    let _ = writeln!(
-        body,
-        "<circle cx=\"{x:.2}\" cy=\"{y:.2}\" r=\"{r:.2}\" fill=\"{POINT}\"/>"
-    );
+fn broken(dashes: Option<&str>) -> String {
+    dashes.map_or(String::new(), |dashes| {
+        format!(" stroke-dasharray=\"{dashes}\"")
+    })
 }
 
-/// Hollow, so that nobody takes it for a point that was measured.
-fn ring(body: &mut String, x: f64, y: f64, r: f64) {
-    let _ = writeln!(
-        body,
-        "<circle cx=\"{x:.2}\" cy=\"{y:.2}\" r=\"{r:.2}\" fill=\"#ffffff\" \
-         stroke=\"{POINT}\" stroke-width=\"1.5\"/>"
-    );
-}
-
-fn cross(body: &mut String, x: f64, y: f64, r: f64) {
-    let (l, t, d) = (x - r, y - r, 2.0 * r);
-    let b = y + r;
-    let _ = writeln!(
-        body,
-        "<path d=\"M{l:.2} {t:.2}l{d:.2} {d:.2}M{l:.2} {b:.2}l{d:.2} -{d:.2}\" \
-         stroke=\"{LEFT_OUT}\" stroke-width=\"2\"/>"
-    );
-}
+/// Pale enough for points and lines on it, and with an edge that shows in any print.
+const SHADE: &str = "fill=\"#e4ebef\"";
+const EDGE: &str = "stroke=\"#5b7a8c\" stroke-width=\"1.2\"";
 
 struct Frame {
     left: f64,
@@ -323,7 +375,7 @@ impl Frame {
         self.bottom - self.y.along(y) * (self.bottom - self.top)
     }
 
-    fn draw_axes(&self, body: &mut String, x_column: &Column, y_column: &Column) {
+    fn draw_axes(&self, body: &mut String, picture: &Picture) {
         let (left, right, top, bottom) = (self.left, self.right, self.top, self.bottom);
         for tick in &self.x.ticks {
             let x = self.across(tick.at);
@@ -340,11 +392,11 @@ impl Frame {
             body,
             "<path d=\"M{left:.2} {top:.2}V{bottom:.2}H{right:.2}\" stroke=\"#111111\" stroke-width=\"1.5\"/>"
         );
-        let heading = heading(x_column, self.x.power);
+        let heading = picture.across.heading(self.x.power);
         let size = fitted(&heading, HEADING, right - left);
         let at = ((left + right) / 2.0, bottom + 1.5 * SMALL + 1.6 * HEADING);
         text(body, &heading, size, at, MIDDLE);
-        let heading = self::heading(y_column, self.y.power);
+        let heading = picture.up.heading(self.y.power);
         let size = fitted(&heading, HEADING, bottom - top);
         let (x, y) = (MARGIN + 0.7 * HEADING, (top + bottom) / 2.0);
         let turned = format!("{MIDDLE} transform=\"rotate(-90 {x:.2} {y:.2})\"");
@@ -357,33 +409,38 @@ impl Frame {
         let _ = writeln!(body, "<path d=\"{path}\" stroke=\"{color}\"/>");
     }
 
+    /// The bars of points this close would run together and hide the points.
+    fn is_crowded(&self, count: usize) -> bool {
+        (self.right - self.left) < 3.0 * count as f64
+    }
+
     /// Smaller marks where there are many, so that they stay separate.
-    fn mark_size(&self, points: &[Point]) -> f64 {
-        let spacing = (self.right - self.left) / points.len() as f64;
+    fn mark_size(&self, count: usize) -> f64 {
+        let spacing = (self.right - self.left) / count.max(1) as f64;
         (0.4 * spacing).clamp(1.8, 4.5)
     }
 
-    fn draw_points(&self, body: &mut String, points: &[Point], are_estimates: bool) {
-        let size = self.mark_size(points);
+    fn draw_points(&self, body: &mut String, set: &Set, size: f64) {
         for left_out in [true, false] {
-            let group = || points.iter().filter(|p| p.left_out == left_out);
+            let group = || set.points.iter().filter(|p| p.left_out == left_out);
             let bars: String = group().map(|p| self.bars(p, size)).collect();
-            let color = if left_out { "#b5b5b5" } else { BAR };
+            let color = match left_out {
+                true => "#b5b5b5",
+                false => colour_of_bars(set.look),
+            };
+            let paler = match self.is_crowded(set.points.len()) {
+                true => " stroke-opacity=\"0.35\"",
+                false => "",
+            };
             if !bars.is_empty() {
                 let _ = writeln!(
                     body,
-                    "<path d=\"{bars}\" stroke=\"{color}\" stroke-width=\"1.2\"/>"
+                    "<path d=\"{bars}\" stroke=\"{color}\" stroke-width=\"1.2\"{paler}/>"
                 );
             }
             for p in group() {
-                let (x, y) = (self.across(p.x.value()), self.up(p.y.value()));
-                if left_out {
-                    cross(body, x, y, size);
-                } else if are_estimates {
-                    ring(body, x, y, size);
-                } else {
-                    dot(body, x, y, size);
-                }
+                let at = (self.across(p.x.value()), self.up(p.y.value()));
+                set.shape_of(p).draw(body, at, size, colour(set.look));
             }
         }
     }
@@ -417,30 +474,70 @@ impl Frame {
         path
     }
 
-    fn draw_curve(&self, body: &mut String, curve: &[(f64, f64)], points: &[Point]) {
+    fn draw_curve(&self, body: &mut String, curve: &[(f64, f64)], size: f64) {
         if curve.is_empty() {
             return;
         }
         // A thick line would hide small marks.
-        let thickness = 0.8 + 0.4 * self.mark_size(points);
-        let points: Vec<String> = curve
-            .iter()
-            .map(|&(x, y)| format!("{:.2},{:.2}", self.across(x), self.up(y)))
-            .collect();
+        let thickness = 0.8 + 0.4 * size;
+        let points = self.polyline(curve.iter().copied());
         let _ = writeln!(
             body,
-            "<polyline points=\"{}\" stroke=\"{LINE}\" stroke-width=\"{thickness:.2}\" stroke-linejoin=\"round\"/>",
-            points.join(" ")
+            "<polyline points=\"{points}\" stroke=\"{LINE}\" stroke-width=\"{thickness:.2}\" stroke-linejoin=\"round\"/>"
         );
     }
-}
 
-fn heading(column: &Column, power: i32) -> String {
-    match power {
-        0 => column.heading(),
-        n => with_unit(
-            column.label(),
-            &format!("10{} {}", superscript(n), column.unit),
-        ),
+    fn polyline(&self, points: impl Iterator<Item = (f64, f64)>) -> String {
+        let points = points.map(|(x, y)| format!("{:.2},{:.2}", self.across(x), self.up(y)));
+        points.collect::<Vec<_>>().join(" ")
+    }
+
+    /// Cut off at the edges of the graph.
+    fn draw_lines(&self, body: &mut String, picture: &Picture) {
+        if picture.lines.is_empty() {
+            return;
+        }
+        let (x, y) = (self.left, self.top);
+        let (w, h) = (self.right - x, self.bottom - y);
+        let _ = writeln!(
+            body,
+            "<clipPath id=\"graph\"><rect x=\"{x:.2}\" y=\"{y:.2}\" width=\"{w:.2}\" height=\"{h:.2}\"/></clipPath>"
+        );
+        for (line, dashes) in picture.lines.iter().zip(DASHES.iter().cycle()) {
+            let broken = broken(Some(dashes));
+            for piece in line.pieces() {
+                let points = self.polyline(piece.iter().map(|&[x, y]| (x, y)));
+                let _ = writeln!(
+                    body,
+                    "<polyline points=\"{points}\" stroke=\"{NAMED}\" stroke-width=\"2\"{broken} clip-path=\"url(#graph)\"/>"
+                );
+            }
+        }
+    }
+
+    /// Where the part is, as far as it is on the graph.
+    fn part(&self, part: &Part) -> (f64, f64) {
+        let (from, to) = part.between;
+        let at = |x: f64| self.across(x).clamp(self.left, self.right);
+        (at(from.min(to)), at(from.max(to)))
+    }
+
+    fn shade(&self, body: &mut String, part: &Part) {
+        let (from, to) = self.part(part);
+        let (y, w, h) = (self.top, to - from, self.bottom - self.top);
+        let _ = writeln!(
+            body,
+            "<rect x=\"{from:.2}\" y=\"{y:.2}\" width=\"{w:.2}\" height=\"{h:.2}\" {SHADE}/>"
+        );
+    }
+
+    /// The edges of the part, over the lines of the grid.
+    fn draw_ends(&self, body: &mut String, part: &Part) {
+        let (from, to) = self.part(part);
+        let (top, bottom) = (self.top, self.bottom);
+        let _ = writeln!(
+            body,
+            "<path d=\"M{from:.2} {top:.2}V{bottom:.2}M{to:.2} {top:.2}V{bottom:.2}\" {EDGE}/>"
+        );
     }
 }

@@ -1,7 +1,7 @@
 //! What the user should know before trusting the numbers.
 
 use super::runs::{ENOUGH, Point, Used, in_hundredths, is_wanted};
-use super::{Row, repeats};
+use super::{Analysis, Quantity, Row, repeats};
 use crate::project::{Project, TrackedObject, quoted};
 use crate::table::{Decimal, Value};
 use std::collections::{BTreeMap, BTreeSet};
@@ -58,6 +58,18 @@ pub(super) fn notes(
     .into_iter()
     .flatten()
     .collect()
+}
+
+impl Analysis {
+    /// Those of [`Analysis::notes`] that matter for a graph of this quantity. The one about
+    /// the distance is in [`Analysis::coverage`].
+    pub(crate) fn notes_on(&self, quantity: Quantity) -> impl Iterator<Item = &str> {
+        let is_place = matches!(quantity, Quantity::X | Quantity::Y);
+        let no_speed = without_speed(&self.rows).filter(|_| is_place);
+        let beside = [no_speed, self.distance_doubt.clone()];
+        let notes = self.notes.iter().map(String::as_str);
+        notes.filter(move |note| !beside.iter().flatten().any(|other| other == note))
+    }
 }
 
 impl Project {

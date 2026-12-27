@@ -4,6 +4,7 @@
 //! computer. The marks are enough.
 
 use crate::output::{name, note, print, shown};
+use crate::picture_file::{PictureOptions, need_two_names};
 use crate::table_file::TableOptions;
 use crate::{parse, report};
 use anyhow::{Context, Result, anyhow, bail, ensure};
@@ -24,10 +25,16 @@ pub struct Options {
     object_number: Option<usize>,
     #[command(flatten)]
     table: TableOptions,
+    #[command(flatten)]
+    picture: PictureOptions,
 }
 
 pub fn run(options: &Options) -> Result<()> {
     let file = options.table.file()?;
+    let picture = options.picture.file()?;
+    if let (Some(table), Some(picture)) = (&file, &picture) {
+        need_two_names(table, picture)?;
+    }
     let project = open(options)?;
     let object = choose(&project, options)?;
     let analysis = project.analyse(object)?;
@@ -53,7 +60,17 @@ pub fn run(options: &Options) -> Result<()> {
             (String::new(), analysis.table())
         }
     };
+    if let Some(picture) = &picture {
+        let name = match project.objects.len() {
+            1 => "",
+            _ => &object.name,
+        };
+        picture.write(&analysis, name, object.fit)?;
+    }
     let Some(file) = file else {
+        if picture.is_some() {
+            return print(&curve);
+        }
         // Only the table, so that it can go straight into another program.
         if !curve.is_empty() {
             note(curve.trim_end());

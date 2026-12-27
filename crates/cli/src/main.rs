@@ -4,6 +4,7 @@ mod export;
 mod import;
 mod output;
 mod parse;
+mod picture_file;
 mod report;
 mod table_file;
 mod track;

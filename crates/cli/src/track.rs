@@ -1,6 +1,7 @@
 //! `opt-track track`: from a click to motion.
 
 use crate::output::{check_new, name, note, pasted, print, shown, write_new};
+use crate::picture_file::{PictureFile, PictureOptions, need_two_names};
 use crate::table_file::{TableFile, TableOptions};
 use crate::{open, parse, report};
 use anyhow::{Result, anyhow, ensure};
@@ -66,6 +67,8 @@ pub struct Options {
     fit: Option<FitChoice>,
     #[command(flatten)]
     table: TableOptions,
+    #[command(flatten)]
+    picture: PictureOptions,
     /// Where to save the project, such as throw.motion
     #[arg(long, value_name = "FILE")]
     project: Option<PathBuf>,
@@ -75,7 +78,7 @@ pub struct Options {
 }
 
 pub fn run(options: &Options) -> Result<()> {
-    let file = check_outputs(options)?;
+    let (file, picture) = check_outputs(options)?;
     let began = Instant::now();
     let video = open(&options.video)?;
     let mut project = set_up(&video, options)?;
@@ -113,6 +116,14 @@ pub fn run(options: &Options) -> Result<()> {
     let analysed = Instant::now();
     let curve = options.fit.map(|choice| report::curve(&analysis, choice));
     let curve = curve.transpose();
+    let again = |what: &str, option: &str| {
+        saved.as_ref().map(|project| {
+            format!(
+                "Nothing is lost. To make {what} from the project:\n  \
+                 opt-track export {project} {option}"
+            )
+        })
+    };
     report::notes(&analysis.notes);
     if let Some(file) = &file {
         report::notes(&[analysis.about_uncertainties()]);
@@ -122,14 +133,14 @@ pub fn run(options: &Options) -> Result<()> {
         };
         if let Err(why) = file.write(table, &Origin::of(&project)) {
             problems.push(format!("{why:#}"));
-            problems.extend(saved.map(|project| {
-                format!(
-                    "Nothing is lost. To make the table from the project:\n  \
-                     opt-track export {project} {}",
-                    file.example
-                )
-            }));
+            problems.extend(again("the table", &file.example));
         }
+    }
+    if let Some(picture) = &picture
+        && let Err(why) = picture.write(&analysis, "", options.fit)
+    {
+        problems.push(format!("{why:#}"));
+        problems.extend(again("the picture", &picture.example));
     }
     let mut results = format!("{} positions.\n", analysis.rows.len());
     match curve {
@@ -156,19 +167,29 @@ pub fn run(options: &Options) -> Result<()> {
     Ok(())
 }
 
-/// Gives the file for the table, if there is to be one.
-fn check_outputs(options: &Options) -> Result<Option<TableFile<'_>>> {
+type Outputs<'a> = (Option<TableFile<'a>>, Option<PictureFile<'a>>);
+
+/// Gives the files for the table and the picture, if there are to be any.
+fn check_outputs(options: &Options) -> Result<Outputs<'_>> {
     let table = options.table.file()?;
+    let picture = options.picture.file()?;
+    if let (Some(table), Some(picture)) = (&table, &picture) {
+        need_two_names(table, picture)?;
+    }
     if let Some(project) = &options.project {
         check_new(project)?;
-        if let Some(table) = &table {
+        let table = table.as_ref().map(|table| ("The table", table.path));
+        let picture = picture
+            .as_ref()
+            .map(|picture| ("The picture", picture.path));
+        for (what, path) in table.into_iter().chain(picture) {
             ensure!(
-                absolute(table.path)? != absolute(project)?,
-                "The table and the project need different names."
+                absolute(path)? != absolute(project)?,
+                "{what} and the project need different names."
             );
         }
     }
-    Ok(table)
+    Ok((table, picture))
 }
 
 fn save(project: &Project, path: &Path) -> Result<()> {

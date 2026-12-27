@@ -50,7 +50,7 @@ Each module may use those above it in this table, and none below it.
 
 [`modules.rs`](../crates/core/tests/modules.rs) checks this order, that of the window's modules, and which crate uses which. It allows no exceptions.
 
-Not all of this can be reached yet. Neither the window nor the command uses `filters`, `bodies`, `custom`, `spectrum`, `light` or `sequence`, and the only exports they offer are those of the table in the list `export::FORMATS`: CSV and .xlsx. The workbook has no graph yet, and the pictures of graphs are not offered.
+Not all of this can be reached yet. Neither the window nor the command uses `filters`, `bodies`, `custom`, `spectrum`, `light` or `sequence`, and the exports they offer are those in two lists: `export::FORMATS` for the table (CSV and .xlsx) and `export::PICTURES` for the graph (PNG and SVG). The workbook has no graph yet.
 
 The core must also build for a browser, which has no threads, files or other programs. `video` leaves out the parts that need them there, and takes pictures through `video::Feed` instead.
 

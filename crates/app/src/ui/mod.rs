@@ -23,6 +23,7 @@ mod prompt;
 mod question;
 mod remarks;
 mod results;
+mod save_graph;
 mod screen;
 mod shown;
 mod signs;
@@ -184,6 +185,7 @@ impl Window {
         let Some(session) = self.desk.session_mut() else {
             return;
         };
+        let mut wish = None;
         timeline::show(ui, session, &mut self.screen);
         to_check::bar(ui, session, &self.screen);
         let width = ui.available_width();
@@ -203,7 +205,7 @@ impl Window {
                 .default_size(0.5 * width)
                 .size_range(300.0_f32.min(0.5 * width)..=(width - 240.0).max(0.5 * width))
                 .show(ui, |ui| {
-                    chart::show(ui, session, &mut self.screen, &mut self.tools)
+                    wish = chart::show(ui, session, &mut self.screen, &mut self.tools);
                 });
             if theme::is_short(ui) && self.tools.takes_graph(session) {
                 // Under the graph they would take the room that it needs.
@@ -225,6 +227,9 @@ impl Window {
             .show(ui, |ui| {
                 video::show(ui, session, &mut self.screen, &mut self.tools)
             });
+        if let Some(wish) = wish {
+            save_graph::grant(wish, ui.ctx(), &mut self.desk, &mut self.tools);
+        }
     }
 
     fn take_files(&mut self, ui: &Ui) {

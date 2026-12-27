@@ -3,6 +3,7 @@
 mod blurred;
 mod from_tracker;
 mod lost;
+mod pictures;
 mod same;
 mod still;
 mod strangers;

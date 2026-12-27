@@ -1,8 +1,8 @@
-//! Saving the open clip and its table, and what may not have been saved.
+//! Saving the open clip, its table and its graph, and what may not have been saved.
 
 use super::{Desk, Job, LATER, Request, Saving, TOO_LATE, Version, name};
 use std::path::PathBuf;
-use tracker_core::export::{FORMATS, Format};
+use tracker_core::export::{FORMATS, Format, PICTURES, Picture, PictureFormat};
 use tracker_core::project::Project;
 
 impl Desk {
@@ -106,6 +106,25 @@ impl Desk {
             let format = Format::of(&to).unwrap_or(&FORMATS[0]);
             let table = Box::new(session.table_for_file(format));
             self.jobs.push(Job::SaveTable { table, to });
+            self.writing.push_back(None);
+        }
+    }
+
+    /// Ask where to save this picture of the graph.
+    pub fn ask_where_to_put(&mut self, picture: Picture, format: &'static PictureFormat) {
+        self.picture = Some(Box::new(picture));
+        self.request(Request::AskWhereToPutPicture(format));
+    }
+
+    /// Save that picture as the format that the name ends with, or else as the usual one.
+    pub fn save_picture_to(&mut self, to: PathBuf) {
+        if let Some(picture) = self.picture.take() {
+            let format = PictureFormat::of(&to).unwrap_or(&PICTURES[0]);
+            self.jobs.push(Job::SavePicture {
+                picture,
+                format,
+                to,
+            });
             self.writing.push_back(None);
         }
     }
