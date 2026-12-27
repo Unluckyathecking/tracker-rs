@@ -235,6 +235,8 @@ pub(super) fn motions<'a>(
     object: &TrackedObject,
     points: &'a [Point],
 ) -> [Motion<'a>; 2] {
+    /// The run and the part that points are in, and the points.
+    type Found<'a> = ((Option<u32>, usize), Vec<&'a Point>);
     let mut pieces: BTreeMap<(Option<u32>, usize), Vec<&Point>> = BTreeMap::new();
     for point in points {
         let part = part_of(&object.bounces, point.frame);
@@ -242,7 +244,7 @@ pub(super) fn motions<'a>(
     }
     let (by_hand, followed): (Vec<_>, Vec<_>) =
         pieces.into_iter().partition(|((run, _), _)| run.is_none());
-    let motion = |pieces: Vec<((Option<u32>, usize), Vec<&'a Point>)>, is_followed| {
+    let motion = |pieces: Vec<Found<'a>>, is_followed| {
         let piece = |((_, part), points)| Piece { part, points };
         let pieces = pieces.into_iter().map(piece).collect();
         Motion::new(pieces, is_followed, project.window)

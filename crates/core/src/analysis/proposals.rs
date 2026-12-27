@@ -160,8 +160,9 @@ impl<'a> Search<'a> {
                 *part += 2;
             }
             let near = 2 * SIDE + LONGEST + 1;
-            for k in a.saturating_sub(near)..(b + near).min(n) {
-                all[k] = self.best(k);
+            let from = a.saturating_sub(near);
+            for (k, best) in all[..(b + near).min(n)].iter_mut().enumerate().skip(from) {
+                *best = self.best(k);
             }
         }
         found
@@ -255,8 +256,8 @@ impl<'a> Search<'a> {
             return None;
         }
         let spare = (2 * (before.len() + after.len() - NUMBERS)) as f64;
-        let parted = self.left_over(&[before.clone()], NUMBERS / 2)
-            + self.left_over(&[after.clone()], NUMBERS / 2);
+        let parted = self.left_over(std::slice::from_ref(&before), NUMBERS / 2)
+            + self.left_over(std::slice::from_ref(&after), NUMBERS / 2);
         Some(Match {
             sides: (k, next),
             parted: parted / spare,

@@ -4,7 +4,7 @@ use super::runs::{ENOUGH, Point, Used, in_hundredths, is_wanted};
 use super::{Analysis, Quantity, Row, repeats};
 use crate::calibration::Scale;
 use crate::measure::Ruler;
-use crate::project::{Project, TrackedObject, quoted};
+use crate::project::{Bounce, Project, TrackedObject, quoted};
 use crate::table::{Decimal, Value};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -18,6 +18,9 @@ const SMALL: f64 = 8.0;
 
 /// Error of the scale that is worth a warning.
 const LOOSE: f64 = 0.01;
+
+/// Bounces to name one by one.
+const TOLD: usize = 5;
 
 pub(super) const NONE_IN_STRETCH: &str =
     "The stretch chosen for the curve has no points in use, so all points in use are fitted.";
@@ -376,6 +379,26 @@ fn beyond_marks(project: &Project, used: &Used) -> Option<String> {
         .calibration
         .beyond_marks(&mut places)
         .map(Into::into)
+}
+
+/// So that whoever gets a table or a picture knows how its speeds were worked out.
+pub(super) fn bounced(marked: &[Bounce]) -> Option<String> {
+    let bounces: Vec<String> = marked
+        .iter()
+        .take(TOLD)
+        .map(|bounce| format!("{} and {}", bounce.before, bounce.after))
+        .collect();
+    let more = match marked.len().saturating_sub(TOLD) {
+        0 => String::new(),
+        more => format!(" and in {more} more places"),
+    };
+    (!bounces.is_empty()).then(|| {
+        format!(
+            "A bounce or knock is marked between frames {}{more}. Each side of it was worked out \
+             separately.",
+            bounces.join(", ")
+        )
+    })
 }
 
 /// What a curve leaves out if a bounce is marked among its points.

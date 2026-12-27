@@ -61,7 +61,7 @@ struct Side {
 /// A bounce in real units, without the error of the scale.
 #[derive(Clone, Debug, PartialEq)]
 pub(super) struct Found {
-    mark: Bounce,
+    pub mark: Bounce,
     time: Option<Measured>,
     sides: [Option<Side>; 2],
     /// One moment serves both sides, so its error moves both.

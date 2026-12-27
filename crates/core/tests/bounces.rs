@@ -3,13 +3,16 @@
 mod bounced;
 
 use bounced::{Flight, G, analyse, clicked, followed, project, times};
+use serde_json::{Value, json};
 use tracker_core::analysis::{NoRatio, Quantity};
 use tracker_core::calibration::Scale;
+use tracker_core::export::csv;
 use tracker_core::fit::Model;
 use tracker_core::geom::{Measured, Point};
-use tracker_core::project::{Axis, Bounce, FitChoice, Project};
+use tracker_core::project::{Axis, Bounce, FitChoice, Project, ProjectError};
 use tracker_core::stats::{area, gradient};
 use tracker_core::synth::Noise;
+use tracker_core::table::Decimal;
 
 const CLIPS: usize = 1000;
 
@@ -456,4 +459,62 @@ fn few_points_beside_a_bounce_are_told() {
     let notes = analyse(&project).notes.concat();
     let told = "2 points have no speed or acceleration";
     assert!(notes.contains(told) && notes.contains("on one side of a bounce"));
+}
+
+#[test]
+fn marks_are_kept_in_the_project_file() {
+    let (_, _, mut project) = dropped(60.0, 60);
+    let plain = String::from_utf8(project.to_bytes().unwrap()).unwrap();
+    // So a file from before there were marks reads the same, and stays the same when saved.
+    assert!(!plain.contains("bounces"));
+    assert_eq!(Project::from_bytes(plain.as_bytes()).unwrap(), project);
+    project.objects[0].bounces = vec![Bounce::after(20), Bounce::during(41).unwrap()];
+    let bytes = project.to_bytes().unwrap();
+    assert_eq!(Project::from_bytes(&bytes).unwrap(), project);
+}
+
+#[test]
+fn damaged_marks_are_refused() {
+    let (_, _, mut project) = dropped(60.0, 60);
+    project.objects[0].bounces = vec![Bounce::after(20)];
+    let bytes = project.to_bytes().unwrap();
+    let written: Value = serde_json::from_slice(&bytes).unwrap();
+    let mark = |before: Value, after: Value| json!({"before": before, "after": after});
+    let last = project.clip.frames - 1;
+    let many: Vec<Value> = (0..300).map(|_| mark(json!(1), json!(2))).collect();
+    for wrong in [
+        json!([mark(json!(20), json!(20))]),
+        json!([mark(json!(21), json!(20))]),
+        json!([mark(json!(last), json!(last + 1))]),
+        json!([mark(json!(1), json!(u64::MAX))]),
+        json!([mark(json!(u64::MAX), json!(0))]),
+        json!([mark(json!(-1), json!(3))]),
+        json!([mark(json!(1.5), json!(3))]),
+        json!([mark(json!(null), json!(3))]),
+        json!([mark(json!(20), json!(23)), mark(json!(22), json!(25))]),
+        json!([mark(json!(30), json!(31)), mark(json!(20), json!(21))]),
+        json!(many),
+        json!("all"),
+        json!(null),
+    ] {
+        let mut changed = written.clone();
+        changed["objects"][0]["bounces"] = wrong.clone();
+        let read = Project::from_bytes(&serde_json::to_vec(&changed).unwrap());
+        assert!(matches!(read, Err(ProjectError::Damaged(_))), "{wrong}");
+    }
+}
+
+#[test]
+fn whoever_gets_the_numbers_is_told_of_the_marks() {
+    let (_, _, mut project) = dropped(60.0, 60);
+    project.objects[0].bounces = (1..8).map(|k| Bounce::after(6 * k)).collect();
+    let analysis = analyse(&project);
+    // It is what the user did, and nothing to warn of.
+    assert!(!analysis.notes.concat().contains("is marked"));
+    let notes = csv(&analysis.table(), Decimal::Point);
+    assert!(
+        notes.contains("between frames 6 and 7, 12 and 13"),
+        "{notes}"
+    );
+    assert!(notes.contains("and in 2 more places"), "{notes}");
 }
