@@ -174,6 +174,9 @@ impl Plugin for Gaps {
     }
 
     fn why_not(&self, session: &Session) -> Option<String> {
+        if let Some(why) = session.needs_still_camera() {
+            return Some(why);
+        }
         if session.object().marks.is_empty() {
             return Some("Follow the object or mark it by hand first.".into());
         }

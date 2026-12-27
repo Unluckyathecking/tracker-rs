@@ -95,6 +95,7 @@ mod frequencies;
 mod gaps;
 mod gradient;
 mod guide;
+mod moving_camera;
 mod own_curve;
 mod predict;
 mod protractor;
@@ -128,6 +129,7 @@ pub fn all() -> Vec<Box<dyn Plugin>> {
         Box::<travelled::PathTravelled>::default(),
         Box::<predict::Predict>::default(),
         Box::<guide::Guided>::default(),
+        Box::<moving_camera::MovingCamera>::default(),
         Box::<own_curve::OwnCurve>::default(),
         Box::<protractor::Protractor>::default(),
         Box::<repeats::RepeatRuns>::default(),

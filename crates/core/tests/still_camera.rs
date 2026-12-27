@@ -77,21 +77,32 @@ fn read(name: &str, ending: &str) -> String {
     text.replace("\r\n", "\n")
 }
 
-/// Other systems have sines and roots of their own, which differ in the last digit.
+/// How far a number may be off, as a part of it. The same program on another processor can end
+/// in another last digit, as the libraries for mathematics take other instructions there, and
+/// other systems have sines and roots of their own. On the machine that wrote the numbers,
+/// `EXACT=1` asks for every digit.
+fn allowed() -> f64 {
+    if std::env::var_os("EXACT").is_some() {
+        0.0
+    } else if cfg!(all(target_os = "linux", target_arch = "x86_64")) {
+        1e-12
+    } else {
+        1e-9
+    }
+}
+
 fn is_same(now: &str, then: &str) -> bool {
+    let allowed = allowed();
     let is_near = |(now, then): (&str, &str)| match (now.parse::<f64>(), then.parse::<f64>()) {
-        (Ok(now), Ok(then)) => now == then || (now - then).abs() <= 1e-9 * then.abs().max(1e-3),
+        (Ok(now), Ok(then)) => now == then || (now - then).abs() <= allowed * then.abs().max(1e-3),
         _ => now == then,
     };
     let is_alike = now.split(' ').count() == then.split(' ').count();
-    now == then
-        || (!cfg!(all(target_os = "linux", target_arch = "x86_64"))
-            && is_alike
-            && now.split(' ').zip(then.split(' ')).all(is_near))
+    now == then || (is_alike && now.split(' ').zip(then.split(' ')).all(is_near))
 }
 
 #[test]
-fn old_projects_give_the_same_numbers_to_the_last_digit() {
+fn old_projects_give_the_same_numbers() {
     for name in NAMES {
         let project = Project::from_bytes(read(name, "json").as_bytes()).unwrap();
         let (now, then) = (numbers(&project), read(name, "txt"));

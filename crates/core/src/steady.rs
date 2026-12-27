@@ -22,9 +22,13 @@
 //!
 //! Points and frames are only numbers here; [`crate::project`] knows their names.
 
+mod propose;
+
 use crate::geom::{Cov2, Point, small_sample_widening_between};
 use nalgebra::{DMatrix, DVector, Matrix2, Matrix4, SMatrix, SymmetricEigen, Vector2, Vector4};
 use std::collections::{BTreeMap, BTreeSet};
+
+pub use propose::{propose, radius};
 
 /// The most points that are used. The work grows quickly with them, and more hardly help.
 pub const MOST: usize = 12;

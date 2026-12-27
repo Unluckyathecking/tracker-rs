@@ -20,16 +20,16 @@ const REACH: f32 = 8.0;
 
 pub fn show(ui: &Ui, session: &mut Session, screen: &mut Screen, view: View) {
     let active = session.aim() == Aim::Length;
-    let Some((a, b)) = session
-        .line()
-        .filter(|_| active || !session.is_line_hidden())
-    else {
+    // The camera may have moved since the line was drawn.
+    let frame = screen.shown().unwrap_or(session.frame());
+    let line = session.line_in(frame);
+    let Some(([a, b], is_own_frame)) = line.filter(|_| active || !session.is_line_hidden()) else {
         return;
     };
     let ends = [view.to_screen(a), view.to_screen(b)];
     let painter = ui.painter().with_clip_rect(view.rect.expand(2.0));
     draw(ui, &painter, ends, active);
-    if active && screen.first_end.is_none() && is_pointed_at(ui, view, ends) {
+    if active && is_own_frame && screen.first_end.is_none() && is_pointed_at(ui, view, ends) {
         ui.ctx().set_cursor_icon(CursorIcon::Grab);
     }
     // The end being chosen is under the pointer, and a handle would take the click. In
@@ -46,7 +46,7 @@ pub fn show(ui: &Ui, session: &mut Session, screen: &mut Screen, view: View) {
             screen.wants_length = true;
         }
     }
-    if can_change {
+    if can_change && is_own_frame {
         // Whatever comes last is on top, and on a short line that should be the ends.
         if ends[0].distance(ends[1]) >= ROOM_FOR_MIDDLE {
             middle(ui, session, screen, view, active);
@@ -77,8 +77,10 @@ pub fn drag(
 ) -> bool {
     let (from, now) = ui.input(|i| (i.pointer.press_origin(), i.pointer.interact_pos()));
     if response.drag_started() {
-        let line = session.line().filter(|_| screen.first_end.is_none());
-        let ends = line.map(|(a, b)| [view.to_screen(a), view.to_screen(b)]);
+        let frame = screen.shown().unwrap_or(session.frame());
+        let line = session.line_in(frame).filter(|(_, is_own)| *is_own);
+        let line = line.filter(|_| screen.first_end.is_none());
+        let ends = line.map(|(ends, _)| ends.map(|end| view.to_screen(end)));
         let from = from.filter(|from| ends.is_some_and(|ends| is_close(ends, *from)));
         screen.line_grip = from.map(|from| view.to_video(from));
     }

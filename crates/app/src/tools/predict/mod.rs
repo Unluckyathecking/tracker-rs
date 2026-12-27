@@ -96,7 +96,9 @@ impl Plugin for Predict {
     }
 
     fn why_not(&self, session: &Session) -> Option<String> {
-        model::why_not(session)
+        session
+            .needs_still_camera()
+            .or_else(|| model::why_not(session))
     }
 
     fn leave(&mut self, session: &mut Session) {

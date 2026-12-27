@@ -1,6 +1,7 @@
 //! Changing the project, and undoing it.
 
 use super::camera::SET_RECTANGLE;
+use super::moving::noting_frames;
 use super::{Session, Step, Tool};
 use std::collections::BTreeMap;
 use tracker_core::project::{Mark, Project};
@@ -27,13 +28,27 @@ fn sets_scale(change: &str) -> bool {
 
 impl Session {
     pub(super) fn edit(&mut self, label: &'static str, change: impl FnOnce(&mut Project)) {
-        self.history.edit(label, change);
+        let frames = self.set_in();
+        self.history
+            .edit(label, |project| noting_frames(project, frames, change));
         self.work();
     }
 
     pub(super) fn adjust(&mut self, label: &'static str, change: impl FnOnce(&mut Project)) {
-        self.history.adjust(label, change);
+        let frames = self.set_in();
+        self.history
+            .adjust(label, |project| noting_frames(project, frames, change));
         self.work();
+    }
+
+    /// The frames that a line and the axes are in when they are set now.
+    fn set_in(&self) -> (usize, usize) {
+        let line = if self.is_drafting() {
+            self.draft_in
+        } else {
+            self.frame
+        };
+        (line, self.frame)
     }
 
     /// The drag has ended, so the next one is a new step to undo.
