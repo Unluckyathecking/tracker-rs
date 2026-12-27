@@ -27,16 +27,16 @@ fn in_sight(person: &Person<'_>) -> usize {
     rects.len()
 }
 
-/// Only one showed in the smallest window, and nine of eleven on a laptop.
+/// Only one showed in the smallest window, and nine on a laptop. Not all have to, as the
+/// list may grow.
 #[test]
 fn many_tools_are_seen_at_once() {
-    let all = tracker_app::tools::all().len();
-    for (size, least) in [(SMALLEST, 4), (LAPTOP_AT_200, 5), (LAPTOP, all)] {
+    for (size, least) in [(SMALLEST, 4), (LAPTOP_AT_200, 5), (LAPTOP, 11)] {
         let mut person = Person::at(size);
         graph_the_sample(&mut person);
         person.click("Tools");
         let seen = in_sight(&person);
-        person::tell(&format!("TOOLS {seen} of {all} at {size}"));
+        person::tell(&format!("TOOLS {seen} at {size}"));
         assert!(seen >= least, "{seen} at {size}");
         person.click("Close");
     }

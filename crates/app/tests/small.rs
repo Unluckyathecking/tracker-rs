@@ -9,6 +9,8 @@ use eframe::egui::{Key, Rect};
 use egui_kittest::kittest::{AccessKitNode, Queryable};
 use person::sample::{graph_the_sample, open_sample};
 use person::{Person, SMALLEST};
+use std::thread::sleep;
+use std::time::{Duration, Instant};
 use tracker_app::native::RULE;
 use tracker_core::demo;
 use tracker_core::geom::Point;
@@ -70,7 +72,13 @@ fn a_ball_that_was_lost_leaves_a_graph_to_read() {
     person.click("Parabola");
     heights.push(("a curve", seen(&person)));
     person::tell(&format!("GRAPH {heights:?} at {SMALLEST}"));
-    std::fs::remove_dir_all(&folder).unwrap();
+    drop(person);
+    // Windows refuses until the clip is let go, soon after the window has closed.
+    let start = Instant::now();
+    while let Err(why) = std::fs::remove_dir_all(&folder) {
+        assert!(start.elapsed() < Duration::from_secs(20), "{why}");
+        sleep(Duration::from_millis(50));
+    }
     for (what, height) in &heights {
         assert!(*height >= 40.0, "{what}: {heights:?}");
     }
