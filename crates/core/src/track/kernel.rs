@@ -64,9 +64,15 @@ impl Kernel {
         }
     }
 
-    /// Best places for the disc within `reach` of `near`, at least `apart` from
-    /// each other. A far match must be a little better than a near one.
-    pub fn search(&self, crop: &Crop, near: Point, reach: f64, apart: f64) -> Vec<Candidate> {
+    /// Best places for the shape within `reach` of `near`, none of them `same` as another by
+    /// the way from one to the other. A far match must be a little better than a near one.
+    pub fn search(
+        &self,
+        crop: &Crop,
+        near: Point,
+        reach: f64,
+        same: impl Fn(Point) -> bool,
+    ) -> Vec<Candidate> {
         const MOST: usize = 3;
         const FAR_COST: f32 = 0.1;
         let step = f64::from(crop.step);
@@ -105,7 +111,7 @@ impl Kernel {
                 score: f64::from(score),
             });
             for (k, s) in scores.iter_mut().enumerate() {
-                if place(k).distance(centre) <= apart {
+                if same(place(k) - centre) {
                     *s = f32::NEG_INFINITY;
                 }
             }
@@ -208,7 +214,7 @@ mod tests {
                 wall + 2.0 * out * out + 0.03 * noise.gaussian()
             });
             let kernel = Kernel::new(&ball, middle, Shape::Disc(radius), Pose::at(middle));
-            let best = |crop| kernel.search(crop, middle, 200.0, radius)[0].score;
+            let best = |crop| kernel.search(crop, middle, 200.0, |p| p.length() <= radius)[0].score;
             assert!((best(&ball) - 1.0).abs() < 1e-3, "ball {}", best(&ball));
             assert!(best(&plain) < 0.9, "wall {wall}: {}", best(&plain));
         }
@@ -249,7 +255,7 @@ mod tests {
             &crop(even.take(side * side).collect()),
             centre,
             reach,
-            radius,
+            |p| p.length() <= radius,
         );
         found.first().map_or(0.0, |c| c.score)
     }

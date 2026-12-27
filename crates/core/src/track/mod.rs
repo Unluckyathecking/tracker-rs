@@ -4,6 +4,7 @@
 //! (Lucas and Kanade 1981; Baker and Matthews 2004), and refuse when unsure.
 
 mod apart;
+mod both;
 mod crop;
 mod find;
 mod kernel;
@@ -13,6 +14,7 @@ mod pattern;
 mod shape;
 mod view;
 
+pub use both::Both;
 pub use find::{Guess, MAX_RADIUS, MIN_RADIUS, Object};
 pub use shape::Block;
 
@@ -263,7 +265,7 @@ impl Tracker {
         let radius = self.radius * self.known.pose.size;
         let moved = expected.centre.distance(self.known.pose.centre);
         let near = 1.5 * radius + 0.5 * moved;
-        let surprise = |sight: &Sight| sight.fix.centre.distance(expected.centre);
+        let surprise = |sight: &Sight| self.apart(sight.fix.centre, expected.centre);
         if self.misses > 0 {
             // Something else may have come along unseen, so only the expected place
             // will do.
@@ -307,6 +309,7 @@ impl Tracker {
             ..fix.pose()
         });
         let away = |pose: &Pose| pose.centre.distance(known.centre);
+        let is_other = |twin: &Fix| self.apart(twin.centre, known.centre) > radius;
         let reach = away(&before[0]) + 4.0 * radius;
         let half = reach.max(away(&before[1]) + 4.0 * radius);
         let crops = self.crops(&self.last, known.centre, half);
@@ -318,7 +321,7 @@ impl Tracker {
         let surprise = fix.centre.distance(expected.centre);
         let doubtful = alike
             .into_iter()
-            .filter(|twin| away(&twin.pose()) > radius)
+            .filter(is_other)
             .filter(|twin| twin.score > fix.score - ALMOST_AS_GOOD)
             .filter(|twin| off_path(fix.centre, twin.centre, path) < 2.0 * surprise)
             .any(|twin| self.misses > 0 || !self.seen_elsewhere(image, by, &twin, &fix, path));
@@ -344,10 +347,16 @@ impl Tracker {
         by.matches(&self.crops(image, near.centre, reach), near, reach)
             .iter()
             .any(|other| {
-                other.centre.distance(fix.centre) > radius
+                self.apart(other.centre, fix.centre) > radius
                     && other.score > VERY_ALIKE
                     && off(other.centre) + clearly < off(fix.centre)
             })
+    }
+
+    /// How far apart two places of the object are, as [`Shape::apart`] has it.
+    fn apart(&self, a: Point, b: Point) -> f64 {
+        let Pose { angle, size, .. } = self.known.pose;
+        Shape::of(&self.object, self.block.as_ref(), angle, size).apart(a - b)
     }
 
     fn expected(&self, time: f64) -> Pose {

@@ -67,6 +67,29 @@ impl Block {
         }
         Search::new(around(object.plane, LONGEST * radius * 1.5 + 8.0), object).best()
     }
+
+    /// Whether another picture shows such a rectangle where this one was found. One side can
+    /// be hidden. Where a block has left a ramp, only the side on the ramp is still an edge.
+    pub fn is_still_there(&self, image: &Yuv, object: &Object) -> bool {
+        const SIDES: usize = 3;
+        let region = Region {
+            centre: object.centre,
+            half: self.middle.length() + 1.5 * self.half.length() + 8.0,
+        };
+        let search = Search::new(Crop::cut(image, object.plane, region), object);
+        let Point { x, y } = self.middle.rotated(-self.angle);
+        let sides = Sides {
+            angle: self.angle,
+            ends: [
+                self.half.x - x,
+                self.half.x + x,
+                self.half.y - y,
+                self.half.y + y,
+            ],
+        };
+        let steps = search.sides(&sides, Ends::Square, GAPS[2], CLEAR);
+        steps.iter().filter(|side| **side >= EACH * CLEAR).count() >= SIDES
+    }
 }
 
 impl Shape {
@@ -86,11 +109,33 @@ impl Shape {
         }
     }
 
+    /// Radius of a disc that is as easy to find in a coarse picture.
+    pub fn coarse(&self) -> f64 {
+        match self {
+            Self::Disc(radius) => *radius,
+            Self::Block(block) => (block.half.x * block.half.y).sqrt(),
+        }
+    }
+
     /// Radius of a disc whose parts are as far from its middle, taken together.
     pub fn spread(&self) -> f64 {
         match self {
             Self::Disc(radius) => *radius,
             Self::Block(block) => block.half.length() * (2.0f64 / 3.0).sqrt(),
+        }
+    }
+
+    /// How far apart two of them are, for telling one object from its twin beside it. A block
+    /// is clear of a twin above it sooner than of one in front, so for a rectangle this is
+    /// more than the distance across it. One [`spread`](Self::spread) is half its length or
+    /// half its height.
+    pub fn apart(&self, from_other: Point) -> f64 {
+        match self {
+            Self::Disc(_) => from_other.length(),
+            Self::Block(block) => {
+                let p = from_other.rotated(-block.angle);
+                (p.x / block.half.x).hypot(p.y / block.half.y) * self.spread()
+            }
         }
     }
 

@@ -88,7 +88,7 @@ impl Look {
         let apart = 0.5 * self.view.radius();
         let rival = fixes
             .iter()
-            .find(|f| f.centre.distance(first.centre) > apart);
+            .find(|f| self.view.apart(f.centre - first.centre, self.posed(near)) > apart);
         match rival {
             Some(r) if worth(&first) - worth(r) < TOO_CLOSE && r.score > ALIKE => Err(Miss::Tied),
             _ => Ok(first),

@@ -72,7 +72,7 @@ impl View {
         };
         let step = |level: usize| f64::from(if plane == 0 { 1 } else { 2 } << level);
         let count = (1..)
-            .find(|n| shape.narrow() / step(*n) < COARSE_RADIUS || step(*n) > f64::from(GRID))
+            .find(|n| shape.coarse() / step(*n) < COARSE_RADIUS || step(*n) > f64::from(GRID))
             .unwrap_or(1);
         let levels = Crop::pyramid(image, plane, region, count);
         let fine = (0..count)
@@ -100,6 +100,14 @@ impl View {
         self.shape.spread()
     }
 
+    /// [`Shape::apart`] in a picture that shows this view as in `look`.
+    pub fn apart(&self, way: Point, look: Pose) -> f64 {
+        match self.shape {
+            Shape::Disc(_) => way.length(),
+            Shape::Block(_) => self.shape.apart(way.rotated(-look.angle)),
+        }
+    }
+
     /// How many levels a picture needs to be searched for this view.
     pub fn level_count(&self) -> usize {
         self.levels.len()
@@ -110,8 +118,10 @@ impl View {
     pub fn search(&self, crops: &[Crop], near: Pose, reach: f64) -> Vec<Candidate> {
         let top = self.levels.len().min(crops.len()) - 1;
         let kernel = Kernel::new(&self.levels[top], self.middle, self.shape, near);
-        let apart = self.radius() * near.size;
-        let mut found = kernel.search(&crops[top], near.centre, reach, apart);
+        let one = self.radius() * near.size;
+        let mut found = kernel.search(&crops[top], near.centre, reach, |way| {
+            self.apart(way, near) <= one
+        });
         for level in (0..top).rev() {
             // Refining by least squares can take over once within a pixel or two.
             if crops[level].step < 2 {
@@ -120,7 +130,7 @@ impl View {
             let kernel = Kernel::new(&self.levels[level], self.middle, self.shape, near);
             let reach = 1.5 * f64::from(crops[level + 1].step);
             for c in &mut found {
-                let finer = kernel.search(&crops[level], c.centre, reach, f64::INFINITY);
+                let finer = kernel.search(&crops[level], c.centre, reach, |_| true);
                 if let Some(better) = finer.first() {
                     *c = *better;
                 }

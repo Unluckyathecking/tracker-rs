@@ -3,7 +3,7 @@
 use crate::geom::{Cov2, Point};
 use crate::image::Yuv;
 use crate::project::{Mark, Project};
-use crate::track::{Block, Guess, Hold, Miss, Object, Tracker};
+use crate::track::{Block, Both, Guess, Hold, Miss, Object};
 use crate::video::{Frame, Frames, Picture, Video, VideoError};
 use thiserror::Error;
 
@@ -67,10 +67,8 @@ fn unclear(choices: &[Object]) -> &'static str {
 /// Follows one click through pictures given to it one at a time, whoever decodes
 /// them. [`Run`] does the same for a whole video.
 pub struct Follower {
-    tracker: Tracker,
-    /// The rectangle it is cut to, as at the click, unless it is the circle.
-    first: Option<Block>,
-    /// The same where it was last found.
+    tracker: Both,
+    /// The rectangle followed, where it was last found, unless it is the circle.
     block: Option<Block>,
     /// Size when clicked.
     radius: f64,
@@ -128,7 +126,7 @@ impl Follower {
             Circle::Found(_) => None,
             Circle::Drawn { .. } => Block::around(image, &object),
         };
-        let tracker = Tracker::shaped(image, object, block, time).ok_or(FollowError::Nothing)?;
+        let tracker = Both::new(image, object, block, time).ok_or(FollowError::Nothing)?;
         let mark = Mark {
             time,
             pixel: object.centre,
@@ -139,7 +137,6 @@ impl Follower {
         };
         let follower = Self {
             tracker,
-            first: block,
             block,
             radius: object.radius,
             run,
@@ -152,7 +149,10 @@ impl Follower {
     pub fn step(&mut self, image: Yuv, time: f64) -> Result<Mark, Miss> {
         let fix = self.tracker.step(image, time)?;
         self.found = true;
-        self.block = self.first.map(|block| block.posed(fix.angle, fix.size));
+        self.block = self
+            .tracker
+            .block()
+            .map(|block| block.posed(fix.angle, fix.size));
         Ok(Mark {
             time,
             pixel: fix.centre,
