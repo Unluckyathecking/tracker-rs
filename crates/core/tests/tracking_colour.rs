@@ -107,3 +107,38 @@ fn the_edge_of_a_table_is_no_reason_to_follow_a_coloured_ball_by_its_brightness(
         }
     }
 }
+
+/// The ball is somewhat brighter than the stripes are on average, and so is every other stripe.
+#[test]
+fn a_coloured_ball_before_stripes_is_followed_by_its_colour() {
+    let scene = Scene {
+        radius: 12.0,
+        ball: [120.0, 128.0, 160.0],
+        marking: [120.0, 128.0, 160.0],
+        noise: 2.0,
+        ..Scene::default()
+    };
+    let ball = |k: u64| Point::new(100.0 + 7.0 * k as f64, 200.0);
+    let picture = |k: u64| {
+        let centre = ball(k);
+        let mut image = scene.render(Pose { centre, angle: 0.0 }, k);
+        for y in 0..image.height {
+            for x in 0..image.width {
+                let place = Point::new(x as f64 + 0.5, y as f64 + 0.5);
+                if place.distance(centre) > scene.radius {
+                    image.data[y * image.width + x] =
+                        if (x / 4).is_multiple_of(2) { 60 } else { 140 };
+                }
+            }
+        }
+        image
+    };
+    let first = picture(0);
+    let object = Object::sized(&first, ball(0), scene.radius);
+    let mut tracker = Tracker::new(&first, object, 0.0).unwrap();
+    for k in 1..12 {
+        let found = tracker.step(picture(k), k as f64 / 30.0);
+        let is_right = found.is_ok_and(|fix| fix.centre.distance(ball(k)) < 3.0);
+        assert!(is_right, "picture {k}: {found:?}");
+    }
+}

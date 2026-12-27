@@ -339,8 +339,8 @@ fn stands_out<T: Copy>(planes: &[(usize, T)], strength: impl Fn(&T) -> f64) -> (
 /// How far around something counts as beside it, in narrow radii.
 const AROUND: f64 = 1.5;
 
-/// How much something differs from the mean of what is around it. A pattern on it counts, and
-/// what varies only around it does not.
+/// How much something differs from the mean of what is around it. A pattern on it counts. Where
+/// what is around varies as much, as at the edge of a table, it counts for less.
 fn contrast(crop: &Crop, middle: Point, shape: &Shape) -> f64 {
     let as_it_is = Pose::at(middle);
     let values = |from: f64, to: f64| -> Vec<f64> {
@@ -358,9 +358,16 @@ fn contrast(crop: &Crop, middle: Point, shape: &Shape) -> f64 {
     if around.is_empty() {
         return 0.0;
     }
-    let around = mean(&around);
-    let squares: Vec<f64> = inside.iter().map(|v| (v - around).powi(2)).collect();
-    mean(&squares).sqrt()
+    let level = mean(&around);
+    let [object, scenery] = [inside, around].map(|values| {
+        mean(
+            &values
+                .iter()
+                .map(|v| (v - level).powi(2))
+                .collect::<Vec<_>>(),
+        )
+    });
+    object / (object + scenery).sqrt().max(1e-9)
 }
 
 #[cfg(test)]
