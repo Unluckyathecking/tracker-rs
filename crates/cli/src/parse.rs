@@ -1,5 +1,6 @@
 //! Reading numbers, points, scales and fits from the command line.
 
+use tracker_core::analysis::Quantity;
 use tracker_core::calibration::Scale;
 use tracker_core::fit::Model;
 use tracker_core::geom::{Measured, Point};
@@ -124,9 +125,53 @@ pub fn fit(text: &str) -> Result<FitChoice, String> {
     })
 }
 
+/// What a graph can show, as it is typed.
+const QUANTITIES: [(Quantity, &str); 8] = [
+    (Quantity::X, "x"),
+    (Quantity::Y, "y"),
+    (Quantity::Vx, "vx"),
+    (Quantity::Vy, "vy"),
+    (Quantity::Speed, "speed"),
+    (Quantity::Ax, "ax"),
+    (Quantity::Ay, "ay"),
+    (Quantity::Acceleration, "acceleration"),
+];
+
+pub fn name_of(quantity: Quantity) -> &'static str {
+    let found = QUANTITIES.iter().find(|(known, _)| *known == quantity);
+    found.expect("every quantity has a name").1
+}
+
+/// All of them, such as `x, y or speed`.
+pub fn quantities() -> String {
+    let names = QUANTITIES.map(|(_, name)| name);
+    let (last, others) = names.split_last().expect("there are quantities");
+    format!("{} or {last}", others.join(", "))
+}
+
+pub fn quantity(text: &str) -> Result<Quantity, String> {
+    let wanted = text.trim();
+    let mut known = QUANTITIES.iter();
+    let found = known.find(|(_, name)| name.eq_ignore_ascii_case(wanted));
+    let found = found.ok_or_else(|| format!("`{text}` is not {}", quantities()))?;
+    Ok(found.0)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn everything_that_can_be_measured_can_be_asked_for() {
+        for asked in Quantity::ALL {
+            assert_eq!(quantity(name_of(asked)), Ok(asked));
+        }
+        assert!(
+            quantity("height")
+                .unwrap_err()
+                .contains("ay or acceleration")
+        );
+    }
 
     #[test]
     fn scales_take_a_unit_or_mean_metres() {

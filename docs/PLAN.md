@@ -39,7 +39,7 @@ Checked on 27 December 2026. "Done" means that a test covers it and it was seen 
 | Five curves with ±, gradient and area | Done | The ± on `g` was counted on made-up falls only |
 | Undo, save, open, autosave, sample clip | Done | |
 | Copy, CSV, .xlsx | Done | |
-| Graph as PNG or SVG | Missing | The drawing part is written and tested in `crates/core`. Nothing leads to it |
+| Graph as PNG or SVG | Done | In a PNG, a character that its font lacks, as in a Chinese name, is a box |
 | Apps for Windows and macOS | Partly | Packed and started by automatic tests. Not signed, not tried by a person |
 | Command line, and use from Rust | Done | |
 
@@ -52,7 +52,6 @@ Also there already, some of it planned for later releases: the protractor, stati
 | Never follow the background without noticing, on our test clips. This is a condition for the release | Large | To film and check clips |
 | Follow filmed falls and sliding objects further, and measure again the 9 films of a sliding block | Large | To check places by eye |
 | Camera correction in the window, or a decision to leave it for later | Medium | Decision |
-| Saving the graph as PNG or SVG from the window | Small | No |
 | Count how often the ± on `g` holds on filmed falls | Medium | To film |
 | Try the downloads on real Windows and macOS computers, also a school one | Small | Yes |
 | Sign the downloads: certificates, accounts and settings. See [packaging](../packaging/README.md) | Medium | Yes, the owner |

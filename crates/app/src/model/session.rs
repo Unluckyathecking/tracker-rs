@@ -10,6 +10,7 @@ mod kept;
 mod length;
 mod line;
 mod objects;
+mod picture;
 mod play;
 mod range;
 mod settings;

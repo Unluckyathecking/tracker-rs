@@ -10,6 +10,7 @@ use crate::ui::theme::is_short;
 use crate::ui::{Headline, fits, say, unbroken};
 use eframe::egui::{Button, FontId, Rect, RichText, Ui};
 use model::{Part, Summed, sum_up};
+use tracker_core::export::Part as PartOfPicture;
 
 /// What the numbers were worked out from: the state of the project, the object, the graph
 /// and the part.
@@ -158,6 +159,13 @@ impl Plugin for Statistics {
                 self.part = Some(part.moved(end, to));
             }
         }
+    }
+
+    fn part_of_picture(&mut self, session: &Session) -> Option<PartOfPicture> {
+        let part = self.part(&session.graph())?;
+        let read = self.read(session, part).ok()?;
+        let readings = [read.stretch].into_iter().chain(read.numbers);
+        session.part_of_picture([part.first, part.last], readings, &read.remarks)
     }
 
     fn readings(&mut self, ui: &mut Ui, session: &mut Session) {

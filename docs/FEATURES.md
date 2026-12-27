@@ -164,7 +164,7 @@ The numbers give the order, not dates. "1" means version 1. Some parts of later 
 | --- | --- | --- | --- |
 | Its own project files | 1 | Yes | A format of our own |
 | Copying data or saving it as text | 1 | Yes | Copy for spreadsheets, CSV and .xlsx |
-| Copying or saving graphs as pictures | 1 | No | PNG or SVG. The drawing part is written and tested, but no button or command leads to it |
+| Copying or saving graphs as pictures | 1 | Yes | Save as PNG or SVG, or copy. The command `opt-track` can save them too |
 | Choosing what to export: columns, objects, separators, full precision | 1.2 | Partly | You choose the columns that are copied. A saved table always has all of them, at full precision |
 | Exporting video with the tracks drawn on it | 1.2 | Partly | An MP4 of the part in use, which most web browsers cannot play. No GIF or pictures yet |
 | Printing, and pictures of any view | 1.2 | No | Same idea |

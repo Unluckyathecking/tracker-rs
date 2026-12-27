@@ -10,6 +10,7 @@ use crate::model::{Graph, Session};
 use eframe::egui::{Button, Key, Pos2, RichText, ScrollArea, TextEdit, Ui, vec2};
 use egui_plot::PlotResponse;
 use std::cell::Cell;
+use tracker_core::export::Part;
 use tracker_core::geom::Point;
 
 pub struct Toolbox {
@@ -207,6 +208,13 @@ impl Toolbox {
                 .auto_shrink([false, true])
                 .show(ui, |ui| tool.readings(ui, session));
         }
+    }
+
+    /// What the tool in use has read from the graph, for a picture of it.
+    pub fn part_of_picture(&mut self, session: &Session) -> Option<Part> {
+        let key = session.in_hand()?;
+        let tool = self.tools.iter_mut().find(|tool| tool.key() == key)?;
+        tool.part_of_picture(session)
     }
 
     /// Before the list is shown.

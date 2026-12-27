@@ -71,30 +71,10 @@ impl Way {
         }
     }
 
-    /// Up and down, unless the motion is nearly flat. Falling and throwing are what
-    /// people film most, and there the height says more.
     pub(super) fn clearest<'a>(objects: impl Iterator<Item = &'a [Row]> + Clone) -> Self {
-        const NEARLY_FLAT: f64 = 0.2;
-        let spread_of = |rows: &[Row], of: fn(&Row) -> f64| {
-            let (low, high) = rows
-                .iter()
-                .map(of)
-                .fold((f64::INFINITY, f64::NEG_INFINITY), |(low, high), v| {
-                    (low.min(v), high.max(v))
-                });
-            (high - low).max(0.0)
-        };
-        // Of the one that moves most. How far apart they are says nothing about it.
-        let spread = |of: fn(&Row) -> f64| {
-            let each = objects.clone().map(|rows| spread_of(rows, of));
-            each.fold(0.0, f64::max)
-        };
-        let across = spread(|r| r.state.position.x.value);
-        let up = spread(|r| r.state.position.y.value);
-        if up < NEARLY_FLAT * across {
-            Self::Across
-        } else {
-            Self::Up
+        match Quantity::clearest(objects) {
+            Quantity::X => Self::Across,
+            _ => Self::Up,
         }
     }
 }
@@ -137,16 +117,7 @@ pub fn quantity(kind: Kind, way: Way) -> Quantity {
 }
 
 fn label(quantity: Quantity, length: &str) -> String {
-    let words = match quantity {
-        Quantity::X => "Position across, x",
-        Quantity::Y => "Position up, y",
-        Quantity::Vx => "Velocity across, vx",
-        Quantity::Vy => "Velocity up, vy",
-        Quantity::Speed => "Speed",
-        Quantity::Ax => "Acceleration across, ax",
-        Quantity::Ay => "Acceleration up, ay",
-        Quantity::Acceleration => "Size of the acceleration",
-    };
+    let words = quantity.on_axis();
     format!("{words} ({})", tidy_unit(&quantity.unit(length)))
 }
 

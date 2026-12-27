@@ -18,6 +18,7 @@ mod zero;
 
 pub use distance::{AboutLine, Distance, FARTHEST};
 pub use left_over::LeftOver;
+pub(crate) use notes::Weight;
 pub use show::{Quantity, unit};
 
 use crate::calibration::{CalibrationError, Mapping};
@@ -118,6 +119,8 @@ pub struct Analysis {
     pub unit: String,
     /// Things the user should know before trusting the numbers, the most serious first.
     pub notes: Vec<String>,
+    /// One for each of the notes.
+    weights: Vec<Weight>,
     /// What makes every number here doubtful, with or without a curve. Show the warnings among
     /// them before anything else. They are the first in [`Fit::doubts`] too.
     pub doubts: Vec<Doubt>,
@@ -138,6 +141,8 @@ pub struct Analysis {
     /// Why every length is wrong, if the user said that the scale was not as far from the
     /// camera as the object. It is the first of the notes too.
     pub distance_doubt: Option<String>,
+    /// As [`Project::speed_doubt`]. It is not one of the notes, as it may well be meant.
+    pub speed_doubt: Option<&'static str>,
 }
 
 impl Project {
@@ -146,10 +151,12 @@ impl Project {
         let mapping = self.mapping()?;
         let used = runs::used(self, object, &mapping);
         let rows = runs::rows(self, object, &used.points, &mapping);
+        let (weights, notes) = notes::notes(self, object, &used, &rows).into_iter().unzip();
         let is_still = still::hardly_moved(object, self.calibration.click_error());
         Ok(Analysis {
             doubts: is_still.then_some(Doubt::HardlyMoved).into_iter().collect(),
-            notes: notes::notes(self, object, &used, &rows),
+            notes,
+            weights,
             zero: ZeroError::new(self, object, &mapping, &rows),
             left_out: runs::left_out(self, object, &mapping),
             rows,
@@ -164,6 +171,7 @@ impl Project {
             reason: object.reason(),
             not_covered: self.not_covered(),
             distance_doubt: self.distance_doubt(),
+            speed_doubt: self.speed_doubt(),
         })
     }
 }
