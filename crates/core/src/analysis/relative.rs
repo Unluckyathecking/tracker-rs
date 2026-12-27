@@ -9,11 +9,12 @@
 use super::runs::{ENOUGH, Point, UNDERSTATED, used};
 use super::{Quantity, click_error};
 use crate::calibration::{CalibrationError, Mapping};
-use crate::geom::{Cov2, Measured};
+use crate::geom::{self, Cov2, Measured};
 use crate::kinematics::{
-    Sample, State, Vector, differentiate_followed, differentiate_runs, place_widening,
+    Sample, State, Vector, differentiate_followed, differentiate_runs, differentiate_values,
+    place_widening,
 };
-use crate::measure::Ruler;
+use crate::measure::{Ruler, is_in_view};
 use crate::project::{Project, TrackedObject};
 use std::collections::BTreeMap;
 
@@ -40,9 +41,9 @@ pub struct Relative {
     pub rows: Vec<Apart>,
     /// Whether any place was followed, and not only clicked frame by frame.
     pub is_followed: bool,
-    /// Whether the sizes of the errors are taken on trust, as there are too few places to
-    /// judge them from their scatter.
-    pub is_assumed: bool,
+    /// How many places have the sizes of their errors taken on trust, as there are too few of
+    /// their kind to judge them from their scatter.
+    pub assumed: usize,
     /// The most frames from one place to the next that a speed was worked out across.
     pub longest_step: usize,
     /// The same in seconds.
@@ -53,6 +54,8 @@ pub struct Relative {
 #[derive(Clone, Copy)]
 struct Pair {
     frame: usize,
+    /// Where the two are in the picture.
+    pixels: [geom::Point; 2],
     sample: Sample,
     /// The part of its error that is of followed places.
     followed: Cov2,
@@ -89,26 +92,34 @@ impl Project {
         object: &TrackedObject,
         other: &TrackedObject,
     ) -> Result<Relative, CalibrationError> {
-        let parts = stretches(self, object, other, &self.mapping()?);
+        let scale = self.calibration.scale_uncertainty();
+        let ruler = match scale {
+            Some(_) => None,
+            None => Some(Ruler::new(self)?),
+        };
+        let (nudged, share) = ruler.as_ref().map_or((&[][..], 0.0), Ruler::doubts);
+        // A place that is lost when the marks move could be anywhere.
+        let is_sure = |pair: &Pair| {
+            let mut mappings = nudged.iter().flatten();
+            mappings.all(|mapping| {
+                let is_seen = |at| is_in_view(mapping, at) && mapping.to_world(at).is_finite();
+                pair.pixels.into_iter().all(is_seen)
+            })
+        };
+        let mut all = pairs(self, object, other, &self.mapping()?);
+        all.retain(is_sure);
+        let parts = stretches(all);
         let mut rows = motion(&parts, self.window);
-        if let Some(part) = self.calibration.scale_uncertainty() {
+        if let Some(part) = scale {
             for state in rows.values_mut() {
                 *state = wider(*state, |quantity| Some(part * quantity.of(state)?.value));
             }
-        } else {
-            let ruler = Ruler::new(self)?;
-            let (pairs, share) = ruler.doubts();
-            for pair in pairs {
-                let moved = pair.map(|m| motion(&stretches(self, object, other, &m), self.window));
-                rows = rows
-                    .into_iter()
-                    // A place that is lost when the marks move could be anywhere.
-                    .filter_map(|(frame, state)| {
-                        let [a, b] = [moved[0].get(&frame)?, moved[1].get(&frame)?];
-                        let by = |q: Quantity| Some((q.of(a)?.value - q.of(b)?.value) * share);
-                        Some((frame, wider(state, by)))
-                    })
-                    .collect();
+        }
+        for marks in nudged {
+            for (frame, change) in changes(&parts, self.window, marks) {
+                if let Some(state) = rows.get_mut(&frame) {
+                    *state = wider(*state, |q| Some(q.of(&change)?.value * share));
+                }
             }
         }
         let to_check = |frame| object.is_to_check(frame) || other.is_to_check(frame);
@@ -117,13 +128,15 @@ impl Project {
             let parts = parts.iter().filter(|part| part.len() > 2);
             parts.flat_map(|part| part.windows(2).map(|two| [two[0], two[1]]))
         };
-        let judged = |linked: bool| {
-            let mut alike = parts.iter().filter(|part| is_linked(part) == linked);
-            alike.clone().next().is_none() || alike.any(|part| part.len() >= ENOUGH)
-        };
+        let assumed = [false, true].map(|linked| {
+            let sizes = parts.iter().filter(|part| is_linked(part) == linked);
+            let sizes = sizes.map(Vec::len);
+            let is_judged = sizes.clone().any(|size| size >= ENOUGH);
+            if is_judged { 0 } else { sizes.sum() }
+        });
         Ok(Relative {
             is_followed: all().any(Pair::is_followed),
-            is_assumed: !(judged(true) && judged(false)),
+            assumed: assumed[0] + assumed[1],
             longest_step: steps().map(|[a, b]| b.frame - a.frame).max().unwrap_or(0),
             longest_time: steps()
                 .map(|[a, b]| b.sample.time - a.sample.time)
@@ -157,17 +170,16 @@ fn wider(state: State, by: impl Fn(Quantity) -> Option<f64>) -> State {
 
 /// The frames with both, in stretches that a speed can be worked out in. None reaches across
 /// a new click on either, where the places can jump, or across a hole.
-fn stretches(
-    project: &Project,
-    object: &TrackedObject,
-    other: &TrackedObject,
-    mapping: &Mapping,
-) -> Vec<Vec<Pair>> {
+fn stretches(all: Vec<Pair>) -> Vec<Vec<Pair>> {
+    // Of all places. The few that somebody put right by hand can lie far apart, and would
+    // make a hole look like their usual step.
+    let usual = usual_step(&all);
     let mut groups: BTreeMap<[Option<u32>; 2], Vec<Pair>> = BTreeMap::new();
-    for pair in pairs(project, object, other, mapping) {
+    for pair in all {
         groups.entry(pair.runs).or_default().push(pair);
     }
-    let mut parts: Vec<Vec<Pair>> = groups.into_values().flat_map(without_holes).collect();
+    let parts = groups.into_values();
+    let mut parts: Vec<Vec<Pair>> = parts.flat_map(|part| without_holes(&part, usual)).collect();
     parts.sort_by_key(|part| part[0].frame);
     parts
 }
@@ -195,6 +207,7 @@ fn pairs(
         };
         Some(Pair {
             frame: a.frame,
+            pixels: [a, b].map(|point| point.mark.pixel),
             sample: Sample {
                 time: a.sample.time,
                 position: a.sample.position - b.sample.position,
@@ -220,13 +233,20 @@ fn has_long_run(points: &[Point]) -> bool {
     sizes.values().any(|size| *size >= ENOUGH)
 }
 
-/// Cut where a step is far longer than most.
-fn without_holes(pairs: Vec<Pair>) -> Vec<Vec<Pair>> {
-    let step = |a: &Pair, b: &Pair| b.sample.time - a.sample.time;
+/// In seconds.
+fn step(from: &Pair, to: &Pair) -> f64 {
+    to.sample.time - from.sample.time
+}
+
+fn usual_step(pairs: &[Pair]) -> Option<f64> {
     let mut steps: Vec<f64> = pairs.windows(2).map(|p| step(&p[0], &p[1])).collect();
     steps.sort_by(f64::total_cmp);
     // The shorter of the middle two, so that of two steps the long one is the hole.
-    let usual = steps.get(steps.len().saturating_sub(1) / 2).copied();
+    steps.get(steps.len().saturating_sub(1) / 2).copied()
+}
+
+/// Cut where a step is far longer than most.
+fn without_holes(pairs: &[Pair], usual: Option<f64>) -> Vec<Vec<Pair>> {
     let is_near = |a: &Pair, b: &Pair| usual.is_none_or(|usual| step(a, b) <= HOLE * usual);
     pairs.chunk_by(is_near).map(<[Pair]>::to_vec).collect()
 }
@@ -266,6 +286,27 @@ fn motion(parts: &[Vec<Pair>], window: usize) -> BTreeMap<usize, State> {
         }
     }
     found
+}
+
+/// By frame, how much further everything is by the first of these mappings than by the second.
+/// Only the values count. Speeds and accelerations are sums of places, so those of the
+/// differences are the differences of theirs.
+fn changes(
+    parts: &[Vec<Pair>],
+    window: usize,
+    [up, down]: &[Mapping; 2],
+) -> impl Iterator<Item = (usize, State)> {
+    let sample = |pair: &Pair| {
+        let [object, other] = pair.pixels.map(|at| up.to_world(at) - down.to_world(at));
+        Sample {
+            position: object - other,
+            ..pair.sample
+        }
+    };
+    let samples = parts.iter().map(|part| part.iter().map(sample).collect());
+    let samples: Vec<Vec<Sample>> = samples.collect();
+    let states = differentiate_values(&samples, window).concat();
+    parts.iter().flatten().map(|pair| pair.frame).zip(states)
 }
 
 /// A place with what its scatter does not show: how neighbours are off together, and the

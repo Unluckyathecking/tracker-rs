@@ -133,6 +133,55 @@ fn frames_that_miss_one_have_no_value() {
     assert!(why(11).contains("is not used"));
 }
 
+#[test]
+fn places_that_nobody_checked_are_counted_and_marked() {
+    let mut session = with(|project| {
+        project.objects[0].to_check.insert(4);
+        project.objects[1].to_check.insert(9);
+    });
+    measured_from(&mut session, "Trolley");
+    let found = work(&session).unwrap();
+    let told = found
+        .notes
+        .iter()
+        .any(|note| note.starts_with("2 places used here"));
+    assert!(told, "{:?}", found.notes);
+    let columns = columns(&session);
+    assert_eq!(columns.len(), 7);
+    let tracker_core::table::Cells::Text(words) = &columns[6].cells else {
+        panic!("words");
+    };
+    let marked: Vec<usize> = (0..60).filter(|k| words[*k] == "yes").collect();
+    assert_eq!(marked, [4, 9]);
+}
+
+#[test]
+fn one_place_put_right_by_hand_does_not_put_the_rest_in_doubt() {
+    let mut session = with(|project| {
+        project.objects[0].marks.get_mut(&20).unwrap().run = None;
+    });
+    measured_from(&mut session, "Trolley");
+    let notes = work(&session).unwrap().notes;
+    let told = notes
+        .iter()
+        .any(|note| note.starts_with("The ± of 1 point takes"));
+    assert!(told, "{notes:?}");
+}
+
+/// Every third row has a value, and one in three is shown.
+#[test]
+fn a_long_clip_with_few_values_still_has_a_graph() {
+    let mut session = with(|project| {
+        project.objects[1].marks.retain(|frame, _| frame % 3 == 1);
+    });
+    measured_from(&mut session, "Trolley");
+    let found = work(&session).unwrap();
+    let shown = |most| graph::values(&session, &found, Quantity::Y, most);
+    assert_eq!(shown(100).len(), 20);
+    assert_eq!(shown(20).len(), 20);
+    assert_eq!(shown(10).len(), 10);
+}
+
 /// The camera may have moved since the rectangle was marked.
 #[test]
 fn a_camera_that_moves_needs_a_plain_length() {

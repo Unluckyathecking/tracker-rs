@@ -326,7 +326,7 @@ fn no_speed_is_worked_out_across_a_hole() {
     assert_eq!(with_speed, [0, 2, 4, 6, 8]);
     assert_eq!(found.longest_step, 2);
     assert!((found.longest_time - 2.0 / RATE).abs() < 1e-12);
-    assert!(!found.is_assumed);
+    assert_eq!(found.assumed, 0);
     // Two steps, one of them long.
     for object in &mut project.objects {
         object.marks.retain(|frame, _| [0, 2, 30].contains(frame));
@@ -334,7 +334,25 @@ fn no_speed_is_worked_out_across_a_hole() {
     let found = relative(&project);
     assert!(frames(&found, |row| row.state.velocity.is_some()).is_empty());
     assert_eq!(found.longest_step, 0);
-    assert!(found.is_assumed);
+    assert_eq!(found.assumed, 3);
+}
+
+/// The three put right by hand are a kind of their own, and most of a swing apart.
+#[test]
+fn no_speed_is_worked_out_between_a_few_places_put_right_by_hand() {
+    let mut project = exact([Some(1), Some(1)]);
+    let nudged = [5, 18, 31];
+    for frame in nudged {
+        let mark = project.objects[0].marks.get_mut(&frame).unwrap();
+        mark.run = None;
+        mark.pixel.x += 8.0 * (frame as f64).sin();
+    }
+    let found = relative(&project);
+    assert_eq!(found.rows.len(), FRAMES);
+    let without = frames(&found, |row| row.state.velocity.is_none());
+    assert_eq!(without, nudged);
+    assert_eq!(found.longest_step, 2);
+    assert_eq!(found.assumed, 3, "the other 37 were judged");
 }
 
 #[test]

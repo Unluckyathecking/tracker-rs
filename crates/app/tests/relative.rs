@@ -261,7 +261,7 @@ fn a_frame_that_misses_one_says_so() {
             assert!(person.sees(text), "{text} at {size}");
             assert_eq!(person.sees("Position x: "), text.starts_with("Position"));
         }
-        assert!(person.sees("1 point has no value, because Trolley has no point there"));
+        assert!(person.sees("1 point has no value, because Trolley has no usable point there"));
     }
 }
 

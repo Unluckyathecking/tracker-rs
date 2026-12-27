@@ -107,7 +107,7 @@ pub fn notes(found: &Relative, rows: &[Option<Apart>], from: &str) -> Vec<String
             "points have"
         };
         said.push(format!(
-            "{missing} {points} no value, because {from} has no point there."
+            "{missing} {points} no value, because {from} has no usable point there."
         ));
     }
     if found.longest_step > MANY {
@@ -117,12 +117,22 @@ pub fn notes(found: &Relative, rows: &[Option<Apart>], from: &str) -> Vec<String
             found.longest_step, found.longest_time
         ));
     }
-    if found.is_assumed {
-        said.push(
-            "There are too few places to judge how good they are, so ± takes the usual error of \
-             a click or of following."
-                .into(),
-        );
+    if found.assumed > 0 {
+        let (points, them) = match found.assumed {
+            1 => ("1 point".into(), "it"),
+            many => (format!("{many} points"), "them"),
+        };
+        said.push(format!(
+            "The ± of {points} takes the usual error of a click or of following, as there are \
+             too few like {them} to judge."
+        ));
+    }
+    match rows.iter().flatten().filter(|row| row.to_check).count() {
+        0 => {}
+        1 => said.push("1 place used here has not been checked, so it may be wrong.".into()),
+        many => said.push(format!(
+            "{many} places used here have not been checked, so they may be wrong."
+        )),
     }
     let is_without = |row: &Apart| row.state.velocity.is_none();
     if rows.iter().flatten().any(is_without) {
@@ -206,5 +216,12 @@ pub fn columns(session: &Session, settings: Settings, work: &Work) -> Vec<Column
         let unit = quantity.unit(session.project().calibration.unit());
         Column::numbers(&name, &symbol, &unit, values).with_note(&note)
     };
-    ALL.map(column).into()
+    let mut columns: Vec<Column> = ALL.map(column).into();
+    if work.rows.iter().flatten().any(|at| at.to_check) {
+        let is_to_check = |at: &Option<Apart>| at.is_some_and(|at| at.to_check);
+        let words = work.rows.iter();
+        let words = words.map(|at| if is_to_check(at) { "yes" } else { "" });
+        columns.push(Column::text("Relative motion to check", words).with_note(&note));
+    }
+    columns
 }

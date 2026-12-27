@@ -18,6 +18,24 @@ const ROOM: [f32; 2] = [45.0, 30.0];
 /// The plot hands out the length on its axis of this many points.
 const LEAST_GAP: f32 = 8.0;
 
+/// The frame, the time, the value and half of its interval, for at most this many points.
+pub fn values(
+    session: &Session,
+    work: &Work,
+    quantity: Quantity,
+    most: usize,
+) -> Vec<(usize, f64, f64, f64)> {
+    let rows = session.analysis().rows.iter().zip(&work.rows);
+    let found = rows.filter_map(|(row, at)| {
+        let value = quantity.of(&at.as_ref()?.state)?;
+        Some((row.frame, row.state.time, value.value, 1.96 * value.sigma))
+    });
+    let found: Vec<_> = found.collect();
+    // Only now, or all that are left could be rows without a value.
+    let every = found.len().div_ceil(most).max(1);
+    found.into_iter().step_by(every).collect()
+}
+
 /// Returns the frame of the point nearest to a click.
 pub fn show(
     ui: &mut Ui,
@@ -27,16 +45,7 @@ pub fn show(
     height: f32,
 ) -> Option<usize> {
     let rows = &session.analysis().rows;
-    let every = rows.len().div_ceil(MOST_POINTS).max(1);
-    let found: Vec<(usize, f64, f64, f64)> = rows
-        .iter()
-        .zip(&work.rows)
-        .step_by(every)
-        .filter_map(|(row, at)| {
-            let value = quantity.of(&at.as_ref()?.state)?;
-            Some((row.frame, row.state.time, value.value, 1.96 * value.sigma))
-        })
-        .collect();
+    let found = values(session, work, quantity, MOST_POINTS);
     if found.len() < 2 {
         return None;
     }
