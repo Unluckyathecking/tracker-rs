@@ -237,28 +237,28 @@ fn places_to_check_are_told_whatever_is_chosen() {
     }
 }
 
-/// The place of these words, which stand on a plate.
+/// The plate that these words stand on.
 fn plate(person: &Person<'_>, words: &str) -> Rect {
     let shapes = &person.window.output().shapes;
     let mut places = shapes.iter().filter_map(|shape| match &shape.shape {
         Shape::Text(text) if text.galley.text() == words => Some(text.visual_bounding_rect()),
         _ => None,
     });
-    places.next().expect("it is drawn")
+    let words = places.next().expect("it is drawn");
+    words.expand2(Vec2::new(4.0, 2.0))
 }
 
 #[test]
 fn what_is_to_check_is_told_where_no_points_or_labels_are() {
     for size in [SMALLEST, LAPTOP] {
-        // The sample is thrown from the bottom left to the bottom right.
         let mut first = Person::at(LAPTOP);
         graph_the_sample(&mut first);
         let mut person = open_with(size, &first, |project| {
             let marks = project.objects[0].marks.clone();
-            // By hand, so that they can have labels, wherever the picture has room.
+            // By hand, so that they can have labels. They fill the corner at the bottom left.
             let mut dots = TrackedObject::new("Dots");
             for (n, (frame, mark)) in marks.iter().enumerate() {
-                let at = Point::new(20.0 + 10.0 * (n % 60) as f64, 30.0);
+                let at = Point::new(10.0 + 5.0 * n as f64, 465.0);
                 dots.marks.insert(*frame, Mark::by_hand(mark.time, at, 5.0));
             }
             project.objects.push(dots);
