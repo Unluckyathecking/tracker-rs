@@ -322,14 +322,14 @@ fn only_a_part_is_fitted_in_one_step_to_undo() {
         take_tool(&mut person);
         fit(&mut person, "y", FALL);
         let whole = number(&person, "g");
-        person.drag(along(&person, 0.2), along(&person, 0.7));
+        person.drag(along(&person, 0.2), along(&person, 0.45));
         wait_for_fit(&mut person);
         let part = saved(&person)[0].part.unwrap();
         assert!(part.first > 0 && part.last > part.first);
         assert!(says(&person, "Fitted to the points from "));
         let less = number(&person, "g");
-        // Most of the ± is from the length, which is the same for both.
-        assert!(less != whole && less.1 >= whole.1, "{less:?} {whole:?}");
+        // Fewer points tell less.
+        assert!(less.1 > whole.1, "{less:?} {whole:?}");
 
         // With the keys, one point at a time.
         person.tab_to("Start of your curve");
