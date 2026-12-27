@@ -95,6 +95,15 @@ fn a_drag_on_a_block_follows_all_of_it() {
     assert!(2 * listed < all, "{listed} of {all}");
 }
 
+/// Whether it may have slid is asked of the block alone. The wall and the ramp in the corners of
+/// a circle round it stand still, and would say that it has.
+#[test]
+fn what_is_beside_the_block_puts_no_place_on_the_list() {
+    let (_file, video, project) = follow(&Slide::new(1018), "beside");
+    assert_eq!(project.objects[0].marks.len(), video.frame_count());
+    assert_eq!(project.to_check(0).len(), 0);
+}
+
 /// However roughly the circle is drawn. A marking with four corners can be taken for a block.
 #[test]
 fn a_ball_is_followed_in_its_circle() {
