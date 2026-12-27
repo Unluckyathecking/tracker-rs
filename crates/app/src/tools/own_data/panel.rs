@@ -46,15 +46,24 @@ pub struct Draft {
 }
 
 impl Draft {
-    fn of(session: &Session, text: String) -> Option<Self> {
+    pub fn of(session: &Session, text: String) -> Option<Self> {
         let revision = session.revision();
         Some(Self { text, revision })
+    }
+
+    /// After a change that has nothing to do with it.
+    pub fn moved(self, session: &Session) -> Option<Self> {
+        Self::of(session, self.text)
+    }
+
+    pub fn is_current(&self, session: &Session) -> bool {
+        self.revision == session.revision()
     }
 }
 
 /// What stands in a box: what was typed, or else what the project has.
 fn standing(draft: &mut Option<Draft>, session: &Session, saved: &str) -> String {
-    *draft = draft.take().filter(|d| d.revision == session.revision());
+    *draft = draft.take().filter(|d| d.is_current(session));
     draft.as_ref().map_or(saved, |draft| &draft.text).to_owned()
 }
 
@@ -117,6 +126,10 @@ impl OwnData {
             }
             Some(Err(why)) => {
                 say(ui, why, true);
+                // How it was read may be the reason.
+                for note in &sheet.notes {
+                    say(ui, &note.to_string(), true);
+                }
                 return;
             }
             None => return,

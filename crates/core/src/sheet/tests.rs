@@ -109,9 +109,6 @@ fn a_comma_that_could_be_either_is_said_and_can_be_settled() {
     assert_eq!(found.notes, [Note::CommaBetween]);
     let found = read("1,2\n3,4\n5,7", Some(Comma)).unwrap();
     assert_eq!(numbers(&found), full(&[&[1.2, 3.4, 5.7]]));
-    // Two names over it settle it.
-    assert!(sheet("a,b\n1,2\n3,4").notes.is_empty());
-    assert!(sheet("1,2,3\n3,4,5").notes.is_empty());
 }
 
 #[test]
@@ -121,6 +118,7 @@ fn names_and_units_are_taken_from_the_row_above() {
             name,
             unit,
             is_half,
+            is_share: _,
         } = Heading::read(cell);
         (name, unit, is_half)
     };
@@ -355,4 +353,271 @@ fn a_number_typed_by_itself_may_have_either_sign_but_must_be_clear() {
     for text in ["1,234", "", "two", "1e200"] {
         assert_eq!(typed_number(text), None, "{text}");
     }
+}
+
+fn names(sheet: &Sheet) -> Vec<&str> {
+    let columns = sheet.columns.iter();
+    columns.map(|column| &*column.heading.name).collect()
+}
+
+#[test]
+fn a_comma_both_between_columns_and_inside_numbers_is_refused() {
+    for text in [
+        "Length (m),Laps\n0,20,10\n0,45,12\n0,80,15",
+        "Length (m),Laps\n0,20,10\n1,12\n0,80,15",
+        // Nobody counted the laps, and the program that saved it left the place empty.
+        "Length (m),Laps\n0,20,\n0,45,",
+    ] {
+        assert_eq!(read(text, None), Err(SheetError::CommaBoth), "{text:?}");
+    }
+    // Without names nothing tells, so it is said how it was read.
+    for text in ["0,20,10\n0,45,12", "1,2,3\n3,4,5", "a,b\n1,2\n3,4"] {
+        assert_eq!(sheet(text).notes, [Note::CommaBetween], "{text:?}");
+    }
+    // A point, or a comma inside quotation marks, settles it.
+    assert!(sheet("a,b\n1.5,2\n3,4").notes.is_empty());
+    assert!(sheet("a,b\n\"1,5\",2\n3,4").notes.is_empty());
+}
+
+#[test]
+fn a_row_that_does_not_fit_is_left_out_and_named() {
+    let found = sheet("Length Period\n1 0.2 0.9\n2 0.4 1.3");
+    assert_eq!(names(&found), ["Column 1", "Column 2", "Column 3"]);
+    assert_eq!(found.notes, [Note::Names { row: 1, columns: 3 }]);
+
+    let found = sheet("No Length Period\n1 0.2 0.9\n2  1.35\n3 0.8 1.8");
+    assert_eq!(names(&found), ["No", "Length", "Period"]);
+    assert_eq!(found.columns[1].values, [Some(0.2), None, Some(0.8)]);
+    assert_eq!(found.columns[2].values, [Some(0.9), None, Some(1.8)]);
+    assert_eq!(
+        told(&found)[0],
+        "Row 3 has 2 cells where 3 are needed, so it is not used."
+    );
+    // Even where most rows have such a gap.
+    let found = sheet("a b c\n1 2 3\n1 5\n2 6");
+    assert_eq!(found.columns[1].values, [Some(2.0), None, None]);
+
+    let found = sheet("Length;Period\n0.2;0.9\n0.4;1.3;7\n0.8;1.8");
+    assert_eq!(found.columns[1].values, [Some(0.9), None, Some(1.8)]);
+    assert_eq!(found.columns.len(), 2);
+}
+
+#[test]
+fn a_number_and_its_uncertainty_in_one_cell_are_refused() {
+    for text in [
+        "0.20 ± 0.01 0.90 ± 0.02\n0.40 ± 0.01 1.30 ± 0.02",
+        "L\tT\n0.20 ± 0.01\t0.9\n0.4 ± 0.01\t1.3",
+        "0.2 0.9\n0.4 1.3+/-0.1",
+    ] {
+        let why = read(text, None).unwrap_err();
+        assert!(matches!(why, SheetError::Together(_)), "{text:?}: {why}");
+    }
+}
+
+#[test]
+fn lines_above_a_table_do_not_change_how_it_is_read() {
+    let above = "Pendulum, group 7\nDate, 27 May\nVersion 1.2 of 3.4\nRoom 5, floor 2\n\
+                 Ann, Ben and Cem\nWeather: 21.5 outside\nWe used 3 strings, 1 ball\n";
+    for (separator, decimal, table) in [
+        (
+            Separator::Semicolon,
+            Comma,
+            "L (m);T (s)\n0,2;0,9\n0,45;1,35\n0,8;1,8",
+        ),
+        (
+            Separator::Tab,
+            Comma,
+            "L (m)\tT (s)\n0,2\t0,9\n0,45\t1,35\n0,8\t1,8",
+        ),
+        (
+            Separator::Spaces,
+            Comma,
+            "L (m) T (s)\n0,2 0,9\n0,45 1,35\n0,8 1,8",
+        ),
+        (
+            Separator::Comma,
+            Point,
+            "L (m),T (s)\n0.2,0.9\n0.45,1.35\n0.8,1.8",
+        ),
+    ] {
+        let found = sheet(&format!("{above}{table}"));
+        assert_eq!((found.separator, found.decimal), (separator, decimal));
+        assert_eq!(numbers(&found), full(&[LENGTHS, PERIODS]), "{table:?}");
+        assert_eq!(names(&found), ["L", "T"]);
+        assert_eq!(found.notes, (1..=7).map(Note::Above).collect::<Vec<_>>());
+    }
+}
+
+#[test]
+fn an_old_file_of_windows_keeps_its_signs() {
+    let text = decode(b"T (\xb0C)\tx\n\x965.2\t1\n6\t2\x80\n").unwrap();
+    assert_eq!(text, "T (°C)\tx\n–5.2\t1\n6\t2€\n");
+    assert_eq!(sheet(&text).columns[0].values, [Some(-5.2), Some(6.0)]);
+    // A place without a letter is seen, and makes no number.
+    let text = decode(b"1\t\x815\xb0\n").unwrap();
+    assert_eq!(text, "1\t\u{fffd}5°\n");
+    // Half a letter is missing.
+    assert_eq!(decode(b"\xff\xfe1\0\t"), Err(SheetError::NotText));
+}
+
+#[test]
+fn a_point_that_may_stand_between_thousands_is_said() {
+    let found = sheet("m\tF\n850\t1\n1.250\t2\n1.400\t3");
+    assert_eq!(found.notes, [Note::Thousands("1.250".into())]);
+    // One that cannot settles it for all.
+    assert!(sheet("m\tF\n850.5\t1\n1.250\t2").notes.is_empty());
+}
+
+#[test]
+fn an_uncertainty_in_per_cent_is_told_apart() {
+    for (cell, is_share) in [
+        ("Period error %", true),
+        ("% error", true),
+        ("Relative uncertainty", true),
+        ("Percentage error (%)", true),
+        ("Period error (s)", false),
+        ("± T", false),
+    ] {
+        let heading = Heading::read(cell);
+        assert!(heading.is_half, "{cell}");
+        assert_eq!(heading.is_share, is_share, "{cell}");
+    }
+}
+
+#[test]
+fn a_first_row_with_digits_is_never_taken_for_names() {
+    let found = sheet("0,5\t1,2\n0.6\t1.7\n0.7\t1.8");
+    assert_eq!(found.rows, [1, 2, 3]);
+    assert_eq!(told(&found).len(), 2);
+    let found = sheet("L (m)\tT (s)\n0.2 m\t0.9 s\n0.4\t1.3");
+    assert_eq!(names(&found), ["L", "T"]);
+    assert_eq!(told(&found)[0], "Row 2, L: “0.2 m” is not a number.");
+    for text in ["1 -\n2 3\n4 5", "- 1\n2 3\n4 5", "n/a 1\n2 3\n4 5"] {
+        let found = sheet(text);
+        assert_eq!(found.rows, [1, 2, 3], "{text:?}");
+        assert_eq!(told(&found).len(), 1, "{text:?}");
+    }
+    let found = sheet("L\tT\n-\t-\n1\t2");
+    assert_eq!((names(&found), told(&found).len()), (vec!["L", "T"], 2));
+}
+
+/// Tables as people and programs write them, from known numbers. What is read is the same,
+/// or something was said.
+#[test]
+fn no_table_is_read_wrongly_without_a_word() {
+    let mut noise = crate::synth::Noise::new(23);
+    let (mut exact, mut said, mut refused) = (0, 0, 0);
+    for _ in 0..40_000 {
+        let mut upto = |n: usize| ((noise.uniform() * n as f64) as usize).min(n - 1);
+        let (width, height) = (1 + upto(4), 2 + upto(6));
+        let separator = ["\t", ";", ",", " ", "  ", ", "][upto(6)];
+        let is_comma = upto(2) == 0;
+        let is_quoted = upto(2) == 0;
+        let has_gaps = upto(3) == 0;
+        let has_groups = upto(4) == 0;
+        let places: Vec<usize> = (0..width).map(|_| upto(4)).collect();
+        let mut truth = vec![Vec::new(); width];
+        let mut lines = Vec::new();
+        for row in 0..height {
+            let mut cells = Vec::new();
+            for (column, places) in truth.iter_mut().zip(&places) {
+                // Between spaces a gap can only be seen beside a row without one.
+                let may_lack = row > 0 || !separator.trim().is_empty() || separator == "\t";
+                if has_gaps && may_lack && upto(5) == 0 {
+                    column.push(None);
+                    cells.push(String::new());
+                    continue;
+                }
+                let most = [10, 1000, 100_000, 10_000_000][upto(4)];
+                let whole = upto(most);
+                let part = upto(10_usize.pow(*places as u32));
+                let is_minus = upto(4) == 0;
+                let plain = match places {
+                    0 => whole.to_string(),
+                    _ => format!("{whole}.{part:0places$}"),
+                };
+                let value: f64 = plain.parse().unwrap();
+                column.push(Some(if is_minus { -value } else { value }));
+                let (sign, group) = if is_comma { (",", ".") } else { (".", ",") };
+                let digits = whole.to_string();
+                let grouped = digits.char_indices().map(|(at, digit)| {
+                    let is_next = at > 0 && (digits.len() - at).is_multiple_of(3);
+                    let group = if is_next && has_groups { group } else { "" };
+                    format!("{group}{digit}")
+                });
+                let part = plain.split_once('.').map(|(_, part)| part);
+                let part = part.map_or(String::new(), |part| format!("{sign}{part}"));
+                let minus = if is_minus {
+                    ["-", "−", "–"][upto(3)]
+                } else {
+                    ""
+                };
+                let cell = format!("{minus}{}{part}", grouped.collect::<String>());
+                let has_separator = cell.contains(separator.trim_end());
+                cells.push(
+                    match is_quoted && separator.trim() == "," && has_separator {
+                        true => format!("\"{cell}\""),
+                        false => cell,
+                    },
+                );
+            }
+            lines.push(cells.join(separator));
+        }
+        if upto(2) == 0 {
+            let all = ["Length (m)", "T (s)", "Mass", "± T (s)"];
+            lines.insert(0, all[..width].join(separator));
+        }
+        for _ in 0..upto(4) {
+            let all = [
+                "Pendulum, group 7",
+                "Room 5",
+                "By Ann; Ben",
+                "Version 1.2, of May",
+            ];
+            lines.insert(0, all[upto(4)].into());
+        }
+        let text = lines.join(["\n", "\r\n"][upto(2)]);
+        let bytes = match upto(3) {
+            0 => text.clone().into_bytes(),
+            1 => {
+                let units = "\u{feff}".encode_utf16().chain(text.encode_utf16());
+                units.flat_map(u16::to_le_bytes).collect()
+            }
+            // The minus of mathematics has no place there.
+            _ => {
+                let byte = |c: char| match c {
+                    '–' => 0x96,
+                    '−' => b'-',
+                    c => c as u32 as u8,
+                };
+                text.chars().map(byte).collect()
+            }
+        };
+        let decoded = decode(&bytes).unwrap();
+        let Ok(found) = read(&decoded, None) else {
+            refused += 1;
+            continue;
+        };
+        let has_word = |note: &Note| !matches!(note, Note::Above(_) | Note::NoNumbers(_));
+        let is_said = found.notes.iter().any(has_word)
+            || found.problems.iter().any(|p| p.fault != Fault::Empty);
+        // Columns without anything are left out.
+        let filled = |all: Vec<Vec<Option<f64>>>| -> Vec<Vec<Option<f64>>> {
+            let has_any = |column: &Vec<Option<f64>>| column.iter().any(Option::is_some);
+            all.into_iter().filter(has_any).collect()
+        };
+        // Rows without anything are left out too.
+        let rows = |all: &[Vec<Option<f64>>]| -> Vec<Vec<Option<f64>>> {
+            let count = all.first().map_or(0, Vec::len);
+            let row = |k: usize| all.iter().map(|column| column[k]).collect::<Vec<_>>();
+            let rows = (0..count).map(row);
+            rows.filter(|row| row.iter().any(Option::is_some)).collect()
+        };
+        let is_same = rows(&filled(numbers(&found))) == rows(&filled(truth.clone()));
+        assert!(is_same || is_said, "{text:?}\n{truth:?}\n{found:#?}");
+        exact += usize::from(is_same);
+        said += usize::from(!is_same);
+    }
+    println!("{exact} exact, {said} with a word, {refused} refused");
+    assert!(exact > 20_000, "{exact} {said} {refused}");
 }

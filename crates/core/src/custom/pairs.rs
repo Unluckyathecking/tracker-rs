@@ -138,6 +138,13 @@ pub fn fit_pairs(
         pair.time = pair.x.value;
     }
     pairs.sort_by(|a, b| a.time.total_cmp(&b.time));
+    // One that lacks its ± along an axis gets the usual one there, whatever it has along the
+    // other: it must not count for more than those that have both.
+    let [xs, ys] = [|p: &Pair| p.x.sigma, |p: &Pair| p.y.sigma]
+        .map(|of: fn(&Pair) -> f64| believable(pairs.iter().map(of).collect()));
+    for ((pair, x), y) in pairs.iter_mut().zip(xs).zip(ys) {
+        (pair.x.sigma, pair.y.sigma) = (x, y);
+    }
     let is_stated = pairs.iter().any(|p| p.x.sigma > 0.0 || p.y.sigma > 0.0);
     let (parameters, mut doubts) = match sought {
         Sought::Ready(Model::Line) => line(&pairs)?,
@@ -515,6 +522,32 @@ mod tests {
                 fit_pairs(Sought::Ready(model), &upright, WANTED).is_err(),
                 "{model:?}"
             );
+        }
+    }
+
+    /// A straight line fills in what is missing along each axis. All other curves have to do
+    /// the same, or a point that lacks one ± would hold the curve fast.
+    #[test]
+    fn a_point_that_lacks_one_uncertainty_gets_the_usual_one() {
+        let line = Curve::parse("a + b*x", "x").unwrap();
+        let typed = Sought::Typed {
+            curve: &line,
+            held: &[None; 2],
+            starts: &[None; 2],
+        };
+        let mut pairs: Vec<Pair> = (0..8)
+            .map(|k| {
+                let x = f64::from(k);
+                pair([x, 0.02], [2.0 * x + 0.1 * f64::from(k % 3), 0.2])
+            })
+            .collect();
+        let whole = fit_pairs(typed, &pairs, WANTED).unwrap().parameters;
+        pairs[2].y.sigma = 0.0;
+        pairs[5].x.sigma = 0.0;
+        let lacking = fit_pairs(typed, &pairs, WANTED).unwrap().parameters;
+        for (a, b) in whole.iter().zip(&lacking) {
+            assert!((a.value - b.value).abs() < 1e-6, "{a:?} {b:?}");
+            assert!((a.sigma / b.sigma - 1.0).abs() < 1e-6, "{a:?} {b:?}");
         }
     }
 }

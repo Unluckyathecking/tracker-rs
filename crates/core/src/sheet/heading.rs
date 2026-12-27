@@ -1,7 +1,7 @@
 //! The names of the columns, with their units.
 
 use super::split::Record;
-use super::{Note, Separator};
+use super::{MOST_COLUMNS, Note, Separator};
 
 /// Such as `Length (m)`.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -11,6 +11,8 @@ pub struct Heading {
     pub unit: String,
     /// Whether it says that the column holds the ± of another.
     pub is_half: bool,
+    /// Whether it says that the numbers are in per cent, or a part of something else.
+    pub is_share: bool,
 }
 
 /// Words for a ±. A standard deviation is none: it covers two thirds of the errors only.
@@ -41,10 +43,21 @@ impl Heading {
         let lower = name.to_lowercase();
         let mut words = lower.split(|c: char| c.is_whitespace() || "()[],:".contains(c));
         let is_half = words.any(|word| HALF.contains(&word) || word.starts_with('±'));
+        let parts = [
+            "%",
+            "percent",
+            "per cent",
+            "prozent",
+            "relativ",
+            "fractional",
+        ];
+        let whole = cell.to_lowercase();
+        let is_share = parts.iter().any(|part| whole.contains(part));
         Self {
             name,
             unit,
             is_half,
+            is_share,
         }
     }
 
@@ -90,8 +103,55 @@ fn is_unit(text: &str) -> bool {
     !text.trim().is_empty() && pieces.filter(|piece| !piece.is_empty()).all(is_known)
 }
 
-/// The headings in the rows above the numbers. Empty if there are none that fit.
+/// What stands above the numbers, and how many cells their rows should have.
+pub struct Fit {
+    /// Empty if there are none that fit.
+    pub headings: Vec<Heading>,
+    pub width: usize,
+}
+
 pub fn of(
+    above: &[Record],
+    records: &[Record],
+    separator: Separator,
+    notes: &mut Vec<Note>,
+) -> Fit {
+    let usual = usual(records.iter().map(|record| record.cells.len()));
+    if separator == Separator::Spaces {
+        // Every gap makes a row shorter.
+        let most = records.iter().filter(|record| record.is_all_numbers());
+        let most = most.map(|r| r.cells.len()).max().unwrap_or(usual);
+        let names = above
+            .last()
+            .map(|names| [names.cells.len(), join(&names.cells, 0).len()]);
+        let mut fitting = names.into_iter().flatten();
+        let width = fitting.find(|names| *names == most || *names == usual);
+        let width = width.unwrap_or(most);
+        let headings = headings(above, width, separator, notes);
+        return Fit { headings, width };
+    }
+    let headings = headings(above, usual, separator, notes);
+    // Programs write as many separators in each row as there are columns.
+    let wide = match (above.last(), headings.is_empty()) {
+        (Some(names), false) => names.wide,
+        _ => self::usual(records.iter().map(|record| record.wide)),
+    };
+    let fitting = records.iter().map(|record| record.cells.len());
+    let width = fitting.filter(|has| *has <= wide).max().unwrap_or(0);
+    let width = width.max(headings.len());
+    Fit { headings, width }
+}
+
+/// The one that comes most often, and the largest of those.
+fn usual(all: impl Iterator<Item = usize>) -> usize {
+    let mut counts = [0_usize; MOST_COLUMNS + 1];
+    all.for_each(|one| counts[one.min(MOST_COLUMNS)] += 1);
+    let most = (0..counts.len()).max_by_key(|one| counts[*one]);
+    most.unwrap_or(0)
+}
+
+/// The names for so many columns.
+fn headings(
     above: &[Record],
     width: usize,
     separator: Separator,
@@ -120,7 +180,13 @@ pub fn of(
     notes.extend(before.iter().map(|record| Note::Above(record.row)));
     // One name for many columns is a title, and names for more are not of this table.
     let is_title = cells.len() == 1 && width > 1;
-    if is_title || cells.len() > width && separator == Separator::Spaces {
+    let has = match separator {
+        Separator::Spaces => cells.len(),
+        // The last name may be missing where there is a place for it.
+        _ => above[above.len() - 1].wide,
+    };
+    let is_other = has < width || has > width && separator == Separator::Spaces;
+    if is_title || is_other {
         notes.push(match is_title {
             true => Note::Above(row),
             false => Note::Names {

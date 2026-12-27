@@ -7,6 +7,7 @@
 //!
 //! Nothing is dropped without a word. A cell that is empty or holds words has a [`Problem`]
 //! with the number of its row, counted from the first line of the text as a spreadsheet does.
+//! So has a row with too many or too few cells, as nobody can tell which one is missing.
 
 mod heading;
 mod number;
@@ -18,7 +19,7 @@ use crate::table::Decimal;
 pub use heading::Heading;
 use number::number;
 pub use number::typed_number;
-use split::{Record, separate};
+use split::{Record, may_be_thousands, separate};
 use thiserror::Error;
 
 /// Bytes in a text or a file.
@@ -58,6 +59,9 @@ pub enum Fault {
     OtherSign(String),
     #[error("{} is too large or too small a number", quoted(.0))]
     Size(String),
+    /// All cells of the row have this one.
+    #[error("the row has {has} cells where {needs} are needed")]
+    Misfit { has: usize, needs: usize },
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -78,7 +82,8 @@ pub enum Note {
     )]
     Thousands(String),
     #[error(
-        "The comma was taken to stand between two columns. If it is your decimal sign, say so."
+        "The comma was taken to stand between two columns. If it is your decimal sign, choose \
+         that. If it stands between thousands, take it out."
     )]
     CommaBetween,
     #[error("Some numbers have a decimal point and some a decimal comma. Use one of them.")]
@@ -102,6 +107,13 @@ pub enum SheetError {
         MOST_BYTES / 1024
     )]
     TooLong,
+    #[error(
+        "The comma seems to stand between the columns and inside the numbers too. Save the table \
+         with semicolons or tabs between the columns, or with decimal points."
+    )]
+    CommaBoth,
+    #[error("Row {0} has a number and its ± in one cell. Put the ± in a column of its own.")]
+    Together(usize),
     #[error("That is more than {max} rows. Take fewer, such as every tenth one.", max = MOST_ROWS)]
     TooManyRows,
     #[error("Row {0} has more than {max} columns. Take only those that you need.", max = MOST_COLUMNS)]
@@ -143,6 +155,9 @@ pub fn decode(bytes: &[u8]) -> Result<String, SheetError> {
         return Err(SheetError::TooLong);
     }
     let wide = |bytes: &[u8], of: fn([u8; 2]) -> u16| {
+        if !bytes.len().is_multiple_of(2) {
+            return Err(SheetError::NotText);
+        }
         let units: Vec<u16> = bytes.chunks_exact(2).map(|b| of([b[0], b[1]])).collect();
         String::from_utf16(&units).map_err(|_| SheetError::NotText)
     };
@@ -151,11 +166,10 @@ pub fn decode(bytes: &[u8]) -> Result<String, SheetError> {
         [b'P', b'K', 3 | 5, ..] | [0xD0, 0xCF, 0x11, 0xE0, ..] => return Err(SheetError::Workbook),
         [0xFF, 0xFE, rest @ ..] => wide(rest, u16::from_le_bytes)?,
         [0xFE, 0xFF, rest @ ..] => wide(rest, u16::from_be_bytes)?,
-        // Older programs on Windows write one byte for each letter. All that matters here,
-        // such as ±, ° and ², has the same place in Unicode.
+        // Older programs on Windows write one byte for each letter.
         _ => match std::str::from_utf8(bytes) {
             Ok(text) => text.to_owned(),
-            Err(_) => bytes.iter().map(|b| char::from(*b)).collect(),
+            Err(_) => bytes.iter().map(|b| windows_letter(*b)).collect(),
         },
     };
     let is_odd = |c: char| c.is_control() && !matches!(c, '\t' | '\n' | '\r' | '\u{80}'..='\u{9f}');
@@ -163,6 +177,20 @@ pub fn decode(bytes: &[u8]) -> Result<String, SheetError> {
         return Err(SheetError::NotText);
     }
     Ok(text)
+}
+
+/// A letter of Windows-1252. Most have the same place in Unicode, but not the long dash that
+/// is used for a minus.
+fn windows_letter(byte: u8) -> char {
+    const OTHERS: [char; 32] = [
+        '€', '\u{fffd}', '‚', 'ƒ', '„', '…', '†', '‡', 'ˆ', '‰', 'Š', '‹', 'Œ', '\u{fffd}', 'Ž',
+        '\u{fffd}', '\u{fffd}', '‘', '’', '“', '”', '•', '–', '—', '˜', '™', 'š', '›', 'œ',
+        '\u{fffd}', 'ž', 'Ÿ',
+    ];
+    match byte {
+        0x80..=0x9f => OTHERS[usize::from(byte - 0x80)],
+        _ => char::from(byte),
+    }
 }
 
 /// Read a table. `decimal` is the decimal sign if somebody has said it.
@@ -176,21 +204,54 @@ pub fn read(text: &str, decimal: Option<Decimal>) -> Result<Sheet, SheetError> {
     }
     let mut cut = separate(text, decimal)?;
     let mut notes = std::mem::take(&mut cut.notes);
+    let start = cut.start.ok_or(SheetError::NoNumbers)?;
+    let (above, records) = cut.records.split_at(start);
+    if let Some(record) = records.iter().find(|record| record.has_both()) {
+        return Err(SheetError::Together(record.row));
+    }
+    let fit = heading::of(above, records, cut.separator, &mut notes);
+    if cut.separator == Separator::Comma && decimal.is_none() {
+        // The names say how many cells there should be.
+        let is_odd = |note: &Note| matches!(note, Note::Names { .. });
+        let names = above.last().map(|names| names.wide);
+        let names = names.filter(|_| !fit.headings.is_empty() || notes.iter().any(is_odd));
+        let is_open = cut.is_open();
+        let is_doubted = is_open || records.iter().any(may_be_thousands);
+        if is_doubted && names.is_some_and(|names| records.iter().any(|r| r.wide > names)) {
+            return Err(SheetError::CommaBoth);
+        }
+        // A title with a comma can look like names that fit, but not beside rows like these.
+        let is_even = records.iter().all(|r| r.wide == records[0].wide);
+        let is_clear = names.is_some() && is_even && !records.iter().all(may_be_thousands);
+        if is_open || (is_doubted && !is_clear) {
+            notes.push(Note::CommaBetween);
+        }
+    }
     let decimal = cut.decimal;
-    let first = cut.first_with_numbers().ok_or(SheetError::NoNumbers)?;
-    let (above, records) = cut.records.split_at(first);
-    let width = records.iter().map(|r| r.cells.len()).max().unwrap_or(0);
-    let headings = heading::of(above, width, cut.separator, &mut notes);
-    let width = width.max(headings.len());
+    let misfit = |record: &Record| {
+        let has = record.cells.len();
+        let is_right = match cut.separator {
+            Separator::Spaces => has == fit.width,
+            _ => has <= fit.width,
+        };
+        (!is_right).then_some(Fault::Misfit {
+            has,
+            needs: fit.width,
+        })
+    };
+    let value = |record: &Record, place: usize| match misfit(record) {
+        Some(fault) => Err(fault),
+        None => cut.value(record.cell(place)),
+    };
 
     let values = |place: usize| {
-        let cells = records.iter().map(|record| record.cell(place));
-        cells.map(|cell| cut.value(cell).ok()).collect::<Vec<_>>()
+        let values = records.iter().map(|record| value(record, place).ok());
+        values.collect::<Vec<_>>()
     };
     let mut kept = Vec::new();
     let mut columns = Vec::new();
-    for place in 0..width {
-        let heading = headings.get(place).cloned().unwrap_or_default();
+    for place in 0..fit.width {
+        let heading = fit.headings.get(place).cloned().unwrap_or_default();
         let is_blank = |record: &Record| record.cell(place).is_empty();
         // Spreadsheets save the empty columns beside a table too.
         if heading == Heading::default() && records.iter().all(is_blank) {
@@ -207,7 +268,7 @@ pub fn read(text: &str, decimal: Option<Decimal>) -> Result<Sheet, SheetError> {
     let mut problems = Vec::new();
     for record in records {
         for (column, place) in kept.iter().enumerate() {
-            if let Err(fault) = cut.value(record.cell(*place)) {
+            if let Err(fault) = value(record, *place) {
                 problems.push(Problem {
                     row: record.row,
                     column,
@@ -227,8 +288,16 @@ pub fn read(text: &str, decimal: Option<Decimal>) -> Result<Sheet, SheetError> {
 }
 
 impl Sheet {
-    /// What is wrong in these columns, in words, such as `Row 4, Period: the cell is empty.`
+    /// What is wrong, in words, such as `Row 4, Period: the cell is empty.` The same for each
+    /// cell of a row that does not fit.
     pub fn told(&self, problem: &Problem) -> String {
+        if let Fault::Misfit { has, needs } = problem.fault {
+            let cells = if has == 1 { "cell" } else { "cells" };
+            let row = problem.row;
+            return format!(
+                "Row {row} has {has} {cells} where {needs} are needed, so it is not used."
+            );
+        }
         let name = &self.columns[problem.column].heading.name;
         format!("Row {}, {name}: {}.", problem.row, problem.fault)
     }

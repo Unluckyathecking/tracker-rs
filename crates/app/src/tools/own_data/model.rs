@@ -7,8 +7,8 @@ use serde::{Deserialize, Serialize};
 use tracker_core::analysis::Quantity;
 use tracker_core::fit::{Model, Pair};
 use tracker_core::geom::Measured;
-use tracker_core::project::is_unseen;
-use tracker_core::sheet::{self, Column, Note, Sheet};
+use tracker_core::project::{LONGEST, is_unseen};
+use tracker_core::sheet::{self, Column, Fault, Note, Sheet};
 use tracker_core::table::Decimal;
 
 pub const KEY: &str = "own_data";
@@ -21,7 +21,7 @@ const LONGEST_NAME: usize = 24;
 #[serde(deny_unknown_fields)]
 pub struct Saved {
     /// The text as it is, line by line. Each line is cut at its tabs, as a project keeps no
-    /// text with one inside.
+    /// text with one inside. A piece of the greatest length goes on in the next one.
     pub lines: Vec<Vec<String>>,
     /// The decimal sign, if the student has said it.
     pub sign: Option<Sign>,
@@ -89,15 +89,26 @@ impl Saved {
     }
 
     pub fn text(&self) -> String {
-        let lines: Vec<String> = self.lines.iter().map(|line| line.join("\t")).collect();
-        lines.join("\n")
+        let mut text = String::new();
+        for (k, line) in self.lines.iter().enumerate() {
+            if k > 0 {
+                text.push('\n');
+            }
+            for (k, piece) in line.iter().enumerate() {
+                text.push_str(piece);
+                if k + 1 < line.len() && piece.chars().count() < LONGEST {
+                    text.push('\t');
+                }
+            }
+        }
+        text
     }
 
     pub fn set_text(&mut self, text: &str) {
         self.lines = match text {
             "" => Vec::new(),
             text => {
-                let cells = |line: &str| line.split('\t').map(str::to_owned).collect();
+                let cells = |line: &str| line.split('\t').flat_map(pieces).collect();
                 text.split('\n').map(cells).collect()
             }
         };
@@ -134,11 +145,30 @@ impl Saved {
     }
 }
 
-/// With one kind of line end, and without what a project does not keep.
+/// Cut where a project can't keep more in one piece. The last one is always shorter.
+fn pieces(cell: &str) -> Vec<String> {
+    let mut all = Vec::new();
+    let mut rest = cell;
+    while let Some((at, _)) = rest.char_indices().nth(LONGEST) {
+        all.push(rest[..at].to_owned());
+        rest = &rest[at..];
+    }
+    let is_full = rest.chars().count() == LONGEST;
+    all.push(rest.to_owned());
+    all.extend(is_full.then(String::new));
+    all
+}
+
+/// With one kind of line end. What a project does not keep gets a mark that can be seen:
+/// without a word, a number could be another one afterwards.
 pub fn tidy(text: &str) -> String {
+    let text = text.strip_prefix('\u{feff}').unwrap_or(text);
     let text = text.replace("\r\n", "\n").replace('\r', "\n");
-    let is_kept = |c: &char| matches!(c, '\n' | '\t') || !is_unseen(*c);
-    text.chars().filter(is_kept).collect()
+    let is_kept = |c: char| matches!(c, '\n' | '\t') || !is_unseen(c);
+    let kept = text
+        .chars()
+        .map(|c| if is_kept(c) { c } else { '\u{fffd}' });
+    kept.collect()
 }
 
 fn cut(name: &str, most: usize) -> String {
@@ -197,7 +227,8 @@ impl View {
                 Side::Up => saved.half_up,
             };
             let found = half_of(sheet, of, half)?;
-            let why = other_unit(sheet, &names, of, found);
+            let why = share(sheet, &names, of, found);
+            let why = why.or_else(|| other_unit(sheet, &names, of, found));
             let is_used = why.is_none();
             notes.extend(why);
             is_used.then_some(found)
@@ -355,6 +386,18 @@ fn belongs_to(sheet: &Sheet, half: usize) -> Option<usize> {
     named.or(before).map(|(k, _)| k)
 }
 
+/// Why a ± in per cent of the numbers cannot be used.
+fn share(sheet: &Sheet, names: &[String], of: usize, half: usize) -> Option<String> {
+    let is_share = |k: usize| sheet.columns[k].heading.is_share;
+    (is_share(half) && !is_share(of)).then(|| {
+        format!(
+            "The ± in “{}” seems to be a part of each value, such as per cent. So it is not \
+             used. Work it out in the unit of “{}”.",
+            names[half], names[of]
+        )
+    })
+}
+
 /// Why a ± in another unit than its numbers cannot be used.
 fn other_unit(sheet: &Sheet, names: &[String], of: usize, half: usize) -> Option<String> {
     let [unit, other] = [of, half].map(|k| tidy_unit(&sheet.columns[k].heading.unit));
@@ -377,7 +420,11 @@ const MOST_SAID: usize = 5;
 
 fn problems(sheet: &Sheet, columns: [usize; 2]) -> Vec<String> {
     let of_axes = sheet.problems.iter();
-    let of_axes: Vec<_> = of_axes.filter(|p| columns.contains(&p.column)).collect();
+    // A row that does not fit is told once.
+    let is_first =
+        |p: &&sheet::Problem| !matches!(p.fault, Fault::Misfit { .. }) || p.column == columns[0];
+    let of_axes = of_axes.filter(|p| columns.contains(&p.column));
+    let of_axes: Vec<_> = of_axes.filter(is_first).collect();
     let told = of_axes.iter().take(MOST_SAID).map(|p| sheet.told(p));
     let mut told: Vec<String> = told.collect();
     match of_axes.len().saturating_sub(MOST_SAID) {

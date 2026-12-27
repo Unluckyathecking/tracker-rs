@@ -46,8 +46,21 @@ fn a_text_comes_back_as_it_was() {
     for text in ["", "1", "1\t2\n", "\n\na,b;c  d\t\t\n1\t", PENDULUM] {
         assert_eq!(saved(text).text(), text);
     }
+    for length in [254, 255, 256, 509, 510, 511, 5000] {
+        let long = "±".repeat(length);
+        for text in [long.clone(), format!("{long}\t{long}\t\n\t{long}\n1")] {
+            let saved = saved(&text);
+            assert_eq!(saved.text(), text, "{length}");
+            let pieces = saved.lines.iter().flatten();
+            assert!(pieces.map(|p| p.chars().count()).all(|count| count <= 255));
+        }
+    }
     assert_eq!(saved(""), Saved::default());
-    assert_eq!(model::tidy("a\r\nb\rc\u{200b}\u{7}\td"), "a\nb\nc\td");
+    assert_eq!(
+        model::tidy("a\r\nb\rc\u{200b}\u{7}\td"),
+        "a\nb\nc\u{fffd}\u{fffd}\td"
+    );
+    assert_eq!(model::tidy("\u{feff}1"), "1");
 }
 
 #[test]
@@ -202,6 +215,52 @@ fn rows_that_cannot_be_used_are_named() {
     let many = self::view(&saved(&rows));
     assert_eq!(many.notes.len(), 6);
     assert!(all_notes(&many).ends_with("20 more cells are like that."));
+}
+
+#[test]
+fn a_half_in_per_cent_is_not_taken_for_one_in_the_unit() {
+    for name in ["Period error %", "% error", "Relative uncertainty"] {
+        let view = view(&saved(&format!(
+            "L (m)\tPeriod (s)\t{name}\n1\t0.9\t5\n2\t1.3\t5"
+        )));
+        assert_eq!(view.halves, [None, None], "{name}");
+        assert!(all_notes(&view).contains("such as per cent"), "{name}");
+    }
+    let view = view(&saved("t (s)\tWater (%)\t± Water (%)\n1\t20\t5\n2\t30\t5"));
+    assert_eq!(view.halves, [None, Some(2)]);
+}
+
+#[test]
+fn a_row_that_does_not_fit_is_told_once() {
+    let view = view(&saved("No L T\n1 0.2 0.9\n2  1.35\n3 0.8 1.8"));
+    assert_eq!((view.points.len(), &view.left_out[..]), (2, &[3][..]));
+    assert_eq!(all_notes(&view).matches("Row 3").count(), 1);
+}
+
+#[test]
+fn a_sign_that_an_old_file_wrote_is_kept_or_named() {
+    let text = sheet::decode(b"T (\xb0C)\tx (m)\n\x965.2\t1\n\x815\t2\n6\t3").unwrap();
+    let mut session = session();
+    let mut tool = OwnData::default();
+    tool.replace(&mut session, &text);
+    let view = view(&tool.shown(&session).unwrap().saved);
+    assert_eq!(view.pairs[0].x.value, -5.2);
+    assert_eq!(view.left_out, [3]);
+}
+
+#[test]
+fn what_the_project_cannot_keep_is_still_there_after_closing() {
+    let mut session = session();
+    let mut tool = OwnData::default();
+    let words = format!("1\t2\t{}\n2\t3\n4\t5", "long words ".repeat(400));
+    tool.replace(&mut session, &words);
+    assert_eq!(tool.problem, None);
+    assert_eq!(tool.shown(&session).unwrap().text, words);
+    tool.problem = Some("too much".into());
+    tool.numbers = Draft::of(&session, "typed".into());
+    tool.leave(&mut session);
+    tool.enter(&mut session);
+    assert!(tool.is_open && tool.numbers.is_some() && tool.problem.is_some());
 }
 
 #[test]

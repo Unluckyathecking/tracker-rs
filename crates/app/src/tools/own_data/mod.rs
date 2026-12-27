@@ -170,18 +170,22 @@ impl Plugin for OwnData {
 
     fn enter(&mut self, session: &mut Session) {
         let is_empty = |shown: &Rc<Shown>| shown.text.is_empty();
-        self.is_open = self.shown(session).as_ref().is_some_and(is_empty);
+        let has_draft = self.numbers.as_ref().is_some_and(|d| d.is_current(session));
+        self.is_open = has_draft || self.shown(session).as_ref().is_some_and(is_empty);
         self.focus = self.is_open.then_some(panel::Focus::Numbers);
     }
 
     fn leave(&mut self, session: &mut Session) {
         // Escape and a click elsewhere come here before a box says that it is left.
+        // What the project could not keep stays in the box, with the reason.
+        let draft = self.numbers.take().filter(|d| d.is_current(session));
+        let why = self.problem.take().filter(|_| draft.is_some());
         self.take_equation(session);
         self.take_shift(session);
         session.settle();
         self.is_typing = false;
-        self.numbers = None;
-        self.problem = None;
+        self.numbers = draft.and_then(|draft| draft.moved(session));
+        self.problem = why;
     }
 
     fn hint(&self, session: &Session) -> String {
