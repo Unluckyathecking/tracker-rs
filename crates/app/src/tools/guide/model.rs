@@ -3,7 +3,7 @@
 use crate::model::{Session, Step, Unit};
 use serde::{Deserialize, Serialize};
 use std::ops::RangeInclusive;
-use tracker_core::fit::Fit;
+use tracker_core::fit::{Doubt, Fit};
 use tracker_core::geom::Measured;
 use tracker_core::practicals::{Found, Kind, Practical, find};
 use tracker_core::project::FitChoice;
@@ -36,8 +36,12 @@ pub struct Kept {
     /// As in [`Found`].
     pub misses: bool,
     pub short: f64,
+    pub is_unsure: bool,
     /// Whether something was known that made a comparison unfair.
     pub is_doubtful: bool,
+    /// Why its uncertainty may be too small, if the program said so.
+    pub doubts: Vec<Doubt>,
+    pub filmed_at: Option<f64>,
     pub warnings: Vec<String>,
     pub left_out: bool,
 }
@@ -72,6 +76,8 @@ impl Kept {
                 .into_iter()
                 .all(is_error)
             && self.warnings.len() <= MOST
+            && self.doubts.len() <= MOST
+            && self.filmed_at.is_none_or(|rate| SENSIBLE.contains(&rate))
     }
 }
 
@@ -144,16 +150,37 @@ impl Guide {
         session.set_part(KEY, label, &guide.with(own))
     }
 
-    /// What the next clip starts with: this one's result added to those before it.
-    pub fn and_this(&self, now: &Now, session: &Session) -> Result<Self, String> {
+    /// What the next clip starts with if the one that is open is no use.
+    pub fn without_this(mut self) -> Self {
+        for own in &mut self.own {
+            own.this_left_out = false;
+        }
+        self
+    }
+
+    /// What the next clip starts with: this one's result added to those before it. All is
+    /// read from the project now, as something may just have been typed.
+    pub fn and_this(session: &Session) -> Result<Self, String> {
+        let now = Now::of(session).ok_or("Choose a practical first.")?;
         let mut own = now.own.clone();
         own.earlier.push(now.kept(session)?);
-        own.this_left_out = false;
         // One place is for the clip that is open.
         if own.earlier.len() >= MOST {
             return Err(format!("There is no room for more than {MOST} clips."));
         }
-        Ok(self.clone().with(own))
+        Ok(Self::of(session)?.with(own).without_this())
+    }
+
+    /// The same if another tool goes on. This clip was in the list too, if there was one, but
+    /// need not have a result yet.
+    pub fn go_along(session: &mut Session, is_instead: bool) {
+        let Ok(guide) = Self::of(session) else {
+            return;
+        };
+        let practical = guide.practical().filter(|_| !is_instead);
+        let has_list = practical.is_some_and(|p| !guide.own(p).earlier.is_empty());
+        let with_this = has_list.then(|| Self::and_this(session).ok()).flatten();
+        session.take_along(KEY, &with_this.unwrap_or_else(|| guide.without_this()));
     }
 }
 
@@ -268,7 +295,10 @@ impl Now {
             shared,
             misses: found.misses,
             short: found.short,
+            is_unsure: found.is_unsure,
             is_doubtful: is_doubtful(session, self.practical),
+            doubts: small_doubts(session),
+            filmed_at: session.project().filmed_at,
             warnings: warnings.map(|text| short(&text)).take(MOST).collect(),
             left_out: self.own.this_left_out,
         };
@@ -285,8 +315,11 @@ impl Now {
 pub struct Whole {
     pub result: Measured,
     pub misses: bool,
-    pub short: f64,
+    /// As in [`Found::limit`].
+    pub limit: Option<f64>,
     pub is_doubtful: bool,
+    /// Whether the ± may be too small, as the program says of a curve in it.
+    pub may_be_small: bool,
     /// How many clips are in it, and whether they agree better than their own uncertainties
     /// allow.
     pub count: usize,
@@ -305,8 +338,9 @@ pub fn whole(clips: &[Kept]) -> Option<Whole> {
     Some(Whole {
         result: Measured::new(average.mean, average.sigma()),
         misses: clips.iter().any(|clip| clip.misses),
-        short: most(|clip| clip.short),
+        limit: (!clips.iter().any(|clip| clip.is_unsure)).then(|| most(|clip| clip.short)),
         is_doubtful: clips.iter().any(|clip| clip.is_doubtful),
+        may_be_small: clips.iter().any(|clip| !clip.doubts.is_empty()),
         count: clips.len(),
         is_from_clips: average.is_from_runs,
         shared: HALF * average.scale,
@@ -343,10 +377,14 @@ pub fn is_doubtful(session: &Session, practical: &Practical) -> bool {
     is_far || is_unchecked || doubts.iter().any(|doubt| doubt.is_warning())
 }
 
-/// Whether the program says of the curve that its uncertainties may be too small.
-pub fn may_be_small(session: &Session) -> bool {
+/// Why the uncertainties of the curve may be too small. Its other doubts are warnings.
+pub fn small_doubts(session: &Session) -> Vec<Doubt> {
     let fit = session.fit().and_then(|(_, fit)| fit.as_ref().ok());
-    fit.is_some_and(|fit| fit.doubts.iter().any(|doubt| !doubt.is_warning()))
+    let doubts = fit.into_iter().flat_map(|fit| &fit.doubts);
+    doubts
+        .filter(|doubt| !doubt.is_warning())
+        .copied()
+        .collect()
 }
 
 /// Cut off if it is too long to keep.

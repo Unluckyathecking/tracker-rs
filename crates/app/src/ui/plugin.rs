@@ -80,6 +80,12 @@ pub trait Plugin {
     /// Something else has the clicks now. Forget anything half done.
     fn leave(&mut self, _session: &mut Session) {}
 
+    /// Another tool goes on to the next clip of the same experiment. That starts with nothing
+    /// that a tool keeps, except what is given to [`Session::take_along`] here. Do that with
+    /// all that belongs to more than this clip, such as a list of runs. `is_instead` says
+    /// that this clip is no use and counts for nothing.
+    fn go_along(&self, _session: &mut Session, _is_instead: bool) {}
+
     /// For a tool that sends the user elsewhere to do something, and waits for them to come
     /// back. Asked while no tool is in use.
     fn calls_back(&self, _session: &Session) -> Option<CallBack> {

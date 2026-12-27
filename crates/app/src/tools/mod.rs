@@ -52,6 +52,8 @@
 //!   misread the project itself, as they then refuse all of it.
 //! - A field with `#[serde(skip)]` must always have its default when it is saved.
 //!   Keep the rest in the tool's own fields.
+//! - What belongs to several clips of an experiment is lost on the next one, unless
+//!   [`Plugin::go_along`] keeps it.
 //! - Never wait. Decoding goes into [`Work`] for [`Session::start_work`]. It takes the
 //!   place of any work that is going, another tool's too.
 //! - The project may have changed since the work began. Note [`Session::revision`] or

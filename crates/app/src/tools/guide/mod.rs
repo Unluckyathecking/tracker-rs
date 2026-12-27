@@ -12,7 +12,7 @@ use crate::model::{Kind, Session, Way, curve_name};
 use crate::ui::theme::{is_short, palette};
 use crate::ui::{CallBack, main_button};
 use eframe::egui::{CollapsingHeader, RichText, TextEdit, Ui};
-use model::{Guide, Kept, Now, Stage, Whole, is_doubtful, may_be_small, read, read_known, whole};
+use model::{Guide, Kept, Now, Stage, Whole, is_doubtful, read, read_known, small_doubts, whole};
 use tracker_core::practicals::{ALL, FILM, Practical};
 
 /// A box to type in.
@@ -99,6 +99,13 @@ impl Guided {
         self.typed.sort_by_key(|typed| typed.into as u8);
         self.typed
             .retain_mut(|typed| !typed.take(session, practical));
+    }
+
+    /// The same before the next clip, which starts with nothing that could not be read.
+    fn all_taken(&mut self, session: &mut Session) -> Result<(), String> {
+        self.take_all(session);
+        let is_done = self.typed.is_empty();
+        is_done.then_some(()).ok_or_else(|| words::REFUSED.into())
     }
 
     /// A box that shows what is saved until something is typed.
@@ -248,8 +255,9 @@ impl Guided {
         let shown = average.clone().unwrap_or_else(|| Whole {
             result: found.measured(),
             misses: found.misses,
-            short: found.short,
+            limit: found.limit(),
             is_doubtful: is_doubtful(session, practical),
+            may_be_small: !small_doubts(session).is_empty(),
             count: 1,
             is_from_clips: true,
             shared: 0.0,
@@ -260,6 +268,10 @@ impl Guided {
             ui.label(format!("This is the average of {} clips.", shown.count));
         } else if !now.own.earlier.is_empty() {
             ui.label("This is from the clip that is open.");
+        }
+        // Beside the result, as no ± tells of it.
+        if practical.reads_length() {
+            small(ui, session.left_out().unwrap_or_default());
         }
 
         let mut warnings = found.remarks.clone();
@@ -272,8 +284,7 @@ impl Guided {
         self.field(ui, session, now, Field::Known);
         if let Some(known) = now.own.known {
             let has_warnings = !warnings.is_empty();
-            let small = may_be_small(session);
-            let told = words::comparison(practical, &shown, known, has_warnings, small);
+            let told = words::comparison(practical, &shown, known, has_warnings);
             ui.label(RichText::new(told).strong());
         }
         for warning in warnings {
@@ -286,6 +297,8 @@ impl Guided {
             small(ui, &told);
         }
         if average.is_some() {
+            let earlier = now.own.earlier.len();
+            small(ui, &words::small_clips(&clips, earlier).unwrap_or_default());
             small(ui, &words::average(practical, &shown));
             small(ui, words::NOT_IN_IT);
         }
@@ -296,9 +309,6 @@ impl Guided {
                 ui.label(RichText::new(practical.equation).strong());
                 small(ui, practical.how);
                 small(ui, &session.about_uncertainties());
-                if practical.reads_length() {
-                    small(ui, session.left_out().unwrap_or_default());
-                }
             });
         if now.is_done(Stage::Typed) {
             self.field(ui, session, now, Field::Value);
@@ -322,7 +332,8 @@ impl Guided {
             let hint = "Open the next video of the same practical. Its result is averaged with \
                         this one.";
             if button.on_hover_text(hint).clicked() {
-                let next = Guide::of(session).and_then(|guide| guide.and_this(now, session));
+                let next = self.all_taken(session);
+                let next = next.and_then(|()| Guide::and_this(session));
                 let asked = next.and_then(|next| session.ask_for_another(model::KEY, &next));
                 self.problem = asked.err();
                 // The dialog opens in the next frame.
@@ -336,7 +347,8 @@ impl Guided {
             let button = ui.button("Take another video instead");
             let hint = "The results of the clips before this one are kept.";
             if button.on_hover_text(hint).clicked() {
-                let same = Guide::of(session);
+                let same = self.all_taken(session).and_then(|()| Guide::of(session));
+                let same = same.map(Guide::without_this);
                 let asked = same.and_then(|same| session.ask_for_one_instead(model::KEY, &same));
                 self.problem = asked.err();
                 ui.ctx().request_repaint();
@@ -372,6 +384,9 @@ impl Guided {
             for warning in &clip.warnings {
                 let warning = RichText::new(format!("Clip {}: {warning}", k + 1));
                 ui.label(warning.size(13.0).color(palette(ui).on_alert));
+            }
+            for doubt in &clip.doubts {
+                small(ui, &format!("Clip {}: {doubt}", k + 1));
             }
         }
     }
@@ -429,6 +444,10 @@ impl Plugin for Guided {
         self.take_all(session);
         self.typed.clear();
         self.problem = None;
+    }
+
+    fn go_along(&self, session: &mut Session, is_instead: bool) {
+        Guide::go_along(session, is_instead);
     }
 
     fn hint(&self, session: &Session) -> String {

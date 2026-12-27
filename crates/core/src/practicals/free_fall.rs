@@ -7,6 +7,9 @@ use crate::project::Axis;
 /// Axes turned by less than this, in radians, make g less than a thousandth too small.
 const TURNED: f64 = 0.04;
 
+/// Turned further than this, the axes are not meant to stand upright at all.
+const FAR: f64 = 1.0;
+
 pub const PRACTICAL: Practical = Practical {
     key: "free fall",
     name: "g by free fall",
@@ -36,8 +39,18 @@ pub const PRACTICAL: Practical = Practical {
 };
 
 fn check(seen: &Seen<'_>) -> Check {
-    let is_turned = seen.turned.abs() > TURNED;
+    let turned = seen.turned.abs();
+    let (is_turned, is_far) = (turned > TURNED, turned > FAR);
     Check {
+        // It is that much only if the camera stood upright. Axes that make up for one that
+        // did not are right, and nothing here can tell.
+        short: if is_far {
+            0.0
+        } else {
+            1.0 / turned.cos() - 1.0
+        },
+        is_unsure: is_far,
+        cause: "The axes are turned, and y may not be straight up.",
         remarks: is_turned
             .then(|| {
                 format!(
@@ -47,6 +60,5 @@ fn check(seen: &Seen<'_>) -> Check {
             })
             .into_iter()
             .collect(),
-        ..Check::default()
     }
 }

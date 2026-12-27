@@ -5,7 +5,7 @@ use super::words;
 use crate::model::testing::{followed, session};
 use crate::model::{Kind as Drawn, Session, Way};
 use tracker_core::analysis::Distance;
-use tracker_core::fit::Model;
+use tracker_core::fit::{Doubt, Model};
 use tracker_core::geom::{Measured, Point};
 use tracker_core::practicals::{Kind, Practical, find};
 
@@ -37,7 +37,10 @@ fn clip(value: f64) -> Kept {
         shared: 0.004,
         misses: false,
         short: 0.0,
+        is_unsure: false,
         is_doubtful: false,
+        doubts: Vec::new(),
+        filmed_at: None,
         warnings: Vec::new(),
         left_out: false,
     }
@@ -128,6 +131,13 @@ fn numbers_that_make_no_sense_are_refused() {
             earlier: vec![clip(9.8); 50],
             ..right.clone()
         },
+        Own {
+            earlier: vec![Kept {
+                filmed_at: Some(0.0),
+                ..clip(9.8)
+            }],
+            ..right.clone()
+        },
     ];
     let read = |guide: &Guide| {
         let mut session = session();
@@ -172,20 +182,25 @@ fn agrees_is_said_only_when_nothing_speaks_against_it() {
     let fine = Whole {
         result: Measured::new(9.79, 0.04),
         misses: false,
-        short: 0.0,
+        limit: Some(0.0),
         is_doubtful: false,
+        may_be_small: false,
         count: 1,
         is_from_clips: false,
         shared: 0.0,
     };
-    let told = |whole: &Whole, known| words::comparison(g, whole, known, false, false);
+    let told = |whole: &Whole, known| words::comparison(g, whole, known, false);
     let agrees = "Your g agrees with 9.81 within the ±.";
     assert_eq!(told(&fine, 9.81), agrees);
-    let warned = words::comparison(g, &fine, 9.81, true, false);
+    let warned = words::comparison(g, &fine, 9.81, true);
     assert!(warned.starts_with(agrees) && warned.contains("Read the warnings"));
     let off = told(&fine, 9.5);
     assert!(off.contains("does not agree") && off.contains("3.1 % higher"));
-    let loose = words::comparison(g, &fine, 9.5, false, true);
+    let small = Whole {
+        may_be_small: true,
+        ..fine.clone()
+    };
+    let loose = told(&small, 9.5);
     assert!(loose.contains("the ± may be too small"), "{loose}");
     let all = [
         Whole {
@@ -197,7 +212,11 @@ fn agrees_is_said_only_when_nothing_speaks_against_it() {
             ..fine.clone()
         },
         Whole {
-            short: 0.02,
+            limit: Some(0.02),
+            ..fine.clone()
+        },
+        Whole {
+            limit: None,
             ..fine.clone()
         },
     ];
@@ -243,14 +262,14 @@ fn one_doubtful_clip_makes_the_average_doubtful_unless_it_is_left_out() {
     };
     let mut clips = vec![clip(9.78), clip(9.82), odd];
     let all = whole(&clips).unwrap();
-    assert!(all.is_doubtful && all.misses && all.short == 0.02);
+    assert!(all.is_doubtful && all.misses && all.limit == Some(0.02));
     assert_eq!(
         words::of_clips(&clips),
         ["There are warnings in the list, at clip 3."]
     );
     clips[2].left_out = true;
     let two = whole(&clips).unwrap();
-    assert!(!two.is_doubtful && !two.misses && two.short == 0.0);
+    assert!(!two.is_doubtful && !two.misses && two.limit == Some(0.0));
     assert!((two.result.value - 9.8).abs() < 1e-9 && two.count == 2);
     assert!(words::of_clips(&clips).is_empty());
     // One clip has no average.
@@ -286,13 +305,63 @@ fn going_on_keeps_this_clip_and_its_warnings() {
     })
     .unwrap();
     let now = Now::of(&session).unwrap();
-    let next = Guide::of(&session)
-        .unwrap()
-        .and_this(&now, &session)
-        .unwrap();
+    let next = Guide::and_this(&session).unwrap();
     let own = next.own(now.practical);
     assert_eq!((own.known, own.this_left_out), (Some(9.81), false));
     assert_eq!(own.earlier.len(), 1);
     assert!(own.earlier[0].left_out && !own.earlier[0].warnings.is_empty());
     assert_eq!(next.chosen.as_deref(), Some("free fall"));
+}
+
+/// The graph says it only of the open clip, and slow motion shows nowhere in the list.
+#[test]
+fn what_is_known_of_earlier_clips_still_counts() {
+    let mut clips = vec![clip(9.78), clip(9.82), clip(9.8)];
+    let plain = whole(&clips).unwrap();
+    assert!(!plain.may_be_small && plain.limit == Some(0.0));
+    assert_eq!(words::small_clips(&clips, 2), None);
+    clips[1].doubts = vec![Doubt::TooShort];
+    assert!(whole(&clips).unwrap().may_be_small);
+    assert!(words::small_clips(&clips, 2).unwrap().contains("clip 2."));
+    // The open one says it itself.
+    assert_eq!(words::small_clips(&clips, 1), None);
+
+    clips[1].filmed_at = Some(240.0);
+    assert!(words::of_clips(&clips)[0].contains("slow motion"));
+    clips[1].is_unsure = true;
+    assert_eq!(whole(&clips).unwrap().limit, None);
+    clips[1].left_out = true;
+    assert_eq!(
+        whole(&clips).unwrap(),
+        whole(&[clip(9.78), clip(9.8)]).unwrap()
+    );
+    assert!(words::of_clips(&clips).is_empty() && words::small_clips(&clips, 2).is_none());
+}
+
+/// A curve through few points raises that doubt, and it goes on with the clip.
+#[test]
+fn a_clip_keeps_its_filming_speed_and_why_its_uncertainty_may_be_too_small() {
+    let mut session = thrown(60..60);
+    session.show(0);
+    session.set_stretch(Some((0.0, 0.3)));
+    session.set_filmed_at(Some(240.0));
+    let doubts = small_doubts(&session);
+    assert!(!doubts.is_empty());
+    let next = Guide::and_this(&session).unwrap();
+    let kept = &next.own(practical("free fall")).earlier[0];
+    assert_eq!((&kept.doubts, kept.filmed_at), (&doubts, Some(240.0)));
+}
+
+#[test]
+fn a_clip_taken_instead_counts_again() {
+    let mut session = thrown(60..60);
+    Guide::change(&mut session, "test", |own| {
+        own.earlier = vec![clip(9.8)];
+        own.this_left_out = true;
+        Ok(())
+    })
+    .unwrap();
+    let guide = Guide::of(&session).unwrap();
+    let own = guide.without_this().own(practical("free fall"));
+    assert!(!own.this_left_out && own.earlier.len() == 1);
 }

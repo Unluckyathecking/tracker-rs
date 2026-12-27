@@ -52,6 +52,11 @@ impl Toolbox {
                 self.columns_of = None;
             }
         }
+        if let Some((key, is_instead)) = session.take_going_on() {
+            for tool in self.tools.iter().filter(|tool| tool.key() != key) {
+                tool.go_along(session, is_instead);
+            }
+        }
         let now = session.in_hand();
         if self.told != now {
             let before = std::mem::replace(&mut self.told, now);

@@ -228,13 +228,20 @@ fn a_fall_needs_the_right_part_of_the_clip() {
             person.sees("Your g agrees with 9.81 within the ±."),
             "{told}"
         );
-        // What the ± leaves out stays in sight.
+        // What the ± leaves out is in sight with the result, with nothing opened or moved.
+        person.press(Key::Escape);
+        person.click("Guide");
         let session = person.session();
         let said = session.left_out().expect("a length is in it").to_owned();
-        if size != LAPTOP {
-            press(&mut person, "How it was worked out");
+        for text in [&said, "g = 9"] {
+            let there = person.window.get_by(|node| {
+                let value = node.value().unwrap_or_default().replace('\u{a0}', " ");
+                node.role() == Role::Label && value.contains(text) && !value.contains("Your")
+            });
+            let (there, play) = (there.rect(), person.window.get_by_label("Play").rect());
+            let is_inside = person.window.ctx.content_rect().contains_rect(there);
+            assert!(is_inside && !there.intersects(play), "{text} at {size}");
         }
-        assert!(person.sees(&said), "at {size}");
     }
 }
 
@@ -375,14 +382,8 @@ fn several_clips_give_one_result() {
         let mut person = Person::at(size);
         open(&mut person, &clips[0]);
         set_length(&mut person);
-        let cut = |person: &mut Person<'_>| {
-            let session = person.window.state_mut().desk.session_mut().unwrap();
-            session.show(21);
-            session.start_here();
-            person.look();
-        };
         follow(&mut person, swings::ball(0.0));
-        cut(&mut person);
+        cut_the_wait(&mut person);
         take_guide(&mut person, "g by free fall");
         press(&mut person, "Fit “Parabola”");
         fill(&mut person, "Compare g with", "9.81");
@@ -398,7 +399,7 @@ fn several_clips_give_one_result() {
         // The guide has come along, and the usual steps are done in their places.
         person.click("Set length");
         follow(&mut person, swings::ball(0.0));
-        cut(&mut person);
+        cut_the_wait(&mut person);
         person.click("Guide");
         assert!(person.sees("This is the average of 2 clips."), "at {size}");
         let (told, g, half) = result(&person, "g");
@@ -415,6 +416,89 @@ fn several_clips_give_one_result() {
         assert!(person.sees("This is the average of 2 clips."));
         assert!(first > 0.0);
     }
+}
+
+/// Go on with this video, and make a run of it like the ones before.
+fn next_fall(person: &mut Person<'_>, clip: &Path) {
+    let question = person.question();
+    person.answer(question, clip);
+    person.click("Open without saving");
+    let name = clip.file_name().unwrap().to_string_lossy().into_owned();
+    person.wait("the next clip", |p| {
+        p.shows_video() && p.session().clip.name == name
+    });
+    person.click("Set length");
+    follow(person, swings::ball(0.0));
+    cut_the_wait(person);
+}
+
+fn cut_the_wait(person: &mut Person<'_>) {
+    let session = person.window.state_mut().desk.session_mut().unwrap();
+    session.show(21);
+    session.start_here();
+    person.look();
+}
+
+/// The clips before the open one that the guide and "Repeat runs" have.
+fn lists(person: &Person<'_>) -> (usize, usize) {
+    let tools = &person.session().project().tools;
+    let guide = tools.get("guide");
+    let guide = guide.and_then(|part| part["own"][0]["earlier"].as_array());
+    let runs = tools.get("repeats");
+    let runs = runs.and_then(|part| part["earlier"].as_array());
+    (guide.map_or(0, Vec::len), runs.map_or(0, Vec::len))
+}
+
+/// Without a save there is no way back to the clip before, so nothing may be left there.
+#[test]
+fn going_on_loses_neither_what_was_just_typed_nor_the_list_of_another_tool() {
+    let folder = tempdir().unwrap();
+    let clips = ["one.mp4", "two.mp4", "three.mp4", "four.mp4"];
+    let clips = clips.map(|name| swings::fall(folder.path(), name));
+    let mut person = Person::at(LAPTOP);
+    open(&mut person, &clips[0]);
+    set_length(&mut person);
+    follow(&mut person, swings::ball(0.0));
+    cut_the_wait(&mut person);
+    take_guide(&mut person, "g by free fall");
+    press(&mut person, "Fit “Parabola”");
+
+    // What cannot be read would be gone.
+    fill(&mut person, "Compare g with", "ten");
+    press(&mut person, "Do it again");
+    assert!(person.sees("could not be read"));
+    assert!(person.window.state_mut().desk.take_requests().is_empty());
+
+    // Nobody has to press Enter first.
+    press(&mut person, "Compare g with");
+    person.press_with(Modifiers::COMMAND, Key::A);
+    person.type_text("9.7");
+    press(&mut person, "Do it again");
+    next_fall(&mut person, &clips[1]);
+    let known = |person: &Person<'_>| {
+        let guide = &person.session().project().tools["guide"];
+        guide["own"][0]["known"].as_f64()
+    };
+    assert_eq!((known(&person), lists(&person)), (Some(9.7), (1, 0)));
+
+    let take_runs = |person: &mut Person<'_>| {
+        person.press_with(Modifiers::COMMAND, Key::T);
+        person.type_text("average");
+        person.press(Key::Enter);
+        assert_eq!(person.session().in_hand(), Some("repeats"));
+    };
+    take_runs(&mut person);
+    press(&mut person, "Another run like this");
+    next_fall(&mut person, &clips[2]);
+    assert_eq!((known(&person), lists(&person)), (Some(9.7), (2, 1)));
+
+    person.click("Guide");
+    assert!(person.sees("This is the average of 3 clips."));
+    press(&mut person, "Do it again");
+    next_fall(&mut person, &clips[3]);
+    assert_eq!(lists(&person), (3, 2));
+    take_runs(&mut person);
+    assert!(person.sees("Average of 3 runs"));
 }
 
 #[test]

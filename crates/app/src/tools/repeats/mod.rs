@@ -169,6 +169,10 @@ impl Plugin for RepeatRuns {
         *self = Self::default();
     }
 
+    fn go_along(&self, session: &mut Session, is_instead: bool) {
+        Runs::go_along(session, is_instead);
+    }
+
     fn hint(&self, _session: &Session) -> String {
         "Open the next clip, or untick a run to leave it out.".into()
     }

@@ -14,6 +14,8 @@ pub const EARLIER: &str = "Earlier clips are as they were when you went on.";
 pub const MISSES: &str = "The curve misses the points, so the ± is not known. Something else \
     may be in the clip, or another curve may fit better.";
 pub const ONLY_THIS: &str = "If there is nothing else in the clip, go on with the curve.";
+pub const REFUSED: &str = "Something you typed could not be read. Put it right first, or empty \
+    its box.";
 pub const NOT_IN_IT: &str = "The average cannot show what puts every clip out in the same way, \
     such as a wrong known length or filming speed.";
 
@@ -58,13 +60,7 @@ pub fn result(practical: &Practical, result: Measured, misses: bool) -> String {
 }
 
 /// How the result stands beside the value that was typed. Only here is it said to agree.
-pub fn comparison(
-    practical: &Practical,
-    whole: &Whole,
-    known: f64,
-    has_warnings: bool,
-    may_be_small: bool,
-) -> String {
+pub fn comparison(practical: &Practical, whole: &Whole, known: f64, has_warnings: bool) -> String {
     let value = whole.result.value;
     let percent = 100.0 * (value / known - 1.0);
     let off = match format!("{:.1}", percent.abs()) {
@@ -89,9 +85,9 @@ pub fn comparison(
     } else {
         ""
     };
-    match compare(whole.result, whole.short, known) {
+    match compare(whole.result, whole.limit, known) {
         Verdict::Agrees => format!("Your {symbol} agrees with {known} within the ±.{but}"),
-        Verdict::Differs if may_be_small => format!(
+        Verdict::Differs if whole.may_be_small => format!(
             "Your {symbol} does not agree with {known} within the ±, but the ± may be too small, \
              as it says here. {off}{but}"
         ),
@@ -143,6 +139,13 @@ pub fn of_clips(clips: &[Kept]) -> Vec<String> {
             "Two of these videos have the same name. The same video twice is not a repeat.".into(),
         );
     }
+    let mut speeds = counted().map(|(_, clip)| clip.filmed_at);
+    let first = speeds.next();
+    if speeds.any(|speed| Some(speed) != first) {
+        said.push(
+            "The slow motion setting is not the same in every clip. Check it in each.".into(),
+        );
+    }
     let warned = counted().filter(|(_, clip)| !clip.warnings.is_empty());
     let warned: Vec<String> = warned.map(|(k, _)| (k + 1).to_string()).collect();
     if !warned.is_empty() {
@@ -150,6 +153,18 @@ pub fn of_clips(clips: &[Kept]) -> Vec<String> {
         said.push(format!("There are warnings in the list, at clip {list}."));
     }
     said
+}
+
+/// Which clips before the open one have a ± that may be too small. The graph says it only for
+/// the open one.
+pub fn small_clips(clips: &[Kept], earlier: usize) -> Option<String> {
+    let clips = clips.iter().take(earlier).enumerate();
+    let clips = clips.filter(|(_, clip)| !clip.left_out && !clip.doubts.is_empty());
+    let clips: Vec<String> = clips.map(|(k, _)| (k + 1).to_string()).collect();
+    (!clips.is_empty()).then(|| {
+        let list = clips.join(", ");
+        format!("The ± of these may be too small, and the list says why: clip {list}.")
+    })
 }
 
 /// What the typed value adds, if it has no ±.
