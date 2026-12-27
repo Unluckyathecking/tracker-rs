@@ -3335,6 +3335,7 @@ dependencies = [
  "tempfile",
  "tracker-core",
  "tracker-quit",
+ "zip",
 ]
 
 [[package]]

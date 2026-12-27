@@ -11,6 +11,7 @@ use std::sync::mpsc::{Receiver, Sender, channel};
 use std::task::{Poll, Wake};
 use std::thread::{self, Thread};
 use tracker_core::export::{Format, PictureFormat};
+use tracker_core::import;
 
 /// Videos that the core reads.
 const VIDEOS: [&str; 14] = [
@@ -102,15 +103,11 @@ impl Dialogs {
         }
         self.open = Some(question);
         let dialog = AsyncFileDialog::new().set_parent(frame);
-        let all: Vec<&str> = VIDEOS.into_iter().chain([PROJECT_ENDING, "json"]).collect();
         // macOS needs dialogs to be made on this thread, but not waited for.
         match question.request {
-            Request::AskWhatToOpen => {
-                let dialog = dialog.add_filter("Videos and projects", &all);
-                self.wait(question, dialog.pick_file(), ctx);
-            }
-            Request::AskForVideo | Request::AskForAnother => {
-                let dialog = dialog.add_filter("Videos", &VIDEOS);
+            Request::AskWhatToOpen | Request::AskForVideo | Request::AskForAnother => {
+                let (name, endings) = to_open(question.request);
+                let dialog = dialog.add_filter(name, &endings);
                 self.wait(question, dialog.pick_file(), ctx);
             }
             Request::AskWhereToSave | Request::AskWhereToSaveCopy => {
@@ -163,6 +160,20 @@ impl Dialogs {
             question.answer(desk, path);
         }
     }
+}
+
+/// Which files to offer.
+fn to_open(request: Request) -> (&'static str, Vec<&'static str>) {
+    let mut endings = VIDEOS.to_vec();
+    if request == Request::AskForAnother {
+        return ("Videos", endings);
+    }
+    if request == Request::AskWhatToOpen {
+        endings.extend([PROJECT_ENDING, "json"]);
+    }
+    // The video may be inside one of these.
+    endings.extend(import::FORMATS.iter().flat_map(|format| format.endings));
+    ("Videos and projects", endings)
 }
 
 /// Save where the user chose. Some dialogs leave out the ending if the user does,
@@ -240,6 +251,25 @@ mod tests {
         assert_eq!(choose("d.csv"), None);
         let names = ["a.csv", "b.csv", "fall 1.5 m.csv", "C.CSV", "d.csv"];
         assert_eq!(saved.take(), names.map(|name| folder.path().join(name)));
+    }
+
+    #[test]
+    fn projects_of_other_programs_are_offered_where_they_can_be_opened() {
+        for (request, is_offered) in [
+            (Request::AskWhatToOpen, true),
+            (Request::AskForVideo, true),
+            (Request::AskForAnother, false),
+        ] {
+            let (_, endings) = to_open(request);
+            assert!(endings.contains(&"mp4"));
+            assert_eq!(
+                endings.contains(&PROJECT_ENDING),
+                request == Request::AskWhatToOpen
+            );
+            for ending in ["trk", "trz"] {
+                assert_eq!(endings.contains(&ending), is_offered, "{request:?}");
+            }
+        }
     }
 
     /// Has one clip to open, and remembers its jobs.

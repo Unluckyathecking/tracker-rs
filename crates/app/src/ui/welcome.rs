@@ -1,5 +1,6 @@
 //! The window before anything is open.
 
+use super::brought::programs;
 use super::theme::palette;
 use super::widgets::main_button;
 use crate::model::{Busy, Desk, Request};
@@ -63,7 +64,10 @@ fn start(ui: &mut Ui, desk: &mut Desk) {
             desk.open_sample();
         }
     });
-    ui.label("You can also drop a video or a saved project here.");
+    ui.label(format!(
+        "You can also drop a video, a saved project or a project from {} here.",
+        programs()
+    ));
     let tip = "Keep the camera still and side-on, with something of known length in the picture.";
     ui.label(RichText::new(tip).small().weak());
 }

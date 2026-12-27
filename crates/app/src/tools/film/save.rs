@@ -11,7 +11,7 @@ use std::thread;
 use std::time::Duration;
 use tempfile::TempPath;
 use tracker_core::film::Film;
-use tracker_core::project::flush;
+use tracker_core::project::{flush, has_same};
 use tracker_core::video::{Stop, Video};
 
 const ENDING: &str = "mp4";
@@ -102,7 +102,7 @@ impl Target {
         is_wanted: &dyn Fn() -> bool,
         drawn: &AtomicUsize,
     ) -> Result<Vec<String>, String> {
-        self.check(video)?;
+        self.check(video, is_wanted)?;
         let failed = |why: io::Error| format!("Not saved: {why}");
         let part = self.part().map_err(failed)?;
         let stop = Stop::default();
@@ -129,22 +129,22 @@ impl Target {
             return Err("Stopped.".into());
         }
         // Much may have happened to the folder since the start.
-        self.check(video)?;
+        self.check(video, is_wanted)?;
         self.put(part)?;
         Ok(notes)
     }
 
     /// Whether it may go there.
-    fn check(&self, video: &Video) -> Result<(), String> {
+    fn check(&self, video: &Video, is_wanted: &dyn Fn() -> bool) -> Result<(), String> {
         let Ok(found) = fs::symlink_metadata(&self.path) else {
             return Ok(());
         };
+        let itself =
+            "Not saved: that is the clip itself, which is never replaced. Choose another name.";
         // One file can go by several names.
         let real = |path: &Path| path.canonicalize().ok();
         if real(&self.path).is_some_and(|to| real(&video.path) == Some(to)) {
-            let why =
-                "Not saved: that is the clip itself, which is never replaced. Choose another name.";
-            return Err(why.into());
+            return Err(itself.into());
         }
         if !self.replace || found.is_dir() {
             return Err(self.taken());
@@ -155,7 +155,13 @@ impl Target {
                 "Not saved: {name} is marked read-only. Choose another name."
             ));
         }
-        Ok(())
+        // A clip that came inside another file is not where the user has it. A project
+        // needs the copy beside it.
+        match has_same(&video.path, &self.path, is_wanted) {
+            Ok(false) => Ok(()),
+            Ok(true) => Err(itself.into()),
+            Err(why) => Err(format!("Not saved: {why}")),
+        }
     }
 
     /// An empty file beside it, which is removed when this is dropped.

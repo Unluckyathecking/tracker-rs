@@ -214,6 +214,14 @@ impl Session {
         session
     }
 
+    /// A project that is in no file of ours, even as it is now.
+    pub fn unsaved(opened: Opened) -> Self {
+        Self {
+            saved: None,
+            ..Self::new(opened)
+        }
+    }
+
     pub fn project(&self) -> &Project {
         self.history.now()
     }
@@ -350,6 +358,19 @@ impl Session {
     pub fn was_saved(&mut self, file: PathBuf, version: Version) {
         self.saved = Some(version.revision);
         self.file = Some(file);
+    }
+
+    /// The video has this name from now on, whatever is undone. If `counts`, work that is
+    /// not saved becomes other work by that, so that the copy kept of it has the name too.
+    pub fn video_is_called(&mut self, name: &str, counts: bool) {
+        if self.history.now().clip.name == name {
+            return;
+        }
+        name.clone_into(&mut self.clip.name);
+        self.history.rename_clip(name);
+        if counts && self.is_unsaved() {
+            self.history.extend(|_| {});
+        }
     }
 
     pub fn analysis(&self) -> &Analysis {

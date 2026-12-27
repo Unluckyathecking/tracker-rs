@@ -1,6 +1,6 @@
 //! Leaving the open clip or the program, which may lose work or have to wait for files.
 
-use super::{Busy, Desk, Job, Leaving, Request, Session, is_project};
+use super::{Busy, Desk, Job, Leaving, Missing, Request, Session, is_foreign, is_project};
 
 impl Desk {
     /// What is waiting for an answer about unsaved work.
@@ -64,10 +64,19 @@ impl Desk {
             Leaving::Open(path) => {
                 self.busy = Some(Busy::Opening);
                 self.jobs.push(match &self.missing {
-                    Some(waiting) if !is_project(&path) => Job::Attach {
+                    // The video may be inside a file of another program.
+                    Some(Missing::Of(waiting)) if !is_project(&path) => Job::Attach {
                         waiting: waiting.clone(),
                         video: path,
                     },
+                    Some(Missing::OfForeign(waiting))
+                        if !is_project(&path) && !is_foreign(&path) =>
+                    {
+                        Job::Import {
+                            file: waiting.file.clone(),
+                            video: path,
+                        }
+                    }
                     _ => Job::Open(path),
                 });
             }

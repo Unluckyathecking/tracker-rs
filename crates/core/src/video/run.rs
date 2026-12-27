@@ -29,8 +29,12 @@ impl Stop {
         self.0.store(true, Ordering::Relaxed);
     }
 
+    pub fn is_stopped(&self) -> bool {
+        self.0.load(Ordering::Relaxed)
+    }
+
     pub(crate) fn check(&self) -> Result<(), VideoError> {
-        if self.0.load(Ordering::Relaxed) {
+        if self.is_stopped() {
             return Err(VideoError::Cancelled);
         }
         Ok(())

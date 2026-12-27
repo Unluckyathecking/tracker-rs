@@ -104,7 +104,7 @@ The window then has it under "Save graph as picture" in the menu and beside the 
 ### A file of another program
 
 - New: `crates/core/src/import/<name>/`, with a reader that implements `Foreign`, and tests that include files made to do harm. Set a limit to everything in a file, and name in `left_out` whatever is not used.
-- Change: `crates/core/src/import/mod.rs`, with a `mod` line and a choice in `open` by what is in the file, and the help in `crates/cli/src/import.rs` and `main.rs`.
+- Change: `crates/core/src/import/mod.rs`, with a `mod` line a choice in `open` by what is in the file and a line in `FORMATS`, which is all that the window needs, and the help in `crates/cli/src/import.rs` and `main.rs`.
 
 Work from public descriptions of the format, never from the code of a GPL program.
 

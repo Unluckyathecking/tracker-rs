@@ -11,8 +11,7 @@ use clap::Args;
 use std::fs::{self, File};
 use std::io::BufReader;
 use std::path::{Path, PathBuf};
-use tracker_core::import::{self, Foreign, Imported};
-use tracker_core::project::quoted;
+use tracker_core::import::{self, Foreign, ImportError, Imported};
 
 #[derive(Args)]
 pub struct Options {
@@ -42,7 +41,10 @@ pub fn run(options: &Options) -> Result<()> {
             note(&format!("Wrote {}", name(&video)));
             imported
         }
-        None => bail!(no_video(&*foreign)),
+        None => bail!(
+            "{} Then add it to the command with --video.",
+            import::no_video(&*foreign)
+        ),
     };
     note(&format!("Saved {}", name(&options.project)));
     if imported.project.video_beside(&options.project).is_none() {
@@ -72,20 +74,14 @@ fn unpack(foreign: &mut dyn Foreign, options: &Options) -> Result<PathBuf> {
     let video = foreign.packed_video().unwrap_or_default();
     let path = options.project.with_file_name(video);
     check_new(&path)?;
-    let mut file = File::create_new(&path).with_context(|| {
-        format!(
-            "Could not write {}. Choose another folder for the project",
-            name(&path)
-        )
+    import::unpack(foreign, &path, &|| true).map_err(|why| {
+        // What went wrong with the disk is about the new file.
+        let of = match &why {
+            ImportError::Io(_) => &path,
+            _ => &options.file,
+        };
+        anyhow!("{}: {}", name(of), shown(&why.to_string()))
     })?;
-    let copied = foreign
-        .copy_video(&mut file)
-        .and_then(|()| Ok(file.sync_all()?));
-    drop(file);
-    if let Err(why) = copied {
-        let _ = fs::remove_file(&path);
-        bail!("{}: {}", name(&options.file), shown(&why.to_string()));
-    }
     Ok(path)
 }
 
@@ -99,32 +95,6 @@ fn finish(foreign: &dyn Foreign, video: &Path, options: &Options) -> Result<Impo
         &bytes.map_err(|why| anyhow!(shown(&why.to_string())))?,
     )?;
     Ok(imported)
-}
-
-/// Endings of single pictures. Tracker can use a row of them as a video.
-const PICTURES: [&str; 5] = ["png", "jpg", "jpeg", "bmp", "tif"];
-
-fn no_video(foreign: &dyn Foreign) -> String {
-    let picture = foreign.wanted_video().filter(|name| {
-        let ending = Path::new(name).extension().and_then(|e| e.to_str());
-        ending.is_some_and(|e| PICTURES.iter().any(|p| e.eq_ignore_ascii_case(p)))
-    });
-    if let Some(picture) = picture {
-        return format!(
-            "The video of this project is a row of separate pictures, such as {}, which cannot be \
-             opened here. Make one video from them with another program, with every picture once, \
-             in the same order and at the same size. Then add it to the command with --video.",
-            quoted(picture)
-        );
-    }
-    let called = foreign
-        .wanted_video()
-        .map(|video| format!(" It was called {}.", quoted(video)));
-    format!(
-        "This file does not have its video in it.{} Find the video, and add it to the command \
-         with --video.",
-        called.unwrap_or_default()
-    )
 }
 
 fn told(imported: &Imported) -> String {

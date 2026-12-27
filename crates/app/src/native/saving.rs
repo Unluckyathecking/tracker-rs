@@ -1,12 +1,14 @@
 //! Writes projects, tables and pictures of the graph, but not over what somebody else has saved.
 
-use crate::model::{News, TableToSave, Version};
+use super::unpacked::{Is, Unpacked};
+use crate::model::{News, Placed, TableToSave, Version};
 use std::collections::HashMap;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use tracker_core::export::{Picture, PictureFormat};
-use tracker_core::project::{Project, ProjectError, write_whole};
+use tracker_core::project::{Clip, Project, ProjectError, write_whole};
+use tracker_core::video::Stop;
 
 /// Project files as one clip in this window last read or wrote them.
 #[derive(Clone, Default)]
@@ -40,17 +42,16 @@ impl LastSeen {
 ///
 /// A change made while this is writing, which takes milliseconds, is replaced all the
 /// same. Only a lock could prevent that, and not every network drive has them.
+///
+/// A `video` that was inside a file of another program is put beside the project.
 pub fn save(
     project: &Project,
     to: PathBuf,
     version: Version,
     replace: bool,
     seen: &LastSeen,
+    video: Option<(&Unpacked, &Stop)>,
 ) -> News {
-    let bytes = match project.to_bytes() {
-        Ok(bytes) => bytes,
-        Err(why) => return News::Failed(why.to_string()),
-    };
     let may_write = if replace {
         Ok(true)
     } else {
@@ -61,14 +62,61 @@ pub fn save(
         Ok(false) => return News::ChangedElsewhere { to, version },
         Err(why) => return not_written(&why),
     }
-    if let Err(why) = write_whole(&to, &bytes) {
-        return not_written(&why);
-    }
+    let beside = match video
+        .map(|(video, stop)| video.beside(&to, stop))
+        .transpose()
+    {
+        Ok(beside) => beside,
+        Err(why) => {
+            return News::Failed(format!(
+                "The project was not saved, because its video could not be put beside it. There \
+                 may not be enough room there. Try again in another place. ({why})"
+            ));
+        }
+    };
+    let placed = beside.as_ref().map(|beside| Placed {
+        name: file_name(&beside.path),
+        is_there: beside.is != Is::Missing,
+    });
+    // It may have another name there.
+    let renamed = placed.as_ref().map(|video| Project {
+        clip: Clip {
+            name: video.name.clone(),
+            ..project.clip.clone()
+        },
+        ..project.clone()
+    });
+    let bytes = match write(renamed.as_ref().unwrap_or(project), &to) {
+        Ok(bytes) => bytes,
+        Err(news) => {
+            // A video without its project is no use to anybody.
+            if let Some(new) = beside.filter(|beside| beside.is == Is::New) {
+                let _ = std::fs::remove_file(new.path);
+            }
+            return news;
+        }
+    };
     // Read back, as that is what it will be compared with.
     if let Ok(project) = Project::from_bytes(&bytes) {
         seen.set(to.clone(), project);
     }
-    News::Saved { to, version }
+    News::Saved {
+        to,
+        version,
+        video: placed,
+    }
+}
+
+fn file_name(path: &Path) -> String {
+    let name = path.file_name().unwrap_or_default();
+    name.to_string_lossy().into_owned()
+}
+
+fn write(project: &Project, to: &Path) -> Result<Vec<u8>, News> {
+    let bytes = project.to_bytes();
+    let bytes = bytes.map_err(|why| News::Failed(why.to_string()))?;
+    write_whole(to, &bytes).map_err(|why| not_written(&why))?;
+    Ok(bytes)
 }
 
 pub fn save_table(table: &TableToSave, to: PathBuf) -> News {
@@ -103,6 +151,7 @@ fn not_written(why: &io::Error) -> News {
 mod tests {
     use super::*;
     use crate::model::testing::{followed, project, session};
+    use crate::native::unpacked::testing::unpacked;
     use tracker_core::export::Format;
 
     /// As when a virus scanner or a copying program holds it for a moment. Nobody
@@ -115,7 +164,7 @@ mod tests {
             revision: 1,
         };
         let to = folder.path().to_owned();
-        let news = save(&project(), to, version, false, &LastSeen::default());
+        let news = save(&project(), to, version, false, &LastSeen::default(), None);
         assert!(
             matches!(&news, News::Failed(why) if why.contains("try again")),
             "{news:?}"
@@ -135,6 +184,29 @@ mod tests {
         let news = save_picture(&followed(0..0).picture(true).unwrap(), &FAULTY, to.clone());
         assert!(matches!(&news, News::Failed(why) if why == "There is too much."));
         assert_eq!(std::fs::read_to_string(to).unwrap(), "mine");
+    }
+
+    /// The first save makes the copy, so only that one may take it away again.
+    #[test]
+    fn a_project_that_cannot_be_written_leaves_no_video_behind() {
+        let folder = tempfile::tempdir().unwrap();
+        let version = Version {
+            clip: 1,
+            revision: 1,
+        };
+        let video = unpacked("clip.mp4", b"film");
+        let save = |project: &Project| {
+            let to = folder.path().join("a.motion");
+            let video = Some((&video, &Stop::default()));
+            save(project, to, version, true, &LastSeen::default(), video)
+        };
+        let mut faulty = project();
+        faulty.clip.rate = f64::NAN;
+        assert!(matches!(save(&faulty), News::Failed(_)));
+        assert_eq!(std::fs::read_dir(folder.path()).unwrap().count(), 0);
+        assert!(matches!(save(&project()), News::Saved { .. }));
+        assert!(matches!(save(&faulty), News::Failed(_)));
+        assert!(folder.path().join("clip.mp4").is_file());
     }
 
     /// A workbook can be too big to make. The user has to hear why, and to keep what
