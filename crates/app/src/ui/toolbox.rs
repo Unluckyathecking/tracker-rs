@@ -2,7 +2,7 @@
 
 use super::canvas::Canvas;
 use super::on_graph::{GraphCanvas, dragged};
-use super::plugin::{Plugin, Touch};
+use super::plugin::{GraphLine, Plugin, Touch};
 use super::screen::Screen;
 use super::theme::palette;
 use super::view::View;
@@ -171,6 +171,12 @@ impl Toolbox {
             }
             tool.paint_graph(&canvas, session);
         }
+    }
+
+    /// What the tools add to the graph, in use or not.
+    pub fn graph_lines(&self, session: &Session) -> Vec<GraphLine> {
+        let tools = self.tools.iter();
+        tools.flat_map(|tool| tool.graph_lines(session)).collect()
     }
 
     /// What the tool that has the graph says, in the place of the results of the curve. It

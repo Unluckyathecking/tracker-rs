@@ -14,6 +14,7 @@ mod header;
 mod keys;
 mod length_line;
 mod lens;
+mod lines;
 mod looks;
 mod objects;
 mod on_graph;
@@ -42,7 +43,7 @@ mod widgets;
 // What a tool is, and all that tools may use from here besides `theme`. Keep it small.
 pub use canvas::{Canvas, Grip};
 pub use on_graph::GraphCanvas;
-pub use plugin::{Plugin, Touch};
+pub use plugin::{GraphLine, Plugin, Touch};
 pub use remarks::{Headline, say};
 pub use results::unbroken;
 pub use widgets::fits;

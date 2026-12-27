@@ -29,6 +29,16 @@ pub enum Touch {
     },
 }
 
+/// A line on the graph for something that nobody measured, such as what a person expects.
+/// The graph draws it dashed, in the colour of its text and with its name beside it, so that
+/// it cannot be taken for points or for the best-fit curve.
+#[derive(Clone, Debug, PartialEq)]
+pub struct GraphLine {
+    pub name: String,
+    /// Times and values, in the units of the graph.
+    pub points: Vec<[f64; 2]>,
+}
+
 /// A tool. It is made anew for each clip, so its own fields are for what may be
 /// forgotten, such as half a line. What has to be saved and undone goes into the
 /// project with [`Session::set_part`].
@@ -100,6 +110,13 @@ pub trait Plugin {
 
     /// Draw on the graph, over its points. Not asked while there are fewer than two.
     fn paint_graph(&mut self, _canvas: &GraphCanvas<'_>, _session: &mut Session) {}
+
+    /// Lines for what is on the graph now. Every tool is asked for them at every look, in use
+    /// or not, so keep what takes long. The graph makes room for them up to as far again as
+    /// the points reach, and what is outside of that is cut off.
+    fn graph_lines(&self, _session: &Session) -> Vec<GraphLine> {
+        Vec::new()
+    }
 
     /// What it reads from the graph. It stands under the graph, or under the video if the
     /// window is short. It scrolls if it is long.

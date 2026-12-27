@@ -29,6 +29,8 @@
 //!   to point, with the arrow keys too.
 //! - [`Plugin::readings`] shows the numbers. Put the main one first: a short window has
 //!   room for a few lines only, and the rest has to be scrolled to.
+//! - [`Plugin::graph_lines`] adds a line for something that nobody measured, which stays
+//!   when the tool is put away.
 //! - What is chosen on the graph belongs in the tool's own fields. Nothing tells when a drag
 //!   has ended, so each movement would be a step of its own to undo.
 //! - Points go by their frames. The graph can change to another quantity or object at any
@@ -85,7 +87,7 @@ mod statistics;
 mod table;
 mod tape;
 
-pub use crate::ui::{Canvas, GraphCanvas, Grip, Plugin, Touch};
+pub use crate::ui::{Canvas, GraphCanvas, GraphLine, Grip, Plugin, Touch};
 
 /// Every tool, new for each clip. The window sorts them by name.
 pub fn all() -> Vec<Box<dyn Plugin>> {
