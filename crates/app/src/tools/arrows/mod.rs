@@ -68,7 +68,12 @@ impl Arrows {
     /// Everything typed so far, with the mass before its ±.
     fn take_all(&mut self, session: &mut Session) {
         self.typed.sort_by_key(|typed| typed.into as u8);
+        let typed = self.typed.len();
         self.typed.retain_mut(|typed| !typed.take(session));
+        // A mass below the old ± is right once the new ± is there.
+        if self.typed.len() < typed {
+            self.typed.retain_mut(|typed| !typed.take(session));
+        }
     }
 
     fn work(&mut self, session: &Session) -> &Work {
@@ -289,7 +294,10 @@ impl Plugin for Arrows {
             return;
         };
         // They would be in the way of what has to be clicked.
-        let is_busy = matches!(session.aim(), Aim::Length | Aim::Outline | Aim::Circle);
+        let is_busy = matches!(
+            session.aim(),
+            Aim::Length | Aim::Object(_) | Aim::Outline | Aim::Circle
+        );
         if is_busy || !(canvas.is_active || settings.stay) {
             return;
         }

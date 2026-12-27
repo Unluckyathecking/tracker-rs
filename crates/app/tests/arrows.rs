@@ -426,3 +426,38 @@ fn mark_by_hand(person: &mut Person<'_>) {
         person.wait("the next picture", |p| p.window.state().is_up_to_date());
     }
 }
+
+/// A lighter mass is below the ± of the old one until the new ± is typed as well.
+#[test]
+fn a_mass_below_the_old_uncertainty_is_taken_with_the_new_one() {
+    for last in [Key::Enter, Key::Tab, Key::Escape] {
+        let mut person = begin(LAPTOP, 20);
+        fill(&mut person, "Mass", "1");
+        fill(&mut person, "± on this mass", "0.1");
+        fill(&mut person, "Mass", "0.05");
+        assert!(person.sees("which is not smaller than that"));
+        click(&mut person, "± on this mass");
+        person.press_with(Modifiers::COMMAND, Key::A);
+        person.type_text("0.001");
+        person.press(last);
+        let part = person.session().project().tools["arrows"].to_string();
+        assert!(part.contains("\"kilograms\":0.05"), "{last:?}: {part}");
+        assert!(part.contains("\"half\":0.001"), "{last:?}: {part}");
+    }
+}
+
+#[test]
+fn arrows_that_stay_do_not_cover_what_has_to_be_clicked() {
+    for size in SIZES {
+        let mut person = begin(size, 20);
+        click(&mut person, "Keep them on the video");
+        person.press(Key::Escape);
+        assert_eq!(tips(&person, VELOCITY).len(), 1, "at {size}");
+        person.click("Move point");
+        assert!(matches!(person.session().aim(), Aim::Object(_)));
+        assert!(tips(&person, VELOCITY).is_empty(), "at {size}");
+        person.press(Key::Escape);
+        assert_eq!(person.session().aim(), Aim::Nothing);
+        assert_eq!(tips(&person, VELOCITY).len(), 1, "at {size}");
+    }
+}

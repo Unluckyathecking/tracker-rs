@@ -505,6 +505,33 @@ fn a_part_from_a_later_version_is_left_as_it_is() {
     assert_eq!(s.project(), &before);
 }
 
+/// The new mass is below the old ±, and right once the new ± is there.
+#[test]
+fn a_mass_and_its_uncertainty_are_taken_together() {
+    let mut s = thrown();
+    Settings::set_mass(&mut s, FIRST, "1").unwrap();
+    Settings::set_half(&mut s, FIRST, "0.1").unwrap();
+    let typed = |into, text: &str| Typed {
+        into,
+        object: FIRST,
+        text: text.into(),
+        refused: None,
+    };
+    let mut tool = Arrows {
+        typed: vec![typed(Field::Mass, "0.05"), typed(Field::Half, "0.001")],
+        ..Arrows::default()
+    };
+    tool.take_all(&mut s);
+    assert!(tool.typed.is_empty());
+    assert_eq!(mass(&s), Some((0.05, 0.001)));
+    // What is still wrong stays in its box, with the reason.
+    tool.typed = vec![typed(Field::Mass, "0.0005"), typed(Field::Half, "0.002")];
+    tool.take_all(&mut s);
+    assert_eq!(tool.typed.len(), 1);
+    assert!(tool.typed[0].refused.is_some());
+    assert_eq!(mass(&s), Some((0.05, 0.002)));
+}
+
 #[test]
 fn what_was_typed_is_kept_on_leaving() {
     let mut s = thrown();
