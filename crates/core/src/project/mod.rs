@@ -1,5 +1,6 @@
 //! Everything a user has set and measured for one video.
 
+mod bounce;
 mod check;
 mod file;
 mod parts;
@@ -9,6 +10,8 @@ mod same;
 mod to_check;
 mod write;
 
+pub use bounce::{Bounce, MOST_BOUNCES};
+pub(crate) use bounce::{is_inside, part_of};
 pub(crate) use check::cleaned;
 pub use check::{LONGEST, quoted};
 pub use file::ProjectError;
@@ -127,6 +130,9 @@ pub struct TrackedObject {
     /// places that have changed since, so ask [`TrackedObject::block`].
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub blocks: BTreeMap<usize, Block>,
+    /// Where the user said that it bounced or was knocked, in order.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub bounces: Vec<Bounce>,
     pub fit: Option<FitChoice>,
 }
 

@@ -1,7 +1,7 @@
 //! How uncertain a scale leaves a motion if its error differs over the picture.
 
 use super::shared::Shift;
-use super::{Analysis, Row, runs};
+use super::{Analysis, Row, bounces, runs};
 use crate::calibration::{CalibrationError, Mapping, Scale};
 use crate::measure::Ruler;
 use crate::project::{Project, TrackedObject};
@@ -36,14 +36,14 @@ impl Marked {
         };
         let ruler = Ruler::new(project)?;
         let (pairs, share) = ruler.doubts();
-        let analysis = |mapping: Mapping| Analysis {
-            rows: runs::rows(
-                project,
-                object,
-                &runs::used(project, object, &mapping).points,
-                &mapping,
-            ),
-            ..Analysis::default()
+        let analysis = |mapping: Mapping| {
+            let points = runs::used(project, object, &mapping).points;
+            let motions = runs::motions(project, object, &points);
+            Analysis {
+                rows: runs::rows(object, &points, &motions, &mapping),
+                bounces: bounces::found(object, &points, &motions, &mapping),
+                ..Analysis::default()
+            }
         };
         let pairs = pairs.iter().map(|pair| pair.map(analysis)).collect();
         Ok(Self {

@@ -224,6 +224,7 @@ fn check_object(object: &TrackedObject, clip: &Clip) -> Result<(), String> {
     if let Some((frame, _)) = object.blocks.iter().find(|(_, b)| !is_sound_block(b, clip)) {
         return Err(format!("The outline in frame {frame} is impossible."));
     }
+    super::bounce::check(&object.bounces, clip.frames)?;
     let times = || object.marks.values().map(|m| m.time);
     need(
         times().zip(times().skip(1)).all(|(a, b)| a < b),

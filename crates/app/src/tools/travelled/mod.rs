@@ -1,5 +1,6 @@
 //! How far the object has gone along its path since its first point.
 
+mod bounce;
 mod model;
 
 use super::{Canvas, Plugin};

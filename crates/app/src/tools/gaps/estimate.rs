@@ -28,6 +28,9 @@ const UNEVEN: &str = "The picture is corrected with a rectangle, a straight edge
 const NOT_PLACED: &str =
     "The places in this gap could not be worked out. Check the scale and the axes.";
 
+const BOUNCED: &str = "A bounce is marked in this gap, so the points on one side of it say nothing \
+     about the other. Place the missing points by hand instead.";
+
 pub const NOT_MEASURED: &str = "These are estimates, not measurements. They take the motion to be \
      smooth. If something touched the object in the gap, they can be wrong without any sign of it.";
 
@@ -127,7 +130,10 @@ fn beside<'a>(rows: &'a [Row], gap: &Gap) -> Result<(&'a Row, Vec<Sample>), Stri
     if last.run.is_none() || last.run != next.run {
         return Err(TWO_CLICKS.into());
     }
-    let is_alike = |row: &&Row| row.run == last.run;
+    if last.part != next.part {
+        return Err(BOUNCED.into());
+    }
+    let is_alike = |row: &&Row| row.run == last.run && row.part == last.part;
     // Each from the gap outwards.
     let before: Vec<&Row> = before.iter().rev().filter(is_alike).take(SIDE).collect();
     let after: Vec<&Row> = after.iter().filter(is_alike).take(SIDE).collect();

@@ -47,6 +47,8 @@ pub struct Reading {
     together: Vec<(u32, f64)>,
     /// The run of a place just as it was followed, and nothing worked out from one.
     run: Option<u32>,
+    /// See [`Reading::in_part`].
+    part: usize,
 }
 
 /// A result, and anything to know before trusting it.
@@ -104,7 +106,15 @@ impl Reading {
             errors: Vec::new(),
             together: Vec::new(),
             run: None,
+            part: 0,
         }
+    }
+
+    /// A reading of one part of a motion. No curve is put through points of two parts, as
+    /// between them something bounced or was knocked.
+    #[must_use]
+    pub fn in_part(self, part: usize) -> Self {
+        Self { part, ..self }
     }
 
     /// A place followed from picture to picture, or its distance along one axis, with
@@ -145,6 +155,7 @@ impl Reading {
         let both = mix(self.value, [(1.0, &self), (1.0, &other)]);
         Self {
             run: self.run,
+            part: self.part,
             ..both
         }
     }

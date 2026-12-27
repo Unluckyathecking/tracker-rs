@@ -3,6 +3,7 @@
 use super::{Analysis, Quantity, Row};
 use crate::geom::Measured;
 use crate::kinematics::Vector;
+use crate::project::is_inside;
 use crate::stats::Reading;
 use std::collections::BTreeSet;
 
@@ -35,7 +36,14 @@ impl Analysis {
             let marks = CLICKS + runs.len() + self.rows.len();
             let scale = self.scale_errors(row, quantity, marks)?;
             let with = |reading: Reading, (source, amount)| reading.with(source, amount);
-            Some((row.state.time, scale.into_iter().fold(reading, with)))
+            let reading = scale.into_iter().fold(reading, with);
+            // Each point between the sides of a bounce is by itself, so nothing is bent there.
+            let part = if is_inside(row.part) {
+                usize::MAX - i
+            } else {
+                row.part
+            };
+            Some((row.state.time, reading.in_part(part)))
         };
         self.rows.iter().enumerate().filter_map(reading).unzip()
     }

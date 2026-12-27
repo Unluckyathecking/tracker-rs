@@ -11,11 +11,10 @@ use super::{Quantity, click_error};
 use crate::calibration::{CalibrationError, Mapping};
 use crate::geom::{self, Cov2, Measured};
 use crate::kinematics::{
-    Sample, State, Vector, differentiate_followed, differentiate_runs, differentiate_values,
-    place_widening,
+    Errors, Sample, State, Track, Vector, differentiate_values, place_widening,
 };
 use crate::measure::{Ruler, is_in_view};
-use crate::project::{Project, TrackedObject};
+use crate::project::{Project, TrackedObject, is_inside, part_of};
 use std::collections::BTreeMap;
 
 /// Times from one frame can differ by this much, in seconds, if a file rounds them.
@@ -65,6 +64,8 @@ struct Pair {
     clicks: [Vector; 2],
     /// Which clicks both were followed from.
     runs: [Option<u32>; 2],
+    /// Which sides of their marked bounces both are on; see [`Row::part`](super::Row::part).
+    parts: [usize; 2],
 }
 
 impl Pair {
@@ -169,14 +170,18 @@ fn wider(state: State, by: impl Fn(Quantity) -> Option<f64>) -> State {
 }
 
 /// The frames with both, in stretches that a speed can be worked out in. None reaches across
-/// a new click on either, where the places can jump, or across a hole.
+/// a new click on either, where the places can jump, across a marked bounce of either, or
+/// across a hole. A frame inside such a mark is alone, as it belongs to neither side.
 fn stretches(all: Vec<Pair>) -> Vec<Vec<Pair>> {
     // Of all places. The few that somebody put right by hand can lie far apart, and would
     // make a hole look like their usual step.
     let usual = usual_step(&all);
-    let mut groups: BTreeMap<[Option<u32>; 2], Vec<Pair>> = BTreeMap::new();
+    type Place = ([Option<u32>; 2], [usize; 2], Option<usize>);
+    let mut groups: BTreeMap<Place, Vec<Pair>> = BTreeMap::new();
     for pair in all {
-        groups.entry(pair.runs).or_default().push(pair);
+        let alone = pair.parts.into_iter().any(is_inside).then_some(pair.frame);
+        let place = (pair.runs, pair.parts, alone);
+        groups.entry(place).or_default().push(pair);
     }
     let parts = groups.into_values();
     let mut parts: Vec<Vec<Pair>> = parts.flat_map(|part| without_holes(&part, usual)).collect();
@@ -191,6 +196,8 @@ fn pairs(
     other: &TrackedObject,
     mapping: &Mapping,
 ) -> Vec<Pair> {
+    let part = |which: &TrackedObject, frame| part_of(&which.bounces, frame);
+    let parts = |frame| [part(object, frame), part(other, frame)];
     let [object, other] = [object, other].map(|which| used(project, which, mapping).points);
     // If all runs of an object are short, `used` has made its errors larger already.
     let [object_judged, other_judged] = [&object, &other].map(|points| has_long_run(points));
@@ -220,6 +227,7 @@ fn pairs(
                 None => Vector::default(),
             }),
             runs: [a.run, b.run],
+            parts: parts(a.frame),
         })
     };
     object.iter().filter_map(pair).collect()
@@ -272,11 +280,15 @@ fn motion(parts: &[Vec<Pair>], window: usize) -> BTreeMap<usize, State> {
         };
         let samples = alike.iter().map(|part| part.iter().map(sample).collect());
         let samples: Vec<Vec<Sample>> = samples.collect();
-        let states = if linked {
-            differentiate_followed(&samples, window)
+        // Each side of a bounce is judged by its own scatter.
+        let is_other_side = |k: &usize| alike[*k][0].parts != alike[*k - 1][0].parts;
+        let changed: Vec<usize> = (1..alike.len()).filter(is_other_side).collect();
+        let errors = if linked {
+            Errors::Followed
         } else {
-            differentiate_runs(&samples, window)
+            Errors::All
         };
+        let states = Track::new(&samples, &changed, window, errors).states();
         for (pair, mut state) in alike.into_iter().flatten().zip(states.concat()) {
             state.position = Vector {
                 x: whole(state.position.x, pair, |cov| cov.xx, |click| click.x),

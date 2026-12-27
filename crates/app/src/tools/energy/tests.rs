@@ -401,3 +401,10 @@ fn what_was_typed_is_kept_on_leaving_and_goes_to_its_own_object() {
     tool.leave(&mut session);
     assert_eq!(session.project(), &before);
 }
+
+#[test]
+fn only_a_bounce_that_is_not_marked_is_a_reason_for_doubt() {
+    for text in [words::NOT_COVERED, words::NOT_COVERED_KINETIC] {
+        assert!(text.contains("bounce that is not marked"), "{text}");
+    }
+}

@@ -5,10 +5,10 @@ use super::{LeftOut, Row, click_error, place_error};
 use crate::calibration::Mapping;
 use crate::geom::Cov2;
 use crate::kinematics::{
-    NOISE_WINDOW, Sample, Vector, differentiate_followed, differentiate_runs, is_usable,
+    Errors, MIN_WINDOW, Moment, NOISE_WINDOW, Sample, Track, Vector, is_usable,
 };
 use crate::measure::is_in_view;
-use crate::project::{Mark, Project, TrackedObject};
+use crate::project::{Bounce, Mark, Project, TrackedObject, is_inside, part_of};
 use std::collections::BTreeMap;
 
 /// The scatter of this many points in a row shows how good tracking or clicking was.
@@ -71,10 +71,11 @@ pub(super) fn used(project: &Project, object: &TrackedObject, mapping: &Mapping)
     let (zero, click) = (project.zero(), mapping.click_error());
     let mut latest = f64::NEG_INFINITY;
     let mut points = Vec::new();
-    for (frame, (mark, run)) in wanted
-        .iter()
-        .map(|(f, _)| *f)
-        .zip(own_errors(&wanted, click))
+    for (frame, (mark, run)) in
+        wanted
+            .iter()
+            .map(|(f, _)| *f)
+            .zip(own_errors(&wanted, click, &object.bounces))
     {
         let sample = Sample {
             time: (mark.time - zero.time) * project.time_scale(),
@@ -118,12 +119,18 @@ pub(super) fn own_error(mark: &Mark, click: f64) -> Cov2 {
 }
 
 /// Each mark with the error that is its own, and the run it shares another with.
-fn own_errors(marks: &[(usize, Mark)], click: f64) -> Vec<(Mark, Option<u32>)> {
+fn own_errors(marks: &[(usize, Mark)], click: f64, bounces: &[Bounce]) -> Vec<(Mark, Option<u32>)> {
     let mut sizes: BTreeMap<u32, usize> = BTreeMap::new();
-    for run in marks.iter().filter_map(|(_, m)| m.run) {
+    // No scatter is judged across a bounce.
+    let mut pieces: BTreeMap<(u32, usize), usize> = BTreeMap::new();
+    for (frame, run) in marks.iter().filter_map(|(f, m)| Some((*f, m.run?))) {
         *sizes.entry(run).or_default() += 1;
+        let part = part_of(bounces, frame);
+        if !is_inside(part) {
+            *pieces.entry((run, part)).or_default() += 1;
+        }
     }
-    let short = sizes.values().all(|n| *n < ENOUGH);
+    let short = pieces.values().all(|n| *n < ENOUGH);
     // The latest error seen in each run, going backwards.
     let mut following: BTreeMap<u32, Cov2> = BTreeMap::new();
     let mut found: Vec<(Mark, Option<u32>)> = marks
@@ -177,58 +184,124 @@ fn times(cov: Cov2, k: f64) -> Cov2 {
     }
 }
 
-/// Speeds and accelerations, never worked out across a step between two runs.
-pub(super) fn rows(
+/// The points of one run on one side of any bounce, in order of time, or one point between the
+/// sides.
+struct Piece<'a> {
+    part: usize,
+    points: Vec<&'a Point>,
+}
+
+/// Places put by hand or followed ones, ready for their speeds. Each kind is judged by itself.
+pub(super) struct Motion<'a> {
+    pieces: Vec<Piece<'a>>,
+    track: Track,
+    is_followed: bool,
+}
+
+impl<'a> Motion<'a> {
+    fn new(pieces: Vec<Piece<'a>>, is_followed: bool, window: usize) -> Self {
+        let samples = |piece: &Piece| piece.points.iter().map(|p| p.sample).collect();
+        let samples: Vec<Vec<Sample>> = pieces.iter().map(samples).collect();
+        let changed = (1..pieces.len()).filter(|k| pieces[*k].part != pieces[k - 1].part);
+        let errors = if is_followed {
+            Errors::Followed
+        } else {
+            Errors::All
+        };
+        Self {
+            track: Track::new(&samples, &changed.collect::<Vec<_>>(), window, errors),
+            pieces,
+            is_followed,
+        }
+    }
+
+    /// Whether a part of the motion has a curve anywhere.
+    pub fn has_curve(&self, part: usize) -> bool {
+        let mut pieces = self.pieces.iter();
+        pieces.any(|piece| piece.part == part && piece.points.len() >= MIN_WINDOW)
+    }
+
+    /// The motion at a moment that no point has, by the points of one part of the motion that
+    /// are nearest to it, with the last or the first of those. None if there are too few, or
+    /// if they are too far away.
+    pub fn beyond(&self, part: usize, time: f64) -> Option<(Moment, &'a Point)> {
+        let away = |point: &Point| (point.sample.time - time).abs();
+        let nearest = |piece: &Piece<'a>| {
+            let ends = [*piece.points.first()?, *piece.points.last()?];
+            ends.into_iter().min_by(|a, b| away(a).total_cmp(&away(b)))
+        };
+        let pieces = self.pieces.iter().enumerate();
+        let ends = pieces
+            .filter(|(_, piece)| piece.part == part)
+            .filter_map(|(k, piece)| Some((self.track.beyond(k, time)?, nearest(piece)?)));
+        ends.min_by(|a, b| away(a.1).total_cmp(&away(b.1)))
+    }
+}
+
+/// The two kinds of places of an object, those put by hand first.
+///
+/// Places put by hand share nothing, so together they count as one run. They are so much
+/// rougher than tracking that each kind is judged by itself.
+pub(super) fn motions<'a>(
     project: &Project,
     object: &TrackedObject,
+    points: &'a [Point],
+) -> [Motion<'a>; 2] {
+    /// The run and the part that points are in, and the frame of one that is alone.
+    type Place = (Option<u32>, usize, Option<usize>);
+    type Found<'a> = (Place, Vec<&'a Point>);
+    let mut pieces: BTreeMap<Place, Vec<&Point>> = BTreeMap::new();
+    for point in points {
+        let part = part_of(&object.bounces, point.frame);
+        // No curve goes through the points between the sides, so each is by itself.
+        let alone = is_inside(part).then_some(point.frame);
+        let place = (point.run, part, alone);
+        pieces.entry(place).or_default().push(point);
+    }
+    let (by_hand, followed): (Vec<_>, Vec<_>) =
+        pieces.into_iter().partition(|((run, ..), _)| run.is_none());
+    let motion = |pieces: Vec<Found<'a>>, is_followed| {
+        let piece = |((_, part, _), points)| Piece { part, points };
+        let pieces = pieces.into_iter().map(piece).collect();
+        Motion::new(pieces, is_followed, project.window)
+    };
+    [motion(by_hand, false), motion(followed, true)]
+}
+
+/// Speeds and accelerations, never worked out across a step between two runs or across a
+/// bounce.
+pub(super) fn rows(
+    object: &TrackedObject,
     points: &[Point],
+    motions: &[Motion],
     mapping: &Mapping,
 ) -> Vec<Row> {
-    // Places put by hand share nothing, so together they count as one run. They are
-    // so much rougher than tracking that each kind is judged by itself.
-    let mut runs: BTreeMap<Option<u32>, Vec<&Point>> = BTreeMap::new();
-    for point in points {
-        runs.entry(point.run).or_default().push(point);
-    }
-    let by_hand: Vec<Vec<&Point>> = runs.remove(&None).into_iter().collect();
-    let judged = by_hand.iter().all(|places| places.len() >= ENOUGH);
-    let followed: Vec<Vec<&Point>> = runs.into_values().collect();
     let mut rows = Vec::with_capacity(points.len());
-    for (kind, is_followed) in [(by_hand, false), (followed, true)] {
-        let samples: Vec<Vec<Sample>> = kind
-            .iter()
-            .map(|run| run.iter().map(|p| p.sample).collect())
-            .collect();
-        let states = if is_followed {
-            differentiate_followed(&samples, project.window)
-        } else {
-            differentiate_runs(&samples, project.window)
-        };
-        let smears = kind.iter().flat_map(|run| {
-            let run: Vec<Point> = run.iter().map(|p| **p).collect();
-            match is_followed {
-                true => smears(&run, mapping),
-                false => vec![Smear::default(); run.len()],
+    for motion in motions {
+        let judged = motion.pieces.iter().any(|p| p.points.len() >= ENOUGH);
+        for (piece, states) in motion.pieces.iter().zip(motion.track.states()) {
+            let smears = match motion.is_followed {
+                true => smears(&piece.points, mapping),
+                false => vec![Smear::default(); piece.points.len()],
+            };
+            for ((point, state), smear) in piece.points.iter().zip(states).zip(smears) {
+                rows.push(Row {
+                    frame: point.frame,
+                    video_time: point.mark.time,
+                    state,
+                    by_hand: point.mark.run.is_none(),
+                    assumed: (point.run.is_none() && !judged)
+                        .then(|| in_hundredths(point.mark.cov.sigma_max())),
+                    to_check: object.is_to_check(point.frame),
+                    run: point.run,
+                    part: piece.part,
+                    click: point
+                        .run
+                        .map_or_else(Vector::default, |_| click_error(mapping, &point.mark)),
+                    given: place_error(mapping, point.mark.pixel, point.mark.cov),
+                    smear,
+                });
             }
-        });
-        let smears: Vec<Smear> = smears.collect();
-        let points = kind.concat().into_iter();
-        for ((point, state), smear) in points.zip(states.concat()).zip(smears) {
-            rows.push(Row {
-                frame: point.frame,
-                video_time: point.mark.time,
-                state,
-                by_hand: point.mark.run.is_none(),
-                assumed: (point.run.is_none() && !judged)
-                    .then(|| in_hundredths(point.mark.cov.sigma_max())),
-                to_check: object.is_to_check(point.frame),
-                run: point.run,
-                click: point
-                    .run
-                    .map_or_else(Vector::default, |_| click_error(mapping, &point.mark)),
-                given: place_error(mapping, point.mark.pixel, point.mark.cov),
-                smear,
-            });
         }
     }
     rows.sort_by_key(|row| row.frame);
