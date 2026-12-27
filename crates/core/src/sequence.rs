@@ -3,6 +3,10 @@
 //! This works out the order and the times from the names alone. Reading the files
 //! is someone else's job.
 
+mod alike;
+
+pub use alike::{Alike, MOST, Numbered};
+
 use std::cmp::Ordering;
 use std::iter;
 use thiserror::Error;

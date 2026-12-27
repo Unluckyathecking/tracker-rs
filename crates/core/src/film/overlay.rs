@@ -4,7 +4,7 @@ use super::letters::Line;
 use super::{Film, Shape, Track};
 use crate::geom::Point;
 use crate::project::TrackedObject;
-use crate::video::Video;
+use crate::video::{PICTURE_RATE, Video};
 use resvg::tiny_skia::{
     Color, FillRule, LineCap, LineJoin, Paint, PathBuilder, Pixmap, PixmapMut, PixmapPaint, Stroke,
     Transform,
@@ -195,11 +195,15 @@ impl<'a> Overlay<'a> {
         const QUICK: f64 = 500.0;
         let project = &self.film.project;
         let scale = project.time_scale();
-        let digits = if project.clip.rate / scale > QUICK {
-            5
-        } else {
-            3
+        // Pictures have no times until the user has typed them.
+        if project.has_times().is_err() {
+            return String::new();
+        }
+        let rate = match project.pictures {
+            Some(_) => PICTURE_RATE,
+            None => project.clip.rate,
         };
+        let digits = if rate / scale > QUICK { 5 } else { 3 };
         let time = plain((in_clip - project.zero().time) * scale, digits);
         format!("t = {time} s")
     }

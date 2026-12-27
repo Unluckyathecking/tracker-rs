@@ -5,7 +5,7 @@ use super::run::{PATIENCE, Stop};
 use super::{Frame, Frames, Picture, Ratio, Source, Video, VideoError, program};
 use std::collections::VecDeque;
 use std::io::{BufRead, BufReader, Read};
-use std::process::{Child, ChildStdout};
+use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel, sync_channel};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread;
@@ -31,7 +31,7 @@ impl Source for Ffmpeg {
 
 /// Pictures in order. Dropping it stops ffmpeg, and returns once the file is free,
 /// or after [`PATIENCE`] if ffmpeg is stuck.
-struct Stream {
+pub(super) struct Stream {
     process: Process,
     /// Here until it is dropped.
     pictures: Option<Receiver<Result<Frame, VideoError>>>,
@@ -61,7 +61,6 @@ impl Stream {
             reader = Reader::start(video, None, picture, &filters)?;
             first = reader.next();
         }
-        let process = reader.process.clone();
         // Times that were worked out belong to the pictures in the order they came.
         let timed = (!ffmpeg.can_seek).then(|| video.clone());
         let place = move |(index, frame): (usize, Result<Frame, _>)| match &timed {
@@ -72,12 +71,21 @@ impl Stream {
             }),
             None => frame,
         };
+        let wanted = move |frame: &Result<Frame, _>| !matches!(frame, Ok(f) if f.index < start);
+        let process = reader.process.clone();
+        let frames = first.into_iter().chain(reader).enumerate().map(place);
+        Ok(Self::of(process, frames.filter(wanted)))
+    }
+
+    /// Read ahead. The pictures have to come from this process, and end once it is stopped.
+    fn of(
+        process: Process,
+        frames: impl Iterator<Item = Result<Frame, VideoError>> + Send + 'static,
+    ) -> Self {
         let (sender, pictures) = sync_channel(AHEAD);
         let (working, finished) = channel::<()>();
         thread::spawn(move || {
-            let wanted = |frame: &Result<Frame, _>| !matches!(frame, Ok(f) if f.index < start);
-            let frames = first.into_iter().chain(reader).enumerate().map(place);
-            for frame in frames.filter(wanted) {
+            for frame in frames {
                 let failed = frame.is_err();
                 if sender.send(frame).is_err() || failed {
                     break;
@@ -86,12 +94,34 @@ impl Stream {
             // The reader is gone by now, and has waited for ffmpeg.
             drop(working);
         });
-        Ok(Self {
+        Self {
             process,
             pictures: Some(pictures),
             finished,
-        })
+        }
     }
+}
+
+/// Pictures that `feed` hands to an ffmpeg of its own, whose command is ready but for what
+/// comes out. Each has to have the time of its frame in `video`. Those that cannot be
+/// decoded are passed over, even if that is all of them.
+pub(super) fn fed(
+    mut command: Command,
+    video: &Video,
+    picture: Picture,
+    filters: &str,
+    feed: impl FnOnce(ChildStdin) + Send + 'static,
+) -> Result<Stream, VideoError> {
+    command.stdin(Stdio::piped());
+    // Read again by the size as shown, which may be smaller than the pictures.
+    let filters = format!("{filters},{}", self::filters(picture, video, false));
+    let mut reader = Reader::over(command, video, picture, &filters)?;
+    reader.may_be_empty = true;
+    let stdin = reader.process.child().stdin.take();
+    if let Some(stdin) = stdin {
+        thread::spawn(move || feed(stdin));
+    }
+    Ok(Stream::of(reader.process.clone(), reader))
 }
 
 impl Iterator for Stream {
@@ -214,6 +244,8 @@ struct Reader {
     bytes: usize,
     read_any: bool,
     began_whole: bool,
+    /// Whether it is no failure to get no picture at all.
+    may_be_empty: bool,
 }
 
 impl Reader {
@@ -223,7 +255,6 @@ impl Reader {
         picture: Picture,
         filters: &str,
     ) -> Result<Self, VideoError> {
-        let (width, height) = picture.size(video.width, video.height);
         let mut command = program::command()?;
         command.args(["-loglevel", "info", "-copyts"]);
         if let Some(seconds) = seek {
@@ -233,6 +264,17 @@ impl Reader {
             command.args(["-ss", &format!("{seconds:.6}")]);
         }
         program::read_from(&mut command, &video.path)?;
+        Self::over(command, video, picture, filters)
+    }
+
+    /// Run a command that ends with what it reads.
+    fn over(
+        mut command: Command,
+        video: &Video,
+        picture: Picture,
+        filters: &str,
+    ) -> Result<Self, VideoError> {
+        let (width, height) = picture.size(video.width, video.height);
         program::every_frame_once(&mut command, &Stop::default())?;
         let mut child = command
             .args(["-map", "0:v:0", "-vf", filters])
@@ -258,6 +300,7 @@ impl Reader {
             bytes: picture.bytes(width, height),
             read_any: false,
             began_whole: false,
+            may_be_empty: false,
         })
     }
 
@@ -307,7 +350,8 @@ impl Reader {
         let succeeded = self.process.wait(None) == Some(true);
         // Its other pipe closes as it ends, unless something it started has it too.
         let until = Some(Instant::now() + PATIENCE);
-        let clean = self.next_info(until).is_none() && self.read_any && succeeded;
+        let is_whole = self.read_any && succeeded || self.may_be_empty;
+        let clean = self.next_info(until).is_none() && is_whole;
         if clean {
             None
         } else {

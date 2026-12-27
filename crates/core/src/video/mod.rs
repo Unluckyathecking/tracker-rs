@@ -13,21 +13,29 @@ mod decode;
 #[cfg(not(target_arch = "wasm32"))]
 mod encode;
 #[cfg(not(target_arch = "wasm32"))]
+mod head;
+#[cfg(not(target_arch = "wasm32"))]
 mod log;
 #[cfg(not(target_arch = "wasm32"))]
 mod open;
+#[cfg(not(target_arch = "wasm32"))]
+mod pictures;
 #[cfg(not(target_arch = "wasm32"))]
 mod program;
 #[cfg(not(target_arch = "wasm32"))]
 mod run;
 #[cfg(not(target_arch = "wasm32"))]
+mod stills;
+#[cfg(not(target_arch = "wasm32"))]
 mod timed;
 
-pub use clip::{MAX_PIXELS, Source, Video, shown_size};
+pub use clip::{MAX_PIXELS, PICTURE_RATE, Source, Video, shown_size};
 #[cfg(not(target_arch = "wasm32"))]
 pub use encode::{Codec, encode, encode_until};
 pub use feed::{Feed, Queue};
 pub use frames::{Frame, Frames, Picture};
+#[cfg(not(target_arch = "wasm32"))]
+pub use pictures::{Choice, Offer, PICTURES, find_pictures, is_picture};
 #[cfg(not(target_arch = "wasm32"))]
 pub use program::find_ffmpeg;
 #[cfg(not(target_arch = "wasm32"))]
@@ -48,6 +56,9 @@ pub enum VideoError {
     NoFile(String),
     #[error("This file has no video that can be read. {0}")]
     Unreadable(String),
+    /// About numbered pictures, in a sentence of its own.
+    #[error("{0}")]
+    Pictures(String),
     #[error("ffmpeg stopped early. {0}")]
     Stopped(String),
     /// Somebody asked for it, with a `Stop`.
