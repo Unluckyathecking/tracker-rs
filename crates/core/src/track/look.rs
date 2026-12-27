@@ -1,6 +1,7 @@
 //! One remembered look of the object, and finding it again.
 
 use super::crop::Crop;
+use super::shape::{Block, Shape};
 use super::view::{Match, Pose, View};
 use super::{ALIKE, Fix, Miss, Object};
 use crate::geom::{Cov2, Point};
@@ -20,9 +21,13 @@ pub struct Look {
 }
 
 impl Look {
-    pub fn take(image: &Yuv, object: &Object, fix: &Fix) -> Option<Self> {
-        let radius = object.radius * fix.size;
-        let view = View::new(image, object.plane, fix.centre, radius)?;
+    pub fn take(image: &Yuv, object: &Object, block: Option<&Block>, fix: &Fix) -> Option<Self> {
+        let shape = Shape::of(object, block, fix.angle, fix.size);
+        let middle = match shape {
+            Shape::Disc(_) => fix.centre,
+            Shape::Block(block) => fix.centre + block.middle,
+        };
+        let view = View::new(image, object.plane, middle, shape)?;
         Some(Self {
             offset: fix.centre - view.middle(),
             view,

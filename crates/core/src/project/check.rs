@@ -6,6 +6,7 @@
 use super::{Clip, FitChoice, Mark, Project, TrackedObject, room};
 use crate::calibration::{Calibration, MOST_MARKS, Scale};
 use crate::geom::{Cov2, Point};
+use crate::track::Block;
 use serde::de::{Deserializer, Error, SeqAccess, Visitor};
 use std::fmt;
 use std::ops::RangeInclusive;
@@ -207,6 +208,9 @@ fn check_object(object: &TrackedObject, clip: &Clip) -> Result<(), String> {
     if let Some((frame, _)) = object.marks.iter().find(|(_, m)| !is_sound(m, clip)) {
         return Err(format!("The position in frame {frame} is impossible."));
     }
+    if let Some((frame, _)) = object.blocks.iter().find(|(_, b)| !is_sound_block(b, clip)) {
+        return Err(format!("The outline in frame {frame} is impossible."));
+    }
     let times = || object.marks.values().map(|m| m.time);
     need(
         times().zip(times().skip(1)).all(|(a, b)| a < b),
@@ -226,6 +230,14 @@ fn is_near(point: Point, clip: &Clip) -> bool {
         (-OUTSIDE * side..=(1.0 + OUTSIDE) * side).contains(&at)
     };
     within(point.x, clip.width) && within(point.y, clip.height)
+}
+
+fn is_sound_block(block: &Block, clip: &Clip) -> bool {
+    let across = (clip.width as f64).hypot(clip.height as f64);
+    let Point { x, y } = block.half;
+    block.angle.is_finite()
+        && block.middle.length() <= across
+        && [x, y].iter().all(|half| (0.0..=across).contains(half))
 }
 
 fn is_sound(mark: &Mark, clip: &Clip) -> bool {

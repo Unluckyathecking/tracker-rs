@@ -103,14 +103,28 @@ fn points(ui: &Ui, session: &Session, screen: &Screen, view: View) {
             looks::paint(&painter, object.look, at, middle, inner);
         }
     }
-    let marks = &session.object().marks;
-    let Some(mark) = screen.shown().and_then(|frame| marks.get(&frame)) else {
+    let object = session.object();
+    let shown = screen
+        .shown()
+        .and_then(|frame| Some((frame, object.marks.get(&frame)?)));
+    let Some((frame, mark)) = shown else {
         return;
     };
     let at = view.to_screen(mark.pixel);
-    let radius = (mark.radius as f32 * view.scale).max(6.0);
-    painter.circle_stroke(at, radius, Stroke::new(4.0, Color32::from_black_alpha(170)));
-    painter.circle_stroke(at, radius, Stroke::new(2.0, p.now));
+    let strokes = [(4.0, Color32::from_black_alpha(170)), (2.0, p.now)];
+    // What is followed, so a rectangle where that is one.
+    let corners = object.block(frame).map(|block| {
+        block
+            .corners(mark.pixel)
+            .map(|corner| view.to_screen(corner))
+    });
+    for (width, colour) in strokes {
+        let stroke = Stroke::new(width, colour);
+        match corners {
+            Some(corners) => painter.add(Shape::closed_line(corners.to_vec(), stroke)),
+            None => painter.circle_stroke(at, (mark.radius as f32 * view.scale).max(6.0), stroke),
+        };
+    }
     crosshair(&painter, at, 5.0);
 }
 

@@ -136,7 +136,14 @@ impl<'a> Overlay<'a> {
             };
             let at = placed(mark.pixel, self.scale);
             let radius = (mark.radius * self.scale.x).max(LEAST_RING * self.unit);
-            pen.ring(at, radius, self.film.ring);
+            match drawn.object.block(index) {
+                Some(block) => {
+                    let corners = block.corners(mark.pixel).map(|c| placed(c, self.scale));
+                    pen.box_of(&corners, self.film.ring);
+                }
+                None => pen.ring(at, radius, self.film.ring),
+            }
+            pen.cross(at);
             if let Some(name) = &drawn.name {
                 pen.text(name, at + Point::new(radius, -radius));
             }
@@ -295,13 +302,22 @@ impl Pen<'_> {
         self.fill(Lines(&[&corners], true).path(), colour);
     }
 
-    /// The object in this frame.
+    /// The rectangle followed in this frame.
+    fn box_of(&mut self, corners: &[Point], colour: [u8; 3]) {
+        self.stroke(&[corners], true, 4.0, DARK);
+        self.stroke(&[corners], true, 2.0, solid(colour));
+    }
+
+    /// The circle followed in this frame.
     fn ring(&mut self, at: Point, radius: f64, colour: [u8; 3]) {
         for (width, colour) in [(4.0, DARK), (2.0, solid(colour))] {
             let mut path = PathBuilder::new();
             path.push_circle(at.x as f32, at.y as f32, radius as f32);
             self.stroke_path(path, width, colour, LineCap::Round);
         }
+    }
+
+    fn cross(&mut self, at: Point) {
         let arm = 5.0 * self.unit;
         let (across, down) = (Point::new(arm, 0.0), Point::new(0.0, arm));
         let cross: [&[Point]; 2] = [&[at - across, at + across], &[at - down, at + down]];

@@ -224,6 +224,7 @@ fn follow(project: &mut Project, frames: std::ops::Range<usize>, run: u32) {
                 end: frames.end - 1,
                 picture: Yuv::new(2, 2, vec![0; 6]).unwrap(),
                 slid: None,
+                block: None,
             },
         );
     }

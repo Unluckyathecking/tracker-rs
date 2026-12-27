@@ -1,6 +1,7 @@
-//! The look of a disc, and least squares for how it has moved.
+//! The look of the object, and least squares for how it has moved.
 
 use super::crop::Crop;
+use super::shape::Shape;
 use super::view::{Match, Pose};
 use crate::geom::{Cov2, Point};
 use nalgebra::{SMatrix, SVector};
@@ -16,7 +17,7 @@ const GROW: usize = 5;
 type Unknowns = SVector<f64, UNKNOWNS>;
 type Normal = SMatrix<f64, UNKNOWNS, UNKNOWNS>;
 
-/// The soft edge of the disc, as fractions of the object's radius. It reaches
+/// The soft edge of the shape, as fractions of its narrow radius. It reaches
 /// past the outline, because the outline is what fixes a plain ball's position.
 const FULL: f64 = 1.05;
 pub const NONE: f64 = 1.3;
@@ -32,8 +33,9 @@ fn falling(distance: f64, full: f64, none: f64) -> f64 {
     t * t * (3.0 - 2.0 * t)
 }
 
-/// One sample of the disc for every pixel in a square of side `side`.
+/// One sample of the shape for every pixel in a square of side `side`.
 pub struct Pattern {
+    /// How far its parts are from the middle, taken together.
     radius: f64,
     side: usize,
     offsets: Vec<Point>,
@@ -43,18 +45,19 @@ pub struct Pattern {
     all: Trust,
 }
 
-/// Weights for a disc. Scenery just outside the outline misleads, so an object
+/// Weights for a shape. Scenery just outside the outline misleads, so an object
 /// with a pattern of its own is cut off at its outline. A plain one has nothing
 /// but its outline, so there reach past it, and allow for a size slightly wrong.
-fn mask(offsets: &[Point], slopes: &[(f32, f32)], radius: f64, step: f64) -> Vec<f32> {
+fn mask(offsets: &[Point], slopes: &[(f32, f32)], shape: Shape, step: f64) -> Vec<f32> {
     /// Share of all the detail that must lie well inside.
     const OWN: f64 = 0.15;
+    let radius = shape.narrow();
     let detail = |reach: f64| {
         let (mut xx, mut xy, mut yy) = (0.0, 0.0, 0.0);
         for (_, (x, y)) in offsets
             .iter()
             .zip(slopes)
-            .filter(|(o, _)| o.length() < reach)
+            .filter(|(o, _)| shape.out(**o) < reach)
         {
             let (x, y) = (f64::from(*x), f64::from(*y));
             (xx, xy, yy) = (xx + x * x, xy + x * y, yy + y * y);
@@ -70,7 +73,7 @@ fn mask(offsets: &[Point], slopes: &[(f32, f32)], radius: f64, step: f64) -> Vec
     };
     offsets
         .iter()
-        .map(|o| falling(o.length(), full, none) as f32)
+        .map(|o| falling(shape.out(*o), full, none) as f32)
         .collect()
 }
 
@@ -108,10 +111,11 @@ impl Trust {
 }
 
 impl Pattern {
-    /// `None` if the disc about crop pixel `(i, j)` is featureless.
-    pub fn new(crop: &Crop, i: usize, j: usize, radius: f64) -> Option<Self> {
+    /// `None` if the shape about crop pixel `(i, j)` is featureless.
+    pub fn new(crop: &Crop, i: usize, j: usize, shape: Shape) -> Option<Self> {
         let step = f64::from(crop.step);
-        let half = (NONE * radius / step).ceil().max(2.0) as i32;
+        let radius = shape.spread();
+        let half = (shape.reach(NONE) / step).ceil().max(2.0) as i32;
         let value = |di: i32, dj: i32| {
             let x = (i as i32 + di).clamp(0, crop.width as i32 - 1) as usize;
             let y = (j as i32 + dj).clamp(0, crop.height as i32 - 1) as usize;
@@ -133,7 +137,7 @@ impl Pattern {
             )
         };
         let slopes: Vec<(f32, f32)> = grid.iter().map(|g| slope(*g)).collect();
-        let weights = mask(&offsets, &slopes, radius, step);
+        let weights = mask(&offsets, &slopes, shape, step);
         let total: f32 = weights.iter().sum();
         let values = || grid.iter().map(|(a, b)| value(*a, *b));
         let mean = values().zip(&weights).map(|(v, w)| w * v).sum::<f32>() / total;

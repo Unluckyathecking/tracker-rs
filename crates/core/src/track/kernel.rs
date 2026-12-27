@@ -2,6 +2,7 @@
 
 use super::crop::Crop;
 use super::pattern::{NONE, weight};
+use super::shape::Shape;
 use super::view::Pose;
 use crate::geom::Point;
 
@@ -22,10 +23,9 @@ pub struct Kernel {
 }
 
 impl Kernel {
-    pub fn new(level: &Crop, middle: Point, radius: f64, look: Pose) -> Self {
+    pub fn new(level: &Crop, middle: Point, shape: Shape, look: Pose) -> Self {
         let step = f64::from(level.step);
-        let reach = radius * look.size;
-        let half = (NONE * reach / step).ceil().max(1.0) as usize;
+        let half = (shape.reach(NONE) * look.size / step).ceil().max(1.0) as usize;
         let side = 2 * half + 1;
         let back = Pose {
             centre: middle,
@@ -37,7 +37,7 @@ impl Kernel {
         for j in 0..side {
             for i in 0..side {
                 let offset = Point::new(i as f64 - half as f64, j as f64 - half as f64) * step;
-                weights.push(weight(offset.length() / reach) as f32);
+                weights.push(weight(shape.share(offset, look)) as f32);
                 let (x, y) = level.inside(back.place(offset));
                 values.push(level.cubic(x, y));
             }
@@ -207,7 +207,7 @@ mod tests {
                 let out = (i as f64 - 24.0).hypot(j as f64 - 24.0) / 24.0;
                 wall + 2.0 * out * out + 0.03 * noise.gaussian()
             });
-            let kernel = Kernel::new(&ball, middle, radius, Pose::at(middle));
+            let kernel = Kernel::new(&ball, middle, Shape::Disc(radius), Pose::at(middle));
             let best = |crop| kernel.search(crop, middle, 200.0, radius)[0].score;
             assert!((best(&ball) - 1.0).abs() < 1e-3, "ball {}", best(&ball));
             assert!(best(&plain) < 0.9, "wall {wall}: {}", best(&plain));
@@ -238,7 +238,12 @@ mod tests {
         let looks = (0..side * side).map(|k| object(out(k % side), out(k / side)));
         let even = std::iter::repeat_with(noise).map(|n| wall + n);
         let centre = Point::new(1.0, 1.0) * ((middle as f64 + 0.5) * f64::from(step));
-        let kernel = Kernel::new(&crop(looks.collect()), centre, radius, Pose::at(centre));
+        let kernel = Kernel::new(
+            &crop(looks.collect()),
+            centre,
+            Shape::Disc(radius),
+            Pose::at(centre),
+        );
         let reach = f64::from(step) * ROOM as f64;
         let found = kernel.search(
             &crop(even.take(side * side).collect()),

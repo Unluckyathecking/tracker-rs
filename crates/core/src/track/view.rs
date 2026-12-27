@@ -3,6 +3,7 @@
 use super::crop::{Crop, GRID, Region};
 use super::kernel::{Candidate, Kernel};
 use super::pattern::{NONE, Pattern};
+use super::shape::Shape;
 use crate::geom::{Cov2, Point};
 use crate::image::Yuv;
 
@@ -44,9 +45,9 @@ const COARSE_RADIUS: f64 = 4.0;
 const FINE_RADIUS: f64 = 48.0;
 
 pub struct View {
-    /// Pixel-aligned middle of the disc.
+    /// Pixel-aligned middle of the shape.
     middle: Point,
-    radius: f64,
+    shape: Shape,
     levels: Vec<Crop>,
     /// The level that `pattern` was cut from.
     fine: usize,
@@ -64,27 +65,27 @@ pub struct Match {
 
 impl View {
     /// `None` if there is nothing to see: a flat patch cannot be followed.
-    pub fn new(image: &Yuv, plane: usize, centre: Point, radius: f64) -> Option<Self> {
+    pub fn new(image: &Yuv, plane: usize, centre: Point, shape: Shape) -> Option<Self> {
         let region = Region {
             centre,
-            half: NONE * radius + 8.0,
+            half: shape.reach(NONE) + 8.0,
         };
         let step = |level: usize| f64::from(if plane == 0 { 1 } else { 2 } << level);
         let count = (1..)
-            .find(|n| radius / step(*n) < COARSE_RADIUS || step(*n) > f64::from(GRID))
+            .find(|n| shape.narrow() / step(*n) < COARSE_RADIUS || step(*n) > f64::from(GRID))
             .unwrap_or(1);
         let levels = Crop::pyramid(image, plane, region, count);
         let fine = (0..count)
-            .find(|n| radius / step(*n) <= FINE_RADIUS)
+            .find(|n| shape.spread() / step(*n) <= FINE_RADIUS)
             .unwrap_or(count - 1);
         let base = &levels[fine];
         let (x, y) = base.inside(centre);
         let nearest = |v: f32, size: usize| (v.round().max(0.0) as usize).min(size - 1);
         let (i, j) = (nearest(x, base.width), nearest(y, base.height));
-        let pattern = Pattern::new(base, i, j, radius)?;
+        let pattern = Pattern::new(base, i, j, shape)?;
         Some(Self {
             middle: base.centre_of(i, j),
-            radius,
+            shape,
             fine,
             pattern,
             levels,
@@ -96,7 +97,7 @@ impl View {
     }
 
     pub fn radius(&self) -> f64 {
-        self.radius
+        self.shape.spread()
     }
 
     /// How many levels a picture needs to be searched for this view.
@@ -108,14 +109,15 @@ impl View {
     /// `near` say how the object should look compared with this view.
     pub fn search(&self, crops: &[Crop], near: Pose, reach: f64) -> Vec<Candidate> {
         let top = self.levels.len().min(crops.len()) - 1;
-        let kernel = Kernel::new(&self.levels[top], self.middle, self.radius, near);
-        let mut found = kernel.search(&crops[top], near.centre, reach, self.radius * near.size);
+        let kernel = Kernel::new(&self.levels[top], self.middle, self.shape, near);
+        let apart = self.radius() * near.size;
+        let mut found = kernel.search(&crops[top], near.centre, reach, apart);
         for level in (0..top).rev() {
             // Refining by least squares can take over once within a pixel or two.
             if crops[level].step < 2 {
                 break;
             }
-            let kernel = Kernel::new(&self.levels[level], self.middle, self.radius, near);
+            let kernel = Kernel::new(&self.levels[level], self.middle, self.shape, near);
             let reach = 1.5 * f64::from(crops[level + 1].step);
             for c in &mut found {
                 let finer = kernel.search(&crops[level], c.centre, reach, f64::INFINITY);

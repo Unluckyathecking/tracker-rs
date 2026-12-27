@@ -109,6 +109,7 @@ impl Held {
                 end: FRAMES - 1,
                 picture: Yuv::new(2, 2, vec![0; 6]).unwrap(),
                 slid: None,
+                block: None,
             })));
         }
         self.tell(News::FollowingEnded);

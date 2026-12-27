@@ -22,6 +22,7 @@ use crate::calibration::{CLICK_SIGMA, Calibration, CalibrationError, Mapping};
 use crate::fit::Model;
 use crate::geom::{Cov2, Measured, Point};
 use crate::kinematics::DEFAULT_WINDOW;
+use crate::track::Block;
 use crate::video::Video;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
@@ -114,6 +115,10 @@ pub struct TrackedObject {
     /// The circle may have slid along it, from the first place to check in some run.
     #[serde(default)]
     pub may_have_slid: bool,
+    /// The rectangles that were followed instead of circles, by frame. Some are left from
+    /// places that have changed since, so ask [`TrackedObject::block`].
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub blocks: BTreeMap<usize, Block>,
     pub fit: Option<FitChoice>,
 }
 
@@ -174,6 +179,20 @@ impl TrackedObject {
             name: name.into(),
             ..Self::default()
         }
+    }
+
+    /// The rectangle that was followed in a frame. `None` if it was the circle of the mark
+    /// there, or the place was put by hand.
+    pub fn block(&self, frame: usize) -> Option<&Block> {
+        self.marks.get(&frame)?.run?;
+        self.blocks.get(&frame)
+    }
+
+    pub(crate) fn outline(&mut self, frame: usize, block: Option<Block>) {
+        match block {
+            Some(block) => self.blocks.insert(frame, block),
+            None => self.blocks.remove(&frame),
+        };
     }
 
     /// A number for a new run that no mark has.
