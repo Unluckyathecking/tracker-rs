@@ -50,9 +50,14 @@ impl Canvas<'_> {
     }
 
     /// The picture of [`Self::frame`] as it was decoded, for a tool that reads its colours.
-    /// Not if that frame has none.
+    /// None until it is there.
     pub fn picture(&self) -> Option<Arc<Yuv>> {
         self.screen.image()
+    }
+
+    /// Whether [`Self::frame`] has no picture and will get none, as in a damaged clip.
+    pub fn is_blank(&self) -> bool {
+        self.screen.is_blank()
     }
 
     /// For anything that the rest does not do. It works in points on the screen and

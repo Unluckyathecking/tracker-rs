@@ -17,7 +17,8 @@ use tracker_core::image::Yuv;
 #[derive(Default)]
 pub struct Screen {
     texture: Option<TextureHandle>,
-    /// The picture that the texture was made from.
+    /// The picture of that frame as it was decoded, whatever the texture shows of it. Tools
+    /// measure in this one.
     image: Option<Arc<Yuv>>,
     /// The part of the video that the texture shows, in the video's pixels.
     covers: Vec2,
@@ -109,7 +110,7 @@ impl Screen {
         Some((texture.id(), self.covers))
     }
 
-    /// The same as it was decoded, at full size.
+    /// The picture on show as it was decoded, at full size. None until it is there.
     pub fn image(&self) -> Option<Arc<Yuv>> {
         self.image.clone().filter(|_| !self.blank)
     }
@@ -141,6 +142,10 @@ impl Screen {
 
     /// Show the picture asked for if it is here.
     pub fn update(&mut self, ctx: &Context, session: &Session, pictures: &Pictures) {
+        // Before anything that can leave this early.
+        if self.image.is_none() {
+            self.keep_original(pictures);
+        }
         let frame = session.frame();
         // One that was thought missing may have come late.
         if self.is_held || (self.shown == Some(frame) && !self.blank) {
@@ -167,15 +172,23 @@ impl Screen {
                 }
             }
             self.covers = vec2(shown.covers.0 as f32, shown.covers.1 as f32);
-            self.image = Some(picture.image.clone());
             self.shown = Some(picture.frame);
+            self.keep_original(pictures);
             self.place = Shown::default();
             self.blank = false;
         } else if pictures.has_none(frame) {
             self.shown = Some(frame);
+            self.image = None;
             self.place = Shown::default();
             self.blank = true;
         }
+    }
+
+    /// From the store, and not from what the texture is made of, as that may be changed for
+    /// the eye.
+    fn keep_original(&mut self, pictures: &Pictures) {
+        let picture = self.shown.and_then(|frame| pictures.get(frame));
+        self.image = picture.map(|picture| picture.image.clone());
     }
 }
 

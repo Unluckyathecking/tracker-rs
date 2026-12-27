@@ -160,7 +160,7 @@ impl Brightness {
 
     /// Look at the chosen line in the picture on show.
     fn look(&mut self, canvas: &Canvas<'_>, session: &Session, marks: &Marks) {
-        self.is_blank = canvas.frame.is_some() && canvas.picture().is_none();
+        self.is_blank = canvas.is_blank();
         if self.is_blank {
             self.looker.forget();
         }
