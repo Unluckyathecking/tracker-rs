@@ -20,6 +20,7 @@ use model::{Diagram, Force};
 use plane::{Plane, View};
 use std::rc::Rc;
 use tracker_core::geom::Point;
+use tracker_core::notation::{seconds, written};
 
 /// A box to type in, in the order in which they are taken: a size can bring its unit, and
 /// what stands after ± is in that unit.
@@ -346,19 +347,22 @@ impl Forces {
         width: f32,
     ) {
         let number = force.number;
+        let example = written("e.g. 9.8");
         let (what, hint, saved) = match into {
             Field::Name => ("Name", "e.g. Weight", force.name.clone()),
             Field::Unit => ("Unit", "N", force.unit.clone()),
-            Field::Size => ("Size", "e.g. 9.8", force.size.to_string()),
+            Field::Size => ("Size", &*example, written(&force.size.to_string())),
             Field::Half => (
                 "± on the size",
                 "",
-                force.half.map_or(String::new(), |h| h.to_string()),
+                force
+                    .half
+                    .map_or(String::new(), |h| written(&h.to_string())),
             ),
             Field::Direction => (
                 "Direction",
                 "e.g. 270",
-                force.direction(session).to_string(),
+                written(&force.direction(session).to_string()),
             ),
         };
         let is_this = |typed: &Typed| typed.number == number && typed.into == into;
@@ -542,7 +546,7 @@ impl Forces {
         ui.add_space(8.0);
         ui.label(words::elsewhere(frames.len()));
         let time = session.clip.time(next);
-        if is_meant(&ui.button(format!("Go to the one at {time:.2} s"))) {
+        if is_meant(&ui.button(format!("Go to the one at {}", seconds(time, 2)))) {
             session.pause();
             session.show(next);
         }

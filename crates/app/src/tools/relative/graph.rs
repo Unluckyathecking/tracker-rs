@@ -4,7 +4,7 @@ use super::words;
 use super::work::Work;
 use crate::model::Session;
 use crate::ui::theme::palette;
-use crate::ui::{number_on_axis, steps};
+use crate::ui::{Along, number_on_axis, steps};
 use eframe::egui::{Sense, Stroke, Ui, vec2};
 use egui_plot::{AxisHints, GridInput, GridMark, Line, Plot, PlotPoints, Points, VLine};
 use tracker_core::analysis::Quantity;
@@ -51,17 +51,23 @@ pub fn show(
     }
     let here = rows.iter().find(|row| row.frame == session.frame());
     let p = palette(ui);
-    let side = format!("{} ({})", quantity.symbol(), words::unit(session, quantity));
-    let time = AxisHints::new_x().label("Time (s)");
+    let most = |most: f64, at: &(usize, f64, f64, f64)| most.max(at.2.abs());
+    let up = Along::new(
+        &words::unit(session, quantity),
+        found.iter().fold(0.0, most),
+    );
+    let side = up.label(quantity.symbol());
+    let across = Along::time();
+    let time = AxisHints::new_x().label(across.label("Time"));
     let plot = Plot::new("relative")
         .height(height)
         .custom_x_axes(vec![time.label_spacing(ROOM[0] - 1.0..=ROOM[0])])
         .y_axis_label(side)
         .grid_spacing(LEAST_GAP..=300.0)
-        .x_grid_spacer(|seen| marks(&seen, ROOM[0]))
-        .y_grid_spacer(|seen| marks(&seen, ROOM[1]))
-        .x_axis_formatter(|mark, _| number(mark))
-        .y_axis_formatter(|mark, _| number(mark))
+        .x_grid_spacer(|seen| across.marks(seen, |seen| marks(&seen, ROOM[0])))
+        .y_grid_spacer(|seen| up.marks(seen, |seen| marks(&seen, ROOM[1])))
+        .x_axis_formatter(|mark, _| number(across.mark(mark)))
+        .y_axis_formatter(|mark, _| number(up.mark(mark)))
         .sense(Sense::click())
         .allow_zoom(false)
         .allow_drag(false)

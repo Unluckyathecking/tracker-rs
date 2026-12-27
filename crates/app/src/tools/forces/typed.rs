@@ -1,10 +1,14 @@
 //! Numbers as people type them.
 
 use super::model::{SIZES, check_unit};
+use tracker_core::notation::{typed, written};
 
 /// With a comma or a point.
 fn number(text: &str) -> Option<Result<f64, String>> {
-    let text = text.trim().replace('\u{2212}', "-");
+    let text = match typed(text.trim()) {
+        Ok(text) => text.replace('\u{2212}', "-"),
+        Err(asks) => return Some(Err(asks)),
+    };
     if let Some((whole, rest)) = text.split_once(',')
         && !matches!(whole.trim_start_matches('-'), "" | "0")
         && rest.len() == 3
@@ -38,30 +42,33 @@ pub fn size(text: &str) -> Result<(f64, Option<String>), String> {
     const EXAMPLE: &str = "Type a size above zero, such as 9.8. The direction says which way \
                            it points.";
     let (digits, unit) = split(text);
-    let size = number(digits).ok_or(EXAMPLE)??;
+    let size = number(digits).ok_or_else(|| written(EXAMPLE))??;
     if !SIZES.contains(&size) {
-        return Err(EXAMPLE.into());
+        return Err(written(EXAMPLE));
     }
     let unit = Some(unit.trim()).filter(|unit| !unit.is_empty());
-    let unit = unit.map(check_unit).transpose().map_err(|_| EXAMPLE)?;
+    let unit = unit
+        .map(check_unit)
+        .transpose()
+        .map_err(|_| written(EXAMPLE))?;
     Ok((size, unit))
 }
 
 /// What stands after ±, or nothing if there is none. Its unit is that of the size.
 pub fn half(text: &str, unit: &str) -> Result<Option<f64>, String> {
-    let example = "Type how far out the size could be, such as 0.2, or leave this empty.";
+    let example = written("Type how far out the size could be, such as 0.2, or leave this empty.");
     if text.trim().is_empty() {
         return Ok(None);
     }
-    let (digits, typed) = split(text.trim().trim_start_matches('±'));
-    if !matches!(typed.trim(), "") && typed.trim() != unit {
+    let (digits, own) = split(text.trim().trim_start_matches('±'));
+    if !matches!(own.trim(), "") && own.trim() != unit {
         return Err(format!("Type it in {unit}, as the size is."));
     }
-    let half = number(digits).ok_or(example)??;
+    let half = number(digits).ok_or_else(|| example.clone())??;
     match half {
         0.0 => Ok(None),
         half if half > 0.0 && half <= *SIZES.end() => Ok(Some(half)),
-        _ => Err(example.into()),
+        _ => Err(example),
     }
 }
 
@@ -81,6 +88,23 @@ pub fn direction(text: &str) -> Result<f64, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use tracker_core::notation::{Decimal, Notation, Style, within};
+
+    #[test]
+    fn with_the_comma_chosen_it_is_the_point_that_is_asked_about() {
+        let notation = Notation {
+            style: Style::with(Decimal::Comma),
+            ..Notation::default()
+        };
+        within(notation, || {
+            assert_eq!(size("1,234 N"), Ok((1.234, Some("N".into()))));
+            assert!(size("1.234").unwrap_err().contains("1234 or 1,234"));
+            assert!(size("x").unwrap_err().contains("such as 9,8."));
+            assert_eq!(half("0,25", "N"), Ok(Some(0.25)));
+            assert!(half("x", "N").unwrap_err().contains("0,2"));
+            assert_eq!(direction("22,5°"), Ok(22.5));
+        });
+    }
 
     #[test]
     fn numbers_are_read_as_people_type_them() {
