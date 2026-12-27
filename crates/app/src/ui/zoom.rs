@@ -158,8 +158,10 @@ pub fn take_keys(ctx: &Context, screen: &mut Screen) {
             else {
                 return true;
             };
-            let wish = wish(*key, *modifiers).filter(|wish| *wish == Wish::Larger || !is_whole);
-            wishes.extend(wish);
+            let wish = wish(*key, *modifiers);
+            wishes.extend(wish.filter(|wish| *wish == Wish::Larger || !is_whole));
+            // With nothing to move they are taken all the same, or Alt and an arrow key
+            // would move the last point.
             wish.is_none()
         });
     });

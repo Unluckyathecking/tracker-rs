@@ -130,6 +130,9 @@ fn hint(session: &Session, frame: usize, keys: &str) -> String {
             pace.times
         ));
     }
+    if session.is_late() {
+        all.push("This computer cannot keep up, so it plays slower than that.".into());
+    }
     if pace.is_over_and_over {
         all.push("It plays over and over.".into());
     }
@@ -240,7 +243,12 @@ fn play(ui: &mut Ui, session: &mut Session) {
             .on_hover_text("Begin again at the start of the part you use.");
     });
     session.set_pace(pace);
-    explain(ui, "Only for looking. No time on the graph changes.");
+    let text = if session.is_late() {
+        "This computer cannot keep up, so it plays slower. No time on the graph changes."
+    } else {
+        "Only for looking. No time on the graph changes."
+    };
+    explain(ui, text);
 }
 
 fn explain(ui: &mut Ui, text: &str) {

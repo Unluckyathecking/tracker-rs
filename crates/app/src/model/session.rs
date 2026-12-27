@@ -45,6 +45,7 @@ pub use following::Trouble;
 pub use kept::LOOKS;
 pub use length::{End, LineBefore};
 pub use objects::Listed;
+use stepping::Lag;
 pub use stepping::Pace;
 
 /// The steps after opening a video, in order.
@@ -124,6 +125,7 @@ pub struct Session {
     /// Seconds into the clip while playing.
     playing: Option<f64>,
     pace: Pace,
+    lag: Lag,
     following: Option<following::Following>,
     asking: asking::Asking,
     trouble: Option<Trouble>,
@@ -199,6 +201,7 @@ impl Session {
             frame,
             playing: None,
             pace: Pace::default(),
+            lag: Lag::default(),
             following: None,
             asking: asking::Asking::default(),
             trouble: None,
@@ -304,7 +307,7 @@ impl Session {
         if let Some(tool) = tool {
             self.way_to_mark = tool;
         }
-        if tool == Some(Tool::Mark) {
+        if tool == Some(Tool::Mark) && !self.would_count(self.frame) {
             self.show_used();
         }
     }

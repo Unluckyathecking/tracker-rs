@@ -11,8 +11,9 @@ use eframe::egui::{TouchPhase, Vec2, pos2, vec2};
 use egui_kittest::kittest::{NodeT, Queryable};
 use person::sample::{go_to, graph_the_sample, open_sample};
 use person::{LAPTOP, LAPTOP_AT_200, Person, SMALLEST};
+use std::sync::Arc;
 use tracker_app::model::{Aim, Opened, Session, Step};
-use tracker_app::native::RULE;
+use tracker_app::native::{Native, RULE};
 use tracker_core::demo;
 use tracker_core::geom::Point;
 use tracker_core::project::Project;
@@ -174,7 +175,7 @@ fn playing_slower_and_over_and_over_changes_no_number() {
         person.press(Key::Home);
         see_picture(&mut person);
         person.press(Key::Space);
-        assert!(person.session().frame() > 0, "{name}");
+        person.wait("another frame", |p| p.session().frame() > 0);
         // It may have come to the end.
         if person.session().is_playing() {
             person.press(Key::Space);
@@ -619,4 +620,206 @@ fn typing_and_escape_leave_the_picture_as_it_is() {
     person.press(Key::Enter);
     see_picture(&mut person);
     assert_eq!((person.session().frame(), painted(&person)), (10, large));
+}
+
+fn each_shape(person: &Person<'_>, mut look: impl FnMut(&Shape)) {
+    fn go(shape: &Shape, look: &mut impl FnMut(&Shape)) {
+        match shape {
+            Shape::Vec(all) => all.iter().for_each(|shape| go(shape, look)),
+            shape => look(shape),
+        }
+    }
+    for clipped in &person.window.output().shapes {
+        go(&clipped.shape, &mut look);
+    }
+}
+
+/// The part of the picture that is seen.
+fn video(person: &Person<'_>) -> Rect {
+    let video = person.window.get_by(|node| {
+        let name = node.label().unwrap_or_default();
+        node.role() == Role::Canvas && name.starts_with("Video")
+    });
+    video.rect()
+}
+
+/// Where these words are written on the video.
+fn written(person: &Person<'_>, words: &str) -> Vec<Rect> {
+    let video = video(person);
+    let mut found = Vec::new();
+    each_shape(person, |shape| {
+        if let Shape::Text(text) = shape
+            && text.galley.text() == words
+            && video.contains(text.pos)
+        {
+            found.push(shape.visual_bounding_rect());
+        }
+    });
+    found
+}
+
+/// Enlarge about a place until the picture is at least so many times as large as now.
+fn enlarge(person: &mut Person<'_>, about: Point, times: f32) {
+    let whole = painted(person).width();
+    while painted(person).width() < times * whole {
+        let at = place(person, about);
+        turn_wheel(person, at, 200.0);
+    }
+}
+
+fn take(person: &mut Person<'_>, search: &str) {
+    person.press_with(Modifiers::COMMAND, Key::T);
+    person.type_text(search);
+    person.press(Key::Enter);
+    assert!(person.session().in_hand().is_some(), "{search}");
+}
+
+/// The grid of a rectangle goes over the whole picture, and not only over as much of its
+/// upper left corner as there is room for.
+#[test]
+fn the_grid_is_drawn_wherever_the_enlarged_picture_is_looked_at() {
+    let mut person = Person::at(LAPTOP);
+    open_sample(&mut person);
+    take(&mut person, "tilted");
+    for (x, y) in [(18.0, 170.0), (44.0, 170.0), (44.0, 430.0), (18.0, 430.0)] {
+        person.click_on_video(Point::new(x, y));
+    }
+    person.type_text("10 cm");
+    person.press(Key::Enter);
+    person.type_text("1");
+    // Thin, light lines that cross what is seen.
+    let lines = |person: &Person<'_>| {
+        let video = video(person);
+        let mut lines = 0;
+        each_shape(person, |shape| {
+            if let Shape::Path(path) = shape
+                && (path.stroke.width - 1.0).abs() < 0.01
+                && !path.closed
+                && path.points.windows(2).any(|two| {
+                    Rect::from_two_pos(two[0], two[1])
+                        .expand(0.1)
+                        .intersects(video)
+                })
+            {
+                lines += 1;
+            }
+        });
+        lines
+    };
+    assert!(lines(&person) > 10, "{}", lines(&person));
+    enlarge(&mut person, Point::new(360.0, 460.0), 4.0);
+    assert!(lines(&person) > 3, "{}", lines(&person));
+}
+
+/// Stuck to the edge, a label would seem to belong to what is there, and take its clicks.
+#[test]
+fn what_is_out_of_sight_has_no_label() {
+    let mut person = Person::at(LAPTOP);
+    graph_the_sample(&mut person);
+    take(&mut person, "tape");
+    let ends = [Point::new(100.0, 100.0), Point::new(200.0, 100.0)];
+    let (from, to) = (place(&person, ends[0]), place(&person, ends[1]));
+    person.drag(from, to);
+    let mut tape = String::new();
+    each_shape(&person, |shape| {
+        if let Shape::Text(text) = shape
+            && text.galley.text().starts_with("Tape 1: ")
+        {
+            tape = text.galley.text().to_owned();
+        }
+    });
+    assert_eq!(written(&person, &tape).len(), 1, "{tape}");
+    assert_eq!(written(&person, "1 m").len(), 1);
+    enlarge(&mut person, Point::new(630.0, 470.0), 4.0);
+    assert!(written(&person, &tape).is_empty());
+    assert!(written(&person, "1 m").is_empty());
+    person.press(Key::Escape);
+    let change = "Change the length, 1 m";
+    assert!(person.window.query_by_label(change).is_none());
+    person.press(Key::Num0);
+    enlarge(&mut person, Point::new(31.0, 170.0), 3.0);
+    assert_eq!(written(&person, "1 m").len(), 1);
+    person.find(change);
+}
+
+#[test]
+fn alt_and_an_arrow_never_move_a_point() {
+    let mut person = marking(LAPTOP);
+    person.click_on_video(demo::pixel(0.0));
+    let before = person.session().project().clone();
+    for key in [
+        Key::ArrowLeft,
+        Key::ArrowRight,
+        Key::ArrowUp,
+        Key::ArrowDown,
+    ] {
+        person.press_with(Modifiers::ALT, key);
+        assert_eq!(person.session().project(), &before, "{key:?}");
+    }
+    person.press(Key::ArrowLeft);
+    assert_ne!(person.session().project(), &before);
+}
+
+/// Or a laptop would run hot for a clip that is left to play.
+#[test]
+fn between_two_frames_nothing_is_drawn() {
+    // Drawn as often as on a real screen.
+    let engine = Box::new(Native::new(Arc::new(|| {})));
+    let mut person = Person::in_steps(1.0 / 60.0, LAPTOP, engine);
+    open_sample(&mut person);
+    person.click("Skip");
+    person.click(CLOCK);
+    person.click("Play a tenth as fast");
+    person.click("Over and over");
+    person.press(Key::Escape);
+    person.press(Key::Home);
+    see_picture(&mut person);
+    person.press(Key::Space);
+    let mut longest = std::time::Duration::ZERO;
+    for _ in 0..40 {
+        person.window.step();
+        for view in person.window.output().viewport_output.values() {
+            longest = longest.max(view.repaint_delay);
+        }
+    }
+    assert!(person.session().is_playing());
+    let most = std::time::Duration::from_millis(400);
+    let least = std::time::Duration::from_millis(80);
+    assert!((least..most).contains(&longest), "{longest:?}");
+}
+
+#[test]
+fn the_first_click_counts_in_any_frame() {
+    for size in SIZES {
+        let mut person = Person::at(size);
+        open_sample(&mut person);
+        person.click("Skip");
+        set_step(&mut person, 5);
+        person.press_with(Modifiers::COMMAND, Key::G);
+        person.type_text("7");
+        person.press(Key::Enter);
+        see_picture(&mut person);
+        assert!(!person.sees("between two steps"), "at {size}");
+        person.click_the_circle_at(demo::pixel(person.session().clip.time(7)));
+        person.wait("tracking to end", |p| p.is_tracked());
+        let every: Vec<usize> = (7..demo::FRAMES).step_by(5).collect();
+        assert_eq!(used(&person), every, "at {size}");
+        person.press_with(Modifiers::COMMAND, Key::G);
+        person.type_text("7");
+        person.press(Key::Enter);
+        see_picture(&mut person);
+        assert!(told(&person).starts_with("0.0"), "{}", told(&person));
+    }
+}
+
+#[test]
+fn an_arrow_out_of_sight_has_no_letter() {
+    let mut person = Person::at(LAPTOP);
+    graph_the_sample(&mut person);
+    take(&mut person, "vector");
+    person.press(Key::Home);
+    see_picture(&mut person);
+    assert_eq!(written(&person, "v").len(), 1);
+    enlarge(&mut person, Point::new(630.0, 100.0), 4.0);
+    assert!(written(&person, "v").is_empty());
 }

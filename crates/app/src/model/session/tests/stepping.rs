@@ -352,3 +352,168 @@ fn a_time_that_could_be_two_numbers_is_refused() {
     assert_eq!((s.go_to_time("1234"), s.frame()), (Ok(()), 12));
     assert_eq!((s.go_to_time("1234,5"), s.frame()), (Ok(()), 12));
 }
+
+/// Five frames a step, and nothing marked yet.
+fn by_fives() -> Session {
+    let mut s = session();
+    set_length(&mut s, "1");
+    s.set_step_size(5);
+    s.settle();
+    s
+}
+
+#[test]
+fn the_steps_begin_at_the_frame_that_was_clicked_first() {
+    let mut s = by_fives();
+    let before = s.project().clone();
+    follow(&mut s, 7, FRAMES);
+    s.follow_ended();
+    s.caught_up();
+    assert_eq!(used(&s), every(7, 5));
+    assert_eq!(s.project().zero().time, s.clip.time(7));
+    assert_eq!(s.project().zero().place, s.object().marks[&7].pixel);
+    s.undo();
+    assert_eq!(s.project(), &before);
+
+    // By hand too, without going to another frame first.
+    s.show(7);
+    s.use_tool(Some(Tool::Mark));
+    assert_eq!(s.frame(), 7);
+    s.click(7, place(7));
+    assert_eq!((s.frame(), used(&s)), (12, vec![7]));
+    s.click(12, place(12));
+    s.click(17, place(17));
+    assert_eq!(used(&s), [7, 12, 17]);
+    // Now they stay where they are.
+    s.show(14);
+    s.click(14, place(14));
+    assert_eq!((s.frame(), used(&s)), (12, vec![7, 12, 17]));
+    for _ in 0..3 {
+        s.undo();
+    }
+    assert_eq!(s.project(), &before);
+}
+
+#[test]
+fn an_end_that_the_user_set_stays_before_the_first_click() {
+    let mut s = with_range(20, 45, 5);
+    s.show(33);
+    s.use_tool(Some(Tool::Mark));
+    s.click(33, place(33));
+    assert_eq!((s.used_part(), used(&s)), ((23, 45), vec![33]));
+    // Outside of it a click only leads back.
+    let mut s = with_range(20, 45, 5);
+    s.show(7);
+    s.use_tool(Some(Tool::Mark));
+    s.click(7, place(7));
+    assert_eq!((s.used_part(), s.object().marks.len()), ((20, 45), 0));
+}
+
+#[test]
+fn an_object_lost_at_once_leaves_the_steps_as_they_were() {
+    let mut s = by_fives();
+    let before = s.project().range;
+    follow(&mut s, 7, 8);
+    assert_ne!(s.project().range, before);
+    for frame in 8..18 {
+        missed(&mut s, frame, Miss::Unlike);
+    }
+    s.follow_ended();
+    s.caught_up();
+    assert_eq!((s.object().marks.len(), s.project().range), (0, before));
+}
+
+#[test]
+fn another_object_keeps_to_the_steps_there_are() {
+    let mut s = two();
+    s.set_step_size(5);
+    s.settle();
+    let before = s.project().range;
+    s.add_object();
+    follow(&mut s, 13, FRAMES);
+    s.follow_ended();
+    s.caught_up();
+    assert_eq!(s.project().range, before);
+}
+
+#[test]
+fn going_back_and_nudging_pass_over_points_that_do_not_count() {
+    let mut s = finished();
+    s.set_step_size(5);
+    s.settle();
+    s.show(10);
+    s.use_tool(Some(Tool::Mark));
+    s.click(10, place(10));
+    assert_eq!(s.frame(), 15);
+    s.back();
+    assert_eq!(s.frame(), 10);
+
+    let mut s = finished();
+    s.remove_point();
+    s.set_step_size(5);
+    s.settle();
+    s.show(15);
+    s.remove_point();
+    let before = s.object().marks.clone();
+    s.nudge(Point::new(1.0, 0.0));
+    assert_eq!(s.frame(), 10);
+    let after = &s.object().marks;
+    let moved = before.keys().filter(|n| before[n].pixel != after[n].pixel);
+    assert_eq!(moved.collect::<Vec<_>>(), [&10]);
+}
+
+#[test]
+fn going_back_without_a_point_goes_a_whole_step() {
+    let mut s = by_fives();
+    s.show(15);
+    s.use_tool(Some(Tool::Mark));
+    s.back();
+    assert_eq!(s.frame(), 10);
+}
+
+/// The window sleeps until the next frame is due, which can be longer than the pause that
+/// is taken for one of the whole program.
+#[test]
+fn a_long_wait_for_the_next_frame_is_played_in_full() {
+    let mut s = finished();
+    s.set_pace(Pace {
+        times: 0.1,
+        is_over_and_over: false,
+    });
+    assert_eq!(s.next_due(), None);
+    s.show(0);
+    s.play();
+    for frame in 1..5 {
+        let due = s.next_due().unwrap();
+        assert!((0.15..0.18).contains(&due), "{due}");
+        s.tick(due + 1e-9, true);
+        assert_eq!(s.frame(), frame);
+    }
+    assert!(!s.is_late());
+    // After a pause of the whole program it does not leap ahead.
+    s.tick(100.0, true);
+    assert_eq!(s.frame(), 5);
+}
+
+#[test]
+fn it_is_late_only_while_pictures_are_waited_for() {
+    let mut s = finished();
+    s.set_pace(Pace {
+        is_over_and_over: true,
+        ..Pace::default()
+    });
+    s.show(0);
+    s.play();
+    for k in 0..200 {
+        s.tick(0.01, k % 2 == 0);
+    }
+    assert!(s.is_late());
+    // It can still be read after a pause, but says nothing of another pace.
+    s.pause();
+    assert!(s.is_late());
+    s.play();
+    for _ in 0..200 {
+        s.tick(0.01, true);
+    }
+    assert!(!s.is_late());
+}

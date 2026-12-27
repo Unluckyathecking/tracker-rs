@@ -41,7 +41,7 @@ pub fn show(ui: &Ui, session: &mut Session, screen: &mut Screen, view: View) {
     };
     if let Some(length) = known_length(session) {
         let plate = number(&painter, view, ends, &length);
-        if can_change && is_clicked(ui, plate, &length) {
+        if can_change && plate.is_some_and(|plate| is_clicked(ui, plate, &length)) {
             session.go_to(Step::Length);
             screen.wants_length = true;
         }
@@ -120,11 +120,13 @@ fn known_length(session: &Session) -> Option<String> {
     }
 }
 
-/// Past the upper end, away from the axes and what moves beside the line.
-fn number(painter: &Painter, view: View, [a, b]: [Pos2; 2], length: &str) -> Rect {
+/// Past the upper end, away from the axes and what moves beside the line. If that end is
+/// out of sight there is none.
+fn number(painter: &Painter, view: View, [a, b]: [Pos2; 2], length: &str) -> Option<Rect> {
     let (low, high) = if a.y > b.y { (a, b) } else { (b, a) };
     let at = high + (high - low).normalized() * 20.0;
-    plate(painter, view.seen, at, length)
+    let is_seen = view.is_in_sight(high);
+    is_seen.then(|| plate(painter, view.seen, at, length))
 }
 
 fn is_clicked(ui: &Ui, plate: Rect, length: &str) -> bool {

@@ -112,7 +112,7 @@ fn plain_words(session: &Session, screen: &Screen) -> (String, String) {
             "This frame is outside the part you use.",
             "Click to go to the nearest frame in it, or move its ends on the tape.",
         ),
-        (Aim::Object(Tool::Mark), _) if !session.uses(session.frame()) => own(
+        (Aim::Object(Tool::Mark), _) if !session.would_count(session.frame()) => own(
             "This frame is between two steps.",
             "Click to go to the nearest frame that counts, or make the step size smaller.",
         ),
@@ -129,6 +129,10 @@ fn plain_words(session: &Session, screen: &Screen) -> (String, String) {
         (Aim::Object(Tool::Follow), _) if session.is_stuck() => {
             own("Click the object to track it.", STUCK)
         }
+        (Aim::Object(Tool::Follow), _) if !session.would_count(session.frame()) => own(
+            "Click the object to track it from this frame on.",
+            "This frame is between two steps, so the graph goes on at the next one that counts.",
+        ),
         (Aim::Object(Tool::Follow), _) if session.is_done(Step::Object) => own(
             "Click the object to track it from this frame on.",
             "Points before this frame are kept.",

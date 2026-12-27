@@ -50,6 +50,12 @@ impl View {
         self.seen != self.rect
     }
 
+    /// Whether something at this place can be seen, and so can have a label. While the
+    /// whole picture is on show, everything can.
+    pub fn is_in_sight(self, at: Pos2) -> bool {
+        !self.is_enlarged() || self.seen.expand(2.0).contains(at)
+    }
+
     pub fn to_screen(self, p: Point) -> Pos2 {
         self.rect.min + vec2(p.x as f32, p.y as f32) * self.scale
     }

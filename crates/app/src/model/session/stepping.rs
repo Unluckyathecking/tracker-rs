@@ -27,7 +27,35 @@ impl Default for Pace {
     }
 }
 
+/// How long it was played, and how much of that went by waiting for pictures. In seconds,
+/// and what is long ago counts for little.
+#[derive(Clone, Copy, Debug, Default)]
+pub(super) struct Lag {
+    all: f64,
+    lost: f64,
+}
+
+impl Lag {
+    pub fn add(&mut self, seconds: f64, lost: f64) {
+        self.all += seconds;
+        self.lost += lost;
+        if self.all > 2.0 {
+            self.all *= 0.5;
+            self.lost *= 0.5;
+        }
+    }
+
+    fn is_long(self) -> bool {
+        self.all > 0.5 && self.lost > 0.15 * self.all
+    }
+}
+
 impl Session {
+    /// Whether it plays slower than was chosen, as the pictures do not come fast enough.
+    pub fn is_late(&self) -> bool {
+        self.lag.is_long()
+    }
+
     /// From one frame that counts to the next. The frames between are looked at while
     /// something is followed, but nothing is worked out from them.
     pub fn step_size(&self) -> usize {
@@ -68,6 +96,27 @@ impl Session {
             self.leave_frame();
         }
         self.resizing = None;
+    }
+
+    /// The part to use so that a first point in this frame counts, if it would not with
+    /// the part as it is. The first point is the one that was clicked, and time counts from
+    /// it. Once there are points, the steps stay where they are.
+    pub(super) fn part_to_begin_at(&self, frame: usize) -> Option<ClipRange> {
+        let range = self.project().range?;
+        let is_free = self.is_in_part(frame) && self.first_mark(0).is_none();
+        if !is_free || range.uses(frame) {
+            return None;
+        }
+        let step = range.step.get();
+        // As with another step size, a start this small was not set by the user.
+        let start = if range.start < step { 0 } else { range.start };
+        let start = start + (frame - start) % step;
+        Some(ClipRange { start, ..range })
+    }
+
+    /// Whether a point put in this frame would be on the graph.
+    pub fn would_count(&self, frame: usize) -> bool {
+        self.uses(frame) || self.part_to_begin_at(frame).is_some()
     }
 
     /// The first frame from this one on in which any object has a mark.

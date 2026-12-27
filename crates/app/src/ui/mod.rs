@@ -61,7 +61,11 @@ use crate::model::{Aim, Desk, Engine, Pictures, Session, Step, Tool};
 use dialogs::Dialog;
 use eframe::egui::{CentralPanel, Color32, Context, Frame, Panel, Ui};
 use screen::Screen;
+use std::time::Duration;
 use toolbox::Toolbox;
+
+/// For a next frame so late that no time can say it.
+const LONGEST: Duration = Duration::from_secs(3600);
 
 pub struct Window {
     pub desk: Desk,
@@ -72,6 +76,8 @@ pub struct Window {
     tools: Toolbox,
     /// Which opened clip the screen belongs to.
     clip: u64,
+    /// When playback was last moved on, on the window's own clock.
+    ticked: Option<f64>,
 }
 
 impl Window {
@@ -85,6 +91,7 @@ impl Window {
             dialog: None,
             tools: Toolbox::new(make),
             clip: 0,
+            ticked: None,
         }
     }
 
@@ -114,9 +121,11 @@ impl Window {
         if let Some(session) = self.desk.session_mut()
             && session.is_playing()
         {
-            let seconds = f64::from(ctx.input(|i| i.stable_dt));
+            let now = ctx.input(|i| i.time);
+            let seconds = now - self.ticked.replace(now).unwrap_or(now);
             session.tick(seconds, self.screen.is_ready(session.frame()));
-            ctx.request_repaint();
+        } else {
+            self.ticked = None;
         }
         if let Some(session) = self.desk.session_mut()
             && let Some(job) = session.next_look(&self.pictures)
@@ -127,6 +136,11 @@ impl Window {
             self.screen.update(ctx, session, &self.pictures);
             if let Some(job) = self.pictures.next(session) {
                 self.engine.start(job);
+            }
+            if let Some(due) = session.next_due() {
+                let is_late = !self.screen.is_ready(session.frame());
+                let wait = if is_late { 0.0 } else { due };
+                ctx.request_repaint_after(Duration::try_from_secs_f64(wait).unwrap_or(LONGEST));
             }
         }
     }
