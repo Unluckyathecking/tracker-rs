@@ -1,7 +1,7 @@
 //! The speeds beside the tape while the length is being set.
 
 use super::*;
-use eframe::egui::Rect;
+use eframe::egui::{Rect, Shape};
 
 const BOX: &str = "Other speed, in frames a second";
 
@@ -287,4 +287,18 @@ fn an_unlikely_speed_beside_the_tape_is_remarked_on() {
         person.click("Filmed at 240/s");
         assert!(!person.sees(SLOWER), "at {size}");
     }
+}
+
+/// It said "O...", which nobody can read.
+#[test]
+fn the_box_for_another_speed_says_what_it_is_for() {
+    let person = begin(LAPTOP);
+    let shapes = person.window.output().shapes.iter();
+    let hints: Vec<bool> = shapes
+        .filter_map(|clipped| match &clipped.shape {
+            Shape::Text(text) if text.galley.text() == "Other" => Some(text.galley.elided),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(hints, [false]);
 }
