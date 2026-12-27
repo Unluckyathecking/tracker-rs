@@ -6,7 +6,7 @@ use tracker_core::follow::{Circle, Follower, Run, Step, Target};
 use tracker_core::geom::Point;
 use tracker_core::image::Yuv;
 use tracker_core::project::{Clip, Project, Reason, TrackedObject};
-use tracker_core::synth::{Noise, Pose, Ramp, Scene};
+use tracker_core::synth::{Noise, Pose, Ramp, Scene, Slide};
 use tracker_core::track::{Hold, Object, Tracker};
 use tracker_core::video::{Codec, Video, encode};
 
@@ -252,6 +252,61 @@ fn a_circle_does_not_stay_with_what_stood_behind_the_ball() {
                     assert!(off < BALL / 2.0, "rods {rod}, {speed} px: {off:.0} px off");
                 }
             }
+        }
+    }
+}
+
+/// A picture in other light. What gets brighter than white is white.
+fn lit(mut image: Yuv, light: f64) -> Yuv {
+    let brightness = image.width * image.height;
+    for value in &mut image.data[..brightness] {
+        *value = (f64::from(*value) * light).round().min(255.0) as u8;
+    }
+    image
+}
+
+/// A camera sets its exposure and lamps flicker. That changes the inside of the outline as
+/// much as something else there would.
+#[test]
+fn a_change_of_light_is_no_reason_to_give_up() {
+    let lights = [1.0, 0.7, 1.05, 0.65, 1.0, 1.4, 1.4];
+    let near = |name: &str, found: Result<Point, _>, true_place: Point, radius: f64| {
+        let place = found.unwrap_or_else(|why: tracker_core::track::Miss| panic!("{name}: {why}"));
+        assert!(place.distance(true_place) < NEAR * radius, "{name}");
+    };
+    // The first is white in the brightest light. Neither moves enough to be known by it.
+    for grey in [210.0, 60.0] {
+        let scene = Scene {
+            ball: [grey, 128.0, 128.0],
+            marking: [grey, 128.0, 128.0],
+            background: [120.0, 128.0, 128.0],
+            noise: 2.0,
+            ..Scene::default()
+        };
+        let centre = Point::new(150.0, 150.0);
+        let picture = |k: usize| scene.render(Pose { centre, angle: 0.0 }, k as u64);
+        let object = Object::sized(&picture(0), centre, scene.radius);
+        let mut tracker = Tracker::new(&picture(0), object, 0.0).unwrap();
+        for (k, light) in lights.into_iter().enumerate().skip(1) {
+            let found = tracker.step(lit(picture(k), light), k as f64 / 30.0);
+            let name = format!("ball {grey}, {k}");
+            near(&name, found.map(|fix| fix.centre), centre, scene.radius);
+        }
+    }
+    for seed in [1000, 1001, 1002] {
+        let slide = Slide::new(seed);
+        let (off, radius) = slide.drag;
+        let circle = Circle::Drawn {
+            centre: slide.at(0.0) + off,
+            radius,
+        };
+        let (mut follower, _) = Follower::start_on(&slide.picture(0), 0.0, circle, 0).unwrap();
+        assert!(follower.block().is_some(), "{seed}");
+        for (k, light) in lights.into_iter().enumerate().skip(1) {
+            let found = follower.step(lit(slide.picture(k), light), k as f64 / 30.0);
+            let true_place = slide.at(k as f64) + off;
+            let name = format!("block {seed}, {k}");
+            near(&name, found.map(|mark| mark.pixel), true_place, radius);
         }
     }
 }

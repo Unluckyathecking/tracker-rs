@@ -30,7 +30,25 @@ pub struct Seen<'a> {
     pub pose: Pose,
 }
 
-/// Whether the outline holds the same thing in both pictures.
+/// How many times brighter the whole picture has become, as when a camera sets its exposure
+/// or a lamp flickers. What moves covers less than half of it, so the median leaves it out.
+fn light(before: &Yuv, now: &Yuv) -> f64 {
+    const ACROSS: usize = 32;
+    let (width, height) = (before.width, before.height);
+    let mut ratios: Vec<f64> = (0..ACROSS * ACROSS)
+        .map(|n| {
+            let [i, j] = [(n % ACROSS, width), (n / ACROSS, height)]
+                .map(|(k, size)| (2 * k + 1) * size / (2 * ACROSS));
+            let value = |image: &Yuv| f64::from(image.data[j * width + i].max(1));
+            value(now) / value(before)
+        })
+        .collect();
+    let middle = ratios.len() / 2;
+    *ratios.select_nth_unstable_by(middle, f64::total_cmp).1
+}
+
+/// Whether the outline holds the same thing in both pictures, once a change of light is
+/// taken out.
 pub fn is_same(object: &Object, block: Option<&Block>, before: &Seen, now: &Seen) -> bool {
     let shape = Shape::of(object, block, 0.0, 1.0);
     let middle = block.map_or(Point::default(), |block| block.middle);
@@ -59,10 +77,17 @@ pub fn is_same(object: &Object, block: Option<&Block>, before: &Seen, now: &Seen
             .collect::<Vec<_>>(),
     );
     let inside = shape.spots(INSIDE);
+    let light = light(before.image, now.image);
+    // Without colour the other two planes are at 128 in any light.
+    let dark = if object.plane == 0 { 0.0 } else { 128.0 };
     let changes: Vec<f64> = values(before, &inside)
         .iter()
         .zip(values(now, &inside))
-        .map(|(old, new)| (new - old).powi(2))
+        .map(|(old, new)| {
+            // Nothing gets brighter than white.
+            let expected = (dark + (old - dark) * light).min(255.0);
+            (new - expected).powi(2)
+        })
         .collect();
     mean(&changes) <= JUMP * contrast.max(1.0)
 }
