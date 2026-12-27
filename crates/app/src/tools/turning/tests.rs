@@ -73,10 +73,10 @@ fn a_wheel_keeps_counting_past_a_full_turn() {
         assert!(work.notes.is_empty(), "{:?}", work.notes);
         // It got faster, so there is an average, and it says so.
         let round = work.round.unwrap();
-        let last = 59.0 / 60.0;
-        let turns = (truth(last) - truth(0.0)).abs() / TAU;
-        assert!((round.turns - turns).abs() < 1e-9 && !round.is_steady);
-        assert!((round.period.value - last / turns).abs() < 1e-9);
+        assert_eq!((round.turns, round.is_steady), (2, Some(false)));
+        let speed = 2.5 * TAU;
+        let two = ((speed * speed + 4.0 * 3.0 * 2.0 * TAU).sqrt() - speed) / 6.0;
+        assert!((round.period.value - two / 2.0).abs() < 1e-4);
         assert!(words::about_round(&round).contains("averages"));
     }
 }
@@ -84,7 +84,7 @@ fn a_wheel_keeps_counting_past_a_full_turn() {
 #[test]
 fn a_steady_wheel_has_a_period_and_a_frequency() {
     let round = work(&wheel(|t| 3.0 * TAU * t)).round.unwrap();
-    assert!(round.is_steady);
+    assert_eq!((round.turns, round.is_steady), (2, Some(true)));
     assert!((round.frequency.value - 3.0).abs() < 1e-9);
     assert!((round.period.value - 1.0 / 3.0).abs() < 1e-9);
     // Both are out by the same part.
@@ -93,6 +93,90 @@ fn a_steady_wheel_has_a_period_and_a_frequency() {
     let [period, frequency] = words::round(&round);
     assert!(period.contains("± ") && period.ends_with(" s"), "{period}");
     assert!(frequency.ends_with(" Hz"), "{frequency}");
+}
+
+/// Angles of a ball on a string in an upright circle, fastest at the bottom, and its period.
+fn upright(start: f64, speed: f64) -> (impl Fn(f64) -> f64, f64) {
+    const STEP: f64 = 1e-5;
+    let rate = move |angle: f64| speed * (1.0 + 0.6 * angle.cos()).sqrt();
+    let mut angles = vec![start];
+    while angles.len() < 100_001 {
+        let angle = angles[angles.len() - 1];
+        angles.push(angle + STEP * rate(angle + STEP / 2.0 * rate(angle)));
+    }
+    let count = 10_000;
+    let part = TAU / f64::from(count);
+    let period = (0..count).map(|k| part / rate(f64::from(k) * part)).sum();
+    (move |t: f64| angles[(t / STEP).round() as usize], period)
+}
+
+/// Half a turn more would make the period wrong, as each half takes its own time.
+#[test]
+fn an_uneven_circle_has_the_period_of_whole_turns() {
+    for start in [0.0, 1.0, 2.0, 3.0, 4.5] {
+        let (angle, period) = upright(start, 1.5 * TAU);
+        let round = work(&wheel(angle)).round.unwrap();
+        assert_eq!((round.turns, round.is_steady), (1, None));
+        assert!(
+            (round.period.value - period).abs() < 3e-4,
+            "{round:?} {period}"
+        );
+        assert!(words::about_round(&round).contains("One turn does not show"));
+        // Every turn is like the one before, however uneven it is in itself.
+        let (angle, period) = upright(start, 3.0 * TAU);
+        let round = work(&wheel(angle)).round.unwrap();
+        assert_eq!((round.turns, round.is_steady), (2, Some(true)));
+        assert!(
+            (round.period.value - period).abs() < 3e-4,
+            "{round:?} {period}"
+        );
+    }
+}
+
+/// Errors as they are made: of each place, of the click that it was followed from, and of the
+/// click on the point.
+#[test]
+fn the_period_is_within_its_uncertainty() {
+    let mut seed = 1_u64;
+    let mut uniform = move || {
+        seed = seed
+            .wrapping_mul(6_364_136_223_846_793_005)
+            .wrapping_add(1_442_695_040_888_963_407);
+        (seed >> 11) as f64 / (1_u64 << 53) as f64
+    };
+    let mut normal = move || (0..12).map(|_| uniform()).sum::<f64>() - 6.0;
+    const TRIALS: usize = 200;
+    for run in [Some(1), None] {
+        let (mut held, mut steady) = (0, 0);
+        for trial in 0..TRIALS {
+            let start = TAU * trial as f64 / TRIALS as f64;
+            let (angle, period) = upright(start, 3.0 * TAU);
+            let mut off = |size: f64| Point::new(size * normal(), size * normal());
+            let click = 0.8;
+            let (own, noise) = if run.is_some() {
+                (click, 0.1)
+            } else {
+                (0.0, click)
+            };
+            let own = off(own);
+            let mut mark = object("Ball", run, |t| Some(at(PIVOT, angle(t)) + own));
+            for mark in mark.marks.values_mut() {
+                mark.pixel = mark.pixel + off(noise);
+                mark.cov = Cov2::round(noise);
+            }
+            let mut session = with(vec![mark]);
+            let about = About::Place {
+                at: PIVOT + off(click),
+            };
+            Settings::set_about(&mut session, Some(about)).unwrap();
+            let round = work(&session).round.unwrap();
+            let miss = (round.period.value - period).abs();
+            held += usize::from(miss <= 1.96 * round.period.sigma);
+            steady += usize::from(round.is_steady == Some(true));
+        }
+        assert!(held >= TRIALS * 92 / 100, "{run:?}: {held}");
+        assert!(steady >= TRIALS * 95 / 100, "{run:?}: {steady}");
+    }
 }
 
 #[test]
@@ -248,7 +332,11 @@ fn degrees_or_radians_as_the_student_chooses() {
     Settings::set_unit(&mut session, Unit::Radians).unwrap();
     assert_eq!(units(&session), ["rad", "rad s⁻¹", "rad s⁻²"]);
     assert!((half(&session) - PI).abs() < 1e-8);
+    // A formula made for one unit finds nothing in the other, and says so.
+    let names = |session: &Session| tool.columns(session).into_iter().map(|c| c.name);
+    let radians: Vec<String> = names(&session).collect();
     session.undo();
+    assert!(names(&session).all(|name| !radians.contains(&name)));
     assert!((half(&session) - 180.0).abs() < 1e-6);
     session.undo();
     assert!(tool.columns(&session).is_empty());

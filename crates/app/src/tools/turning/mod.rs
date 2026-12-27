@@ -160,7 +160,7 @@ fn over_the_clip(ui: &mut Ui, work: &Work) {
             say(
                 ui,
                 "A period and a frequency come once the object has gone all the way round \
-                 without turning back.",
+                 without stopping or turning back.",
                 false,
             );
         }
