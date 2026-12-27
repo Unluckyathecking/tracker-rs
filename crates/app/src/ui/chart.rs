@@ -243,7 +243,11 @@ fn plot(
     let plot = Plot::new("graph")
         .custom_x_axes(vec![time])
         .custom_y_axes(vec![value])
-        .x_grid_spacer(uniform_grid_spacer(|grid| steps(4.5 * grid.base_step_size)))
+        .x_grid_spacer(uniform_grid_spacer(move |grid| {
+            // With their unit the numbers are longer.
+            let apart = if is_low { 7.0 } else { 4.5 };
+            steps(apart * grid.base_step_size)
+        }))
         .y_grid_spacer(uniform_grid_spacer(|grid| steps(2.5 * grid.base_step_size)))
         .grid_color(p.line)
         .grid_fade(0.6)
