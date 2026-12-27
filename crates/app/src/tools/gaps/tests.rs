@@ -2,7 +2,7 @@ use super::estimate::estimate;
 use super::model::{empty, fill, gaps};
 use super::*;
 use crate::model::testing::{FRAMES, circle, opened, place, step, tracked};
-use crate::model::{Job, Opened};
+use crate::model::{Job, Opened, Unit};
 use calamine::{Reader, Xlsx, open_workbook_from_rs};
 use serde::{Deserialize, Serialize};
 use std::io::Cursor;
@@ -314,6 +314,17 @@ fn a_gap_that_is_not_safe_says_why_and_changes_nothing() {
     change(&mut ruler, |p| {
         p.calibration = p.calibration.with_marks(&marks, 0.1).unwrap().calibration;
     });
+    let mut tilted = without(&[20, 21]);
+    let corners = [
+        (100.0, 400.0),
+        (400.0, 380.0),
+        (390.0, 120.0),
+        (110.0, 100.0),
+    ];
+    let corners = corners.map(|(x, y)| Point::new(x, y));
+    tilted
+        .set_rectangle(corners, (1.0, 0.9), Unit::Metres)
+        .unwrap();
     for (mut session, why) in [
         (without(&[2, 3]), "needs at least 6 measured points"),
         (
@@ -326,6 +337,7 @@ fn a_gap_that_is_not_safe_says_why_and_changes_nothing() {
         ),
         (with(ball(far)), "This gap is too long"),
         (ruler, "marks along a ruler"),
+        (tilted, "corrected with a rectangle"),
     ] {
         let found = gaps(&session)[0];
         let (before, revision) = (session.project().clone(), session.revision());
@@ -682,4 +694,29 @@ fn intervals_hold_for_places_that_are_off_together() {
         assert!(filled > RUNS / 2, "{filled} filled with a link of {link}");
         held.check_followed(&format!("estimates in a gap with a link of {link}"));
     }
+}
+
+/// Every tenth frame is a rhythm and no hole, and one more or less is no hole either.
+#[test]
+fn only_a_break_in_the_rhythm_of_marking_by_hand_is_a_hole() {
+    let holes = |frames: &[usize]| {
+        let put = |n: &usize| (*n, Mark::by_hand(*n as f64 / 60.0, place(*n), 12.0));
+        super::model::passed_over(&with(ball(frames.iter().map(put))))
+    };
+    assert!(holes(&[0, 10, 20, 30]).is_empty());
+    assert!(holes(&[0, 10, 21, 30]).is_empty());
+    assert!(holes(&[0]).is_empty());
+    assert!(holes(&[]).is_empty());
+    assert_eq!(holes(&[0, 1, 2, 4, 5]), [(3, 3)]);
+    assert_eq!(holes(&[0, 1, 9]), [(2, 8)]);
+    // Every frame without a point is named, whatever the rhythm.
+    assert_eq!(holes(&[0, 5, 10, 25, 30]), [(11, 24)]);
+    assert_eq!(holes(&[0, 5, 10, 15, 23, 28]), [(16, 22)]);
+    // Two holes with one point between them.
+    assert_eq!(holes(&[0, 1, 2, 3, 7, 11, 12, 13]), [(4, 6), (8, 10)]);
+    // From some frame on only every fifth was marked, or was until then.
+    assert!(holes(&[0, 2, 4, 6, 11, 16, 21]).is_empty());
+    assert!(holes(&[0, 2, 4, 6, 11, 16]).is_empty());
+    assert!(holes(&[0, 5, 10, 12, 14, 16]).is_empty());
+    assert_eq!(holes(&[0, 2, 4, 6, 11, 16, 31, 36, 41]), [(17, 30)]);
 }

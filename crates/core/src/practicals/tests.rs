@@ -74,8 +74,7 @@ fn work_out(project: &Project, model: Model, axis: Axis) -> Result<Found, String
         between: None,
     };
     let fit = analysis.fit(choice).unwrap();
-    let turned = project.calibration.angle;
-    free_fall::PRACTICAL.work_out(&analysis, choice, &fit, None, turned)
+    free_fall::PRACTICAL.work_out(&analysis, choice, &fit, None, &project.calibration)
 }
 
 #[test]
@@ -162,6 +161,7 @@ fn a_swing_of_unknown_width_can_be_compared_with_nothing() {
         typed: Some(0.5),
         reach,
         turned: 0.0,
+        along_rectangle: false,
     };
     for reach in [None, Some(0.5), Some(0.8)] {
         let check = (pendulum::PRACTICAL.check)(&seen(reach));
@@ -170,6 +170,32 @@ fn a_swing_of_unknown_width_can_be_compared_with_nothing() {
     }
     let check = (pendulum::PRACTICAL.check)(&seen(Some(0.05)));
     assert!(!check.is_unsure && check.remarks.is_empty(), "{check:?}");
+}
+
+/// Its axes may lie on a slope while their angle is 0.
+#[test]
+fn along_a_rectangle_g_needs_its_height_straight_up() {
+    let mut project = fallen("m", 4.0, 0.0);
+    let line = work_out(&project, Model::Parabola, Axis::Y).unwrap();
+    let corners = [
+        (100.0, 400.0),
+        (400.0, 400.0),
+        (400.0, 100.0),
+        (100.0, 100.0),
+    ];
+    let corners = corners.map(|(x, y)| Point::new(x, y));
+    project.calibration = project
+        .calibration
+        .with_rectangle(corners, (3.0, 3.0))
+        .unwrap()
+        .calibration;
+    let found = work_out(&project, Model::Parabola, Axis::Y).unwrap();
+    assert!((found.value - 9.81).abs() < 1e-3, "{found:?}");
+    assert!(found.remarks[0].contains("only if its height"), "{found:?}");
+    // The clicks on the corners are in the ±, and clips share them.
+    let from_corners = (found.own.powi(2) - line.own.powi(2)).sqrt() / found.value;
+    assert!((0.002..0.01).contains(&from_corners), "{found:?} {line:?}");
+    assert_eq!(found.shared, None);
 }
 
 /// Such marks correct the lens, and no one fraction tells what that leaves wrong. Clips
@@ -191,7 +217,7 @@ fn what_marks_along_a_ruler_leave_wrong_is_not_told_apart_in_a_period_either() {
         .collect();
     let mass = Some(Measured::new(0.2, 0.01));
     let found = |analysis: &Analysis| {
-        let found = spring::PRACTICAL.work_out(analysis, choice, &fit, mass, 0.0);
+        let found = spring::PRACTICAL.work_out(analysis, choice, &fit, mass, &project.calibration);
         found.unwrap()
     };
     let line = found(&analysis);

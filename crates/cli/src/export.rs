@@ -4,6 +4,7 @@
 //! computer. The marks are enough.
 
 use crate::output::{name, note, print, shown};
+use crate::picture_file::{PictureOptions, need_two_names};
 use crate::table_file::TableOptions;
 use crate::{parse, report};
 use anyhow::{Context, Result, anyhow, bail, ensure};
@@ -24,10 +25,16 @@ pub struct Options {
     object_number: Option<usize>,
     #[command(flatten)]
     table: TableOptions,
+    #[command(flatten)]
+    picture: PictureOptions,
 }
 
 pub fn run(options: &Options) -> Result<()> {
     let file = options.table.file()?;
+    let picture = options.picture.file()?;
+    if let (Some(table), Some(picture)) = (&file, &picture) {
+        need_two_names(table, picture)?;
+    }
     let project = open(options)?;
     let object = choose(&project, options)?;
     let analysis = project.analyse(object)?;
@@ -36,6 +43,7 @@ pub fn run(options: &Options) -> Result<()> {
         "There are no positions to use for {}. Track it first.",
         quoted(&object.name)
     );
+    report::notes(analysis.speed_doubt.as_slice());
     report::notes(&analysis.notes);
     report::notes(&[analysis.about_uncertainties()]);
     let (curve, table) = match object.fit.map(|choice| report::curve(&analysis, choice)) {
@@ -53,15 +61,27 @@ pub fn run(options: &Options) -> Result<()> {
             (String::new(), analysis.table())
         }
     };
-    let Some(file) = file else {
+    if let Some(file) = &file {
+        file.write(&table, &origin(&project, object))?;
+    }
+    if let Some(picture) = &picture {
+        let name = match project.objects.len() {
+            1 => "",
+            _ => &object.name,
+        };
+        // The numbers are worth having without it.
+        let drawn = picture.write(&analysis, name, object.fit);
+        print(&curve)?;
+        return drawn;
+    }
+    if file.is_none() {
         // Only the table, so that it can go straight into another program.
         if !curve.is_empty() {
             note(curve.trim_end());
         }
         report::notes(&table.column_notes());
         return print(&report::piped(&table));
-    };
-    file.write(&table, &origin(&project, object))?;
+    }
     print(&curve)
 }
 

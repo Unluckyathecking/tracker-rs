@@ -193,11 +193,13 @@ impl Session {
         Said {
             numbers: vec![
                 number("Area", area, &unit(seconds)),
-                number("Average", average, &unit(seconds - 1)),
+                number("Average over time", average, &unit(seconds - 1)),
             ],
             about: vec![
                 about.into(),
-                "The average is the area divided by the time.".into(),
+                "The average over time is the area divided by the time. A mean counts every \
+                 point once, so it can differ."
+                    .into(),
             ],
             ..Said::default()
         }

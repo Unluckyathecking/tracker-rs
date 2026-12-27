@@ -65,7 +65,7 @@ fn check_velocity(session: &Session, part: Part) {
     let seconds = time(part.last) - time(part.first);
     check(session, part, "Gradient", -9.81, "m s⁻²");
     check(session, part, "Area", moved, "m");
-    check(session, part, "Average", moved / seconds, "m s⁻¹");
+    check(session, part, "Average over time", moved / seconds, "m s⁻¹");
 }
 
 fn remarks(session: &Session, part: Part) -> Vec<String> {
@@ -101,7 +101,7 @@ fn an_acceleration_gives_the_change_in_velocity() {
     let session = thrown(Kind::Acceleration, Way::Up);
     let part = Part::between(10, 40);
     check(&session, part, "Area", -9.81 * 0.5, "m s⁻¹");
-    check(&session, part, "Average", -9.81, "m s⁻²");
+    check(&session, part, "Average over time", -9.81, "m s⁻²");
     let read = session.read(part).unwrap();
     assert_eq!(read.numbers.len(), 2, "{read:?}");
 }
@@ -170,7 +170,7 @@ fn an_average_counts_seconds_and_not_points() {
     let dots = dots.iter().filter(|dot| (2..=56).contains(&dot.frame));
     let values: Vec<f64> = dots.map(|dot| dot.value).collect();
     let mean = values.iter().sum::<f64>() / values.len() as f64;
-    let (average, half, _) = number_in(&session, part, "Average");
+    let (average, half, _) = number_in(&session, part, "Average over time");
     assert!((average - mean).abs() > 5.0 * half, "{average} {mean}");
 }
 
@@ -226,7 +226,7 @@ fn numbers_are_in_the_unit_of_the_graph() {
         for (name, truth, of) in [
             ("Gradient", -9.81, " s⁻²"),
             ("Area", moved, ""),
-            ("Average", moved / time(35), " s⁻¹"),
+            ("Average over time", moved / time(35), " s⁻¹"),
         ] {
             let (value, half, told) = number_in(&velocity, part, name);
             assert!((value - truth * one).abs() <= half, "{name}: {value}");

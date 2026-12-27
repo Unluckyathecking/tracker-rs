@@ -1,6 +1,7 @@
 //! The bar at the top: the steps, undo, and the menu.
 
 use super::dialogs::Dialog;
+use super::save_graph;
 use super::signs::{self, Sign};
 use super::theme::{is_short, on_header, palette, tighten};
 use super::toolbox::Toolbox;
@@ -18,6 +19,9 @@ use tracker_core::export::FORMATS;
 /// Below this width there is room for the steps only.
 const ROOMY: f32 = 900.0;
 
+/// Below this width the names on the buttons need all the room there is.
+const NARROW: f32 = 560.0;
+
 pub fn show(ui: &mut Ui, desk: &mut Desk, dialog: &mut Option<Dialog>, tools: &mut Toolbox) {
     let frame = Frame::new()
         .fill(palette(ui).header)
@@ -27,6 +31,10 @@ pub fn show(ui: &mut Ui, desk: &mut Desk, dialog: &mut Option<Dialog>, tools: &m
         .show_separator_line(false)
         .show(ui, |ui| {
             on_header(ui);
+            if ui.available_width() < NARROW {
+                // Or the buttons on the right would cover the last step.
+                ui.spacing_mut().button_padding.x = 4.0;
+            }
             ui.horizontal(|ui| {
                 if ui.available_width() > ROOMY || desk.session_mut().is_none() {
                     let name = RichText::new(NAME).size(17.0);
@@ -37,7 +45,7 @@ pub fn show(ui: &mut Ui, desk: &mut Desk, dialog: &mut Option<Dialog>, tools: &m
                     steps(ui, desk);
                 }
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    menu(ui, desk, dialog);
+                    menu(ui, desk, dialog, tools);
                     undo(ui, desk);
                     if desk.session_mut().is_some() && tools_button(ui) {
                         tools.open();
@@ -118,13 +126,17 @@ fn tools_button(ui: &mut Ui) -> bool {
 }
 
 fn notice(ui: &mut Ui, desk: &Desk) {
+    // Less would not hold a word.
+    if ui.available_width() < 40.0 {
+        return;
+    }
     if let Some(notice) = &desk.notice {
         let text = RichText::new(notice).small().color(palette(ui).header_weak);
         ui.add(Label::new(text).truncate());
     }
 }
 
-fn menu(ui: &mut Ui, desk: &mut Desk, dialog: &mut Option<Dialog>) {
+fn menu(ui: &mut Ui, desk: &mut Desk, dialog: &mut Option<Dialog>, tools: &mut Toolbox) {
     // Reset what `on_header` changed, inside the menu.
     let style = ui.ctx().style_of(ui.ctx().theme());
     let button = Button::new("").min_size(ui.spacing().interact_size);
@@ -139,6 +151,7 @@ fn menu(ui: &mut Ui, desk: &mut Desk, dialog: &mut Option<Dialog>) {
         }
         ui.set_min_width(210.0);
         files(ui, desk);
+        graph(ui, desk, tools);
         if let Some(report) = desk.report() {
             let about = Button::new(format!("What came from {}…", report.file)).truncate();
             if ui.add(about).clicked() {
@@ -193,6 +206,18 @@ fn files(ui: &mut Ui, desk: &mut Desk) {
             }
         });
     });
+}
+
+fn graph(ui: &mut Ui, desk: &mut Desk, tools: &mut Toolbox) {
+    let can_save = desk
+        .session_mut()
+        .is_some_and(|session| save_graph::is_possible(session));
+    let shown = ui.add_enabled_ui(can_save, |ui| {
+        ui.menu_button(save_graph::NAME, save_graph::choices).inner
+    });
+    if let Some(Some(wish)) = shown.inner {
+        save_graph::grant(wish, ui.ctx(), desk, tools);
+    }
 }
 
 /// The line has done its work once there is a graph, and may be in the way.

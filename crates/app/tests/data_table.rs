@@ -4,7 +4,7 @@ mod balls;
 #[allow(dead_code, reason = "not every test needs all that a person can do")]
 mod person;
 
-use eframe::egui::{Event, Key, Modifiers, OutputCommand, Pos2, Rect, Role};
+use eframe::egui::{Event, Key, Modifiers, OutputCommand, Pos2, Rect, Role, Shape};
 use egui_kittest::kittest::{AccessKitNode, NodeT, Queryable};
 use person::sample::graph_the_sample;
 use person::{LAPTOP, LAPTOP_AT_200, Person, SMALLEST};
@@ -143,6 +143,19 @@ fn what_no_uncertainty_covers_stays_in_sight() {
         for _ in 0..2 {
             let first = told.split('.').next().unwrap();
             assert!(person.sees(first), "{first} at {size}");
+            // In a short window the notes are closed at first, and nothing cuts this off.
+            let is_closed = !person.sees("Numbers are rounded here");
+            if is_closed {
+                let mut shapes = person.window.output().shapes.iter();
+                let is_whole = shapes.any(|clipped| match &clipped.shape {
+                    Shape::Text(text) if text.galley.text().contains(first) => {
+                        let bottom = text.pos.y + text.galley.rect.bottom();
+                        bottom <= clipped.clip_rect.bottom() + 1.0
+                    }
+                    _ => false,
+                });
+                assert!(is_whole, "{first} is cut off at {size}");
+            }
             person.click("Notes");
         }
     }

@@ -199,5 +199,10 @@ pub fn is_short(ui: &Ui) -> bool {
     ui.ctx().content_rect().height() < SHORT
 }
 
+/// Whether the window is short, and too narrow for words beside a row of buttons as well.
+pub fn is_small(ui: &Ui) -> bool {
+    is_short(ui) && ui.ctx().content_rect().width() < 600.0
+}
+
 /// The size of a button that matters.
 pub const BIG_BUTTON: Vec2 = vec2(0.0, 34.0);

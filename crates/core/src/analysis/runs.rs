@@ -7,6 +7,7 @@ use crate::geom::Cov2;
 use crate::kinematics::{
     NOISE_WINDOW, Sample, Vector, differentiate_followed, differentiate_runs, is_usable,
 };
+use crate::measure::is_in_view;
 use crate::project::{Mark, Project, TrackedObject};
 use std::collections::BTreeMap;
 
@@ -81,7 +82,9 @@ pub(super) fn used(project: &Project, object: &TrackedObject, mapping: &Mapping)
             cov: mapping.covariance(mark.pixel, mark.cov),
         };
         // Later steps drop what they cannot use, which would shift the rows.
-        if is_usable(&sample) && sample.time > latest {
+        // Past the horizon of a tilted plane, a place would only seem to be somewhere.
+        let is_seen = is_in_view(mapping, mark.pixel);
+        if is_seen && is_usable(&sample) && sample.time > latest {
             latest = sample.time;
             points.push(Point {
                 frame,

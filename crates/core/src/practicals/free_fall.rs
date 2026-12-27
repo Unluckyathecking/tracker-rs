@@ -10,6 +10,10 @@ const TURNED: f64 = 0.04;
 /// Turned further than this, the axes are not meant to stand upright at all.
 const FAR: f64 = 1.0;
 
+/// Nothing in the picture shows it, and on a slope the angle of the axes is 0 too.
+const ALONG_RECTANGLE: &str = "The axes run along the rectangle. This is g only if its height \
+    is straight up.";
+
 pub const PRACTICAL: Practical = Practical {
     key: "free fall",
     name: "g by free fall",
@@ -51,14 +55,15 @@ fn check(seen: &Seen<'_>) -> Check {
         },
         is_unsure: is_far,
         cause: "The axes are turned, and y may not be straight up.",
-        remarks: is_turned
-            .then(|| {
-                format!(
-                    "The axes are turned by {:.0}°. This is g only if y is straight up.",
-                    seen.turned.to_degrees()
-                )
-            })
-            .into_iter()
-            .collect(),
+        remarks: if is_turned {
+            vec![format!(
+                "The axes are turned by {:.0}°. This is g only if y is straight up.",
+                seen.turned.to_degrees()
+            )]
+        } else if seen.along_rectangle {
+            vec![ALONG_RECTANGLE.into()]
+        } else {
+            Vec::new()
+        },
     }
 }

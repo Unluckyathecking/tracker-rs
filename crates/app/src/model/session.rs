@@ -3,6 +3,7 @@
 mod another;
 mod asking;
 mod by_hand;
+mod camera;
 mod change;
 mod estimated;
 mod following;
@@ -10,6 +11,7 @@ mod kept;
 mod length;
 mod line;
 mod objects;
+mod picture;
 mod play;
 mod range;
 mod settings;
@@ -36,10 +38,11 @@ use tracker_core::project::{Axis, FitChoice, Project, TrackedObject};
 const LOST: &str = "The object was not found in the last";
 
 pub(super) use another::Next;
+pub use camera::Corrected;
 pub use estimated::{Estimated, Estimates};
 pub use following::Trouble;
 pub use kept::LOOKS;
-pub use length::End;
+pub use length::{End, LineBefore};
 pub use objects::Listed;
 
 /// The steps after opening a video, in order.

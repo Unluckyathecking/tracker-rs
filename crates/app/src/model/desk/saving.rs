@@ -1,9 +1,9 @@
-//! Saving the open clip and its table, and what may not have been saved.
+//! Saving the open clip, its table and its graph, and what may not have been saved.
 
 use super::{Desk, Job, LATER, Request, Saving, TOO_LATE, Version, name};
 use crate::model::Placed;
 use std::path::PathBuf;
-use tracker_core::export::{FORMATS, Format};
+use tracker_core::export::{FORMATS, Format, PICTURES, Picture, PictureFormat};
 use tracker_core::project::Project;
 
 impl Desk {
@@ -111,6 +111,42 @@ impl Desk {
         }
     }
 
+    /// Ask where to save this picture of the graph.
+    pub fn ask_where_to_put(&mut self, picture: Picture, format: &'static PictureFormat) {
+        self.asked_pictures += 1;
+        let number = self.asked_pictures;
+        self.pictures.push((number, Box::new(picture)));
+        self.request(Request::AskWhereToPutPicture(format, number));
+    }
+
+    /// Save the picture with this number as the format that the name ends with, or else as
+    /// the usual one.
+    pub fn save_picture_to(&mut self, number: u64, to: PathBuf) {
+        let place = self.pictures.iter().position(|(n, _)| *n == number);
+        let picture = place.map(|place| self.pictures.swap_remove(place).1);
+        self.forget_pictures();
+        if let Some(picture) = picture {
+            let format = PictureFormat::of(&to).unwrap_or(&PICTURES[0]);
+            self.jobs.push(Job::SavePicture {
+                picture,
+                format,
+                to,
+            });
+            self.writing.push_back(None);
+        }
+    }
+
+    /// There is one dialog at a time. Once it is answered, only those still to be asked
+    /// about can get a name.
+    fn forget_pictures(&mut self) {
+        let requests = &self.requests;
+        let is_to_ask = |number| {
+            let is_it = |request: &Request| matches!(request, Request::AskWhereToPutPicture(_, n) if *n == number);
+            requests.iter().any(is_it)
+        };
+        self.pictures.retain(|(number, _)| is_to_ask(*number));
+    }
+
     /// Nothing was written, and this is why. A question about unsaved work stays open.
     pub fn refuse_to_save(&mut self, why: String) {
         if std::mem::take(&mut self.asks_where) && !self.is_being_saved() {
@@ -135,6 +171,7 @@ impl Desk {
 
     /// The user closed a file dialog without choosing.
     pub fn nothing_chosen(&mut self) {
+        self.forget_pictures();
         if self.has_to_ask_where() {
             return;
         }

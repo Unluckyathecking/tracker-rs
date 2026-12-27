@@ -5,7 +5,7 @@ use super::remarks::Headline;
 use super::shown::Shown;
 use super::speed::Other;
 use super::touch::Drag;
-use crate::model::{Aim, Pictures, Session, for_screen};
+use crate::model::{Aim, LineBefore, Pictures, Session, for_screen};
 use eframe::egui::{
     ColorImage, Context, Event, Key, Pos2, Rect, TextureHandle, TextureId, TextureOptions, Vec2,
     vec2,
@@ -30,6 +30,9 @@ pub struct Screen {
     pub aim: Option<Aim>,
     /// The first end of a line, while the second is being chosen.
     pub first_end: Option<Point>,
+    /// What there was before the first end of a line was clicked. It comes back if no line
+    /// is drawn.
+    pub line_before: Option<LineBefore>,
     /// The room that the picture had when it was last drawn.
     pub room: Option<Rect>,
     /// Where on the video the line is held, while it is moved as a whole.

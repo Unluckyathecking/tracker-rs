@@ -225,9 +225,9 @@ impl Now {
         let own = guide.own(practical);
         let curve = curve(session, practical);
         let typed = own.measured().filter(|_| practical.typed.is_some());
-        let turned = session.project().calibration.angle;
+        let calibration = &session.project().calibration;
         let found = curve.map(|(choice, fit)| {
-            practical.work_out(session.analysis(), choice, fit, typed, turned)
+            practical.work_out(session.analysis(), choice, fit, typed, calibration)
         });
         let misses = curve.is_some_and(|(choice, fit)| {
             let main = crate::model::main_parameter(choice.model);
@@ -285,7 +285,8 @@ impl Now {
             return Err("Several clips can be averaged only if each has one object.".into());
         }
         let shared = found.shared.ok_or(
-            "The length was set with marks along a ruler. Such clips cannot be averaged yet.",
+            "The picture is corrected with a rectangle, a straight edge or marks along a ruler. \
+             Such clips cannot be averaged yet.",
         )?;
         let warnings = session.warnings().into_iter().chain(found.remarks.clone());
         let kept = Kept {

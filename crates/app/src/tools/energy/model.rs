@@ -6,8 +6,9 @@ use crate::model::{Session, Unit};
 use serde::{Deserialize, Serialize};
 use std::f64::consts::TAU;
 use tracker_core::analysis::{Quantity, Row};
+use tracker_core::calibration::{Calibration, Scale};
 use tracker_core::expr::Expr;
-use tracker_core::geom::Measured;
+use tracker_core::geom::{Measured, Point};
 use tracker_core::stats::calculate;
 use tracker_core::table::{Column, Value};
 
@@ -43,6 +44,9 @@ pub struct Mass {
 pub struct Upright {
     /// Of the axes when it was said.
     pub angle: f64,
+    /// The corners of the rectangle that they ran along then.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub along: Option<[Point; 4]>,
     pub is_up: bool,
 }
 
@@ -103,12 +107,14 @@ impl Settings {
     }
 
     /// Whether y counts as the height. Turned axes may follow a slope, or put right a
-    /// camera that was held at an angle, and only the user knows which.
+    /// camera that was held at an angle, and only the user knows which. So may a rectangle.
     pub fn is_upright(&self, session: &Session) -> bool {
-        let angle = session.project().calibration.angle;
+        let calibration = &session.project().calibration;
         match self.upright {
-            Some(said) if said.angle == angle => said.is_up,
-            _ => !is_turned(angle),
+            Some(said) if said.angle == calibration.angle && said.along == along(calibration) => {
+                said.is_up
+            }
+            _ => goes_without_saying(calibration),
         }
     }
 
@@ -118,9 +124,13 @@ impl Settings {
 
     pub fn set_upright(session: &mut Session, is_up: bool) -> Result<(), String> {
         let mut settings = Self::of(session)?;
-        let angle = session.project().calibration.angle;
+        let calibration = &session.project().calibration;
         // Only what would not go without saying.
-        settings.upright = (is_up == is_turned(angle)).then_some(Upright { angle, is_up });
+        settings.upright = (is_up != goes_without_saying(calibration)).then(|| Upright {
+            angle: calibration.angle,
+            along: along(calibration),
+            is_up,
+        });
         settings.save(session, "which way is up")
     }
 
@@ -200,6 +210,19 @@ impl Settings {
         self.masses.extend(mass);
         self.save(session, "mass of an object")
     }
+}
+
+/// The corners of the rectangle that the axes run along, if there is one.
+fn along(calibration: &Calibration) -> Option<[Point; 4]> {
+    match calibration.scale {
+        Some(Scale::Rectangle { corners, .. }) => Some(corners),
+        Some(Scale::Line { .. }) | None => None,
+    }
+}
+
+/// Whether y is up as long as nobody says otherwise.
+fn goes_without_saying(calibration: &Calibration) -> bool {
+    !is_turned(calibration.angle) && !calibration.has_rectangle()
 }
 
 fn is_turned(angle: f64) -> bool {

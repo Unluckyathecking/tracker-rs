@@ -30,6 +30,10 @@ fn naming(title: &str, name: &str) -> String {
 }
 
 const HAS_POINT: &str = "This frame has its point.";
+const PUT_AGAIN: &str = "Click to put it again, or move it with the arrow keys.";
+const FIRST_POINT: &str = "Click the middle of the object.";
+const EACH_CLICK: &str = "Each click puts a point and moves on to the next frame to mark.";
+const NEXT_POINT: &str = "Click where the object is now.";
 
 /// What to do now, and a few words of help with it.
 fn plain_words(session: &Session, screen: &Screen) -> (String, String) {
@@ -48,12 +52,26 @@ fn plain_words(session: &Session, screen: &Screen) -> (String, String) {
         return own(title, hint);
     }
     match (session.aim(), session.trouble()) {
+        (Aim::Length, _)
+            if screen.first_end.is_some()
+                && screen.line_before.is_some_and(|before| before.waits())
+                && session.takes_length_by_click() =>
+        {
+            own(
+                "Click the other end of a new line.",
+                "Did you mean the object? Press Escape, and type the length of your line first.",
+            )
+        }
         (Aim::Length, _) if screen.first_end.is_some() => {
             own("Click the other end.", "Or drag from one end to the other.")
         }
         (Aim::Length, _) if session.drops_marks() => own(
             "How long is it really?",
             "The marks on the old line go with it. They no longer correct the picture.",
+        ),
+        (Aim::Length, _) if session.drops_rectangle() => own(
+            "How long is it really?",
+            "This line replaces your rectangle. A tilted camera is no longer corrected, and the axes are level again.",
         ),
         (Aim::Length, _) if session.takes_length_by_click() => own(
             "How long is it really?",
@@ -76,6 +94,10 @@ fn plain_words(session: &Session, screen: &Screen) -> (String, String) {
                 "To draw a new line, start away from this one.",
             ),
         },
+        (Aim::Length, _) if session.project().calibration.has_rectangle() => own(
+            "Lengths come from your rectangle.",
+            "To use a line instead, drag along something. A tilted camera is then no longer corrected.",
+        ),
         (Aim::Length, _) if session.clip.sample => own(
             "Drag along the 1 m rule, from one end to the other.",
             "In your own clip, use anything whose length you know.",
@@ -118,25 +140,29 @@ fn plain_words(session: &Session, screen: &Screen) -> (String, String) {
 /// Why marking by hand is now the button to press.
 const STUCK: &str = "That click found no more points. Mark the rest by hand.";
 
+/// All that [`marking`] can say, with more points than most clips have frames.
+pub fn while_marking() -> [(String, String); 3] {
+    let own = |title: &str, hint: String| (title.to_owned(), hint);
+    [
+        own(FIRST_POINT, EACH_CLICK.into()),
+        own(HAS_POINT, PUT_AGAIN.into()),
+        own(NEXT_POINT, go_on(10_000)),
+    ]
+}
+
+fn go_on(points: usize) -> String {
+    format!("{} Arrow keys move the last one.", so_far(points))
+}
+
 fn marking(session: &Session) -> (String, String) {
     let marks = &session.object().marks;
     let points = session.points_used();
     let (title, hint) = if points == 0 {
-        (
-            "Click the middle of the object.",
-            "Each click puts a point and moves on to the next frame to mark.".into(),
-        )
+        (FIRST_POINT, EACH_CLICK.into())
     } else if marks.contains_key(&session.frame()) {
-        (
-            HAS_POINT,
-            "Click to put it again, or move it with the arrow keys.".into(),
-        )
+        (HAS_POINT, PUT_AGAIN.into())
     } else {
-        let points = so_far(points);
-        (
-            "Click where the object is now.",
-            format!("{points} Arrow keys move the last one."),
-        )
+        (NEXT_POINT, go_on(points))
     };
     (title.into(), hint)
 }

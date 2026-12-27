@@ -16,7 +16,7 @@ const GAP: f32 = 3.0;
 const PADDING: f32 = 4.0;
 
 /// The width of the box for another speed.
-const BOX: f32 = 42.0;
+const BOX: f32 = 46.0;
 
 /// Returns whether they are there. They are not if that leaves less than `rest`.
 pub fn show(ui: &mut Ui, session: &mut Session, screen: &mut Screen, rest: f32) -> bool {
@@ -111,7 +111,7 @@ fn another(ui: &mut Ui, session: &mut Session, screen: &mut Screen, is_chosen: b
     let field = field(ui, &mut other, |text| {
         text.font(TextStyle::Small)
             .hint_text("Other")
-            .desired_width(BOX - 2.0 * PADDING)
+            .desired_width(BOX)
             .margin(vec2(PADDING, 2.0))
     });
     let field = field.accessible_name("Other speed, in frames a second");
