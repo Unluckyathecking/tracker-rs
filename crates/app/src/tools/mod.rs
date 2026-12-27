@@ -82,6 +82,7 @@ mod film;
 mod gaps;
 mod gradient;
 mod predict;
+mod guide;
 mod protractor;
 mod repeats;
 mod statistics;
@@ -101,6 +102,7 @@ pub fn all() -> Vec<Box<dyn Plugin>> {
         Box::<gaps::Gaps>::default(),
         Box::<gradient::Gradient>::default(),
         Box::<predict::Predict>::default(),
+        Box::<guide::Guided>::default(),
         Box::<protractor::Protractor>::default(),
         Box::<repeats::RepeatRuns>::default(),
         Box::<statistics::Statistics>::default(),

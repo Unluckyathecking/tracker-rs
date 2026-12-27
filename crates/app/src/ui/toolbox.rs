@@ -2,7 +2,7 @@
 
 use super::canvas::Canvas;
 use super::on_graph::{GraphCanvas, dragged};
-use super::plugin::{GraphLine, Plugin, Touch};
+use super::plugin::{CallBack, GraphLine, Plugin, Touch};
 use super::screen::Screen;
 use super::theme::palette;
 use super::view::View;
@@ -86,6 +86,15 @@ impl Toolbox {
         let tool = self.in_hand(session)?;
         let hint = tool.why_not(session).unwrap_or_else(|| tool.hint(session));
         Some((tool.name().into(), hint))
+    }
+
+    /// The tool that waits for the user to come back to it, and its button.
+    pub fn calls_back(&self, session: &Session) -> Option<(&'static str, CallBack)> {
+        if session.in_hand().is_some() || !session.is_settled() {
+            return None;
+        }
+        let mut tools = self.tools.iter();
+        tools.find_map(|tool| Some((tool.key(), tool.calls_back(session)?)))
     }
 
     pub fn takes_touches(&self, session: &Session) -> bool {

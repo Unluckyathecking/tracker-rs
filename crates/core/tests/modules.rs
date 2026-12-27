@@ -49,6 +49,7 @@ const CORE: Rules = Rules {
         "follow",
         "table",
         "analysis",
+        "practicals",
         "export",
     ],
     exceptions: &[],

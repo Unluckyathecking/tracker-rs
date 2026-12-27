@@ -39,6 +39,15 @@ pub struct GraphLine {
     pub points: Vec<[f64; 2]>,
 }
 
+/// A button beside what to do next that takes a tool up again.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct CallBack {
+    pub name: &'static str,
+    pub hint: &'static str,
+    /// Whether it is the obvious next thing to press.
+    pub is_next: bool,
+}
+
 /// A tool. It is made anew for each clip, so its own fields are for what may be
 /// forgotten, such as half a line. What has to be saved and undone goes into the
 /// project with [`Session::set_part`].
@@ -70,6 +79,12 @@ pub trait Plugin {
 
     /// Something else has the clicks now. Forget anything half done.
     fn leave(&mut self, _session: &mut Session) {}
+
+    /// For a tool that sends the user elsewhere to do something, and waits for them to come
+    /// back. Asked while no tool is in use.
+    fn calls_back(&self, _session: &Session) -> Option<CallBack> {
+        None
+    }
 
     /// What to do next, shown above the video while it is in use.
     fn hint(&self, _session: &Session) -> String {

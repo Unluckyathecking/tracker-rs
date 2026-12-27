@@ -1,6 +1,5 @@
 //! Repeat runs: the next clip with the same settings, and the average of them all.
 
-mod average;
 mod model;
 mod words;
 
