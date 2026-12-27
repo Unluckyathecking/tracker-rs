@@ -37,6 +37,7 @@ Each module may use those above it in this table, and none below it.
 | `stats` | Statistics, gradients, areas and calculated columns |
 | `fit` | The standard curves, with an uncertainty on each number |
 | `custom` | Fits a curve that a person types |
+| `predict` | The motion that a person's own formulas give, and how far it is from the points |
 | `spectrum` | The frequencies in a quantity |
 | `light` | How bright parts of a picture are, and spectra |
 | `project` | Everything set and measured for one video, and its file |

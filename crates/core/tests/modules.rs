@@ -39,6 +39,7 @@ const CORE: Rules = Rules {
         "stats",
         "fit",
         "custom",
+        "predict",
         "spectrum",
         "light",
         "project",
