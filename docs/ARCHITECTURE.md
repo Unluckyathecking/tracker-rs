@@ -34,9 +34,10 @@ Each module may use those above it in this table, and none below it.
 | `kinematics` | Speed and acceleration from positions at uneven times |
 | `gaps` | Estimates of where an object was while it was not found |
 | `bodies` | Centre of mass, collisions, turning and vectors |
-| `stats` | Statistics, gradients, areas and calculated columns |
+| `stats` | Statistics, averages of runs, gradients, areas and calculated columns |
 | `fit` | The standard curves, with an uncertainty on each number |
 | `custom` | Fits a curve that a person types |
+| `predict` | The motion that a person's own formulas give, and how far it is from the points |
 | `spectrum` | The frequencies in a quantity |
 | `light` | How bright parts of a picture are, and spectra |
 | `project` | Everything set and measured for one video, and its file |
@@ -46,6 +47,7 @@ Each module may use those above it in this table, and none below it.
 | `follow` | Follows an object through a video and records it in the project |
 | `table` | Columns of results, with units and rounding |
 | `analysis` | The motion of one object of a project: its rows, notes, doubts, fits and table |
+| `practicals` | School practicals: what to do at each step, and the result with its uncertainty |
 | `export` | A table or graph as text, a workbook or a picture |
 
 [`modules.rs`](../crates/core/tests/modules.rs) checks this order, that of the window's modules, and which crate uses which. It allows no exceptions.
@@ -60,12 +62,13 @@ The core must also build for a browser, which has no threads, files or other pro
 | --- | --- | --- |
 | `model` | What the window knows, and how each action changes it. It does not draw, read files, start threads or decode | the core |
 | `ui` | Draws the model and passes on what the user does. It never waits | `model` |
-| `tools` | The tools behind the "Tools" button, each in a folder of its own | `model`, and what `ui/mod.rs` hands out for tools: `Plugin` and `Touch`, `Canvas`, `Grip` and `GraphCanvas`, `theme`, and `Headline`, `say`, `unbroken` and `fits` for text |
+| `tools` | The tools behind the "Tools" button, each in a folder of its own | `model`, and what `ui/mod.rs` hands out for tools: `Plugin`, `CallBack` and `Touch`, `Canvas`, `Grip`, `GraphCanvas` and `GraphLine`, `theme`, `main_button`, and `Headline`, `say`, `unbroken` and `fits` for text, and `dashed` for lines |
 | `native` | Files, threads and ffmpeg | all of them |
 
 - `Desk` holds what is open and what is being saved. `Session` is the open clip and its project.
 - The model asks for slow work with a `Job`. `native` does it through the `Engine` trait and sends back `News`.
 - A tool implements `Plugin` in `ui/plugin.rs`. `ui` knows tools only through that trait. `native` gives the list `tools::all` to `Window::with_tools`. Nothing outside `tools/` may name a tool, and `tools/mod.rs` may not hand out a part of one.
+- A tool that sends the user elsewhere, as the guide does, can ask with `Plugin::calls_back` for a button in the strip above the video that leads back.
 
 ## From clip to graph
 

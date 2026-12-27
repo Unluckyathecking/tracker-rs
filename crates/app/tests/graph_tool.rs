@@ -10,7 +10,7 @@ use person::{LAPTOP, LAPTOP_AT_200, Person, SMALLEST};
 use std::sync::Arc;
 use tracker_app::model::{Aim, Kind, Session, Step, Way};
 use tracker_app::native::Native;
-use tracker_app::tools::{GraphCanvas, Plugin};
+use tracker_app::tools::{GraphCanvas, GraphLine, Plugin};
 use tracker_app::ui::Window;
 
 const END: &str = "End of the rise";
@@ -167,5 +167,69 @@ fn a_tool_can_have_the_graph_with_one_line_in_the_list() {
         assert_eq!(person.session().aim(), Aim::Nothing);
         assert_eq!(line(&person), None);
         person.find("Parabola");
+    }
+}
+
+/// What somebody expects: a height that stays the same, this much above the highest point.
+struct Guess(f64);
+
+impl Plugin for Guess {
+    fn key(&self) -> &'static str {
+        "guess"
+    }
+
+    fn name(&self) -> &'static str {
+        "Guess"
+    }
+
+    fn about(&self) -> &'static str {
+        "Draw what you expect."
+    }
+
+    fn graph_lines(&self, session: &Session) -> Vec<GraphLine> {
+        let dots = session.graph().dots;
+        let highest = dots.iter().map(|dot| dot.value).fold(f64::MIN, f64::max);
+        let point = |dot: &tracker_app::model::Dot| [dot.time, highest + self.0];
+        vec![GraphLine {
+            name: "My guess".into(),
+            points: dots.iter().map(point).collect(),
+        }]
+    }
+}
+
+/// The height on the screen of each dash of a level line.
+fn dashes(person: &Person<'_>) -> Vec<f32> {
+    let shapes = person.window.output().shapes.iter();
+    let segments = shapes.filter_map(|shape| match &shape.shape {
+        Shape::LineSegment { points, stroke } if stroke.width == 1.8 => Some(*points),
+        _ => None,
+    });
+    let level = segments.filter(|[a, b]| a.y == b.y && (a.x - b.x).abs() <= 7.01);
+    level.map(|[a, _]| a.y).collect()
+}
+
+fn writes(person: &Person<'_>, words: &str) -> bool {
+    let mut shapes = person.window.output().shapes.iter();
+    shapes.any(|shape| matches!(&shape.shape, Shape::Text(text) if text.galley.text() == words))
+}
+
+/// The tool is never taken in hand here, and the curve keeps its place beside the line.
+#[test]
+fn a_tool_adds_a_dashed_line_with_its_name_to_the_graph() {
+    let near = || -> Vec<Box<dyn Plugin>> { vec![Box::new(Guess(0.1))] };
+    // Out of sight, or the points would be a flat line.
+    let far = || -> Vec<Box<dyn Plugin>> { vec![Box::new(Guess(1000.0))] };
+    for size in [SMALLEST, LAPTOP] {
+        for (tools, is_seen) in [(near as fn() -> _, true), (far, false)] {
+            let engine = Box::new(Native::new(Arc::new(|| {})));
+            let window = Window::with_tools(engine, tools);
+            let mut person = Person::at_window(0.25, size, window);
+            graph_the_sample(&mut person);
+            draw(&mut person, Kind::Position);
+            person.click("Parabola");
+            assert!(!person.session().graph().curve.is_empty());
+            assert_eq!(writes(&person, "My guess"), is_seen, "{size}");
+            assert_eq!(dashes(&person).len() > 10, is_seen, "{size}");
+        }
     }
 }
