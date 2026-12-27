@@ -3,7 +3,7 @@
 
 use tracker_core::geom::Point;
 use tracker_core::synth::{Pose, Scene};
-use tracker_core::track::{Guess, Object};
+use tracker_core::track::{Guess, Object, Tracker};
 
 const BALL: Point = Point { x: 300.3, y: 200.8 };
 
@@ -65,6 +65,45 @@ fn a_ball_weak_in_one_plane_is_no_question() {
                 matches!(&found, Guess::Clear(o) if o.centre.distance(BALL) < 1.0),
                 "{radius}, {seed}: {found:?}"
             );
+        }
+    }
+}
+
+/// An orange ball leaves a bright table for a dark board. In brightness it is darker than the
+/// one and lighter than the other, and the edge between them stands out more than the ball.
+#[test]
+fn the_edge_of_a_table_is_no_reason_to_follow_a_coloured_ball_by_its_brightness() {
+    const EDGE: usize = 200;
+    let scene = Scene {
+        radius: 12.0,
+        ball: [120.0, 100.0, 165.0],
+        marking: [120.0, 100.0, 165.0],
+        background: [85.0, 128.0, 128.0],
+        noise: 2.0,
+        ..Scene::default()
+    };
+    for start in [200.0, 206.0, 212.0] {
+        let ball = |k: u64| Point::new(300.0, start - 12.0 * k as f64);
+        let picture = |k: u64| {
+            let centre = ball(k);
+            let mut image = scene.render(Pose { centre, angle: 0.0 }, k);
+            for y in EDGE..image.height {
+                for x in 0..image.width {
+                    let place = Point::new(x as f64 + 0.5, y as f64 + 0.5);
+                    if place.distance(centre) > scene.radius {
+                        image.data[y * image.width + x] = 150;
+                    }
+                }
+            }
+            image
+        };
+        let first = picture(0);
+        let object = Object::sized(&first, ball(0), scene.radius);
+        let mut tracker = Tracker::new(&first, object, 0.0).unwrap();
+        for k in 1..10 {
+            let found = tracker.step(picture(k), k as f64 / 30.0);
+            let is_right = found.is_ok_and(|fix| fix.centre.distance(ball(k)) < 3.0);
+            assert!(is_right, "from {start}, picture {k}: {found:?}");
         }
     }
 }

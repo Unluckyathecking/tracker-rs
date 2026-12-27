@@ -92,18 +92,18 @@ impl Object {
             centre,
             half: 1.5 * radius + 8.0,
         };
-        let spread = (0..3)
+        let contrast = (0..3)
             .map(|plane| {
                 (
                     plane,
-                    spread(&Crop::cut(image, plane, region), centre, radius),
+                    contrast(&Crop::cut(image, plane, region), centre, radius),
                 )
             })
             .collect::<Vec<_>>();
         Self {
             centre,
             radius,
-            plane: stands_out(&spread, |s| *s).0,
+            plane: stands_out(&contrast, |s| *s).0,
         }
     }
 }
@@ -325,22 +325,26 @@ fn stands_out<T: Copy>(planes: &[(usize, T)], strength: impl Fn(&T) -> f64) -> (
     }
 }
 
-/// Standard deviation of the values in and just around a disc.
-fn spread(crop: &Crop, centre: Point, radius: f64) -> f64 {
-    let reach = 1.2 * radius;
-    let (mut n, mut sum, mut squares) = (0.0, 0.0, 0.0);
-    for j in 0..crop.height {
-        for i in 0..crop.width {
-            if crop.centre_of(i, j).distance(centre) <= reach {
-                let v = f64::from(crop.data[j * crop.width + i]);
-                (n, sum, squares) = (n + 1.0, sum + v, squares + v * v);
-            }
-        }
-    }
-    if n == 0.0 {
+/// How much a disc differs from the mean of what is around it. A pattern on the disc counts,
+/// and what varies only around it does not.
+fn contrast(crop: &Crop, centre: Point, radius: f64) -> f64 {
+    let values = |from: f64, to: f64| -> Vec<f64> {
+        let places = (0..crop.height).flat_map(|j| (0..crop.width).map(move |i| (i, j)));
+        places
+            .filter(|&(i, j)| {
+                (from..to).contains(&(crop.centre_of(i, j).distance(centre) / radius))
+            })
+            .map(|(i, j)| f64::from(crop.data[j * crop.width + i]))
+            .collect()
+    };
+    let mean = |values: &[f64]| values.iter().sum::<f64>() / values.len().max(1) as f64;
+    let (inside, around) = (values(0.0, 0.9), values(1.1, 1.5));
+    if around.is_empty() {
         return 0.0;
     }
-    (squares / n - (sum / n).powi(2)).max(0.0).sqrt()
+    let around = mean(&around);
+    let squares: Vec<f64> = inside.iter().map(|v| (v - around).powi(2)).collect();
+    mean(&squares).sqrt()
 }
 
 #[cfg(test)]
