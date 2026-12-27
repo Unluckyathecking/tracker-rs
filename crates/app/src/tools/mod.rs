@@ -63,6 +63,8 @@
 //!   the choice of another object.
 //! - What was worked out for a frame without a point is no measurement. Give it with
 //!   [`Plugin::estimates`], never with a column.
+//! - The video and what is saved from it draw the tracks. [`Plugin::trails`] says how, by
+//!   the numbers of the objects. Places to check stay to be seen in all of it.
 //! - Say what every number is in, how sure it is, and what that leaves out. For a
 //!   column, [`Column::with_note`] puts that into the saved table. Begin it with the
 //!   name of the tool, as it stands among notes on other columns.
@@ -91,6 +93,7 @@ mod repeats;
 mod statistics;
 mod table;
 mod tape;
+mod trails;
 
 pub use crate::ui::{Canvas, GraphCanvas, GraphLine, Grip, Plugin, Touch, dashed};
 
@@ -112,6 +115,7 @@ pub fn all() -> Vec<Box<dyn Plugin>> {
         Box::<statistics::Statistics>::default(),
         Box::<table::DataTable>::default(),
         Box::<tape::TapeMeasure>::default(),
+        Box::<trails::Trails>::default(),
     ]
 }
 

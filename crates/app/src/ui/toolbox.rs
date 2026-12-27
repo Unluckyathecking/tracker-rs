@@ -80,6 +80,9 @@ impl Toolbox {
             let estimates = self.tools.iter().filter_map(|tool| tool.estimates(session));
             let estimates = estimates.collect();
             session.set_estimates(estimates);
+            let trails = self.tools.iter().flat_map(|tool| tool.trails(session));
+            let trails = trails.collect();
+            session.set_trails(trails);
             self.columns_of = now;
         }
     }
@@ -290,15 +293,24 @@ fn why_not(tool: &dyn Plugin, session: &Session) -> Option<String> {
 }
 
 /// The tools that every word looked for fits. Those with all of them in their names come
-/// first, so that "energy" does not lead to another tool that has to do with it.
+/// first, so that "energy" does not lead to another tool that has to do with it. A name that
+/// only has them inside its words does not, if they are words that another tool is to be
+/// found by: "lab" is not "label".
 fn found<'a>(tools: &'a [Box<dyn Plugin>], search: &str) -> Vec<&'a dyn Plugin> {
     let search = search.to_lowercase();
     let fits = |text: String| {
         let text = text.to_lowercase();
         search.split_whitespace().all(|word| text.contains(word))
     };
+    let is_whole = |text: &str| {
+        let text = text.to_lowercase();
+        let mut looked_for = search.split_whitespace();
+        looked_for.all(|word| text.split_whitespace().any(|whole| whole == word))
+    };
     let tools = tools.iter().map(|tool| &**tool);
-    let (mut found, others): (Vec<_>, Vec<_>) = tools.partition(|tool| fits(tool.name().into()));
+    let is_meant = tools.clone().any(|tool| is_whole(tool.search()));
+    let (mut found, others): (Vec<_>, Vec<_>) =
+        tools.partition(|tool| fits(tool.name().into()) && (!is_meant || is_whole(tool.name())));
     let about = |tool: &&dyn Plugin| format!("{} {} {}", tool.name(), tool.search(), tool.about());
     found.extend(others.into_iter().filter(|tool| fits(about(tool))));
     found
@@ -403,12 +415,33 @@ mod tests {
             ("momentum", "Collision"),
             ("formula", "Calculated column"),
             ("table", "Data table"),
+            ("grad", "Gradient and area"),
         ] {
             let names: Vec<_> = found(&toolbox.tools, search)
                 .iter()
                 .map(|t| t.name())
                 .collect();
             assert_eq!(names.first(), Some(&first), "{search}: {names:?}");
+        }
+    }
+
+    /// Enter takes the first, so a new tool must not come before the one that is meant.
+    #[test]
+    fn a_word_to_find_a_tool_by_leads_to_one_that_has_it() {
+        let toolbox = Toolbox::new(crate::tools::all);
+        let words = |tool: &dyn Plugin| -> Vec<String> {
+            let words = format!("{} {}", tool.name(), tool.search()).to_lowercase();
+            // Shorter ones are in the middle of many others.
+            let words = words.split_whitespace().filter(|word| word.len() > 2);
+            words.map(Into::into).collect()
+        };
+        for word in toolbox.tools.iter().flat_map(|tool| words(&**tool)) {
+            let first = found(&toolbox.tools, &word)[0];
+            let about = first.about().to_lowercase();
+            // "corner" may lead to "corners".
+            let begins = words(first).iter().any(|own| own.starts_with(&word));
+            let has_it = begins || about.contains(&word);
+            assert!(has_it, "{word}: {}", first.name());
         }
     }
 }

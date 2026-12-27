@@ -35,6 +35,7 @@ mod timeline;
 mod to_check;
 mod toolbox;
 mod touch;
+mod trail;
 mod trim;
 mod units;
 mod video;

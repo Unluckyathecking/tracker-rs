@@ -55,7 +55,7 @@ pub fn show(ui: &mut Ui, session: &mut Session, screen: &mut Screen, tools: &mut
             point(ui, &response, session, screen, view)
         }
     };
-    overlay::show(ui, session, screen, view);
+    overlay::show(ui, session, screen, view, takes_clicks);
     tools.paint(ui, view, session, screen, target.filter(|_| in_hand));
     if was_held && !screen.is_held {
         // A picture may have come meanwhile.

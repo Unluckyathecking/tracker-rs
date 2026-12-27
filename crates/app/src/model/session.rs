@@ -21,6 +21,7 @@ mod table;
 mod tests;
 mod to_check;
 mod tools;
+mod trails;
 mod uncertainty;
 mod worked;
 mod zero;

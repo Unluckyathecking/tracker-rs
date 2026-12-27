@@ -6,6 +6,7 @@ use eframe::egui::Ui;
 use tracker_core::export::Part;
 use tracker_core::geom::Point;
 use tracker_core::table::Column;
+use tracker_core::trail::Trail;
 
 /// Something done to the picture with the pointer or the keyboard, in the video's
 /// pixels. `frame` is the one that was on the screen, which may not be the one asked
@@ -164,6 +165,15 @@ pub trait Plugin {
     /// sees them. Asked for when the columns are.
     fn estimates(&self, _session: &Session) -> Option<Estimates> {
         None
+    }
+
+    /// How to draw the tracks of these objects, by [`Listed::number`]. The video and what is
+    /// saved from it follow this. They draw the others as they always do. If two tools speak
+    /// of one object, the one whose name comes first counts. Asked for when the columns are.
+    ///
+    /// [`Listed::number`]: crate::model::Listed::number
+    fn trails(&self, _session: &Session) -> Vec<(u32, Trail)> {
+        Vec::new()
     }
 
     /// What [`Session::start_work`] came to, or a sentence on why it came to nothing.
