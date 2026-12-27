@@ -158,6 +158,11 @@ impl Session {
         self.tools.working == Some(key)
     }
 
+    /// Whether any tool has work going. What is started then takes its place.
+    pub fn has_work(&self) -> bool {
+        self.tools.working.is_some()
+    }
+
     pub(in crate::model) fn work_done(
         &mut self,
         tool: &'static str,
@@ -305,9 +310,9 @@ mod tests {
         let mut session = session("m");
         session.start_work(Work::new("lamp", |_, _| Ok(())));
         session.stop_work("tape");
-        assert!(session.is_working("lamp"));
+        assert!(session.is_working("lamp") && session.has_work());
         session.stop_work("lamp");
-        assert!(!session.is_working("lamp"));
+        assert!(!session.is_working("lamp") && !session.has_work());
         let jobs = session.take_jobs();
         let stops = jobs.iter().filter(|job| matches!(job, Job::StopWork));
         assert_eq!(stops.count(), 1, "{jobs:?}");
