@@ -43,6 +43,7 @@ tempfile = "3.27"
 
 [patch.crates-io]
 accesskit_winit = { path = "vendor/accesskit_winit" }
+zbus = { path = "vendor/zbus" }
 
 [workspace.lints.rust]
 unsafe_code = "forbid"
