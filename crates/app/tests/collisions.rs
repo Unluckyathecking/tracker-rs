@@ -138,7 +138,7 @@ fn momentum_before_and_after_is_measured() {
         // Every number says so too, on one line where there is room for it.
         let unknown = person.window.query_all_by(|node| {
             let text = node.value().unwrap_or_default();
-            node.role() == Role::Label && text.ends_with("(± unknown)")
+            node.role() == Role::Label && text.ends_with("(±\u{a0}unknown)")
         });
         let heights: Vec<f32> = unknown.map(|number| number.rect().height()).collect();
         assert!(heights.len() >= 9, "{heights:?} at {size}");

@@ -22,7 +22,7 @@ fn told_without(value: Measured, unit: &str) -> String {
     let value = Value::measured(value).map(Value::not_known);
     let text = value.map(|value| value.with_unit(Decimal::Point, unit));
     let text = text.unwrap_or_else(|| "not known".into());
-    let text = text.replace(", uncertainty not known", " (± unknown)");
+    let text = text.replace(", uncertainty not known", " (±\u{a0}unknown)");
     // A true minus sign, as in all other numbers here.
     match text.strip_prefix('-') {
         Some(rest) => format!("−{rest}"),
