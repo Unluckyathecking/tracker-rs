@@ -58,9 +58,10 @@ fn stretch(person: &Person<'_>) -> String {
 fn number(person: &Person<'_>, name: &str) -> (f64, f64) {
     let text = text(person, &format!("{name} = "));
     let plain = text.replace('\u{a0}', " ").replace('−', "-");
+    let (_, plain) = plain.split_once(" = ").unwrap();
     let words: Vec<&str> = plain.split(' ').collect();
-    assert_eq!(words[3], "±", "{text}");
-    (words[2].parse().unwrap(), words[4].parse().unwrap())
+    assert_eq!(words[1], "±", "{text}");
+    (words[0].parse().unwrap(), words[2].parse().unwrap())
 }
 
 /// As a pixel on the screen of the laptop.
@@ -89,11 +90,12 @@ fn a_part_dragged_over_gives_its_gradient_and_area() {
         let (g, half) = number(&person, "Gradient");
         assert!((g + 9.81).abs() < half.max(0.2), "{g} ± {half}");
         let (area, _) = number(&person, "Area");
-        let (average, _) = number(&person, "Average");
+        let (average, _) = number(&person, "Average over time");
         assert_eq!(area < 0.0, average < 0.0);
         // None of them is broken over two lines.
-        for name in ["Gradient", "Area", "Average"] {
-            let starts = |text: String| text.starts_with(name) && text.contains('±');
+        for name in ["Gradient", "Area", "Average over time"] {
+            let starts =
+                |text: String| text.replace('\u{a0}', " ").starts_with(name) && text.contains('±');
             let number = person
                 .window
                 .get_by(|node| node.value().is_some_and(starts) && node.role() == Role::Label);
