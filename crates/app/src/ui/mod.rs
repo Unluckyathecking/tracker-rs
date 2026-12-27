@@ -36,6 +36,7 @@ mod speed;
 mod stack;
 pub mod theme;
 mod timeline;
+mod times;
 mod to_check;
 mod toolbox;
 mod touch;
@@ -45,6 +46,7 @@ mod units;
 mod video;
 mod view;
 mod welcome;
+mod which_pictures;
 mod widgets;
 mod zoom;
 
@@ -67,6 +69,7 @@ use eframe::egui::{CentralPanel, Color32, Context, Frame, Panel, Ui};
 use screen::Screen;
 use std::time::Duration;
 use toolbox::Toolbox;
+use tracker_core::video::is_picture;
 
 /// For a next frame so late that no time can say it.
 const LONGEST: Duration = Duration::from_secs(3600);
@@ -184,11 +187,15 @@ impl Window {
             welcome::show(ui, &mut self.desk);
         }
         keys::quit(ui.ctx(), &mut self.desk);
+        if std::mem::take(&mut self.screen.wants_times) {
+            self.dialog = Some(Dialog::Times);
+        }
         let asking = self.dialog.is_some()
             || self.desk.changed().is_some()
             || self.desk.leaving().is_some()
             || self.desk.missing().is_some()
             || self.desk.wanted().is_some()
+            || self.desk.pictures_offered().is_some()
             || !self.desk.offered().is_empty();
         dialogs::show(ui.ctx(), &mut self.desk, &mut self.dialog, &mut self.tools);
         widgets::mark_typing(ui);
@@ -281,11 +288,18 @@ impl Window {
 
     fn take_files(&mut self, ui: &Ui) {
         let (over, dropped) = ui.input(|i| {
-            let path = i.raw.dropped_files.first().map(|f| f.path().to_owned());
-            (!i.raw.hovered_files.is_empty(), path)
+            let paths = i.raw.dropped_files.iter().map(|f| f.path().to_owned());
+            (!i.raw.hovered_files.is_empty(), paths.collect::<Vec<_>>())
         });
-        if let Some(path) = dropped {
-            self.desk.open_file(path);
+        if !dropped.is_empty() {
+            // Only pictures belong together.
+            let is_run = dropped.iter().all(|path| is_picture(path));
+            let dropped = if is_run {
+                dropped
+            } else {
+                dropped[..1].to_vec()
+            };
+            self.desk.open_files(dropped);
         } else if over {
             welcome::drop_here(ui);
         }

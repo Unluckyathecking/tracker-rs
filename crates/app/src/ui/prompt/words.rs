@@ -4,6 +4,7 @@ use crate::model::{Aim, Session, Step, Tool, Trouble, advice};
 use crate::ui::objects::short_name;
 use crate::ui::question;
 use crate::ui::screen::Screen;
+use tracker_core::calibration::CalibrationError;
 
 /// What to do now, naming the object if there are several.
 pub fn words(session: &Session, screen: &Screen) -> (String, String) {
@@ -120,6 +121,14 @@ fn plain_words(session: &Session, screen: &Screen) -> (String, String) {
             "This frame has no picture.",
             "Go on to the next one. The graph does not need every frame.",
         ),
+        (Aim::Object(_), _)
+            if session.project().has_times() == Err(CalibrationError::OnePicture) =>
+        {
+            own(
+                "Measure lengths and angles with Tools.",
+                "One picture shows no motion, so there is nothing to track.",
+            )
+        }
         (Aim::Outline | Aim::Circle, _) => question::words(session, screen),
         (Aim::Object(Tool::Follow), _) if session.is_looking() => {
             own("Looking at what you clicked.", "")
@@ -141,6 +150,18 @@ fn plain_words(session: &Session, screen: &Screen) -> (String, String) {
             "Click the object to track it.",
             "Wrong circle? Drag from the object's middle to its edge.",
         ),
+        (Aim::Nothing | Aim::InHand, _) if session.project().has_times().is_err() => {
+            match session.clip.last() {
+                0 => own(
+                    "One picture shows no motion.",
+                    "Measure lengths and angles with Tools.",
+                ),
+                _ => own(
+                    "Set the times of the pictures.",
+                    "There is no graph and no speed until then.",
+                ),
+            }
+        }
         (Aim::Nothing | Aim::InHand, _) => {
             own("Here is your graph.", "Click a point to see that moment.")
         }

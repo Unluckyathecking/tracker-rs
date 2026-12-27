@@ -208,12 +208,22 @@ fn menu(ui: &mut Ui, desk: &mut Desk, dialog: &mut Option<Dialog>, tools: &mut T
 }
 
 fn files(ui: &mut Ui, desk: &mut Desk) {
-    if ui.button("Open a video or project…").clicked() {
+    if ui.button("Open a video, pictures or project…").clicked() {
         desk.request(Request::AskWhatToOpen);
     }
-    if ui.button("Open the sample clip").clicked() {
-        desk.open_sample();
-    }
+    // Side by side, as the menu fills the height of a small window.
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = 0.0;
+        let folder = ui.button("Open a folder…");
+        if folder.on_hover_text("Of numbered pictures").clicked() {
+            desk.request(Request::AskForFolder);
+            ui.close();
+        }
+        if ui.button("Open the sample clip").clicked() {
+            desk.open_sample();
+            ui.close();
+        }
+    });
     let open = desk.session_mut().is_some();
     if ui.add_enabled(open, Button::new("Save project")).clicked() {
         desk.save();
@@ -224,7 +234,9 @@ fn files(ui: &mut Ui, desk: &mut Desk) {
     {
         desk.request(Request::AskWhereToSave);
     }
-    let graphed = desk.session_mut().is_some_and(|s| s.has_points());
+    let graphed = desk
+        .session_mut()
+        .is_some_and(|s| s.has_points() && s.project().has_times().is_ok());
     let table = Button::new("Save table for a spreadsheet…");
     if ui.add_enabled(graphed, table).clicked() {
         desk.request(Request::AskWhereToPutTable(&FORMATS[0]));

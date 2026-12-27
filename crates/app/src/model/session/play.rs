@@ -41,13 +41,25 @@ impl Session {
         (self.clip.time(frame) - project.zero().time) * project.time_scale()
     }
 
-    /// The same in words, with decimals enough to tell a frame from the next.
+    /// Whether the clip is numbered pictures, whose times the user has to give.
+    pub fn has_pictures(&self) -> bool {
+        self.project().pictures.is_some()
+    }
+
+    /// The same in words, with decimals enough to tell a frame from the next. While nothing
+    /// tells when the frames were, it is the number of the frame.
     pub fn clock(&self, frame: usize) -> String {
+        if self.project().has_times().is_err() {
+            return format!("frame {frame}");
+        }
         self.project().time_in_words(self.time(frame))
     }
 
     /// No time on the clock takes more room than this, wherever it counts from.
     pub fn longest_clock(&self) -> String {
+        if self.project().has_times().is_err() {
+            return self.clock(self.clip.last());
+        }
         let longest = self.time(0) - self.time(self.clip.last());
         self.project().time_in_words(longest)
     }

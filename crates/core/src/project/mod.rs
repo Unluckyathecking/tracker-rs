@@ -24,8 +24,9 @@ use crate::calibration::{CLICK_SIGMA, Calibration, CalibrationError, Mapping};
 use crate::fit::Model;
 use crate::geom::{Cov2, Measured, Point};
 use crate::kinematics::DEFAULT_WINDOW;
+use crate::sequence::Numbered;
 use crate::track::Block;
-use crate::video::Video;
+use crate::video::{PICTURE_RATE, Video};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
@@ -41,7 +42,12 @@ use std::num::NonZeroUsize;
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Project {
     pub clip: Clip,
-    /// Frames a second when filmed, if the file plays back slower than life.
+    /// Which numbers its pictures have, if it is not a video but pictures in files of
+    /// their own. The clip then has the name of the first one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pictures: Option<Numbered>,
+    /// Frames a second when filmed, if the file plays back slower than life. For pictures
+    /// it is how many were taken a second, and nothing else tells their times.
     pub filmed_at: Option<f64>,
     /// Which frames are used. Without it, all of them.
     pub range: Option<ClipRange>,
@@ -250,13 +256,15 @@ impl fmt::Display for Clip {
         let s = if self.frames == 1 { "" } else { "s" };
         write!(
             f,
-            "{} ({} x {} pixels, {} frame{s}, {} frames a second)",
-            self.name,
-            self.width,
-            self.height,
-            self.frames,
-            (100.0 * self.rate).round() / 100.0
-        )
+            "{} ({} x {} pixels, {} frame{s}",
+            self.name, self.width, self.height, self.frames
+        )?;
+        // Not for pictures, nor for a file that does not tell.
+        if self.rate > 0.0 {
+            let rate = (100.0 * self.rate).round() / 100.0;
+            write!(f, ", {rate} frames a second")?;
+        }
+        f.write_str(")")
     }
 }
 
@@ -265,6 +273,7 @@ impl Project {
         Self {
             calibration: Calibration::pixels(clip.width, clip.height),
             clip,
+            pictures: None,
             filmed_at: None,
             range: None,
             time_origin: None,
@@ -274,10 +283,37 @@ impl Project {
         }
     }
 
-    /// Seconds of real time for each second of the file.
+    /// For a clip that has just been opened.
+    pub fn of(video: &Video) -> Self {
+        Self {
+            pictures: video.numbered().cloned(),
+            ..Self::new(Clip::of(video))
+        }
+    }
+
+    /// Whether anything tells when each frame was. Pictures do not, until the user has said
+    /// how many were taken a second. One alone never does. An error says what is missing.
+    pub fn has_times(&self) -> Result<(), CalibrationError> {
+        match self.pictures {
+            Some(_) if self.clip.frames == 1 => Err(CalibrationError::OnePicture),
+            Some(_) if self.filmed_at.is_none() => Err(CalibrationError::NoTimes),
+            _ => Ok(()),
+        }
+    }
+
+    /// Frames in each second of the file. Pictures have no file of theirs to say it.
+    fn rate(&self) -> f64 {
+        match self.pictures {
+            Some(_) => PICTURE_RATE,
+            None => self.clip.rate,
+        }
+    }
+
+    /// Seconds of real time for each second of the file. See [`Project::has_times`].
     pub fn time_scale(&self) -> f64 {
+        let rate = self.rate();
         match self.filmed_at {
-            Some(filmed) if filmed > 0.0 && self.clip.rate > 0.0 => self.clip.rate / filmed,
+            Some(filmed) if filmed > 0.0 && rate > 0.0 => rate / filmed,
             _ => 1.0,
         }
     }
@@ -285,7 +321,7 @@ impl Project {
     /// This many seconds of real time in words, with decimals enough to tell a frame from
     /// the next.
     pub fn time_in_words(&self, time: f64) -> String {
-        let step = self.time_scale() / self.clip.rate;
+        let step = self.time_scale() / self.rate();
         let digits = (1.0 - step.log10().floor()).clamp(3.0, 6.0) as usize;
         let text = format!("{time:.digits$} s");
         match text.strip_prefix('-') {

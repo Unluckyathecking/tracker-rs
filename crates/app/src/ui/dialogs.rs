@@ -2,7 +2,9 @@
 
 use super::brought;
 use super::theme::palette;
+use super::times;
 use super::toolbox::Toolbox;
+use super::which_pictures;
 use super::widgets::{command, main_button};
 use crate::NAME;
 use crate::model::{Desk, Leaving, LeftBehind, Request};
@@ -10,12 +12,15 @@ use eframe::egui::{
     Button, Context, Frame, Grid, Id, Modal, ModalResponse, RichText, ScrollArea, Ui, vec2,
 };
 use std::time::SystemTime;
+use tracker_core::video::Offer;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Dialog {
     About,
     Keys,
     Tools,
+    /// When the pictures were taken.
+    Times,
     /// What came from a file of another program.
     Brought {
         details: bool,
@@ -33,6 +38,8 @@ pub fn show(ctx: &Context, desk: &mut Desk, dialog: &mut Option<Dialog>, tools: 
         missing(ctx, desk);
     } else if desk.wanted().is_some() {
         wanted(ctx, desk);
+    } else if let Some(offer) = desk.pictures_offered().cloned() {
+        which_pictures(ctx, desk, &offer);
     } else if !desk.offered().is_empty() {
         left_behind(ctx, desk);
     } else if let Some(Dialog::Brought { details }) = dialog {
@@ -42,13 +49,20 @@ pub fn show(ctx: &Context, desk: &mut Desk, dialog: &mut Option<Dialog>, tools: 
         if response.is_none_or(|response| response.inner || response.should_close()) {
             *dialog = None;
         }
+    } else if let Some(Dialog::Times) = dialog {
+        let session = desk.session_mut();
+        let response = session.map(|session| modal(ctx, |ui| times::ask(ui, session)));
+        if response.is_none_or(|response| response.inner || response.should_close()) {
+            times::forget(ctx);
+            *dialog = None;
+        }
     } else if let Some(shown) = *dialog {
         let response = modal(ctx, |ui| {
             let mut is_done = false;
             match shown {
                 Dialog::About => about(ui),
                 Dialog::Keys => keys(ui),
-                Dialog::Brought { .. } => {}
+                Dialog::Brought { .. } | Dialog::Times => {}
                 Dialog::Tools => {
                     let session = desk.session_mut();
                     is_done = session.is_none_or(|session| tools.choose(ui, session));
@@ -167,12 +181,21 @@ fn changed(ctx: &Context, desk: &mut Desk) {
     }
 }
 
+fn which_pictures(ctx: &Context, desk: &mut Desk, offer: &Offer) {
+    let response = modal(ctx, |ui| which_pictures::show(ui, desk, offer));
+    if response.inner || response.should_close() {
+        desk.refuse_pictures();
+    }
+}
+
 fn missing(ctx: &Context, desk: &mut Desk) {
     let Some(waiting) = desk.missing() else {
         return;
     };
     let name = waiting.project.clip.name.clone();
     let why = waiting.why.clone();
+    let has_pictures = waiting.project.pictures.is_some();
+    let has_some = waiting.some_at.is_some();
     let (found, kept) = match waiting.file {
         Some(_) => ("which is not beside it", "Nothing else is lost.".into()),
         None => (
@@ -185,17 +208,37 @@ fn missing(ctx: &Context, desk: &mut Desk) {
         ),
     };
     let response = modal(ctx, |ui| {
-        ui.heading("Where is the video?");
+        ui.heading(if has_pictures {
+            "Where are the pictures?"
+        } else {
+            "Where is the video?"
+        });
         if let Some(why) = why {
             ui.label(why);
         }
-        ui.label(format!(
-            "This project uses “{name}”, {found}. Find it to carry on. {kept}"
-        ));
+        ui.label(if has_pictures {
+            format!(
+                "This project uses numbered pictures. The first is “{name}”. Find any one of them to carry on. Your points are still there."
+            )
+        } else {
+            format!("This project uses “{name}”, {found}. Find it to carry on. {kept}")
+        });
         ui.add_space(8.0);
         ui.horizontal(|ui| {
-            if main_button(ui, "Find the video").clicked() {
+            let find = if has_pictures {
+                "Find a picture"
+            } else {
+                "Find the video"
+            };
+            if main_button(ui, find).clicked() {
                 desk.request(Request::AskForVideo);
+            }
+            if has_some {
+                let without = ui.button("Open without them");
+                let what = "The places of the missing pictures stay empty";
+                if without.on_hover_text(what).clicked() {
+                    desk.open_without_missing();
+                }
             }
             ui.button("Cancel").clicked()
         })
