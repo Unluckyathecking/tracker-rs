@@ -65,6 +65,8 @@ const DRIFT: f64 = 0.1;
 /// If this part of the frames disagrees or less, those are left out. If it is more, a point
 /// is at fault, or the camera.
 const FEW_FRAMES: f64 = 0.2;
+/// So many frames can go wrong by themselves, however few a point is seen in.
+const A_FEW: usize = 3;
 /// Leaving out one point has to make things this many times better, to put the blame on it.
 const BETTER: f64 = 4.0;
 
@@ -258,8 +260,16 @@ impl Steady {
                 let found = work.settle().ok()?;
                 Some((point, work, found))
             };
+            // With nothing to spare all fits, whichever is left out. That says nothing.
             let tried = work.used().into_iter().filter_map(without);
-            let best = tried.min_by(|a, b| a.2.misfit.total_cmp(&b.2.misfit));
+            let judged = tried.filter(|(_, _, found)| found.free > 0.0);
+            // Points come and go. Without the wrong one, frames may be lost that show the fault.
+            let best = judged.min_by(|(_, _, a), (_, _, b)| {
+                let lost = b.poses.len().cmp(&a.poses.len());
+                let off = a.is_off.cmp(&b.is_off);
+                let misfit = a.misfit.total_cmp(&b.misfit);
+                off.then(if a.is_off { misfit } else { lost.then(misfit) })
+            });
             let Some((point, less, better)) = best else {
                 break;
             };
@@ -468,6 +478,8 @@ struct Found {
     poses: BTreeMap<usize, Pose>,
     /// Mean square of what is left, over what is tolerated.
     misfit: f64,
+    /// The numbers to spare. With none, everything fits.
+    free: f64,
     is_off: bool,
 }
 
@@ -483,6 +495,8 @@ struct Part {
     /// Inverse of what the frame's points say about its pose.
     inverse: Matrix4<f64>,
     right: Pose,
+    /// How it goes with what is shared, for these columns. It has nothing to do with the rest.
+    columns: Vec<usize>,
     across: DMatrix<f64>,
     own: Matrix4<f64>,
 }
@@ -566,12 +580,32 @@ impl Work {
             if odd.is_empty() || odd.len() as f64 > FEW_FRAMES * judged.count() as f64 {
                 break;
             }
+            if self.is_a_points_fault(&odd) {
+                found.is_off = true;
+                break;
+            }
             for frame in odd {
                 self.leave_out(&found, frame);
             }
             found = self.solve(Some(found))?;
         }
         Ok(found)
+    }
+
+    /// Whether these frames, few as they are of all, are many of those that some point is seen
+    /// in. Left out one by one, they would hide that it moves.
+    fn is_a_points_fault(&self, odd: &[usize]) -> bool {
+        let before = self.odd.len();
+        let is_seen = |frame: &usize, point: usize| {
+            let mut sights = self.sights[frame].iter();
+            sights.any(|sight| self.spots[sight.spot].point == point)
+        };
+        self.used().into_iter().any(|point| {
+            let all = self.sights.keys().filter(|f| is_seen(f, point)).count();
+            let bad = odd.iter().filter(|f| is_seen(f, point)).count();
+            // Those before were most likely its own too.
+            bad > 0 && bad + before >= A_FEW && (bad + before) as f64 > FEW_FRAMES * all as f64
+        })
     }
 
     /// Only the point that is off, if the others can show which that is.
@@ -704,6 +738,7 @@ impl Work {
             return Err(Unknown::NotInFrame);
         }
         let mut poses = BTreeMap::from([(self.chosen, NO_CHANGE)]);
+        let used: BTreeSet<usize> = self.sights.values().flatten().map(|s| s.spot).collect();
         loop {
             let mut new = false;
             let mut seen: BTreeMap<usize, Vec<Vector2<f64>>> = BTreeMap::new();
@@ -732,8 +767,7 @@ impl Work {
             // A new click on a point that was known already.
             for k in 0..spots.len() {
                 let is_same = |j: &usize| self.spots[*j].point == self.spots[k].point;
-                let is_used = self.used_spots().contains(&k);
-                if spots[k].is_none() && is_used {
+                if spots[k].is_none() && used.contains(&k) {
                     let other = (0..spots.len()).filter(is_same).find_map(|j| spots[j]);
                     spots[k] = other;
                     new |= other.is_some();
@@ -748,12 +782,15 @@ impl Work {
             width: WIDTH.0,
             poses,
             misfit: 0.0,
+            free: 0.0,
             is_off: false,
         })
     }
 
-    fn used_spots(&self) -> BTreeSet<usize> {
-        self.sights.values().flatten().map(|s| s.spot).collect()
+    /// The spots that are seen in frames with a pose.
+    fn seen_in(&self, poses: &BTreeMap<usize, Pose>) -> BTreeSet<usize> {
+        let sights = poses.keys().filter_map(|frame| self.sights.get(frame));
+        sights.flatten().map(|sight| sight.spot).collect()
     }
 
     fn solve(&self, start: Option<Found>) -> Result<Found, Unknown> {
@@ -766,6 +803,11 @@ impl Work {
             }
             None => self.start()?,
         };
+        // Without a frame that they are seen in, nothing says where these are.
+        let seen = self.seen_in(&found.poses);
+        for (k, spot) in found.spots.iter_mut().enumerate() {
+            *spot = spot.filter(|_| seen.contains(&k));
+        }
         for _ in 0..ROUNDS {
             let normal = self.normal(&found).ok_or(Unknown::NoFit)?;
             let inverse = normal.shared.clone().try_inverse().ok_or(Unknown::NoFit)?;
@@ -779,7 +821,7 @@ impl Work {
             found.width = (found.width + step[last]).clamp(0.0, WIDEST);
             let mut most = step.amax();
             for (frame, part) in &normal.frames {
-                let across = &part.across * &step;
+                let across = &part.across * step.select_rows(&part.columns);
                 let right = part.right - Pose::from_iterator(across.iter().copied());
                 let by = part.inverse * right;
                 most = most.max(by.amax());
@@ -802,6 +844,7 @@ impl Work {
         // The chosen frame has no pose to fit, but its points and all others have places.
         free += 4.0 - 2.0 * found.spots.iter().flatten().count() as f64;
         found.misfit = left / free.max(1.0);
+        found.free = free;
         found.is_off = free > 0.0 && left > limit(free) || self.drifts(&found);
         Ok(found)
     }
@@ -841,8 +884,12 @@ impl Work {
             let is_chosen = *frame == self.chosen;
             let (mut own, mut to_pose) = (Matrix4::zeros(), Pose::zeros());
             let mut middle = Matrix4::zeros();
-            let mut across = DMatrix::zeros(4, count);
-            for sight in &self.sights[frame] {
+            let sights = &self.sights[frame];
+            let spots: BTreeSet<usize> = sights.iter().map(|sight| sight.spot).collect();
+            let columns = spots.into_iter().flat_map(|spot| [2 * spot, 2 * spot + 1]);
+            let columns: Vec<usize> = columns.chain([last]).collect();
+            let mut across = DMatrix::zeros(4, columns.len());
+            for sight in sights {
                 let Some(spot) = found.spots[sight.spot] else {
                     continue;
                 };
@@ -876,10 +923,11 @@ impl Work {
                 to_pose += weighed * off;
                 let part = weighed * by_spot;
                 let of_width = weighed * by_width;
+                let column = columns.partition_point(|column| *column < at);
                 for i in 0..4 {
-                    across[(i, at)] += part[(i, 0)];
-                    across[(i, at + 1)] += part[(i, 1)];
-                    across[(i, last)] += of_width[i];
+                    across[(i, column)] += part[(i, 0)];
+                    across[(i, column + 1)] += part[(i, 1)];
+                    across[(i, columns.len() - 1)] += of_width[i];
                 }
             }
             if is_chosen {
@@ -887,9 +935,16 @@ impl Work {
             }
             let inverse = own.try_inverse()?;
             let taken = across.transpose() * inverse;
-            shared -= &taken * &across;
-            right -= &taken * to_pose;
+            let square: DMatrix<f64> = &taken * &across;
+            let mixed: DVector<f64> = &taken * to_pose;
+            for (i, row) in columns.iter().enumerate() {
+                right[*row] -= mixed[i];
+                for (j, column) in columns.iter().enumerate() {
+                    shared[(*row, *column)] -= square[(i, j)];
+                }
+            }
             let part = Part {
+                columns,
                 inverse,
                 right: to_pose,
                 across,
@@ -909,7 +964,7 @@ impl Work {
 
     /// Clicks on the same point are only as far apart as clicks are.
     fn tie(&self, found: &Found, shared: &mut DMatrix<f64>, right: &mut DVector<f64>) {
-        let used = self.used_spots();
+        let used = self.seen_in(&found.poses);
         for (k, spot) in self.spots.iter().enumerate() {
             let is_same = |j: &usize| self.spots[*j].point == spot.point && used.contains(j);
             let before = (0..k).rev().find(is_same);
@@ -991,7 +1046,10 @@ impl Work {
             let part = normal.frames.get(frame);
             let mut by_shared = DMatrix::zeros(4, count);
             if let Some(part) = part {
-                by_shared -= part.inverse * &part.across;
+                let by = part.inverse * &part.across;
+                for (k, column) in part.columns.iter().enumerate() {
+                    by_shared.set_column(*column, &-by.column(k));
+                }
             }
             let known = Known {
                 pose: *pose,

@@ -284,13 +284,15 @@ fn nothing_measures_on_the_picture_as_if_it_had_stood_still() {
     assert!(why.contains("camera moved"), "{why}");
     assert!(tracker_core::measure::Ruler::new(&project).is_err());
     assert!(analysed(&project).scale_error.is_infinite());
-    // Without a single point there is nothing to take out.
+    // Without a single point there is nothing to take out. That is all that is new.
     project.camera.as_mut().unwrap().points.clear();
     let plain = Project {
         camera: None,
         ..project.clone()
     };
-    assert_eq!(analysed(&project), analysed(&plain));
+    let (left_in, plain) = (analysed(&project), analysed(&plain));
+    assert_eq!(left_in.rows, plain.rows);
+    assert_eq!(left_in.notes[1..], plain.notes);
 }
 
 /// A second click on a fixed point takes a little other spot on it. That is no motion.
@@ -337,4 +339,140 @@ fn a_point_can_be_clicked_again() {
     let share = within as f64 / all as f64;
     println!("{share:.3}");
     assert!(share >= 0.93, "{share}");
+}
+
+/// In a pan things come into view and go again. Two are seen throughout, one in the first half
+/// and one in the second.
+fn come_and_go(noise: &mut Noise, fixed: By, creeps: f64) -> Marked {
+    let mut clip = filmed(noise, &how(Moves::Shake, fixed, 4));
+    let at = spots(noise, 4, Moves::Shake);
+    let way = Point::new(0.6, -0.8) * creeps;
+    let marks = |noise: &mut Noise, k: usize| {
+        let place = |t: f64| at[k] + if k == 3 { way * t } else { Point::default() };
+        let mut marks = clip.film.marks(noise, fixed, 0, 1.0, false, place);
+        marks.retain(|frame, _| match k {
+            2 => *frame < 15,
+            3 => *frame >= 15,
+            _ => true,
+        });
+        FixedPoint { marks }
+    };
+    let points = (0..4).map(|k| marks(noise, k)).collect();
+    clip.project.camera.as_mut().unwrap().points = points;
+    clip
+}
+
+#[test]
+fn the_right_one_is_named_among_points_that_come_and_go() {
+    let (mut named, mut wrong, mut all) = (0, 0, 0);
+    for seed in 5800..5820 {
+        for fixed in [By::Following, By::Hand] {
+            // About 70 pixels while it is seen.
+            let clip = come_and_go(&mut Noise::new(seed), fixed, 140.0);
+            let analysis = analysed(&clip.project);
+            all += 1;
+            named += usize::from(says(&analysis, "Fixed point 4 does not move"));
+            let others = [1, 2, 3].map(|k| format!("Fixed point {k} does not move"));
+            wrong += usize::from(others.iter().any(|told| says(&analysis, told)));
+        }
+    }
+    println!("named {named}, wrong {wrong} of {all}");
+    assert_eq!(wrong, 0);
+    assert!(10 * named >= 9 * all, "{named} of {all}");
+}
+
+#[test]
+fn good_points_can_come_and_go() {
+    let (mut doubted, mut within, mut all, mut clips) = (0, 0, 0, 0);
+    for seed in 5820..5880 {
+        for fixed in [By::Following, By::Hand] {
+            let clip = come_and_go(&mut Noise::new(seed), fixed, 0.0);
+            let analysis = analysed(&clip.project);
+            clips += 1;
+            doubted += usize::from(says(&analysis, NOT_USED) || says(&analysis, DISAGREE));
+            for row in &analysis.rows {
+                let [_, truth, _] = clip.throw.at(row.video_time);
+                for (quantity, truth) in [(Quantity::Vx, truth.x), (Quantity::Vy, truth.y)] {
+                    let Some(found) = analysis.value(row, quantity) else {
+                        continue;
+                    };
+                    all += 1;
+                    within += usize::from((found.value - truth).abs() <= 1.96 * found.sigma);
+                }
+            }
+        }
+    }
+    println!("doubted {doubted} of {clips}, {within} of {all}");
+    assert!(50 * doubted <= clips, "{doubted} of {clips}");
+    assert!(100 * within >= 93 * all, "{within} of {all}");
+}
+
+/// The first click may be in the chosen frame, and nobody has drawn a length yet.
+#[test]
+fn without_a_length_every_uncertainty_is_a_number() {
+    let clip = filmed(&mut Noise::new(5900), &how(Moves::Shake, By::Following, 4));
+    let mut project = clip.project;
+    project.calibration.scale = None;
+    let chosen = project.camera.as_ref().unwrap().frame;
+    let mut one = project.clone();
+    one.objects[0].marks.retain(|frame, _| *frame == chosen);
+    assert_eq!(one.objects[0].marks.len(), 1);
+    for project in [project, one] {
+        let analysis = analysed(&project);
+        assert!(!analysis.rows.is_empty());
+        for row in &analysis.rows {
+            for quantity in Quantity::ALL {
+                if let Some(found) = analysis.value(row, quantity) {
+                    assert!(found.sigma.is_finite(), "{quantity:?} {found:?}");
+                }
+            }
+        }
+    }
+}
+
+/// A fifth point in two frames, 50 pixels apart, and in one where it is alone.
+#[test]
+fn one_bad_point_does_not_lose_the_clip() {
+    let noise = &mut Noise::new(5901);
+    let mut clip = filmed(noise, &how(Moves::Shake, By::Following, 4));
+    let film = &clip.film;
+    let camera = clip.project.camera.as_mut().unwrap();
+    let lonely = (film.chosen + 9) % 30;
+    let good = [(film.chosen + 3) % 30, (film.chosen + 6) % 30];
+    for point in &mut camera.points {
+        point.marks.remove(&lonely);
+    }
+    let at = Point::new(960.0, 500.0);
+    let mut marks = film.marks(noise, By::Hand, 0, 1.0, false, |_| at);
+    marks.retain(|frame, _| good.contains(frame) || *frame == lonely);
+    marks.get_mut(&good[1]).unwrap().pixel.x += 50.0;
+    camera.points.push(FixedPoint { marks });
+    let analysis = clip.project.analyse(&clip.project.objects[0]).unwrap();
+    assert!(analysis.rows.len() >= 27, "{}", analysis.rows.len());
+}
+
+#[test]
+fn a_camera_without_a_fixed_point_is_told_of() {
+    let clip = filmed(&mut Noise::new(5902), &how(Moves::Shake, By::Following, 4));
+    let mut project = clip.project;
+    project.camera.as_mut().unwrap().points.clear();
+    let analysis = analysed(&project);
+    let told = &analysis.notes[0];
+    assert!(told.contains("nothing shows how"), "{:#?}", analysis.notes);
+    assert!(project.notes_for_all().contains(told));
+}
+
+/// The clock of the window and of a film counts from the same moment as the table.
+#[test]
+fn time_counts_from_the_first_place_that_is_known() {
+    let mut clip = filmed(&mut Noise::new(5903), &how(Moves::Shake, By::Following, 4));
+    let camera = clip.project.camera.as_mut().unwrap();
+    camera.frame = 12;
+    for point in &mut camera.points {
+        point.marks.retain(|frame, _| *frame >= 5);
+    }
+    let analysis = analysed(&clip.project);
+    let first = &analysis.rows[0];
+    assert_eq!((first.frame, first.state.time), (5, 0.0));
+    assert_eq!(clip.project.zero().time, first.video_time);
 }

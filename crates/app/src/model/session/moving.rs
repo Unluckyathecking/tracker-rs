@@ -3,6 +3,7 @@
 
 use super::Session;
 use super::camera::WAIT;
+use std::sync::Arc;
 use tracker_core::calibration::{Calibration, CalibrationError, Scale};
 use tracker_core::geom::{Cov2, Point};
 use tracker_core::project::{CameraMoves, Project};
@@ -43,8 +44,13 @@ fn drawn(calibration: &Calibration) -> Vec<Point> {
 
 impl Session {
     /// How the camera moved, or why that cannot be told. None if nobody said that it moved.
-    pub fn camera_motion(&self) -> Option<&Result<Steady, String>> {
+    pub fn camera_motion(&self) -> Option<&Result<Arc<Steady>, String>> {
         self.worked.steady.as_ref()
+    }
+
+    /// The same if it can be told.
+    pub(super) fn steady(&self) -> Option<&Steady> {
+        self.camera_motion()?.as_deref().ok()
     }
 
     /// Why something that measures on the picture itself cannot be used, if the camera moved.
@@ -107,14 +113,15 @@ impl Session {
         /// Far enough to tell a direction from, in pixels.
         const REACH: f64 = 50.0;
         let project = self.project();
-        let (zero, ways) = (project.zero().place, project.axes());
+        let steady = self.steady();
+        let (zero, ways) = (project.zero_with(steady).place, project.axes());
         let Some(camera) = &project.camera else {
             return Some((zero, ways, true));
         };
         let set_in = camera.axes_in.unwrap_or(camera.frame);
         let zero_in = match project.calibration.origin {
             Some(_) => set_in,
-            None => project.zero_frame().unwrap_or(set_in),
+            None => project.zero_frame(steady).unwrap_or(set_in),
         };
         let now = self.seen_in(zero, zero_in, frame)?;
         let there = self.seen_in(zero, zero_in, set_in)?;

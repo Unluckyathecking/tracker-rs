@@ -3,6 +3,7 @@
 use super::objects::{self, Listed, SHOWN};
 use super::zero::Basis;
 use super::{Aim, Session};
+use std::sync::Arc;
 use tracker_core::analysis::Analysis;
 use tracker_core::fit::Fit;
 use tracker_core::steady::Steady;
@@ -14,7 +15,7 @@ pub(super) struct Worked {
     pub analysis: Analysis,
     pub problem: Option<String>,
     /// How the camera moved, if somebody said that it did.
-    pub steady: Option<Result<Steady, String>>,
+    pub steady: Option<Result<Arc<Steady>, String>>,
     pub fit: Option<Result<Fit, String>>,
     /// What to be wary of in that curve.
     pub fit_notes: Vec<String>,
@@ -104,7 +105,7 @@ impl Session {
         Some(before.clone().renamed(now))
     }
 
-    fn work_out_camera(&self) -> Option<Result<Steady, String>> {
+    fn work_out_camera(&self) -> Option<Result<Arc<Steady>, String>> {
         self.project()
             .steady()
             .map_err(|why| why.to_string())

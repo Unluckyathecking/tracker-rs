@@ -12,12 +12,14 @@
 use super::marked::Marked;
 use super::notes::{Weight, counted};
 use super::{Analysis, runs};
-use crate::calibration::{CalibrationError, Scale};
+use crate::calibration::{Calibration, CalibrationError, Scale};
 use crate::geom::{Cov2, Point};
 use crate::project::{CameraMoves, Mark, Project, TrackedObject};
 use crate::steady::{LEAST, Seen, Slip, Steady, TO_NAME_ONE, Unknown};
 use crate::table::Tilt;
+use std::cell::RefCell;
 use std::collections::BTreeMap;
+use std::sync::Arc;
 
 /// What all frames share is left out where it moves no place by this part of a click.
 const NOTHING: f64 = 0.02;
@@ -37,14 +39,51 @@ enum Doubt {
 
 impl Project {
     /// How the camera moved, if its motion is to be taken out.
-    pub fn steady(&self) -> Result<Option<Steady>, CalibrationError> {
+    pub fn steady(&self) -> Result<Option<Arc<Steady>>, CalibrationError> {
         self.moving_camera()
             .map(|camera| found(self, camera))
             .transpose()
     }
 }
 
-fn found(project: &Project, camera: &CameraMoves) -> Result<Steady, CalibrationError> {
+/// What the motion of a camera is worked out from.
+#[derive(PartialEq)]
+struct Asked {
+    camera: CameraMoves,
+    calibration: Calibration,
+    size: (usize, usize),
+}
+
+type Answer = Result<Arc<Steady>, CalibrationError>;
+
+thread_local! {
+    /// The last one. Every object of a project asks for the same, and so do its notes.
+    static LAST: RefCell<Option<(Asked, Answer)>> =
+        const { RefCell::new(None) };
+}
+
+fn found(project: &Project, camera: &CameraMoves) -> Answer {
+    let size = (project.clip.width, project.clip.height);
+    let known = LAST.with_borrow(|last| {
+        let (asked, found) = last.as_ref()?;
+        let is_same = asked.size == size
+            && asked.calibration == project.calibration
+            && asked.camera == *camera;
+        is_same.then(|| found.clone())
+    });
+    known.unwrap_or_else(|| {
+        let found = work_out(project, camera).map(Arc::new);
+        let asked = Asked {
+            camera: camera.clone(),
+            calibration: project.calibration.clone(),
+            size,
+        };
+        LAST.set(Some((asked, found.clone())));
+        found
+    })
+}
+
+fn work_out(project: &Project, camera: &CameraMoves) -> Result<Steady, CalibrationError> {
     let calibration = &project.calibration;
     if calibration.lens.bulge != 0.0 || !calibration.marks_between.is_empty() {
         return Err(CalibrationError::CameraAndLens);
@@ -83,7 +122,8 @@ pub(super) fn analyse(
         steady: &steady,
         doubt: None,
     };
-    let (still, moved) = (back.project()?, back.object(object));
+    let objects = project.objects.iter().map(|object| back.object(object));
+    let (still, moved) = (back.project(objects.collect())?, back.object(object));
     let mut analysis = still.analyse(&moved)?;
 
     let placed = match project.calibration.scale {
@@ -93,20 +133,28 @@ pub(super) fn analyse(
     };
     let mut marked = Marked::with(&still, &moved, placed)?;
     let by = marked.step();
+    // Of the other objects, only the mark that is zero matters to this one.
+    let zero = project.zero_mark(Some(&steady));
+    let zero = zero.map(|(owner, frame, mark)| TrackedObject {
+        marks: [(frame, *mark)].into(),
+        ..TrackedObject::new(&owner.name)
+    });
     for doubt in doubts(project, camera, &steady, object) {
         let out = |by: f64| -> Result<Analysis, CalibrationError> {
             let back = Back {
                 doubt: Some((&doubt, by)),
                 ..back
             };
-            let still = back.project()?;
+            let still = back.project(zero.iter().map(|zero| back.object(zero)).collect())?;
             let mapping = still.mapping()?;
             Ok(Marked::motion(&still, &back.object(object), &mapping))
         };
         marked.add([out(by)?, out(-by)?]);
     }
     analysis.marked = marked;
-    analysis.scale_error = f64::INFINITY;
+    // Without a length and any doubt that matters, there is none of the scale either.
+    let is_exact = analysis.marked.is_empty() && project.calibration.scale.is_none();
+    analysis.scale_error = if is_exact { 0.0 } else { f64::INFINITY };
     analysis.tilt = Tilt::Steadied {
         is_level: matches!(project.calibration.scale, Some(Scale::Rectangle { .. })),
     };
@@ -135,7 +183,7 @@ impl Back<'_> {
         }
     }
 
-    fn project(&self) -> Result<Project, CalibrationError> {
+    fn project(&self, objects: Vec<TrackedObject>) -> Result<Project, CalibrationError> {
         let mut calibration = self.project.calibration.clone();
         let axes_in = self
             .camera
@@ -162,12 +210,7 @@ impl Back<'_> {
             time_origin: self.project.time_origin,
             calibration,
             window: self.project.window,
-            objects: self
-                .project
-                .objects
-                .iter()
-                .map(|object| self.object(object))
-                .collect(),
+            objects,
             camera: None,
             tools: self.project.tools.clone(),
         })
@@ -230,7 +273,7 @@ fn doubts(
         .iter()
         .map(|(frame, mark)| (*frame, mark.pixel))
         .collect();
-    if let Some((_, frame, mark)) = project.first_mark() {
+    if let Some((_, frame, mark)) = project.zero_mark(Some(steady)) {
         places.push((frame, mark.pixel));
     }
     if let (Some(frame), Some(origin)) = (camera.axes_in, project.calibration.origin) {
@@ -316,8 +359,24 @@ fn on_points(steady: &Steady) -> Vec<(bool, String)> {
     told
 }
 
+/// A camera that moved, with nothing that shows how.
+pub(super) fn left_in(project: &Project) -> Option<(Weight, String)> {
+    let is_left_in = project.camera.is_some() && project.moving_camera().is_none();
+    let weight = Weight {
+        is_serious: true,
+        place: 0,
+    };
+    let told = "The camera moved, but nothing shows how, as there is no fixed point. Its motion is \
+                still in every number here. Mark at least two things in the background that stand \
+                still.";
+    is_left_in.then(|| (weight, told.into()))
+}
+
 /// What is the same for every object.
 pub(super) fn notes_for_all(project: &Project) -> Vec<String> {
+    if let Some((_, told)) = left_in(project) {
+        return vec![told];
+    }
     let steady = project.steady().ok().flatten();
     let notes = steady.map(|steady| on_points(&steady)).unwrap_or_default();
     notes.into_iter().map(|(_, note)| note).collect()

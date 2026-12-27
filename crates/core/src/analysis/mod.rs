@@ -167,7 +167,8 @@ impl Project {
         let mapping = self.mapping()?;
         let used = runs::used(self, object, &mapping);
         let rows = runs::rows(self, object, &used.points, &mapping);
-        let (weights, notes) = notes::notes(self, object, &used, &rows).into_iter().unzip();
+        let notes = notes::notes(self, object, &used, &rows);
+        let (weights, notes) = camera::left_in(self).into_iter().chain(notes).unzip();
         let is_still = still::hardly_moved(object, self.calibration.click_error());
         Ok(Analysis {
             doubts: is_still.then_some(Doubt::HardlyMoved).into_iter().collect(),

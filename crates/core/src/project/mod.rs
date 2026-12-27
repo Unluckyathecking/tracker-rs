@@ -26,6 +26,7 @@ use crate::calibration::{CLICK_SIGMA, Calibration, CalibrationError, Mapping};
 use crate::fit::Model;
 use crate::geom::{Cov2, Measured, Point};
 use crate::kinematics::DEFAULT_WINDOW;
+use crate::steady::Steady;
 use crate::track::Block;
 use crate::video::Video;
 use serde::{Deserialize, Serialize};
@@ -298,8 +299,15 @@ impl Project {
     /// that is left out still counts, or leaving out one point would change the numbers
     /// of all the others. Without any marks it is the start of the video and the bottom
     /// left corner.
+    /// If the camera moved, places in frames where its motion is not known do not count, as the
+    /// table has none of them.
     pub fn zero(&self) -> Zero {
-        let first = self.first_mark().map(|(_, _, mark)| mark);
+        self.zero_with(self.steady().ok().flatten().as_deref())
+    }
+
+    /// The same for somebody who knows how the camera moved.
+    pub fn zero_with(&self, steady: Option<&Steady>) -> Zero {
+        let first = self.zero_mark(steady).map(|(_, _, mark)| mark);
         let corner = Point::new(0.0, self.clip.height as f64);
         Zero {
             time: (self.time_origin).unwrap_or(first.map_or(0.0, |mark| mark.time)),
@@ -308,21 +316,39 @@ impl Project {
     }
 
     /// The frame of the point that [`Project::zero`] is at, unless the user has placed it.
-    pub fn zero_frame(&self) -> Option<usize> {
+    pub fn zero_frame(&self, steady: Option<&Steady>) -> Option<usize> {
         let first = self
-            .first_mark()
+            .zero_mark(steady)
             .filter(|_| self.calibration.origin.is_none());
         first.map(|(_, frame, _)| frame)
     }
 
-    /// The mark that [`Project::zero`] goes by, with its object and frame.
+    /// The mark that [`Project::zero`] goes by if the camera stood still, with its object and
+    /// frame.
     pub(crate) fn first_mark(&self) -> Option<(&TrackedObject, usize, &Mark)> {
+        self.zero_mark(None)
+    }
+
+    pub(crate) fn zero_mark(
+        &self,
+        steady: Option<&Steady>,
+    ) -> Option<(&TrackedObject, usize, &Mark)> {
         let is_used = |frame: usize| self.range.is_none_or(|range| range.uses(frame));
         self.objects.iter().find_map(|object| {
             let mut marks = object.marks.iter();
             // Past the horizon of a tilted plane a mark is no place to count from.
-            let is_seen = |mark: &Mark| self.calibration.shows(mark.pixel);
-            let (frame, mark) = marks.find(|(frame, mark)| is_used(**frame) && is_seen(mark))?;
+            let is_seen = |frame: usize, mark: &Mark| {
+                let place = match steady {
+                    Some(steady) => {
+                        let placed = steady.place(frame, mark.pixel, Cov2::default());
+                        placed.map(|placed| placed.pixel)
+                    }
+                    None => Some(mark.pixel),
+                };
+                place.is_some_and(|place| self.calibration.shows(place))
+            };
+            let mut used = marks.by_ref().filter(|(frame, _)| is_used(**frame));
+            let (frame, mark) = used.find(|(frame, mark)| is_seen(**frame, mark))?;
             Some((object, *frame, mark))
         })
     }

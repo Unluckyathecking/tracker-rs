@@ -157,6 +157,9 @@ fn straight(session: &Session, from: &Row, to: &Row) -> Measured {
 /// How far out all lengths along the track may be together, as a fraction.
 fn scale_error(session: &Session) -> Result<f64, String> {
     let project = session.project();
+    if let Some(why) = session.needs_still_camera() {
+        return Err(why);
+    }
     if project.calibration.scale.is_none() {
         return Ok(0.0);
     }
