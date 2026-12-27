@@ -189,3 +189,44 @@ fn the_reason_is_told_until_the_block_is_followed_again() {
     project.record(0, &click);
     assert!(project.to_check(0).is_empty() && !project.objects[0].may_have_slid);
 }
+
+/// Dark rods stand behind a dark ball, which then leaves between two pictures. The rods look
+/// enough like what was drawn round, and they stay.
+#[test]
+fn a_circle_does_not_stay_with_what_stood_behind_the_ball() {
+    const BALL: f64 = 14.0;
+    let scene = Scene {
+        ball: [30.0, 128.0, 128.0],
+        marking: [30.0, 128.0, 128.0],
+        background: [60.0, 128.0, 128.0],
+        noise: 2.0,
+        ..Scene::default()
+    };
+    let picture = |centre: Point, rod: usize, seed| {
+        let mut image = scene.render(Pose { centre, angle: 0.0 }, seed);
+        for y in 120..300 {
+            for x in (180..240).filter(|x| (x / rod).is_multiple_of(2)) {
+                let place = Point::new(x as f64 + 0.5, y as f64 + 0.5);
+                if place.distance(centre) > BALL {
+                    image.data[y * image.width + x] = 20;
+                }
+            }
+        }
+        image
+    };
+    for (rod, x) in [(10, 210.0), (16, 224.0)] {
+        for speed in [35.0, 60.0] {
+            let start = Point::new(x, 200.0);
+            let first = picture(start, rod, 0);
+            let object = Object::sized(&first, start, 22.0);
+            let mut tracker = Tracker::new(&first, object, 0.0).unwrap();
+            for k in 1..5 {
+                let ball = start + Point::new(speed * k as f64, 0.0);
+                if let Ok(fix) = tracker.step(picture(ball, rod, k), k as f64 / 30.0) {
+                    let off = fix.centre.distance(ball);
+                    assert!(off < BALL / 2.0, "rods {rod}, {speed} px: {off:.0} px off");
+                }
+            }
+        }
+    }
+}

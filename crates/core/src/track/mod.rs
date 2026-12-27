@@ -10,6 +10,7 @@ mod kernel;
 mod look;
 mod outline;
 mod pattern;
+mod same;
 mod view;
 
 pub use find::{Guess, MAX_RADIUS, MIN_RADIUS, Object};
@@ -19,6 +20,7 @@ use crate::image::Yuv;
 use apart::Start;
 use crop::{Crop, Region};
 use look::{Look, Sight, TOO_CLOSE};
+use same::Seen;
 use std::fmt;
 use view::Pose;
 
@@ -424,9 +426,29 @@ impl Tracker {
             Err(self.edge())
         } else if fix.cov.sigma_max() > MAX_SIGMA {
             Err(Miss::Vague)
+        } else if !self.goes_on(expected, pose) && !self.is_same(image, pose) {
+            Err(Miss::Unlike)
         } else {
             Ok(sight)
         }
+    }
+
+    /// Whether it was found where its movement was taking it. Scenery stands still.
+    fn goes_on(&self, expected: Pose, found: Pose) -> bool {
+        const MOVING: f64 = 0.1;
+        let path = expected.centre.distance(self.known.pose.centre);
+        let radius = self.object.radius * self.known.pose.size;
+        path > MOVING * radius && found.centre.distance(expected.centre) < 0.5 * path
+    }
+
+    /// Whether this is what was followed, and not scenery that it has just left.
+    fn is_same(&self, image: &Yuv, pose: Pose) -> bool {
+        let before = Seen {
+            image: &self.last,
+            pose: self.known.pose,
+        };
+        let Object { plane, radius, .. } = self.object;
+        same::is_same(plane, radius, &before, &Seen { image, pose })
     }
 
     /// A better match to the recent view, if it is still the same object. A tie
