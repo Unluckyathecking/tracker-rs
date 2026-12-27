@@ -20,7 +20,7 @@ The numbers give the order, not dates. "1" means version 1. Some parts of later 
 | --- | --- |
 | 1 | Clip to graph in a few steps, several objects in one clip, tape measure, table, fits, exports |
 | 1.1 | Guided modes for school practicals |
-| 1.2 | The rest of the small, common tools, such as your own curves. Several are there already |
+| 1.2 | The rest of the small, common tools. Several are there already |
 | 1.3 | Motion models drawn on the video |
 | 1.4 | Centre of mass, then vectors and sums |
 | 1.5 | Moving cameras and known points |
@@ -131,8 +131,8 @@ The numbers give the order, not dates. "1" means version 1. Some parts of later 
 | Slope and area on a graph | 1 | Yes | Gradient and area under the line |
 | Curve fits with uncertainties | 1 | Yes | Line, parabola, sine, damped sine and exponential |
 | Fitting only some points | 1 | Yes | Drag the two handles on the graph |
-| Setting values in a fit by hand, or holding some fixed | 1.2 | No | Beside each value |
-| Curves you define, saved for next time | 1.2 | No | Type the equation |
+| Setting values in a fit by hand, or holding some fixed | 1.2 | Partly | In "Your own curve": type a number and tick Hold. Not yet for the built-in curves |
+| Curves you define, saved for next time | 1.2 | Partly | Type the equation in "Your own curve". It is kept in the project, not yet for the next one |
 | Statistics for all or some points | 1.2 | Yes | Smallest, largest, mean, spread, standard error and count |
 | Typing or pasting in other data to plot and fit | 1.3 | No | Shares the reader used for outside models |
 | Fourier spectrum | 1.8 | Yes | The tool "Frequencies", for one object at a time. Fits waves at the real times, so points may be missing. Says when the clip is too short, the pictures too far apart or the points uneven |
