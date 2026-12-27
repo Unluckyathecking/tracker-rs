@@ -54,13 +54,15 @@ jobs:
             lint
             test (ubuntu-latest)
             test (ubuntu-22.04)
-            test (windows-latest)
+            test (windows-latest, core)
+            test (windows-latest, rest)
             test (macos-latest)
           CACHES: |-
             ${{ env.CACHE }}-lint-
             ${{ env.CACHE }}-ubuntu-latest-test-
             ${{ env.CACHE }}-ubuntu-22.04-test-
-            ${{ env.CACHE }}-windows-latest-test-
+            ${{ env.CACHE }}-windows-latest-core-test-
+            ${{ env.CACHE }}-windows-latest-rest-test-
             ${{ env.CACHE }}-macos-latest-test-
         run: .github/passed.sh ci.yml "$JOBS" "$CACHES"
 
@@ -148,16 +150,18 @@ jobs:
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
 
   test:
-    name: test (${{ matrix.os }})${{ github.event.pull_request.draft && ' (draft, Linux only)' || '' }}
+    name: test (${{ matrix.os }}${{ matrix.part && format(', {0}', matrix.part) }})${{ github.event.pull_request.draft && ' (draft, Linux only)' || '' }}
     needs: earlier
     if: ${{ !cancelled() && needs.earlier.outputs.passed != 'true' }}
     strategy:
       fail-fast: false
       matrix:
-        # Ubuntu 22.04 has ffmpeg 4.4, the oldest version we support.
-        os: ${{ fromJSON(github.event_name == 'workflow_dispatch' && !inputs.all_systems && '["ubuntu-latest"]'
-          || github.event.pull_request.draft && '["ubuntu-latest", "ubuntu-22.04"]'
-          || '["ubuntu-latest", "ubuntu-22.04", "windows-latest", "macos-latest"]') }}
+        # Ubuntu 22.04 has ffmpeg 4.4, the oldest version we support. Windows is slow, so
+        # one job tests the core there, and another the rest.
+        include: ${{ fromJSON(github.event_name == 'workflow_dispatch' && !inputs.all_systems && '[{"os":"ubuntu-latest"}]'
+          || github.event.pull_request.draft && '[{"os":"ubuntu-latest"}, {"os":"ubuntu-22.04"}]'
+          || '[{"os":"ubuntu-latest"}, {"os":"ubuntu-22.04"}, {"os":"macos-latest"},
+          {"os":"windows-latest", "part":"core"}, {"os":"windows-latest", "part":"rest"}]') }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     env:
@@ -173,7 +177,7 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           # Programs built on a newer Ubuntu do not run on an older one.
-          key: ${{ matrix.os }}
+          key: ${{ matrix.os }}${{ matrix.part && format('-{0}', matrix.part) }}
           prefix-key: ${{ env.CACHE }}
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - *image
@@ -200,7 +204,9 @@ jobs:
             echo "core=--lib --test modules $tests" >>"$GITHUB_OUTPUT"
           fi
       # Show every failure at once, not only those of the first file that has one.
-      - run: cargo test --workspace --locked --no-fail-fast ${{ steps.choose.outputs.core && '--exclude tracker-core' }}
+      - run: >-
+          cargo test --locked --no-fail-fast ${{ matrix.part == 'core' && '--package tracker-core' || '--workspace' }}
+          ${{ (matrix.part == 'rest' || steps.choose.outputs.core) && '--exclude tracker-core' }}
       - name: Test what is new in the core
         if: ${{ !cancelled() && steps.choose.outputs.core }}
         run: cargo test --workspace --locked --no-fail-fast ${{ steps.choose.outputs.core }}
