@@ -4,7 +4,7 @@ use super::centre::{also, mix, with_each_mass_off};
 use super::steady::check_all;
 use super::{Body, BodyError, Reference};
 use crate::geom::{Measured, Point};
-use crate::kinematics::{Sample, State, differentiate};
+use crate::kinematics::{Sample, State, differentiate, differentiate_followed, place_widening};
 use serde::{Deserialize, Serialize};
 use std::f64::consts::{FRAC_PI_2, PI, TAU};
 
@@ -24,6 +24,9 @@ pub struct Turn {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Turning {
     pub turns: Vec<Turn>,
+    /// Whether the angle between any two frames is sure to have the right number of whole
+    /// turns in it. If not, a note says why.
+    pub is_counted: bool,
     /// What to know before trusting the numbers.
     pub notes: Vec<String>,
 }
@@ -42,17 +45,67 @@ pub fn turning(
     window: usize,
     scale_uncertainty: f64,
 ) -> Result<Turning, BodyError> {
+    let errors = Errors::Separate;
+    turning_with(bodies, object, about, window, scale_uncertainty, errors)
+}
+
+/// As [`turning`], for objects that were followed from picture to picture. Neighbouring
+/// places are then off together, which their scatter does not show, so every uncertainty is
+/// wider. It still leaves out the error of the click that an object was followed from.
+pub fn turning_followed(
+    bodies: &[Body],
+    object: usize,
+    about: Reference,
+    window: usize,
+    scale_uncertainty: f64,
+) -> Result<Turning, BodyError> {
+    let errors = Errors::Followed;
+    turning_with(bodies, object, about, window, scale_uncertainty, errors)
+}
+
+/// Whether the errors of neighbouring places go together more than they show.
+#[derive(Clone, Copy, PartialEq)]
+enum Errors {
+    Separate,
+    Followed,
+}
+
+impl Errors {
+    /// How much further off a place may be than its scatter shows.
+    fn widening(self) -> f64 {
+        match self {
+            Self::Separate => 1.0,
+            Self::Followed => place_widening(),
+        }
+    }
+
+    fn differentiate(self, part: &[Sample], window: usize) -> Vec<State> {
+        match self {
+            Self::Separate => differentiate(part, window),
+            Self::Followed => differentiate_followed(&[part], window).concat(),
+        }
+    }
+}
+
+fn turning_with(
+    bodies: &[Body],
+    object: usize,
+    about: Reference,
+    window: usize,
+    scale_uncertainty: f64,
+    errors: Errors,
+) -> Result<Turning, BodyError> {
     check_all(bodies, scale_uncertainty)?;
     let masses: Vec<f64> = bodies.iter().map(|b| b.mass.value).collect();
     let mixed = mix(bodies, Some(object), about, &masses)?;
     let mut notes = mixed.notes;
-    let mut turns = turns(&mixed.track, masses[object], window, &mut notes);
+    let (mut turns, is_counted) = turns(&mixed.track, masses[object], window, errors, &mut notes);
     if turns.is_empty() {
         return Err(BodyError::AtCentre(bodies[object].name.clone()));
     }
     for changed in with_each_mass_off(bodies) {
         let other = mix(bodies, Some(object), about, &changed)?.track;
-        let other = self::turns(&other, changed[object], window, &mut Vec::new());
+        let (other, _) = self::turns(&other, changed[object], window, errors, &mut Vec::new());
         for turn in &mut turns {
             let k = other.partition_point(|o| o.time < turn.time);
             if let Some(o) = other.get(k).filter(|o| o.time == turn.time) {
@@ -66,7 +119,11 @@ pub fn turning(
     for turn in &mut turns {
         turn.angular_momentum = turn.angular_momentum.map(stretched);
     }
-    Ok(Turning { turns, notes })
+    Ok(Turning {
+        turns,
+        is_counted,
+        notes,
+    })
 }
 
 fn widen(turn: &Turn, other: &Turn) -> Turn {
@@ -84,7 +141,16 @@ fn widen(turn: &Turn, other: &Turn) -> Turn {
     }
 }
 
-fn turns(track: &[Sample], mass: f64, window: usize, notes: &mut Vec<String>) -> Vec<Turn> {
+/// Each frame that has an angle, and whether whole turns were surely counted right.
+fn turns(
+    track: &[Sample],
+    mass: f64,
+    window: usize,
+    errors: Errors,
+    notes: &mut Vec<String>,
+) -> (Vec<Turn>, bool) {
+    let more = errors.widening();
+    let polar = |s: &Sample| polar(s, more);
     let polar: Vec<Sample> = track.iter().filter_map(polar).collect();
     let unclear = track.len() - polar.len();
     if unclear > 0 {
@@ -93,21 +159,25 @@ fn turns(track: &[Sample], mass: f64, window: usize, notes: &mut Vec<String>) ->
             "{unclear} frame{s} no angle, because the object is too close to the centre to tell its direction."
         ));
     }
-    let turn = |s: State| Turn {
-        time: s.time,
-        angle: s.position.x,
-        radius: s.position.y,
-        angular_velocity: s.velocity.map(|v| v.x),
-        angular_acceleration: s.acceleration.map(|a| a.x),
-        angular_momentum: s.velocity.map(|v| momentum(mass, s.position.y, v.x)),
+    let wider = |m: Measured| Measured::new(m.value, m.sigma * more);
+    let turn = |s: State| {
+        let radius = wider(s.position.y);
+        Turn {
+            time: s.time,
+            angle: wider(s.position.x),
+            radius,
+            angular_velocity: s.velocity.map(|v| v.x),
+            angular_acceleration: s.acceleration.map(|a| a.x),
+            angular_momentum: s.velocity.map(|v| momentum(mass, radius, v.x)),
+        }
     };
     // Speeds are worked out within each part, because a wrong count of turns
     // between two parts would spoil them.
-    unwind(&polar, notes)
+    let (parts, is_counted) = unwind(&polar, notes);
+    let states = parts
         .iter()
-        .flat_map(|part| differentiate(part, window))
-        .map(turn)
-        .collect()
+        .flat_map(|part| errors.differentiate(part, window));
+    (states.map(turn).collect(), is_counted)
 }
 
 /// `m r^2 w`.
@@ -121,11 +191,12 @@ fn momentum(mass: f64, radius: Measured, rate: Measured) -> Measured {
 }
 
 /// Angle as `x` and radius as `y`, so that both are treated like positions.
-/// `None` where noise could put the object on any side of the centre.
-fn polar(s: &Sample) -> Option<Sample> {
+/// `None` where noise, `more` times what is stated, could put the object on any side of
+/// the centre.
+fn polar(s: &Sample, more: f64) -> Option<Sample> {
     const CLEAR: f64 = 4.0;
     let r = s.position.length();
-    if r <= CLEAR * s.cov.sigma_max() {
+    if r <= CLEAR * more * s.cov.sigma_max() {
         return None;
     }
     let (x, y) = (s.position.x / r, s.position.y / r);
@@ -146,12 +217,12 @@ fn step(polar: &[Sample], k: usize) -> f64 {
 }
 
 /// Take out the jumps of a whole turn. Splits the track where the number of
-/// turns during a gap is a guess.
-fn unwind(polar: &[Sample], notes: &mut Vec<String>) -> Vec<Vec<Sample>> {
+/// turns during a gap is a guess. Also says whether none of them is.
+fn unwind(polar: &[Sample], notes: &mut Vec<String>) -> (Vec<Vec<Sample>>, bool) {
     /// Beyond this in one step, it may as well have turned the other way.
     const FAST: f64 = 0.8 * PI;
     let Some(first) = polar.first() else {
-        return Vec::new();
+        return (Vec::new(), true);
     };
     let mut gaps: Vec<f64> = polar.windows(2).map(|w| w[1].time - w[0].time).collect();
     gaps.sort_by(f64::total_cmp);
@@ -195,7 +266,8 @@ fn unwind(polar: &[Sample], notes: &mut Vec<String>) -> Vec<Vec<Sample>> {
                 .into(),
         );
     }
-    parts
+    let is_counted = parts.len() == 1 && !fast;
+    (parts, is_counted)
 }
 
 /// Angle turned between two runs of points, and whether the number of whole

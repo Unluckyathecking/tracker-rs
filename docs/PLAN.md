@@ -43,7 +43,7 @@ Checked on 27 December 2026. "Done" means that a test covers it and it was seen 
 | Apps for Windows and macOS | Partly | Packed and started by automatic tests. Not signed, not tried by a person |
 | Command line, and use from Rust | Done | |
 
-Also there already, some of it planned for later releases: the protractor, statistics, energy, calculated columns, gaps, a video with the track, averages of repeated runs, a guide through three school practicals, motion models, your own curves, a graph of any quantity against any other, the frequencies in a motion, brightness along a line and in a region, filters for the picture on show, and opening Tracker's files, in the window or with `opt-track import`.
+Also there already, some of it planned for later releases: the protractor, statistics, energy, calculated columns, gaps, a video with the track, averages of repeated runs, a guide through three school practicals, motion models, your own curves, a graph of any quantity against any other, the frequencies in a motion, brightness along a line and in a region, filters for the picture on show, arrows on the video, centre of mass, turning about a point, the distance along the path, and opening Tracker's files, in the window or with `opt-track import`.
 
 ### Before a release
 
@@ -65,7 +65,7 @@ The aim is to do everything Tracker can. [FEATURES.md](FEATURES.md) lists each p
 
 1. School practicals (1.1): the guide through `g` by free fall, a pendulum and a mass on a spring is there. A guide for conservation of momentum is not.
 2. The rest of the small, common tools: more choices for exports, a packaged Linux app.
-3. The rest of motion models, then centre of mass, then vectors and sums.
+3. The rest of motion models, then sums of vectors.
 4. Moving cameras, then many objects at once.
 5. Tracking through video filters, then image sequences and webcam.
 6. Spectroscopy.
@@ -138,6 +138,7 @@ Speed is measured against the current version, stage by stage, on the same clips
 - Error bars cover image noise and tracking, not a wrong scale length.
 - Several marks along one ruler can correct a bulging lens and allow for a camera tilted along the ruler. They cannot show a camera turned sideways, a ruler that is nearer or further than the motion, a ruler that leaned towards or away from the camera, filmed from far away with 3 times zoom or more, or a first or last mark that is a few pixels out of place. The ± assumes that the camera was square on sideways to within 3 degrees, as one standard error. That is an assumption, not a measurement.
 - A rectangle corrects a tilted camera, but only for motion in its own plane. In a made-up clip seen from 30 degrees aside and 20 above, `g` came out 6 % too large without it and right to 0.1 % with it. With the ball 0.3 m in front of the rectangle and the camera 3 m away, it was 14 % too large with it as well, and the ± does not show that. The ± allows for the error of placing the corners, not for wrong sides. Which side is the width is a guess from the picture: right for an upright rectangle and a camera held level, up to 60 degrees aside and above, but not for a rectangle on its tip or a camera on its side. So the window shows it and can turn it, and the command line keeps the order given and says it.
+- The distance along a path is least sure where a followed object rests or creeps. Marks that wander there look like slow movement and can add more than the ± says.
 - One straight edge corrects a lens that bends the picture evenly all round. It takes at least 4 points, because 3 always fit some bend and hide a bad click. Nothing can tell whether the edge is really straight. Averaging runs, estimates for gaps and collisions do not work with either correction yet, and say so.
 - Positions are relative to the place clicked. If that is off the centre of something that spins, the point circles with it. Scenery in the clicked view can also shift the whole track by a few hundredths of a pixel. Speeds, accelerations and distances moved are not affected by a shift.
 - A plain, unmarked object can be a few tenths of a pixel out as it crosses a sharp edge in the background. A mark on it helps.

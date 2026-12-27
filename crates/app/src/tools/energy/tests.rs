@@ -388,6 +388,12 @@ fn what_was_typed_is_kept_on_leaving_and_goes_to_its_own_object() {
     assert_eq!(mass(&session, FIRST), Some((0.058, 0.001)));
     assert_eq!(mass(&session, session.chosen_object().number), None);
 
+    // A mass below the ± from before is right once the new ± is there.
+    tool.typed = vec![typed(Field::Mass, "0.5 g"), typed(Field::Half, "0.1 g")];
+    tool.leave(&mut session);
+    let (value, half) = mass(&session, FIRST).unwrap();
+    assert!((value - 0.0005).abs() < 1e-12 && (half - 0.0001).abs() < 1e-12);
+
     // It may be gone by then.
     tool.typed = vec![typed(Field::Mass, "99 g")];
     session.remove_object(0);

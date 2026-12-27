@@ -1,7 +1,7 @@
 //! Turning about fixed and moving points, with known answers.
 
 use std::f64::consts::TAU;
-use tracker_core::bodies::{Body, BodyError, Reference, Turning, turning};
+use tracker_core::bodies::{Body, BodyError, Reference, Turning, turning, turning_followed};
 use tracker_core::geom::{Cov2, Measured, Point};
 use tracker_core::kinematics::Sample;
 use tracker_core::synth::Noise;
@@ -146,7 +146,7 @@ fn a_gap_of_several_turns_is_bridged_when_the_rate_is_steady() {
     // Over one and a half turns unseen.
     track.drain(80..280);
     let found = about_pivot(track);
-    assert!(found.notes.is_empty());
+    assert!(found.notes.is_empty() && found.is_counted);
     let last = found.turns.last().unwrap();
     assert!((last.angle.value - angle(last.time, 0.0)).abs() < 1e-9);
 }
@@ -162,6 +162,7 @@ fn a_gap_that_hides_the_count_is_admitted() {
     track.drain(50..70);
     let found = about_pivot(track);
     assert!(found.notes[0].contains("whole turns"), "{:?}", found.notes);
+    assert!(!found.is_counted);
     // The rates either side are sound whatever the count.
     for s in &found.turns {
         assert!((s.angular_velocity.unwrap().value - 3.0).abs() < 1e-7);
@@ -193,6 +194,7 @@ fn turning_too_fast_for_the_camera_is_pointed_out() {
     let place = |t: f64| PIVOT + Point::new(RADIUS, 0.0).rotated(TAU * 0.45 * RATE * t);
     let found = about_pivot(film(30, 0.0, &mut Noise::new(1), place));
     assert!(found.notes[0].contains("which way it turns is not certain"));
+    assert!(!found.is_counted);
 }
 
 #[test]
@@ -203,4 +205,45 @@ fn an_object_on_the_centre_has_no_angle() {
     }
     let found = turning(&[ball(1.0, track)], 0, Reference::Place(PIVOT), WINDOW, 0.0);
     assert_eq!(found, Err(BodyError::AtCentre("ball".into())));
+}
+
+/// Followed places are off together with their neighbours.
+#[test]
+fn followed_places_do_not_make_an_angle_surer_than_it_is() {
+    const LINK: f64 = 0.85;
+    const NOISE: f64 = 0.001;
+    let mut rng = Noise::new(5);
+    let (mut held, mut plain, mut all) = ([0_u32; 3], 0, 0_u32);
+    for _ in 0..100 {
+        let mut error = Point::new(rng.gaussian(), rng.gaussian());
+        let sample = |i| {
+            let time = f64::from(i) / RATE;
+            let own = Point::new(rng.gaussian(), rng.gaussian());
+            error = error * LINK + own * (1.0 - LINK * LINK).sqrt();
+            Sample {
+                time,
+                position: wheel(time, 4.0) + error * NOISE,
+                cov: Cov2::round(NOISE),
+            }
+        };
+        let bodies = [ball(0.4, (0..60).map(sample).collect())];
+        let about = Reference::Place(PIVOT);
+        let found = turning_followed(&bodies, 0, about, WINDOW, 0.0).unwrap();
+        let other = turning(&bodies, 0, about, WINDOW, 0.0).unwrap();
+        assert!(found.is_counted);
+        for (turn, other) in found.turns.iter().zip(&other.turns).step_by(7) {
+            let t = turn.time;
+            let is_held = |m: Measured, truth: f64| (m.value - truth).abs() <= 1.96 * m.sigma;
+            all += 1;
+            held[0] += u32::from(is_held(turn.angle, angle(t, 4.0)));
+            held[1] += u32::from(is_held(turn.angular_velocity.unwrap(), 3.0 + 4.0 * t));
+            held[2] += u32::from(is_held(turn.angular_acceleration.unwrap(), 4.0));
+            plain += u32::from(is_held(other.angle, angle(t, 4.0)));
+        }
+    }
+    let part = |count: u32| f64::from(count) / f64::from(all);
+    for count in held {
+        assert!((0.90..=0.99).contains(&part(count)), "{}", part(count));
+    }
+    assert!(part(plain) < 0.7, "{}", part(plain));
 }
