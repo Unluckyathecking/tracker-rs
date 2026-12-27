@@ -1,8 +1,8 @@
 use crate::lamp::{LEVEL, lamp, read, says};
 use tracker_core::geom::Measured;
 use tracker_core::light::{
-    CAMERA_LIMIT, Channel, LAMP_LINES, Mark, Peak, ScaleError, WavelengthScale, light_spectrum,
-    peaks,
+    CAMERA_LIMIT, Channel, KnownLine, LAMP_LINES, LAMP_PAIRS, Mark, Peak, ScaleError,
+    WavelengthScale, light_spectrum, peaks,
 };
 use tracker_core::synth::Noise;
 
@@ -258,5 +258,127 @@ fn lamp_lines_are_those_of_the_handbook() {
         let mean = parts.iter().map(|p| p.0 * p.1).sum::<f64>() / strength / 10.0;
         assert_eq!(line.element, element);
         assert!((line.wavelength - mean).abs() < 0.00501, "{line:?} {mean}");
+    }
+}
+
+/// Marks at these wavelengths, each off by as much as is said of it.
+fn marked(
+    rng: &mut Noise,
+    place: impl Fn(f64) -> f64,
+    lines: &[f64],
+    sigma: f64,
+) -> Vec<KnownLine> {
+    let line = |w: &f64| KnownLine {
+        place: Measured::new(place(*w) + sigma * rng.gaussian(), sigma),
+        wavelength: Measured::new(*w, 0.0),
+    };
+    lines.iter().map(line).collect()
+}
+
+/// Percent of the 95 % intervals that hold the wavelength of a line between the marks.
+fn held(
+    seed: u64,
+    place: impl Fn(f64) -> f64 + Copy,
+    lines: &[f64],
+    may_bend: bool,
+    (sigma, of_peak): (f64, f64),
+) -> f64 {
+    let mut rng = Noise::new(seed);
+    let mut inside = 0;
+    for turn in 0..4000 {
+        let marks = marked(&mut rng, place, lines, sigma);
+        let scale = WavelengthScale::through(&marks, may_bend).unwrap();
+        // All over the scale, as the middle is the easiest.
+        let truth = lines[0] + (lines[lines.len() - 1] - lines[0]) * f64::from(turn % 40) / 40.0;
+        let seen = Measured::new(place(truth) + of_peak * rng.gaussian(), of_peak);
+        let found = scale.at(seen).unwrap().value;
+        inside += u32::from((found.value - truth).abs() <= 1.96 * found.sigma);
+    }
+    f64::from(inside) / 40.0
+}
+
+#[test]
+fn the_error_bars_hold_the_wavelength_95_times_in_100() {
+    let even = |w: f64| 1.7 * w - 600.0;
+    // Falling along the line, as half of all pictures are.
+    let mirrored = |w: f64| 1500.0 - 1.7 * w;
+    let mercury = [404.66, 435.83, 546.07, 579.07];
+    let six = [404.66, 435.83, 486.13, 546.07, 587.57, 656.28];
+    // A fitted peak and a hand, for the marks and for the line that is read.
+    for errors in [(0.05, 0.05), (1.0, 0.05), (1.0, 1.0)] {
+        let cases = [
+            ("2 lines", held(21, even, &[435.83, 656.28], false, errors)),
+            ("3 lines", held(22, even, &six[3..], false, errors)),
+            ("4 lines", held(23, mirrored, &mercury, false, errors)),
+            ("6 lines", held(24, even, &six, false, errors)),
+            ("6 lines, bent", held(26, place, &six, true, errors)),
+            ("4 lines, bent", held(25, place, &mercury, true, errors)),
+        ];
+        for (name, held) in cases {
+            println!("PASSMARK {name}, off by {errors:?} px: {held:.1} % held");
+            assert!((93.0..=98.0).contains(&held), "{name} {errors:?}: {held}");
+        }
+    }
+}
+
+/// A hand can be worse than is said of it. The misfit shows that if there are lines to spare.
+#[test]
+fn marks_three_times_further_off_than_said_widen_the_error_bars() {
+    let mut rng = Noise::new(41);
+    let lines = [404.66, 435.83, 486.13, 546.07, 587.57, 656.28];
+    let mut inside = 0;
+    for turn in 0..4000 {
+        let mut marks = marked(&mut rng, |w| 1.7 * w - 600.0, &lines, 3.0);
+        for mark in &mut marks {
+            mark.place.sigma = 1.0;
+        }
+        let scale = WavelengthScale::through(&marks, false).unwrap();
+        let truth = 410.0 + 6.0 * f64::from(turn % 40);
+        let found = scale.at(Measured::new(1.7 * truth - 600.0, 0.05)).unwrap();
+        inside += u32::from((found.value.value - truth).abs() <= 1.96 * found.value.sigma);
+    }
+    println!("PASSMARK marks worse than said: {inside} of 4000 held");
+    assert!(inside >= 3720, "{inside}");
+}
+
+#[test]
+fn a_scale_is_bent_only_if_asked_and_if_lines_can_tell() {
+    let mut rng = Noise::new(31);
+    let four = marked(&mut rng, place, &[404.66, 435.83, 546.07, 579.07], 0.05);
+    let straight = WavelengthScale::through(&four, false).unwrap();
+    assert!(!straight.is_bent() && straight.bend().is_none());
+    assert!(says(&straight.notes, "do not agree"));
+    let bent = WavelengthScale::through(&four, true).unwrap();
+    let bend = bent.bend().unwrap();
+    assert!(bent.is_bent() && bend.value > 1.96 * bend.sigma, "{bend:?}");
+    assert!(bent.miss.unwrap() < 0.2 * straight.miss.unwrap());
+    let three = WavelengthScale::through(&four[..3], true).unwrap();
+    assert!(!three.is_bent());
+}
+
+#[test]
+fn an_unsure_wavelength_and_marks_side_by_side_are_reckoned_with() {
+    let line = |place: f64, wavelength: f64, unsure: f64| KnownLine {
+        place: Measured::new(place, 0.5),
+        wavelength: Measured::new(wavelength, unsure),
+    };
+    // At the mark itself: half a pixel of 2 nm each, and 3 nm of doubt.
+    let marks = [line(0.0, 400.0, 3.0), line(100.0, 600.0, 0.0)];
+    let scale = WavelengthScale::through(&marks, false).unwrap();
+    let found = scale.at(Measured::new(0.0, 0.0)).unwrap().value;
+    assert!((found.sigma - 1.0f64.hypot(3.0)).abs() < 1e-9, "{found:?}");
+    let close = [line(0.0, 400.0, 0.0), line(2.0, 600.0, 0.0)];
+    let refused = WavelengthScale::through(&close, false).unwrap_err();
+    assert_eq!(refused, ScaleError::TooClose);
+    for pair in LAMP_PAIRS {
+        let of_lamp = LAMP_LINES.iter().filter(|l| l.element == pair.element);
+        let apart = of_lamp.map(|l| (l.wavelength - pair.wavelength.value).abs());
+        let near: Vec<f64> = apart.filter(|d| *d < 2.0).collect();
+        // Both lie as far off, and no further than is said.
+        assert_eq!(near.len(), 2, "{pair:?}");
+        assert!(
+            near.iter()
+                .all(|d| (d - 3.0 * pair.wavelength.sigma).abs() < 1e-9)
+        );
     }
 }

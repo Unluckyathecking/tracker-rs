@@ -1,7 +1,9 @@
 use crate::picture::{SD, draw, grey, in_pixels, untouched};
 use tracker_core::calibration::{Calibration, Scale};
 use tracker_core::geom::Point;
-use tracker_core::light::{Encoding, Light, Line, LineError, Matrix, Range, profile};
+use tracker_core::light::{
+    Encoding, Light, Line, LineError, Matrix, Range, profile, profile_in_pixels,
+};
 use tracker_core::project::{Mark, Project, TrackedObject};
 use tracker_core::synth::Noise;
 
@@ -281,4 +283,30 @@ fn axes_and_marks_change_nothing_and_neither_is_needed() {
             }
         }
     }
+}
+
+#[test]
+fn a_line_is_drawn_within_the_picture_and_read_between_its_points() {
+    let size = (640, 480);
+    let (from, to) = (Point::new(-0.4, 12.0), Point::new(640.3, 12.0));
+    let line = Line::drawn(from, to, 5.0, size).unwrap();
+    assert_eq!((line.from.x, line.to.x), (0.0, 640.0));
+    assert!(line.is_on_picture(size) && !line.is_on_picture((600, 480)));
+    assert_eq!(Line::drawn(to, to, 5.0, size), None);
+    assert_eq!(Line::drawn(from, to, 1e9, size).unwrap().width, 480.0);
+    let wide = Line {
+        width: 481.0,
+        ..line
+    };
+    assert!(!wide.is_on_picture(size));
+
+    let image = draw(64, 24, |x, _| grey(2.0 * x));
+    let (from, to) = (Point::new(2.0, 12.0), Point::new(62.0, 12.0));
+    let line = Line::drawn(from, to, 3.0, (64, 24)).unwrap();
+    let profile = profile_in_pixels(&image, SD, &line).unwrap();
+    let there = profile.pixel_at(20.3).unwrap();
+    assert!(there.distance(Point::new(22.3, 12.0)) < 1e-9, "{there:?}");
+    let light = profile.light_at(20.3).unwrap();
+    assert!((light.overall - 44.6).abs() < 1.0, "{light:?}");
+    assert!(profile.light_at(61.0).is_none() && profile.light_at(-1.0).is_none());
 }
