@@ -17,8 +17,8 @@ const NOT_USED: &str = "No speed, curve, average or count uses estimates. A save
 
 const PASSED_OVER: &str = "Frames that you passed over while placing points by hand do not count.";
 
-const LEFT: &str = "You passed over these frames while placing points by hand, so the graph has a \
-     hole here. If you can see the object, press Done after going there, and add points. Gaps \
+const LEFT: &str = "There are no points in these frames, and the points beside them were placed by \
+     hand. If you can see the object there, go to the frame, press Done and add points. Gaps \
      between points placed by hand are not estimated.";
 
 const RANGE: &str = "The ± is a 95 % range if the motion was smooth. It does not allow for a bounce \
@@ -120,7 +120,7 @@ fn warn(ui: &mut Ui, text: &str) {
     ui.label(RichText::new(text).color(palette(ui).on_alert));
 }
 
-/// The holes that the user has left, with a way to each.
+/// The holes between points placed by hand, with a way to each.
 fn left_by_hand(ui: &mut Ui, session: &mut Session, all: &[(usize, usize)]) {
     ui.label(LEFT);
     for (first, last) in all.iter().take(MOST_GAPS) {

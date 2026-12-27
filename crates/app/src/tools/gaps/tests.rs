@@ -697,5 +697,14 @@ fn only_a_break_in_the_rhythm_of_marking_by_hand_is_a_hole() {
     assert!(holes(&[]).is_empty());
     assert_eq!(holes(&[0, 1, 2, 4, 5]), [(3, 3)]);
     assert_eq!(holes(&[0, 1, 9]), [(2, 8)]);
-    assert_eq!(holes(&[0, 5, 10, 25, 30]), [(15, 20)]);
+    // Every frame without a point is named, whatever the rhythm.
+    assert_eq!(holes(&[0, 5, 10, 25, 30]), [(11, 24)]);
+    assert_eq!(holes(&[0, 5, 10, 15, 23, 28]), [(16, 22)]);
+    // Two holes with one point between them.
+    assert_eq!(holes(&[0, 1, 2, 3, 7, 11, 12, 13]), [(4, 6), (8, 10)]);
+    // From some frame on only every fifth was marked, or was until then.
+    assert!(holes(&[0, 2, 4, 6, 11, 16, 21]).is_empty());
+    assert!(holes(&[0, 2, 4, 6, 11, 16]).is_empty());
+    assert!(holes(&[0, 5, 10, 12, 14, 16]).is_empty());
+    assert_eq!(holes(&[0, 2, 4, 6, 11, 16, 31, 36, 41]), [(17, 30)]);
 }

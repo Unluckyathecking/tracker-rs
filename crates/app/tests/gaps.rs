@@ -211,10 +211,13 @@ fn a_hole_left_by_hand_is_told_with_a_way_to_it() {
         person.click("Done");
         take_tool(&mut person);
         assert!(!person.sees("No points are missing"), "at {size}");
-        assert!(person.sees("You passed over these frames"), "at {size}");
-        assert!(person.sees("Frames 4 to 6"), "at {size}");
-        person.click("Go to frame 4");
-        assert_eq!(person.session().frame(), 4);
+        assert!(
+            person.sees("There are no points in these frames"),
+            "at {size}"
+        );
+        assert!(person.sees("Frames 3 to 7"), "at {size}");
+        person.click("Go to frame 3");
+        assert_eq!(person.session().frame(), 3);
     }
 }
 
