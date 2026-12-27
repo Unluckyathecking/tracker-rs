@@ -2,6 +2,7 @@
 
 use super::Session;
 use tracker_core::analysis::Row;
+use tracker_core::video::PICTURE_RATE;
 
 impl Session {
     /// The frame asked for.
@@ -47,19 +48,34 @@ impl Session {
         (self.clip.time(frame) - project.zero().time) * project.time_scale()
     }
 
-    /// The same in words, with decimals enough to tell a frame from the next.
+    /// Whether the clip is numbered pictures, whose times the user has to give.
+    pub fn has_pictures(&self) -> bool {
+        self.project().pictures.is_some()
+    }
+
+    /// The same in words, with decimals enough to tell a frame from the next. While nothing
+    /// tells when the frames were, it is the number of the frame.
     pub fn clock(&self, frame: usize) -> String {
+        if self.project().has_times().is_err() {
+            return format!("frame {frame}");
+        }
         self.told(self.time(frame))
     }
 
     /// No time on the clock takes more room than this, wherever it counts from.
     pub fn longest_clock(&self) -> String {
+        if self.project().has_times().is_err() {
+            return self.clock(self.clip.last());
+        }
         self.told(self.time(0) - self.time(self.clip.last()))
     }
 
     fn told(&self, time: f64) -> String {
         let project = self.project();
-        let step = project.time_scale() / project.clip.rate;
+        let step = match project.pictures {
+            Some(_) => project.time_scale() / PICTURE_RATE,
+            None => project.time_scale() / project.clip.rate,
+        };
         let digits = (1.0 - step.log10().floor()).clamp(3.0, 6.0) as usize;
         let text = format!("{time:.digits$} s");
         text.replace('-', "−")

@@ -9,6 +9,7 @@ use tracker_core::image::Yuv;
 use tracker_core::project::Project;
 use tracker_core::table::Table;
 use tracker_core::track::Guess;
+use tracker_core::video::Offer;
 
 /// All that a file with the table is made from, as it was when the user asked for it.
 #[derive(Clone, Debug, PartialEq)]
@@ -21,8 +22,13 @@ pub struct TableToSave {
 /// Something to do away from the thread that draws.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Job {
-    /// Open a video or a saved project.
+    /// Open a video or a saved project. A picture or a folder is looked at first, and may
+    /// be answered with [`News::Offered`].
     Open(PathBuf),
+    /// The same for several pictures.
+    OpenSeveral(Vec<PathBuf>),
+    /// Open these pictures as one clip, once the user has chosen them.
+    OpenPictures(Vec<PathBuf>),
     /// Open a project with the video that the user found for it.
     Attach {
         waiting: Box<NoVideo>,
@@ -96,6 +102,8 @@ pub enum News {
     /// The same, for a file of another program.
     VideoWanted(Box<Wanted>),
     NotOpened(String),
+    /// Pictures that can be opened together, for the user to choose.
+    Offered(Box<Offer>),
     Picture(Picture),
     /// This request to show pictures is done. Any that did not come cannot be shown.
     Shown {

@@ -7,6 +7,7 @@ use super::screen::Screen;
 use super::signs::Sign;
 use super::speed;
 use super::theme::{is_short, palette};
+use super::times;
 use super::trim;
 use super::widgets::{arrows, keep_arrows, sign_button};
 use crate::model::{Session, Step};
@@ -238,7 +239,10 @@ fn speeds(ui: &mut Ui, session: &mut Session, screen: &mut Screen) -> Option<boo
 /// The speed of filming and the length, in fewer words where the tape needs the room.
 /// Returns whether there is room for the button of the ends.
 fn given(ui: &mut Ui, session: &mut Session, screen: &mut Screen) -> bool {
-    // The speed is asked for once, before anything rests on it.
+    // The speed is asked for once, before anything rests on it. Pictures have none.
+    if session.has_pictures() {
+        return times::beside_tape(ui, session, screen, clock_width(ui, session) + LEAST_TAPE);
+    }
     if session.step() == Step::Length
         && let Some(has_room) = speeds(ui, session, screen)
     {

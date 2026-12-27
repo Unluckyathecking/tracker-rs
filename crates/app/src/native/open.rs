@@ -9,7 +9,7 @@ use std::io::BufReader;
 use std::path::{Path, PathBuf};
 use tracker_core::import::{self, Foreign, ImportError};
 use tracker_core::project::{self, Project};
-use tracker_core::video::{Stop, Video};
+use tracker_core::video::{Offer, Stop, Video, VideoError, is_picture};
 
 const STUCK: &str = "This file is still being read from the last time. If it is on a network or USB drive, check that drive, then try again.";
 
@@ -42,6 +42,8 @@ impl Opener {
             self.project(path, stop)
         } else if import::is_foreign(&path) {
             self.foreign(&path, None, stop)
+        } else if is_picture(&path) || is_folder(&path, stop)? {
+            self.look_at(&[path], stop)
         } else {
             self.new_project(&path, stop)
         }
@@ -57,6 +59,15 @@ impl Opener {
     /// wrong one, the project goes on waiting.
     pub fn attach(&self, waiting: NoVideo, video: &Path, stop: &Stop) -> Opening {
         let video = std::path::absolute(video).unwrap_or_else(|_| video.to_owned());
+        if waiting.project.pictures.is_some() {
+            // The folder that they are in does as well as one of them.
+            let one = match is_folder(&video, stop)? {
+                true => video.join(&waiting.project.clip.name),
+                false => video,
+            };
+            let files = waiting.project.pictures_like(&one);
+            return self.join_pictures(waiting, files, stop);
+        }
         if !import::is_foreign(&video) {
             return self.join(waiting, &video, stop);
         }
@@ -149,19 +160,44 @@ impl Opener {
 
     fn new_project(&self, path: &Path, stop: &Stop) -> Opening {
         let video = self.video(path, stop).map_err(News::NotOpened)?;
+        Ok(self.new_clip(video))
+    }
+
+    fn new_clip(&self, video: Video) -> Found {
         let opened = Opened {
             clip: self.clip(&video),
-            project: Project::new(project::Clip::of(&video)),
+            project: Project::of(&video),
             file: None,
             recovered: None,
         };
-        Ok(Found {
+        Found {
             video,
             opened,
             in_file: None,
             report: None,
             unpacked: None,
-        })
+        }
+    }
+
+    /// See what these pictures or this folder belong to. If there is nothing to choose
+    /// and nothing to tell, open them.
+    pub fn look_at(&self, paths: &[PathBuf], stop: &Stop) -> Opening {
+        let offer = Offer::of(paths, stop).map_err(|why| News::NotOpened(why.to_string()))?;
+        match offer.is_plain() {
+            Some(run) => self.new_pictures(&run.files, stop),
+            None => Err(News::Offered(Box::new(offer))),
+        }
+    }
+
+    pub fn new_pictures(&self, files: &[PathBuf], stop: &Stop) -> Opening {
+        let video = self.pictures(files, stop).map_err(News::NotOpened)?;
+        Ok(self.new_clip(video))
+    }
+
+    fn pictures(&self, files: &[PathBuf], stop: &Stop) -> Result<Video, String> {
+        let first = files.first().ok_or("There are no pictures.")?;
+        let _using = self.files.once_free(first).ok_or(STUCK)?;
+        Video::open_pictures(files, stop).map_err(|why| why.to_string())
     }
 
     fn project(&self, file: PathBuf, stop: &Stop) -> Opening {
@@ -182,6 +218,13 @@ impl Opener {
     /// Open a project with its video, if that can be found without asking.
     pub fn find(&self, mut waiting: NoVideo, stop: &Stop) -> Opening {
         let file = waiting.file.as_ref();
+        if waiting.project.pictures.is_some() {
+            let Some(file) = file else {
+                return Err(News::VideoMissing(Box::new(waiting)));
+            };
+            let files = waiting.project.pictures_beside(file);
+            return self.join_pictures(waiting, files, stop);
+        }
         let beside = file.and_then(|file| waiting.project.video_beside(file));
         let video = match beside {
             Some(video) => video,
@@ -198,7 +241,23 @@ impl Opener {
     }
 
     fn join(&self, waiting: NoVideo, path: &Path, stop: &Stop) -> Opening {
-        let video = self.video(path, stop).and_then(|video| {
+        self.join_clip(waiting, self.video(path, stop))
+    }
+
+    /// The same with its pictures, or why they were not found.
+    fn join_pictures(
+        &self,
+        waiting: NoVideo,
+        files: Result<Vec<PathBuf>, VideoError>,
+        stop: &Stop,
+    ) -> Opening {
+        let files = files.map_err(|why| why.to_string());
+        let video = files.and_then(|files| self.pictures(&files, stop));
+        self.join_clip(waiting, video)
+    }
+
+    fn join_clip(&self, waiting: NoVideo, video: Result<Video, String>) -> Opening {
+        let video = video.and_then(|video| {
             let same = waiting.project.clip.check(&video);
             same.map(|()| video).map_err(|why| why.to_string())
         });
@@ -255,6 +314,13 @@ impl Opener {
             sample: self.sample.is(&video.path),
         }
     }
+}
+
+/// Asked away from the thread that waits, as a drive may not answer.
+fn is_folder(path: &Path, stop: &Stop) -> Result<bool, News> {
+    let path = path.to_owned();
+    let found = stop.unless_stopped(move || path.is_dir());
+    found.map_err(|why| News::NotOpened(why.to_string()))
 }
 
 fn read_foreign(path: &Path) -> Result<Box<dyn Foreign>, String> {

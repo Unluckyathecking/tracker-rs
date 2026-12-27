@@ -127,6 +127,10 @@ impl Session {
     /// Judged by real time, so that a slow-motion clip needs no more clicks.
     fn suggested_every(&self) -> usize {
         let project = self.project();
+        // Somebody took each of them for a reason.
+        if project.pictures.is_some() {
+            return 1;
+        }
         let filmed = project.filmed_at.unwrap_or(project.clip.rate);
         let used = filmed / project.range.map_or(1, step) as f64;
         // A clip that does not tell its rate gives 0 here.
