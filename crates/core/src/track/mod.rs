@@ -27,6 +27,7 @@ use look::{Look, Sight, TOO_CLOSE};
 use same::Seen;
 use shape::Shape;
 use std::fmt;
+use std::sync::Arc;
 use view::Pose;
 
 /// Where the object was found.
@@ -93,8 +94,8 @@ pub enum Hold {
     Firm,
     /// Something does, but too little to say so.
     Unsure,
-    /// It may have slid since it was last [`Firm`](Self::Firm). This is said in one picture
-    /// only, and not looked for again.
+    /// It may have slid since it was last [`Firm`](Self::Firm), or goes on though its
+    /// size cannot be made out. This is said in one picture only, and not looked for again.
     Slid,
 }
 
@@ -161,8 +162,8 @@ pub struct Tracker {
     block: Option<Block>,
     /// How large it is at the click, however it is cut.
     radius: f64,
-    anchor: Look,
-    recent: Option<Look>,
+    anchor: Arc<Look>,
+    recent: Option<Arc<Look>>,
     known: Known,
     /// The picture it was last found in.
     last: Yuv,
@@ -174,6 +175,8 @@ pub struct Tracker {
     hold: Hold,
     /// Said once, so not to be said again.
     has_slid: bool,
+    /// The picture of the click, if this goes on where only the size cannot be made out.
+    alone: Option<Yuv>,
 }
 
 impl Tracker {
@@ -199,7 +202,7 @@ impl Tracker {
             object,
             block,
             radius: Shape::of(&object, block.as_ref(), 0.0, 1.0).spread(),
-            anchor: Look::take(image, &object, block.as_ref(), &fix)?,
+            anchor: Arc::new(Look::take(image, &object, block.as_ref(), &fix)?),
             recent: None,
             known: Known {
                 time,
@@ -212,7 +215,28 @@ impl Tracker {
             start: Start::new(image, &object, block),
             hold: Hold::Firm,
             has_slid: false,
+            alone: None,
         })
+    }
+
+    /// The same, but it goes on where the size of the object cannot be made out. Whatever it
+    /// finds is to be checked. `first` is the picture of the click.
+    fn alone(&self, first: &Yuv) -> Self {
+        Self {
+            object: self.object,
+            block: self.block,
+            radius: self.radius,
+            anchor: self.anchor.clone(),
+            recent: self.recent.clone(),
+            known: self.known,
+            last: self.last.clone(),
+            misses: 0,
+            tied: false,
+            start: None,
+            hold: Hold::Firm,
+            has_slid: true,
+            alone: Some(first.clone()),
+        }
     }
 
     /// Pictures since the object was last found.
@@ -456,7 +480,7 @@ impl Tracker {
         let foreseen = (expected.size / self.known.pose.size).ln().abs();
         let sudden = foreseen + (RESIZING * pictures).min(0.25);
         let resized = (fix.size / expected.size).ln().abs() > sudden;
-        if fix.score < needed || resized {
+        if fix.score < needed || resized && !self.is_only_size(image, &fix, expected) {
             Err(Miss::Unlike)
         } else if self.at_edge(image, pose) {
             Err(self.edge())
@@ -464,6 +488,10 @@ impl Tracker {
             Err(Miss::Vague)
         } else if !self.goes_on(expected, pose) && !self.is_same(image, pose) {
             Err(Miss::Unlike)
+        } else if resized {
+            let size = self.known.pose.size;
+            let fix = Fix { size, ..fix };
+            Ok(Sight { fix, ..sight })
         } else {
             Ok(sight)
         }
@@ -475,6 +503,33 @@ impl Tracker {
         let path = expected.centre.distance(self.known.pose.centre);
         let radius = self.radius * self.known.pose.size;
         path > MOVING * radius && found.centre.distance(expected.centre) < 0.5 * path
+    }
+
+    /// Whether a sudden change of size is no more than an error, as in an object blurred by its
+    /// movement, and not a jump onto something else: it still looks the same, and nothing in
+    /// the outline was there at the click. The size is then to stay as it was.
+    fn is_only_size(&self, image: &Yuv, fix: &Fix, expected: Pose) -> bool {
+        /// Of the logarithm. As far off as a good fit can be in a blurred picture.
+        const FAR_OFF: f64 = 0.3;
+        let pose = fix.pose();
+        self.alone.is_some()
+            && self.misses == 0
+            && fix.score > VERY_ALIKE
+            && (pose.size / expected.size).ln().abs() < FAR_OFF
+            && self.is_same(image, pose)
+            && !self.holds_scenery(image, pose)
+    }
+
+    /// Whether some of the outline shows what was there at the click already.
+    fn holds_scenery(&self, image: &Yuv, pose: Pose) -> bool {
+        let now = Seen { image, pose };
+        self.alone.as_ref().is_some_and(|first| {
+            let click = Seen {
+                image: first,
+                pose: Pose::at(self.object.centre),
+            };
+            same::holds_scenery(&self.object, self.block.as_ref(), &click, &now)
+        })
     }
 
     /// Whether this is what was followed, and not scenery that it has just left.
@@ -531,8 +586,9 @@ impl Tracker {
         };
         self.misses = 0;
         if (VERY_ALIKE..CHANGING).contains(&fix.score) {
-            self.recent =
-                Look::take(&image, &self.object, self.block.as_ref(), fix).or(self.recent.take());
+            self.recent = Look::take(&image, &self.object, self.block.as_ref(), fix)
+                .map(Arc::new)
+                .or(self.recent.take());
         }
         self.last = image;
     }
