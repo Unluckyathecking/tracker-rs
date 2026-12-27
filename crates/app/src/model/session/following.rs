@@ -285,7 +285,7 @@ impl Session {
         self.edit("removing wrong points", |p| {
             let object = &mut p.objects[object];
             let stays = |f: &usize| !wrong.contains(f);
-            object.marks.retain(|f, m| stays(f) || m.run.is_none());
+            object.drop_followed(|f| !stays(&f));
             object.missed.retain(stays);
         });
         self.click_again(self.way_to_mark);

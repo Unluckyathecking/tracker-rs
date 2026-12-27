@@ -392,16 +392,14 @@ impl Project {
     /// circle may have slid along the object, or all if it moves fast for its size; see
     /// [`Project::to_check`].
     pub fn record(&mut self, object: usize, step: &Step) {
-        let by_hand = |mark: &Mark| mark.run.is_none();
-        let old = self.objects[object].marks.get(&step.frame);
-        let is_corrected = old.is_some_and(by_hand);
+        let is_corrected = self.objects[object].is_corrected(step.frame);
         match step.found {
             Ok(mark) if mark.is_click() => {
                 self.put(object, step.frame, mark);
                 self.objects[object].outline(step.frame, step.block);
                 let object = &mut self.objects[object];
                 let ahead = |frame: usize| frame > step.frame && frame <= step.end;
-                object.marks.retain(|f, m| !ahead(*f) || by_hand(m));
+                object.drop_followed(ahead);
                 object.missed.retain(|f| !ahead(*f));
                 object.to_check.retain(|f| !ahead(*f));
                 // The reasons go with the last place that they were given for.
@@ -419,7 +417,7 @@ impl Project {
             Err(_) => {
                 let object = &mut self.objects[object];
                 if !is_corrected {
-                    object.marks.remove(&step.frame);
+                    object.take_away(step.frame);
                     object.missed.insert(step.frame);
                 }
                 // Counted from the places that are left.

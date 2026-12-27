@@ -19,6 +19,7 @@ mod still;
 mod swing;
 mod table;
 mod typed;
+mod written;
 mod zero;
 
 pub use bounces::{AtBounce, NoRatio, NoSpeed};

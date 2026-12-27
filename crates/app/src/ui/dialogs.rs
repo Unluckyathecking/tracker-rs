@@ -380,6 +380,11 @@ fn keys(ui: &mut Ui) {
         ("Backspace".into(), "Marking by hand: go back a point"),
         ("Enter".into(), "Marking by hand: skip this frame"),
         ("Delete".into(), "Delete the point in this frame"),
+        ("Shift ↑ ↓".into(), "Data table: choose more rows"),
+        (
+            format!("{command} ↑ ↓, Space"),
+            "Data table: choose single rows",
+        ),
         ("Esc".into(), "Stop tracking, or put a tool away"),
         ("O".into(), "See the original of a changed picture"),
         ("+ −".into(), "Over the video: larger or smaller picture"),
