@@ -6,6 +6,7 @@ mod work;
 
 use super::Plugin;
 use crate::model::{Session, tidy_unit};
+use crate::ui::is_meant;
 use crate::ui::theme::palette;
 use eframe::egui::text::{CCursor, CCursorRange};
 use eframe::egui::{Key, Modifiers, Response, RichText, TextEdit, Ui};
@@ -153,7 +154,7 @@ impl CalculatedColumn {
                 };
                 ui.ctx().request_repaint();
             }
-            if ui.button(format!("Delete {name}")).clicked() {
+            if is_meant(&ui.button(format!("Delete {name}"))) {
                 self.problem = Columns::delete(session, column.number).err();
                 if self.changing == Some(column.number) {
                     // What was typed may still be wanted, as a new column.

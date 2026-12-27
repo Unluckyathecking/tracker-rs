@@ -118,6 +118,9 @@ impl Plugin for Camera {
     }
 
     fn enter(&mut self, session: &mut Session) {
+        if self.rectangle.is_kept(session) || self.edge.is_kept(session) {
+            return;
+        }
         self.rectangle = Rectangle::of(session);
         self.edge = Edge::of(session);
         let calibration = &session.project().calibration;
@@ -126,8 +129,19 @@ impl Plugin for Camera {
         }
     }
 
-    fn leave(&mut self, _session: &mut Session) {
-        *self = Self::default();
+    fn leave(&mut self, session: &mut Session) {
+        // Four clicks and two numbers are too much to do again after "Done".
+        let Self {
+            part,
+            rectangle,
+            edge,
+            ..
+        } = std::mem::take(self);
+        match part {
+            Part::Rectangle if rectangle.is_kept(session) => self.rectangle = rectangle,
+            Part::Edge if edge.is_kept(session) => (self.part, self.edge) = (part, edge),
+            _ => {}
+        }
     }
 
     fn hint(&self, session: &Session) -> String {

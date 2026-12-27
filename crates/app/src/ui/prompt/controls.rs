@@ -3,7 +3,7 @@
 use crate::model::{Aim, Session, Step, Tool};
 use crate::ui::objects::short_name;
 use crate::ui::question;
-use crate::ui::widgets::main_button;
+use crate::ui::widgets::{is_meant, main_button};
 use eframe::egui::{Button, DragValue, Ui};
 
 /// Laid out from the right.
@@ -136,7 +136,7 @@ fn tools(ui: &mut Ui, session: &mut Session) {
         .add_enabled(has_point, Button::new("Delete point"))
         .on_hover_text(format!("Delete the point {whose}in this frame."))
         .on_disabled_hover_text("There is no point in this frame.");
-    if delete.clicked() {
+    if is_meant(&delete) {
         session.remove_point();
     }
     let place = if has_point { "Move point" } else { "Add point" };
@@ -173,7 +173,7 @@ fn went_wrong(ui: &mut Ui, session: &mut Session) {
     let hint =
         format!("Take away what was tracked from this frame {until}, then click the object again.");
     let button = ui.button("It went wrong here").on_hover_text(hint);
-    if button.clicked() {
+    if is_meant(&button) {
         session.went_wrong_here();
     }
 }

@@ -4,7 +4,7 @@ mod old;
 #[allow(dead_code, reason = "the other tests do more with the window")]
 mod person;
 
-use eframe::egui::Vec2;
+use eframe::egui::{Shape, Vec2};
 use egui_kittest::kittest::Queryable;
 use old::{trk, trz, write_trk, write_trz};
 use person::{LAPTOP, LAPTOP_AT_200, Person, SMALLEST};
@@ -385,4 +385,23 @@ fn work_whose_video_cannot_be_put_there_stays_unsaved() {
     assert!(person.session().is_unsaved());
     save(&mut person, &folder.path().join("new.motion"));
     assert!(folder.path().join("throw.mp4").is_file());
+}
+
+#[test]
+fn the_times_under_a_low_graph_do_not_run_together() {
+    let (_folder, mut person) = with_trz(SMALLEST);
+    person.click("Close");
+    let mut times = Vec::new();
+    for shape in &person.window.output().shapes {
+        if let Shape::Text(text) = &shape.shape
+            && text.galley.text().ends_with("\u{a0}s")
+        {
+            times.push(text.galley.rect.translate(text.pos.to_vec2()));
+        }
+    }
+    times.sort_by(|a, b| a.left().total_cmp(&b.left()));
+    assert!(times.len() > 1, "{times:?}");
+    for pair in times.windows(2) {
+        assert!(pair[1].left() - pair[0].right() > 5.0, "{times:?}");
+    }
 }

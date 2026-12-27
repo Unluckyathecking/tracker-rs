@@ -4,7 +4,7 @@ mod balls;
 #[allow(dead_code, reason = "not every test needs all that a person can do")]
 mod person;
 
-use eframe::egui::{Event, Key, Modifiers, OutputCommand, PointerButton, Pos2, Vec2};
+use eframe::egui::{Event, Key, Modifiers, OutputCommand, PointerButton, Pos2, Role, Vec2};
 use egui_kittest::kittest::{NodeT, Queryable};
 use person::sample::graph_the_sample;
 use person::{LAPTOP, LAPTOP_AT_200, Person, SMALLEST};
@@ -332,4 +332,22 @@ fn a_model_on_the_graph_is_a_dashed_line_in_the_picture() {
         person.press_with(Modifiers::COMMAND, Key::Z);
         assert!(!save(&mut person, "undone").contains(NAME));
     }
+}
+
+/// There is no room for it beside the steps, and nobody could tell that anything happened.
+#[test]
+fn the_smallest_window_says_for_a_moment_that_the_graph_was_copied() {
+    let mut person = Person::at(SMALLEST);
+    graph_the_sample(&mut person);
+    let copied = |person: &Person<'_>| {
+        let all = person.window.query_all_by(|node| {
+            node.role() == Role::Label && node.value().is_some_and(|v| v == "Copied the graph")
+        });
+        all.count()
+    };
+    person.click("Save or copy the graph");
+    person.click("Copy graph");
+    assert_eq!(copied(&person), 1);
+    person.window.run_steps(20);
+    assert_eq!(copied(&person), 0);
 }

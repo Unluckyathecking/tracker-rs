@@ -3,7 +3,7 @@
 use super::looks;
 use super::signs::Sign;
 use super::theme::palette;
-use super::widgets::sign_button;
+use super::widgets::{is_meant, sign_button};
 use crate::model::{LOOKS, Listed, Session};
 use eframe::egui::{
     Button, Id, Popup, PopupCloseBehavior, Response, RichText, Role, ScrollArea, Stroke,
@@ -178,11 +178,11 @@ fn change(ui: &mut Ui, session: &mut Session, object: &Listed) -> Option<Act> {
     }
     let restart = ui.add_enabled(object.has_marks, Button::new("Start this object again"));
     let hint = "Take away all its points and click it again.";
-    if restart.on_hover_text(hint).clicked() {
+    if is_meant(&restart.on_hover_text(hint)) {
         act = Some(Act::Restart);
     }
     let remove = ui.button("Remove object");
-    if remove.on_hover_text("With all its points.").clicked() {
+    if is_meant(&remove.on_hover_text("With all its points.")) {
         act = Some(Act::Remove);
     }
     if act.as_ref().is_some_and(|act| !matches!(act, Act::Look(_))) {

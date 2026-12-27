@@ -2,7 +2,7 @@
 
 use super::{Canvas, grid, handles, is_waiting, percent};
 use crate::model::{Corrected, Session, Unit};
-use crate::ui::{main_button_if, say, unit_menu};
+use crate::ui::{is_meant, main_button_if, say, unit_menu};
 use eframe::egui::{Id, Key, TextEdit, Ui};
 use tracker_core::calibration::{Scale, in_order};
 use tracker_core::geom::Point;
@@ -13,6 +13,9 @@ const PLANE: &str = "Only motion flat against the rectangle comes out right. Any
 
 /// On the side that the width is typed for. The axes count upwards from it.
 const BOTTOM: &str = "Width (bottom)";
+
+/// Room for a side, with its name.
+const WIDTH: f32 = 120.0;
 
 /// Width and height.
 type Size = (f64, f64);
@@ -73,6 +76,11 @@ impl Rectangle {
             4 => "Type its real width and height. Drag a corner to move it.".into(),
             n => format!("Click the next corner. {n} of 4 are placed."),
         }
+    }
+
+    /// Whether it could be used and is not yet.
+    pub fn is_kept(&self, session: &Session) -> bool {
+        is_waiting(session, self.found.as_ref())
     }
 
     pub fn takes_more(&self) -> bool {
@@ -154,6 +162,10 @@ impl Rectangle {
         let mut entered = false;
         ui.horizontal_wrapped(|ui| {
             let box_for = |ui: &mut Ui, name: &str, text: &mut String| {
+                // A name at the end of a line would seem to have no box.
+                if ui.available_size_before_wrap().x < WIDTH {
+                    ui.end_row();
+                }
                 ui.label(name);
                 let field = TextEdit::singleline(text)
                     .id(Id::unique(("rectangle", name)))
@@ -207,7 +219,7 @@ impl Rectangle {
         }
         ui.label(PLANE);
         ui.horizontal_wrapped(|ui| {
-            if !self.corners.is_empty() && ui.button("Place the corners again").clicked() {
+            if !self.corners.is_empty() && is_meant(&ui.button("Place the corners again")) {
                 *self = Self {
                     unit: self.unit,
                     ..Self::default()
@@ -216,7 +228,7 @@ impl Rectangle {
             if session.project().calibration.has_rectangle() {
                 let button = ui.button("Remove the rectangle");
                 let hint = "Lengths will be in pixels until you set one.";
-                if button.on_hover_text(hint).clicked() {
+                if is_meant(&button.on_hover_text(hint)) {
                     done = Some(session.remove_rectangle());
                 }
             }

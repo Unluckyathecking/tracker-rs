@@ -103,13 +103,14 @@ fn a_pendulum_is_led_from_the_clip_to_g() {
         person.find("Guide");
         assert!(!has(&person, "Next step"));
         set_length(&mut person);
-        person.click("Next step");
+        // The object is next, and can be clicked at once. The guide is there to look at.
+        assert_eq!(person.session().step(), Step::Object);
+        assert!(!has(&person, "Next step"), "at {size}");
+        person.click("Guide");
         assert!(person.sees("Step 2 of 5: Follow the object."), "at {size}");
         let has_room = size.y > 400.0;
         assert_eq!(person.sees("1. Set a known length: done"), has_room);
-
-        press(&mut person, "Go and click it");
-        assert_eq!(person.session().step(), Step::Object);
+        person.press(Key::Escape);
         follow(&mut person, swings::bob(6.0)(0.0));
         person.click("Next step");
         assert!(person.sees("Step 3 of 5"), "at {size}");
@@ -301,8 +302,6 @@ fn its_button_leaves_room_for_the_others_and_for_warnings() {
     take_guide(&mut person, "g by free fall");
     press(&mut person, "Go and set it");
     set_length(&mut person);
-    person.click("Next step");
-    press(&mut person, "Go and click it");
     follow(&mut person, swings::ball(0.0));
     let buttons = |person: &Person<'_>| {
         let names = [
@@ -549,5 +548,42 @@ fn its_button_leaves_room_for_the_graph_in_a_narrow_window() {
         let graph = person.window.get_by(is_graph).rect().top();
         let below = person.window.get_by_label("Parabola").rect().top();
         assert!(below - graph > 60.0, "{graph} to {below} at {size}");
+    }
+}
+
+/// The panel was left scrolled down to where the button was, below the result.
+#[test]
+fn the_result_comes_into_sight_and_the_next_clip_is_right_below_it() {
+    let folder = tempdir().unwrap();
+    let clip = swings::fall(folder.path(), "fall.mp4");
+    for size in [SMALLEST, LAPTOP_AT_200, LAPTOP] {
+        let mut person = Person::at(size);
+        open(&mut person, &clip);
+        set_length(&mut person);
+        follow(&mut person, swings::ball(0.0));
+        cut_the_wait(&mut person);
+        take_guide(&mut person, "g by free fall");
+        press(&mut person, "Fit “Parabola”");
+        let shows_result = |person: &Person<'_>| {
+            let is_it = |text: String| text.starts_with("g = 9");
+            let result = person
+                .window
+                .get_by(|node| node.role() == Role::Label && node.value().is_some_and(is_it))
+                .rect();
+            let play = person.window.get_by_label("Play").rect();
+            let hint = person.window.get_by_label("Done").rect();
+            assert!(result.top() > hint.bottom(), "{result:?} at {size}");
+            assert!(result.bottom() < play.top(), "{result:?} at {size}");
+        };
+        shows_result(&person);
+        let at = |name: &str| person.window.get_by_label(name).rect().top();
+        assert!(at("Do it again") < at("How it was worked out"), "at {size}");
+
+        // The same when the guide is opened again after its end was read.
+        press(&mut person, "Leave the guide");
+        person.press_with(Modifiers::COMMAND, Key::T);
+        person.type_text("practical");
+        person.press(Key::Enter);
+        shows_result(&person);
     }
 }

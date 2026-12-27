@@ -50,7 +50,7 @@ pub use plugin::{CallBack, GraphLine, Plugin, Touch};
 pub use remarks::{Headline, say};
 pub use results::unbroken;
 pub use units::menu as unit_menu;
-pub use widgets::{fits, main_button, main_button_if};
+pub use widgets::{fits, is_meant, main_button, main_button_if};
 
 use crate::model::{Aim, Desk, Engine, Pictures, Session, Step, Tool};
 use dialogs::Dialog;
@@ -142,6 +142,7 @@ impl Window {
         self.screen.watch_press(ui.ctx());
         keys::drop_held(ui.ctx());
         widgets::drop_long_pastes(ui);
+        widgets::watch_clicks(ui.ctx());
         if theme::is_short(ui) {
             theme::tighten(ui);
         }

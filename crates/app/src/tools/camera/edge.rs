@@ -2,7 +2,7 @@
 
 use super::{Canvas, grid, handles, is_waiting, percent};
 use crate::model::{Corrected, Session};
-use crate::ui::{main_button_if, say};
+use crate::ui::{is_meant, main_button_if, say};
 use eframe::egui::Ui;
 use tracker_core::calibration::{FEWEST_ON_EDGE as FEWEST, Scale};
 use tracker_core::geom::Point;
@@ -38,6 +38,11 @@ impl Edge {
             _ => "That is as many points as it takes. Drag one to move it.",
         }
         .into()
+    }
+
+    /// Whether it could be used and is not yet.
+    pub fn is_kept(&self, session: &Session) -> bool {
+        is_waiting(session, self.found.as_ref())
     }
 
     pub fn takes_more(&self) -> bool {
@@ -94,8 +99,8 @@ impl Edge {
             }
         } else {
             ui.label(
-                "A door frame or the edge of a wall will do, near a side of the picture. Use at least 5 points, from end to \
-                 end.",
+                "A door frame or the edge of a wall will do, near a side of the picture. Use at least 4 points, \
+                 better more, from end to end.",
             );
         }
         ui.horizontal_wrapped(|ui| {
@@ -103,12 +108,12 @@ impl Edge {
                 if ui.button("Take back the last point").clicked() {
                     self.points.pop();
                 }
-                if ui.button("Place the points again").clicked() {
+                if is_meant(&ui.button("Place the points again")) {
                     self.points.clear();
                 }
             }
             if session.project().calibration.lens.bulge != 0.0
-                && ui.button("Remove the lens correction").clicked()
+                && is_meant(&ui.button("Remove the lens correction"))
             {
                 done = Some(session.remove_edge());
             }

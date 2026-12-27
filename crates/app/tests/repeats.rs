@@ -92,7 +92,7 @@ fn the_next_clip_needs_only_a_look_at_the_line_and_a_click() {
         let question = person.question();
         person.answer(question, &clip);
         // The first run is not lost by accident.
-        assert!(person.sees("Its numbers stay in the list of runs."));
+        assert!(person.sees("the points of this clip are lost. Its numbers stay in the list."));
         person.click("Open without saving");
         wait_for_second(&mut person, &clip);
 

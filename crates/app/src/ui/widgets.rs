@@ -3,8 +3,8 @@
 use super::signs::{self, Sign};
 use super::theme::{BIG_BUTTON, palette};
 use eframe::egui::{
-    Button, Color32, CursorIcon, Event, EventFilter, FontId, Id, Key, Modifiers, Pos2, Rect,
-    Response, RichText, Role, Sense, Stroke, StrokeKind, Ui, Vec2, WidgetInfo, vec2,
+    Button, Color32, Context, CursorIcon, Event, EventFilter, FontId, Id, Key, Modifiers, Pos2,
+    Rect, Response, RichText, Role, Sense, Stroke, StrokeKind, Ui, Vec2, WidgetInfo, vec2,
 };
 
 /// Whether a text fits on one line of this width.
@@ -34,6 +34,55 @@ pub fn drop_long_pastes(ui: &Ui) {
 /// in "1 5", and take 15.
 pub fn whole_number(text: &str) -> Option<f64> {
     text.trim().parse::<u32>().ok().map(f64::from)
+}
+
+/// The last two clicks, with their times in seconds.
+#[derive(Clone, Copy, Default)]
+struct Clicks {
+    last: Option<(f64, Pos2)>,
+    before: Option<(f64, Pos2)>,
+}
+
+/// Call this before anything is drawn, for [`is_meant`].
+pub fn watch_clicks(ctx: &Context) {
+    let click = ctx.input(|i| {
+        let at = i.pointer.interact_pos().filter(|_| i.pointer.any_click());
+        at.map(|at| (i.time, at))
+    });
+    let Some(click) = click else {
+        return;
+    };
+    ctx.data_mut(|data| {
+        let clicks: &mut Clicks = data.get_temp_mut_or_default(Id::unique("last clicks"));
+        // A frame can be drawn more than once.
+        if clicks.last.is_none_or(|(time, _)| time != click.0) {
+            clicks.before = clicks.last.replace(click);
+        }
+    });
+}
+
+/// Whether a button that takes work away was clicked on purpose. After a click a button can
+/// come up where another one was, and the second half of a double click was not for it.
+pub fn is_meant(button: &Response) -> bool {
+    /// Seconds. The longest double click that systems have by default takes 0.5.
+    const QUICK: f64 = 0.6;
+    /// A hand moves a little between the two.
+    const NEAR: f32 = 12.0;
+    if !button.clicked() {
+        return false;
+    }
+    // A key or a screen reader says itself which button it means.
+    if !button.ctx.input(|i| i.pointer.any_click()) {
+        return true;
+    }
+    let clicks: Option<Clicks> = button.ctx.data(|d| d.get_temp(Id::unique("last clicks")));
+    let clicks = clicks.unwrap_or_default();
+    match (clicks.before, clicks.last) {
+        (Some((then, there)), Some((now, here))) => {
+            now - then > QUICK || here.distance(there) > NEAR
+        }
+        _ => true,
+    }
 }
 
 /// The one button that is the obvious next thing to press.

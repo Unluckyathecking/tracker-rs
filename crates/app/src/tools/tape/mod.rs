@@ -4,6 +4,7 @@ mod model;
 
 use super::{Canvas, Plugin, Touch};
 use crate::model::Session;
+use crate::ui::is_meant;
 use crate::ui::theme::palette;
 use eframe::egui::{RichText, Ui};
 use model::{Tape, Tapes};
@@ -137,7 +138,7 @@ impl Plugin for TapeMeasure {
             let name = tape.name();
             ui.label(RichText::new(&name).strong());
             ui.label(model::reading(session, &tape));
-            if ui.button(format!("Delete {name}")).clicked() {
+            if is_meant(&ui.button(format!("Delete {name}"))) {
                 self.problem = Tapes::delete(session, tape.number).err();
             }
             ui.add_space(8.0);

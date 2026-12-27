@@ -8,10 +8,10 @@ mod model;
 mod words;
 
 use super::Plugin;
-use crate::model::{Kind, Session, Way, curve_name};
+use crate::model::{Kind, Session, Step, Way, curve_name};
 use crate::ui::theme::{is_short, palette};
 use crate::ui::{CallBack, main_button};
-use eframe::egui::{CollapsingHeader, RichText, TextEdit, Ui};
+use eframe::egui::{Align, CollapsingHeader, RichText, TextEdit, Ui};
 use model::{Guide, Kept, Now, Stage, Whole, is_doubtful, read, read_known, small_doubts, whole};
 use tracker_core::practicals::{ALL, FILM, Practical};
 
@@ -37,6 +37,8 @@ pub struct Guided {
     sent: Option<Stage>,
     /// The student wants no more of it for now.
     is_left: bool,
+    /// What is new is at the top of the panel, which may be scrolled down.
+    wants_top: bool,
     /// Why the last change was not made.
     problem: Option<String>,
 }
@@ -229,6 +231,7 @@ impl Guided {
             if ui.button(name).clicked() {
                 session.draw(Kind::Position, Way::from(practical.axis));
                 session.set_curve(Some(*model));
+                self.wants_top = true;
             }
         }
         // Why the last one came to nothing.
@@ -302,6 +305,14 @@ impl Guided {
             small(ui, &words::average(practical, &shown));
             small(ui, words::NOT_IN_IT);
         }
+    }
+
+    /// Below what there is to do, as it is long.
+    fn how(&mut self, ui: &mut Ui, session: &mut Session, now: &Now) {
+        if !matches!(now.found, Some(Ok(_))) {
+            return;
+        }
+        let practical = now.practical;
         ui.add_space(4.0);
         CollapsingHeader::new("How it was worked out")
             .default_open(!is_short(ui))
@@ -437,6 +448,7 @@ impl Plugin for Guided {
     fn enter(&mut self, _session: &mut Session) {
         self.is_left = false;
         self.sent = None;
+        self.wants_top = true;
     }
 
     fn leave(&mut self, session: &mut Session) {
@@ -444,6 +456,10 @@ impl Plugin for Guided {
         self.take_all(session);
         self.typed.clear();
         self.problem = None;
+        // Who closes it to do the step in hand is on the way as well.
+        self.sent = self
+            .sent
+            .or_else(|| Now::of(session)?.next().first().copied());
     }
 
     fn go_along(&self, session: &mut Session, is_instead: bool) {
@@ -467,7 +483,11 @@ impl Plugin for Guided {
 
     fn calls_back(&self, session: &Session) -> Option<CallBack> {
         let now = Now::of(session).filter(|_| !self.is_left)?;
-        let is_next = self.sent.is_some_and(|stage| now.is_done(stage));
+        let is_done = self.sent.is_some_and(|stage| now.is_done(stage));
+        // The object comes right after the length, and the strip above the video says how it
+        // is done. The guide would only send the student back here.
+        let is_there = now.next().first() == Some(&Stage::Object) && session.step() == Step::Object;
+        let is_next = is_done && !is_there;
         Some(CallBack {
             name: if is_next { "Next step" } else { "Guide" },
             hint: "Go back to the guided practical.",
@@ -480,6 +500,9 @@ impl Plugin for Guided {
     }
 
     fn panel(&mut self, ui: &mut Ui, session: &mut Session) {
+        if std::mem::take(&mut self.wants_top) {
+            ui.scroll_to_cursor(Some(Align::TOP));
+        }
         if let Some(why) = &self.problem {
             ui.label(RichText::new(why).color(palette(ui).on_alert));
         }
@@ -493,6 +516,7 @@ impl Plugin for Guided {
             film(ui, now.practical);
         }
         self.clips(ui, session, &now);
+        self.how(ui, session, &now);
         ui.separator();
         ui.horizontal_wrapped(|ui| {
             if ui.button("Other practicals").clicked() {
