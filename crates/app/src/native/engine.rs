@@ -272,6 +272,10 @@ impl Engine for Native {
                     opener.attach(*waiting, &video, stop)
                 });
             }
+            Job::AttachSome(ref waiting) => {
+                let waiting = waiting.clone();
+                self.open(job, move |opener, stop| opener.attach_some(*waiting, stop));
+            }
             Job::Import {
                 ref file,
                 ref video,
@@ -383,6 +387,7 @@ impl Engine for Native {
                     | News::NotOpened(_)
                     | News::VideoMissing(_)
                     | News::VideoWanted(_)
+                    | News::Offered(_)
             ) {
                 self.opening = None;
             }

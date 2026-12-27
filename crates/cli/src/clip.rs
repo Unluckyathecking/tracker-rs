@@ -57,13 +57,17 @@ pub fn open_any(paths: &[PathBuf]) -> Result<Video> {
         note(&format!("Note: {said}"));
     }
     ensure!(
+        runs.len() == 1 || first.is_dir(),
+        "{} could be part of several runs of pictures. Name every picture of the one that you \
+         want, or put them into a folder of their own:\n{}",
+        name(first),
+        list(&runs)
+    );
+    ensure!(
         runs.len() == 1,
         "There are several runs of pictures in this folder. Give the first picture of the one \
          that you want:\n{}",
-        runs.iter()
-            .map(|run| format!("  {}", shown(&told(run))))
-            .collect::<Vec<_>>()
-            .join("\n")
+        list(&runs)
     );
     // Several that were named are meant as they are. One stands for all of its run.
     let taken = match chosen {
@@ -80,6 +84,11 @@ pub fn open_any(paths: &[PathBuf]) -> Result<Video> {
         note(&format!("Note: {said}"));
     }
     Video::open_pictures(&taken.files, &stop).map_err(in_words)
+}
+
+fn list(runs: &[Choice]) -> String {
+    let runs = runs.iter().map(|run| format!("  {}", shown(&told(run))));
+    runs.collect::<Vec<_>>().join("\n")
 }
 
 fn told(run: &Choice) -> String {

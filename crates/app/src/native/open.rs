@@ -9,7 +9,7 @@ use std::io::BufReader;
 use std::path::{Path, PathBuf};
 use tracker_core::import::{self, Foreign, ImportError};
 use tracker_core::project::{self, Project};
-use tracker_core::video::{Offer, Stop, Video, VideoError, is_picture};
+use tracker_core::video::{Offer, Stop, Video, is_picture};
 
 const STUCK: &str = "This file is still being read from the last time. If it is on a network or USB drive, check that drive, then try again.";
 
@@ -62,11 +62,13 @@ impl Opener {
         if waiting.project.pictures.is_some() {
             // The folder that they are in does as well as one of them.
             let one = match is_folder(&video, stop)? {
-                true => video.join(&waiting.project.clip.name),
+                true => {
+                    let inside = video.join("any");
+                    waiting.project.first_beside(&inside).unwrap_or_default()
+                }
                 false => video,
             };
-            let files = waiting.project.pictures_like(&one);
-            return self.join_pictures(waiting, files, stop);
+            return self.join_pictures(waiting, one, stop);
         }
         if !import::is_foreign(&video) {
             return self.join(waiting, &video, stop);
@@ -84,7 +86,11 @@ impl Opener {
             Err(why) => why,
         };
         let why = Some(why);
-        Err(News::VideoMissing(Box::new(NoVideo { why, ..waiting })))
+        Err(News::VideoMissing(Box::new(NoVideo {
+            why,
+            some_at: None,
+            ..waiting
+        })))
     }
 
     /// Open a file of another program with the video that the user found for it.
@@ -211,6 +217,7 @@ impl Opener {
             file: Some(file),
             recovered: None,
             why: None,
+            some_at: None,
         };
         self.find(waiting, stop)
     }
@@ -222,8 +229,8 @@ impl Opener {
             let Some(file) = file else {
                 return Err(News::VideoMissing(Box::new(waiting)));
             };
-            let files = waiting.project.pictures_beside(file);
-            return self.join_pictures(waiting, files, stop);
+            let first = waiting.project.first_beside(file).unwrap_or_default();
+            return self.join_pictures(waiting, first, stop);
         }
         let beside = file.and_then(|file| waiting.project.video_beside(file));
         let video = match beside {
@@ -245,15 +252,26 @@ impl Opener {
     }
 
     /// The same with its pictures, or why they were not found.
-    fn join_pictures(
-        &self,
-        waiting: NoVideo,
-        files: Result<Vec<PathBuf>, VideoError>,
-        stop: &Stop,
-    ) -> Opening {
+    fn join_pictures(&self, waiting: NoVideo, one: PathBuf, stop: &Stop) -> Opening {
+        match waiting.project.pictures_like(&one) {
+            Ok(files) => self.join_clip(waiting, self.pictures(&files, stop)),
+            Err(why) => {
+                let some = waiting.project.some_pictures_like(&one);
+                Err(News::VideoMissing(Box::new(NoVideo {
+                    why: Some(why.to_string()),
+                    some_at: some.is_ok().then_some(one),
+                    ..waiting
+                })))
+            }
+        }
+    }
+
+    /// Open a project without the pictures that are gone, as the user has said.
+    pub fn attach_some(&self, waiting: NoVideo, stop: &Stop) -> Opening {
+        let one = waiting.some_at.clone().unwrap_or_default();
+        let files = waiting.project.some_pictures_like(&one);
         let files = files.map_err(|why| why.to_string());
-        let video = files.and_then(|files| self.pictures(&files, stop));
-        self.join_clip(waiting, video)
+        self.join_clip(waiting, files.and_then(|files| self.pictures(&files, stop)))
     }
 
     fn join_clip(&self, waiting: NoVideo, video: Result<Video, String>) -> Opening {
@@ -265,7 +283,11 @@ impl Opener {
             Ok(video) => video,
             Err(why) => {
                 let why = Some(why);
-                return Err(News::VideoMissing(Box::new(NoVideo { why, ..waiting })));
+                return Err(News::VideoMissing(Box::new(NoVideo {
+                    why,
+                    some_at: None,
+                    ..waiting
+                })));
             }
         };
         let NoVideo {

@@ -32,8 +32,17 @@ pub fn show(ui: &mut Ui, desk: &mut Desk, offer: &Offer) -> bool {
             ui.add_space(6.0);
             ui.label(note);
         }
-        if let Some(why) = offer.chosen.as_ref().and_then(|few| few.problem.as_ref()) {
-            ui.label(RichText::new(why).color(palette(ui).on_alert));
+        if let Some(few) = &offer.chosen {
+            if few.problem.is_some() || !few.notes.is_empty() {
+                ui.add_space(6.0);
+                ui.label(format!("{}:", only(few)));
+            }
+            if let Some(why) = &few.problem {
+                ui.label(RichText::new(why).color(palette(ui).on_alert));
+            }
+            for note in &few.notes {
+                ui.label(note);
+            }
         }
     });
     ui.add_space(8.0);
@@ -44,11 +53,7 @@ pub fn show(ui: &mut Ui, desk: &mut Desk, offer: &Offer) -> bool {
             chosen = Some(run);
         }
         if let Some(few) = &offer.chosen {
-            let face = match few.files.len() {
-                1 => "Only this picture".to_owned(),
-                n => format!("Only the {n} chosen"),
-            };
-            if button(ui, few, &face) {
+            if button(ui, few, &only(few)) {
                 chosen = Some(few);
             }
         }
@@ -64,6 +69,13 @@ fn open_all(run: &Choice) -> String {
     match run.files.len() {
         1 => "Open this picture".into(),
         n => format!("Open all {n}"),
+    }
+}
+
+fn only(few: &Choice) -> String {
+    match few.files.len() {
+        1 => "Only this picture".into(),
+        n => format!("Only the {n} chosen"),
     }
 }
 

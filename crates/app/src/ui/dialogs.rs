@@ -195,6 +195,7 @@ fn missing(ctx: &Context, desk: &mut Desk) {
     let name = waiting.project.clip.name.clone();
     let why = waiting.why.clone();
     let has_pictures = waiting.project.pictures.is_some();
+    let has_some = waiting.some_at.is_some();
     let (found, kept) = match waiting.file {
         Some(_) => ("which is not beside it", "Nothing else is lost.".into()),
         None => (
@@ -231,6 +232,13 @@ fn missing(ctx: &Context, desk: &mut Desk) {
             };
             if main_button(ui, find).clicked() {
                 desk.request(Request::AskForVideo);
+            }
+            if has_some {
+                let without = ui.button("Open without them");
+                let what = "The places of the missing pictures stay empty";
+                if without.on_hover_text(what).clicked() {
+                    desk.open_without_missing();
+                }
             }
             ui.button("Cancel").clicked()
         })

@@ -4,8 +4,9 @@ use super::log::{FrameInfo, Line, parse};
 use super::run::{PATIENCE, Stop};
 use super::{Frame, Frames, Picture, Ratio, Source, Video, VideoError, program};
 use std::collections::VecDeque;
-use std::io::{BufRead, BufReader, Read};
-use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
+use std::io::{self, BufRead, BufReader, Read};
+use std::process::{Child, ChildStdin, ChildStdout, Command, ExitStatus, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel, sync_channel};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread;
@@ -110,16 +111,18 @@ pub(super) fn fed(
     video: &Video,
     picture: Picture,
     filters: &str,
-    feed: impl FnOnce(ChildStdin) + Send + 'static,
+    feed: impl FnOnce(&mut ChildStdin) -> io::Result<()> + Send + 'static,
 ) -> Result<Stream, VideoError> {
     command.stdin(Stdio::piped());
     // Read again by the size as shown, which may be smaller than the pictures.
     let filters = format!("{filters},{}", self::filters(picture, video, false));
     let mut reader = Reader::over(command, video, picture, &filters)?;
-    reader.may_be_empty = true;
+    let is_fed = Arc::new(AtomicBool::new(false));
+    reader.is_fed = Some(is_fed.clone());
     let stdin = reader.process.child().stdin.take();
-    if let Some(stdin) = stdin {
-        thread::spawn(move || feed(stdin));
+    if let Some(mut stdin) = stdin {
+        // ffmpeg only hears of the end once this is gone, which is after it is noted.
+        thread::spawn(move || is_fed.store(feed(&mut stdin).is_ok(), Ordering::SeqCst));
     }
     Ok(Stream::of(reader.process.clone(), reader))
 }
@@ -142,6 +145,25 @@ impl Drop for Stream {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Ended {
+    Well,
+    Complaining,
+    /// Not by its own choice.
+    Crashed,
+}
+
+impl Ended {
+    fn with(status: ExitStatus) -> Self {
+        match status.code() {
+            Some(0) => Self::Well,
+            // Windows has large ones for a crash. Others have none.
+            Some(1..=255) => Self::Complaining,
+            _ => Self::Crashed,
+        }
+    }
+}
+
 /// A running ffmpeg, shared by whoever may need to stop it.
 #[derive(Clone)]
 struct Process(Arc<Mutex<Child>>);
@@ -156,9 +178,9 @@ impl Process {
         let _ = self.child().kill();
     }
 
-    /// Wait for it to finish, and say whether it succeeded. `None` if it is still
+    /// Wait for it to finish, and say how it did. `None` if it is still
     /// going at the time given.
-    fn wait(&self, until: Option<Instant>) -> Option<bool> {
+    fn wait(&self, until: Option<Instant>) -> Option<Ended> {
         const PAUSE: Duration = Duration::from_millis(2);
         loop {
             // Held only for a moment, as someone else may want to stop it.
@@ -166,8 +188,8 @@ impl Process {
             match status {
                 Ok(None) if until.is_some_and(|until| Instant::now() >= until) => return None,
                 Ok(None) => thread::sleep(PAUSE),
-                Ok(Some(status)) => return Some(status.success()),
-                Err(_) => return Some(false),
+                Ok(Some(status)) => return Some(Ended::with(status)),
+                Err(_) => return Some(Ended::Crashed),
             }
         }
     }
@@ -244,8 +266,9 @@ struct Reader {
     bytes: usize,
     read_any: bool,
     began_whole: bool,
-    /// Whether it is no failure to get no picture at all.
-    may_be_empty: bool,
+    /// If the program hands over the pictures, whether ffmpeg has taken them all. Then it
+    /// is no failure to get few of them back, or none.
+    is_fed: Option<Arc<AtomicBool>>,
 }
 
 impl Reader {
@@ -300,7 +323,7 @@ impl Reader {
             bytes: picture.bytes(width, height),
             read_any: false,
             began_whole: false,
-            may_be_empty: false,
+            is_fed: None,
         })
     }
 
@@ -347,10 +370,22 @@ impl Reader {
 
     /// After the last picture. A clean end leaves no line without a picture.
     fn finish(&mut self) -> Option<Result<Frame, VideoError>> {
-        let succeeded = self.process.wait(None) == Some(true);
+        let ended = self.process.wait(None);
         // Its other pipe closes as it ends, unless something it started has it too.
         let until = Some(Instant::now() + PATIENCE);
-        let is_whole = self.read_any && succeeded || self.may_be_empty;
+        let is_whole = match &self.is_fed {
+            None => self.read_any && ended == Some(Ended::Well),
+            // It goes on to the end past damaged pictures, and only complains if there was
+            // no other.
+            Some(is_fed) => {
+                let is_well = match ended {
+                    Some(Ended::Well) => true,
+                    Some(Ended::Complaining) => !self.read_any,
+                    _ => false,
+                };
+                is_well && is_fed.load(Ordering::SeqCst)
+            }
+        };
         let clean = self.next_info(until).is_none() && is_whole;
         if clean {
             None

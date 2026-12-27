@@ -3,7 +3,9 @@
 use super::write::write_whole;
 use super::{Project, check, room};
 #[cfg(not(target_arch = "wasm32"))]
-use crate::video::{VideoError, find_pictures};
+#[cfg(not(target_arch = "wasm32"))]
+use crate::sequence::Numbered;
+use crate::video::{VideoError, find_pictures, find_some_pictures};
 use serde::{Deserialize, Serialize};
 use std::fs::{self, File};
 use std::io::Read;
@@ -118,8 +120,13 @@ impl Project {
     /// Which are missing, in words.
     #[cfg(not(target_arch = "wasm32"))]
     pub fn pictures_beside(&self, project: &Path) -> Result<Vec<PathBuf>, VideoError> {
-        let first = beside(project, &self.clip.name).unwrap_or_default();
-        self.pictures_like(&first)
+        self.pictures_like(&self.first_beside(project).unwrap_or_default())
+    }
+
+    /// Where the first of the pictures would be if it is beside the project. `None` if its
+    /// name would lead elsewhere.
+    pub fn first_beside(&self, project: &Path) -> Option<PathBuf> {
+        beside(project, &self.clip.name)
     }
 
     /// The pictures of this project from the folder where this one is, which may all have
@@ -129,12 +136,24 @@ impl Project {
     /// Which are missing, in words.
     #[cfg(not(target_arch = "wasm32"))]
     pub fn pictures_like(&self, one: &Path) -> Result<Vec<PathBuf>, VideoError> {
-        match &self.pictures {
-            Some(numbered) => find_pictures(numbered, one),
-            None => Err(VideoError::Pictures(
-                "This project was made with a video, not with pictures.".into(),
-            )),
-        }
+        find_pictures(self.numbered()?, one)
+    }
+
+    /// As [`pictures_like`](Self::pictures_like), if some are gone. In their places are
+    /// files that do not exist, whose frames will be missing.
+    ///
+    /// # Errors
+    /// If not one of them is there.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn some_pictures_like(&self, one: &Path) -> Result<Vec<PathBuf>, VideoError> {
+        find_some_pictures(self.numbered()?, one)
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    fn numbered(&self) -> Result<&Numbered, VideoError> {
+        self.pictures.as_ref().ok_or_else(|| {
+            VideoError::Pictures("This project was made with a video, not with pictures.".into())
+        })
     }
 }
 

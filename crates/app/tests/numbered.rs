@@ -348,6 +348,72 @@ fn a_project_finds_its_pictures_again_after_moving() {
         p.window.state().desk.missing().is_some()
     });
     assert!(person.sees("Missing: 8."));
+    for size in SIZES {
+        let mut person = Person::at(size);
+        person.drop_file(&moved.join("throw.motion"));
+        person.wait("the question", |p| {
+            p.window.state().desk.missing().is_some()
+        });
+        // It can do without. The points are all there still.
+        person.click("Open without them");
+        person.wait("the project to open", |p| p.shows_video());
+        assert!((acceleration(&person) - before).abs() < 1e-9);
+        assert_eq!(person.session().clip.last(), 10);
+    }
+    // With none of them left there is nothing to open.
+    let mut person = Person::at(SMALLEST);
+    let alone = folder.path().join("alone");
+    fs::create_dir(&alone).unwrap();
+    fs::copy(&elsewhere, alone.join("throw.motion")).unwrap();
+    person.drop_file(&alone.join("throw.motion"));
+    person.wait("the question", |p| {
+        p.window.state().desk.missing().is_some()
+    });
+    let without = person.window.query_by_label("Open without them");
+    assert!(without.is_none());
+}
+
+/// With every second picture chosen, the time that the camera took between two pictures
+/// would give twice the speed.
+#[test]
+fn every_second_picture_is_told_before_and_when_the_times_are_typed() {
+    for size in SIZES {
+        let folder = TempDir::new().unwrap();
+        let pictures = throw(folder.path(), &[]);
+        let some: Vec<PathBuf> = (0..5).map(|i| pictures.join(name(2 * i))).collect();
+        let mut person = Person::at(size);
+        offered(&mut person, &some);
+        assert!(person.sees("steps of 2"), "at {size}");
+        person.click("Only the 5 chosen");
+        person.wait("the pictures to open", |p| p.shows_video());
+        set_times(&mut person);
+        assert!(person.sees("Time from picture 1 to 3"), "at {size}");
+        assert!(person.sees("steps of 2 pictures"), "at {size}");
+        person.type_text("0.1");
+        person.press(Key::Enter);
+        let clip = &person.session();
+        assert_eq!(clip.project().filmed_at, Some(10.0));
+    }
+}
+
+#[test]
+fn trials_in_one_folder_are_asked_about() {
+    for size in SIZES {
+        let folder = TempDir::new().unwrap();
+        for trial in 1..=5 {
+            for i in 1..=4 {
+                let path = folder.path().join(format!("trial{trial}_{i}.bmp"));
+                write(&path, &picture(i), (320, 200));
+            }
+        }
+        let mut person = Person::at(size);
+        offered(&mut person, &[folder.path().join("trial1_2.bmp")]);
+        assert!(person.sees("“trial1_1.bmp” to “trial1_4.bmp”"));
+        assert!(person.sees("“trial1_2.bmp” to “trial5_2.bmp”"));
+        person.click("Open all 4");
+        person.wait("the pictures to open", |p| p.shows_video());
+        assert_eq!(person.session().clip.last(), 3);
+    }
 }
 
 /// The dialogs of the system give several files, and a folder.

@@ -13,6 +13,7 @@ use resvg::tiny_skia::Pixmap;
 use std::fs::File;
 use std::io::{self, Read, Seek, Write};
 use std::path::{Path, PathBuf};
+use std::process::ChildStdin;
 use std::sync::Arc;
 
 /// Picture files in order, all of which begin with the same head.
@@ -40,9 +41,9 @@ impl Source for Stills {
         let counted = Video::new(video.path.clone(), size, clock, Arc::new(Nothing));
         let command = command_for_pictures(decoder(self.head.kind))?;
         let (files, head) = (self.files.clone(), self.head);
-        let feed = move |stdin| {
-            // This only fails once ffmpeg has gone, and that is told by its own end.
-            let _ = write(stdin, &files, start, head);
+        let feed = move |stdin: &mut ChildStdin| {
+            // This only fails once ffmpeg has gone.
+            write(stdin, &files, start, head)
         };
         let stream: Stream = fed(command, &counted, picture, &upright(head, size), feed)?;
         let video = video.clone();
@@ -123,7 +124,90 @@ fn contents(path: &Path, head: Head) -> Option<Vec<u8>> {
     if decoder(head.kind).is_some() {
         return Some(data);
     }
-    let picture = Pixmap::decode_png(&data).ok()?;
+    let mut picture = Pixmap::decode_png(&data).ok()?;
     let size = (picture.width() as usize, picture.height() as usize);
+    // On paper, or what is seen through would be black. The colours have less light already
+    // where less of them is seen.
+    for pixel in picture.data_mut().chunks_exact_mut(4) {
+        let paper = 255 - pixel[3];
+        pixel
+            .iter_mut()
+            .for_each(|part| *part = part.saturating_add(paper));
+    }
     (size == head.size).then(|| picture.take())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::iter;
+
+    const SIZE: (usize, usize) = (256, 256);
+
+    fn grey() -> Vec<u8> {
+        const BYTES: u32 = 3 * 256 * 256;
+        const HEAD: [u32; 13] = [
+            54 + BYTES,
+            0,
+            54,
+            40,
+            256,
+            256,
+            0x18_0001,
+            0,
+            BYTES,
+            0,
+            0,
+            0,
+            0,
+        ];
+        let head = HEAD.iter().flat_map(|number| number.to_le_bytes());
+        let file = b"BM".iter().copied().chain(head);
+        file.chain(iter::repeat_n(200, BYTES as usize)).collect()
+    }
+
+    /// 80 pictures of which one is damaged. They are more than ffmpeg looks at before it
+    /// begins.
+    fn decoded(damaged: usize, options: &[&str]) -> Vec<Result<Frame, VideoError>> {
+        let clock = Times::new(CLOCK, (0..80).collect()).unwrap();
+        let video = Video::new("a.bmp".into(), SIZE, clock, Arc::new(Nothing));
+        let mut command = command_for_pictures(Some("bmp")).unwrap();
+        command.args(options);
+        let head = Head {
+            kind: Kind::Bmp,
+            size: SIZE,
+            turn: 1,
+        };
+        let feed = move |to: &mut ChildStdin| {
+            let file = grey();
+            to.write_all(&beginning(SIZE, Bare::Files, 1_000_000))?;
+            for index in 0..80 {
+                let data = if index == damaged {
+                    &[7; 822][..]
+                } else {
+                    &file
+                };
+                to.write_all(&before(index as u64, 1, data.len()))?;
+                to.write_all(data)?;
+            }
+            Ok(())
+        };
+        let filters = upright(head, SIZE);
+        fed(command, &video, Picture::Yuv, &filters, feed)
+            .unwrap()
+            .collect()
+    }
+
+    #[test]
+    fn a_decoder_that_gives_up_is_not_taken_for_missing_pictures() {
+        for damaged in [0, 2, 79] {
+            let all = decoded(damaged, &[]);
+            assert_eq!(all.len(), 79);
+            assert!(all.iter().all(Result::is_ok));
+        }
+        // It stops after a few, long before it has seen the rest.
+        let some = decoded(2, &["-frames:v", "5"]);
+        assert!(some.len() < 10, "{}", some.len());
+        assert!(matches!(some.last(), Some(Err(VideoError::Stopped(_)))));
+    }
 }

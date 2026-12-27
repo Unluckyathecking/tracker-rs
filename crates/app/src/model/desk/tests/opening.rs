@@ -6,6 +6,7 @@ fn waiting(why: Option<&str>) -> Box<NoVideo> {
         file: Some("throw.motion".into()),
         recovered: None,
         why: why.map(Into::into),
+        some_at: None,
     })
 }
 
@@ -110,6 +111,7 @@ fn recovered(id: u64) -> Box<NoVideo> {
         file: None,
         recovered: Some(id),
         why: None,
+        some_at: None,
     })
 }
 

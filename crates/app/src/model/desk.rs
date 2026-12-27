@@ -202,6 +202,15 @@ impl Desk {
         self.stop_opening();
     }
 
+    /// Open the waiting project without the pictures that are gone.
+    pub fn open_without_missing(&mut self) {
+        if let Some(waiting) = self.missing().cloned() {
+            self.problem = None;
+            self.busy = Some(Busy::Opening);
+            self.jobs.push(Job::AttachSome(Box::new(waiting)));
+        }
+    }
+
     /// Pictures that can be opened together, for the user to choose.
     pub fn pictures_offered(&self) -> Option<&Offer> {
         self.pictures_offered.as_deref()
@@ -343,6 +352,7 @@ impl Desk {
                 file: None,
                 recovered: Some(id),
                 why: None,
+                some_at: None,
             })));
         }
     }

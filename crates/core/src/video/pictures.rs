@@ -5,7 +5,8 @@ use super::run::Stop;
 use super::stills::Stills;
 use super::{PICTURE_RATE, Picture, Ratio, Times, Video, VideoError};
 use crate::sequence::{Alike, Gap, MOST, Numbered, Sequence, natural_order};
-use std::collections::BTreeSet;
+use std::cmp::Reverse;
+use std::collections::{BTreeSet, HashSet};
 use std::fs::{self, File};
 use std::io;
 use std::path::{Path, PathBuf};
@@ -26,6 +27,8 @@ const MOST_RUNS: usize = 50;
 /// Numbers further apart than this do not count pictures, and their times would be too
 /// long to work with.
 const MOST_STEPS: u64 = 1_000_000_000;
+
+const CLOCK: &str = "The numbers in these names look like times of day, such as 120058 for 12:00:58. They do not count pictures, so the times would come out wrong. Rename the pictures with one running number, or choose only those of one minute.";
 
 /// Whether a name says that this is a picture in a file of its own.
 pub fn is_picture(path: &Path) -> bool {
@@ -53,7 +56,8 @@ pub struct Choice {
 /// What can be opened after somebody chose pictures or a folder of them.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Offer {
-    /// The run that the chosen pictures are part of, or every run in the folder.
+    /// The run that the chosen pictures are part of, or every run in the folder. There may
+    /// be two for the same pictures, if two numbers in their names could count them.
     pub runs: Vec<Choice>,
     /// Only the pictures chosen, if they are not all of the run.
     pub chosen: Option<Choice>,
@@ -100,14 +104,22 @@ fn look(paths: &[PathBuf], stop: &Stop) -> Result<Offer, VideoError> {
             name(other)
         )));
     }
-    let chosen: BTreeSet<&PathBuf> = paths.iter().collect();
     let folder = first.parent().unwrap_or(Path::new(""));
-    if paths.iter().any(|path| path.parent() != first.parent()) {
+    let real = |folder: Option<&Path>| folder.and_then(|folder| fs::canonicalize(folder).ok());
+    let is_here = |path: &PathBuf| {
+        let other = path.parent();
+        other == first.parent()
+            || real(other).is_some_and(|other| Some(other) == real(Some(folder)))
+    };
+    if !paths.iter().all(is_here) {
         return Err(refused(
             "These pictures are in different folders. Put them into one folder first.",
         ));
     }
     let mut files = Folder::read(folder).unwrap_or_default().pictures;
+    let as_listed = |path: &PathBuf| listed_as(path, folder, &files, |path| fs::canonicalize(path));
+    let paths: Vec<PathBuf> = paths.iter().map(as_listed).collect();
+    let chosen: BTreeSet<&PathBuf> = paths.iter().collect();
     // A link, or a folder that may not be listed.
     files.extend(
         chosen
@@ -117,23 +129,59 @@ fn look(paths: &[PathBuf], stop: &Stop) -> Result<Offer, VideoError> {
             .collect::<Vec<_>>(),
     );
     let names: Vec<String> = files.iter().map(|file| name(file)).collect();
-    let place = files.iter().position(|file| file == first).unwrap_or(0);
-    let run = Alike::new(&names).run_of(place);
-    let run: Vec<PathBuf> = run.into_iter().map(|i| files[i].clone()).collect();
-    let in_run = run.iter().filter(|file| chosen.contains(file)).count();
-    let is_all = chosen.len() == run.len();
-    let only = |stop| Choice::of(chosen.iter().map(|path| (*path).clone()).collect(), stop);
-    let (runs, chosen) = match (in_run == chosen.len(), is_all) {
-        (true, true) => (vec![Choice::of(run, stop)?], None),
-        (true, false) => (vec![Choice::of(run, stop)?], Some(only(stop)?)),
-        // They belong to no run, which their names will say.
-        (false, _) => (vec![only(stop)?], None),
+    let place = files.iter().position(|file| *file == paths[0]).unwrap_or(0);
+    let runs = Alike::new(&names).runs_of(place).into_iter();
+    let runs = runs.map(|run| run.into_iter().map(|i| files[i].clone()).collect());
+    let has_all =
+        |run: &Vec<PathBuf>| run.iter().filter(|f| chosen.contains(f)).count() == chosen.len();
+    let mut runs: Vec<Vec<PathBuf>> = runs.filter(has_all).collect();
+    // Exactly one of the runs was chosen.
+    if let Some(all) = runs.iter().position(|run| run.len() == chosen.len()) {
+        runs = vec![runs.swap_remove(all)];
+    }
+    let is_all = runs.first().is_some_and(|run| run.len() == chosen.len());
+    // What looks like the time of day is a count if others in the run show that.
+    let is_count = !runs.is_empty() && !runs.iter().any(|run| is_clock(run));
+    let only = |stop| {
+        let files = chosen.iter().map(|path| (*path).clone()).collect();
+        Choice::of(files, is_count, stop)
+    };
+    // If they belong to no run, their names will say so.
+    let is_alone = runs.is_empty();
+    let runs = runs.into_iter().map(|run| Choice::of(run, false, stop));
+    let runs: Vec<Choice> = runs.collect::<Result<_, _>>()?;
+    let (runs, chosen) = match (is_alone, is_all) {
+        (true, _) => (vec![only(stop)?], None),
+        (_, true) => (runs, None),
+        _ => (runs, Some(only(stop)?)),
     };
     Ok(Offer {
         runs,
         chosen,
         notes: Vec::new(),
     })
+}
+
+/// The same file as it is called in the list of its folder. Windows and macOS find
+/// `img_1.png` as `IMG_1.PNG` too, and it would be there twice.
+fn listed_as(
+    path: &Path,
+    folder: &Path,
+    files: &[PathBuf],
+    find: impl Fn(&Path) -> io::Result<PathBuf>,
+) -> PathBuf {
+    let path = folder.join(path.file_name().unwrap_or_default());
+    if files.contains(&path) || path.is_symlink() {
+        return path;
+    }
+    let found = find(&path).ok();
+    let found = found.and_then(|found| Some(folder.join(found.file_name()?)));
+    found.filter(|found| files.contains(found)).unwrap_or(path)
+}
+
+fn is_clock(files: &[PathBuf]) -> bool {
+    let names: Vec<String> = files.iter().map(|file| name(file)).collect();
+    Sequence::new(&names, PICTURE_RATE).is_ok_and(|sequence| sequence.is_clock())
 }
 
 fn in_folder(folder: &Path, stop: &Stop) -> Result<Offer, VideoError> {
@@ -149,7 +197,9 @@ fn in_folder(folder: &Path, stop: &Stop) -> Result<Offer, VideoError> {
     }
     let names: Vec<String> = pictures.iter().map(|file| name(file)).collect();
     let runs = Alike::new(&names).runs(&names);
-    let (runs, alone): (Vec<_>, Vec<_>) = runs.into_iter().partition(|run| run.len() > 1);
+    let (runs, mut alone): (Vec<_>, Vec<_>) = runs.into_iter().partition(|run| run.len() > 1);
+    let in_runs: HashSet<usize> = runs.iter().flatten().copied().collect();
+    alone.retain(|run| !in_runs.contains(&run[0]));
     let mut notes: Vec<String> = unread.into_iter().collect();
     // Pictures that are all by themselves can still be opened one at a time.
     let mut runs = if runs.is_empty() {
@@ -166,11 +216,13 @@ fn in_folder(folder: &Path, stop: &Stop) -> Result<Offer, VideoError> {
         notes.push(format!(
             "{more} more are not listed. Open one of their pictures instead."
         ));
+        // Many short ones are the least likely to be meant.
+        runs.sort_by_key(|run| Reverse(run.len()));
         runs.truncate(MOST_RUNS);
     }
     let runs = runs.into_iter().map(|run| {
         let files = run.into_iter().map(|i| pictures[i].clone()).collect();
-        Choice::of(files, stop)
+        Choice::of(files, false, stop)
     });
     Ok(Offer {
         runs: runs.collect::<Result<_, _>>()?,
@@ -230,6 +282,20 @@ pub fn find_pictures(numbered: &Numbered, like: &Path) -> Result<Vec<PathBuf>, V
         ))
     })?;
     Ok(found.into_iter().map(|i| files[i].clone()).collect())
+}
+
+/// As [`find_pictures`], if some are gone. In their places are files that do not exist, and
+/// their frames will be missing.
+///
+/// # Errors
+/// If not one of them is there.
+pub fn find_some_pictures(numbered: &Numbered, like: &Path) -> Result<Vec<PathBuf>, VideoError> {
+    let folder = like.parent().unwrap_or(Path::new(""));
+    let files = Folder::read(folder)?.pictures;
+    let names: Vec<String> = files.iter().map(|file| name(file)).collect();
+    let found = numbered.find_some(&names, &name(like));
+    let found = found.ok_or_else(|| refused("None of its pictures are there."))?;
+    Ok(found.into_iter().map(|name| folder.join(name)).collect())
 }
 
 /// Pictures put in order, with what their files say.
@@ -330,8 +396,14 @@ impl Ordered {
 }
 
 impl Choice {
-    fn of(files: Vec<PathBuf>, stop: &Stop) -> Result<Self, VideoError> {
-        let (files, problem, notes) = match Ordered::of(files.clone(), stop) {
+    /// `is_count` if it is known that the numbers are no times of day.
+    fn of(files: Vec<PathBuf>, is_count: bool, stop: &Stop) -> Result<Self, VideoError> {
+        let ordered = if !is_count && is_clock(&files) {
+            Err(refused(CLOCK))
+        } else {
+            Ordered::of(files.clone(), stop)
+        };
+        let (files, problem, notes) = match ordered {
             Ok(ordered) => {
                 let notes = ordered.notes();
                 (ordered.files, None, notes)
@@ -359,7 +431,7 @@ impl Video {
     /// their times only count them, as [`PICTURE_RATE`] says.
     ///
     /// Pictures that cannot be read have a frame, but it is missing. See [`Offer`] for
-    /// what to say about them before.
+    /// what to say about them before, and for names that do not count them.
     pub fn open_pictures(files: &[PathBuf], stop: &Stop) -> Result<Self, VideoError> {
         let (files, to_stop) = (files.to_vec(), stop.clone());
         stop.unless_stopped(move || {
@@ -429,4 +501,21 @@ fn few(all: &[&str]) -> String {
 fn listed(gaps: &[Gap]) -> String {
     let gaps: Vec<String> = gaps.iter().map(Gap::to_string).collect();
     few(&gaps.iter().map(String::as_str).collect::<Vec<_>>())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_file_is_one_whatever_way_its_name_is_written() {
+        let folder = Path::new("/none/here");
+        let files = [folder.join("img_1.png"), folder.join("img_2.png")];
+        // As a system does that takes capitals for the same.
+        let find = |path: &Path| Ok(Path::new("/real").join(name(path).to_lowercase()));
+        let listed = |name: &str| listed_as(&folder.join(name), folder, &files, find);
+        assert_eq!(listed("IMG_1.PNG"), files[0]);
+        assert_eq!(listed("img_2.png"), files[1]);
+        assert_eq!(listed("IMG_3.PNG"), folder.join("IMG_3.PNG"));
+    }
 }

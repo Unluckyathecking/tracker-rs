@@ -530,3 +530,144 @@ fn a_film_of_pictures_shows_only_times_that_were_typed() {
     project.filmed_at = Some(20.0);
     assert!(corner(&project, "timed.mp4") > 60);
 }
+
+/// Nobody took 40 pictures between 12:00:59 and 12:01:00.
+#[test]
+fn times_of_day_in_names_are_not_taken_for_numbers_of_pictures() {
+    let folder = Folder::new("times of day");
+    let put = |time: u32| folder.put(&format!("IMG_20240101_{time}.png"), &png(90, SIZE));
+    let files = [120_057, 120_058, 120_059, 120_100].map(put);
+    let whole = offer(&[folder.0.clone()]);
+    let why = whole.runs[0].problem.as_ref().unwrap();
+    assert!(why.contains("times of day"), "{why}");
+    // Within a minute there is no harm, but across two there is.
+    let some = offer(&files[..3]);
+    assert_eq!(some.chosen.unwrap().problem, None);
+    let some = offer(&files[1..]).chosen.unwrap();
+    assert!(some.problem.unwrap().contains("times of day"));
+    // Once others show that it is a count, a few of them may look like times.
+    put(120_060);
+    let some = offer(&files[1..]);
+    assert_eq!(some.runs[0].problem, None);
+    assert_eq!(some.chosen.unwrap().problem, None);
+}
+
+#[test]
+fn trials_are_offered_apart_and_together() {
+    let folder = Folder::new("trials");
+    for trial in 1..=5 {
+        for i in 1..=4 {
+            folder.put(&format!("trial{trial}_{i}.png"), &png(90, SIZE));
+        }
+    }
+    let one = offer(&[folder.0.join("trial1_2.png")]);
+    let runs: Vec<_> = one.runs.iter().map(|run| names(&run.files)).collect();
+    let apart = [
+        "trial1_1.png",
+        "trial1_2.png",
+        "trial1_3.png",
+        "trial1_4.png",
+    ];
+    assert_eq!(runs[0], apart);
+    assert_eq!(runs[1].len(), 5);
+    assert_eq!(runs.len(), 2);
+    // Several can belong to one of them only.
+    let two = offer(&[1, 2].map(|i| folder.0.join(format!("trial1_{i}.png"))));
+    assert_eq!(two.runs.len(), 1);
+    assert_eq!(names(&two.runs[0].files), apart);
+    let all = offer(&[folder.0.clone()]);
+    assert_eq!(names(&all.runs[0].files), apart);
+    assert!(all.notes.is_empty(), "{:?}", all.notes);
+}
+
+#[test]
+fn what_is_seen_through_is_white() {
+    let folder = Folder::new("seen through");
+    let mut data = Vec::new();
+    let mut to = png::Encoder::new(&mut data, SIZE.0, SIZE.1);
+    to.set_color(png::ColorType::Rgba);
+    to.set_depth(png::BitDepth::Eight);
+    let mut to = to.write_header().unwrap();
+    // Black that cannot be seen on the left, and half seen on the right.
+    let row = [[0, 0, 0, 0].repeat(17), [0, 0, 0, 128].repeat(17)].concat();
+    to.write_image_data(&row.repeat(18)).unwrap();
+    to.finish().unwrap();
+    let video = open(&[folder.put("a.png", &data)]).unwrap();
+    let frame = video
+        .frames(0, Picture::Yuv)
+        .unwrap()
+        .next()
+        .unwrap()
+        .unwrap();
+    let row = &frame.data[9 * 34..][..34];
+    assert!(is_near(row[4], 235), "{row:?}");
+    assert!(is_near(row[30], video_grey(127)), "{row:?}");
+}
+
+/// Two ways to one file. On Windows and macOS capitals are another.
+#[test]
+fn one_file_named_in_two_ways_is_one_picture() {
+    let folder = Folder::new("two ways");
+    let small = folder.put("img_1.png", &png(90, SIZE));
+    folder.put("img_2.png", &png(90, SIZE));
+    let large = folder.0.join("IMG_1.PNG");
+    if large.exists() {
+        let offer = offer(&[large, small.clone()]);
+        assert_eq!(names(&offer.runs[0].files), ["img_1.png", "img_2.png"]);
+        assert_eq!(names(&offer.chosen.unwrap().files), ["img_1.png"]);
+    }
+    #[cfg(unix)]
+    {
+        let link = folder.0.join("link");
+        std::os::unix::fs::symlink(&folder.0, &link).unwrap();
+        let offer = offer(&[small.clone(), link.join("img_1.png")]);
+        assert_eq!(offer.runs[0].files.len(), 2);
+        assert_eq!(offer.chosen.unwrap().files, [small]);
+    }
+}
+
+#[test]
+fn a_project_can_do_without_a_picture_that_is_gone() {
+    let folder = Folder::new("one is gone");
+    for n in 1..=5 {
+        folder.put(&format!("a{n:02}.png"), &png(40 * n, SIZE));
+    }
+    let video = open(&offer(&[folder.0.clone()]).runs[0].files).unwrap();
+    let project = Project::of(&video);
+    // Also the first, which the project is named after.
+    for gone in ["a01.png", "a03.png"] {
+        fs::remove_file(folder.0.join(gone)).unwrap();
+    }
+    let one = folder.0.join(&project.clip.name);
+    let why = project.pictures_like(&one).unwrap_err().to_string();
+    assert!(why.contains("Missing: 1, 3."), "{why}");
+    let left = open(&project.some_pictures_like(&one).unwrap()).unwrap();
+    project.clip.check(&left).unwrap();
+    assert_eq!(left.numbered(), video.numbered());
+    let (all, missing) = seen(&left, 0);
+    let places: Vec<usize> = all.iter().map(|(place, ..)| *place).collect();
+    assert_eq!((places, missing), (vec![1, 3, 4], 2));
+    let elsewhere = Folder::new("none is there");
+    assert!(
+        project
+            .some_pictures_like(&elsewhere.0.join("a01.png"))
+            .is_err()
+    );
+}
+
+/// More of them than ffmpeg looks at before it begins.
+#[test]
+fn many_damaged_pictures_do_not_hide_the_good_ones() {
+    let folder = Folder::new("many damaged");
+    let photo = photo(None, (400, 400));
+    // Cut off half way, after a long note.
+    let note = [&[0xff, 0xef, 0xff, 0xff][..], &[0; 0xfffd]].concat();
+    let half = [&photo[..2], &note.repeat(3), &photo[2..photo.len() / 2]].concat();
+    let data = |n| if n % 58 == 0 { &photo } else { &half };
+    let files = (0..60).map(|n| folder.put(&format!("{n}.jpg"), data(n)));
+    let video = open(&files.collect::<Vec<_>>()).unwrap();
+    for (start, count) in [(0, 2), (1, 1), (59, 0)] {
+        let (all, missing) = seen(&video, start);
+        assert_eq!((all.len(), missing), (count, 60 - start - count), "{start}");
+    }
+}

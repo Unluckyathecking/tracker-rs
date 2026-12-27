@@ -92,8 +92,9 @@ pub fn ask(ui: &mut Ui, session: &mut Session) -> bool {
     ui.heading("When were the pictures taken?");
     ui.label(WHY);
     ui.add_space(4.0);
-    let mut is_entered = field(ui, &mut typed, 0, "Time between two pictures", "seconds");
-    is_entered |= field(ui, &mut typed, 1, "or pictures per second", "");
+    let [between, rate] = asked(session);
+    let mut is_entered = field(ui, &mut typed, 0, &between, "seconds");
+    is_entered |= field(ui, &mut typed, 1, &rate, "");
     if let Some(why) = typed.refused {
         let said = say(ui, why, true);
         ui.ctx()
@@ -125,6 +126,25 @@ pub fn ask(ui: &mut Ui, session: &mut Session) -> bool {
     }
     ui.data_mut(|data| data.insert_temp(id(), typed));
     is_done
+}
+
+/// What to type into each box. If only every second picture is there, as others were left
+/// out, the time is that between two that are.
+fn asked(session: &Session) -> [String; 2] {
+    let numbers = session.project().pictures.as_ref();
+    match numbers.map(|numbers| (numbers.first(), numbers.step())) {
+        Some((first, step)) if step > 1 => [
+            format!(
+                "Time from picture {first} to {}",
+                first.saturating_add(step)
+            ),
+            format!("or steps of {step} pictures per second"),
+        ],
+        _ => [
+            "Time between two pictures".into(),
+            "or pictures per second".into(),
+        ],
+    }
 }
 
 /// One of the two boxes. The other then says the same in its own way. Returns whether Enter

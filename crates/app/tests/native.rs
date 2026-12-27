@@ -368,6 +368,7 @@ fn a_project_waits_for_the_right_video() {
         file: Some(file.clone()),
         recovered: None,
         why: None,
+        some_at: None,
     };
     assert_eq!(*waiting, expected);
     // The wrong video, and none at all, say why and lose nothing.

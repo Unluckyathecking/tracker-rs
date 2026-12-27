@@ -34,6 +34,8 @@ pub enum Job {
         waiting: Box<NoVideo>,
         video: PathBuf,
     },
+    /// Open a project with those of its pictures that are there. The others are missing.
+    AttachSome(Box<NoVideo>),
     /// Open a project of another program with the video that the user found for it.
     Import {
         file: PathBuf,
@@ -171,6 +173,8 @@ pub struct NoVideo {
     pub recovered: Option<u64>,
     /// What was wrong with the video that was tried, if one was.
     pub why: Option<String>,
+    /// Beside this picture are some of its pictures, but not all.
+    pub some_at: Option<PathBuf>,
 }
 
 /// A file of another program that does not hold its video.

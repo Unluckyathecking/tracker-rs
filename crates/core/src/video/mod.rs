@@ -35,7 +35,7 @@ pub use encode::{Codec, encode, encode_until};
 pub use feed::{Feed, Queue};
 pub use frames::{Frame, Frames, Picture};
 #[cfg(not(target_arch = "wasm32"))]
-pub use pictures::{Choice, Offer, PICTURES, find_pictures, is_picture};
+pub use pictures::{Choice, Offer, PICTURES, find_pictures, find_some_pictures, is_picture};
 #[cfg(not(target_arch = "wasm32"))]
 pub use program::find_ffmpeg;
 #[cfg(not(target_arch = "wasm32"))]

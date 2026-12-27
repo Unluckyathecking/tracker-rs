@@ -2,7 +2,7 @@
 
 use super::{Gap, Part, Sequence, natural_order, parts};
 use serde::{Deserialize, Serialize};
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::hash::{DefaultHasher, Hash, Hasher};
 
 /// Names sorted into runs. Those of a run differ in one number and in nothing else.
@@ -28,22 +28,40 @@ impl Alike {
         Self { keys, groups }
     }
 
-    /// The longest run that a name belongs to, by places in the list. If there are two,
-    /// the one that counts with the later number, as in `camera1_0005`. A name without
-    /// company is a run of its own.
-    pub fn run_of(&self, name: usize) -> Vec<usize> {
-        self.longest(name, |_| true)
+    /// The runs that a name may belong to, by places in the list. The one that counts with
+    /// the last number comes first, as in `camera1_0005`. If another number gives a longer
+    /// one, as with 5 trials of 4 pictures, nobody can tell from the names which is meant,
+    /// so that one follows. A name without company is a run of its own.
+    pub fn runs_of(&self, name: usize) -> Vec<Vec<usize>> {
+        let last = self.run(name, Meant::Last, |_| true);
+        let longest = self.run(name, Meant::Longest, |_| true);
+        if longest.len() > last.len() {
+            vec![last, longest]
+        } else {
+            vec![last]
+        }
     }
 
-    /// Every name in one run each, the runs in the order of their first names.
+    /// Every name in a run, the runs in the order of their first names. Where nobody can
+    /// tell which number counts, the runs by the other one come after them.
     pub fn runs<S: AsRef<str>>(&self, names: &[S]) -> Vec<Vec<usize>> {
+        let mut runs = self.sorted(names, Meant::Last);
+        let others = self.sorted(names, Meant::Longest);
+        let known: HashSet<Vec<usize>> = runs.iter().cloned().collect();
+        let is_new = |run: &Vec<usize>| run.len() > 1 && !known.contains(run);
+        runs.extend(others.into_iter().filter(is_new));
+        runs
+    }
+
+    /// Every name in one run each.
+    fn sorted<S: AsRef<str>>(&self, names: &[S], meant: Meant) -> Vec<Vec<usize>> {
         let mut order: Vec<usize> = (0..names.len()).collect();
         order.sort_by(|a, b| natural_order(names[*a].as_ref(), names[*b].as_ref()));
         let mut is_taken = vec![false; names.len()];
         let mut runs = Vec::new();
         for name in order {
             if !is_taken[name] {
-                let run = self.longest(name, |other| !is_taken[other]);
+                let run = self.run(name, meant, |other| !is_taken[other]);
                 run.iter().for_each(|i| is_taken[*i] = true);
                 runs.push(run);
             }
@@ -51,14 +69,26 @@ impl Alike {
         runs
     }
 
-    fn longest(&self, name: usize, is_free: impl Fn(usize) -> bool) -> Vec<usize> {
+    fn run(&self, name: usize, meant: Meant, is_free: impl Fn(usize) -> bool) -> Vec<usize> {
         let run = |key: &u64| -> Vec<usize> {
             let all = self.groups[key].iter().copied();
             all.filter(|i| is_free(*i)).collect()
         };
-        let runs = self.keys[name].iter().map(run);
-        runs.max_by_key(Vec::len).unwrap_or_else(|| vec![name])
+        let mut runs = self.keys[name].iter().map(run);
+        let run = match meant {
+            Meant::Last => runs.rfind(|run| run.len() > 1),
+            Meant::Longest => runs.max_by_key(Vec::len),
+        };
+        run.unwrap_or_else(|| vec![name])
     }
+}
+
+/// Which number counts the pictures, if several change.
+#[derive(Clone, Copy)]
+enum Meant {
+    Last,
+    /// The one with the most pictures, or the last of those.
+    Longest,
 }
 
 /// One for each number in a name: all of the name but that number.
@@ -79,6 +109,24 @@ fn keys(name: &str) -> Vec<u64> {
         hasher.finish()
     };
     numbers.map(|(i, _)| key(i)).collect()
+}
+
+/// A name with another number in place of the one that counts, as long as that if it begins
+/// with zeros.
+fn renumbered(name: &str, counts: usize, number: u64) -> String {
+    let mut place = 0;
+    let part = |part| match part {
+        Part::Text(text) => text.to_owned(),
+        Part::Number(digits) => {
+            place += 1;
+            match digits.len() {
+                _ if place - 1 != counts => digits.to_owned(),
+                length if digits.starts_with('0') => format!("{number:0length$}"),
+                _ => number.to_string(),
+            }
+        }
+    };
+    parts(name).map(part).collect()
 }
 
 /// How many pictures one sequence can have. At a thousand a second that is a quarter of
@@ -113,6 +161,16 @@ impl Numbered {
         (1..=MOST).contains(&count).then_some(count)
     }
 
+    /// How far apart the numbers of two pictures are if none is missing between them.
+    pub fn step(&self) -> u64 {
+        self.step
+    }
+
+    /// The number of the first picture.
+    pub fn first(&self) -> u64 {
+        self.stretches.first().map_or(0, |stretch| stretch.0)
+    }
+
     /// Every number in order. Only for numbers that [`Self::count`] has found sound.
     fn all(&self) -> impl Iterator<Item = u64> {
         let step = usize::try_from(self.step.max(1)).unwrap_or(usize::MAX);
@@ -126,10 +184,37 @@ impl Numbered {
     /// # Errors
     /// Those that are not there.
     pub fn find<S: AsRef<str>>(&self, names: &[S], like: &str) -> Result<Vec<usize>, Vec<Gap>> {
+        let (_, found) = self.look_for(names, like);
+        let places: Option<Vec<usize>> = found.iter().map(|(_, place)| *place).collect();
+        places.ok_or_else(|| {
+            let there = found.iter().filter(|(_, place)| place.is_some());
+            let there: Vec<u64> = there.map(|(number, _)| *number).collect();
+            self.gaps_in(&there)
+        })
+    }
+
+    /// As [`find`](Self::find), if only some are there. The others are given the names that
+    /// they would have. `None` if there are none at all.
+    pub fn find_some<S: AsRef<str>>(&self, names: &[S], like: &str) -> Option<Vec<String>> {
+        let (counts, found) = self.look_for(names, like);
+        found.iter().find(|(_, place)| place.is_some())?;
+        let named = |(number, place): &(u64, Option<usize>)| match place {
+            Some(i) => names[*i].as_ref().to_owned(),
+            None => renumbered(like, counts, *number),
+        };
+        Some(found.iter().map(named).collect())
+    }
+
+    /// Which of the numbers in the names counts, and each number with its place in the list.
+    fn look_for<S: AsRef<str>>(
+        &self,
+        names: &[S],
+        like: &str,
+    ) -> (usize, Vec<(u64, Option<usize>)>) {
         // One picture alone was given no number.
         if self.count() == Some(1) {
             let same = names.iter().position(|name| name.as_ref() == like);
-            return same.map(|i| vec![i]).ok_or_else(|| self.gaps_in(&[]));
+            return (0, self.all().map(|number| (number, same)).collect());
         }
         let wanted = keys(like);
         let mut by_number: Vec<BTreeMap<u64, usize>> = vec![BTreeMap::new(); wanted.len()];
@@ -153,21 +238,11 @@ impl Numbered {
         let missing =
             |has: &BTreeMap<u64, usize>| self.all().filter(|n| !has.contains_key(n)).count();
         // The later number again, if two would do.
-        let best = by_number.iter().rev().min_by_key(|has| missing(has));
-        let Some(has) = best else {
-            return Err(self.gaps_in(&[]));
-        };
-        let found: Vec<(u64, Option<usize>)> =
-            self.all().map(|n| (n, has.get(&n).copied())).collect();
-        let places: Option<Vec<usize>> = found.iter().map(|(_, place)| *place).collect();
-        places.ok_or_else(|| {
-            let there: Vec<u64> = found
-                .iter()
-                .filter(|(_, i)| i.is_some())
-                .map(|(n, _)| *n)
-                .collect();
-            self.gaps_in(&there)
-        })
+        let best = by_number.iter().enumerate().rev();
+        let best = best.min_by_key(|(_, has)| missing(has));
+        let place = |number| best.and_then(|(_, has)| has.get(&number).copied());
+        let found = self.all().map(|number| (number, place(number))).collect();
+        (best.map_or(0, |(counts, _)| counts), found)
     }
 
     /// The stretches of these numbers that are not among those given, which are in order.
@@ -220,8 +295,9 @@ mod tests {
 
     fn found(names: &[&str], name: &str) -> Vec<String> {
         let i = names.iter().position(|n| *n == name).unwrap();
-        let run = Alike::new(names).run_of(i);
-        run.into_iter().map(|i| names[i].to_owned()).collect()
+        let runs = Alike::new(names).runs_of(i);
+        assert_eq!(runs.len(), 1);
+        runs[0].iter().map(|i| names[*i].to_owned()).collect()
     }
 
     #[test]
@@ -256,6 +332,29 @@ mod tests {
         assert_eq!(found(&names, "cam2_1.png"), &names[3..]);
         let runs = Alike::new(&names).runs(&names);
         assert_eq!(runs, [vec![0, 1, 2], vec![3, 4]]);
+    }
+
+    #[test]
+    fn trials_are_not_mixed_without_asking() {
+        let names: Vec<String> = (1..=5)
+            .flat_map(|trial| (1..=4).map(move |i| format!("trial{trial}_{i}.png")))
+            .collect();
+        let alike = Alike::new(&names);
+        assert_eq!(alike.runs_of(1), [vec![0, 1, 2, 3], vec![1, 5, 9, 13, 17]]);
+        let runs = alike.runs(&names);
+        let trials: Vec<Vec<usize>> = (0..5).map(|t| (4 * t..4 * t + 4).collect()).collect();
+        assert_eq!(runs[..5], trials);
+        assert_eq!(runs[5], [0, 4, 8, 12, 16]);
+        assert_eq!(runs.len(), 9);
+    }
+
+    #[test]
+    fn missing_ones_are_given_the_names_they_would_have() {
+        let used = numbered(&["a005.png", "a006.png", "a007.png"]);
+        let left = used.find_some(&["b 2 007.png"], "b 2 005.png");
+        let all = ["b 2 005.png", "b 2 006.png", "b 2 007.png"].map(String::from);
+        assert_eq!(left, Some(all.to_vec()));
+        assert_eq!(used.find_some(&["c.png", "a004.png"], "a005.png"), None);
     }
 
     #[test]

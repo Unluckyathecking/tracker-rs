@@ -148,3 +148,35 @@ fn one_picture_alone_has_a_size_and_no_motion() {
     assert_eq!(said.code, Some(1));
     assert!(said.notes.contains("One picture alone"), "{}", said.notes);
 }
+
+#[test]
+fn trials_are_not_mixed_and_times_of_day_are_no_numbers() {
+    let folder = Folder::new("trials of pictures");
+    let pose = Pose {
+        centre: demo::pixel(0.0),
+        angle: 0.0,
+    };
+    let picture = Scene::default().render(pose, 1);
+    for trial in 1..=5 {
+        for i in 1..=4 {
+            write(&folder, &format!("trial{trial}_{i}.bmp"), &picture, 100);
+        }
+    }
+    let said = folder.run(&["info", "trial1_1.bmp"]);
+    assert_eq!((said.code, &said.results[..]), (Some(1), ""));
+    for run in [
+        "trial1_1.bmp to trial1_4.bmp",
+        "trial1_1.bmp to trial5_1.bmp",
+    ] {
+        assert!(said.notes.contains(run), "{}", said.notes);
+    }
+    let all = [1, 2, 3, 4].map(|i| format!("trial1_{i}.bmp"));
+    let said = folder.works(&["info", &all[0], &all[1], &all[2], &all[3]]);
+    assert!(said.results.contains("4 pictures"), "{}", said.results);
+    for time in [120_058, 120_059, 120_100] {
+        write(&folder, &format!("IMG_{time}.bmp"), &picture, 100);
+    }
+    let said = folder.run(&["info", "IMG_120058.bmp"]);
+    assert_eq!(said.code, Some(1));
+    assert!(said.notes.contains("times of day"), "{}", said.notes);
+}
