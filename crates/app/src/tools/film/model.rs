@@ -31,7 +31,8 @@ pub type Rgb = [u8; 3];
 
 /// Why there is nothing to save yet.
 pub fn why_not(session: &Session) -> Option<String> {
-    let is_empty = session.marks().all(|(_, marks)| marks.is_empty());
+    let has_track = session.marks().any(|(_, marks)| !marks.is_empty());
+    let is_empty = !has_track && session.drawings().is_empty();
     is_empty.then(|| "There is no track yet. Follow or mark an object first.".into())
 }
 
@@ -78,6 +79,7 @@ pub fn film(
         ring,
         axes: choices.axes,
         words: choices.words,
+        drawings: session.drawings().to_vec(),
     }
 }
 

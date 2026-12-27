@@ -85,6 +85,9 @@ impl Toolbox {
             let estimates = self.tools.iter().filter_map(|tool| tool.estimates(session));
             let estimates = estimates.collect();
             session.set_estimates(estimates);
+            let drawings = self.tools.iter().flat_map(|tool| tool.drawings(session));
+            let drawings = drawings.collect();
+            session.set_drawings(drawings);
             let effects = self.tools.iter().filter_map(|tool| tool.effect(session));
             let effects = effects.collect();
             session.set_effects(effects);
@@ -267,7 +270,7 @@ impl Toolbox {
             .max_height(room)
             .min_scrolled_height(room);
         list.show(ui, |ui| {
-            let found = found(&self.tools, &self.search);
+            let found = begun_first(found(&self.tools, &self.search), &self.search);
             let mut none = true;
             for tool in found {
                 none = false;
@@ -309,6 +312,14 @@ fn found<'a>(tools: &'a [Box<dyn Plugin>], search: &str) -> Vec<&'a dyn Plugin> 
     let (mut found, others): (Vec<_>, Vec<_>) = tools.partition(|tool| fits(tool.name().into()));
     let about = |tool: &&dyn Plugin| format!("{} {} {}", tool.name(), tool.search(), tool.about());
     found.extend(others.into_iter().filter(|tool| fits(about(tool))));
+    found
+}
+
+/// The same tools, with those whose names begin with what is looked for before the others. So
+/// "video" is not the end of another name.
+fn begun_first<'a>(mut found: Vec<&'a dyn Plugin>, search: &str) -> Vec<&'a dyn Plugin> {
+    let search = search.trim().to_lowercase();
+    found.sort_by_key(|tool| !tool.name().to_lowercase().starts_with(&search));
     found
 }
 

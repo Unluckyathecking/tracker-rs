@@ -88,6 +88,7 @@ mod centre_of_mass;
 mod circle;
 mod collisions;
 mod column;
+mod drawings;
 mod energy;
 mod film;
 mod filtering;
@@ -119,6 +120,7 @@ pub fn all() -> Vec<Box<dyn Plugin>> {
         Box::<circle::FitCircle>::default(),
         Box::<collisions::Collisions>::default(),
         Box::<column::CalculatedColumn>::default(),
+        Box::<drawings::DrawOnVideo>::default(),
         Box::<energy::Energy>::default(),
         Box::<film::SaveFilm>::default(),
         Box::<filtering::ChangePicture>::default(),

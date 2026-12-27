@@ -11,6 +11,7 @@ pub mod clip;
 pub mod custom;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod demo;
+pub mod drawing;
 pub mod export;
 pub mod expr;
 #[cfg(not(target_arch = "wasm32"))]

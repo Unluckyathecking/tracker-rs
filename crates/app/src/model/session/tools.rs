@@ -5,6 +5,7 @@ use super::{Estimates, Session};
 use crate::model::{Answer, Job, Work};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
+use tracker_core::drawing::Drawing;
 use tracker_core::export;
 use tracker_core::table::{Cells, Column, Decimal, Table};
 
@@ -21,6 +22,8 @@ pub(super) struct Tools {
     frames: Vec<usize>,
     /// What the tools worked out where nothing was measured.
     pub(super) estimates: Vec<Estimates>,
+    /// What a person has drawn on the clip.
+    pub(super) drawings: Vec<Drawing>,
     /// Whose work is being done in the background.
     working: Option<&'static str>,
     answers: Vec<(&'static str, Result<Answer, String>)>,

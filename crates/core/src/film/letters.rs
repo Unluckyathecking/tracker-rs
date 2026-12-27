@@ -4,7 +4,7 @@ use resvg::tiny_skia::{Pixmap, Transform};
 use resvg::usvg::{Font, FontData, FontKey, FontResolver, Options, Resolvers, Tree};
 use std::sync::atomic::{AtomicBool, Ordering};
 
-/// One line of white letters with dark edges, which show on any picture.
+/// One line of light letters with dark edges, which show on any picture.
 pub struct Line {
     pub pixels: Pixmap,
     /// Rows of it above the line that the letters stand on.
@@ -14,13 +14,17 @@ pub struct Line {
 }
 
 impl Line {
-    /// Nothing if there is nothing to see.
+    /// In white. Nothing if there is nothing to see.
     pub fn new(text: &str, size: f32) -> Option<Self> {
+        Self::coloured(text, size, [255; 3])
+    }
+
+    pub fn coloured(text: &str, size: f32, [red, green, blue]: [u8; 3]) -> Option<Self> {
         const EDGE: f32 = 1.0;
         let thick = 0.22 * size;
         let text = safe(text);
         let svg = format!(
-            r##"<svg xmlns="http://www.w3.org/2000/svg" width="1" height="1"><text xml:space="preserve" font-size="{size}" fill="#fff" stroke="#000" stroke-opacity="0.7" stroke-width="{thick}" stroke-linejoin="round" paint-order="stroke">{text}</text></svg>"##
+            r##"<svg xmlns="http://www.w3.org/2000/svg" width="1" height="1"><text xml:space="preserve" font-size="{size}" fill="rgb({red},{green},{blue})" stroke="#000" stroke-opacity="0.7" stroke-width="{thick}" stroke-linejoin="round" paint-order="stroke">{text}</text></svg>"##
         );
         let font = OneFont::default();
         let resolvers = Resolvers {

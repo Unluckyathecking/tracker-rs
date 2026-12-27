@@ -6,6 +6,7 @@ mod by_circle;
 mod by_hand;
 mod camera;
 mod change;
+mod drawings;
 mod effects;
 mod estimated;
 mod following;

@@ -1,5 +1,6 @@
 //! What is drawn on each picture. Sizes are for one 480 pixels high, and grow with it.
 
+use super::drawings::Drawings;
 use super::letters::Line;
 use super::{Film, Shape, Track};
 use crate::geom::Point;
@@ -33,6 +34,7 @@ pub struct Overlay<'a> {
     /// The first frame whose marks are not on them yet.
     next: usize,
     axes: Option<Axes>,
+    drawings: Drawings<'a>,
 }
 
 /// An object, and how far its path has been drawn.
@@ -87,6 +89,7 @@ impl<'a> Overlay<'a> {
             paths: Pixmap::new(size.0 as u32, size.1 as u32)?,
             next: film.range.start,
             axes: film.axes.then_some(axes),
+            drawings: Drawings::new(film, Point::new(width, height), scale),
         })
     }
 
@@ -103,6 +106,10 @@ impl<'a> Overlay<'a> {
         let mut names = self.objects.iter().filter_map(|drawn| drawn.name.as_ref());
         if names.any(|name| name.has_boxes) {
             let note = "Some letters in the names are not in the font. Boxes stand for them.";
+            notes.push(note.into());
+        }
+        if self.drawings.have_boxes() {
+            let note = "Some letters in the drawings are not in the font. Boxes stand for them.";
             notes.push(note.into());
         }
         notes
@@ -148,6 +155,7 @@ impl<'a> Overlay<'a> {
         if let Some(axes) = &self.axes {
             pen.axes(axes);
         }
+        self.drawings.draw(&mut pen, index);
         if self.film.words {
             let time = Line::new(&self.clock(in_clip), (LETTER_SIZE * self.unit) as f32);
             if let Some(time) = &time {
@@ -245,7 +253,7 @@ fn plain(value: f64, digits: usize) -> String {
     }
 }
 
-struct Pen<'a> {
+pub struct Pen<'a> {
     on: PixmapMut<'a>,
     unit: f64,
 }
@@ -341,7 +349,7 @@ impl Pen<'_> {
     }
 
     /// Lines through points, with a dark edge that shows on any picture.
-    fn lines(&mut self, lines: &[&[Point]], width: f64, colour: [u8; 3]) {
+    pub fn lines(&mut self, lines: &[&[Point]], width: f64, colour: [u8; 3]) {
         self.stroke(lines, false, width + 2.0, DARK);
         self.stroke(lines, false, width, solid(colour));
     }
@@ -359,10 +367,17 @@ impl Pen<'_> {
     }
 
     /// Put it down in whole pixels, so that its letters stay as they are.
-    fn put(&mut self, line: &Line, corner: Point) {
+    pub fn put(&mut self, line: &Line, corner: Point) {
         let (x, y) = (corner.x.round() as i32, corner.y.round() as i32);
         let (pixels, as_it_is) = (line.pixels.as_ref(), Transform::identity());
         (self.on).draw_pixmap(x, y, pixels, &PixmapPaint::default(), as_it_is, None);
+    }
+
+    /// Something dark under words.
+    pub fn plate(&mut self, corner: Point, size: Point, strength: u8) {
+        let (x, y) = (Point::new(size.x, 0.0), Point::new(0.0, size.y));
+        let corners = [corner, corner + x, corner + size, corner + y];
+        self.fill(Lines(&[&corners], true).path(), [0, 0, 0, strength]);
     }
 
     fn stroke(&mut self, lines: &[&[Point]], is_closed: bool, width: f64, colour: [u8; 4]) {

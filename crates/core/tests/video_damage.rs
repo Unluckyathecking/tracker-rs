@@ -83,6 +83,7 @@ fn pictures_that_cannot_be_decoded_are_counted() {
         ring: [255; 3],
         axes: false,
         words: false,
+        drawings: Vec::new(),
     };
     let to = clip("damage-film.mp4");
     let notes = film.write(&video, &to.0, &Stop::default(), |_| {}).unwrap();
