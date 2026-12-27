@@ -43,6 +43,60 @@ pub struct Pattern {
     columns: Vec<[f32; UNKNOWNS]>,
     /// Every sample trusted alike.
     all: Trust,
+    /// Cut from a colour plane.
+    is_colour: bool,
+    /// Middle of a round outline, if it has one and is cut from a colour plane.
+    pivot: Option<Point>,
+}
+
+/// Error of a place in a colour plane that leaves nothing in the misfit, in pixels, as when
+/// coding moves the whole outline. Found by trial.
+const UNSEEN: f64 = 0.02;
+
+/// Where the middle of a round outline is. Its slopes all point at it, so turning the object
+/// about it changes nothing there. `None` if there is no such outline near the drawn one.
+fn middle_of_outline(offsets: &[Point], slopes: &[(f32, f32)], radius: f64) -> Option<Point> {
+    /// The drawn circle can be this much too small or too large.
+    const NEAR: f64 = 0.2;
+    /// A circle further off its middle was not drawn round this outline.
+    const FAR: f64 = 0.25;
+    /// How much of the slopes may point past the middle. All directions alike would be half,
+    /// and plain balls seldom have a hundredth. The edges of a stripe that reaches the outline
+    /// have more, and would draw the middle to one side. Found by trial.
+    const ASTRAY: f64 = 0.01;
+    /// On a smaller ball, in pixels, a stripe does not show in that way.
+    const SMALL: f64 = 8.0;
+    if radius < SMALL {
+        return None;
+    }
+    let rim = || {
+        let near = |o: &Point| (o.length() / radius - 1.0).abs() <= NEAR;
+        let slopes = slopes.iter().map(|(x, y)| (f64::from(*x), f64::from(*y)));
+        offsets.iter().zip(slopes).filter(move |(o, _)| near(o))
+    };
+    // Least squares for the place that the lines along all slopes pass closest to.
+    let (mut xx, mut xy, mut yy, mut right) = (0.0, 0.0, 0.0, Point::default());
+    for (o, (x, y)) in rim() {
+        let past = o.x * y - o.y * x;
+        (xx, xy, yy) = (xx + x * x, xy + x * y, yy + y * y);
+        right = right + Point::new(y, -x) * past;
+    }
+    let spread = xx * yy - xy * xy;
+    if spread <= 0.0 {
+        return None;
+    }
+    let middle = Point::new(
+        (xx * right.x + xy * right.y) / spread,
+        (xy * right.x + yy * right.y) / spread,
+    );
+    let astray: f64 = rim()
+        .map(|(o, (x, y))| {
+            let from = *o - middle;
+            (from.x * y - from.y * x).powi(2) / from.length().powi(2).max(f64::MIN_POSITIVE)
+        })
+        .sum();
+    let is_round = astray <= ASTRAY * (xx + yy);
+    (is_round && middle.length() <= FAR * radius).then_some(middle)
 }
 
 /// Weights for a shape. Scenery just outside the outline misleads, so an object
@@ -112,7 +166,7 @@ impl Trust {
 
 impl Pattern {
     /// `None` if the shape about crop pixel `(i, j)` is featureless.
-    pub fn new(crop: &Crop, i: usize, j: usize, shape: Shape) -> Option<Self> {
+    pub fn new(crop: &Crop, (i, j): (usize, usize), shape: Shape, is_colour: bool) -> Option<Self> {
         let step = f64::from(crop.step);
         let radius = shape.spread();
         let half = (shape.reach(NONE) / step).ceil().max(2.0) as i32;
@@ -163,10 +217,19 @@ impl Pattern {
         Some(Self {
             radius,
             side: (2 * half + 1) as usize,
-            offsets,
             all: Trust::new(&columns, weights, radius)?,
+            is_colour,
+            pivot: match shape {
+                Shape::Disc(radius) if is_colour => middle_of_outline(&offsets, &slopes, radius),
+                _ => None,
+            },
+            offsets,
             columns,
         })
+    }
+
+    pub fn pivot(&self) -> Option<Point> {
+        self.pivot
     }
 
     /// Slide, turn, resize and relight the pattern until it matches best.
@@ -312,11 +375,22 @@ impl Pattern {
     /// How far the misfit at each pixel pushes the position, summed allowing for
     /// neighbouring misfits being alike (White 1980; Conley 1999). Averaging the
     /// pushes over 3 x 3 before squaring counts pairs up to two pixels apart.
+    ///
+    /// In a colour plane the average is over 5 x 5, [`widening`](Self::widening) allows for
+    /// what that misses, and [`UNSEEN`] for what no misfit shows.
     fn position_cov(&self, misfit: &[f32], gain: f64, trust: &Trust) -> Cov2 {
         let row = |k: usize| -> [f32; UNKNOWNS] {
             std::array::from_fn(|c| (trust.solve[(k, c)] / gain) as f32)
         };
-        let (rx, ry) = (row(SHIFT_X), row(SHIFT_Y));
+        let (mut rx, mut ry) = (row(SHIFT_X), row(SHIFT_Y));
+        if let Some(pivot) = self.pivot {
+            // The place goes with the pivot, which a turn moves as well.
+            let turn = row(TURN);
+            for (k, t) in turn.into_iter().enumerate() {
+                rx[k] -= pivot.y as f32 * t;
+                ry[k] += pivot.x as f32 * t;
+            }
+        }
         let dot = |r: &[f32; UNKNOWNS], c: &[f32; UNKNOWNS]| -> f32 {
             r.iter().zip(c).map(|(a, b)| a * b).sum()
         };
@@ -326,18 +400,37 @@ impl Pattern {
             .zip(&self.columns)
             .map(|((e, w), c)| [e * w * dot(&rx, c), e * w * dot(&ry, c)])
             .collect();
+        let reach = if self.is_colour { 2 } else { 1 };
+        let cov = self.sum_squares(&push, reach);
+        if self.is_colour {
+            let k = self.widening();
+            Cov2 {
+                xx: k * cov.xx,
+                xy: k * cov.xy,
+                yy: k * cov.yy,
+            } + Cov2::round(UNSEEN)
+        } else {
+            cov
+        }
+    }
+
+    /// Squares of the pushes, each averaged with those up to `reach` pixels away.
+    fn sum_squares(&self, push: &[[f32; 2]], reach: usize) -> Cov2 {
         let n = self.side;
+        let across = (2 * reach + 1) as f64;
+        // Weights vanish at the border, so a reach of one loses nothing by skipping it.
+        let skipped = if reach == 1 { 1 } else { 0 };
+        let around = |k: usize| k.saturating_sub(reach)..(k + reach + 1).min(n);
         let mut cov = Cov2::default();
-        // Weights vanish at the border, so nothing is lost by skipping it.
-        for j in 1..n - 1 {
-            for i in 1..n - 1 {
+        for j in skipped..n - skipped {
+            for i in skipped..n - skipped {
                 let mut sum = [0.0f32; 2];
-                for row in [j - 1, j, j + 1] {
-                    for p in &push[row * n + i - 1..=row * n + i + 1] {
+                for row in around(j) {
+                    for p in &push[row * n..][around(i)] {
                         sum = [sum[0] + p[0], sum[1] + p[1]];
                     }
                 }
-                let [x, y] = sum.map(|s| f64::from(s) / 3.0);
+                let [x, y] = sum.map(|s| f64::from(s) / across);
                 cov = cov
                     + Cov2 {
                         xx: x * x,
@@ -347,5 +440,23 @@ impl Pattern {
             }
         }
         cov
+    }
+
+    /// How many times larger the variance of a place in a colour plane is than the misfit
+    /// shows.
+    fn widening(&self) -> f64 {
+        /// Smoothing by [1 2 1] gives a neighbour 2/3 of the same noise and the next 1/6, so
+        /// a sample is worth 1 / LINKED of one along each axis.
+        const LINKED: f64 = 1.0 + 2.0 * (2.0 / 3.0 + 1.0 / 6.0);
+        /// What an average over 5 counts of that: pairs one apart by 4/5, two apart by 3/5.
+        const COUNTED: f64 = 1.0 + 2.0 * (2.0 / 3.0 * 0.8 + 1.0 / 6.0 * 0.6);
+        /// Matching takes up part of the noise of an object with few samples. Found by trial.
+        const TAKEN_UP: f64 = 8.0;
+        /// Coding moves parts of an edge together, which looks like less error than it is. Found
+        /// by trial on clips coded with x264. It is too much for pictures that were never coded.
+        const CODED: f64 = 1.2 * 1.2;
+        let samples: f64 = self.all.weights.iter().map(|w| f64::from(*w)).sum();
+        let separate = samples / (LINKED * LINKED);
+        CODED * (LINKED / COUNTED).powi(2) * (1.0 + TAKEN_UP / separate)
     }
 }
