@@ -151,6 +151,20 @@ fn a_rectangle_gives_the_real_angle_from_a_tilted_camera() {
     }
 }
 
+#[test]
+fn a_corrected_lens_is_not_said_to_be_left_out() {
+    let mut session = session();
+    assert!(about_uncertainty(&session).contains("a lens that bends the picture"));
+    let edge = [(60, 60), (190, 48), (320, 44), (450, 48), (580, 60)];
+    let edge = edge.map(|(x, y)| Point::new(f64::from(x), f64::from(y)));
+    session.set_edge(&edge).unwrap();
+    let about = about_uncertainty(&session);
+    assert!(
+        about.contains("one straight edge cannot correct"),
+        "{about}"
+    );
+}
+
 /// With every click made again each time, the corners of the rectangle too.
 #[test]
 fn the_interval_holds_the_real_angle() {

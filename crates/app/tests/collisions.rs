@@ -78,7 +78,7 @@ fn numbers(person: &Person<'_>, words: &str) -> Vec<f64> {
         // Each line of it is a node as well.
         node.role() == Role::Label
             && text.starts_with(words)
-            && (text.contains('±') || text.contains("uncertainty"))
+            && (text.contains('±') || text.contains("unknown"))
     });
     let number = |text: String| -> f64 {
         let text = text[words.len()..]
@@ -135,6 +135,17 @@ fn momentum_before_and_after_is_measured() {
         follow_both(&mut person, &clip);
         weigh_both(&mut person);
         assert!(person.sees("The uncertainty is not known, because neighbouring points"));
+        // Every number says so too, on one line where there is room for it.
+        let unknown = person.window.query_all_by(|node| {
+            let text = node.value().unwrap_or_default();
+            node.role() == Role::Label && text.ends_with("(±\u{a0}unknown)")
+        });
+        let heights: Vec<f32> = unknown.map(|number| number.rect().height()).collect();
+        assert!(heights.len() >= 9, "{heights:?} at {size}");
+        if size == LAPTOP {
+            let short = heights.iter().filter(|height| **height < 25.0).count();
+            assert!(short >= 7, "{heights:?}");
+        }
         // So nothing is said about whether anything was kept.
         assert!(!person.sees("agree within") && !person.sees(" ± "));
         assert!(person.sees("friction or a sloping bench"));

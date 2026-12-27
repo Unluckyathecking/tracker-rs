@@ -41,7 +41,39 @@ fn told_in(scale: Scale, from: Unit, into: Unit) -> Option<Scale> {
     })
 }
 
+/// What there was when another line was begun, to go back to if it comes to nothing.
+#[derive(Clone, Copy, Debug)]
+pub struct LineBefore {
+    draft: Option<(Point, Point)>,
+    waits: bool,
+    asked: Distance,
+}
+
+impl LineBefore {
+    /// Whether a line was waiting for its length.
+    pub fn waits(&self) -> bool {
+        self.draft.is_some()
+    }
+}
+
 impl Session {
+    /// To remember before another line is begun.
+    pub fn line_before(&self) -> LineBefore {
+        LineBefore {
+            draft: self.draft,
+            waits: self.draft_waits,
+            asked: self.asked,
+        }
+    }
+
+    /// Let go of a line that was only begun. The one from before waits for its length
+    /// again, or the one in use stays, or there is none.
+    pub fn go_back_to(&mut self, before: LineBefore) {
+        self.draft = before.draft;
+        self.draft_waits = before.waits;
+        self.asked = before.asked;
+    }
+
     /// The line as it should be drawn: the one just drawn, or the one in use.
     pub fn line(&self) -> Option<(Point, Point)> {
         self.draft.or(match self.project().calibration.scale {
@@ -127,6 +159,12 @@ impl Session {
         self.is_drafting() && !self.project().calibration.marks_between.is_empty()
     }
 
+    /// Whether setting a length for the line just drawn takes a rectangle away, which corrects
+    /// a tilted camera.
+    pub fn drops_rectangle(&self) -> bool {
+        self.is_drafting() && self.project().calibration.has_rectangle()
+    }
+
     /// Both during a drag, which moves the marks between the ends `by` so much. Call
     /// [`Session::settle`] after it.
     fn put_line(&mut self, label: &'static str, a: Point, b: Point, by: Point) {
@@ -192,6 +230,10 @@ impl Session {
         };
         let asked = self.draft.map(|_| self.asked);
         self.edit(SET_LENGTH, |p| {
+            if p.calibration.has_rectangle() {
+                // It counted from the bottom of the rectangle.
+                p.calibration.angle = 0.0;
+            }
             p.calibration.scale = Some(Scale::Line { a, b, length });
             p.calibration.unit = unit.symbol().into();
             if let Some(asked) = asked {
@@ -242,7 +284,7 @@ impl Session {
         self.leave_length();
     }
 
-    fn leave_length(&mut self) {
+    pub(super) fn leave_length(&mut self) {
         self.carried = None;
         self.step = if self.is_done(Step::Object) {
             Step::Graph

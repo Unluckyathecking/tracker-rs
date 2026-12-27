@@ -5,7 +5,7 @@ use crate::model::{Opened, Unit};
 use serde::{Serialize, de::DeserializeOwned};
 use tracker_core::calibration::{Calibration, Scale};
 use tracker_core::geom::Point;
-use tracker_core::project::{Clip, FitChoice, Parts, Project, TrackedObject};
+use tracker_core::project::{Clip, FitChoice, Project, TrackedObject};
 
 /// What the strip above the video asks until the step of the length is done.
 #[derive(Clone, Debug)]
@@ -35,7 +35,10 @@ pub(super) struct Setup {
 #[derive(Clone, Debug)]
 pub(in crate::model) struct Next {
     setup: Setup,
-    tools: Parts,
+    /// With what the tools keep for it.
+    start: Project,
+    /// The tool that asked for it, until the others have heard of it.
+    asked_by: Option<String>,
     /// Whether the clip that is open is no run.
     is_instead: bool,
 }
@@ -72,13 +75,33 @@ impl Session {
     {
         let mut start = Project::new(setup.clip.clone());
         start.set_part(key, part)?;
-        let tools = start.tools;
         self.another = Some(Box::new(Next {
             setup,
-            tools,
+            start,
+            asked_by: Some(key.to_owned()),
             is_instead,
         }));
         Ok(())
+    }
+
+    /// The tool that has just asked for another clip, and whether it is one instead of this.
+    /// Told once, for the other tools to keep theirs.
+    pub fn take_going_on(&mut self) -> Option<(String, bool)> {
+        let next = self.another.as_mut()?;
+        Some((next.asked_by.take()?, next.is_instead))
+    }
+
+    /// What the tool with this key begins with on the next clip, if another tool has asked
+    /// for one. The clip is not asked for if there is no room for it, as it would be lost.
+    pub fn take_along<T>(&mut self, key: &str, part: &T)
+    where
+        T: Serialize + DeserializeOwned + Default + PartialEq,
+    {
+        if let Some(next) = &mut self.another
+            && next.start.set_part(key, part).is_err()
+        {
+            self.another = None;
+        }
     }
 
     pub(in crate::model) fn take_another(&mut self) -> Option<Box<Next>> {
@@ -172,7 +195,7 @@ impl Next {
     /// The clip that was chosen, set up like the last one. The length is left for the
     /// user to confirm, because a camera that has moved would make every number wrong.
     pub(in crate::model) fn begin(self, mut opened: Opened) -> Session {
-        let Self { setup, tools, .. } = self;
+        let Self { setup, start, .. } = self;
         let project = &mut opened.project;
         let size = |clip: &Clip| (clip.width, clip.height);
         let same_size = size(&project.clip) == size(&setup.clip);
@@ -182,6 +205,12 @@ impl Next {
                 scale: None,
                 // They mean nothing without the line that they were on.
                 marks_between: Vec::new(),
+                // Nor does this without the rectangle that it counts from.
+                angle: if setup.calibration.has_rectangle() {
+                    0.0
+                } else {
+                    setup.calibration.angle
+                },
                 ..setup.calibration.clone()
             };
         }
@@ -190,14 +219,16 @@ impl Next {
         }
         project.window = setup.window;
         project.objects = vec![setup.object.clone()];
-        project.tools = tools;
+        project.tools = start.tools;
 
         let old = &setup.calibration;
         let taken = Taken {
             had_scale: old.scale.is_some() || setup.line.is_some(),
             has_line: same_size && setup.line.is_some(),
             same_size,
-            moved_axes: old.origin.is_some() || old.angle != 0.0,
+            moved_axes: old.origin.is_some() || (old.angle != 0.0 && !old.has_rectangle()),
+            has_rectangle: old.has_rectangle(),
+            has_lens: old.lens.bulge != 0.0,
             filmed_at: project.filmed_at,
             lost_speed: setup.filmed_at.is_some() && !same_rate,
         };
@@ -216,12 +247,30 @@ impl Next {
 /// Axes tilted for one camera would turn a level clip, and its curve would still fit.
 const KEPT_AXES: &str = "The axes are from the last clip. Check them on the graph step.";
 
+/// Another phone, or another zoom, bends the picture in another way.
+const KEPT_LENS: &str = "The lens correction is from the last clip. Check it with the camera \
+     correction under Tools, and the axes on the graph step.";
+const LOST_LENS: &str = "It is another size. Correct the lens again too.";
+const LOST_RECTANGLE: &str = "Place the rectangle again with the camera correction under Tools.";
+const LOST_RECTANGLE_KEPT_ZERO: &str = "Place the rectangle again with the camera correction \
+     under Tools. The zero point is from the last clip. Check it on the graph step.";
+const LOST_RECTANGLE_AND_ZERO: &str = "Place the rectangle again with the camera correction \
+     under Tools, and the zero point on the graph step.";
+const LOST_RECTANGLE_KEPT_LENS: &str = "Place the rectangle again with the camera correction \
+     under Tools. The lens correction is from the last clip. Check it there, and the axes on \
+     the graph step.";
+const LOST_BOTH: &str = "It is another size. Place the rectangle and correct the lens again, both \
+     with the camera correction under Tools.";
+
 /// What came along, and what could not.
 struct Taken {
     had_scale: bool,
     has_line: bool,
     same_size: bool,
     moved_axes: bool,
+    has_rectangle: bool,
+    /// Whether the lens was corrected.
+    has_lens: bool,
     filmed_at: Option<f64>,
     lost_speed: bool,
 }
@@ -236,6 +285,15 @@ impl Taken {
         } else {
             self.of_the_rest()?
         };
+        // With a line drawn after it, the rectangle is of no more use.
+        let has_lost = self.has_rectangle && !self.has_line;
+        let hint = match (self.has_lens, self.same_size) {
+            (true, true) if has_lost => LOST_RECTANGLE_KEPT_LENS,
+            (true, false) if has_lost => LOST_BOTH,
+            (true, true) => KEPT_LENS,
+            (true, false) => LOST_LENS,
+            (false, _) => hint,
+        };
         Some(Carried {
             title,
             hint,
@@ -245,6 +303,9 @@ impl Taken {
     }
 
     fn others(&self) -> Option<&'static str> {
+        if self.has_lens && self.same_size {
+            return Some(KEPT_LENS);
+        }
         match (self.same_size && self.moved_axes, self.filmed_at.is_some()) {
             (true, true) => Some("The axes and filming speed are from the last clip. Check both."),
             (true, false) => Some(KEPT_AXES),
@@ -275,8 +336,17 @@ impl Taken {
                 format!("Draw the line again. Was this filmed at {rate} frames a second too?")
             }
             None if self.lost_speed => "Draw the line and set slow motion again.".into(),
+            None if self.has_rectangle => "Set the scale again for this clip.".into(),
             None => "Draw the line again for this clip.".into(),
         };
+        if self.has_rectangle {
+            let hint = match (self.moved_axes, self.same_size) {
+                (true, true) => LOST_RECTANGLE_KEPT_ZERO,
+                (true, false) => LOST_RECTANGLE_AND_ZERO,
+                (false, _) => LOST_RECTANGLE,
+            };
+            return (title, hint);
+        }
         let hint = match (self.same_size, self.moved_axes) {
             (true, true) => KEPT_AXES,
             (true, false) => "The scale of the last clip cannot be copied.",
@@ -297,6 +367,7 @@ impl Taken {
         let title = match self.filmed_at {
             Some(rate) => format!("Was this filmed at {rate} frames a second too?"),
             None if self.lost_speed => "Set slow motion again for this clip.".into(),
+            None if !self.moved_axes && self.has_lens => "Is this the same camera?".into(),
             None if !self.moved_axes => return None,
             None if self.same_size => "Do the axes still fit?".into(),
             None => "Place the axes again for this clip.".into(),

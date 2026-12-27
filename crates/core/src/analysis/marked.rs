@@ -1,26 +1,39 @@
-//! How uncertain a scale from marks along a ruler leaves a motion.
+//! How uncertain a scale leaves a motion if its error differs over the picture.
 
-use super::{Analysis, runs};
-use crate::calibration::{CalibrationError, Mapping};
+use super::shared::Shift;
+use super::{Analysis, Row, runs};
+use crate::calibration::{CalibrationError, Mapping, Scale};
 use crate::measure::Ruler;
 use crate::project::{Project, TrackedObject};
 
-/// What the motion would be if the marks along a ruler were a little out. That moves some
-/// places more than others, so no one fraction gives the error of a speed or a curve.
-/// Empty without such marks.
+/// What the motion would be if the marks along a ruler, the corners of a rectangle or the
+/// places along a straight edge were a little out. That moves some places more than others,
+/// so no one fraction gives the error of a speed or a curve. Empty for a scale from two ends
+/// alone.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub(super) struct Marked {
     /// The analysis with each thing that is uncertain out one way and the other.
     pairs: Vec<[Analysis; 2]>,
     /// How much of the change between them makes a standard error.
     share: f64,
+    /// What was placed, for the user.
+    pub placed: &'static str,
 }
 
 impl Marked {
     pub fn new(project: &Project, object: &TrackedObject) -> Result<Self, CalibrationError> {
-        if project.calibration.correction()?.is_none() {
-            return Ok(Self::default());
-        }
+        let calibration = &project.calibration;
+        let is_bent = !calibration.edge.is_empty();
+        let placed = match calibration.scale {
+            _ if calibration.correction()?.is_some() => "marks on the ruler",
+            Some(Scale::Rectangle { .. }) if is_bent => {
+                "corners of the rectangle and the points on the straight edge"
+            }
+            Some(Scale::Rectangle { .. }) => "corners of the rectangle",
+            Some(Scale::Line { .. }) if is_bent => "scale and the points on the straight edge",
+            None if is_bent => "points on the straight edge",
+            _ => return Ok(Self::default()),
+        };
         let ruler = Ruler::new(project)?;
         let (pairs, share) = ruler.doubts();
         let analysis = |mapping: Mapping| Analysis {
@@ -33,7 +46,11 @@ impl Marked {
             ..Analysis::default()
         };
         let pairs = pairs.iter().map(|pair| pair.map(analysis)).collect();
-        Ok(Self { pairs, share })
+        Ok(Self {
+            pairs,
+            share,
+            placed,
+        })
     }
 
     pub fn is_empty(&self) -> bool {
@@ -50,6 +67,21 @@ impl Marked {
     /// pair.
     pub fn errors(&self, moved: &[[f64; 2]]) -> impl Iterator<Item = f64> {
         moved.iter().map(|[a, b]| (a - b) * self.share)
+    }
+
+    /// How far one standard error of each thing moves every row. Nothing if a place is lost
+    /// when the marks move, as it could then be anywhere.
+    pub fn shifts(&self, rows: &[Row]) -> Option<Vec<Vec<Shift>>> {
+        let shifts = |[a, b]: &[Analysis; 2]| {
+            let is_whole = |moved: &Analysis| {
+                let frames = moved.rows.iter().map(|row| row.frame);
+                frames.eq(rows.iter().map(|row| row.frame))
+            };
+            let pairs = a.rows.iter().zip(&b.rows);
+            let by = |(a, b): (&Row, &Row)| Shift::of(a).less(Shift::of(b)).times(self.share);
+            (is_whole(a) && is_whole(b)).then(|| pairs.map(by).collect())
+        };
+        self.pairs.iter().map(shifts).collect()
     }
 
     /// The standard error of such a value.

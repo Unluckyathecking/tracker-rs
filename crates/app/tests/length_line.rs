@@ -408,3 +408,77 @@ fn losing_the_marks_along_a_ruler_is_said_before_it_happens() {
     }
     std::fs::remove_file(&file).unwrap();
 }
+
+/// Move the pointer, so that the line to it can be seen.
+fn begin_a_line(person: &mut Person<'_>, from: Point) {
+    person.click_on_video(from);
+    let to = person.on_screen(from + Point::new(50.0, 0.0));
+    person.window.event(Event::PointerMoved(to));
+    person.look();
+    assert!(person.session().is_drafting());
+}
+
+/// The line to the pointer used to stay, with the old number in the box, and "Set length"
+/// then made a line of some pixels one metre long.
+#[test]
+fn escape_after_the_first_click_leaves_the_length_as_it_was() {
+    let aside = Point::new(120.0, 0.0);
+    for size in [LAPTOP_AT_200, LAPTOP] {
+        for waits in [false, true] {
+            let mut person = graph_at(size);
+            person.click(NUMBER);
+            if waits {
+                person.drag_on_video(RULE.0 + aside, RULE.1 + aside);
+            }
+            let before = line(&person);
+            begin_a_line(&mut person, RULE.0 + aside + aside);
+            person.press(Key::Escape);
+            assert_eq!(person.session().is_drafting(), waits, "at {size}");
+            assert_eq!(line(&person), before, "at {size}");
+            if !waits {
+                person.click("Set length");
+                let g = share_of_gravity(&person);
+                assert!(is_near(g, 1.0), "{g} at {size}");
+            }
+        }
+    }
+}
+
+#[test]
+fn escape_after_the_first_click_of_all_leaves_no_line() {
+    for has_object in [false, true] {
+        let mut person = Person::at(LAPTOP);
+        open_sample(&mut person);
+        if has_object {
+            person.click("Skip");
+            person.click("Mark by hand");
+            person.click_on_video(tracker_core::demo::pixel(0.0));
+            person.click("Done");
+            person.click("Step: Length");
+        }
+        begin_a_line(&mut person, Point::new(300.0, 100.0));
+        person.press(Key::Escape);
+        assert!(person.session().line().is_none(), "object: {has_object}");
+        assert!(!person.sees("How long is it really?"));
+        // The next click is a first one again.
+        begin_a_line(&mut person, Point::new(300.0, 100.0));
+        assert!(person.sees("Click the other end."));
+    }
+}
+
+/// Nothing of a line that was skipped comes back later.
+#[test]
+fn a_line_that_was_skipped_stays_away() {
+    let mut person = Person::at(LAPTOP);
+    open_sample(&mut person);
+    person.drag_on_video(RULE.0, RULE.1);
+    begin_a_line(&mut person, Point::new(300.0, 100.0));
+    person.click("Skip");
+    assert!(person.session().line().is_none());
+    person.click("Step: Length");
+    assert!(person.session().line().is_none());
+    begin_a_line(&mut person, Point::new(300.0, 100.0));
+    assert!(!person.sees("Did you mean the object?"));
+    person.press(Key::Escape);
+    assert!(person.session().line().is_none());
+}

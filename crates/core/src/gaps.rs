@@ -96,8 +96,9 @@ pub enum GapError {
     )]
     TooFewPoints,
     #[error(
-        "The motion changes suddenly right beside this gap, so it was not filled. \
-         Place the points by hand instead."
+        "The points right beside this gap do not lie on a smooth curve, so it was not \
+         filled. The object may have been hit there, or some points may be a little off. \
+         Place the missing points by hand instead."
     )]
     Uneven,
     #[error(

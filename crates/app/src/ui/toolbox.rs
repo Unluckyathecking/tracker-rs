@@ -2,15 +2,19 @@
 
 use super::canvas::Canvas;
 use super::on_graph::{GraphCanvas, dragged};
-use super::plugin::{Plugin, Touch};
+use super::plugin::{CallBack, GraphLine, Plugin, Touch};
 use super::screen::Screen;
-use super::theme::palette;
+use super::theme::{is_short, palette};
 use super::view::View;
 use crate::model::{Graph, Session};
-use eframe::egui::{Button, Key, Pos2, RichText, ScrollArea, TextEdit, Ui, vec2};
+use eframe::egui::{Button, Key, Label, Pos2, RichText, ScrollArea, TextEdit, Ui, vec2};
 use egui_plot::PlotResponse;
 use std::cell::Cell;
+use tracker_core::export::Part;
 use tracker_core::geom::Point;
+
+/// The width of the buttons in the list, which holds the longest name.
+const NAME: f32 = 160.0;
 
 pub struct Toolbox {
     make: fn() -> Vec<Box<dyn Plugin>>,
@@ -52,6 +56,11 @@ impl Toolbox {
                 self.columns_of = None;
             }
         }
+        if let Some((key, is_instead)) = session.take_going_on() {
+            for tool in self.tools.iter().filter(|tool| tool.key() != key) {
+                tool.go_along(session, is_instead);
+            }
+        }
         let now = session.in_hand();
         if self.told != now {
             let before = std::mem::replace(&mut self.told, now);
@@ -88,6 +97,15 @@ impl Toolbox {
         Some((tool.name().into(), hint))
     }
 
+    /// The tool that waits for the user to come back to it, and its button.
+    pub fn calls_back(&self, session: &Session) -> Option<(&'static str, CallBack)> {
+        if session.in_hand().is_some() || !session.is_settled() {
+            return None;
+        }
+        let mut tools = self.tools.iter();
+        tools.find_map(|tool| Some((tool.key(), tool.calls_back(session)?)))
+    }
+
     pub fn takes_touches(&self, session: &Session) -> bool {
         let tool = self.in_hand(session);
         tool.is_some_and(|tool| tool.takes_touches() && tool.why_not(session).is_none())
@@ -117,6 +135,7 @@ impl Toolbox {
             let canvas = Canvas {
                 ui,
                 view,
+                screen,
                 frame: screen.shown(),
                 aim: aim.filter(|_| is_active),
                 is_active,
@@ -173,6 +192,12 @@ impl Toolbox {
         }
     }
 
+    /// What the tools add to the graph, in use or not.
+    pub fn graph_lines(&self, session: &Session) -> Vec<GraphLine> {
+        let tools = self.tools.iter();
+        tools.flat_map(|tool| tool.graph_lines(session)).collect()
+    }
+
     /// What the tool that has the graph says, in the place of the results of the curve. It
     /// takes at most this height.
     pub fn readings(&mut self, ui: &mut Ui, session: &mut Session, height: f32) {
@@ -189,6 +214,13 @@ impl Toolbox {
         }
     }
 
+    /// What the tool in use has read from the graph, for a picture of it.
+    pub fn part_of_picture(&mut self, session: &Session) -> Option<Part> {
+        let key = session.in_hand()?;
+        let tool = self.tools.iter_mut().find(|tool| tool.key() == key)?;
+        tool.part_of_picture(session)
+    }
+
     /// Before the list is shown.
     pub fn open(&mut self) {
         self.search.clear();
@@ -197,17 +229,31 @@ impl Toolbox {
 
     /// The list of tools and the box to search in. Returns whether one was chosen.
     pub fn choose(&mut self, ui: &mut Ui, session: &mut Session) -> bool {
-        ui.heading("Tools");
-        let field = TextEdit::singleline(&mut self.search)
-            .hint_text("Type a name, or what you want to do")
-            .desired_width(f32::INFINITY);
-        let field = ui.add(field).accessible_name("Find a tool");
+        let search = |ui: &mut Ui, text: &mut String| {
+            let field = TextEdit::singleline(text)
+                .hint_text("Type a name, or what you want to do")
+                .desired_width(f32::INFINITY);
+            ui.add(field).accessible_name("Find a tool")
+        };
+        // In a short window every line that is saved shows more of the list.
+        let is_short = is_short(ui);
+        let field = if is_short {
+            let line = ui.horizontal(|ui| {
+                ui.heading("Tools");
+                search(ui, &mut self.search)
+            });
+            line.inner
+        } else {
+            ui.heading("Tools");
+            search(ui, &mut self.search)
+        };
         if std::mem::take(&mut self.is_new) {
             field.request_focus();
         }
         let entered = field.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter));
         let mut chosen = None;
-        let room = (ui.ctx().content_rect().height() - 230.0).max(80.0);
+        let around = if is_short { 150.0 } else { 230.0 };
+        let room = (ui.ctx().content_rect().height() - around).max(80.0);
         // Or it grows for a few frames, and its buttons move.
         let list = ScrollArea::vertical()
             .max_height(room)
@@ -258,19 +304,22 @@ fn found<'a>(tools: &'a [Box<dyn Plugin>], search: &str) -> Vec<&'a dyn Plugin> 
     found
 }
 
-/// A button, with what it is for or why it is greyed out under it.
+/// A button, with what it is for or why it is greyed out beside it.
 fn row(ui: &mut Ui, tool: &dyn Plugin, why: Option<String>) -> bool {
-    let size = vec2(ui.available_width(), 0.0);
-    let button = Button::new(tool.name()).min_size(size);
-    let clicked = ui.add_enabled(why.is_none(), button).clicked();
-    let p = palette(ui);
-    let (text, ink) = match why {
-        Some(why) => (why, p.on_alert),
-        None => (tool.about().to_owned(), p.weak),
-    };
-    ui.label(RichText::new(text).size(13.0).color(ink));
-    ui.add_space(4.0);
-    clicked
+    let row = ui.horizontal(|ui| {
+        let button = Button::new(tool.name()).min_size(vec2(NAME, 0.0));
+        let clicked = ui.add_enabled(why.is_none(), button).clicked();
+        let p = palette(ui);
+        let (text, ink) = match why {
+            Some(why) => (why, p.on_alert),
+            None => (tool.about().to_owned(), p.weak),
+        };
+        ui.vertical(|ui| {
+            ui.add(Label::new(RichText::new(text).size(13.0).color(ink)).wrap());
+        });
+        clicked
+    });
+    row.inner
 }
 
 #[cfg(test)]

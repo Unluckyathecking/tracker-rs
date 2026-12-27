@@ -5,8 +5,9 @@ mod person;
 
 use eframe::egui::{Key, Modifiers, Vec2};
 use egui_kittest::kittest::Queryable;
-use person::sample::graph_the_sample;
+use person::sample::{graph_the_sample, open_sample};
 use person::{LAPTOP, LAPTOP_AT_200, Person, SMALLEST};
+use tracker_app::native::RULE;
 use tracker_core::demo;
 
 const LOST: [usize; 3] = [28, 29, 30];
@@ -185,6 +186,38 @@ fn places_that_nobody_has_checked_are_asked_for_first() {
         assert!(!person.sees("may be wrong, and nobody has checked"));
         person.click(FILL);
         assert_eq!(frames(&person), LOST);
+    }
+}
+
+/// The graph shows the hole, so the tool may not say that nothing is missing.
+#[test]
+fn a_hole_left_by_hand_is_told_with_a_way_to_it() {
+    for size in [SMALLEST, LAPTOP_AT_200, LAPTOP] {
+        let mut person = Person::at(size);
+        open_sample(&mut person);
+        person.drag_on_video(RULE.0, RULE.1);
+        person.type_text("1");
+        person.press(Key::Enter);
+        person.click("Mark by hand");
+        for _ in 0..10 {
+            let frame = person.session().frame();
+            if (4..8).contains(&frame) {
+                person.click("Skip this frame");
+            } else {
+                person.click_on_video(demo::pixel(person.session().clip.time(frame)));
+            }
+            person.wait("the next picture", |p| p.window.state().is_up_to_date());
+        }
+        person.click("Done");
+        take_tool(&mut person);
+        assert!(!person.sees("No points are missing"), "at {size}");
+        assert!(
+            person.sees("There are no points in these frames"),
+            "at {size}"
+        );
+        assert!(person.sees("Frames 3 to 7"), "at {size}");
+        person.click("Go to frame 3");
+        assert_eq!(person.session().frame(), 3);
     }
 }
 

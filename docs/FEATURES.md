@@ -51,8 +51,8 @@ The numbers give the order, not dates. "1" means version 1. Some parts of later 
 
 | Tracker feature | Release | Now | How ours does it, or will |
 | --- | --- | --- | --- |
-| Perspective filter for a tilted camera | 1 | No | Mark a rectangle of known size. The measuring part is written and tested, but no button or command leads to it |
-| Radial distortion filter for wide-angle lenses | 1 | No | Mark points along an edge that should be straight. Tracker offers named lens types. Written and tested inside, like the one above, and not offered either |
+| Perspective filter for a tilted camera | 1 | Yes | Mark a rectangle of known size, in the camera correction tool or with `--rectangle` |
+| Radial distortion filter for wide-angle lenses | 1 | Partly | Mark points along an edge that should be straight, in the same tool or with `--straight-edge`. Tracker also offers named lens types |
 | Brightness, contrast, highlights, shadows, greyscale, negative | 1.7 | No | Changes what you see, with the original kept |
 | Rotate, mirror, resize, deinterlace | 1.7 | No | Same idea |
 | Strobe and ghost trails | 1.7 | No | Shows earlier positions in one picture |
@@ -140,9 +140,9 @@ The numbers give the order, not dates. "1" means version 1. Some parts of later 
 
 | Tracker feature | Release | Now | How ours does it, or will |
 | --- | --- | --- | --- |
-| Models from position equations or from forces, in x and y or polar form | 1.3 | No | Type the equations and see the motion on the video |
-| Adjusting a model by dragging its numbers | 1.3 | No | The video and graph follow |
-| Models that start from a tracked object, run for part of a clip, or hand over to another | 1.3 | No | Same idea |
+| Models from position equations or from forces, in x and y or polar form | 1.3 | Partly | Type the equations, or begin with a ready-made model, and see the motion on the video and the graph, with how far it is from the points. In x and y so far, polar form later |
+| Adjusting a model by dragging its numbers | 1.3 | Yes | The video and graph follow |
+| Models that start from a tracked object, run for part of a clip, or hand over to another | 1.3 | Partly | Starts at the first point or at the point in the current frame. The rest later |
 | Two bodies with forces between them | 1.3 | No | After models of one object |
 | Models from a spreadsheet or simulation, updating as they change | 1.3 | No | From a file or the clipboard. A direct link to simulations comes last |
 | Turning a model into an ordinary track | 1.3 | No | Same idea |
@@ -164,7 +164,7 @@ The numbers give the order, not dates. "1" means version 1. Some parts of later 
 | --- | --- | --- | --- |
 | Its own project files | 1 | Yes | A format of our own |
 | Copying data or saving it as text | 1 | Yes | Copy for spreadsheets, CSV and .xlsx |
-| Copying or saving graphs as pictures | 1 | No | PNG or SVG. The drawing part is written and tested, but no button or command leads to it |
+| Copying or saving graphs as pictures | 1 | Yes | Save as PNG or SVG, or copy. The command `opt-track` can save them too |
 | Choosing what to export: columns, objects, separators, full precision | 1.2 | Partly | You choose the columns that are copied. A saved table always has all of them, at full precision |
 | Exporting video with the tracks drawn on it | 1.2 | Partly | An MP4 of the part in use, which most web browsers cannot play. No GIF or pictures yet |
 | Printing, and pictures of any view | 1.2 | No | Same idea |
@@ -199,7 +199,7 @@ We did not find these on the public pages we read, but Tracker may still have th
 | Autosave and a sample clip | 1 | Yes | Nothing lost in a crash, and something to try first |
 | Command line | 1 | Yes | For repeating the same work on many clips |
 | Averages of repeated runs | 1 | Yes | The next clip with the same settings, and the mean of all the runs with its spread |
-| Guided modes for school practicals | 1.1 | No | Conservation of momentum first, then g by free fall, pendulum, and mass on a spring |
+| Guided modes for school practicals | 1.1 | Partly | Led step by step to g by free fall or from a pendulum, or to the constant of a spring. Momentum has the tool "Collision", without a guide |
 
 ## What was checked
 

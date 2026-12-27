@@ -148,7 +148,18 @@ pub fn about_camera(session: &Session) -> &'static str {
 }
 
 /// What the uncertainty covers and what it does not.
-pub fn about_uncertainty(session: &Session) -> &'static str {
+pub fn about_uncertainty(session: &Session) -> String {
+    let about = about_tilt(session);
+    if session.project().calibration.edge.is_empty() {
+        return about.into();
+    }
+    about.replace(
+        "a lens that bends the picture",
+        "a lens that one straight edge cannot correct",
+    )
+}
+
+fn about_tilt(session: &Session) -> &'static str {
     match session.analysis().coverage().tilt {
         Tilt::NotCorrected => {
             "± allows for small errors in placing the corner and the ends. It does not cover a \

@@ -15,6 +15,7 @@ mod header;
 mod keys;
 mod length_line;
 mod lens;
+mod lines;
 mod looks;
 mod objects;
 mod on_graph;
@@ -24,6 +25,7 @@ mod prompt;
 mod question;
 mod remarks;
 mod results;
+mod save_graph;
 mod screen;
 mod shown;
 mod signs;
@@ -42,13 +44,15 @@ mod widgets;
 
 // What a tool is, and all that tools may use from here besides `theme`. Keep it small.
 pub use canvas::{Canvas, Grip};
+pub use lines::dashed;
 pub use on_graph::GraphCanvas;
-pub use plugin::{Plugin, Touch};
+pub use plugin::{CallBack, GraphLine, Plugin, Touch};
 pub use remarks::{Headline, say};
 pub use results::unbroken;
-pub use widgets::fits;
+pub use units::menu as unit_menu;
+pub use widgets::{fits, main_button, main_button_if};
 
-use crate::model::{Desk, Engine, Pictures, Session, Step};
+use crate::model::{Aim, Desk, Engine, Pictures, Session, Step, Tool};
 use dialogs::Dialog;
 use eframe::egui::{CentralPanel, Color32, Context, Frame, Panel, Ui};
 use screen::Screen;
@@ -156,6 +160,7 @@ impl Window {
             || self.desk.wanted().is_some()
             || !self.desk.offered().is_empty();
         dialogs::show(ui.ctx(), &mut self.desk, &mut self.dialog, &mut self.tools);
+        widgets::mark_typing(ui);
         if has_menu {
             keys::drop_escape(ui.ctx());
         }
@@ -189,6 +194,7 @@ impl Window {
         let Some(session) = self.desk.session_mut() else {
             return;
         };
+        let mut wish = None;
         timeline::show(ui, session, &mut self.screen);
         to_check::bar(ui, session, &self.screen);
         let width = ui.available_width();
@@ -202,13 +208,14 @@ impl Window {
                 .default_size(300.0_f32.min(0.45 * width))
                 .size_range(200.0..=0.6 * width)
                 .show(ui, |ui| self.tools.panel(ui, session));
-        } else if session.step() == Step::Graph {
+        } else if session.step() == Step::Graph || is_marking(session) {
+            // Before the first point too, or the video would move from under the next click.
             Panel::right("graph")
                 .frame(card)
                 .default_size(0.5 * width)
                 .size_range(300.0_f32.min(0.5 * width)..=(width - 240.0).max(0.5 * width))
                 .show(ui, |ui| {
-                    chart::show(ui, session, &mut self.screen, &mut self.tools)
+                    wish = chart::show(ui, session, &mut self.screen, &mut self.tools);
                 });
             if theme::is_short(ui) && self.tools.takes_graph(session) {
                 // Under the graph they would take the room that it needs.
@@ -217,7 +224,12 @@ impl Window {
                 Panel::bottom("readings")
                     .frame(card)
                     .show(ui, |ui| self.tools.readings(ui, session, height));
-            } else if theme::is_short(ui) && session.left_out().is_some() {
+            } else if theme::is_small(ui) {
+                let card = Frame::new().fill(theme::palette(ui).panel).inner_margin(4);
+                Panel::bottom("left out")
+                    .frame(card)
+                    .show(ui, |ui| results::beside_graph(ui, session, &self.screen));
+            } else if theme::is_short(ui) && (session.left_out().is_some() || is_marking(session)) {
                 let card = Frame::new().fill(theme::palette(ui).panel).inner_margin(4);
                 Panel::bottom("left out")
                     .frame(card)
@@ -230,6 +242,9 @@ impl Window {
             .show(ui, |ui| {
                 video::show(ui, session, &mut self.screen, &mut self.tools)
             });
+        if let Some(wish) = wish {
+            save_graph::grant(wish, ui.ctx(), &mut self.desk, &mut self.tools);
+        }
     }
 
     fn take_files(&mut self, ui: &Ui) {
@@ -243,4 +258,9 @@ impl Window {
             welcome::drop_here(ui);
         }
     }
+}
+
+/// Whether each click on the video puts a point.
+fn is_marking(session: &Session) -> bool {
+    session.aim() == Aim::Object(Tool::Mark)
 }

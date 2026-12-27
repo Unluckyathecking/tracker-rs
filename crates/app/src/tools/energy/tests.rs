@@ -3,6 +3,7 @@
 use super::model::{Mass, Settings, Work, columns, metres, why_no_verdict};
 use super::work::{G, Verdict};
 use super::*;
+use crate::model::Unit;
 use crate::model::testing::{followed, place, session};
 use tracker_core::analysis::Distance;
 use tracker_core::geom::Point;
@@ -265,6 +266,38 @@ fn turned_axes_have_no_potential_energy_unless_the_user_says_so() {
     session.settle();
     assert_eq!(names(&session).len(), 3);
     // A clip from above.
+    Settings::set_upright(&mut session, false).unwrap();
+    assert_eq!(names(&session), ["Kinetic energy"]);
+}
+
+/// Its sides may run along a slope, and then the axes do too.
+#[test]
+fn along_a_rectangle_the_user_says_whether_y_is_up() {
+    let mut session = weighed("0.2");
+    let corners = [
+        (100.0, 400.0),
+        (400.0, 380.0),
+        (390.0, 120.0),
+        (110.0, 100.0),
+    ];
+    let mut corners = corners.map(|(x, y)| Point::new(x, y));
+    let set = |session: &mut Session, corners| {
+        session
+            .set_rectangle(corners, (1.0, 0.9), Unit::Metres)
+            .unwrap();
+        session.settle();
+    };
+    set(&mut session, corners);
+    assert_eq!(session.project().calibration.angle, 0.0);
+    assert_eq!(names(&session), ["Kinetic energy"]);
+    Settings::set_upright(&mut session, true).unwrap();
+    assert_eq!(names(&session).len(), 3);
+    // That was said of this one, and not of another.
+    corners[2].x -= 30.0;
+    set(&mut session, corners);
+    assert_eq!(names(&session), ["Kinetic energy"]);
+    session.undo();
+    assert_eq!(names(&session).len(), 3);
     Settings::set_upright(&mut session, false).unwrap();
     assert_eq!(names(&session), ["Kinetic energy"]);
 }

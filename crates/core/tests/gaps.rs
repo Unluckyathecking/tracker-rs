@@ -573,3 +573,24 @@ fn missing_times_are_sorted_into_gaps() {
         Outcome::Refused(GapError::OneSided)
     );
 }
+
+/// On a smooth swing it said that the motion had changed suddenly, though only some points
+/// beside the gap were a little off.
+#[test]
+fn a_smooth_motion_is_not_said_to_have_changed() {
+    let mut rng = Noise::new(5);
+    let swing = |t: f64| Point::new((TAU * t / 1.8).cos(), 0.0);
+    let mut track: Vec<Sample> = (0..60)
+        .map(|i| seen(swing, f64::from(i) * FRAME, 0.0002, &mut rng))
+        .collect();
+    track[27].position.x += 0.004;
+    let known = [&track[..30], &track[33..]].concat();
+    let missing: Vec<f64> = track[30..33].iter().map(|s| s.time).collect();
+    let Outcome::Refused(why) = fill(&known, &missing).remove(0).outcome else {
+        panic!("it was filled");
+    };
+    assert_eq!(why, GapError::Uneven);
+    let told = why.to_string();
+    assert!(!told.contains("motion changes"), "{told}");
+    assert!(told.contains("some points may be a little off"), "{told}");
+}

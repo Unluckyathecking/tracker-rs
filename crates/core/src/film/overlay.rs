@@ -72,14 +72,11 @@ impl<'a> Overlay<'a> {
                 last: None,
             })
         });
-        // As in the window. Angles go anticlockwise and the picture's y goes down.
-        let (sin, cos) = project.calibration.angle.sin_cos();
+        // As in the window.
+        let [along, up] = project.axes();
         let axes = Axes {
             zero: placed(project.zero().place, scale),
-            ways: [
-                (Point::new(cos, -sin), line("x")),
-                (Point::new(-sin, -cos), line("y")),
-            ],
+            ways: [(along, line("x")), (up, line("y"))],
         };
         Some(Self {
             film,

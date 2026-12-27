@@ -57,10 +57,21 @@ By contributing you agree that your work is under the [MIT licence](LICENSE).
 
 ### A tool
 
-A tool is something behind the "Tools" button, such as the tape measure. It can draw on the video, show a panel and add columns to the table. It can also have the graph while it is in use.
+A tool is something behind the "Tools" button, such as the tape measure. It can draw on the video, add a dashed line to the graph, show a panel and add columns to the table. It can also have the graph while it is in use.
 
 - New: `crates/app/src/tools/<name>/mod.rs` and `model.rs`, and `crates/app/tests/<name>.rs`.
 - Change: `crates/app/src/tools/mod.rs`, with one `mod` line and one line in `all`. The top of that file explains each step.
+
+### A practical
+
+A practical leads a student from the clip to one result, such as `g` from a pendulum. "Guided practical" shows every one in the list, so nothing changes in the window.
+
+- New: `crates/core/src/practicals/<name>.rs`, with one `PRACTICAL`. `spring.rs` is the shortest to copy, and `Practical` in `practicals.rs` explains each part.
+- Change: `crates/core/src/practicals.rs`, with a `mod` line and a name in `ALL`. The `key` goes into saved projects, so it can never change.
+
+The file holds the words for each step, the curves that fit, the number to read from the curve, one value to type if one is needed, and the formula. The fit and every ± are worked out for you. What the formula leaves out goes into `check`: say how far off the result can be, and "agrees" is not said when that could change the answer. If nobody can tell how far, set `is_unsure`, and nothing is compared. Use your own words, not those of an exam board.
+
+The tests in `crates/core/src/practicals/tests.rs` go through the list. Add a made-up clip with a known answer to `crates/core/tests/practicals.rs`.
 
 ### A fitted curve
 
@@ -88,7 +99,18 @@ Get the columns from `strips`, as `text.rs` does. It puts uncertainties and mark
 
 With several objects, the window's table has all of them side by side, and the command makes a table of the one that is asked for. A format gets the finished table, so it need not choose.
 
-A picture of a graph is not in this list, as it needs a graph as well as a table.
+### A picture format
+
+This is another kind of file for the graph.
+
+- New: `crates/core/src/export/graph/<name>.rs`, with a function from a `&Picture` to the bytes of the file, or to a sentence that says why it can't be made.
+- Change: `crates/core/src/export/graph/mod.rs`, with a `mod` line and an entry in `PICTURES`: its name, its file ending and that function.
+
+The window then has it under "Save graph as picture" in the menu and beside the graph, and `opt-track` takes a file with that ending after `--picture`. Leave PNG first in the list, as it is the usual one.
+
+`draw.rs` makes the one drawing that all of them show, as SVG. Start from that, as `png.rs` does, so that no format leaves out a warning. It writes names from a project as plain text, whatever is in them.
+
+`crates/core/tests/export_picture.rs` makes a picture in every format in the list, with no line to add.
 
 ### A file of another program
 

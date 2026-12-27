@@ -29,6 +29,12 @@ pub fn is_narrow(ui: &Ui) -> bool {
     ui.available_width() < 480.0
 }
 
+/// Whether the buttons for the curves fill their line, and the one for another object has
+/// to go to the first one.
+pub fn is_tight(ui: &Ui) -> bool {
+    ui.available_width() < 290.0
+}
+
 /// As much of a name as fits in a sentence or on a button.
 pub fn short_name(name: &str) -> String {
     if name.chars().count() <= SHORT {

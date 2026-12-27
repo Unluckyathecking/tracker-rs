@@ -1,6 +1,5 @@
 //! Repeat runs: the next clip with the same settings, and the average of them all.
 
-mod average;
 mod model;
 mod words;
 
@@ -168,6 +167,10 @@ impl Plugin for RepeatRuns {
 
     fn leave(&mut self, _session: &mut Session) {
         *self = Self::default();
+    }
+
+    fn go_along(&self, session: &mut Session, is_instead: bool) {
+        Runs::go_along(session, is_instead);
     }
 
     fn hint(&self, _session: &Session) -> String {
