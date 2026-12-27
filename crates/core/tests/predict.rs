@@ -341,14 +341,9 @@ fn every_ready_model_runs_in_any_unit_and_names_its_numbers() {
 
 fn pair(off: f64, sigma: f64) -> Pair {
     Pair {
-        point: [
-            Measured { value: 1.0, sigma },
-            Measured {
-                value: 2.0,
-                sigma: 0.1,
-            },
-        ],
+        point: [1.0, 2.0].map(|value| Measured { value, sigma }),
         model: Point::new(1.0 + off, 2.0),
+        sigma: Some([sigma, 0.0]),
     }
 }
 
@@ -360,24 +355,66 @@ fn distances_are_counted_against_the_plus_minus() {
     assert_eq!(found.points, 3);
     assert_eq!(found.farthest, 1);
     assert!((found.largest - 0.3).abs() < 1e-12);
+    assert!((found.worst - 3.0).abs() < 1e-9);
     let typical = ((0.19_f64.powi(2) + 0.09) / 3.0).sqrt();
     assert!((found.typical - typical).abs() < 1e-12);
-    // A point with no ± is not judged, even if the model is right on it.
-    assert_eq!(
-        (found.along[0].judged, found.along[0].within),
-        (2, 1),
-        "{found:?}"
-    );
-    assert_eq!((found.along[1].judged, found.along[1].within), (3, 3));
-    assert_eq!(pairs[2].in_halves()[0], None);
+    // One that the model starts from is not judged, even if the model is right on it. Nor
+    // is one whose error nobody can tell.
+    assert_eq!((found.along[0].judged, found.along[0].within), (2, 1));
+    assert_eq!(found.along[1].judged, 0);
+    let unknown = Pair {
+        sigma: None,
+        ..pair(9.0, 0.1)
+    };
+    assert_eq!(apart(&[unknown]).unwrap().along[0].judged, 0);
     assert_eq!(apart(&[]), None);
 }
 
+/// `count` points of which the last ones are this many standard uncertainties off.
+fn told(count: usize, off: &[f64]) -> Verdict {
+    let on = std::iter::repeat_n(0.5, count - off.len());
+    let pairs = on.chain(off.iter().copied());
+    let pairs: Vec<Pair> = pairs.map(|off| pair(0.01 * off, 0.01)).collect();
+    apart(&pairs).unwrap().verdict()
+}
+
 #[test]
-fn a_few_misses_are_only_chance() {
-    let along = |judged, within| Along { judged, within }.is_explained();
-    assert!(along(20, 19) && along(20, 18));
-    assert!(!along(20, 16));
-    assert!(along(100, 91) && !along(100, 90));
-    assert!(along(3, 2) && !along(3, 1));
+fn one_point_far_away_is_never_chance() {
+    // 5 m where the ± is 2 cm, as when a throw is caught.
+    for (count, far) in [(5, 1), (10, 1), (60, 6), (100, 9), (9000, 1)] {
+        assert_eq!(told(count, &vec![500.0; far]), Verdict::Beyond, "{count}");
+    }
+}
+
+#[test]
+fn a_few_near_misses_are_chance_and_many_are_unclear() {
+    assert_eq!(told(20, &[]), Verdict::Explained);
+    assert_eq!(told(20, &[2.1]), Verdict::Explained);
+    assert_eq!(told(100, &[2.5; 9]), Verdict::Explained);
+    assert_eq!(told(100, &[2.5; 10]), Verdict::Unclear);
+    // One bad start puts all of them off together.
+    assert_eq!(told(60, &[2.2; 60]), Verdict::Unclear);
+}
+
+#[test]
+fn a_few_points_say_nothing() {
+    assert_eq!(told(4, &[]), Verdict::TooFew);
+    assert_eq!(told(4, &[500.0]), Verdict::TooFew);
+    assert_eq!(told(5, &[]), Verdict::Explained);
+}
+
+#[test]
+fn a_number_before_a_name_does_not_hide_it() {
+    for (law, text, at) in [
+        (Law::Place, "2x", 1),
+        (Law::Place, "1 + 2vy", 5),
+        (Law::Place, "1.5x", 3),
+        (Law::Place, "2e3x", 3),
+        (Law::Force, "3ax", 1),
+    ] {
+        let wrong = Model::parse(law, [text, "0"]).unwrap_err();
+        assert_eq!(wrong.at, Some(at), "{text}: {wrong}");
+    }
+    let fine = Model::parse(Law::Place, ["2t + 1e-3 + 2x0", "3k + 1e5"]).unwrap();
+    assert_eq!(fine.numbers(), ["k"]);
 }

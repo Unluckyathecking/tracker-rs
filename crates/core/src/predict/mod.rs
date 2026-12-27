@@ -16,7 +16,7 @@ mod apart;
 mod ready;
 mod steps;
 
-pub use apart::{Along, Apart, Pair, apart};
+pub use apart::{Along, Apart, Pair, Verdict, apart};
 pub use ready::{About, Given, READY, Ready, Sort, round};
 
 use crate::expr::{Expr, ExprError, unknown_names};
@@ -319,8 +319,22 @@ fn words(text: &str) -> impl Iterator<Item = (usize, &str)> {
     text.split(move |c| !is_word(c)).map(move |word| {
         let begins = at;
         at += word.chars().count() + 1;
-        (begins, word)
+        let name = without_number(word);
+        (begins + word.chars().count() - name.chars().count(), name)
     })
+}
+
+/// `x` in `2x`, which multiplies the two, and in `2e3x`.
+fn without_number(word: &str) -> &str {
+    let digits = |text: &str| text.trim_start_matches(|c: char| c.is_ascii_digit()).len();
+    let rest = &word[word.len() - digits(word)..];
+    if rest.len() == word.len() {
+        return word;
+    }
+    match rest.strip_prefix(['e', 'E']) {
+        Some(power) if digits(power) < power.len() => &power[power.len() - digits(power)..],
+        _ => rest,
+    }
 }
 
 fn not_here(law: Law, name: &str) -> String {

@@ -2,14 +2,18 @@
 
 use super::work::{HALF, Work};
 use crate::model::Session;
-use tracker_core::predict::{Law, Stopped};
+use tracker_core::predict::{Law, Stopped, Verdict};
 
 pub const NOT_MEASURED: &str = "The dashed line and the hollow square are the model. Nothing \
      measured is in them, and no curve, average or saved table uses them.";
 
-pub const EXACT: &str = "The model takes its start as exact.";
+pub const EXACT: &str = "The start is taken as exact, as it was typed.";
 
-pub const TURNED: &str = "The axes are turned. The ready-made models take y as straight up.";
+pub const TURNED: &str = "The axes are turned. These formulas take y as straight up.";
+
+pub const STALE: &str = "The zero, the axes, the length or the filming speed has changed since \
+     numbers of this model were typed or chosen. The points have moved and those numbers have \
+     not, so check them.";
 
 pub const KEPT: &str = "The last formulas that worked are still drawn.";
 
@@ -102,7 +106,7 @@ pub fn names(law: Law, length: &str) -> String {
     }
 }
 
-/// How often it is inside the ± of the points, and what that means.
+/// How often it is inside the ±, and what that means.
 pub fn verdict(work: &Work) -> Vec<(String, bool)> {
     let Some(apart) = &work.apart else {
         let why = "The model has no point to be compared with. Start it at an earlier time.";
@@ -114,43 +118,70 @@ pub fn verdict(work: &Work) -> Vec<(String, bool)> {
         .map(|(a, name)| format!("{name} at {} of {}", a.within, a.judged))
         .collect();
     if along.is_empty() {
-        return vec![("No point has a ± to compare the model with.".into(), false)];
+        let why = match work.is_from_point && work.pairs.len() > 1 {
+            true => {
+                "There is no telling here what the ± of the start does, so only the distances \
+                     are given."
+            }
+            false => "No point has a ± to compare the model with.",
+        };
+        return vec![(why.into(), false)];
     }
-    let counted = format!(
-        "The model is within the ± of the points: {}.",
-        along.join(", ")
-    );
-    if apart.is_explained() {
-        let fits = "The ± can explain the rest. That does not prove the model: others may fit as \
-                    well.";
-        return vec![(format!("{counted} {fits}"), false)];
-    }
-    let start = work.reach.filter(|reach| *reach >= 0.5 * apart.largest);
-    let hint = match start {
-        Some(_) => {
-            "That is more than the ± can explain, but the start could be to blame. Change its \
-             numbers a little."
-        }
-        None => {
-            "That is more than the ± can explain. Change a number, the start or the \
-                 formulas, or check the length that you set."
-        }
+    let of = match work.is_from_point {
+        true => "the points and the start",
+        false => "the points",
     };
-    vec![(counted, false), (hint.into(), true)]
+    let counted = format!("The model is within the ± of {of}: {}.", along.join(", "));
+    let worst = match apart.worst / HALF {
+        far if far > 100.0 => "more than 100".into(),
+        far => told(far),
+    };
+    match apart.verdict() {
+        Verdict::Explained => {
+            let fits = "The ± can explain the rest. That does not prove the model: others may \
+                        fit as well.";
+            vec![(format!("{counted} {fits}"), false)]
+        }
+        Verdict::TooFew => {
+            let few = "That is too few points to say if the model fits.";
+            vec![(format!("{counted} {few}"), false)]
+        }
+        Verdict::Unclear => {
+            let unclear = format!(
+                "None is far off: at most {worst} times the ±. But more are off than usual. The \
+                 model may be a little wrong, or the points share an error."
+            );
+            vec![(format!("{counted} {unclear}"), false)]
+        }
+        Verdict::Beyond => {
+            let far = format!(
+                "At worst it is {worst} times the ± away, which is more than the ± can explain."
+            );
+            let hint = match work.is_stale {
+                // It says itself what to do.
+                true => "",
+                false => {
+                    " Change a number, the start or the formulas, or check the length that you \
+                     set."
+                }
+            };
+            vec![(counted, false), (format!("{far}{hint}"), true)]
+        }
+    }
 }
 
-/// Such as `Model less point at 0.500 s: x +0.012 m (±0.004), …`.
+/// Such as `Model less point at 0.500 s: x +0.012 m (±0.004), …`. The ± is the one that it
+/// is judged by.
 pub fn here(session: &Session, work: &Work) -> Option<String> {
     let unit = &session.analysis().unit;
     let frame = session.frame();
     let (.., pair) = work.pairs.iter().find(|(at, ..)| *at == frame)?;
     let off = pair.off();
-    let [x, y] = [(off.x, pair.point[0]), (off.y, pair.point[1])].map(|(off, point)| {
+    let [x, y] = [(off.x, 0), (off.y, 1)].map(|(off, k)| {
         let sign = if off > 0.0 { "+" } else { "" };
-        let half = HALF * point.sigma;
-        let sure = match half > 0.0 {
-            true => format!(" (point ±{})", told(half)),
-            false => " (point is the zero)".into(),
+        let sure = match pair.sigma.map(|sigma| HALF * sigma[k]) {
+            Some(half) if half > 0.0 => format!(" (±{})", told(half)),
+            _ => String::new(),
         };
         format!("{sign}{}\u{a0}{unit}{sure}", told(off))
     });
@@ -210,17 +241,18 @@ pub fn notes(session: &Session, work: &Work) -> Vec<(String, bool)> {
             ),
         });
     }
-    notes.push(match work.reach {
-        Some(reach) => (
+    if !work.is_from_point {
+        notes.push((EXACT.into(), false));
+    } else if let Some(reach) = work.reach {
+        notes.push((
             format!(
-                "{EXACT} But the point that it starts from has a ± too, which alone can move the \
-                 end of the model by about {} {unit}.",
+                "The point that it starts from has a ± too. That alone can move the end of the \
+                 model by about {} {unit}, which is counted here.",
                 told(reach)
             ),
             false,
-        ),
-        None => (EXACT.into(), false),
-    });
+        ));
+    }
     notes
 }
 

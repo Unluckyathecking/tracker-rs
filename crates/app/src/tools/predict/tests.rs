@@ -1,14 +1,17 @@
 //! Models without a window.
 
 use super::model::{
-    KEY, Made, Models, adjust, choose, give, made, metres, remove, set_start, why_not, write,
+    Begin, KEY, Made, Models, adjust, choose, give, keep_numbers, made, metres, remove, set_start,
+    why_not, write,
 };
 use super::work::Work;
 use super::*;
-use crate::model::testing::{followed, session};
-use crate::model::{Kind, Unit, Way};
+use crate::model::testing::{followed, opened, place, session};
+use crate::model::{Kind, Opened, Unit, Way};
+use tracker_core::analysis::Quantity;
 use tracker_core::geom::Point;
-use tracker_core::predict::{Law, READY, Stopped};
+use tracker_core::predict::{Law, READY, Stopped, Verdict};
+use tracker_core::project::Project;
 
 /// The object thrown upwards at 1.5 m/s across and 5 m/s up, at 100 pixels to the metre.
 fn thrown() -> Session {
@@ -68,8 +71,9 @@ fn a_wrong_model_is_seen_against_the_plus_minus() {
     let work = work(&session);
     let apart = work.apart.unwrap();
     // It is right across, and falls short of the height by g t²/2.
-    assert!(apart.along[0].is_explained(), "{apart:?}");
-    assert!(!apart.along[1].is_explained(), "{apart:?}");
+    assert_eq!(apart.along[0].within, 59, "{apart:?}");
+    assert!(apart.along[1].within < 20, "{apart:?}");
+    assert_eq!(apart.verdict(), Verdict::Beyond);
     let t = 59.0_f64 / 60.0;
     assert!((apart.largest - 0.5 * 9.81 * t * t).abs() < 0.05);
     let told = texts(&session);
@@ -86,6 +90,7 @@ fn a_poor_start_is_named_as_a_cause() {
     assert!(texts(&session).contains("that it starts from has a ± too"));
     let mut session = session;
     let mut typed = made(&session).unwrap();
+    typed.begin = Begin::Typed;
     typed.start.velocity.y += 0.5;
     adjust(&mut session, typed).unwrap();
     session.settle();
@@ -297,6 +302,7 @@ fn a_start_can_be_any_point_with_a_speed() {
     );
     // After the last point there is nothing to compare with.
     let mut late = work.made;
+    late.begin = Begin::Typed;
     late.start.time = 50.0;
     adjust(&mut session, late).unwrap();
     assert!(texts(&session).contains("no point to be compared with"));
@@ -401,4 +407,176 @@ fn a_hard_formula_does_not_hold_the_window_up() {
         (0..100).for_each(|_| drop(tool.look(&session)));
         assert!(begun.elapsed().as_secs_f64() < 0.1);
     }
+}
+
+/// How far a model is from the points, which should not depend on where they count from.
+fn largest(session: &Session) -> f64 {
+    work(session).apart.unwrap().largest
+}
+
+type Change = (&'static str, fn(&mut Session));
+
+/// Everything that gives the same places in the picture other numbers.
+const CHANGES: [Change; 5] = [
+    ("zero", |s| s.move_zero(Point::new(20.0, 30.0))),
+    ("axes", |s| s.turn_axes(0.3)),
+    ("length", |s| {
+        s.draw_line(Point::new(50.0, 100.0), Point::new(50.0, 200.0));
+        s.length_text = "2".into();
+        s.set_length();
+    }),
+    ("speed", |s| s.set_filmed_at(Some(240.0))),
+    ("time", |s| {
+        s.show(20);
+        s.time_zero_here();
+    }),
+];
+
+/// The model moves with the point that it starts from.
+#[test]
+fn a_start_at_a_point_follows_it() {
+    for frame in [None, Some(10)] {
+        for (name, change) in CHANGES {
+            // No forces, so that turned axes and another speed leave it right.
+            let mut session = with("Constant speed");
+            set_start(&mut session, frame).unwrap();
+            let before = made(&session).unwrap();
+            let steps = session.project().tools.clone();
+            change(&mut session);
+            assert_eq!(session.project().tools, steps, "{name}");
+            let after = made(&session).unwrap();
+            assert_ne!(before.start, after.start, "{name}");
+            let row = after.source(&session.analysis().rows).unwrap();
+            assert_eq!(super::model::start_at(row), Some(after.start), "{name}");
+            let work = work(&session);
+            assert!(!work.is_stale, "{name}");
+            let (.., pair) = work.pairs[0];
+            assert!(pair.distance() < 1e-9, "{name}: {pair:?}");
+        }
+    }
+}
+
+#[test]
+fn numbers_that_were_typed_are_said_to_be_old() {
+    for (name, change) in CHANGES {
+        let mut session = with("Throw");
+        let mut typed = made(&session).unwrap();
+        typed.begin = Begin::Typed;
+        adjust(&mut session, typed.clone()).unwrap();
+        session.settle();
+        assert!(!work(&session).is_stale, "{name}");
+        change(&mut session);
+        assert_eq!(made(&session).unwrap().start, typed.start, "{name}");
+        assert!(work(&session).is_stale, "{name}");
+        // One number more does not make the others right.
+        let mut again = made(&session).unwrap();
+        again.start.place.x += 0.1;
+        adjust(&mut session, again).unwrap();
+        session.settle();
+        assert!(work(&session).is_stale, "{name}");
+        keep_numbers(&mut session).unwrap();
+        assert!(!work(&session).is_stale, "{name}");
+        session.undo();
+        assert!(work(&session).is_stale, "{name}");
+        set_start(&mut session, None).unwrap();
+        assert!(!work(&session).is_stale, "{name}");
+        // From here on it is new again, so what is typed now is too.
+        let mut new = made(&session).unwrap();
+        new.begin = Begin::Typed;
+        adjust(&mut session, new).unwrap();
+        assert!(!work(&session).is_stale, "{name}");
+    }
+}
+
+/// The resting place of a spring counts from the zero too.
+#[test]
+fn places_among_the_numbers_get_old_as_well() {
+    let mut session = with("Spring");
+    session.move_zero(Point::new(20.0, 30.0));
+    assert!(work(&session).is_stale);
+    // The words don't blame the physics then.
+    let told = texts(&session);
+    assert!(!told.contains("Change a number"), "{told}");
+}
+
+/// The same project from a file, with something else in it.
+fn opened_again(session: &Session, change: impl FnOnce(&mut Project)) -> Session {
+    let mut project = session.project().clone();
+    change(&mut project);
+    Session::new(Opened {
+        project,
+        ..opened()
+    })
+}
+
+/// The numbers from before are better than none.
+#[test]
+fn a_model_outlives_the_point_that_it_starts_from() {
+    let mut session = with("Throw");
+    set_start(&mut session, Some(10)).unwrap();
+    let before = made(&session).unwrap().start;
+    let session = opened_again(&session, |project| {
+        project.objects[0].left_out = [10].into();
+    });
+    assert!(session.analysis().rows.iter().all(|row| row.frame != 10));
+    let now = made(&session).unwrap();
+    assert_eq!(now.start, before);
+    assert!(!work(&session).is_from_point);
+    assert!(largest(&session) < 0.05);
+}
+
+#[test]
+fn a_throw_that_is_caught_is_not_explained() {
+    let session = opened_again(&with("Throw"), |project| {
+        for frame in 57..60 {
+            let mark = project.objects[0].marks.get_mut(&frame).unwrap();
+            mark.pixel = place(56);
+        }
+    });
+    let apart = work(&session).apart.unwrap();
+    assert_eq!(apart.verdict(), Verdict::Beyond, "{apart:?}");
+}
+
+#[test]
+fn formulas_of_ours_need_y_straight_up_in_every_form() {
+    let mut session = with("Throw");
+    for law in [Law::Acceleration, Law::Force, Law::Place] {
+        give(&mut session, law).unwrap();
+        assert!(made(&session).unwrap().needs_y_up(), "{law:?}");
+    }
+    write(&mut session, Law::Acceleration, ["g*0.1", "-g"]).unwrap();
+    assert!(!made(&session).unwrap().needs_y_up());
+    choose_by_name(&mut session, "Constant speed");
+    assert!(!made(&session).unwrap().needs_y_up());
+}
+
+/// What stands beside a distance has to agree with whether it is said to be within its ±.
+#[test]
+fn the_plus_minus_beside_a_distance_is_the_one_that_judges_it() {
+    let mut session = with("Throw");
+    session.show(59);
+    let work = work(&session);
+    let (.., pair) = work.pairs[59];
+    let [_, y] = pair.sigma.unwrap();
+    // That of the start is by far the larger part.
+    assert!(y > 3.0 * pair.point[1].sigma, "{pair:?}");
+    let told = words::here(&session, &work).unwrap();
+    let last = told.rsplit("(±").next().unwrap();
+    let half: f64 = last.trim_end_matches(").").parse().unwrap();
+    assert!((half / (1.96 * y) - 1.0).abs() < 0.06, "{told}");
+}
+
+/// Its error is the one that the table shows for the first point, with that of the length.
+#[test]
+fn the_reach_of_a_start_has_the_error_of_the_length_in_it() {
+    let session = with("Constant speed");
+    let analysis = session.analysis();
+    let row = &analysis.rows[0];
+    let time = analysis.rows.last().unwrap().state.time;
+    let speed = |quantity| analysis.value(row, quantity).unwrap().sigma;
+    let whole = 1.96 * time * speed(Quantity::Vx).hypot(speed(Quantity::Vy));
+    let reach = work(&session).reach.unwrap();
+    assert!((reach / whole - 1.0).abs() < 1e-6, "{reach} {whole}");
+    let own = row.state.velocity.unwrap();
+    assert!(whole > 1.05 * 1.96 * time * own.x.sigma.hypot(own.y.sigma));
 }

@@ -2,7 +2,7 @@
 //! changed about it.
 
 use super::Predict;
-use super::model::{self, Made};
+use super::model::{self, Begin, Made};
 use super::words;
 use crate::model::{Session, tidy_unit};
 use crate::ui::say;
@@ -41,6 +41,11 @@ impl Typed {
     }
 }
 
+fn is_turned(session: &Session) -> bool {
+    let angle = session.project().calibration.angle;
+    angle.sin().abs() > 1e-3 || angle.cos() < 0.0
+}
+
 fn is_said_alike(a: &Made, b: &Made) -> bool {
     (a.law, &a.formulas) == (b.law, &b.formulas)
 }
@@ -54,7 +59,7 @@ impl Predict {
             self.begin(ui, session);
             return;
         };
-        self.result(ui, session);
+        self.result(ui, session, &made);
         ui.add_space(4.0);
         self.choose(ui, session, &made);
         self.numbers(ui, session, &made);
@@ -83,7 +88,8 @@ impl Predict {
         say(ui, words::NOT_MEASURED, false);
     }
 
-    fn result(&self, ui: &mut Ui, session: &Session) {
+    fn result(&mut self, ui: &mut Ui, session: &mut Session, made: &Made) {
+        let mut is_stale = false;
         match &*self.look(session) {
             Some(Ok(work)) => {
                 for (text, is_warning) in words::verdict(work) {
@@ -92,6 +98,10 @@ impl Predict {
                     } else {
                         ui.label(text);
                     }
+                }
+                is_stale = work.is_stale;
+                if made.needs_y_up() && is_turned(session) {
+                    ui.label(words::TURNED);
                 }
                 let told = [words::distances(session, work), words::here(session, work)];
                 for text in told.into_iter().flatten() {
@@ -105,6 +115,12 @@ impl Predict {
                 say(ui, why, true);
             }
             None => {}
+        }
+        if is_stale {
+            say(ui, words::STALE, true);
+            if ui.button("The numbers are right").clicked() {
+                self.problem = model::keep_numbers(session).err();
+            }
         }
         let analysis = session.analysis();
         if let Some(doubt) = &analysis.distance_doubt {
@@ -292,6 +308,7 @@ impl Predict {
                 ui.label(units[k]);
                 if let Some(value) = changed {
                     let mut made = made.clone();
+                    made.begin = Begin::Typed;
                     let start = &mut made.start;
                     *match k {
                         0 => &mut start.time,
@@ -330,11 +347,6 @@ impl Predict {
             for (text, _) in words::notes(session, work).iter().filter(|(_, w)| !*w) {
                 say(ui, text, false);
             }
-        }
-        let is_turned = session.project().calibration.angle.sin().abs() > 1e-3
-            || session.project().calibration.angle.cos() < 0.0;
-        if is_turned && made.ready().is_some() {
-            say(ui, words::TURNED, false);
         }
         let not_covered = &session.analysis().not_covered;
         if !not_covered.is_empty() {
