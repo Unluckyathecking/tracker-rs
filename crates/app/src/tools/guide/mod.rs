@@ -8,7 +8,7 @@ mod model;
 mod words;
 
 use super::Plugin;
-use crate::model::{Kind, Session, Way, curve_name};
+use crate::model::{Kind, Session, Step, Way, curve_name};
 use crate::ui::theme::{is_short, palette};
 use crate::ui::{CallBack, main_button};
 use eframe::egui::{CollapsingHeader, RichText, TextEdit, Ui};
@@ -444,6 +444,10 @@ impl Plugin for Guided {
         self.take_all(session);
         self.typed.clear();
         self.problem = None;
+        // Who closes it to do the step in hand is on the way as well.
+        self.sent = self
+            .sent
+            .or_else(|| Now::of(session)?.next().first().copied());
     }
 
     fn go_along(&self, session: &mut Session, is_instead: bool) {
@@ -467,7 +471,11 @@ impl Plugin for Guided {
 
     fn calls_back(&self, session: &Session) -> Option<CallBack> {
         let now = Now::of(session).filter(|_| !self.is_left)?;
-        let is_next = self.sent.is_some_and(|stage| now.is_done(stage));
+        let is_done = self.sent.is_some_and(|stage| now.is_done(stage));
+        // The object comes right after the length, and the strip above the video says how it
+        // is done. The guide would only send the student back here.
+        let is_there = now.next().first() == Some(&Stage::Object) && session.step() == Step::Object;
+        let is_next = is_done && !is_there;
         Some(CallBack {
             name: if is_next { "Next step" } else { "Guide" },
             hint: "Go back to the guided practical.",

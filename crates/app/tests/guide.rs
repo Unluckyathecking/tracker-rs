@@ -103,13 +103,14 @@ fn a_pendulum_is_led_from_the_clip_to_g() {
         person.find("Guide");
         assert!(!has(&person, "Next step"));
         set_length(&mut person);
-        person.click("Next step");
+        // The object is next, and can be clicked at once. The guide is there to look at.
+        assert_eq!(person.session().step(), Step::Object);
+        assert!(!has(&person, "Next step"), "at {size}");
+        person.click("Guide");
         assert!(person.sees("Step 2 of 5: Follow the object."), "at {size}");
         let has_room = size.y > 400.0;
         assert_eq!(person.sees("1. Set a known length: done"), has_room);
-
-        press(&mut person, "Go and click it");
-        assert_eq!(person.session().step(), Step::Object);
+        person.press(Key::Escape);
         follow(&mut person, swings::bob(6.0)(0.0));
         person.click("Next step");
         assert!(person.sees("Step 3 of 5"), "at {size}");
@@ -301,8 +302,6 @@ fn its_button_leaves_room_for_the_others_and_for_warnings() {
     take_guide(&mut person, "g by free fall");
     press(&mut person, "Go and set it");
     set_length(&mut person);
-    person.click("Next step");
-    press(&mut person, "Go and click it");
     follow(&mut person, swings::ball(0.0));
     let buttons = |person: &Person<'_>| {
         let names = [
