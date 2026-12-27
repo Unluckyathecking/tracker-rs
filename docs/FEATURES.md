@@ -116,6 +116,7 @@ The numbers give the order, not dates. "1" means version 1. Some parts of later 
 | Momentum | 1 | Yes | For two objects, before and after they collide. ± is given only if all the points were marked by hand. Otherwise it says that ± is not known |
 | Kinetic energy, path length and angular motion | 1.2 | Yes | Kinetic and potential energy from a mass that you type, and the kinetic energy of a collision. The distance along the path. The angle, angular velocity and angular acceleration about the origin, a clicked point or another object, with period and frequency. They are not on the main graph |
 | Comparing objects | 1 | Yes | All are drawn on the same graph |
+| Motion of one object as seen from another | 1.2 | Yes | The tool "Relative motion". Measured from something at rest in the background, it also takes out a camera that shook or shifted, but not one that turned or zoomed |
 | Any quantity against any other, with a line of best fit | 1.2 | Yes | The tool "Any graph". The ± along both axes counts |
 | Stacked graphs | 1.2 | No | One graph until you add more |
 | Zooming, moving and setting the limits of a graph | 1.2 | No | Same idea |
