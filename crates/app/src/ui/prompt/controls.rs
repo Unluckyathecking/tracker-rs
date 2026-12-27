@@ -106,11 +106,13 @@ fn pace(ui: &mut Ui, session: &mut Session) {
     if ui.button(name).on_hover_text(hint).clicked() {
         session.skip();
     }
-    let mut every = session.every();
+    let mut every = session.frames_a_click();
     let last = session.clip.last().max(1);
     let noun = if every == 1 { " frame" } else { " frames" };
     let field = DragValue::new(&mut every)
         .range(1..=last)
+        .clamp_existing_to_range(false)
+        .speed(session.step_size().min(last) as f64)
         // Or the space in "1 2" would be left out, and "1" would count on the way to "12".
         .custom_parser(|text| text.trim().parse::<u32>().ok().map(f64::from))
         .update_while_editing(false)
@@ -120,7 +122,7 @@ fn pace(ui: &mut Ui, session: &mut Session) {
         .accessible_name("Frames from one point to the next");
     let hint = "How many frames each click moves on. 10 to 20 points show most motions well.";
     if field.on_hover_text(hint).changed() {
-        session.set_every(every);
+        session.set_frames_a_click(every);
     }
     ui.label("Every");
 }

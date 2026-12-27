@@ -5,7 +5,7 @@ use super::screen::Screen;
 use super::toolbox::Toolbox;
 use super::view::View;
 use super::widgets::{arrows, keep_arrows};
-use super::{asking, length_line, overlay, touch};
+use super::{asking, length_line, overlay, touch, zoom};
 use crate::model::{Aim, Session, Tool};
 use eframe::egui::{
     Align2, Color32, CursorIcon, FontId, Id, Key, Rect, Response, Role, Sense, Ui, WidgetInfo, pos2,
@@ -18,12 +18,16 @@ const NEAR: f32 = 14.0;
 pub fn show(ui: &mut Ui, session: &mut Session, screen: &mut Screen, tools: &mut Toolbox) {
     let space = ui.available_rect_before_wrap();
     ui.advance_cursor_after_rect(space);
-    let view = View::fit(keep_still(ui, screen, space), &session.clip);
+    let space = keep_still(ui, screen, space);
+    let view = screen.zoom.view(space, &session.clip);
+    let cross = screen.cross;
+    zoom::begin(ui);
     let whole = Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
-    ui.painter().rect_filled(view.rect, 0.0, Color32::BLACK);
+    ui.painter().rect_filled(view.seen, 0.0, Color32::BLACK);
     if let Some((texture, covers)) = screen.picture() {
         let place = view.place(covers);
-        ui.painter().image(texture, place, whole, Color32::WHITE);
+        let painter = ui.painter().with_clip_rect(view.seen);
+        painter.image(texture, place, whole, Color32::WHITE);
     }
     let aim = session.aim();
     if screen.aim.replace(aim) != Some(aim) {
@@ -40,6 +44,7 @@ pub fn show(ui: &mut Ui, session: &mut Session, screen: &mut Screen, tools: &mut
     if screen.closes {
         drag_nothing(ui, space);
     }
+    zoom::keep_other_buttons(ui, space);
     let response = canvas(ui, session, view, takes_clicks);
     // Outside the window a drag goes on, though the button counts as down on nothing.
     let is_down = response.is_pointer_button_down_on() || response.dragged();
@@ -70,6 +75,7 @@ pub fn show(ui: &mut Ui, session: &mut Session, screen: &mut Screen, tools: &mut
     if let Some(target) = target.filter(|_| exact && !is_enlarged) {
         overlay::loupe(ui, screen, view, target, overlay::Closer::Place);
     }
+    zoom::end(ui, screen, space, &session.clip, cross);
 }
 
 /// Let a press that is for a menu move nothing here, nor draw anything.
@@ -101,13 +107,13 @@ fn keep_still(ui: &Ui, screen: &mut Screen, now: Rect) -> Rect {
 fn say_blank(ui: &Ui, view: View) {
     let text = "This picture could not be read from the video.";
     let (middle, font) = (Align2::CENTER_CENTER, FontId::proportional(15.0));
-    let at = view.rect.center();
+    let at = view.seen.center();
     ui.painter().text(at, middle, text, font, Color32::WHITE);
 }
 
 fn canvas(ui: &Ui, session: &Session, view: View, takes_clicks: bool) -> Response {
     let id = Id::unique("video canvas");
-    let response = ui.interact(view.rect, id, Sense::click_and_drag());
+    let response = ui.interact(view.seen, id, Sense::click_and_drag());
     let name = match session.aim() {
         _ if !takes_clicks => "Video",
         Aim::Nothing => "Video",
@@ -240,7 +246,8 @@ pub fn move_cross(ui: &Ui, response: &Response, session: &Session, screen: &mut 
     if by_keyboard {
         // What is asked is about the place that was clicked, so Enter means that one.
         let asked = session.asked_at().filter(|_| session.is_asking());
-        let start = asked.unwrap_or(Point::new(w / 2.0, h / 2.0));
+        let seen = screen.zoom.middle().unwrap_or(Point::new(w / 2.0, h / 2.0));
+        let start = asked.unwrap_or(seen);
         let at = screen.cross.unwrap_or(start);
         // Unless there are other circles to go through with them.
         let is_free = !session.has_other_outlines();

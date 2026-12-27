@@ -20,6 +20,7 @@ mod looks;
 mod objects;
 mod on_graph;
 mod overlay;
+mod playing;
 mod plugin;
 mod prompt;
 mod question;
@@ -41,6 +42,7 @@ mod video;
 mod view;
 mod welcome;
 mod widgets;
+mod zoom;
 
 // What a tool is, and all that tools may use from here besides `theme`. Keep it small.
 pub use canvas::{Canvas, Grip};
@@ -144,6 +146,7 @@ impl Window {
         let was_typing = ui.ctx().text_edit_focused();
         self.screen.watch_press(ui.ctx());
         keys::drop_held(ui.ctx());
+        zoom::take_keys(ui.ctx(), &mut self.screen);
         widgets::drop_long_pastes(ui);
         widgets::watch_clicks(ui.ctx());
         if theme::is_short(ui) {
@@ -176,7 +179,7 @@ impl Window {
                 asking::answer(ui.ctx(), session, &self.screen);
             }
             let (dialog, tools) = (&mut self.dialog, &mut self.tools);
-            keys::act(ui.ctx(), &mut self.desk, dialog, tools, &self.screen);
+            keys::act(ui.ctx(), &mut self.desk, dialog, tools, &mut self.screen);
         }
         asking::watch_keyboard(ui.ctx(), &mut self.screen, !asking);
         let is_covered = asking || asking::is_covered(ui.ctx());

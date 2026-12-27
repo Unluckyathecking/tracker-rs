@@ -126,11 +126,14 @@ impl Session {
 
     /// Judged by real time, so that a slow-motion clip needs no more clicks.
     fn suggested_every(&self) -> usize {
+        if self.step_size() > 1 {
+            // The user, or the project, has said how far to go on.
+            return 1;
+        }
         let project = self.project();
         let filmed = project.filmed_at.unwrap_or(project.clip.rate);
-        let used = filmed / project.range.map_or(1, step) as f64;
         // A clip that does not tell its rate gives 0 here.
-        (used / MARKS_A_SECOND).round().max(1.0) as usize
+        (filmed / MARKS_A_SECOND).round().max(1.0) as usize
     }
 
     /// Show the next frame to mark after this one. If there is none, marking is

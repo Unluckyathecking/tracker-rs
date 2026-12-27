@@ -50,7 +50,7 @@ impl Canvas<'_> {
     /// For anything that the rest does not do. It works in points on the screen and
     /// draws nothing outside the picture.
     pub fn painter(&self) -> Painter {
-        self.ui.painter().with_clip_rect(self.view.rect)
+        self.ui.painter().with_clip_rect(self.view.seen)
     }
 
     /// An enlarged look at a place, as there is while aiming a click. For a handle that is
@@ -79,7 +79,7 @@ impl Canvas<'_> {
     /// Text on a dark plate, a little above this place and kept inside the picture.
     pub fn label(&self, at: Point, text: &str) {
         let above = self.to_screen(at) - eframe::egui::vec2(0.0, 18.0);
-        plate(&self.painter(), self.view.rect, above, text);
+        plate(&self.painter(), self.view.seen, above, text);
     }
 
     /// Something to drag, or to move with the arrow keys. It takes the click from the

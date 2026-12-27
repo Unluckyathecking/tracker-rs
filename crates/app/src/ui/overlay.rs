@@ -77,7 +77,7 @@ pub fn plate(painter: &Painter, inside: Rect, at: Pos2, text: &str) -> Rect {
 
 fn points(ui: &Ui, session: &Session, screen: &Screen, view: View) {
     let p = palette(ui);
-    let painter = ui.painter().with_clip_rect(view.rect);
+    let painter = ui.painter().with_clip_rect(view.seen);
     let marking = session.aim() == Aim::Object(Tool::Mark);
     // Fainter while marking, or they would hide what to click.
     let (edge, strength) = if marking { (70, 0.5) } else { (200, 1.0) };
@@ -142,7 +142,7 @@ fn axes(ui: &Ui, session: &mut Session, screen: &mut Screen, view: View) {
     let project = session.project();
     let origin = view.to_screen(project.zero().place);
     let [along, up] = project.axes().map(|way| vec2(way.x as f32, way.y as f32));
-    let painter = ui.painter().with_clip_rect(view.rect.expand(14.0));
+    let painter = ui.painter().with_clip_rect(view.seen.expand(14.0));
     for (way, name) in [(along, "x"), (up, "y")] {
         arrow(&painter, origin, way * ARROW);
         let at = origin + way * (ARROW + 13.0);
@@ -240,6 +240,15 @@ pub fn loupe(ui: &Ui, screen: &Screen, view: View, target: Point, what: Closer) 
     let y = beside(at.y, room.bottom()).max(room.top());
     let rect = Rect::from_min_size(pos2(x, y), Vec2::splat(size));
     let usual = size / (view.scale * ENLARGE).max(3.0);
+    let usual = if view.is_enlarged() {
+        usual.max(COARSEST)
+    } else {
+        usual
+    };
+    if matches!(what, Closer::Place) && view.is_enlarged() && size / usual < 1.5 * view.scale {
+        // The picture itself shows the place about as large.
+        return None;
+    }
     // With some of what is around the circle.
     let (across, radius) = match what {
         Closer::Place => (usual, None),

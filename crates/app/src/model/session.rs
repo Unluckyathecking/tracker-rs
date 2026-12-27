@@ -16,6 +16,7 @@ mod play;
 mod range;
 mod settings;
 mod size;
+mod stepping;
 mod table;
 #[cfg(test)]
 mod tests;
@@ -44,6 +45,7 @@ pub use following::Trouble;
 pub use kept::LOOKS;
 pub use length::{End, LineBefore};
 pub use objects::Listed;
+pub use stepping::Pace;
 
 /// The steps after opening a video, in order.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -121,6 +123,7 @@ pub struct Session {
     frame: usize,
     /// Seconds into the clip while playing.
     playing: Option<f64>,
+    pace: Pace,
     following: Option<following::Following>,
     asking: asking::Asking,
     trouble: Option<Trouble>,
@@ -150,6 +153,9 @@ pub struct Session {
     carried: Option<another::Carried>,
     jobs: Vec<Job>,
 }
+
+const STEPPED_OVER: &str =
+    "The steps go past most of the points. Make the step size smaller to use them.";
 
 const MOSTLY_LEFT_OUT: &str =
     "Most of the points are left out. Move an end on the tape to use them.";
@@ -192,6 +198,7 @@ impl Session {
             every: None,
             frame,
             playing: None,
+            pace: Pace::default(),
             following: None,
             asking: asking::Asking::default(),
             trouble: None,
@@ -473,6 +480,8 @@ impl Session {
     pub fn too_few_points(&self) -> &'static str {
         if self.is_mostly_left_out() {
             MOSTLY_LEFT_OUT
+        } else if self.points_used() < 2 && self.object().marks.len() > 1 && self.step_size() > 1 {
+            STEPPED_OVER
         } else {
             "The graph starts after a few points."
         }

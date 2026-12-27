@@ -40,10 +40,12 @@ fn plain_words(session: &Session, screen: &Screen) -> (String, String) {
     let own = |title: &str, hint: &str| (title.to_owned(), hint.to_owned());
     if session.is_following() {
         let points = so_far(session.points_used());
-        return (
-            "Tracking".into(),
-            format!("{points} The graph grows as they come in."),
-        );
+        let hint = match session.step_size() {
+            1 => format!("{points} The graph grows as they come in."),
+            // It has to look at the others, or it could lose the object between two steps.
+            n => format!("{points} Every frame is looked at, and one in {n} counts."),
+        };
+        return ("Tracking".into(), hint);
     }
     if session.aim() == Aim::Length
         && screen.first_end.is_none()
@@ -109,6 +111,10 @@ fn plain_words(session: &Session, screen: &Screen) -> (String, String) {
         (Aim::Object(_), _) if !session.is_in_part(session.frame()) => own(
             "This frame is outside the part you use.",
             "Click to go to the nearest frame in it, or move its ends on the tape.",
+        ),
+        (Aim::Object(Tool::Mark), _) if !session.uses(session.frame()) => own(
+            "This frame is between two steps.",
+            "Click to go to the nearest frame that counts, or make the step size smaller.",
         ),
         (Aim::Object(_), _) if screen.is_blank() => own(
             "This frame has no picture.",

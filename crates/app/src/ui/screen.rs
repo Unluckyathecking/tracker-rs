@@ -1,10 +1,12 @@
 //! The picture on show.
 
 use super::asking::{Pointing, SEEN, is_covered};
+use super::playing::Playing;
 use super::remarks::Headline;
 use super::shown::Shown;
 use super::speed::Other;
 use super::touch::Drag;
+use super::zoom::Zoom;
 use crate::model::{Aim, LineBefore, Pictures, Session, for_screen};
 use eframe::egui::{
     ColorImage, Context, Event, Key, Pos2, Rect, TextureHandle, TextureId, TextureOptions, Vec2,
@@ -70,6 +72,10 @@ pub struct Screen {
     pub headline: Option<Headline>,
     /// Where on the screen the button went down on the graph, for a tool that has it.
     pub graph_press: Option<Pos2>,
+    /// How much of the picture is seen, and how large.
+    pub zoom: Zoom,
+    /// What the box beside the tape is about to do.
+    pub playing: Playing,
 }
 
 impl Screen {

@@ -328,11 +328,11 @@ fn keys(ui: &mut Ui) {
     };
     let keys = [
         ("Space".to_owned(), "Play or pause"),
-        ("← →".into(), "One frame back or on"),
-        ("Shift ← →".into(), "Ten frames back or on"),
+        ("← →".into(), "One step back or on, usually one frame"),
+        ("Shift ← →".into(), "Ten steps back or on"),
         (
             "Page Up, Page Down".into(),
-            "One frame back or on, also while marking",
+            "One step back or on, also while marking",
         ),
         ("Home, End".into(), "Start or end of the part used"),
         ("Tab".into(), "Next button, handle, video or graph"),
@@ -342,12 +342,16 @@ fn keys(ui: &mut Ui) {
         ("Enter".into(), "Marking by hand: skip this frame"),
         ("Delete".into(), "Delete the point in this frame"),
         ("Esc".into(), "Stop tracking, or put a tool away"),
+        ("+ −".into(), "Larger or smaller picture"),
+        ("0".into(), "The whole picture"),
+        ("Alt ← → ↑ ↓".into(), "Move the enlarged picture"),
+        (format!("{command} G"), "Go to a frame or a time"),
         (format!("{command} T"), "Find a tool"),
         (format!("{command} O"), "Open"),
         (format!("{command} S"), "Save the project"),
         (format!("{command} Z"), "Undo"),
         (format!("{command} Shift Z"), "Redo"),
-        (format!("{command} + −"), "Larger or smaller"),
+        (format!("{command} + −"), "Larger or smaller window"),
         (format!("{command} Q"), "Close the program"),
     ];
     ui.heading("Keyboard shortcuts");
