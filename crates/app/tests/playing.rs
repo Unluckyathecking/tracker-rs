@@ -949,6 +949,9 @@ fn drawings_are_made_and_changed_on_the_enlarged_picture() {
         let ends = |person: &Person<'_>| drawn(person)[0]["figure"]["arrow"]["ends"].clone();
         is_there(&ends(&person)[0], by(-20.0, -10.0));
         is_there(&ends(&person)[1], by(15.0, 12.0));
+        person.window.get_by_label("Move").scroll_to_me();
+        person.look();
+        person.click("Move");
         drag(&mut person, by(15.0, 12.0), by(18.0, -8.0));
         is_there(&ends(&person)[1], by(18.0, -8.0));
         // By keys, and the picture comes along.
