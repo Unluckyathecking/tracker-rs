@@ -3,6 +3,11 @@
 //! This works out the order and the times from the names alone. Reading the files
 //! is someone else's job.
 
+mod alike;
+mod clock;
+
+pub use alike::{Alike, MOST, Numbered};
+
 use std::cmp::Ordering;
 use std::iter;
 use thiserror::Error;
@@ -18,6 +23,8 @@ pub struct Sequence {
     /// How much the number goes up by from one picture to the next.
     step: u64,
     rate: f64,
+    /// How long the numbers are, if they are all as long.
+    digits: Option<usize>,
 }
 
 /// A run of missing numbers, counting by the sequence's own step.
@@ -67,7 +74,7 @@ impl Sequence {
             return Err(SequenceError::Empty);
         }
         names.sort_by(|a, b| natural_order(a, b));
-        let numbers = numbers(&names)?;
+        let (numbers, digits) = numbers(&names)?;
         let steps = numbers.windows(2).map(|n| n[1] - n[0]);
         let step = steps.fold(0, gcd).max(1);
         let sequence = Self {
@@ -75,6 +82,7 @@ impl Sequence {
             numbers,
             step,
             rate,
+            digits,
         };
         let last = sequence.time(sequence.names.len() - 1);
         if !(rate.is_finite() && rate > 0.0 && last.is_finite()) {
@@ -171,8 +179,8 @@ fn gcd(a: u64, b: u64) -> u64 {
 }
 
 /// The number of each picture, from names in order. Exactly one number may change
-/// from name to name, and nothing else.
-fn numbers(names: &[String]) -> Result<Vec<u64>, SequenceError> {
+/// from name to name, and nothing else. Also how many digits they have, if all have as many.
+fn numbers(names: &[String]) -> Result<(Vec<u64>, Option<usize>), SequenceError> {
     let first: Vec<Part> = parts(&names[0]).collect();
     let mut changing = None;
     for name in &names[1..] {
@@ -193,7 +201,7 @@ fn numbers(names: &[String]) -> Result<Vec<u64>, SequenceError> {
     let Some(place) = changing else {
         // One picture needs no number. Several with the same one are copies.
         return match names {
-            [_] => Ok(vec![0]),
+            [_] => Ok((vec![0], None)),
             _ => Err(SequenceError::Duplicate(names[0].clone(), names[1].clone())),
         };
     };
@@ -204,8 +212,14 @@ fn numbers(names: &[String]) -> Result<Vec<u64>, SequenceError> {
         _ => Err(SequenceError::Unclear(name.clone())),
     };
     let numbers: Vec<u64> = names.iter().map(number).collect::<Result<_, _>>()?;
+    let length = |name: &String| match parts(name).nth(place) {
+        Some(Part::Number(digits)) => digits.len(),
+        _ => 0,
+    };
+    let first = length(&names[0]);
+    let digits = names.iter().all(|n| length(n) == first).then_some(first);
     match numbers.windows(2).position(|n| n[0] == n[1]) {
-        None => Ok(numbers),
+        None => Ok((numbers, digits)),
         Some(i) => Err(SequenceError::Duplicate(
             names[i].clone(),
             names[i + 1].clone(),

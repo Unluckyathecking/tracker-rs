@@ -12,6 +12,7 @@ use std::task::{Poll, Wake};
 use std::thread::{self, Thread};
 use tracker_core::export::{Format, PictureFormat};
 use tracker_core::import;
+use tracker_core::video::PICTURES;
 
 /// Videos that the core reads.
 const VIDEOS: [&str; 14] = [
@@ -34,8 +35,9 @@ impl Question {
     }
 
     /// Do what the user chose, if anything.
-    pub fn answer(self, desk: &mut Desk, path: Option<PathBuf>) {
-        let Some(path) = path else {
+    pub fn answer(self, desk: &mut Desk, paths: impl IntoIterator<Item = PathBuf>) {
+        let paths: Vec<PathBuf> = paths.into_iter().collect();
+        let Some(path) = paths.first().cloned() else {
             desk.nothing_chosen();
             return;
         };
@@ -43,8 +45,9 @@ impl Question {
             return desk.refuse_name_for(self.clip);
         }
         match self.request {
-            Request::AskWhatToOpen | Request::AskForVideo => desk.open_file(path),
-            Request::AskForAnother => desk.open_another(path),
+            Request::AskWhatToOpen | Request::AskForFolder => desk.open_files(paths),
+            Request::AskForVideo => desk.open_file(path),
+            Request::AskForAnother => desk.open_others(paths),
             Request::AskWhereToSave | Request::AskWhereToSaveCopy => {
                 save(desk, path, PROJECT_ENDING, Desk::save_to)
             }
@@ -64,8 +67,8 @@ impl Question {
 }
 
 pub struct Dialogs {
-    out: Sender<(Question, Option<PathBuf>)>,
-    answers: Receiver<(Question, Option<PathBuf>)>,
+    out: Sender<(Question, Vec<PathBuf>)>,
+    answers: Receiver<(Question, Vec<PathBuf>)>,
     /// One at a time.
     open: Option<Question>,
 }
@@ -108,7 +111,12 @@ impl Dialogs {
             Request::AskWhatToOpen | Request::AskForVideo | Request::AskForAnother => {
                 let (name, endings) = to_open(question.request);
                 let dialog = dialog.add_filter(name, &endings);
-                self.wait(question, dialog.pick_file(), ctx);
+                // Several pictures can be one clip.
+                let files = dialog.pick_files();
+                self.wait_for_all(question, files, ctx);
+            }
+            Request::AskForFolder => {
+                self.wait(question, dialog.pick_folder(), ctx);
             }
             Request::AskWhereToSave | Request::AskWhereToSaveCopy => {
                 let dialog = dialog
@@ -140,24 +148,35 @@ impl Dialogs {
         answer: impl Future<Output = Option<FileHandle>> + Send + 'static,
         ctx: &Context,
     ) {
+        let all = async { answer.await.map(|file| vec![file]) };
+        self.wait_for_all(question, all, ctx);
+    }
+
+    fn wait_for_all(
+        &self,
+        question: Question,
+        answer: impl Future<Output = Option<Vec<FileHandle>>> + Send + 'static,
+        ctx: &Context,
+    ) {
         let (out, ctx) = (self.out.clone(), ctx.clone());
         let waiting = thread::Builder::new().spawn(move || {
-            let path = block_on(answer).map(|file| file.path().to_owned());
+            let files = block_on(answer).unwrap_or_default();
+            let paths = files.iter().map(|file| file.path().to_owned());
             // The window may have closed meanwhile.
-            let _ = out.send((question, path));
+            let _ = out.send((question, paths.collect()));
             ctx.request_repaint();
         });
         if waiting.is_err() {
             // As if nothing had been chosen, so that it can be tried again.
-            let _ = self.out.send((question, None));
+            let _ = self.out.send((question, Vec::new()));
         }
     }
 
     /// Pass on what was chosen.
     pub fn answer(&mut self, desk: &mut Desk) {
-        while let Ok((question, path)) = self.answers.try_recv() {
+        while let Ok((question, paths)) = self.answers.try_recv() {
             self.open = None;
-            question.answer(desk, path);
+            question.answer(desk, paths);
         }
     }
 }
@@ -165,15 +184,16 @@ impl Dialogs {
 /// Which files to offer.
 fn to_open(request: Request) -> (&'static str, Vec<&'static str>) {
     let mut endings = VIDEOS.to_vec();
+    endings.extend(PICTURES);
     if request == Request::AskForAnother {
-        return ("Videos", endings);
+        return ("Videos and pictures", endings);
     }
     if request == Request::AskWhatToOpen {
         endings.extend([PROJECT_ENDING, "json"]);
     }
     // The video may be inside one of these.
     endings.extend(import::FORMATS.iter().flat_map(|format| format.endings));
-    ("Videos and projects", endings)
+    ("Videos, pictures and projects", endings)
 }
 
 /// Save where the user chose. Some dialogs leave out the ending if the user does,
@@ -226,7 +246,7 @@ mod tests {
     use crate::model::testing::{followed, opened};
     use crate::model::{Engine, Job, Kind, News, Pictures, Way};
     use std::cell::RefCell;
-    use tracker_core::export::{FORMATS, PICTURES};
+    use tracker_core::export::{FORMATS, PICTURES as KINDS};
 
     #[test]
     fn a_name_without_its_ending_gets_one_but_replaces_nothing() {
@@ -318,7 +338,7 @@ mod tests {
     fn a_picture_is_the_kind_that_its_name_ends_with() {
         let folder = tempfile::tempdir().unwrap();
         let picture = followed(0..0).picture(true).unwrap();
-        for asked in PICTURES {
+        for asked in KINDS {
             let ending = asked.ending;
             for (typed, named) in [
                 ("a.png", "a.png".to_owned()),
@@ -354,7 +374,7 @@ mod tests {
             let mut session = followed(0..0);
             session.draw(kind, Way::Up);
             let picture = session.picture(true).unwrap();
-            desk.ask_where_to_put(picture.clone(), &PICTURES[1]);
+            desk.ask_where_to_put(picture.clone(), &KINDS[1]);
             picture
         };
         // The window goes on while the dialog is open, and the second question is dropped.
@@ -366,7 +386,7 @@ mod tests {
         let second = dialogs.next(&mut desk)[0];
         assert_ne!(first, second);
         let to = folder.path().join("position.svg");
-        dialogs.out.send((first, Some(to.clone()))).unwrap();
+        dialogs.out.send((first, vec![to.clone()])).unwrap();
         dialogs.answer(&mut desk);
         desk.exchange(&mut engine, &mut Pictures::default());
         let saved = engine.0.iter().filter_map(|job| match job {

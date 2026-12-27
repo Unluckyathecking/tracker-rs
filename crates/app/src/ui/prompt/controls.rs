@@ -34,6 +34,8 @@ pub fn controls(ui: &mut Ui, session: &mut Session) {
                 ways(ui, session);
             }
         }
+        // One picture shows no motion.
+        Aim::Object(_) if session.has_pictures() && session.clip.last() == 0 => {}
         Aim::Object(way) => {
             let stuck = session.is_stuck();
             if session.is_done(Step::Object) {

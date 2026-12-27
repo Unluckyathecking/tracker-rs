@@ -84,6 +84,8 @@ pub struct Screen {
     pub detail: Option<bool>,
     /// Whether the user wants the bar for places to check where it is optional.
     pub checks: bool,
+    /// Whether the user has asked to say when the pictures were taken.
+    pub wants_times: bool,
     /// What the strip above the video says of the results, if it does.
     pub headline: Option<Headline>,
     /// Where on the screen the button went down on the graph, for a tool that has it.

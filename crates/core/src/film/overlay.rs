@@ -189,10 +189,7 @@ impl<'a> Overlay<'a> {
             pen.axes(axes);
         }
         if self.film.words {
-            let time = Line::new(
-                &format!("t = {}", self.time(in_clip)),
-                (LETTER_SIZE * self.unit) as f32,
-            );
+            let time = Line::new(&self.clock(in_clip), (LETTER_SIZE * self.unit) as f32);
             if let Some(time) = &time {
                 pen.text(time, Point::new(0.0, 0.0));
             }
@@ -308,6 +305,8 @@ impl<'a> Overlay<'a> {
         match what {
             Label::Name => shortened(&track.name),
             Label::Frame => frame.to_string(),
+            // As in the window, pictures that have no times yet are told by their number.
+            Label::Time if self.film.project.has_times().is_err() => format!("frame {frame}"),
             Label::Time => self.time(in_clip),
         }
     }
@@ -400,6 +399,14 @@ impl<'a> Overlay<'a> {
             })
         });
         placed.collect()
+    }
+
+    /// What stands in the corner. Pictures have no times until the user has typed them.
+    fn clock(&self, in_clip: f64) -> String {
+        match self.film.project.has_times() {
+            Ok(()) => format!("t = {}", self.time(in_clip)),
+            Err(_) => String::new(),
+        }
     }
 
     /// Real time from the zero point, as the window says it.

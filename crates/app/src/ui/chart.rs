@@ -9,6 +9,7 @@ use super::save_graph::{self, Wish};
 use super::screen::Screen;
 use super::signs::Sign;
 use super::theme::{is_short, palette};
+use super::times;
 use super::to_check;
 use super::toolbox::Toolbox;
 use super::units;
@@ -51,6 +52,7 @@ pub fn show(
     objects::row(ui, session);
     let names = whole - ui.available_height();
     let (is_narrow, is_tight) = (objects::is_narrow(ui), objects::is_tight(ui));
+    let has_times = session.project().has_times().is_ok();
     let mut wish = None;
     screen.graph_zoom.turn_to(session.graph_name());
     let axes = ["Time (s)", &graph.label];
@@ -67,10 +69,12 @@ pub fn show(
             objects::add_to_one(ui, session, false);
         }
         wish = save(ui, session);
-        if !is_narrow {
-            limits::button(ui, session, &mut screen.graph_zoom, axes);
+        if has_times {
+            if !is_narrow {
+                limits::button(ui, session, &mut screen.graph_zoom, axes);
+            }
+            readout(ui, session, &graph, now);
         }
-        readout(ui, session, &graph, now);
     });
     let short = is_short(ui);
     let room = ui.available_height();
@@ -81,7 +85,9 @@ pub fn show(
         }))
         .show_separator_line(false)
         .show(ui, |ui| {
-            if !is_taken {
+            if !has_times {
+                // Every one of them would need a time.
+            } else if !is_taken {
                 results::show(ui, session, screen, room, names);
             } else if !short {
                 let height = (room - results::GRAPH).max(0.4 * room);
@@ -95,6 +101,7 @@ pub fn show(
         if graph.dots.len() < 2 && others.iter().all(|other| other.dots.len() < 2) {
             let why = session.problem().unwrap_or(session.too_few_points());
             ui.label(why);
+            times::button(ui, session, screen);
             return;
         }
         screen.graph_area = Some(ui.max_rect());

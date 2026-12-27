@@ -11,7 +11,10 @@ impl Desk {
     /// What is lost by going on to another run without saving this one, if that is what
     /// waits. A clip with a file loses only what is new since then.
     pub fn leaves_behind(&self) -> Option<&'static str> {
-        let is_open = matches!(self.leaving, Some(Leaving::Open(_)));
+        let is_open = matches!(
+            self.leaving,
+            Some(Leaving::Open(_) | Leaving::OpenSeveral(_))
+        );
         let has_file = self.open.as_ref().is_some_and(|s| s.file.is_some());
         let next = self.another.as_ref().filter(|_| is_open && !has_file)?;
         Some(next.leaves_behind())
@@ -79,6 +82,16 @@ impl Desk {
                     }
                     _ => Job::Open(path),
                 });
+            }
+            Leaving::OpenSeveral(paths) => {
+                // Any of them shows where the pictures of a project are.
+                if let Some(Missing::Of(_)) = &self.missing
+                    && let Some(path) = paths.first()
+                {
+                    return self.go(Leaving::Open(path.clone()));
+                }
+                self.busy = Some(Busy::Opening);
+                self.jobs.push(Job::OpenSeveral(paths));
             }
             Leaving::Recover(id) => self.find_video_of(id),
             Leaving::Sample => {

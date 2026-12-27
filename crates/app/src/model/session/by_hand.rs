@@ -132,6 +132,10 @@ impl Session {
             return 1;
         }
         let project = self.project();
+        // Somebody took each of them for a reason.
+        if project.pictures.is_some() {
+            return 1;
+        }
         let filmed = project.filmed_at.unwrap_or(project.clip.rate);
         // A clip that does not tell its rate gives 0 here.
         (filmed / MARKS_A_SECOND).round().max(1.0) as usize
