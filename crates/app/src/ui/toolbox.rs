@@ -296,11 +296,15 @@ fn why_not(tool: &dyn Plugin, session: &Session) -> Option<String> {
 /// takes that.
 fn found<'a>(tools: &'a [Box<dyn Plugin>], search: &str) -> Vec<&'a dyn Plugin> {
     let search = search.to_lowercase();
+    let words = search.split_whitespace();
+    let words: Vec<_> = words
+        .map(|word| (word, tools.iter().any(|tool| has(tool.search(), word))))
+        .collect();
     let ranks = tools.iter().filter_map(|tool| {
-        let words = search.split_whitespace();
         let ranks = words
-            .map(|word| rank(&**tool, word))
-            .collect::<Option<Vec<_>>>()?;
+            .iter()
+            .map(|(word, is_meant)| rank(&**tool, word, *is_meant));
+        let ranks = ranks.collect::<Option<Vec<_>>>()?;
         Some((ranks.into_iter().max(), &**tool))
     });
     let mut ranks: Vec<_> = ranks.collect();
@@ -309,23 +313,26 @@ fn found<'a>(tools: &'a [Box<dyn Plugin>], search: &str) -> Vec<&'a dyn Plugin> 
     ranks.into_iter().map(|(_, tool)| tool).collect()
 }
 
-/// How far down a tool comes when this word is looked for, if it has it at all.
-fn rank(tool: &dyn Plugin, word: &str) -> Option<usize> {
-    let [name, search, about] =
-        [tool.name(), tool.search(), tool.about()].map(|text| text.to_lowercase());
-    let begins = |text: &str| text.split_whitespace().any(|own| own.starts_with(word));
-    let is_in = |text: &str| text.split_whitespace().any(|own| own == word);
-    let ranks = [
+/// Whether this is one of the words.
+fn has(text: &str, word: &str) -> bool {
+    let text = text.to_lowercase();
+    text.split_whitespace().any(|own| own == word)
+}
+
+/// How far down a tool comes when this word is looked for, if it has it at all. `is_meant`
+/// says that some tool is to be found by just this word.
+fn rank(tool: &dyn Plugin, word: &str, is_meant: bool) -> Option<usize> {
+    let name = tool.name().to_lowercase();
+    if name.starts_with(word) || has(&name, word) {
         // "turn" is Turning, though the protractor is to be found by it.
-        name.starts_with(word) || is_in(&name),
-        // "lab" is the guide, and not "labels".
-        is_in(&search),
-        begins(&name),
-        begins(&search),
-        // "rows" is not "Arrows" as long as there is anything better.
-        [name, search, about].iter().any(|text| text.contains(word)),
-    ];
-    ranks.iter().position(|fits| *fits)
+        Some(0)
+    } else if name.contains(word) {
+        // "lab" is not "labels", nor "rows" "Arrows".
+        Some(if is_meant { 3 } else { 1 })
+    } else {
+        let others = format!("{} {}", tool.search(), tool.about()).to_lowercase();
+        others.contains(word).then_some(2)
+    }
 }
 
 /// A button, with what it is for or why it is greyed out beside it.
@@ -431,6 +438,7 @@ mod tests {
             ("rows", "Data table"),
             ("turn", "Turning"),
             ("lab", "Guided practical"),
+            ("average", "Repeat runs"),
             ("label", "Trails and labels"),
         ] {
             let names: Vec<_> = found(&toolbox.tools, search)
