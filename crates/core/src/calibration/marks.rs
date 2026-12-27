@@ -48,8 +48,6 @@ const FEW: &str = "With only five marks on the ruler, a rough click can go unnot
      are safer.";
 const CHECK_ENDS: &str = "Try more marks, along more of the ruler, and check the first and last \
      up close: every length now depends on those two.";
-const EDGE_REPLACES_MARKS: &str = "The straight edge now corrects the lens, so the marks between \
-     the two ends of the ruler were removed.";
 
 /// A new calibration, and what the user should be told that it replaced.
 #[derive(Clone, Debug, PartialEq)]
@@ -85,6 +83,7 @@ impl Calibration {
         let bulge = 0.0;
         let marked = Self {
             lens: Lens { bulge, ..self.lens },
+            edge: Vec::new(),
             marks_between: between.to_vec(),
             ..ends.clone()
         };
@@ -97,22 +96,6 @@ impl Calibration {
             (true, false) => (ends, Some(EDGE_STAYS)),
         };
         Ok(Replaced { calibration, note })
-    }
-
-    /// Correct the lens with points along a straight edge, as
-    /// [`Lens::from_straight_edge`] does. This replaces marks along a ruler, because
-    /// they correct the lens too.
-    pub fn with_straight_edge(&self, points: &[Point]) -> Option<Replaced> {
-        let lens = self.lens.from_straight_edge(points)?;
-        let replaces = !self.marks_between.is_empty();
-        Some(Replaced {
-            calibration: Self {
-                lens,
-                marks_between: Vec::new(),
-                ..self.clone()
-            },
-            note: replaces.then_some(EDGE_REPLACES_MARKS),
-        })
     }
 
     fn judged(&self) -> Result<Option<Judged>, CalibrationError> {

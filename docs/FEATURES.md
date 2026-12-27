@@ -51,8 +51,8 @@ The numbers give the order, not dates. "1" means version 1. Some parts of later 
 
 | Tracker feature | Release | Now | How ours does it, or will |
 | --- | --- | --- | --- |
-| Perspective filter for a tilted camera | 1 | No | Mark a rectangle of known size. The measuring part is written and tested, but no button or command leads to it |
-| Radial distortion filter for wide-angle lenses | 1 | No | Mark points along an edge that should be straight. Tracker offers named lens types. Written and tested inside, like the one above, and not offered either |
+| Perspective filter for a tilted camera | 1 | Yes | Mark a rectangle of known size, in the camera correction tool or with `--rectangle` |
+| Radial distortion filter for wide-angle lenses | 1 | Partly | Mark points along an edge that should be straight, in the same tool or with `--straight-edge`. Tracker also offers named lens types |
 | Brightness, contrast, highlights, shadows, greyscale, negative | 1.7 | No | Changes what you see, with the original kept |
 | Rotate, mirror, resize, deinterlace | 1.7 | No | Same idea |
 | Strobe and ghost trails | 1.7 | No | Shows earlier positions in one picture |

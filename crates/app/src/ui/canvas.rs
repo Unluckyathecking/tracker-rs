@@ -1,7 +1,8 @@
 //! What a tool draws with, in the video's own pixels at any zoom.
 
 use super::looks::colour;
-use super::overlay::{outlined, plate};
+use super::overlay::{Closer, loupe, outlined, plate};
+use super::screen::Screen;
 use super::theme::palette;
 use super::view::View;
 use super::widgets::handle;
@@ -12,6 +13,7 @@ use tracker_core::geom::Point;
 pub struct Canvas<'a> {
     pub(super) ui: &'a Ui,
     pub(super) view: View,
+    pub(super) screen: &'a Screen,
     /// The frame on the screen, which may not be the one asked for.
     pub frame: Option<usize>,
     /// The place that the pointer or the keyboard aims at, while the tool gets
@@ -31,6 +33,8 @@ pub struct Grip {
     pub to: Option<Point>,
     /// The movement has ended. Call [`crate::model::Session::settle`].
     pub is_let_go: bool,
+    /// It is being dragged, or has the keyboard.
+    pub is_held: bool,
 }
 
 impl Canvas<'_> {
@@ -47,6 +51,12 @@ impl Canvas<'_> {
     /// draws nothing outside the picture.
     pub fn painter(&self) -> Painter {
         self.ui.painter().with_clip_rect(self.view.rect)
+    }
+
+    /// An enlarged look at a place, as there is while aiming a click. For a handle that is
+    /// held and has to be put exactly.
+    pub fn magnify(&self, at: Point) {
+        loupe(self.ui, self.screen, self.view, at, Closer::Place);
     }
 
     /// The colour for what a tool draws.
@@ -87,6 +97,7 @@ impl Canvas<'_> {
         Grip {
             to: handle.moved.map(|by| self.view.to_video(place + by)),
             is_let_go: handle.is_let_go(),
+            is_held: handle.is_held() || handle.response.has_focus(),
         }
     }
 }

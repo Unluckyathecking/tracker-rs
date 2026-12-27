@@ -1,15 +1,16 @@
 //! `opt-track track`: from a click to motion.
 
 use crate::output::{check_new, name, note, pasted, print, shown, write_new};
+use crate::parse::Rectangle;
 use crate::picture_file::{PictureFile, PictureOptions, need_two_names};
 use crate::table_file::{TableFile, TableOptions};
 use crate::{open, parse, report};
-use anyhow::{Result, anyhow, ensure};
+use anyhow::{Context, Result, anyhow, ensure};
 use clap::Args;
 use std::num::NonZeroUsize;
 use std::path::{Path, PathBuf, absolute};
 use std::time::Instant;
-use tracker_core::calibration::Scale;
+use tracker_core::calibration::{Scale, go_round, in_order};
 use tracker_core::export::Origin;
 use tracker_core::follow::{FollowError, Run, TAKEN_BACK, Target, if_blurred_at_once};
 use tracker_core::geom::{Measured, Point};
@@ -36,6 +37,27 @@ pub struct Options {
     /// Two points a known distance apart, such as 33,410,33,150=1.0m
     #[arg(long, value_name = "X1,Y1,X2,Y2=LENGTH", value_parser = parse::scale, allow_hyphen_values = true)]
     scale: Option<(Scale, String)>,
+    /// For a tilted camera: the four corners of something rectangular and its real width and
+    /// height. Begin at the bottom left and go round by the bottom right, as the width is
+    /// from the first corner to the second. It is used in place of --scale. Only motion flat
+    /// against it comes out right
+    #[arg(
+        long,
+        value_name = "X1,Y1,...,X4,Y4=WIDTHxHEIGHT",
+        value_parser = parse::rectangle,
+        allow_hyphen_values = true,
+        conflicts_with = "scale"
+    )]
+    rectangle: Option<Rectangle>,
+    /// For a lens that bends the picture: at least 4 points, better 5, along an edge that is
+    /// really straight. Choose a long one near a side of the picture
+    #[arg(
+        long,
+        value_name = "X1,Y1,X2,Y2,X3,Y3,...",
+        value_parser = |text: &str| parse::edge(text).map(Edge),
+        allow_hyphen_values = true
+    )]
+    straight_edge: Option<Edge>,
     /// Where the axes cross, in pixels. Usually where the object is in the first frame used
     #[arg(long, value_name = "X,Y", value_parser = parse::point, allow_hyphen_values = true)]
     origin: Option<Point>,
@@ -76,6 +98,11 @@ pub struct Options {
     #[arg(long)]
     timings: bool,
 }
+
+/// Points along an edge. The command line would take a plain list as an option that can be
+/// given many times.
+#[derive(Clone, Debug)]
+struct Edge(Vec<Point>);
 
 pub fn run(options: &Options) -> Result<()> {
     let (file, picture) = check_outputs(options)?;
@@ -224,21 +251,72 @@ fn set_up(video: &Video, options: &Options) -> Result<Project> {
         ..TrackedObject::new("Object")
     }];
     let calibration = &mut project.calibration;
-    calibration.angle = options.angle.to_radians();
-    calibration.origin = options.origin;
     if let Some((scale, unit)) = &options.scale {
         calibration.scale = Some(*scale);
         calibration.unit.clone_from(unit);
     }
+    if let Some(Edge(points)) = &options.straight_edge {
+        let found = calibration.with_straight_edge(points).context(
+            "The points in --straight-edge say too little about the lens. Choose a long edge \
+             near a side of the picture, not through its middle, and give up to 50 points along \
+             all of it.",
+        )?;
+        *calibration = found.calibration;
+        let could_be = 1.96 * calibration.bulge_error().unwrap_or(f64::INFINITY);
+        if calibration.lens.bulge.abs() < could_be {
+            note(
+                "Note: The points in --straight-edge lie as straight as they can show, so \
+                 there is nothing to correct. Results are surer without it.",
+            );
+        }
+    }
+    if let Some(given) = &options.rectangle {
+        let is_round = go_round(given.corners);
+        let corners = if is_round {
+            given.corners
+        } else {
+            in_order(given.corners)
+        };
+        let found = calibration.with_rectangle(corners, given.size);
+        *calibration = found
+            .context("Check the numbers in --rectangle.")?
+            .calibration;
+        calibration.unit.clone_from(&given.unit);
+        note(&about_width(given, corners, is_round));
+    }
+    calibration.angle = options.angle.to_radians();
+    calibration.origin = options.origin;
     project.mapping()?;
     project.to_bytes().map_err(|why| match why {
         ProjectError::Unsound(why) => anyhow!(
             "These settings do not make a sound project. {why}\n\
-             Check the numbers in --scale, --origin, --angle, --filmed-at and --mass."
+             Check the numbers in --scale, --rectangle, --straight-edge, --origin, --angle, \
+             --filmed-at and --mass."
         ),
         why => why.into(),
     })?;
     Ok(project)
+}
+
+/// Which side of the rectangle the width was taken for. A mistake there gives a neat curve
+/// with wrong numbers.
+fn about_width(given: &Rectangle, corners: [Point; 4], is_round: bool) -> String {
+    let [a, b, c, _] = corners.map(|corner| format!("{},{}", corner.x, corner.y));
+    let Rectangle {
+        size: (width, height),
+        unit,
+        ..
+    } = given;
+    let guessed = if is_round {
+        ""
+    } else {
+        " The corners did not go round from the bottom left by the bottom right, so this is a guess."
+    };
+    format!(
+        "Note: The width, {width} {unit}, is taken from {a} to {b}, and the height, {height} \
+         {unit}, from {b} to {c}.{guessed} If that is wrong, give the corners from the bottom \
+         left round by the bottom right."
+    )
 }
 
 /// Everything that could have been clicked, and what to type for each.

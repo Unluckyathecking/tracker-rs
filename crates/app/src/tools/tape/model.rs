@@ -117,7 +117,12 @@ pub const AS_FAR: &str = "A tape on something as far away as the line is right a
 
 /// What the uncertainty covers and what it does not.
 pub fn about_uncertainty(session: &Session) -> &'static str {
-    if session.project().calibration.scale.is_some() {
+    let calibration = &session.project().calibration;
+    if calibration.has_rectangle() {
+        "± allows for small errors in placing the ends and the corners of the rectangle. It does \
+         not cover wrong sides typed for it, or something nearer to the camera or further away \
+         than the rectangle."
+    } else if calibration.scale.is_some() {
         "± allows for small errors in placing the ends and the scale. It does not cover a \
          wrong known length, or something nearer to the camera or further away."
     } else {

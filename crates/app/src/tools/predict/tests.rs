@@ -580,3 +580,19 @@ fn the_reach_of_a_start_has_the_error_of_the_length_in_it() {
     let own = row.state.velocity.unwrap();
     assert!(whole > 1.05 * 1.96 * time * own.x.sigma.hypot(own.y.sigma));
 }
+
+#[test]
+fn along_a_rectangle_it_says_that_y_may_not_be_up() {
+    let mut session = with("Throw");
+    assert_eq!(panel::doubt_of_up(&session), None);
+    let corners = [(50.0, 300.0), (250.0, 300.0), (250.0, 100.0), (50.0, 100.0)];
+    let corners = corners.map(|(x, y)| Point::new(x, y));
+    session
+        .set_rectangle(corners, (2.0, 2.0), Unit::Metres)
+        .unwrap();
+    session.settle();
+    let doubt = panel::doubt_of_up(&session).unwrap();
+    assert!(doubt.contains("rectangle"), "{doubt}");
+    let apart = work(&session).apart.unwrap();
+    assert!(apart.largest < 0.01, "{apart:?}");
+}

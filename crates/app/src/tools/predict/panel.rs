@@ -41,9 +41,18 @@ impl Typed {
     }
 }
 
-fn is_turned(session: &Session) -> bool {
-    let angle = session.project().calibration.angle;
-    angle.sin().abs() > 1e-3 || angle.cos() < 0.0
+/// What to say of the axes to someone whose formulas need y straight up.
+pub(super) fn doubt_of_up(session: &Session) -> Option<&'static str> {
+    let calibration = &session.project().calibration;
+    let angle = calibration.angle;
+    if angle.sin().abs() > 1e-3 || angle.cos() < 0.0 {
+        Some(words::TURNED)
+    } else {
+        // Their angle says nothing then, as a rectangle can lie on a slope.
+        calibration
+            .has_rectangle()
+            .then_some(words::ALONG_RECTANGLE)
+    }
 }
 
 fn is_said_alike(a: &Made, b: &Made) -> bool {
@@ -100,8 +109,8 @@ impl Predict {
                     }
                 }
                 is_stale = work.is_stale;
-                if made.needs_y_up() && is_turned(session) {
-                    ui.label(words::TURNED);
+                if let Some(doubt) = doubt_of_up(session).filter(|_| made.needs_y_up()) {
+                    ui.label(doubt);
                 }
                 let told = [words::distances(session, work), words::here(session, work)];
                 for text in told.into_iter().flatten() {

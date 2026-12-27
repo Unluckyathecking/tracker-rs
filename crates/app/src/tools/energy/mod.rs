@@ -116,7 +116,12 @@ impl Energy {
         if !before {
             ui.label(RichText::new(words::NOT_UPRIGHT).color(palette(ui).on_alert));
             if settings.upright.is_none_or(|said| said.is_up) {
-                ui.label(words::TURNED);
+                let has_rectangle = session.project().calibration.has_rectangle();
+                ui.label(if has_rectangle {
+                    words::ALONG_RECTANGLE
+                } else {
+                    words::TURNED
+                });
             }
         }
     }

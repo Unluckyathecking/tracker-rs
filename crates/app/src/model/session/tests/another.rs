@@ -314,7 +314,7 @@ fn axes_never_come_along_without_a_word() {
         "The line and axes are from the last clip. Check the axes on the graph step too."
     );
 
-    // A scale that is no line cannot come along, but the axes do.
+    // A scale that is no line cannot come along.
     let mut opened_first = opened();
     let corner = |x, y| Point::new(x, y);
     opened_first.project.calibration.scale = Some(Scale::Rectangle {
@@ -328,8 +328,47 @@ fn axes_never_come_along_without_a_word() {
         height: 1.0,
     });
     opened_first.project.calibration.angle = 0.1;
+    let with_rectangle = opened_first.project.calibration.clone();
     let next = next_of(&mut Session::new(opened_first), opened());
-    assert_eq!(speaks(&next), "Draw the line again for this clip.");
+    let (title, hint) = next.carried().unwrap();
+    assert_eq!(title, "Set the scale again for this clip.");
+    assert!(hint.contains("Place the rectangle again"), "{hint}");
+    // They counted from the bottom of the rectangle.
+    assert_eq!(next.project().calibration.angle, 0.0);
+
+    // A zero that was placed by hand does come along, and that is said too.
+    let mut opened_first = opened();
+    opened_first.project.calibration = with_rectangle.clone();
+    opened_first.project.calibration.origin = Some(corner(60.0, 90.0));
+    let mut zeroed = Session::new(opened_first);
+    let next = next_of(&mut zeroed, opened());
+    assert!(next.project().calibration.origin.is_some());
+    let hint = next.carried().unwrap().1;
+    for said in [
+        "Place the rectangle again",
+        "zero point is from the last clip",
+    ] {
+        assert!(hint.contains(said), "{hint}");
+    }
+    let next = next_of(&mut zeroed, other_phone());
+    assert_eq!(next.project().calibration.origin, None);
+    let hint = next.carried().unwrap().1;
+    assert!(hint.contains("and the zero point"), "{hint}");
+    let mut opened_first = opened();
+    opened_first.project.calibration = with_rectangle;
+    opened_first.project.calibration.lens.bulge = -0.1;
+    let mut bent = Session::new(opened_first);
+    for (clip, lens) in [
+        (opened(), "from the last clip"),
+        (other_phone(), "correct the lens"),
+    ] {
+        let next = next_of(&mut bent, clip);
+        let hint = next.carried().unwrap().1;
+        assert!(
+            hint.contains("Place the rectangle") && hint.contains(lens),
+            "{hint}"
+        );
+    }
 
     let mut without = Session::new(opened());
     without.skip_length();
@@ -339,6 +378,23 @@ fn axes_never_come_along_without_a_word() {
     without.set_filmed_at(Some(240.0));
     let next = next_of(&mut without, opened());
     assert!(speaks(&next).contains("240 frames a second"));
+
+    // Another zoom bends the picture in another way.
+    let mut bent = opened();
+    bent.project.calibration.lens.bulge = -0.1;
+    let mut bent = Session::new(bent);
+    set_length(&mut bent, "1");
+    let next = next_of(&mut bent, opened());
+    assert!(
+        next.carried()
+            .unwrap()
+            .1
+            .contains("The lens correction is from the last clip.")
+    );
+    assert_eq!(next.project().calibration.lens.bulge, -0.1);
+    let next = next_of(&mut bent, other_phone());
+    assert!(next.carried().unwrap().1.contains("Correct the lens again"));
+    assert_eq!(next.project().calibration.lens.bulge, 0.0);
 
     // Axes that nobody has placed are put afresh in each clip.
     let mut plain = Session::new(opened());
