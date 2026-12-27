@@ -89,6 +89,7 @@ mod gradient;
 mod guide;
 mod predict;
 mod protractor;
+mod relative;
 mod repeats;
 mod statistics;
 mod table;
@@ -112,6 +113,7 @@ pub fn all() -> Vec<Box<dyn Plugin>> {
         Box::<predict::Predict>::default(),
         Box::<guide::Guided>::default(),
         Box::<protractor::Protractor>::default(),
+        Box::<relative::RelativeMotion>::default(),
         Box::<repeats::RepeatRuns>::default(),
         Box::<statistics::Statistics>::default(),
         Box::<table::DataTable>::default(),
