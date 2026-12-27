@@ -21,7 +21,7 @@ const LIMITS: &str = "The camera may turn, tilt and zoom, but not be carried alo
      shake can bend the picture, which is not undone.";
 
 #[derive(Default)]
-pub struct MovingCamera {
+pub struct SteadyCamera {
     /// Things that have not been followed yet.
     chosen: Vec<Chosen>,
     going: Option<Going>,
@@ -36,7 +36,7 @@ struct Going {
     all: usize,
 }
 
-impl MovingCamera {
+impl SteadyCamera {
     fn choose(&mut self, session: &Session, one: Chosen) {
         self.problem = model::is_full(session, &self.chosen);
         if self.problem.is_none() {
@@ -151,13 +151,13 @@ impl MovingCamera {
     }
 }
 
-impl Plugin for MovingCamera {
+impl Plugin for SteadyCamera {
     fn key(&self) -> &'static str {
         KEY
     }
 
     fn name(&self) -> &'static str {
-        "Moving camera"
+        "Camera that moved"
     }
 
     fn about(&self) -> &'static str {
@@ -165,7 +165,9 @@ impl Plugin for MovingCamera {
     }
 
     fn search(&self) -> &'static str {
-        "handheld shake shaky wobble pan zoom tripod steady stabilise stabilize moved"
+        // "Relative motion" comes first for some of these. It stands before this one in the list.
+        "handheld shake shaking shaky wobble pan tripod steady stabilise stabilize moving \
+         background fixed points"
     }
 
     fn enter(&mut self, session: &mut Session) {

@@ -96,13 +96,13 @@ mod frequencies;
 mod gaps;
 mod gradient;
 mod guide;
-mod moving_camera;
 mod own_curve;
 mod predict;
 mod protractor;
 mod relative;
 mod repeats;
 mod statistics;
+mod steady_camera;
 mod table;
 mod tape;
 mod travelled;
@@ -132,12 +132,12 @@ pub fn all() -> Vec<Box<dyn Plugin>> {
         Box::<travelled::PathTravelled>::default(),
         Box::<predict::Predict>::default(),
         Box::<guide::Guided>::default(),
-        Box::<moving_camera::MovingCamera>::default(),
         Box::<own_curve::OwnCurve>::default(),
         Box::<protractor::Protractor>::default(),
         Box::<relative::RelativeMotion>::default(),
         Box::<repeats::RepeatRuns>::default(),
         Box::<statistics::Statistics>::default(),
+        Box::<steady_camera::SteadyCamera>::default(),
         Box::<table::DataTable>::default(),
         Box::<tape::TapeMeasure>::default(),
         Box::<turning::Turns>::default(),

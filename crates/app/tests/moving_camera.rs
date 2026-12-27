@@ -10,12 +10,14 @@ use std::path::{Path, PathBuf};
 use std::thread::sleep;
 use std::time::{Duration, Instant};
 use tracker_app::model::Session;
+use tracker_app::tools::Plugin;
 use tracker_core::analysis::Quantity;
 use tracker_core::geom::Point;
 use tracker_core::image::Yuv;
 use tracker_core::synth::Noise;
 use tracker_core::video::{Codec, encode};
 
+const KEY: &str = "steady_camera";
 const FRAMES: usize = 45;
 const RATE: f64 = 30.0;
 const METRE: f64 = 200.0;
@@ -140,14 +142,14 @@ fn take_tool(person: &mut Person<'_>) {
     person.click("Tools");
     person.type_text("handheld");
     person.press(Key::Enter);
-    assert_eq!(person.session().in_hand(), Some("moving_camera"));
+    assert_eq!(person.session().in_hand(), Some(KEY));
     person.wait("the first picture", |p| p.window.state().is_up_to_date());
 }
 
 fn follow(person: &mut Person<'_>) {
     person.click("Follow them");
     person.wait("following", |p| {
-        !p.session().is_working("moving_camera") && p.session().project().camera.is_some()
+        !p.session().is_working(KEY) && p.session().project().camera.is_some()
     });
 }
 
@@ -226,7 +228,7 @@ fn it_can_be_done_with_the_keyboard() {
     for size in [SMALLEST, LAPTOP_AT_200, LAPTOP] {
         let mut person = person_with_a_graph(&folder, size);
         person.press_with(Modifiers::COMMAND, Key::T);
-        person.type_text("moving");
+        person.type_text("camera moved");
         person.press(Key::Enter);
         person.wait("the first picture", |p| p.window.state().is_up_to_date());
         person.tab_to("Video. ");
@@ -350,7 +352,7 @@ fn what_was_drawn_in_one_frame_goes_along() {
     assert!(after < 0.03 && within >= 0.93, "{before} {after} {within}");
 }
 
-/// Its numbers could be wrong in a clip where the picture moves, so there are none.
+/// Their numbers could be wrong in a clip where the picture moves, so there are none.
 #[test]
 fn tools_that_measure_on_the_picture_say_why_they_cannot() {
     let folder = Folder::new("others");
@@ -376,9 +378,11 @@ fn tools_that_measure_on_the_picture_say_why_they_cannot() {
         "circle",
         "collisions",
         "travelled",
+        "forces",
         "gaps",
         "predict",
         "protractor",
+        "relative",
         "tape",
         "turning",
     ];
@@ -425,7 +429,7 @@ fn what_cannot_be_followed_is_told() {
     // Bare wall.
     person.click_on_video(Point::new(320.0, 100.0));
     person.click("Follow them");
-    person.wait("the end", |p| !p.session().is_working("moving_camera"));
+    person.wait("the end", |p| !p.session().is_working(KEY));
     assert!(person.sees("One of them could not be followed, so it was not kept."));
     assert!(person.session().project().camera.is_none());
     assert_eq!(speeds(person.session()), before);
@@ -455,5 +459,38 @@ fn it_can_be_stopped() {
         assert!(person.sees("Stopped, so nothing was kept."));
         // They wait to be followed again.
         assert!(person.sees("Fixed point 4, in frame 0"));
+    }
+}
+
+/// What a word leads to is what Enter takes, so none may lead elsewhere than before.
+#[test]
+fn no_word_is_taken_from_another_tool() {
+    let tools = tracker_app::tools::all();
+    let texts = |name: bool| {
+        let text = move |tool: &dyn Plugin| {
+            let more = format!("{} {} {}", tool.name(), tool.search(), tool.about());
+            let text = if name { tool.name().into() } else { more };
+            text.to_lowercase()
+        };
+        let texts = tools.iter().map(|tool| (tool.key(), text(tool.as_ref())));
+        texts.collect::<Vec<_>>()
+    };
+    let (names, all) = (texts(true), texts(false));
+    let leads = |word: &str, without: &str| {
+        let mut both = names.iter().chain(&all);
+        let first = both.find(|(key, text)| *key != without && text.contains(word));
+        first.map(|(key, _)| *key)
+    };
+    let (_, own) = all.iter().find(|(key, _)| *key == KEY).unwrap();
+    // Nobody looks for "that", which is in the name.
+    for word in own
+        .split(|c: char| !c.is_alphabetic())
+        .filter(|w| w.len() > 2 && *w != "that")
+    {
+        let before = leads(word, KEY);
+        assert_eq!(leads(word, ""), before.or(Some(KEY)), "{word}");
+    }
+    for word in ["handheld", "shaky", "tripod", "wobble", "camera moved"] {
+        assert_eq!(leads(word, ""), Some(KEY), "{word}");
     }
 }

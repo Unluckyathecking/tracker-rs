@@ -594,7 +594,9 @@ impl Plugin for Forces {
     }
 
     fn why_not(&self, session: &Session) -> Option<String> {
-        Diagram::of(session).err()
+        session
+            .needs_still_camera()
+            .or_else(|| Diagram::of(session).err())
     }
 
     fn leave(&mut self, session: &mut Session) {

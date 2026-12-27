@@ -9,7 +9,7 @@ use tracker_core::steady::{self, LEAST, MOST, TO_NAME_ONE};
 use tracker_core::video::Video;
 
 /// The name of the folder. The project keeps the points in a place of their own.
-pub const KEY: &str = "moving_camera";
+pub const KEY: &str = "steady_camera";
 
 /// How many the program proposes, with those that are there already.
 const PROPOSED: usize = 6;
