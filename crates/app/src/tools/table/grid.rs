@@ -2,6 +2,7 @@
 
 use super::{DataTable, head, keys, model::View};
 use crate::model::Session;
+use crate::ui::is_covered;
 use crate::ui::theme::{is_short, palette};
 use eframe::egui::text::{LayoutJob, TextWrapping};
 use eframe::egui::{
@@ -186,8 +187,8 @@ fn body(
     let at = tool.choices.chosen().map(|chosen| chosen.to).or(now);
     table.widget_info(|| WidgetInfo::labeled(Role::Table, true, name(view, at)));
     // A form that has just closed keeps the keyboard for one more frame.
-    let is_covered = ui.memory(|m| m.top_modal_layer().is_some());
-    if is_covered {
+    // One that has just opened is not yet known to be in front.
+    if tool.edits.is_open() || is_covered(ui.ctx()) {
         ui.ctx().request_repaint();
     } else if std::mem::take(&mut tool.is_new) {
         table.request_focus();

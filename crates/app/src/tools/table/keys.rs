@@ -3,6 +3,7 @@
 use super::grid::{Places, go_to};
 use super::{DataTable, model::View};
 use crate::model::Session;
+use crate::ui::is_covered;
 use eframe::egui::{Event, EventFilter, Key, Modifiers, Rect, Response, Ui};
 
 pub fn act(
@@ -13,7 +14,14 @@ pub fn act(
     view: &View,
     places: &Places<'_>,
 ) {
-    if !table.has_focus() || ui.memory(|m| m.top_modal_layer().is_some()) {
+    if is_covered(ui.ctx()) {
+        return;
+    }
+    if !table.has_focus() {
+        // It is about the rows that show as chosen, wherever the keyboard is.
+        if tool.choices.count() > 0 && !ui.ctx().text_edit_focused() {
+            ask_to_delete(ui, session, tool, view);
+        }
         return;
     }
     let filter = EventFilter {
@@ -37,10 +45,7 @@ pub fn act(
     if let Some(row) = from.filter(|_| is_choosing) {
         tool.choices.toggle(row);
     }
-    if pressed(Modifiers::NONE, Key::Delete) || pressed(Modifiers::NONE, Key::Backspace) {
-        tool.edits
-            .ask_to_delete(session, tool.choices.frames(view, session.frame()));
-    }
+    ask_to_delete(ui, session, tool, view);
     let Some((to, held)) = moved(ui, from, view, places.page()) else {
         return;
     };
@@ -58,6 +63,14 @@ pub fn act(
     }
     let rect = Rect::from_x_y_ranges(places.seen.x_range(), places.down(to));
     ui.scroll_to_rect(rect, None);
+}
+
+fn ask_to_delete(ui: &Ui, session: &mut Session, tool: &mut DataTable, view: &View) {
+    let pressed = |key| ui.input_mut(|i| i.consume_key(Modifiers::NONE, key));
+    if pressed(Key::Delete) || pressed(Key::Backspace) {
+        let frames = tool.choices.frames(view, session.frame());
+        tool.edits.ask_to_delete(session, frames);
+    }
 }
 
 /// Bring the next column at one side into sight.

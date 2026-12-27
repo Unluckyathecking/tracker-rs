@@ -10,10 +10,13 @@ mod tests;
 
 use super::Plugin;
 use crate::model::Session;
+use crate::ui::is_covered;
 use crate::ui::theme::{is_short, is_small, palette};
 use edits::{Done, Edits};
 use eframe::egui::containers::menu::{MenuButton, MenuConfig};
-use eframe::egui::{Button, Label, PopupCloseBehavior, RichText, ScrollArea, TextStyle, Ui};
+use eframe::egui::{
+    Button, InputState, Label, PopupCloseBehavior, RichText, ScrollArea, TextStyle, Ui,
+};
 use model::{Choices, View};
 use std::rc::Rc;
 use tracker_core::table::Decimal;
@@ -33,7 +36,9 @@ pub struct DataTable {
     /// What the student wrote has just changed, so show its column.
     to_note: bool,
     edits: Edits,
-    /// It has just been opened, so the keys are for it.
+    /// Whether one of its menus is open.
+    has_menu: bool,
+    /// The keyboard is to go to the rows, as it does when the table has just been opened.
     is_new: bool,
     /// Whether all the notes show, if the student has said so.
     has_notes: Option<bool>,
@@ -69,7 +74,7 @@ impl DataTable {
             // Several can be ticked before it closes.
             let stays = MenuConfig::new().close_behavior(PopupCloseBehavior::CloseOnClickOutside);
             let menu = MenuButton::new("Columns").config(stays);
-            menu.ui(ui, |ui| self.columns(ui, view));
+            let (_, columns) = menu.ui(ui, |ui| self.columns(ui, view));
             let name = match self.choices.count() {
                 0 | 1 => "Copy all".into(),
                 rows => format!("Copy {rows} rows"),
@@ -79,7 +84,7 @@ impl DataTable {
                 true => name.trim_end_matches(" rows"),
                 false => &name,
             };
-            let (button, _) = MenuButton::new(face).ui(ui, |ui| self.copying(ui, view));
+            let (button, copying) = MenuButton::new(face).ui(ui, |ui| self.copying(ui, view));
             let button = button.accessible_name(&name);
             button.on_hover_text("For a spreadsheet, with every digit.");
             let is_open = self.shows_notes(ui);
@@ -88,12 +93,15 @@ impl DataTable {
                 self.has_notes = Some(!is_open);
             }
             let edit = MenuButton::new("Edit");
-            let (button, _) = edit.ui(ui, |ui| {
+            let (button, editing) = edit.ui(ui, |ui| {
                 // Only now, as it takes a look at every point.
                 let frames = self.choices.frames(view, session.frame());
                 self.edits.menu(ui, session, frames);
             });
             button.on_hover_text("Write a note, or change the points you chose.");
+            let is_open = columns.is_some() || copying.is_some() || editing.is_some();
+            // Once it closes, the keys are for the rows again.
+            self.is_new |= std::mem::replace(&mut self.has_menu, is_open) && !is_open;
         });
     }
 
@@ -249,6 +257,13 @@ impl Plugin for DataTable {
         let bottom = ui.clip_rect().bottom();
         let view = self.choices.view(session);
         self.bar(ui, session, &view);
+        let place = ui.clip_rect();
+        let is_here = |i: &InputState| {
+            i.pointer
+                .interact_pos()
+                .is_some_and(|at| place.contains(at))
+        };
+        self.is_new |= ui.input(|i| i.pointer.any_click() && is_here(i)) && !is_covered(ui.ctx());
         self.edit(ui, session);
         self.notes(ui, session, &view, bottom - top);
         // The buttons may have changed it.

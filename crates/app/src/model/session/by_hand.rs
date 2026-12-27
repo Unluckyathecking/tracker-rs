@@ -112,7 +112,7 @@ impl Session {
         let (object, frame) = (self.object, self.frame);
         if self.is_settled() && self.object().marks.contains_key(&frame) {
             self.edit(REMOVE, |p| {
-                p.objects[object].marks.remove(&frame);
+                p.objects[object].take_away(frame);
                 // Or one put here later would not count, and nobody would know why.
                 p.objects[object].left_out.remove(&frame);
             });

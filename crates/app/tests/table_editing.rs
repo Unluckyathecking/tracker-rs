@@ -323,3 +323,210 @@ fn the_menu_fits_at_every_size() {
         all_in_sight(&person, &names, size);
     }
 }
+
+/// Open a form, and take the keyboard out of its boxes.
+fn leave_the_box(person: &mut Person<'_>, heading: &str) {
+    let at = person.find(heading);
+    person.click_at(at);
+}
+
+fn retype(person: &mut Person<'_>, field: &str, text: &str) {
+    let is_field = |n: &AccessKitNode<'_>| n.label().as_deref() == Some(field);
+    let at = person.window.get_by(is_field).rect().center();
+    person.click_at(at);
+    person.press_with(Modifiers::COMMAND, Key::A);
+    person.type_text(text);
+}
+
+/// The place goes to the frame that the form names, whatever the video does.
+#[test]
+fn a_typed_position_goes_to_the_frame_that_its_form_names() {
+    for size in SIZES {
+        let mut person = open_table(size);
+        for _ in 0..4 {
+            person.press(Key::ArrowDown);
+        }
+        let before = person.session().object().marks.clone();
+        person.click("Edit");
+        person.click("Type the position at frame 4…");
+        leave_the_box(&mut person, "Position at frame 4");
+        for key in [Key::ArrowRight, Key::Space, Key::End] {
+            person.press(key);
+            assert_eq!(person.session().frame(), 4, "{key:?} at {size}");
+            assert!(!person.session().is_playing(), "{key:?} at {size}");
+        }
+        retype(&mut person, "x in m", "0.2");
+        person.press(Key::Enter);
+        let after = &person.session().object().marks;
+        let changed = before.keys().filter(|f| before[*f] != after[*f]);
+        assert_eq!(changed.copied().collect::<Vec<_>>(), [4], "at {size}");
+    }
+}
+
+#[test]
+fn a_form_stops_the_video() {
+    let mut person = open_table(LAPTOP);
+    person.click("Edit");
+    person.press(Key::Escape);
+    person.click("Play");
+    assert!(person.session().is_playing());
+    person.click("Edit");
+    let starts = |n: &AccessKitNode<'_>| {
+        n.label()
+            .is_some_and(|l| l.starts_with("Type the position"))
+    };
+    let at = person.window.get_by(starts).rect().center();
+    person.click_at(at);
+    assert!(!person.session().is_playing());
+    let frame = person.session().frame();
+    person.find(&format!("Position at frame {frame}"));
+    person.window.run_steps(30);
+    assert_eq!(person.session().frame(), frame);
+}
+
+/// Moving doubtful places does not make them right, so what takes wrong places away takes
+/// these too.
+#[test]
+fn wrong_places_that_were_moved_together_can_still_be_taken_away() {
+    for follows_again in [false, true] {
+        let mut person = open_table(LAPTOP);
+        assert!(person.session().to_check().contains(&5));
+        for _ in 0..5 {
+            person.press(Key::ArrowDown);
+        }
+        person.press_with(Modifiers::SHIFT, Key::ArrowDown);
+        choose(&mut person, "Move 2 points");
+        person.press_with(Modifiers::COMMAND, Key::A);
+        person.type_text("0.05");
+        person.press(Key::Enter);
+        assert!(person.session().object().marks[&6].run.is_none());
+        person.press(Key::ArrowUp);
+        person.press(Key::ArrowUp);
+        person.click("Done");
+        assert!(person.session().frame() < 5);
+        person.click("It went wrong here");
+        assert!(!person.session().object().marks.contains_key(&6));
+        if follows_again {
+            let frame = person.session().frame();
+            person.click_the_circle_at(demo::pixel(person.session().clip.time(frame)));
+            person.wait("tracking to end", |p| p.is_tracked());
+            assert!(person.session().object().marks[&6].run.is_some());
+        }
+    }
+}
+
+/// The arrows are for the video after a click on it.
+fn leave_the_table(person: &mut Person<'_>) {
+    let at = person.window.get_by_label("Video").rect().center();
+    person.click_at(at);
+}
+
+/// Neither the place nor the time of the others changes when an earlier point is typed.
+#[test]
+fn an_earlier_point_leaves_the_time_of_the_others_alone() {
+    let mut person = open_table(LAPTOP);
+    for _ in 0..9 {
+        person.press_with(Modifiers::SHIFT, Key::ArrowDown);
+    }
+    person.press(Key::Delete);
+    person.press(Key::Enter);
+    let time = |person: &Person<'_>, frame: usize| {
+        let rows = &person.session().analysis().rows;
+        rows.iter()
+            .find(|row| row.frame == frame)
+            .unwrap()
+            .state
+            .time
+    };
+    let before = [10, 20].map(|frame| time(&person, frame));
+    assert_eq!(before[0], 0.0);
+    // Its frame has no row, so the video leads there.
+    leave_the_table(&mut person);
+    for _ in 0..5 {
+        person.press(Key::ArrowRight);
+    }
+    assert_eq!(person.session().frame(), 5);
+    choose(&mut person, "Type the position at frame 5");
+    for text in ["0.1", "0.1"] {
+        person.press_with(Modifiers::COMMAND, Key::A);
+        person.type_text(text);
+        person.press(Key::Tab);
+    }
+    person.click("Place it here");
+    assert!(person.session().object().marks.contains_key(&5));
+    assert_eq!([10, 20].map(|frame| time(&person, frame)), before);
+    assert!(time(&person, 5) < 0.0);
+    person.press_with(Modifiers::COMMAND, Key::Z);
+    assert!(!person.session().has_own_time_zero());
+}
+
+/// While rows are chosen, the keys are about them.
+#[test]
+fn the_keys_stay_with_the_rows() {
+    for size in SIZES {
+        let mut person = open_table(size);
+        let before = person.session().project().clone();
+        person.press_with(Modifiers::SHIFT, Key::ArrowDown);
+        person.press_with(Modifiers::SHIFT, Key::ArrowDown);
+        person.click("Copy 3 rows");
+        // No key reaches the video through an open menu.
+        for key in [Key::PageDown, Key::End] {
+            person.press(key);
+            assert_eq!(person.session().frame(), 0, "{key:?} at {size}");
+        }
+        person.click("With points, as in 9.81");
+        person.press(Key::Delete);
+        assert!(person.sees("Delete 3 points?"), "at {size}");
+        assert_eq!(person.session().project(), &before);
+        person.press(Key::Escape);
+        // The words above the rows are part of the table too.
+        let above = person.find("Columns") + Vec2::new(0.0, 30.0);
+        person.click_at(above);
+        person.press(Key::Space);
+        assert!(!person.session().is_playing(), "at {size}");
+        person.press_with(Modifiers::SHIFT, Key::ArrowDown);
+        assert_eq!(person.session().frame(), 0);
+        // Not even a click on the video changes what Delete is about.
+        person.click("Notes");
+        person.click("Notes");
+        person.press(Key::Delete);
+        assert!(person.sees("Delete "), "at {size}");
+        assert_eq!(person.session().project(), &before);
+    }
+}
+
+#[test]
+fn a_form_that_undo_has_closed_stays_closed() {
+    let mut person = open_table(LAPTOP);
+    choose(&mut person, "Write a note at frame 0");
+    person.type_text("here");
+    person.press(Key::Enter);
+    choose(&mut person, "Move the point");
+    leave_the_box(&mut person, "Move 1 point");
+    person.press_with(Modifiers::COMMAND, Key::Z);
+    person.press_with(Modifiers::COMMAND, Key::Y);
+    person.window.run_steps(5);
+    assert!(!person.sees("Each moves by this much"));
+}
+
+/// A click beside the rows takes the keyboard from them, but they still show as chosen.
+#[test]
+fn nothing_is_deleted_unasked_while_rows_are_chosen() {
+    for size in SIZES {
+        for beside in [false, true] {
+            let mut person = open_table(size);
+            let before = person.session().project().clone();
+            person.press_with(Modifiers::SHIFT, Key::ArrowDown);
+            person.press_with(Modifiers::SHIFT, Key::ArrowDown);
+            if beside {
+                let at = person.find("Columns") + Vec2::new(0.0, 30.0);
+                person.click_at(at);
+            } else {
+                leave_the_table(&mut person);
+            }
+            person.press(Key::Delete);
+            assert_eq!(person.session().project(), &before, "at {size}");
+            assert!(person.sees("Delete 3 points?"), "at {size}");
+        }
+    }
+}

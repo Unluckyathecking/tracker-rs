@@ -176,6 +176,27 @@ impl TrackedObject {
         self.to_check.insert(frame);
     }
 
+    /// Take away a place, and what was said about it alone.
+    pub fn take_away(&mut self, frame: usize) {
+        self.marks.remove(&frame);
+        self.moved_together.remove(&frame);
+    }
+
+    /// Whether the user put the object here, and following has to leave it. One that was only
+    /// moved together with others, and is still to be checked, is as doubtful as before.
+    pub fn is_corrected(&self, frame: usize) -> bool {
+        let by_hand = self.marks.get(&frame).is_some_and(|m| m.run.is_none());
+        by_hand && !(self.moved_together.contains(&frame) && self.is_to_check(frame))
+    }
+
+    /// Take away what following found in these frames, and keep what the user corrected.
+    pub fn drop_followed(&mut self, is_wanted: impl Fn(usize) -> bool) {
+        let frames = self.marks.keys().copied();
+        let wrong = frames.filter(|frame| is_wanted(*frame) && !self.is_corrected(*frame));
+        let wrong: Vec<usize> = wrong.collect();
+        wrong.into_iter().for_each(|frame| self.take_away(frame));
+    }
+
     /// Whether a place is still to be checked. Files can name frames without one.
     pub(crate) fn is_to_check(&self, frame: usize) -> bool {
         let may_be_wrong = |mark: &Mark| is_followed(mark) || self.moved_together.contains(&frame);
@@ -233,9 +254,10 @@ impl Project {
 
     /// The user has looked at these places and they are right.
     pub fn confirm(&mut self, object: usize, frames: &[usize]) {
-        let to_check = &mut self.objects[object].to_check;
+        let object = &mut self.objects[object];
         for frame in frames {
-            to_check.remove(frame);
+            object.to_check.remove(frame);
+            object.moved_together.remove(frame);
         }
     }
 

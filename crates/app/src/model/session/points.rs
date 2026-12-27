@@ -64,43 +64,50 @@ impl Session {
         Ok(())
     }
 
-    /// Where the point in a frame is, to begin typing with. Without one there is only the
-    /// error of a hand.
+    /// Where the point in a frame is, to begin typing with. A ± is there only if a larger one
+    /// than that of a hand was given to the point, as that of a hand is not the same
+    /// everywhere: see [`Self::hand_at`].
     pub fn placing(&self, frame: usize) -> Placing {
         let Ok(mapping) = self.project().mapping() else {
             return Placing::default();
         };
-        let mark = self.object().marks.get(&frame);
-        let at = mark.map_or_else(|| self.middle(), |mark| mark.pixel);
-        let least = self.half_of_hand(&mapping, at);
-        // One typed before may be larger.
-        let own = mark.filter(|mark| mark.run.is_none());
-        let own = own.map_or(0.0, |mark| half(mapping.covariance(at, mark.cov)));
-        let half = if own > 1.01 * least { own } else { least };
-        let places = places_for(half);
-        let Some(mark) = mark else {
-            return Placing {
-                half: rounded_up(half),
-                ..Placing::default()
-            };
+        let Some(mark) = self.object().marks.get(&frame) else {
+            return Placing::default();
         };
+        let least = self.half_of_hand(&mapping, mark.pixel);
+        let own = half(mapping.covariance(mark.pixel, mark.cov));
+        let is_own = mark.run.is_none() && own > 1.01 * least;
+        let half = if is_own { own } else { least };
         let place = mapping.to_world(mark.pixel);
         // One digit more than the error, so that typing the same again moves nothing.
-        let text = |number: f64| plain(number, places + 1);
+        let text = |number: f64| plain(number, places_for(half) + 1);
         Placing {
             x: text(place.x),
             y: text(place.y),
-            half: rounded_up(half),
+            half: if is_own {
+                rounded_up(half)
+            } else {
+                String::new()
+            },
         }
     }
 
-    /// Put the object at a typed place in the frame on show. Says what came of it, or what is
+    /// The ± of a hand at the place typed, which it gets if no other is typed.
+    pub fn hand_at(&self, typed: &Placing) -> Option<String> {
+        let mapping = self.project().mapping().ok()?;
+        let unit = self.project().calibration.unit();
+        let x = read_number(&typed.x, "x", unit).ok()?;
+        let y = read_number(&typed.y, "y", unit).ok()?;
+        let pixel = self.pixel_of(&mapping, Point::new(x, y)).ok()?;
+        Some(rounded_up(self.half_of_hand(&mapping, pixel)))
+    }
+
+    /// Put the object at a typed place in a frame. Says what came of it, or what is
     /// wrong with what was typed.
-    pub fn place_as_typed(&mut self, typed: &Placing) -> Result<String, String> {
+    pub fn place_as_typed(&mut self, frame: usize, typed: &Placing) -> Result<String, String> {
         if !self.is_settled() {
             return Err(WAIT.into());
         }
-        let frame = self.frame;
         if !self.uses(frame) {
             return Err(format!("Frame {frame} is not in the part you use."));
         }
@@ -140,7 +147,7 @@ impl Session {
             }
         }
         let object = self.object;
-        let keeps_zero = self.change_points("typing a position", |p| p.put(object, frame, mark))?;
+        let zero_stays = self.change_points("typing a position", |p| p.put(object, frame, mark))?;
         self.found_nothing = false;
         if is_new {
             self.trouble = None;
@@ -153,9 +160,7 @@ impl Session {
                 " Its ± is {least} {shown_unit}, as nobody places a point better than that here."
             );
         }
-        if keeps_zero {
-            told += ZERO_STAYS;
-        }
+        told += zero_stays;
         if self.object().left_out.contains(&frame) {
             told += " It is still left out of the results.";
         }
@@ -185,7 +190,7 @@ impl Session {
         self.edit("deleting points", |p| {
             let object = &mut p.objects[object];
             for frame in &gone {
-                object.marks.remove(frame);
+                object.take_away(*frame);
                 // Or one put here later would not count, and nobody would know why.
                 object.left_out.remove(frame);
             }
@@ -271,7 +276,7 @@ impl Session {
             ));
         }
         let object = self.object;
-        let keeps_zero = self.change_points("moving points", |p| {
+        let zero_stays = self.change_points("moving points", |p| {
             p.move_together(object, moved.into_iter().flatten());
         })?;
         let mut told = match frames.len() {
@@ -283,9 +288,7 @@ impl Session {
             // Nobody has looked at each of them.
             told += " Those that were to be checked still are.";
         }
-        if keeps_zero {
-            told += ZERO_STAYS;
-        }
+        told += zero_stays;
         Ok(told)
     }
 
@@ -297,24 +300,36 @@ impl Session {
     }
 
     /// Change points to places that were typed along the axes. If zero went by one of them, it
-    /// stays where it is, as the numbers would not be those typed otherwise. Returns whether
-    /// that was needed.
+    /// stays where it is, in place and in time, as the numbers would not be those typed
+    /// otherwise, and those of all others would change. Returns what to say about that.
     fn change_points(
         &mut self,
         label: &'static str,
         change: impl FnOnce(&mut Project),
-    ) -> Result<bool, String> {
-        let zero = self.project().zero().place;
+    ) -> Result<&'static str, String> {
+        let zero = self.project().zero();
+        // Before there is any point, no time counts from one.
+        let objects = self.project().objects.iter();
+        let has_times = objects.flat_map(|object| object.marks.keys()).count() > 0;
         let mut changed = self.project().clone();
         change(&mut changed);
-        let moves_zero = changed.zero().place != zero;
-        if moves_zero {
-            changed.calibration.origin = Some(zero);
+        let now = changed.zero();
+        let (place, time) = (now.place != zero.place, now.time != zero.time && has_times);
+        if place {
+            changed.calibration.origin = Some(zero.place);
+        }
+        if time {
+            changed.time_origin = Some(zero.time);
         }
         changed.mapping().map_err(|why| why.to_string())?;
         self.pause();
         self.edit(label, |p| *p = changed);
-        Ok(moves_zero)
+        Ok(match (place, time) {
+            (false, false) => "",
+            (true, false) => " Zero stays where it was.",
+            (false, true) => " Time still counts from the same moment.",
+            (true, true) => " Zero stays where it was, in place and in time.",
+        })
     }
 
     fn middle(&self) -> Point {
@@ -385,8 +400,6 @@ impl Session {
         })
     }
 }
-
-const ZERO_STAYS: &str = " Zero stays where it was.";
 
 /// The larger of the two along the axes.
 fn half(cov: Cov2) -> f64 {
@@ -476,7 +489,7 @@ mod tests {
         let mut session = throw(&["Ball"]);
         session.show(7);
         let before = session.project().clone();
-        let told = session.place_as_typed(&typed("0,3", "0.25 m", "0.05"));
+        let told = session.place_as_typed(session.frame(), &typed("0,3", "0.25 m", "0.05"));
         let told = told.unwrap();
         assert!(told.contains("frame 7") && told.contains("placed by hand"));
         let [x, y] = shown(&session, 7);
@@ -500,7 +513,7 @@ mod tests {
         for half in ["0", "0.000001", ""] {
             let mut session = throw(&["Ball"]);
             session.show(7);
-            let told = session.place_as_typed(&typed("0.3", "0.25", half));
+            let told = session.place_as_typed(session.frame(), &typed("0.3", "0.25", half));
             let told = told.unwrap();
             assert_eq!(
                 told.contains("Its ± is 0.016 m"),
@@ -526,7 +539,9 @@ mod tests {
         ];
         let before = session.project().clone();
         for (x, y, half, why) in all {
-            let told = session.place_as_typed(&typed(x, y, half)).unwrap_err();
+            let told = session
+                .place_as_typed(session.frame(), &typed(x, y, half))
+                .unwrap_err();
             assert!(told.contains(why), "{x} {y} {half}: {told}");
         }
         assert_eq!(session.project(), &before);
@@ -541,7 +556,10 @@ mod tests {
             session.show(frame);
             let start = session.placing(frame);
             let before = session.object().marks[&frame].pixel;
-            assert!(session.place_as_typed(&start).is_ok(), "{start:?}");
+            assert!(
+                session.place_as_typed(session.frame(), &start).is_ok(),
+                "{start:?}"
+            );
             let after = session.object().marks[&frame].pixel;
             assert!(after.distance(before) < 0.1, "{before:?} {after:?}");
             assert_eq!(session.placing(frame), start);
@@ -549,11 +567,13 @@ mod tests {
         // A larger one that was typed comes back.
         session.show(7);
         let wide = typed("0.3", "0.25", "0.05");
-        session.place_as_typed(&wide).unwrap();
+        session.place_as_typed(session.frame(), &wide).unwrap();
         assert_eq!(session.placing(7).half, "0.050");
-        // Without a point there is only the error to begin with.
-        let start = session.placing(30);
-        assert!(start.x.is_empty() && start.half == "0.016", "{start:?}");
+        // Without a point there is nothing to begin with.
+        assert_eq!(session.placing(30), Placing::default());
+        let at = typed("0.3", "0.25", "");
+        assert_eq!(session.hand_at(&at).as_deref(), Some("0.016"));
+        assert_eq!(session.hand_at(&typed("", "0.25", "")), None);
     }
 
     #[test]
@@ -561,7 +581,9 @@ mod tests {
         let mut session = throw(&["Red", "Blue"]);
         let before: Vec<_> = [5, 9].map(|frame| shown(&session, frame)[0].0).into();
         session.show(0);
-        let told = session.place_as_typed(&typed("0.1", "0", "")).unwrap();
+        let told = session
+            .place_as_typed(session.frame(), &typed("0.1", "0", ""))
+            .unwrap();
         assert!(told.contains("Zero stays"), "{told}");
         assert!((shown(&session, 0)[0].0 - 0.1).abs() < 1e-9);
         let after: Vec<_> = [5, 9].map(|frame| shown(&session, frame)[0].0).into();
@@ -581,7 +603,9 @@ mod tests {
     fn a_new_point_can_be_typed_but_only_in_the_part_used() {
         let mut session = throw(&["Ball"]);
         session.show(30);
-        session.place_as_typed(&typed("0.5", "0.5", "0.1")).unwrap();
+        session
+            .place_as_typed(session.frame(), &typed("0.5", "0.5", "0.1"))
+            .unwrap();
         assert_eq!(session.object().marks[&30].time, 0.5);
         session.undo();
         assert!(!session.object().marks.contains_key(&30));
@@ -593,7 +617,7 @@ mod tests {
             });
         });
         session.show(30);
-        let why = session.place_as_typed(&typed("0.5", "0.5", "0.1"));
+        let why = session.place_as_typed(session.frame(), &typed("0.5", "0.5", "0.1"));
         assert!(why.unwrap_err().contains("not in the part you use"));
     }
 
@@ -622,15 +646,62 @@ mod tests {
             session.show(7);
             let at = shown(&session, 7);
             let [x, y] = at.map(|(value, _)| format!("{:.4}", value + 0.05));
-            session.place_as_typed(&typed(&x, &y, "0.2")).unwrap();
+            session
+                .place_as_typed(session.frame(), &typed(&x, &y, "0.2"))
+                .unwrap();
             for (now, before) in shown(&session, 7).iter().zip(at) {
                 assert!((now.0 - before.0 - 0.05).abs() < 1e-3, "{now:?} {before:?}");
                 assert!(now.1 > 0.19, "{now:?}");
             }
             session.project().to_bytes().unwrap();
             // Far beyond the horizon there is nothing.
-            assert!(session.place_as_typed(&typed("-900", "9000", "")).is_err());
+            assert!(
+                session
+                    .place_as_typed(session.frame(), &typed("-900", "9000", ""))
+                    .is_err()
+            );
         }
+    }
+
+    /// With a tilted camera the error of a hand is larger far away. What is offered near the
+    /// camera must not count as typed for a place far from it.
+    #[test]
+    fn an_untouched_error_is_that_of_the_new_place() {
+        let mut session = throw(&["Ball"]);
+        let corners = [
+            (100.0, 420.0),
+            (540.0, 420.0),
+            (380.0, 120.0),
+            (260.0, 120.0),
+        ];
+        session.edit("", |p| {
+            p.calibration.scale = Some(Scale::Rectangle {
+                corners: corners.map(|(x, y)| Point::new(x, y)),
+                width: 2.0,
+                height: 6.0,
+            });
+        });
+        let mapping = session.project().mapping().unwrap();
+        let (near, far) = (Point::new(320.0, 410.0), Point::new(320.0, 130.0));
+        for (from, to) in [(far, near), (near, far)] {
+            session.edit("", |p| p.put(0, 7, Mark::by_hand(7.0 / 60.0, from, 12.0)));
+            let mut form = session.placing(7);
+            assert_eq!(form.half, "");
+            let at = mapping.to_world(to);
+            (form.x, form.y) = (format!("{:.6}", at.x), format!("{:.6}", at.y));
+            session.place_as_typed(7, &form).unwrap();
+            let mark = session.object().marks[&7];
+            assert_eq!(mark, Mark::by_hand(mark.time, mark.pixel, 12.0));
+        }
+    }
+
+    #[test]
+    fn the_first_point_of_all_starts_the_time() {
+        let mut session = throw(&["Ball"]);
+        session.delete_points(&frames(0..20));
+        let told = session.place_as_typed(10, &typed("0.5", "0.5", ""));
+        assert!(!told.unwrap().contains("moment"));
+        assert!(!session.has_own_time_zero());
     }
 
     #[test]
@@ -688,7 +759,9 @@ mod tests {
 
         // One with a larger error than a hand keeps it.
         session.show(9);
-        session.place_as_typed(&typed("0.3", "0.3", "0.1")).unwrap();
+        session
+            .place_as_typed(session.frame(), &typed("0.3", "0.3", "0.1"))
+            .unwrap();
         let own = session.object().marks[&9].cov;
         session
             .shift_points(&frames(5..10), ["0.1", "-0.2"])
@@ -732,7 +805,7 @@ mod tests {
         session.confirm();
         session.show(to_check[1]);
         let same = session.placing(to_check[1]);
-        session.place_as_typed(&same).unwrap();
+        session.place_as_typed(session.frame(), &same).unwrap();
         assert_eq!(session.to_check(), to_check[2..]);
     }
 
@@ -745,7 +818,11 @@ mod tests {
         let before = session.project().clone();
         let some = frames(0..5);
         assert!(session.write_note(3, "now").is_err());
-        assert!(session.place_as_typed(&typed("0", "0", "")).is_err());
+        assert!(
+            session
+                .place_as_typed(session.frame(), &typed("0", "0", ""))
+                .is_err()
+        );
         assert!(session.shift_points(&some, ["0.1", "0"]).is_err());
         assert_eq!(session.delete_points(&some), 0);
         assert_eq!(session.leave_out(&some, true), 0);

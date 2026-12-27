@@ -77,7 +77,17 @@ impl Edits {
         self.told = Some((session.revision(), told));
     }
 
-    fn open(&mut self, session: &Session, form: Form) {
+    /// Whether a form is open, also one that is drawn from the next drawing on.
+    pub fn is_open(&self) -> bool {
+        self.form.is_some()
+    }
+
+    fn open(&mut self, session: &mut Session, form: Form) {
+        // What it says about a frame has to stay true of the one on show.
+        session.pause();
+        if let Form::Note { frame, .. } | Form::Place { frame, .. } = &form {
+            session.show(*frame);
+        }
         self.form = Some(Open {
             revision: session.revision(),
             object: session.chosen_object().number,
@@ -88,7 +98,7 @@ impl Edits {
     }
 
     /// Ask before the points in these frames go, if there are any.
-    pub fn ask_to_delete(&mut self, session: &Session, frames: BTreeSet<usize>) {
+    pub fn ask_to_delete(&mut self, session: &mut Session, frames: BTreeSet<usize>) {
         if session.is_settled() && session.among(&frames).points > 0 {
             self.open(session, Form::Delete { frames });
         }
@@ -166,11 +176,12 @@ impl Edits {
             return Some(Done::Points(frames));
         }
         let now = (session.revision(), session.chosen_object().number);
-        // After an undo its numbers would be about something else.
-        let is_same = |open: &mut Open| (open.revision, open.object) == now;
-        let mut open = self
-            .form
-            .take_if(|open| is_same(open) && session.is_settled())?;
+        let mut open = self.form.take()?;
+        if (open.revision, open.object) != now || !session.is_settled() {
+            // After an undo its numbers are about something else, and a redo must not bring
+            // it back.
+            return Some(Done::Nothing);
+        }
         let frame = Frame::popup(&ctx.global_style()).inner_margin(16);
         let modal = Modal::new(Id::unique("change in the table")).frame(frame);
         let response = modal.show(ctx, |ui| {
@@ -200,7 +211,7 @@ impl Edits {
             }
             Form::Place { frame, typed } => {
                 let frames = BTreeSet::from([*frame]);
-                let told = session.place_as_typed(typed);
+                let told = session.place_as_typed(*frame, typed);
                 told.map(|told| (Some(told), Done::Points(frames)))
             }
             Form::Shift { frames, by: [x, y] } => {
@@ -270,11 +281,13 @@ impl Open {
             }
             Form::Place { frame, typed } => {
                 ui.heading(format!("Position{of} at frame {frame}"));
+                let hint = session.hand_at(typed).unwrap_or_default();
                 let Placing { x, y, half } = typed;
-                let fields = [("x", x), ("y", y), ("±", half)];
+                let fields = [("x", x, ""), ("y", y, ""), ("±", half, hint.as_str())];
                 let is_entered = numbers(ui, fields, &unit, is_new);
                 ui.label(small(
-                    "It then counts as placed by hand. 19 of 20 such points should lie within ±.",
+                    "It then counts as placed by hand. 19 of 20 such points should lie within ±. Leave \
+                     ± empty for the error of a click.",
                 ));
                 ("Place it here", is_entered)
             }
@@ -284,7 +297,7 @@ impl Open {
                     1 => format!("Move 1 point{of}"),
                     n => format!("Move {n} points{of}"),
                 });
-                let is_entered = numbers(ui, [("x", x), ("y", y)], &unit, is_new);
+                let is_entered = numbers(ui, [("x", x, ""), ("y", y, "")], &unit, is_new);
                 ui.label(small(
                     "Each moves by this much along the axes, and then counts as placed by hand.",
                 ));
@@ -334,18 +347,19 @@ fn is_entered(ui: &Ui, field: &Response) -> bool {
     field.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter))
 }
 
-/// A box for each number, with its unit. Returns whether Enter was pressed in one.
+/// A box for each number, with its unit and what counts if it is left empty. Returns whether Enter was pressed in one.
 fn numbers<const N: usize>(
     ui: &mut Ui,
-    fields: [(&str, &mut String); N],
+    fields: [(&str, &mut String, &str); N],
     unit: &str,
     is_new: bool,
 ) -> bool {
     let mut is_any = false;
     Grid::new("numbers").show(ui, |ui| {
-        for (at, (name, text)) in fields.into_iter().enumerate() {
+        for (at, (name, text, hint)) in fields.into_iter().enumerate() {
             ui.label(name);
             let field = TextEdit::singleline(text)
+                .hint_text(hint)
                 .char_limit(LONGEST_NUMBER)
                 .desired_width(110.0);
             // A grid gives no more room than it had before, so ask for it.
