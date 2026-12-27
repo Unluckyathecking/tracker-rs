@@ -376,7 +376,8 @@ fn each_graph_has_its_own_equation() {
     let (g, half, unit) = number(&person, "g");
     assert!((g - 9.81).abs() < half, "{g} ± {half}");
     assert_eq!(unit, "m s⁻²");
-    assert!(says(&person, "Neighbouring speeds"));
+    assert!(says(&person, "Each ± is rough here"));
+    assert!(!says(&person, "uncertainty may be too small"));
     let of: Vec<String> = saved(&person).into_iter().map(|one| one.of).collect();
     assert_eq!(of, ["y", "vy"]);
     draw(&mut person, Kind::Position, Way::Up);
@@ -436,6 +437,30 @@ fn escape_keeps_what_was_typed() {
     // Nothing half done comes back.
     take_tool(&mut person);
     number(&person, "g");
+}
+
+/// One bracket missing is not a reason to type all of it again.
+#[test]
+fn escape_keeps_what_was_refused() {
+    let mut person = Person::at(LAPTOP);
+    graph_the_sample(&mut person);
+    draw(&mut person, Kind::Position, Way::Up);
+    take_tool(&mut person);
+    person.tab_to("y =");
+    person.type_text("h + u*(t");
+    for _ in 0..2 {
+        person.press(Key::Escape);
+    }
+    assert_eq!(person.session().aim(), Aim::Nothing);
+    assert!(saved(&person).is_empty());
+    take_tool(&mut person);
+    assert!(says(&person, "This bracket is never closed."));
+    person.tab_to("y =");
+    person.press(Key::End);
+    person.type_text(" - t^2)");
+    person.press(Key::Enter);
+    wait_for_fit(&mut person);
+    assert_eq!(saved(&person)[0].equation, "h + u*(t - t^2)");
 }
 
 #[test]

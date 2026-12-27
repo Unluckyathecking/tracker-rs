@@ -32,6 +32,22 @@ pub struct Points {
     pub(crate) powers: Powers,
 }
 
+impl Points {
+    /// Whether all that is known of them can be used.
+    pub fn check(&self) -> Result<(), CustomError> {
+        let drifts = self.together.iter().flat_map(|run| &run.drift);
+        let shared = self.shared.iter().flatten().flatten();
+        if !shared.chain(drifts).all(|moved| moved.is_finite()) {
+            return Err(CustomError::UnclearScale);
+        }
+        // That there are none is told with how many it takes.
+        match &self.runs.concat()[..] {
+            [] => Ok(()),
+            data => check(data, &[], 0),
+        }
+    }
+}
+
 /// A typed curve that was fitted to the points of a graph.
 #[derive(Clone, Debug)]
 pub struct PointsFit {
@@ -67,6 +83,7 @@ pub fn fit_points(
     starts: &[Option<f64>],
     is_wanted: &dyn Fn() -> bool,
 ) -> Result<PointsFit, CustomError> {
+    points.check()?;
     let rest = curve.holding(held)?;
     let count = rest.parameters.len();
     let is_free = |k: &usize| held.get(*k).copied().flatten().is_none();
@@ -259,4 +276,38 @@ fn is_better(new: &Place, old: &Place) -> bool {
         size(new) < size(old) * (1.0 - SAME),
     );
     less.is_lt() || (less.is_eq() && more)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_shared_error_that_nobody_knows_is_refused() {
+        let run: Vec<Datum> = (0..10)
+            .map(|k| Datum {
+                time: f64::from(k),
+                value: f64::from(k * k),
+                sigma: 0.1,
+            })
+            .collect();
+        let mut points = Points {
+            together: vec![Together {
+                drift: vec![0.0; run.len()],
+                ..Together::default()
+            }],
+            shared: vec![vec![vec![0.0; run.len()]]],
+            runs: vec![run],
+            zero: None,
+            is_separate: true,
+            powers: [1.0, 0.0],
+        };
+        let curve = Curve::parse("a + b*t^2", "t").unwrap();
+        let fit = |points: &Points| fit_points(&curve, points, &[None; 2], &[None; 2], &|| true);
+        assert_eq!(points.check(), Ok(()));
+        assert!(fit(&points).is_ok());
+        points.shared[0][0][3] = f64::NAN;
+        assert_eq!(points.check(), Err(CustomError::UnclearScale));
+        assert_eq!(fit(&points).unwrap_err(), CustomError::UnclearScale);
+    }
 }

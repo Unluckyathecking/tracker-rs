@@ -87,6 +87,10 @@ pub enum CustomError {
     TooMuchWork,
     #[error("Point {0} needs a value and an uncertainty above zero.")]
     BadPoint(usize),
+    #[error(
+        "Nobody can tell how far an error in the marks of the scale moves some of these points. Check those marks, or fit another part of the graph."
+    )]
+    UnclearScale,
     #[error("Give a starting value for each of the {0} numbers to find.")]
     BadStart(usize),
     #[error(

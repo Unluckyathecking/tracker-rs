@@ -42,8 +42,11 @@ pub const HELD: &str = "A number that you hold stays as it is if you change the 
 
 pub const RADIANS: &str = "Angles are in radians. For degrees write sin(x*pi/180).";
 
-pub const FROM_SPEEDS: &str = "Neighbouring speeds and accelerations are worked out from the same \
-     points, so the ± is on the wide side. A curve through the positions is surer.";
+/// For speeds and accelerations. Two doubts of the core would say that a ± may be too small,
+/// where it is far more often too wide.
+pub const ROUGH: &str = "Each ± is rough here: it can be more than ten times too wide, or a \
+     little too small if speeds are smoothed over most of the points. For a ± to quote, fit the \
+     positions.";
 
 /// What the core says, in the words that stand on the buttons here.
 pub fn why(error: &CustomError) -> String {
@@ -191,7 +194,12 @@ pub fn remarks(session: &Session, question: &Question, found: &Found) -> Vec<Rem
         },
         false => Remark::warning(text),
     });
-    let of_fit = found.fit.doubts.iter().map(|doubt| {
+    let misses = found.fit.doubts.contains(&Doubt::Misses);
+    let is_of_places = matches!(question.quantity, Quantity::X | Quantity::Y);
+    let rough = (!is_of_places && !misses).then(|| Remark::warning(ROUGH.into()));
+    let is_right =
+        |doubt: &&Doubt| is_of_places || !matches!(doubt, Doubt::Linked | Doubt::TooShort);
+    let of_fit = found.fit.doubts.iter().filter(is_right).map(|doubt| {
         let text = doubt
             .to_string()
             .replace("another curve", "another equation");
@@ -213,6 +221,7 @@ pub fn remarks(session: &Session, question: &Question, found: &Found) -> Vec<Rem
     let notes = of_points.into_iter().chain(notes.cloned());
     let mut all: Vec<Remark> = doubts
         .chain(warnings)
+        .chain(rough)
         .chain(unchecked)
         .chain(distance.clone().map(Remark::warning))
         .chain(notes.map(Remark::warning))
@@ -269,9 +278,6 @@ pub fn about(names: &[String], question: &Question, found: &Found) -> Vec<String
         .any(|word| question.equation.contains(word))
     {
         about.push(RADIANS.into());
-    }
-    if !matches!(question.quantity, Quantity::X | Quantity::Y) {
-        about.push(FROM_SPEEDS.into());
     }
     about
 }

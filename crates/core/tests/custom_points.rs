@@ -305,6 +305,16 @@ fn units_follow_from_the_formula() {
         // Without n, nobody knows what A is in.
         ("A*t^n + c", length, &["?", "", "m"]),
         ("A*t^0.5 + c", length, &["?", "m"]),
+        // The 2 may be per second or not, so A may be a length or a speed.
+        ("A*(1 + 2*t)", length, &["?"]),
+        ("A*(1 + t) + c", length, &["?", "m"]),
+        ("A*(1 + 2*t + 3*t^2) + c", length, &["?", "m"]),
+        ("c + A/(2*t - 1)", length, &["m", "?"]),
+        ("A*exp(1 + 2*t)", length, &["m"]),
+        ("A*(1 + k*t)", length, &["?", "?"]),
+        ("A*(0 + 2*t)", length, &["m/s"]),
+        // But this can only be a time.
+        ("A*sin(w*(t - 0.5)) + c", length, &["m", "1/s", "m"]),
     ] {
         assert_eq!(units(text, of).unwrap(), expected, "{text}");
     }

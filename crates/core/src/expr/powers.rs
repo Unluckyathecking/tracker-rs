@@ -20,6 +20,10 @@ struct Unit {
     value: Option<f64>,
     /// Made of digits alone. Added to something, it is in the unit of that.
     is_plain: bool,
+    /// The time itself, or that from another moment. A plain number taken from it is a time.
+    is_time: bool,
+    /// Whether nobody can tell the unit, as that of `1 + 2*t`: the 2 may be per second or not.
+    is_lost: bool,
 }
 
 impl Unit {
@@ -29,7 +33,14 @@ impl Unit {
             and: [0.0; 2],
             value: None,
             is_plain: false,
+            is_time: false,
+            is_lost: false,
         }
+    }
+
+    /// Whether something that is to be found has a part in it.
+    fn has_unknowns(&self) -> bool {
+        self.of.iter().any(|a| a.abs() > NEAR)
     }
 
     fn plus(&self, by: f64, other: &Self) -> Self {
@@ -44,6 +55,8 @@ impl Unit {
             and: [0, 1].map(|k| sum(&self.and[k], &other.and[k])),
             value: None,
             is_plain: self.is_plain && other.is_plain,
+            is_time: false,
+            is_lost: self.is_lost || other.is_lost,
         }
     }
 
@@ -51,6 +64,7 @@ impl Unit {
         Self {
             of: self.of.iter().map(|a| a * by).collect(),
             and: self.and.map(|a| a * by),
+            is_time: false,
             ..self
         }
     }
@@ -64,13 +78,24 @@ struct Rules {
 
 impl Rules {
     fn no_unit(&mut self, unit: Unit) {
-        if !unit.is_plain {
+        if !unit.is_plain && !unit.is_lost {
             self.all.push(unit);
         }
     }
 
     /// What two things that are added or compared have in common.
     fn same(&mut self, a: Unit, b: Unit) -> Unit {
+        if a.is_lost || b.is_lost {
+            let tells = |unit: &Unit| !unit.is_lost && unit.has_unknowns();
+            let is_lost = !tells(&a) && !tells(&b);
+            let one = if tells(&b) { b } else { a };
+            return Unit {
+                value: None,
+                is_plain: false,
+                is_lost,
+                ..one
+            };
+        }
         let is_plain = a.is_plain && b.is_plain;
         if !a.is_plain && !b.is_plain {
             self.all.push(a.plus(-1.0, &b));
@@ -80,6 +105,22 @@ impl Rules {
             value: None,
             is_plain,
             ..one
+        }
+    }
+
+    /// A sum. A plain number beside something in a unit of time has a unit that nobody wrote
+    /// down, or a number in the other part has one.
+    fn sum(&mut self, a: Unit, b: Unit) -> Unit {
+        let is_number = |unit: &Unit| unit.is_plain && unit.value != Some(0.0);
+        let is_of_time = |unit: &Unit| {
+            !unit.is_plain && !unit.has_unknowns() && unit.and.iter().any(|a| a.abs() > NEAR)
+        };
+        let is_unclear =
+            is_number(&a) && is_of_time(&b) || is_number(&b) && is_of_time(&a) && !a.is_time;
+        let sum = self.same(a, b);
+        Unit {
+            is_lost: sum.is_lost || is_unclear,
+            ..sum
         }
     }
 
@@ -128,6 +169,9 @@ impl Expr {
     /// None for one that could have any. `values` holds the numbers that are known, which
     /// tells what a power of them does.
     ///
+    /// None as well where a plain number is added to a time, as for the A of `A*(1 + 2*t)`. Only
+    /// `t - 0.5` is clear, as it can but be a time.
+    ///
     /// None at all if there is no such set of units, as for `4.9*t^2` when that is a length:
     /// the 4.9 has a unit of its own there, which a formula doesn't say.
     pub fn powers(
@@ -161,6 +205,7 @@ impl Expr {
                 },
                 Op::Name(0) => Unit {
                     and: first,
+                    is_time: true,
                     ..none.clone()
                 },
                 Op::Name(k) => Unit {
@@ -178,8 +223,8 @@ impl Expr {
                     let (b, a) = (pop(), pop());
                     let value = a.value.zip(b.value);
                     let (unit, value) = match step {
-                        Op::Add => (rules.same(a, b), value.map(|(a, b)| a + b)),
-                        Op::Subtract => (rules.same(a, b), value.map(|(a, b)| a - b)),
+                        Op::Add => (rules.sum(a, b), value.map(|(a, b)| a + b)),
+                        Op::Subtract => (rules.sum(a, b), value.map(|(a, b)| a - b)),
                         Op::Multiply => (a.plus(1.0, &b), value.map(|(a, b)| a * b)),
                         _ => (a.plus(-1.0, &b), value.map(|(a, b)| a / b)),
                     };
@@ -193,7 +238,7 @@ impl Expr {
                 Op::Choose => {
                     let (no, yes, test) = (pop(), pop(), pop());
                     rules.no_unit(test);
-                    rules.same(yes, no)
+                    rules.sum(yes, no)
                 }
                 Op::Power => {
                     let (power, base) = (pop(), pop());

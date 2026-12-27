@@ -174,8 +174,8 @@ impl Plugin for OwnCurve {
     fn leave(&mut self, session: &mut Session) {
         // Escape and a click elsewhere come here before the box says that it is left.
         self.keep_part(session);
+        // An equation that was refused stays in its box, for when somebody comes back to it.
         self.take(session);
-        self.equation = None;
         self.part = None;
         self.problem = None;
         // For the line that stays.

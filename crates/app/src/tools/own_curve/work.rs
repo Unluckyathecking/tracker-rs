@@ -31,7 +31,8 @@ pub struct Question {
 #[derive(Clone, Debug)]
 pub struct Found {
     pub fit: PointsFit,
-    /// Along the curve, over the points that it was fitted to.
+    /// Along the curve, over the points that it was fitted to. The line is broken where the
+    /// equation has no value.
     pub line: Vec<[f64; 2]>,
 }
 
@@ -64,11 +65,14 @@ impl Question {
             let said = names.map(|name| typed.constant(name).filter(|c| c.is_held == is_held));
             said.map(|constant| constant.map(|c| c.value)).collect()
         };
+        let points = analysis.points(quantity, between);
+        // With a number that is none, a question would never be the same as itself.
+        points.check().map_err(|why| words::why(&why))?;
         Ok(Self {
             equation: typed.equation.clone(),
             held: said(true),
             starts: said(false),
-            points: analysis.points(quantity, between),
+            points,
             quantity,
             length: analysis.unit.clone(),
             between,
@@ -96,7 +100,80 @@ impl Question {
             let t = from + (to - from) * k as f64 / (PLACES - 1) as f64;
             [t, curve.at(&values, t)]
         });
-        let line = line.filter(|[_, value]| value.is_finite()).collect();
-        Ok(Found { fit, line })
+        Ok(Found {
+            fit,
+            line: line.collect(),
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::model;
+    use super::*;
+    use crate::model::testing::followed;
+    use crate::model::{Kind, Way};
+    use tracker_core::fit::Doubt;
+    use tracker_core::geom::Point;
+
+    /// An object thrown upwards.
+    fn thrown() -> Session {
+        let mut session = followed(0..0);
+        session.draw_line(Point::new(50.0, 100.0), Point::new(50.0, 300.0));
+        session.length_text = "2".into();
+        session.set_length();
+        session
+    }
+
+    fn found(session: &mut Session, equation: &str, part: Option<Part>) -> (Question, Found) {
+        model::write(session, equation, part).unwrap();
+        let typed = model::typed(session).unwrap();
+        let curve = model::parse(equation).unwrap();
+        let question = Question::of(session, &typed, &curve, part).unwrap();
+        let found = question.answer(&|| true).unwrap();
+        (question, found)
+    }
+
+    #[test]
+    fn the_line_is_broken_where_the_equation_has_no_value() {
+        let mut session = thrown();
+        session.draw(Kind::Position, Way::Up);
+        let rows = &session.analysis().rows;
+        let [a, b] = [30, 31].map(|k| rows[k].state.time);
+        let (middle, half) = ((a + b) / 2.0, (b - a) / 4.0);
+        // It has one at every point, but not between these two.
+        let equation = format!("h + u*t - g*t^2/2 + 0*ln(abs(t - {middle}) - {half})");
+        let (_, found) = found(&mut session, &equation, None);
+        let has_value = |[t, value]: &[f64; 2]| ((t - middle).abs() > half) == value.is_finite();
+        assert_eq!(found.line.len(), PLACES);
+        assert!(found.line.iter().all(has_value));
+        let gap = found.line.iter().filter(|p| !p[1].is_finite());
+        assert!(gap.count() > 0);
+    }
+
+    /// The core doubts that the ± is large enough, which is not what is wrong with it.
+    #[test]
+    fn speeds_get_one_piece_of_advice_on_their_uncertainties() {
+        let mut session = thrown();
+        session.draw(Kind::Velocity, Way::Up);
+        let part = Some(Part::between(5, 25));
+        let (question, speeds) = found(&mut session, "u - g*t", part);
+        let is_small = |doubt: &Doubt| matches!(doubt, Doubt::Linked | Doubt::TooShort);
+        assert!(
+            speeds.fit.doubts.iter().any(is_small),
+            "{:?}",
+            speeds.fit.doubts
+        );
+        let remarks = words::remarks(&session, &question, &speeds);
+        assert_eq!(remarks[0].text, words::ROUGH);
+        let is_other = |text: &str| text.contains("uncertainty may be too small");
+        assert!(!remarks.iter().any(|remark| is_other(&remark.text)));
+
+        // Without a ±, there is nothing to say of it.
+        let (question, wrong) = found(&mut session, "u + 0*t", None);
+        assert!(wrong.fit.doubts.contains(&Doubt::Misses));
+        let remarks = words::remarks(&session, &question, &wrong);
+        assert!(remarks[0].text.starts_with("The curve misses the points"));
+        assert!(!remarks.iter().any(|remark| remark.text == words::ROUGH));
     }
 }
