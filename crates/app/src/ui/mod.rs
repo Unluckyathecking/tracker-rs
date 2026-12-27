@@ -21,6 +21,7 @@ mod looks;
 mod objects;
 mod on_graph;
 mod overlay;
+mod playing;
 mod plugin;
 mod prompt;
 mod question;
@@ -43,6 +44,7 @@ mod video;
 mod view;
 mod welcome;
 mod widgets;
+mod zoom;
 
 // What a tool is, and all that tools may use from here besides `theme`. Keep it small.
 pub use canvas::{Canvas, Grip};
@@ -61,7 +63,11 @@ use crate::model::{Aim, Desk, Engine, Painted, Pictures, Session, Step, Tool};
 use dialogs::Dialog;
 use eframe::egui::{CentralPanel, Color32, Context, Frame, Panel, Ui};
 use screen::Screen;
+use std::time::Duration;
 use toolbox::Toolbox;
+
+/// For a next frame so late that no time can say it.
+const LONGEST: Duration = Duration::from_secs(3600);
 
 pub struct Window {
     pub desk: Desk,
@@ -72,6 +78,8 @@ pub struct Window {
     tools: Toolbox,
     /// Which opened clip the screen belongs to.
     clip: u64,
+    /// When it was last drawn, on the window's own clock.
+    drawn: Option<f64>,
 }
 
 impl Window {
@@ -85,6 +93,7 @@ impl Window {
             dialog: None,
             tools: Toolbox::new(make),
             clip: 0,
+            drawn: None,
         }
     }
 
@@ -111,12 +120,14 @@ impl Window {
             }
         }
         self.tell_tools();
+        // Also while nothing plays, as the first frame is on show from the drawing in which
+        // it was started.
+        let now = ctx.input(|i| i.time);
+        let seconds = now - self.drawn.replace(now).unwrap_or(now);
         if let Some(session) = self.desk.session_mut()
             && session.is_playing()
         {
-            let seconds = f64::from(ctx.input(|i| i.stable_dt));
             session.tick(seconds, self.screen.is_ready(session.frame()));
-            ctx.request_repaint();
         }
         if let Some(session) = self.desk.session_mut()
             && let Some(job) = session.next_look(&self.pictures)
@@ -133,6 +144,11 @@ impl Window {
                 && let Some(job) = self.pictures.next(session)
             {
                 self.engine.start(job);
+            }
+            if let Some(due) = session.next_due() {
+                let is_late = !self.screen.is_ready(session.frame());
+                let wait = if is_late { 0.0 } else { due };
+                ctx.request_repaint_after(Duration::try_from_secs_f64(wait).unwrap_or(LONGEST));
             }
         }
     }
@@ -152,6 +168,7 @@ impl Window {
         let was_typing = ui.ctx().text_edit_focused();
         self.screen.watch_press(ui.ctx());
         keys::drop_held(ui.ctx());
+        zoom::take_keys(ui.ctx(), &mut self.screen);
         widgets::drop_long_pastes(ui);
         widgets::watch_clicks(ui.ctx());
         if theme::is_short(ui) {
@@ -184,7 +201,7 @@ impl Window {
                 asking::answer(ui.ctx(), session, &self.screen);
             }
             let (dialog, tools) = (&mut self.dialog, &mut self.tools);
-            keys::act(ui.ctx(), &mut self.desk, dialog, tools, &self.screen);
+            keys::act(ui.ctx(), &mut self.desk, dialog, tools, &mut self.screen);
         }
         asking::watch_keyboard(ui.ctx(), &mut self.screen, !asking);
         let is_covered = asking || asking::is_covered(ui.ctx());

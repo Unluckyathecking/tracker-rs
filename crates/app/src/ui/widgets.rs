@@ -2,6 +2,7 @@
 
 use super::signs::{self, Sign};
 use super::theme::{BIG_BUTTON, palette};
+use super::zoom::look_at;
 use eframe::egui::{
     Button, Color32, Context, CursorIcon, Event, EventFilter, FontId, Id, Key, Modifiers, Pos2,
     Rect, Response, RichText, Role, Sense, Stroke, StrokeKind, Ui, Vec2, WidgetInfo, vec2,
@@ -145,6 +146,9 @@ pub fn handle(ui: &Ui, at: Pos2, name: &str, nudge: f32) -> Handle {
     } else if response.has_focus() {
         keep_arrows(ui, id);
         moved = arrows(ui).map(|by| by * nudge);
+        if moved.is_some() || response.gained_focus() {
+            look_at(ui, at);
+        }
     }
     let response = response.on_hover_and_drag_cursor(CursorIcon::Grab);
     Handle {

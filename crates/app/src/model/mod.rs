@@ -38,7 +38,7 @@ pub use length::Unit;
 pub use pictures::Pictures;
 pub use report::{Report, in_short};
 pub use session::{
-    Aim, Corrected, End, Estimated, Estimates, LOOKS, LineBefore, Listed, Painted, Remark, Session,
+    Aim, Corrected, End, Estimated, Estimates, LOOKS, LineBefore, Listed, Pace, Painted, Remark, Session,
     Step, Tool, Trouble,
 };
 pub use words::{

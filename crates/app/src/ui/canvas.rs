@@ -6,7 +6,7 @@ use super::screen::Screen;
 use super::theme::palette;
 use super::view::View;
 use super::widgets::handle;
-use eframe::egui::{Color32, Painter, Pos2, Ui};
+use eframe::egui::{Color32, Painter, Pos2, Rect, Ui, vec2};
 use std::cell::Cell;
 use std::sync::Arc;
 use tracker_core::geom::Point;
@@ -63,7 +63,7 @@ impl Canvas<'_> {
     /// For anything that the rest does not do. It works in points on the screen and
     /// draws nothing outside the picture.
     pub fn painter(&self) -> Painter {
-        self.ui.painter().with_clip_rect(self.view.rect)
+        self.ui.painter().with_clip_rect(self.view.seen)
     }
 
     /// An enlarged look at a place, as there is while aiming a click. For a handle that is
@@ -89,10 +89,36 @@ impl Canvas<'_> {
         outlined(&self.painter(), ends, width, self.colour());
     }
 
-    /// Text on a dark plate, a little above this place and kept inside the picture.
+    /// The whole picture on the screen, also what of it is out of sight. The painter draws
+    /// only in the part that is seen.
+    pub fn whole(&self) -> Rect {
+        self.view.rect
+    }
+
+    /// Whether something at this place on the screen can be seen. The label of what cannot
+    /// would seem to belong to something else.
+    pub fn is_in_sight(&self, at: Pos2) -> bool {
+        self.view.is_in_sight(at)
+    }
+
+    /// Text on a dark plate, a little above this place and kept inside the picture. There is
+    /// none for a place that is out of sight.
     pub fn label(&self, at: Point, text: &str) {
-        let above = self.to_screen(at) - eframe::egui::vec2(0.0, 18.0);
-        plate(&self.painter(), self.view.rect, above, text);
+        self.label_beside(at, at, text);
+    }
+
+    /// The same for something at `what`, with the text above another place.
+    pub fn label_beside(&self, what: Point, at: Point, text: &str) {
+        if self.is_in_sight(self.to_screen(what)) {
+            let above = self.to_screen(at) - vec2(0.0, 18.0);
+            plate(&self.painter(), self.view.seen, above, text);
+        }
+    }
+
+    /// Text at the top of what is seen, which belongs to no place.
+    pub fn note(&self, text: &str) {
+        let seen = self.view.seen;
+        plate(&self.painter(), seen, seen.center_top(), text);
     }
 
     /// How many labels stand beside the points of the object with this number, and how many

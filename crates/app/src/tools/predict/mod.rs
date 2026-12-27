@@ -51,7 +51,7 @@ impl Predict {
 /// behind the camera has none.
 fn trail(canvas: &Canvas<'_>, mapping: &Mapping, places: impl Iterator<Item = Point>) -> Trail {
     let mut parts: Trail = vec![Vec::new()];
-    let picture = canvas.painter().clip_rect();
+    let picture = canvas.whole();
     // A part of a line that ends far away would have dashes without end.
     let near = picture.expand2(picture.size());
     for place in places {

@@ -1,6 +1,6 @@
 //! Moving through the clip.
 
-use super::Session;
+use super::{Lag, Pace, Session};
 use tracker_core::analysis::Row;
 
 impl Session {
@@ -18,12 +18,6 @@ impl Session {
             self.resizing = None;
             self.leave_frame();
         }
-    }
-
-    /// Move by a number of frames, stopping any playback.
-    pub fn step_by(&mut self, frames: isize) {
-        self.pause();
-        self.show(self.frame.saturating_add_signed(frames));
     }
 
     /// Show the tracked frame nearest to a time on the graph.
@@ -74,20 +68,65 @@ impl Session {
                 self.show(start);
             }
             self.playing = Some(self.clip.time(self.frame));
+            self.lag = Lag::default();
         }
     }
 
     /// Move playback on by `seconds`. It waits until the picture asked for is
     /// `ready`, so that a slow computer plays slowly and skips nothing.
     pub fn tick(&mut self, seconds: f64, ready: bool) {
-        let Some(at) = self.playing.filter(|_| ready) else {
+        let (Some(at), Some(due)) = (self.playing, self.next_due()) else {
             return;
         };
-        // After a pause of the whole program, do not leap ahead.
-        let at = at + seconds.clamp(0.0, 0.1);
+        let seconds = seconds.max(0.0);
+        // After a pause of the whole program, do not leap ahead. But the window sleeps until
+        // the next frame is due, and wakes up a little after that.
+        let most = (due + 0.02).max(0.1);
+        let used = if ready { seconds.min(most) } else { 0.0 };
+        self.lag.add(seconds, seconds - used);
+        if !ready {
+            return;
+        }
+        let at = at + used * self.pace.times;
         let shown = self.clip.times.partition_point(|t| *t <= at);
-        let end = self.used_part().1;
+        let (start, end) = self.used_part();
+        if self.pace.is_over_and_over && start < end {
+            let is_over = self.frame >= end && at >= self.end_of(end);
+            let next = shown.saturating_sub(1).max(self.frame).min(end);
+            self.show(if is_over { start } else { next });
+            let begins = self.clip.time(start);
+            self.playing = Some(if is_over { begins } else { at });
+            return;
+        }
         self.show(shown.saturating_sub(1).max(self.frame).min(end));
         self.playing = (self.frame < end).then_some(at);
+    }
+
+    /// In how many seconds there is another frame to show, while playing.
+    pub fn next_due(&self) -> Option<f64> {
+        let (at, end) = (self.playing?, self.used_part().1);
+        let next = if self.frame < end {
+            self.clip.time(self.frame + 1)
+        } else {
+            self.end_of(end)
+        };
+        Some(((next - at) / self.pace.times).max(0.0))
+    }
+
+    /// When this frame has been on show for as long as the one before it.
+    fn end_of(&self, frame: usize) -> f64 {
+        let now = self.clip.time(frame);
+        now + (now - self.clip.time(frame.saturating_sub(1)))
+    }
+
+    pub fn pace(&self) -> Pace {
+        self.pace
+    }
+
+    pub fn set_pace(&mut self, pace: Pace) {
+        if pace != self.pace {
+            self.lag = Lag::default();
+        }
+        self.pace = pace;
     }
 }
