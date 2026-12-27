@@ -18,9 +18,9 @@ pub use centre::{Motion, Reference, centre_of_mass, relative};
 pub use collision::{Collision, Comparison, Restitution, Verdict, collide};
 pub use contact::{Contact, find_contact};
 pub use moments::{Moment, moments};
-pub use path::{PathLength, path_length};
+pub use path::{PathLength, path_length, path_length_followed};
 pub use steady::{Moving, Span, Steady, steady};
-pub use turning::{Turn, Turning, turning};
+pub use turning::{Turn, Turning, turning, turning_followed};
 pub use vectors::{Quantity, Resultant, Vectors, vectors};
 
 use crate::geom::Measured;
