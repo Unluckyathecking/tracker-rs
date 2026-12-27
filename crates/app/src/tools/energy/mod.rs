@@ -52,7 +52,12 @@ impl Energy {
     /// Everything typed so far, with the mass before its ±.
     fn take_all(&mut self, session: &mut Session) {
         self.typed.sort_by_key(|typed| typed.into as u8);
+        let typed = self.typed.len();
         self.typed.retain_mut(|typed| !typed.take(session));
+        // A mass below the old ± is right once the new ± is there.
+        if self.typed.len() < typed {
+            self.typed.retain_mut(|typed| !typed.take(session));
+        }
     }
 
     /// A box that shows what is saved until something is typed.

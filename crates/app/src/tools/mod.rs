@@ -79,7 +79,9 @@
 
 mod any_graph;
 mod bounces;
+mod arrows;
 mod camera;
+mod centre_of_mass;
 mod collisions;
 mod column;
 mod energy;
@@ -94,6 +96,8 @@ mod repeats;
 mod statistics;
 mod table;
 mod tape;
+mod travelled;
+mod turning;
 
 pub use crate::ui::{Canvas, GraphCanvas, GraphLine, Grip, Plugin, Touch, dashed};
 
@@ -103,7 +107,9 @@ pub fn all() -> Vec<Box<dyn Plugin>> {
         // One to a line. This comment keeps them so.
         Box::<bounces::Bounces>::default(),
         Box::<any_graph::AnyGraph>::default(),
+        Box::<arrows::Arrows>::default(),
         Box::<camera::Camera>::default(),
+        Box::<centre_of_mass::CentreOfMass>::default(),
         Box::<collisions::Collisions>::default(),
         Box::<column::CalculatedColumn>::default(),
         Box::<energy::Energy>::default(),
@@ -111,6 +117,7 @@ pub fn all() -> Vec<Box<dyn Plugin>> {
         Box::<frequencies::Frequencies>::default(),
         Box::<gaps::Gaps>::default(),
         Box::<gradient::Gradient>::default(),
+        Box::<travelled::PathTravelled>::default(),
         Box::<predict::Predict>::default(),
         Box::<guide::Guided>::default(),
         Box::<protractor::Protractor>::default(),
@@ -118,6 +125,7 @@ pub fn all() -> Vec<Box<dyn Plugin>> {
         Box::<statistics::Statistics>::default(),
         Box::<table::DataTable>::default(),
         Box::<tape::TapeMeasure>::default(),
+        Box::<turning::Turns>::default(),
     ]
 }
 
