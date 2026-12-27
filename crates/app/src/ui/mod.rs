@@ -45,7 +45,9 @@ pub use on_graph::GraphCanvas;
 pub use plugin::{Plugin, Touch};
 pub use remarks::{Headline, say};
 pub use results::unbroken;
+pub use units::menu as unit_menu;
 pub use widgets::fits;
+pub use widgets::main_button_if;
 
 use crate::model::{Desk, Engine, Pictures, Session, Step};
 use dialogs::Dialog;
