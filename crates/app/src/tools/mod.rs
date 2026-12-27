@@ -77,12 +77,14 @@
 //! [`Work`]: crate::model::Work
 //! [`Column::with_note`]: tracker_core::table::Column::with_note
 
+mod any_graph;
 mod arrows;
 mod camera;
 mod collisions;
 mod column;
 mod energy;
 mod film;
+mod frequencies;
 mod gaps;
 mod gradient;
 mod guide;
@@ -99,12 +101,14 @@ pub use crate::ui::{Canvas, GraphCanvas, GraphLine, Grip, Plugin, Touch, dashed}
 pub fn all() -> Vec<Box<dyn Plugin>> {
     vec![
         // One to a line. This comment keeps them so.
+        Box::<any_graph::AnyGraph>::default(),
         Box::<arrows::Arrows>::default(),
         Box::<camera::Camera>::default(),
         Box::<collisions::Collisions>::default(),
         Box::<column::CalculatedColumn>::default(),
         Box::<energy::Energy>::default(),
         Box::<film::SaveFilm>::default(),
+        Box::<frequencies::Frequencies>::default(),
         Box::<gaps::Gaps>::default(),
         Box::<gradient::Gradient>::default(),
         Box::<predict::Predict>::default(),
