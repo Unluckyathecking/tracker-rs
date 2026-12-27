@@ -34,6 +34,10 @@ const NAMED: f32 = 440.0;
 /// With this much width the buttons for the curves have a label before them.
 const LABELLED: f32 = 290.0;
 
+/// As long as what [`Session::left_out`] mostly says.
+const LEFT_OUT: &str = "The uncertainty does not cover a scale nearer to the camera or further \
+                        away than the object, or a lens that bends the picture.";
+
 const MORE_DETAIL: &str = "More detail";
 
 /// There is `room` for the graph and this. The `names` of several objects have taken some
@@ -42,7 +46,12 @@ pub fn show(ui: &mut Ui, session: &mut Session, screen: &mut Screen, room: f32, 
     let room = room + names;
     let top = ui.cursor().top();
     curves(ui, session);
-    let remarks = session.remarks();
+    // The graph has its place before the first point is marked, with nothing to remark on.
+    let is_early = is_marking(session) && session.analysis().rows.is_empty();
+    let remarks = match is_early {
+        true => Vec::new(),
+        false => session.remarks(),
+    };
     let open = screen.detail.unwrap_or(room > ROOMY);
     // The names of several objects leave no room for all of it. The button gives the rest.
     let in_brief = session.has_several() && screen.detail.is_none();
@@ -131,9 +140,9 @@ pub fn beside_graph(ui: &mut Ui, session: &Session, screen: &Screen) {
     };
     let headline = Headline::new(ui, &remarks, screen.detail == Some(true));
     let to_check = to_check::words_beside_graph(ui, session, screen);
-    // While marking, what comes with a new point would move the video from under the next
-    // click. It is told under the graph instead, or after the last click.
-    if headline.is_none() && to_check.is_none() && !is_marking(session) {
+    // While marking, a remark that comes with a new point would move the video from under the
+    // next click. It is told under the graph instead.
+    if headline.is_none() && to_check.is_none() {
         left_out(ui, session);
     }
     if let Some(headline) = headline {
@@ -149,6 +158,12 @@ pub fn beside_graph(ui: &mut Ui, session: &Session, screen: &Screen) {
 pub fn left_out(ui: &mut Ui, session: &Session) {
     if let Some(told) = session.left_out() {
         say(ui, told, false);
+    } else if is_marking(session) {
+        // It comes with the first point and may not move the video then.
+        ui.scope(|ui| {
+            ui.set_invisible();
+            say(ui, LEFT_OUT, false);
+        });
     }
 }
 

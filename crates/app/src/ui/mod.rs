@@ -219,7 +219,7 @@ impl Window {
                 Panel::bottom("left out")
                     .frame(card)
                     .show(ui, |ui| results::beside_graph(ui, session, &self.screen));
-            } else if theme::is_short(ui) && session.left_out().is_some() && !is_marking(session) {
+            } else if theme::is_short(ui) && (session.left_out().is_some() || is_marking(session)) {
                 let card = Frame::new().fill(theme::palette(ui).panel).inner_margin(4);
                 Panel::bottom("left out")
                     .frame(card)
