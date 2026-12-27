@@ -12,7 +12,7 @@ use super::steady::check_all;
 use super::{Body, BodyError};
 use crate::geom::{Measured, Point};
 use crate::kinematics::{
-    MAX_WINDOW, MIN_WINDOW, Sample, State, Vector, differentiate_with_scatter,
+    MAX_WINDOW, MIN_WINDOW, Sample, State, Vector, differentiate_with_scatter, place_widening,
 };
 use serde::{Deserialize, Serialize};
 use std::cell::OnceCell;
@@ -48,8 +48,29 @@ pub fn path_length(
     window: usize,
     scale_uncertainty: f64,
 ) -> Result<PathLength, BodyError> {
+    path_with(body, window, scale_uncertainty, 1.0)
+}
+
+/// As [`path_length`], for an object that was followed from picture to picture. Neighbouring
+/// places are then off together, which their scatter does not show. That looks like slow
+/// movement, so a movement has to be clearer to count, and every uncertainty is wider.
+pub fn path_length_followed(
+    body: &Body,
+    window: usize,
+    scale_uncertainty: f64,
+) -> Result<PathLength, BodyError> {
+    path_with(body, window, scale_uncertainty, place_widening())
+}
+
+/// `more` is how much further off places and speeds may be than the scatter shows.
+fn path_with(
+    body: &Body,
+    window: usize,
+    scale_uncertainty: f64,
+    more: f64,
+) -> Result<PathLength, BodyError> {
     check_all(std::slice::from_ref(body), scale_uncertainty)?;
-    let walk = Walk::new(&body.track, window);
+    let walk = Walk::new(&body.track, window, more);
     let states = walk.states(0);
     if states.len() < 3 {
         return Err(BodyError::TooFewPoints(body.name.clone()));
@@ -113,28 +134,35 @@ impl Found {
 /// One track with several amounts of smoothing, each worked out when needed.
 struct Walk<'a> {
     track: &'a [Sample],
+    /// How much further off everything may be than the scatter shows.
+    more: f64,
     levels: Vec<(usize, OnceCell<Vec<State>>)>,
 }
 
 impl<'a> Walk<'a> {
-    fn new(track: &'a [Sample], window: usize) -> Self {
+    fn new(track: &'a [Sample], window: usize, more: f64) -> Self {
         let wider = |w: &usize| (*w < MAX_WINDOW).then(|| (w * 3).div_ceil(2).min(MAX_WINDOW));
         let windows = std::iter::successors(Some(window.clamp(MIN_WINDOW, MAX_WINDOW)), wider);
         Self {
             track,
+            more,
             levels: windows.map(|w| (w, OnceCell::new())).collect(),
         }
     }
 
     fn states(&self, level: usize) -> &[State] {
         let (window, states) = &self.levels[level];
-        states.get_or_init(|| differentiate_with_scatter(self.track, *window))
+        states.get_or_init(|| {
+            let states = differentiate_with_scatter(self.track, *window);
+            states.into_iter().map(|s| widened(s, self.more)).collect()
+        })
     }
 
     /// Add the legs between two points.
     fn follow(&self, level: usize, from: usize, to: usize, found: &mut Found) {
         let states = self.states(level);
-        let steps: Vec<Option<(Leg, f64)>> = (from..to).map(|k| step(states, k)).collect();
+        let steps: Vec<Option<(Leg, f64)>> =
+            (from..to).map(|k| step(states, k, self.more)).collect();
         let mut slow_since = None;
         let mut at = from;
         for run in steps.chunk_by(|a, b| a.is_some() == b.is_some()) {
@@ -182,6 +210,20 @@ impl<'a> Walk<'a> {
     }
 }
 
+fn widened(state: State, more: f64) -> State {
+    let wider = |m: Measured| Measured::new(m.value, m.sigma * more);
+    let both = |v: Vector| Vector {
+        x: wider(v.x),
+        y: wider(v.y),
+    };
+    State {
+        time: state.time,
+        position: both(state.position),
+        velocity: state.velocity.map(both),
+        acceleration: state.acceleration.map(both),
+    }
+}
+
 fn dot(a: Point, b: Point) -> f64 {
     a.x * b.x + a.y * b.y
 }
@@ -204,8 +246,8 @@ fn across(direction: Point) -> Point {
 }
 
 /// The step after point `k`, and its speed in standard deviations. `None` if its
-/// direction is not clear.
-fn step(states: &[State], k: usize) -> Option<(Leg, f64)> {
+/// direction is not clear. `more` is how much wider the uncertainties are than the scatter.
+fn step(states: &[State], k: usize, more: f64) -> Option<(Leg, f64)> {
     let (a, b) = (states[k], states[k + 1]);
     let (va, vb) = (a.velocity?, b.velocity?);
     let (u, v) = (values(va), values(vb));
@@ -226,10 +268,11 @@ fn step(states: &[State], k: usize) -> Option<(Leg, f64)> {
     } else {
         1.0
     };
-    // The direction leans towards the noise in this very step, and that adds.
+    // The direction leans towards the noise in this very step, and that adds. What
+    // neighbours share moves both ends alike, so only the scatter counts for this.
     let sideways = across(along);
     let turn = variance_along(va, sideways).max(variance_along(vb, sideways));
-    let added = turn * time / (2.0 * speed);
+    let added = turn / (more * more) * time / (2.0 * speed);
     let noise = variance_along(a.position, sideways) + variance_along(b.position, sideways);
     let leg = Leg {
         from,
