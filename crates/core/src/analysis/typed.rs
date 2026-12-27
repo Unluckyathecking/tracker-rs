@@ -114,16 +114,15 @@ impl Analysis {
     }
 
     fn runs_of(&self, quantity: Quantity, between: Option<(f64, f64)>) -> Vec<Vec<Row>> {
-        if let Some(axis) = quantity.axis() {
-            return self.runs(FitChoice {
-                axis,
-                // Any will do.
-                model: Model::Line,
-                between,
-            });
+        let choice = choice(quantity, between);
+        if quantity.axis().is_some() {
+            return self.runs(choice);
         }
+        let part = self.part(choice);
         let is_in = |row: &&Row| {
-            quantity.of(&row.state).is_some() && between.is_none_or(|times| row.is_within(times))
+            quantity.of(&row.state).is_some()
+                && between.is_none_or(|times| row.is_within(times))
+                && part.is_none_or(|part| row.part == part)
         };
         vec![self.rows.iter().filter(is_in).copied().collect()]
     }
@@ -153,7 +152,18 @@ impl Analysis {
         let mut used = used.filter(|(k, run)| *k == 0 || run.len() > 1);
         let is_long = used.any(|(_, run)| run.iter().any(|row| row.smear.is_long));
         let streak = is_long.then(|| notes::STREAK.to_owned());
-        streak.into_iter().chain(off).collect()
+        let one_side = self.note_on_side(choice(quantity, between), &runs);
+        one_side.into_iter().chain(streak).chain(off).collect()
+    }
+}
+
+/// The same points for a ready-made curve. For a speed, only the times count.
+fn choice(quantity: Quantity, between: Option<(f64, f64)>) -> FitChoice {
+    FitChoice {
+        axis: quantity.axis().unwrap_or(Axis::X),
+        // Any will do.
+        model: Model::Line,
+        between,
     }
 }
 

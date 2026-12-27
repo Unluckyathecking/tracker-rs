@@ -5,7 +5,7 @@ use super::*;
 use crate::model::testing::{followed, opened, place, session as empty};
 use std::f64::consts::TAU;
 use tracker_core::geom::{Cov2, Measured, Point};
-use tracker_core::project::{Mark, TrackedObject};
+use tracker_core::project::{Bounce, Mark, TrackedObject};
 use tracker_core::synth::Noise;
 
 /// Followed in this many runs, with errors that go along from one picture to the next.
@@ -184,4 +184,98 @@ fn settings_from_a_later_version_are_left_as_they_are() {
     assert!(tool.why_not(&session).is_some() && tool.columns(&session).is_empty());
     assert!(Settings::set_in_table(&mut session, false).is_err());
     assert_eq!(session.project(), &before);
+}
+
+/// A ball that is dropped 300 pixels and keeps 0.8 of its speed at the ground, and how far it
+/// has gone. It hits the ground this much later than it is let go.
+const HIT: f64 = 0.55;
+const PULL: f64 = 2.0 * 300.0 / (HIT * HIT);
+
+fn drop(late: f64, t: f64) -> (Point, f64) {
+    let hit = HIT + late;
+    let speed = PULL * hit;
+    if t < hit {
+        let gone = PULL * t * t / 2.0;
+        return (Point::new(300.0, 50.0 + gone), gone);
+    }
+    let rise = 0.8 * speed * (t - hit) - PULL * (t - hit).powi(2) / 2.0;
+    let fall = speed * hit / 2.0;
+    (Point::new(300.0, 50.0 + fall - rise), fall + rise)
+}
+
+fn dropped(seed: u64, late: f64) -> Session {
+    const LINK: f64 = 0.7;
+    const NOISE: f64 = 0.1;
+    let mut opened = opened();
+    let mut object = TrackedObject::new("Ball");
+    let mut rng = Noise::new(seed);
+    let mut off = Point::default();
+    for (frame, time) in opened.clip.times.iter().enumerate() {
+        let own = Point::new(rng.gaussian(), rng.gaussian()) * NOISE;
+        off = off * LINK + own * (1.0 - LINK * LINK).sqrt();
+        let mark = Mark {
+            cov: Cov2::round(0.05),
+            run: Some(1),
+            ..Mark::by_hand(*time, drop(late, *time).0 + off, 12.0)
+        };
+        object.marks.insert(frame, mark);
+    }
+    opened.project.objects.push(object);
+    Session::new(opened)
+}
+
+/// The corner at the ground is part of the way, though no point shows it.
+#[test]
+fn the_way_at_a_marked_bounce_is_whole_and_within_its_uncertainty() {
+    let clips = 150;
+    for in_frame in [false, true] {
+        let (mut beside, mut ends) = (0, 0);
+        for seed in 0..clips {
+            let late = (seed as f64 + 0.5) / clips as f64 / 60.0;
+            let mut session = dropped(seed, late);
+            // The bounce is in the time of the frame 33 until that of 34.
+            let bounce = match in_frame {
+                false => Bounce::after(((HIT + late) * 60.0) as usize),
+                true => Bounce::during(33 + seed as usize % 2).unwrap(),
+            };
+            session.mark_bounce(bounce, None).unwrap();
+            let work = Work::of(&session).unwrap();
+            assert_eq!(work.rows.len(), 60);
+            assert!(work.rows.is_sorted_by(|a, b| a.value <= b.value));
+            assert!(
+                work.notes
+                    .iter()
+                    .any(|note| note.contains("speed just before"))
+            );
+            assert!(!work.notes.iter().any(|note| note.contains("clicked again")));
+            let rows = &session.analysis().rows;
+            let truth = |k: usize| drop(late, rows[k].state.time).1;
+            beside += usize::from(holds(work.rows[bounce.after], truth(bounce.after)));
+            ends += usize::from(holds(work.rows[59], truth(59)));
+        }
+        println!("in a frame: {in_frame}, beside {beside}, end {ends} of {clips}");
+        let least = clips as usize * 92 / 100;
+        assert!(
+            beside >= least && ends >= least,
+            "{in_frame}: {beside}, {ends}"
+        );
+    }
+}
+
+/// With nothing known of the moment, the way is straight and the notes say what that leaves out.
+#[test]
+fn a_mark_with_many_points_inside_is_crossed_in_straight_steps() {
+    let mut session = dropped(1, 0.0);
+    let wide = Bounce {
+        before: 30,
+        after: 36,
+    };
+    session.mark_bounce(wide, None).unwrap();
+    let work = Work::of(&session).unwrap();
+    assert_eq!(work.rows.len(), 60);
+    assert!(
+        work.notes
+            .iter()
+            .any(|note| note.contains("taken as straight"))
+    );
 }

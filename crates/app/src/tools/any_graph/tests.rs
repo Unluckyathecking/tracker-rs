@@ -7,7 +7,7 @@ use crate::model::{Estimated, Estimates};
 use tracker_core::analysis::Quantity;
 use tracker_core::calibration::Scale;
 use tracker_core::geom::{Measured, Point as Place};
-use tracker_core::project::TrackedObject;
+use tracker_core::project::{Bounce, TrackedObject};
 use tracker_core::table::{Column, Value};
 
 /// A throw at 100 pixels to the metre, with a frame left out, one to check and one missing.
@@ -258,4 +258,27 @@ fn the_unit_of_a_gradient_is_one_over_the_other() {
     ] {
         assert_eq!(unit_of_gradient(up, across), unit, "{up} over {across}");
     }
+}
+
+#[test]
+fn a_line_across_a_marked_bounce_says_so() {
+    let mut session = throw();
+    let is_told = |session: &Session| {
+        let view = view(
+            session,
+            &Saved {
+                line: true,
+                ..Saved::default()
+            },
+        );
+        line(&view)
+            .notes
+            .iter()
+            .any(|(note, _)| note.contains("A bounce is marked"))
+    };
+    assert!(!is_told(&session));
+    session.mark_bounce(Bounce::after(15), None).unwrap();
+    assert!(is_told(&session));
+    session.undo();
+    assert!(!is_told(&session));
 }

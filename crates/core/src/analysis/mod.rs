@@ -82,6 +82,11 @@ impl Row {
         }
     }
 
+    /// Whether it lies between the two sides of a marked bounce, and so belongs to neither.
+    pub fn is_inside_bounce(&self) -> bool {
+        is_inside(self.part)
+    }
+
     fn is_within(&self, (from, to): (f64, f64)) -> bool {
         (from..=to).contains(&self.video_time)
     }
@@ -426,13 +431,17 @@ impl Analysis {
         runs
     }
 
+    /// Which side of a marked bounce a curve through these runs is for.
+    fn note_on_side(&self, choice: FitChoice, runs: &[Vec<Row>]) -> Option<String> {
+        self.part(choice)?;
+        let frames = || runs.iter().flatten().map(|row| row.frame);
+        Some(notes::one_side(frames().min()?, frames().max()?))
+    }
+
     fn notes_on_curve(&self, choice: FitChoice, runs: &[Vec<Row>], found: &Fit) -> Vec<String> {
         let is_left = choice.between != self.stretch(choice);
         let left = is_left.then(|| notes::NONE_IN_STRETCH.to_owned());
-        let one_side = self.part(choice).map(|_| {
-            let frames = || runs.iter().flatten().map(|row| row.frame);
-            notes::one_side(frames().min().unwrap_or(0), frames().max().unwrap_or(0))
-        });
+        let one_side = self.note_on_side(choice, runs);
         let click = |run: &[Row]| choice.along(run[0].click).sigma;
         let told = |(run, offset): (&Vec<Row>, &Option<Measured>)| {
             let offset = (*offset)?;

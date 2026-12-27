@@ -23,7 +23,7 @@ pub struct Question {
     points: Points,
     /// By the times of the video.
     pub between: Option<(f64, f64)>,
-    /// The first and the last time on the graph.
+    /// The first and the last time that the curve is for.
     span: (f64, f64),
 }
 
@@ -72,11 +72,12 @@ impl Question {
             equation: typed.equation.clone(),
             held: said(true),
             starts: said(false),
-            points,
             quantity,
             length: analysis.unit.clone(),
             between,
-            span: (first.state.time, last.state.time),
+            // A curve stays on one side of a marked bounce.
+            span: points.span().unwrap_or((first.state.time, last.state.time)),
+            points,
         })
     }
 
@@ -115,6 +116,7 @@ mod tests {
     use crate::model::{Kind, Way};
     use tracker_core::fit::Doubt;
     use tracker_core::geom::Point;
+    use tracker_core::project::Bounce;
 
     /// An object thrown upwards.
     fn thrown() -> Session {
@@ -175,5 +177,35 @@ mod tests {
         let remarks = words::remarks(&session, &question, &wrong);
         assert!(remarks[0].text.starts_with("The curve misses the points"));
         assert!(!remarks.iter().any(|remark| remark.text == words::ROUGH));
+    }
+
+    /// As a ready-made curve does. The ball is thrown again between two frames.
+    #[test]
+    fn a_curve_uses_one_side_of_a_marked_bounce() {
+        for (kind, equation) in [
+            (Kind::Position, "h + u*t - g*t^2/2"),
+            (Kind::Velocity, "u - g*t"),
+        ] {
+            let mut session = thrown();
+            session.draw(kind, Way::Up);
+            session.mark_bounce(Bounce::after(20), None).unwrap();
+            let (question, one) = found(&mut session, equation, None);
+            let rows = &session.analysis().rows;
+            let [first, last] = [21, 59].map(|k| rows[k].state.time);
+            assert_eq!(question.span, (first, last), "{kind:?}");
+            assert_eq!(one.fit.count, 39);
+            let line = [one.line[0][0], one.line[PLACES - 1][0]];
+            assert!((line[0] - first).abs() < 1e-9 && (line[1] - last).abs() < 1e-9);
+            let is_told = |remark: &crate::model::Remark| remark.text.contains("frames 21 to 59");
+            assert!(
+                words::remarks(&session, &question, &one)
+                    .iter()
+                    .any(is_told)
+            );
+            // The other side, if its ends are chosen.
+            let part = Some(Part::between(2, 18));
+            let (question, _) = found(&mut session, equation, part);
+            assert!(question.span.1 < first);
+        }
     }
 }

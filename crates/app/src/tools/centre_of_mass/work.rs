@@ -317,6 +317,8 @@ fn objects(session: &Session, choice: &Choice) -> Result<Vec<(Listed, Measured)>
     Ok(weighed)
 }
 
+type Clicks = Vec<(Option<u32>, usize)>;
+
 /// The rows of all of them, for each frame in which all have one at the same time.
 fn shared<'a>(each: &[&'a Analysis]) -> Vec<Vec<&'a Row>> {
     let Some((first, others)) = each.split_first() else {
@@ -341,9 +343,9 @@ fn seen(each: &[&Analysis]) -> usize {
     frames.len()
 }
 
-/// Which click each of them was followed from.
-fn clicks(rows: &[&Row]) -> Vec<Option<u32>> {
-    rows.iter().map(|row| row.run).collect()
+/// Which click each of them was followed from, and which side of its marked bounces it is on.
+fn clicks(rows: &[&Row]) -> Clicks {
+    rows.iter().map(|row| (row.run, row.part)).collect()
 }
 
 fn places(
@@ -353,8 +355,9 @@ fn places(
 ) -> Result<Vec<Place>, Lacking> {
     let usual = usual_step(rows);
     // A new click makes a small step, which must not become a speed. Nor does anything show
-    // how it moved between places that are far apart, such as a few put right by hand.
-    let mut parts: BTreeMap<Vec<Option<u32>>, Vec<Vec<&Vec<&Row>>>> = BTreeMap::new();
+    // how it moved between places that are far apart, such as a few put right by hand. A marked
+    // bounce of any of them parts them too.
+    let mut parts: BTreeMap<Clicks, Vec<Vec<&Vec<&Row>>>> = BTreeMap::new();
     for row in rows {
         let parts = parts.entry(clicks(row)).or_default();
         let is_near = |last: &&Vec<&Row>| row[0].frame - last[0].frame <= FAR * usual;
@@ -372,7 +375,19 @@ fn places(
         let bodies: Vec<Body> = objects.iter().enumerate().map(body).collect();
         let motion = centre_of_mass(&bodies, window).map_err(|why| why.to_string())?;
         let found = motion.states.into_iter();
-        states.extend(found.map(|state| (state.time.to_bits(), state)));
+        let is_inside = part[0].iter().any(|row| row.is_inside_bounce());
+        states.extend(found.map(|state| {
+            let state = if is_inside {
+                State {
+                    velocity: None,
+                    acceleration: None,
+                    ..state
+                }
+            } else {
+                state
+            };
+            (state.time.to_bits(), state)
+        }));
     }
     let mut before: Option<&Vec<&Row>> = None;
     let mut places = Vec::with_capacity(rows.len());
@@ -462,6 +477,12 @@ fn warnings(
             told.push(format!(
                 "{name} was clicked again. The centre of mass can make a small step there, so \
                  its speed is worked out on each side by itself."
+            ));
+        }
+        if rows.windows(2).any(|w| w[0][k].part != w[1][k].part) {
+            told.push(format!(
+                "{name} has a marked bounce, so the speed of the centre of mass is worked out on \
+                 each side of it by itself."
             ));
         }
     }

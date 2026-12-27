@@ -148,7 +148,7 @@ impl Plugin for Bounces {
     // The search finds these words too, and this tool is near the top of the list. None of
     // them may be a word that someone looks for another tool with.
     fn about(&self) -> &'static str {
-        "Mark a bounce or a knock, so that nothing is fitted across it."
+        "Note a bounce or a knock, so that nothing is fitted across it."
     }
 
     fn search(&self) -> &'static str {

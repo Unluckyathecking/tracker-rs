@@ -33,6 +33,12 @@ pub struct Points {
 }
 
 impl Points {
+    /// The first and the last time, if there are any points.
+    pub fn span(&self) -> Option<(f64, f64)> {
+        let times = || self.runs.iter().flatten().map(|datum| datum.time);
+        Some((times().reduce(f64::min)?, times().reduce(f64::max)?))
+    }
+
     /// Whether all that is known of them can be used.
     pub fn check(&self) -> Result<(), CustomError> {
         let drifts = self.together.iter().flat_map(|run| &run.drift);
