@@ -339,7 +339,10 @@ fn rank(tool: &dyn Plugin, word: &str, is_meant: bool) -> Option<usize> {
         Some(if is_meant { 3 } else { 1 })
     } else {
         let others = format!("{} {}", tool.search(), tool.about()).to_lowercase();
-        others.contains(word).then_some(2)
+        let begins = others.split_whitespace().any(|own| own.starts_with(word));
+        // Nor is "action" "diffraction".
+        let rank = if is_meant && !begins { 3 } else { 2 };
+        others.contains(word).then_some(rank)
     }
 }
 
@@ -447,6 +450,7 @@ mod tests {
             ("turn", "Turning"),
             ("lab", "Guided practical"),
             ("average", "Repeat runs"),
+            ("action", "Camera correction"),
             ("label", "Trails and labels"),
         ] {
             let names: Vec<_> = found(&toolbox.tools, search)

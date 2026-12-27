@@ -141,14 +141,15 @@ fn smaller(times: f32) -> f32 {
 /// Take the keys for the picture before anything else can. Ctrl with + and - makes the
 /// whole window larger, so these are the keys alone. They also work while the arrow keys
 /// aim on the video, but not where something is being typed or is in front. While the pointer
-/// or the keyboard is on the graph, those without Alt are left to it.
+/// or the keyboard is on the graph, or the keyboard on its sign, those without Alt are left to it.
 pub fn take_keys(ctx: &Context, screen: &mut Screen) {
     // It is drawn after this, if it still is.
     let graph = screen.graph_area.take();
     if ctx.text_edit_focused() || is_covered(ctx) {
         return;
     }
-    let is_for_graph = graph.is_some_and(|area| is_on(ctx, area));
+    let is_for_graph =
+        graph.is_some_and(|area| is_on(ctx, area) || screen.graph_zoom.has_keyboard_on_sign(ctx));
     let is_whole = screen.zoom.is_whole();
     let mut wishes = Vec::new();
     ctx.input_mut(|i| {

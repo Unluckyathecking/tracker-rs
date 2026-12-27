@@ -863,3 +863,60 @@ fn the_graph_is_left_its_keys() {
     person.press(Key::Num0);
     assert_eq!(painted(&person), before);
 }
+
+/// What a line of the brightness tool measures is what it was drawn over.
+#[test]
+fn a_line_of_brightness_is_where_it_was_drawn_on_the_enlarged_picture() {
+    let mut person = Person::at(LAPTOP);
+    open_sample(&mut person);
+    take(&mut person, "fringes");
+    let [from, to] = [Point::new(20.0, 200.0), Point::new(60.0, 260.0)];
+    enlarge(&mut person, from, 4.0);
+    let (a, b) = (place(&person, from), place(&person, to));
+    person.drag(a, b);
+    let part: serde_json::Value = person.session().part("brightness").unwrap();
+    let line = &part["lines"][0];
+    let end = |name: &str| {
+        let number = |axis: &str| line[name][axis].as_f64().unwrap();
+        Point::new(number("x"), number("y"))
+    };
+    assert!(end("from").distance(from) < 0.6, "{part}");
+    assert!(end("to").distance(to) < 0.6, "{part}");
+    assert_eq!(written(&person, "Line 1").len(), 1);
+
+    person.press(Key::Num0);
+    enlarge(&mut person, Point::new(600.0, 100.0), 4.0);
+    assert!(written(&person, "Line 1").is_empty());
+}
+
+#[test]
+fn a_changed_picture_stays_enlarged_and_takes_clicks_where_they_are() {
+    for size in SIZES {
+        let mut person = marking(size);
+        enlarge(&mut person, Point::new(500.0, 120.0), 3.0);
+        take(&mut person, "contrast");
+        person.click("Add a filter");
+        person.click("Negative");
+        person.press(Key::Escape);
+        person.click("Mark by hand");
+        let is_changed = |p: &Person<'_>| {
+            let labels = p.window.query_all_by(|node| {
+                let label = node.label().unwrap_or_default();
+                label.starts_with("Changed picture")
+            });
+            labels.count() > 0
+        };
+        person.wait("the changed picture", is_changed);
+        // The bar that says so leaves the picture less room.
+        let times = painted(&person).height() / video(&person).height();
+        assert!(times > 2.9, "{times} at {size}");
+        for target in [Point::new(500.0, 120.0), Point::new(520.0, 140.0)] {
+            see_picture(&mut person);
+            let at = place(&person, target);
+            assert!(video(&person).contains(at), "{target:?} at {size}");
+            person.click_at(at);
+            assert!(last_mark(&person).distance(target) < 0.6, "at {size}");
+        }
+        assert!(is_changed(&person));
+    }
+}

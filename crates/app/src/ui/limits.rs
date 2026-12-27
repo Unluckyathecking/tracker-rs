@@ -11,7 +11,7 @@ use super::theme::palette;
 use super::widgets::{command, sign_button};
 use crate::model::{Dot, Limits, Range, Session, moved, read_end, zoomed};
 use eframe::egui::{
-    Align2, Button, CursorIcon, FontId, Id, Key, Label, Modifiers, PointerButton, Popup,
+    Align2, Button, Context, CursorIcon, FontId, Id, Key, Label, Modifiers, PointerButton, Popup,
     PopupCloseBehavior, Pos2, Rect, RichText, Sense, Stroke, TextEdit, Ui, UiBuilder, Vec2, pos2,
     vec2,
 };
@@ -109,6 +109,12 @@ fn with(limits: Limits, axis: usize, ends: Range) -> Limits {
 }
 
 impl Zoom {
+    /// Whether the keyboard is on the sign with the menu, which may be outside the graph.
+    pub fn has_keyboard_on_sign(&self, ctx: &Context) -> bool {
+        let focused = ctx.memory(|memory| memory.focused());
+        focused.is_some() && focused == self.sign
+    }
+
     /// Forget what was going on with another graph.
     pub fn turn_to(&mut self, graph: &str) {
         if self.graph != graph {
@@ -427,7 +433,7 @@ fn has_keyboard(ui: &Ui, zoom: &Zoom) -> bool {
     };
     let is_inside = |rect: Rect| ui.max_rect().contains(rect.center());
     let place = ctx.read_response(id).map(|response| response.rect);
-    zoom.sign == Some(id) || place.is_some_and(is_inside)
+    zoom.has_keyboard_on_sign(ctx) || place.is_some_and(is_inside)
 }
 
 /// Move the graph along with a drag.
