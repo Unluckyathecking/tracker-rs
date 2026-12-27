@@ -23,17 +23,55 @@ The goal is at most 6 user actions from opening a clip to a correct graph, and t
 - Desktop apps for Windows and macOS. The installers bring a suitable ffmpeg, so nobody has to find one.
 - The same work from a command line, and from Rust without a window.
 
+## Where version 1 stands
+
+Checked on 27 December 2026. "Done" means that a test covers it and it was seen working in the real window, on Linux with a made-up clip. It does not mean that it works on every filmed clip. Windows and macOS were only checked by the automatic tests.
+
+| Part | State | Missing or to know |
+| --- | --- | --- |
+| Ten kinds of video file, true frame times, slow motion, playlists refused | Done | Dropping a file on the window is covered by tests only |
+| Scale from one drag, axes that move and turn | Done | |
+| Camera correction: rectangle, straight edge | Missing | The measuring part is written and tested in `crates/core`. Nothing in the window or the command leads to it |
+| Play, step, click to track, size found and adjustable | Partly | Works on made-up clips. In filmed clips, dropped balls and sliding objects are often lost part of the way |
+| Stops and asks when unsure, points by hand | Partly | By hand is done. It does not always notice that it is wrong |
+| Several objects, momentum of two | Done | For followed objects the ± of the momentum is "not known". It needs points marked by hand |
+| Position, speed and acceleration with ±, smoothing, data table | Done | |
+| Five curves with ±, gradient and area | Done | The ± on `g` was counted on made-up falls only |
+| Undo, save, open, autosave, sample clip | Done | |
+| Copy, CSV, .xlsx | Done | |
+| Graph as PNG or SVG | Missing | The drawing part is written and tested in `crates/core`. Nothing leads to it |
+| Apps for Windows and macOS | Partly | Packed and started by automatic tests. Not signed, not tried by a person |
+| Command line, and use from Rust | Done | |
+
+Also there already, some of it planned for later releases: the protractor, statistics, energy, calculated columns, gaps, a video with the track, averages of repeated runs, and opening Tracker's files with `opt-track import`.
+
+### Before a release
+
+| What | Size | Needs a person |
+| --- | --- | --- |
+| Never follow the background without noticing, on our test clips. This is a condition for the release | Large | To film and check clips |
+| Follow filmed falls and sliding objects further, and measure again the 9 films of a sliding block | Large | To check places by eye |
+| Camera correction in the window, or a decision to leave it for later | Medium | Decision |
+| Saving the graph as PNG or SVG from the window | Small | No |
+| Count how often the ± on `g` holds on filmed falls | Medium | To film |
+| Try the downloads on real Windows and macOS computers, also a school one | Small | Yes |
+| Sign the downloads: certificates, accounts and settings. See [packaging](../packaging/README.md) | Medium | Yes, the owner |
+| Settle the open questions about video patents and the licence page, and publish ffmpeg's source beside the downloads | Medium | Yes |
+| Measure the tracking cost on the computer that the mark names, or name another | Small | Yes |
+| Accept the paths that take more than 6 actions, or shorten them | Small | Decision |
+| Set the site's address and its download links | Small | Yes |
+
 ## After version 1
 
 The aim is to do everything Tracker can. [FEATURES.md](FEATURES.md) lists each part and its release.
 
 1. School practicals (1.1): conservation of momentum, then `g` by free fall, pendulum, and mass on a spring.
-2. Small, common tools: protractor, energy, calculated columns, your own curves, video export, a packaged Linux app.
+2. The rest of the small, common tools: your own curves, graphs of any quantity against any other, more choices for exports, a packaged Linux app.
 3. Motion models, then centre of mass, then vectors and sums.
 4. Moving cameras, then many objects at once.
 5. Video filters, then image sequences and webcam.
 6. Spectrum and line profiles, then spectroscopy.
-7. Tracker's own files, then the library, lesson pages and languages.
+7. Tracker's own files in the window too, then the library, lesson pages and languages.
 
 A browser version is planned too. It comes after the desktop release, and has no number yet. It will not open to students until marking by hand works there.
 
@@ -75,20 +113,20 @@ Measured on rendered scenes whose true motion is known, drawn by supersampling g
 
 The test object is a disc of radius 12 to 20 px with a marking, contrast at least 80 grey levels, over a textured background, moving up to 25 px a frame.
 
-| Check | Mark |
-| --- | --- |
-| Position error, clean scene | RMS at most 0.02 px |
-| Position error, noise of 5 grey levels | RMS at most 0.1 px |
-| Position error after lossy compression (MPEG-4, quality 3) | RMS at most 0.15 px |
-| `g` from a rendered 1 s throw, uneven timing, noise of 5 grey levels | within 0.5 % |
-| ± for distance moved, speed and acceleration, tracked throws, at least 200 scenes | holds the truth 90 to 98 % of the time |
-| Object hidden beside an identical one, or colliding with it at up to twice its radius a picture | never swapped |
-| Object fully hidden for 5 or more frames, or leaving the frame, 50 random scenes | no confident point more than 3 px wrong |
-| The same scenes with nothing in the way | flagged in at most 2 of 50 |
-| Opening a clip to a correct graph, as a scripted UI test | at most 6 user actions |
-| Tracking cost at 1080p, 20 px object | at most 2 ms a frame on one core of an i7-10700K |
+| Check | Mark | On 27 December 2026 |
+| --- | --- | --- |
+| Position error, clean scene | RMS at most 0.02 px | 0.006 to 0.016 px in 9 scenes |
+| Position error, noise of 5 grey levels | RMS at most 0.1 px | 0.014 to 0.023 px |
+| Position error after lossy compression (MPEG-4, quality 3) | RMS at most 0.15 px | 0.022 px |
+| `g` from a rendered 1 s throw, uneven timing, noise of 5 grey levels | within 0.5 % | 0.05 % |
+| ± for distance moved, speed and acceleration, tracked throws, at least 200 scenes | holds the truth 90 to 98 % of the time | 96.0 % for distance, 94.2 % for speed, 97.0 % for acceleration, in 200 throws |
+| Object hidden beside an identical one, or colliding with it at up to twice its radius a picture | never swapped | never swapped. It gave up in 8 of 216 collisions, and in 132 of 360 clips of small, fast objects |
+| Object fully hidden for 5 or more frames, or leaving the frame, 50 random scenes | no confident point more than 3 px wrong | none. The worst was 0.26 px |
+| The same scenes with nothing in the way | flagged in at most 2 of 50 | 0 of 50 |
+| Opening a clip to a correct graph, as a scripted UI test | at most 6 user actions | **Not on every path.** 5 for a dropped clip and 6 from the file dialog. Slow motion, overlapping circles and pressing Enter take more, up to 11 |
+| Tracking cost at 1080p, 20 px object | at most 2 ms a frame on one core of an i7-10700K | **Not measured on that computer.** 1.0 to 1.3 ms on average, and at most 4.4 ms for one frame, on one core of a 2.8 GHz Intel Xeon cloud computer |
 
-These are marks to reach, not results. The mark for ± does not cover `g` from a curve fitted to a fall. The [limits](#limits-to-state-in-the-app) say how often that ± holds.
+The last column was measured on Linux, on version `ebd061d`, with the scenes of the repository's own tests. The program that measured the cost is not in the repository. The mark for ± does not cover `g` from a curve fitted to a fall. The [limits](#limits-to-state-in-the-app) say how often that ± holds.
 
 Speed is measured against the current version, stage by stage, on the same clips and machine. Whatever the numbers are is what gets reported.
 
@@ -113,7 +151,7 @@ Speed is measured against the current version, stage by stage, on the same clips
 - If two circles show and the dashed one is right, click it, then click it again to say yes. Where circles overlap, the first click turns to the one whose middle is nearest and asks; click again to say yes. That is one action more. Once a circle has been turned to, any click in it says yes to it, even on a dashed circle inside it. A click just outside a small ball lies only in the disc behind it: it says yes to the disc if that is solid, and otherwise turns to the disc. So check which circle is solid before each click. If it is the wrong one, press "Next circle", or drag from the object's middle to its edge, which is one action and works where they overlap too.
 - A drag in the enlarged picture does nothing. Drag on the video itself.
 - After typing the first length, click the object straight away: that click sets the length, and the program shows a circle and asks. Then a clip from the file dialog takes 6 actions to the graph, also when nothing is found at the click and you drag instead, and a dropped one 5. Pressing Enter before the click adds one action, unless the program is then sure of the object and does not ask. When the length is changed later, it needs Enter.
-- Slow motion adds one action where the speed has a button beside the tape, and two if it is typed there: 7 and 8 from the file dialog to the graph, and one less for a dropped clip. A narrow window has a list instead, which adds two, or four if the speed is typed: 8 and 10 from the file dialog. Overlapping circles add one more. So 6 is not reached for slow motion from the file dialog, for a typed speed, nor for overlapping circles in a clip from the file dialog.
+- Slow motion adds one action where the speed has a button beside the tape, and two if it is typed there: 7 and 8 from the file dialog to the graph, and one less for a dropped clip. A narrow window has a list instead, which adds two, or four if the speed is typed: 8 and 10 from the file dialog, or 9 and 11 with Enter. Overlapping circles add one more. So 6 is not reached for slow motion from the file dialog, for a typed speed, nor for overlapping circles in a clip from the file dialog.
 - In rendered scenes, motion blur that builds up is followed. An object already streaking in the picture after the click may be refused; click where it is just as blurred.
 
 ## Order of work
