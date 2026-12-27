@@ -3,6 +3,7 @@
 mod axis;
 mod draw;
 mod fitted;
+mod lines;
 mod marks;
 mod motion;
 mod picture;

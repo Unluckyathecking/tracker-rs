@@ -1,6 +1,7 @@
 //! The drawing itself, as SVG.
 
 use super::axis::{Axis, Tick};
+use super::lines::{Parts, seen};
 use super::marks::{Shape, colour, colour_of_bars};
 use super::picture::{Kind, Set, short};
 use super::words::{equation, escaped, fitted, paragraph, width, wrapped};
@@ -47,8 +48,14 @@ pub(super) fn drawing(picture: &Picture) -> Result<Drawing, GraphError> {
     let fit = |t: &[Tick]| 1.3 * widest(t) * (t.len() - 1) as f64 <= room;
     let x = Axis::new(low, high, decimal, fit).ok_or(GraphError::ImpossibleSize)?;
 
+    // One that is nowhere on the graph has no place in the key either.
+    let lines = picture.lines.iter();
+    let lines = lines.map(|line| (line.name.as_str(), seen(line, &x, &y)));
+    let lines: Vec<(&str, Parts)> = lines.filter(|(_, parts)| !parts.is_empty()).collect();
+    let names: Vec<&str> = lines.iter().map(|(name, _)| *name).collect();
+
     let mut body = String::new();
-    let top = header(&mut body, picture);
+    let top = header(&mut body, picture, &names);
     let frame = Frame {
         left,
         right,
@@ -69,7 +76,7 @@ pub(super) fn drawing(picture: &Picture) -> Result<Drawing, GraphError> {
         frame.draw_points(&mut body, set, size);
     }
     frame.draw_curve(&mut body, curve, size);
-    frame.draw_lines(&mut body, picture);
+    frame.draw_lines(&mut body, &lines);
     let below = frame.bottom + 2.0 * HEADING + SMALL + MARGIN;
     let height = footer(&mut body, picture, below);
     let about = match picture.title.trim() {
@@ -144,7 +151,7 @@ type Piece = (Sample, String);
 
 /// Title, what each mark means, and the values that were found. Kept above the graph,
 /// where they cannot cover a point. Returns where the graph may start.
-fn header(body: &mut String, picture: &Picture) -> f64 {
+fn header(body: &mut String, picture: &Picture, lines: &[&str]) -> f64 {
     let room = WIDTH - 2.0 * MARGIN;
     let mut y = MARGIN;
     for line in paragraph(&picture.title, TITLE, room) {
@@ -152,7 +159,7 @@ fn header(body: &mut String, picture: &Picture) -> f64 {
         let size = fitted(&line, TITLE, room);
         text(body, &line, size, (WIDTH / 2.0, y - 0.3 * TITLE), MIDDLE);
     }
-    for group in key(picture) {
+    for group in key(picture, lines) {
         y = pieces(body, &group, y);
     }
     if !picture.about.is_below {
@@ -192,8 +199,9 @@ fn pieces(body: &mut String, group: &[Piece], mut y: f64) -> f64 {
     y
 }
 
-/// Pieces of the key. Each group starts on a new line.
-fn key(picture: &Picture) -> Vec<Vec<Piece>> {
+/// Pieces of the key. Each group starts on a new line. `lines` are the names of those that
+/// tools have drawn.
+fn key(picture: &Picture, lines: &[&str]) -> Vec<Vec<Piece>> {
     let mut sets: Vec<&Set> = picture.sets.iter().collect();
     sets.sort_by_key(|set| set.place);
     let mut kinds: Vec<(Shape, usize, Kind)> = Vec::new();
@@ -226,21 +234,19 @@ fn key(picture: &Picture) -> Vec<Vec<Piece>> {
             values.push((Sample::Nothing, words));
         }
     }
-    let lines = picture.lines.iter().zip(DASHES.iter().cycle());
-    let lines = lines.map(|(line, dashes)| {
+    let of = match picture.chosen.as_str() {
+        "" => String::new(),
+        name => format!("{}: ", short(name)),
+    };
+    let lines = lines.iter().zip(DASHES.iter().cycle());
+    let lines = lines.map(|(name, dashes)| {
         let sample = Sample::Line(NAMED, Some(*dashes));
-        (sample, line.name.clone())
+        (sample, format!("{of}{name} (not fitted)"))
     });
     marks.extend(lines);
     let read = picture.part.iter().flat_map(|part| part.readings.iter());
     let read = read.enumerate().map(|(k, words)| match k {
-        0 => {
-            let of = match picture.chosen.as_str() {
-                "" => String::new(),
-                name => format!("{}: ", short(name)),
-            };
-            (Sample::Shade, format!("{of}{words}"))
-        }
+        0 => (Sample::Shade, format!("{of}{words}")),
         _ => (Sample::Nothing, words.clone()),
     });
     vec![marks, values, read.collect()]
@@ -503,24 +509,20 @@ impl Frame {
         points.collect::<Vec<_>>().join(" ")
     }
 
-    /// Cut off at the edges of the graph.
-    fn draw_lines(&self, body: &mut String, picture: &Picture) {
-        if picture.lines.is_empty() {
-            return;
-        }
-        let (x, y) = (self.left, self.top);
-        let (w, h) = (self.right - x, self.bottom - y);
-        let _ = writeln!(
-            body,
-            "<clipPath id=\"graph\"><rect x=\"{x:.2}\" y=\"{y:.2}\" width=\"{w:.2}\" height=\"{h:.2}\"/></clipPath>"
-        );
-        for (line, dashes) in picture.lines.iter().zip(DASHES.iter().cycle()) {
+    /// Over the points, as their gaps let them through.
+    fn draw_lines(&self, body: &mut String, lines: &[(&str, Parts)]) {
+        for ((_, parts), dashes) in lines.iter().zip(DASHES.iter().cycle()) {
             let broken = broken(Some(dashes));
-            for piece in line.pieces() {
-                let points = self.polyline(piece.iter().map(|&[x, y]| (x, y)));
+            for part in parts {
+                let points = part.iter().map(|[x, y]| {
+                    let across = self.left + x * (self.right - self.left);
+                    let up = self.bottom - y * (self.bottom - self.top);
+                    format!("{across:.2},{up:.2}")
+                });
+                let points = points.collect::<Vec<_>>().join(" ");
                 let _ = writeln!(
                     body,
-                    "<polyline points=\"{points}\" stroke=\"{NAMED}\" stroke-width=\"2\"{broken} clip-path=\"url(#graph)\"/>"
+                    "<polyline points=\"{points}\" stroke=\"{NAMED}\" stroke-width=\"2\"{broken}/>"
                 );
             }
         }

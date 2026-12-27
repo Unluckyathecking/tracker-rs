@@ -1,9 +1,10 @@
 //! Saving and copying the graph as a picture.
 
+use super::plugin::GraphLine;
 use super::toolbox::Toolbox;
 use crate::model::{Desk, Session, Step};
 use eframe::egui::{ColorImage, Context, Ui};
-use tracker_core::export::{PICTURES, Picture, PictureFormat};
+use tracker_core::export::{NamedLine, PICTURES, Picture, PictureFormat};
 
 /// Of the line in the menu.
 pub const NAME: &str = "Save graph as picture";
@@ -61,6 +62,9 @@ fn drawn(session: &Session, tools: &mut Toolbox) -> Result<Picture, String> {
     // The curve is put away while a tool has the graph.
     let is_taken = tools.takes_graph(session);
     let mut picture = session.picture(!is_taken)?;
+    let lines = tools.graph_lines(session).into_iter();
+    let lines = lines.map(|GraphLine { name, points }| NamedLine { name, points });
+    picture.lines = lines.collect();
     if is_taken {
         picture.part = tools.part_of_picture(session);
     }

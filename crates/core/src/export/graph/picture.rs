@@ -27,6 +27,8 @@ pub struct Picture {
     pub(super) decimal: Decimal,
 }
 
+/// What somebody expects of the chosen object, such as from a model. It is drawn dashed, and
+/// the key says that nobody fitted it.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct NamedLine {
     pub name: String,

@@ -285,7 +285,13 @@ fn lines_of_tools_are_dashed_each_in_its_own_way() {
     let lines = drawing.descendants().filter(|n| n.has_tag_name("polyline"));
     let dashes: Vec<_> = lines
         .map(|n| {
-            assert_eq!(n.attribute("clip-path"), Some("url(#graph)"));
+            let points = n.attribute("points").unwrap().split([',', ' ']);
+            // Cut off at the edges of the graph.
+            assert!(
+                points
+                    .map(|n| n.parse::<f64>().unwrap())
+                    .all(|n| (0.0..=800.0).contains(&n))
+            );
             n.attribute("stroke-dasharray").unwrap()
         })
         .collect();
@@ -579,4 +585,35 @@ fn a_warning_of_many_objects_is_told_once() {
         told.contains(&format!("{who}This object is small")),
         "{told}"
     );
+}
+
+#[test]
+fn a_line_that_runs_away_is_still_drawn_and_one_out_of_sight_is_not_named() {
+    let mut picture = picture(&thrown(&["Ball", "Cart"], 40, 1.5), Quantity::Y);
+    let line = |name: &str, points: &[[f64; 2]]| NamedLine {
+        name: name.into(),
+        points: points.to_vec(),
+    };
+    picture.lines = vec![
+        line("Far off", &[[0.0, 1e9], [0.8, 1e9]]),
+        line("Empty", &[]),
+        line(
+            "Model",
+            &[[0.0, 0.0], [0.4, 1.0], [0.5, 1e15], [0.6, -1e15]],
+        ),
+    ];
+    let told = words(&svg(&picture));
+    // It is of the chosen object, and nobody may take it for a fitted curve.
+    assert!(told.contains("Cart: Model (not fitted)"), "{told}");
+    assert!(
+        !told.contains("Far off") && !told.contains("Empty"),
+        "{told}"
+    );
+    assert!(told.matches("(not fitted)").count() == 1, "{told}");
+    // The dashes of the one that runs away can all be drawn, in both formats.
+    let drawing = svg(&picture);
+    assert!(drawing.contains("<polyline"));
+    let with = png(&picture);
+    picture.lines[2].points = vec![[0.0, 0.0], [0.01, 0.01], [0.4, f64::NAN], [0.5, 1e15]];
+    assert_ne!(png(&picture), with);
 }

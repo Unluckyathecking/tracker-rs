@@ -280,3 +280,56 @@ fn the_sign_leaves_room_for_the_rest() {
         assert!(height > 70.0, "{height} at {size}");
     }
 }
+
+/// How the lines of a drawing are drawn: their colours, and how they are broken.
+fn lines(svg: &str) -> Vec<(String, bool)> {
+    let lines = svg.lines().filter(|line| line.starts_with("<polyline"));
+    let colour = |line: &str| {
+        line.split("stroke=\"")
+            .nth(1)?
+            .split('"')
+            .next()
+            .map(String::from)
+    };
+    let lines = lines.map(|line| (colour(line).unwrap(), line.contains("stroke-dasharray")));
+    lines.collect()
+}
+
+#[test]
+fn a_model_on_the_graph_is_a_dashed_line_in_the_picture() {
+    const NAME: &str = "Model (not fitted)";
+    let folder = tempdir().unwrap();
+    for size in [SMALLEST, LAPTOP] {
+        let mut person = Person::at(size);
+        let save = |person: &mut Person<'_>, name: &str| {
+            saved(person, folder.path(), &format!("{name}-{}.svg", size.x))
+        };
+        graph_the_sample(&mut person);
+        draw(&mut person, Kind::Position, Way::Up);
+        person.click("Parabola");
+        person.press_with(Modifiers::COMMAND, Key::T);
+        person.type_text("predict");
+        person.press(Key::Enter);
+        assert!(!save(&mut person, "none").contains(NAME));
+        person.click("Constant speed");
+        // The curve is put away while the tool has the graph.
+        let svg = save(&mut person, "tool");
+        assert!(words(&svg).contains(NAME) && !words(&svg).contains("Best fit"));
+        let [(ink, true)] = &lines(&svg)[..] else {
+            panic!("{:?}", lines(&svg));
+        };
+        // It stays with the curve when the tool is put away, and does not look like it.
+        person.press(Key::Escape);
+        let svg = save(&mut person, "both");
+        assert!(words(&svg).contains(NAME) && words(&svg).contains("Best fit"));
+        let [(curve, false), (model, true)] = &lines(&svg)[..] else {
+            panic!("{:?}", lines(&svg));
+        };
+        assert!(model == ink && curve != ink);
+        // It is drawn for what is on the graph now, and goes with an undo.
+        draw(&mut person, Kind::Velocity, Way::Up);
+        assert!(words(&save(&mut person, "speed")).contains(NAME));
+        person.press_with(Modifiers::COMMAND, Key::Z);
+        assert!(!save(&mut person, "undone").contains(NAME));
+    }
+}

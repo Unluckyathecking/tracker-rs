@@ -135,7 +135,8 @@ pub trait Plugin {
 
     /// Lines for what is on the graph now. Every tool is asked for them at every look, in use
     /// or not, so keep what takes long. The graph makes room for them up to as far again as
-    /// the points reach, and what is outside of that is cut off.
+    /// the points reach, and what is outside of that is cut off. A saved picture of the graph
+    /// has them too.
     fn graph_lines(&self, _session: &Session) -> Vec<GraphLine> {
         Vec::new()
     }
