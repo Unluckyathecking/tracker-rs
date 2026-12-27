@@ -43,7 +43,7 @@ Checked on 27 December 2026. "Done" means that a test covers it and it was seen 
 | Apps for Windows and macOS | Partly | Packed and started by automatic tests. Not signed, not tried by a person |
 | Command line, and use from Rust | Done | |
 
-Also there already, some of it planned for later releases: the protractor, statistics, energy, calculated columns, gaps, a video with the track, averages of repeated runs, a guide through three school practicals, motion models, a graph of any quantity against any other, the frequencies in a motion, arrows on the video, centre of mass, turning about a point, the distance along the path, and opening Tracker's files, in the window or with `opt-track import`.
+Also there already, some of it planned for later releases: the protractor, statistics, energy, calculated columns, gaps, a video with the track, averages of repeated runs, a guide through four school practicals, motion models, a circle through points or a track, the motion of one object as seen from another, your own curves, a graph of any quantity against any other, the frequencies in a motion, brightness along a line and in a region, filters for the picture on show, arrows on the video, force diagrams, centre of mass, turning about a point, the distance along the path, and opening Tracker's files, in the window or with `opt-track import`.
 
 ### Before a release
 
@@ -63,12 +63,12 @@ Also there already, some of it planned for later releases: the protractor, stati
 
 The aim is to do everything Tracker can. [FEATURES.md](FEATURES.md) lists each part and its release.
 
-1. School practicals (1.1): the guide through `g` by free fall, a pendulum and a mass on a spring is there. A guide for conservation of momentum is not.
-2. The rest of the small, common tools: your own curves, more choices for exports, a packaged Linux app.
-3. The rest of motion models, then sums of vectors.
+1. School practicals (1.1): the guide through `g` by free fall, a pendulum, a mass on a spring and conservation of momentum is there.
+2. The rest of the small, common tools: more choices for exports, a packaged Linux app.
+3. The rest of motion models.
 4. Moving cameras, then many objects at once.
-5. Video filters, then image sequences and webcam.
-6. Line profiles, then spectroscopy.
+5. Tracking through video filters, then image sequences and webcam.
+6. Spectroscopy.
 7. The library, lesson pages and languages.
 
 A browser version is planned too. It comes after the desktop release, and has no number yet. It will not open to students until marking by hand works there.
@@ -142,6 +142,7 @@ Speed is measured against the current version, stage by stage, on the same clips
 - A rectangle corrects a tilted camera, but only for motion in its own plane. In a made-up clip seen from 30 degrees aside and 20 above, `g` came out 6 % too large without it and right to 0.1 % with it. With the ball 0.3 m in front of the rectangle and the camera 3 m away, it was 14 % too large with it as well, and the ± does not show that. The ± allows for the error of placing the corners, not for wrong sides. Which side is the width is a guess from the picture: right for an upright rectangle and a camera held level, up to 60 degrees aside and above, but not for a rectangle on its tip or a camera on its side. So the window shows it and can turn it, and the command line keeps the order given and says it.
 - The distance along a path is least sure where a followed object rests or creeps. Marks that wander there look like slow movement and can add more than the ± says.
 - One straight edge corrects a lens that bends the picture evenly all round. It takes at least 4 points, because 3 always fit some bend and hide a bad click. Nothing can tell whether the edge is really straight. Averaging runs, estimates for gaps and collisions do not work with either correction yet, and say so.
+- Measuring from something at rest takes out shifts of the camera only. A camera that turned or zoomed, or a thing at rest that is nearer or further than the motion, leaves an error that the ± does not cover. It does not work with a rectangle or marks along a ruler, and says so.
 - Positions are relative to the place clicked. If that is off the centre of something that spins, the point circles with it. A plain ball is held upright, so that its blur does not make the point circle, but one that is small, fast or in front of busy scenery can still do so a little. So click near the middle. Scenery in the clicked view can also shift the whole track by a few hundredths of a pixel. Speeds, accelerations and distances moved are not affected by a shift.
 - A plain, unmarked object can be a few tenths of a pixel out as it crosses a sharp edge in the background. A mark on it helps.
 - In filmed clips, most pendulums are followed, but dropped balls are usually lost part of the way, and sliding objects often. A ball that falls away from the camera is followed further than before, but not to the end as a rule: in 5 films set aside for the test, one start each gave 62 of 145 places, up from 21, and one was followed to the end. In 50 other films, nearly all from one laboratory and most of them slow, one start each gave 835 of 2,375 places. All 8 wrong ones were on the list to check. Falling pens were hardly followed: 3 of 83 places. When a script clicked again wherever tracking stopped, 2 places in 1 film were wrong and not on the list: the circle had stayed on something in the background that the ball had just passed. Until that is repaired, free fall, throws, ramps and collisions may have to be marked by hand, one click a frame. The aim is that the program always stops and says so when it is unsure, but it does not yet. When it had to guess the size of an object in a filmed clip, it has followed the background instead without noticing. That is being repaired too, and version 1 will not be released until it never happens on our test clips.

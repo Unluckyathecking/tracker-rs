@@ -6,14 +6,20 @@
 //! the curve, as in [`crate::fit`], with a warning when that is far more than the
 //! uncertainties stated. `t` is used exactly as given, not counted from the first
 //! point.
+//!
+//! None of that holds for the points of a followed object, whose errors go together. Fit
+//! those with [`fit_points`], which also looks for starting values.
 
+mod points;
 mod search;
+mod start;
 mod work;
 
-use crate::expr::{Expr, ExprError, unknown_names};
+use crate::expr::{Expr, ExprError, Powers, unknown_names};
 use crate::fit::Datum;
 use crate::geom::{Measured, small_sample_widening};
 use nalgebra::{DMatrix, DVector};
+pub use points::{Points, PointsFit, fit_points};
 use search::{Place, settle_with_care};
 use thiserror::Error;
 use work::Job;
@@ -67,6 +73,10 @@ pub enum CustomError {
     NoVariable(String),
     #[error("There is nothing to find. Use a letter for each number you want, as in A*t + B.")]
     NoParameters,
+    #[error("Every number is held, so there is nothing to find. Let go of one of them.")]
+    AllHeld,
+    #[error("Type the number that {0} is held at.")]
+    HeldAtNothing(String),
     #[error("A curve can have at most {max} numbers to find.", max = MAX_PARAMETERS)]
     TooManyParameters,
     #[error("This curve needs at least {0} points.")]
@@ -77,6 +87,10 @@ pub enum CustomError {
     TooMuchWork,
     #[error("Point {0} needs a value and an uncertainty above zero.")]
     BadPoint(usize),
+    #[error(
+        "Nobody can tell how far an error in the marks of the scale moves some of these points. Check those marks, or fit another part of the graph."
+    )]
+    UnclearScale,
     #[error("Give a starting value for each of the {0} numbers to find.")]
     BadStart(usize),
     #[error(
@@ -115,6 +129,38 @@ impl Curve {
             parameters,
             formula,
         })
+    }
+
+    /// The same curve with some parameters held at a number, one place for each. What is
+    /// left has only the others to find.
+    pub fn holding(&self, held: &[Option<f64>]) -> Result<Self, CustomError> {
+        let mut rest = self.clone();
+        // From the last on, as each one taken out moves those after it.
+        for (k, name) in self.parameters.iter().enumerate().rev() {
+            let Some(value) = held.get(k).copied().flatten() else {
+                continue;
+            };
+            if !value.is_finite() {
+                return Err(CustomError::HeldAtNothing(name.clone()));
+            }
+            rest.formula = rest.formula.with_number(k + 1, value);
+            rest.parameters.remove(k);
+        }
+        if rest.parameters.is_empty() {
+            return Err(CustomError::AllHeld);
+        }
+        Ok(rest)
+    }
+
+    /// Powers of length and time in the unit of each parameter, if `t` is a time and the
+    /// curve gives something in this unit. None for one that could be in any. `held` holds
+    /// the numbers known already, for a curve such as `A*t^n`.
+    ///
+    /// None at all if no units fit, as for `4.9*t^2` when that is a length. The 4.9 has a
+    /// unit of its own there.
+    pub fn powers(&self, of: Powers, held: &[Option<f64>]) -> Option<Vec<Option<Powers>>> {
+        self.formula
+            .powers([0.0, 1.0], &[&[None], held].concat(), of)
     }
 
     /// Slope of the value at `t` along each parameter.

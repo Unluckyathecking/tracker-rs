@@ -19,6 +19,11 @@ pub enum Region {
         centre: Point,
         radius: f64,
     },
+    /// The ellipse that fills an upright box with these two opposite corners.
+    Ellipse {
+        a: Point,
+        b: Point,
+    },
     /// Corners in order. The last joins the first. Where the outline crosses
     /// itself, a part it goes round twice is outside.
     Polygon(Vec<Point>),
@@ -35,6 +40,8 @@ pub struct Reading {
     pub pixels: usize,
     /// How many of them are overexposed. If any are, the true mean is higher.
     pub clipped: usize,
+    /// How many of them are black. Light too faint for the camera is missing there.
+    pub black: usize,
     /// Whether the region reaches past the edge of the picture. Only the part
     /// inside is read.
     pub cut_off: bool,
@@ -54,8 +61,10 @@ impl Region {
     /// Smallest box around the shape.
     fn bounds(&self) -> Result<(Point, Point), RegionError> {
         let (low, high) = match self {
-            Self::Rectangle { a, b } if a.is_finite() && b.is_finite() => around(&[*a, *b]),
-            Self::Rectangle { .. } => return Err(RegionError::NoSize),
+            Self::Rectangle { a, b } | Self::Ellipse { a, b } if a.is_finite() && b.is_finite() => {
+                around(&[*a, *b])
+            }
+            Self::Rectangle { .. } | Self::Ellipse { .. } => return Err(RegionError::NoSize),
             Self::Circle { centre, radius } => {
                 let r = Point::new(*radius, *radius);
                 (*centre - r, *centre + r)
@@ -82,6 +91,11 @@ impl Region {
                     && (a.y.min(b.y)..a.y.max(b.y)).contains(&p.y)
             }
             Self::Circle { centre, radius } => p.distance(*centre) < *radius,
+            Self::Ellipse { a, b } => {
+                // As a part of the way from the middle to the edge.
+                let part = |p: f64, a: f64, b: f64| (2.0 * p - a - b) / (b - a);
+                part(p.x, a.x, b.x).hypot(part(p.y, a.y, b.y)) < 1.0
+            }
             Self::Polygon(corners) => {
                 // A ray to the left crosses the outline an odd number of times.
                 let next = corners.iter().cycle().skip(1);
@@ -117,7 +131,7 @@ pub fn brightness(
     let columns = low.x.clamp(0.0, w) as usize..high.x.clamp(0.0, w).ceil() as usize;
     let rows = low.y.clamp(0.0, h) as usize..high.y.clamp(0.0, h).ceil() as usize;
     let (mut mean, mut squares) = (Mean::default(), Squares::default());
-    let (mut pixels, mut clipped) = (0, 0);
+    let (mut pixels, mut clipped, mut black) = (0, 0, 0);
     for y in rows {
         for x in columns.clone() {
             if region.contains(Point::new(x as f64 + 0.5, y as f64 + 0.5)) {
@@ -125,16 +139,18 @@ pub fn brightness(
                 mean.add(values, 1.0, encoding);
                 squares.add(encoding.light(values));
                 clipped += usize::from(encoding.is_clipped(values));
+                black += usize::from(encoding.is_black(values));
                 pixels += 1;
             }
         }
     }
-    let (mean, _) = mean.finish(encoding).ok_or(RegionError::Empty)?;
+    let (mean, ..) = mean.finish(encoding).ok_or(RegionError::Empty)?;
     Ok(Reading {
         mean,
         spread: squares.spread(mean, pixels),
         pixels,
         clipped,
+        black,
         cut_off: low.x < 0.0 || low.y < 0.0 || high.x > w || high.y > h,
     })
 }

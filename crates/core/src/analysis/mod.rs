@@ -1,11 +1,13 @@
 //! From marks in a video to motion in real units.
 
+mod circle;
 mod distance;
 mod doubt;
 mod left_over;
 mod marked;
 mod notes;
 mod readings;
+mod relative;
 mod repeats;
 mod runs;
 mod shared;
@@ -14,12 +16,15 @@ mod smear;
 mod still;
 mod swing;
 mod table;
+mod typed;
 mod zero;
 
 pub use distance::{AboutLine, Distance, FARTHEST};
 pub use left_over::LeftOver;
 pub(crate) use notes::Weight;
+pub use relative::{Apart, Relative};
 pub use show::{Quantity, unit};
+pub use typed::unit_of;
 
 use crate::calibration::{CalibrationError, Mapping};
 use crate::fit::{Curve, Datum, Doubt, Fit, FitError, Together, fit_runs_from};
@@ -56,6 +61,8 @@ pub struct Row {
     pub run: Option<u32>,
     /// That error. None for places that share it with no other.
     click: Vector,
+    /// The error of its own that its mark was given, before the scatter was looked at.
+    given: Vector,
     smear: Smear,
 }
 
@@ -133,6 +140,8 @@ pub struct Analysis {
     zero: ZeroError,
     /// The error of a click, in pixels of the video.
     click_error: f64,
+    /// How many places each speed was worked out from.
+    window: usize,
     tilt: Tilt,
     /// Why places are to check, if any are.
     pub reason: Reason,
@@ -168,6 +177,7 @@ impl Project {
                 .unwrap_or(f64::INFINITY),
             marked: Marked::new(self, object)?,
             click_error: self.calibration.click_error(),
+            window: self.window,
             tilt: show::tilt(&self.calibration),
             reason: object.reason(),
             not_covered: self.not_covered(),
@@ -269,6 +279,7 @@ impl Analysis {
                     .iter()
                     .map(|row| choice.along_axis(row.smear.drift))
                     .collect(),
+                is_stated: false,
             })
             .collect();
         let data = data(choice, &runs);

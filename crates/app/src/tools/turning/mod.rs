@@ -181,7 +181,7 @@ impl Plugin for Turns {
     }
 
     fn search(&self) -> &'static str {
-        "angular velocity acceleration rotation wheel circle spin omega frequency period rpm degrees radians"
+        "angular velocity acceleration rotation wheel circular spin omega frequency period rpm degrees radians"
     }
 
     fn why_not(&self, session: &Session) -> Option<String> {

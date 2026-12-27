@@ -19,7 +19,7 @@ pub(super) fn ready() -> (Session, Pictures) {
     let mut pictures = Pictures::default();
     pictures.next(&s);
     for frame in 0..10 {
-        let image = Yuv::new(2, 2, vec![0; 6]).unwrap();
+        let image = Yuv::new(2, 2, vec![0; 6]).unwrap().into();
         pictures.add(Picture { frame, image }, 0);
     }
     (s, pictures)

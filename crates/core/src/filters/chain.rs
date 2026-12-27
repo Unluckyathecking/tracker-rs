@@ -22,6 +22,7 @@ pub struct Clip {
 pub struct Chain {
     source: Clip,
     stages: Vec<Stage>,
+    bytes: f64,
 }
 
 pub(super) struct Stage {
@@ -70,7 +71,17 @@ impl Chain {
                 caution,
             });
         }
-        Ok(Self { source, stages })
+        let bytes = bytes + clip.picture_bytes();
+        Ok(Self {
+            source,
+            stages,
+            bytes,
+        })
+    }
+
+    /// How much memory a [`super::Player`] of it takes at most. Small tables are not counted.
+    pub fn bytes(&self) -> f64 {
+        self.bytes
     }
 
     /// The pictures going in.
@@ -97,6 +108,12 @@ impl Chain {
             }
         }
         said
+    }
+
+    /// The same for each filter by itself, in the order of the chain. What one says can
+    /// come from those before it.
+    pub fn caution_of_each(&self) -> impl Iterator<Item = Option<&'static str>> {
+        self.stages.iter().map(|stage| stage.caution)
     }
 
     pub(super) fn stages(&self) -> &[Stage] {

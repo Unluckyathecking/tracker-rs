@@ -1,7 +1,8 @@
 //! The one interface between the window and whatever decodes, tracks and saves.
 
-use super::{Answer, Report, Work};
+use super::{Answer, Effect, Report, Work};
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use tracker_core::export::{Format, Origin, Picture as GraphPicture, PictureFormat};
 use tracker_core::follow::{Circle, Step};
 use tracker_core::geom::Point;
@@ -50,7 +51,7 @@ pub enum Job {
     /// answer to each, [`News::Looked`].
     Look {
         request: u64,
-        picture: Yuv,
+        picture: Arc<Yuv>,
         at: Point,
     },
     /// Follow what the circle holds from frame `start` to frame `end`. Its marks get the
@@ -83,6 +84,20 @@ pub enum Job {
     /// Do something slow for a tool. It takes the place of the work before.
     Work(Work),
     StopWork,
+    /// Put these effects on the pictures of these frames, on `first` before the others, and
+    /// deliver each as [`News::Painted`]. Then comes [`News::AllPainted`]. A later request
+    /// replaces this one.
+    Paint {
+        request: u64,
+        effects: Vec<Effect>,
+        first: usize,
+        from: usize,
+        to: usize,
+    },
+    /// The rest of what was asked for is not wanted now. More may be later.
+    PausePainting,
+    /// There are no effects any more, so nothing has to be kept for them.
+    StopPainting,
 }
 
 /// What came of it.
@@ -99,6 +114,17 @@ pub enum News {
     Picture(Picture),
     /// This request to show pictures is done. Any that did not come cannot be shown.
     Shown {
+        request: u64,
+    },
+    /// A picture with the effects of this request on it.
+    Painted {
+        request: u64,
+        picture: Picture,
+        /// Whether some frames that belong in it are not, as they cannot be read.
+        has_gaps: bool,
+    },
+    /// This request is done. Any that did not come cannot be made.
+    AllPainted {
         request: u64,
     },
     Looked {
@@ -221,7 +247,8 @@ impl Clip {
 #[derive(Clone, Debug, PartialEq)]
 pub struct Picture {
     pub frame: usize,
-    pub image: Yuv,
+    /// Shared, as a copy of a large one takes a while.
+    pub image: Arc<Yuv>,
 }
 
 /// Endings of project files. The command line lets people choose, and the files

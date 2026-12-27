@@ -1,7 +1,7 @@
 //! Which marks are used, and how certain each one is.
 
 use super::smear::{Smear, smears};
-use super::{LeftOut, Row, click_error};
+use super::{LeftOut, Row, click_error, place_error};
 use crate::calibration::Mapping;
 use crate::geom::Cov2;
 use crate::kinematics::{
@@ -226,6 +226,7 @@ pub(super) fn rows(
                 click: point
                     .run
                     .map_or_else(Vector::default, |_| click_error(mapping, &point.mark)),
+                given: place_error(mapping, point.mark.pixel, point.mark.cov),
                 smear,
             });
         }

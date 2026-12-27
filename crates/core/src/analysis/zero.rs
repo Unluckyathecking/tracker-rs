@@ -17,7 +17,7 @@ pub(super) struct ZeroError {
     /// The error of the click that it was followed from, and the run of this object
     /// that shares it.
     click: Vector,
-    run: Option<u32>,
+    pub run: Option<u32>,
 }
 
 impl ZeroError {
