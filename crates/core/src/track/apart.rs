@@ -10,6 +10,7 @@
 
 use super::crop::{Crop, Region};
 use super::outline::has_edge;
+use super::shape::{Block, Shape};
 use super::{Fix, MAX_RADIUS, Object};
 use crate::geom::Point;
 use crate::image::Yuv;
@@ -27,6 +28,11 @@ const NOISE: f64 = 0.02;
 pub struct Start {
     image: Yuv,
     object: Object,
+    /// From the place followed to the middle of the outline, and the circle that holds it all.
+    middle: Point,
+    radius: f64,
+    /// Places on the object, spread evenly over it.
+    spots: Vec<Spot>,
 }
 
 /// A place on the object, counted in samples from its middle.
@@ -36,26 +42,31 @@ impl Start {
     /// `None` if the circle lies on an outline of its own, in brightness or in colour. Then it
     /// holds one thing, and a hand that lets go of it is no sign of anything. A circle of the
     /// largest size was most likely cut down to it, and lies inside something larger.
-    pub fn new(image: &Yuv, object: &Object) -> Option<Self> {
+    pub fn new(image: &Yuv, object: &Object, block: Option<Block>) -> Option<Self> {
         let Object { centre, radius, .. } = *object;
         let around = Region {
             centre,
             half: 2.0 * radius + 8.0,
         };
         let is_one = |plane| has_edge(&Crop::cut(image, plane, around), centre, radius);
-        let is_whole = radius >= MAX_RADIUS || (0..3).any(is_one);
+        // A rectangle lies on edges too, but one of them can be that of the ramp.
+        let is_whole = block.is_none() && (radius >= MAX_RADIUS || (0..3).any(is_one));
         (!is_whole).then(|| Self {
             image: image.clone(),
             object: *object,
+            middle: block.map_or(Point::default(), |block| block.middle),
+            radius: block.map_or(radius, |block| block.half.length()),
+            spots: spots(block),
         })
     }
 
     /// How many times more of what has changed is explained by the object being in some
     /// other place than by its being where it was found.
     pub fn doubt(&self, image: &Yuv, fix: &Fix) -> f64 {
-        let radius = self.object.radius * fix.size;
-        let now = self.cut(image, fix.centre, radius);
-        let before = self.cut(&self.image, fix.centre, radius);
+        let radius = self.radius * fix.size;
+        let middle = fix.pose().place(self.middle);
+        let now = self.cut(image, middle, radius);
+        let before = self.cut(&self.image, middle, radius);
         let place = |(i, j): Spot| fix.pose().place(self.offset((i, j)));
         // The object may be as far away as its own radius.
         let wide = -2 * FINE..=2 * FINE;
@@ -85,22 +96,27 @@ impl Start {
     /// What the object shows at places spread evenly over it, as first seen but in the light
     /// it is in `now`, and how strong that is.
     fn shown(&self, now: impl Fn(Spot) -> f64) -> (Vec<(Spot, f64)>, f64) {
-        let Object { centre, radius, .. } = self.object;
-        let first = self.cut(&self.image, centre, radius);
-        let pairs: Vec<(f64, f64)> = disc()
-            .map(|spot| (value_at(&first, centre + self.offset(spot)), now(spot)))
+        let centre = self.object.centre;
+        let first = self.cut(&self.image, centre + self.middle, self.radius);
+        let pairs: Vec<(f64, f64)> = self
+            .spots
+            .iter()
+            .map(|&spot| (value_at(&first, centre + self.offset(spot)), now(spot)))
             .collect();
         let (gain, base) = light(&pairs);
         let values: Vec<f64> = pairs.iter().map(|(v, _)| gain * v + base).collect();
         let count = values.len() as f64;
         let mean = values.iter().sum::<f64>() / count;
         let contrast = values.iter().map(|v| (v - mean).powi(2)).sum::<f64>() / count;
-        (disc().zip(values).collect(), contrast.max(1.0))
+        (
+            self.spots.iter().copied().zip(values).collect(),
+            contrast.max(1.0),
+        )
     }
 
-    /// From the middle of the object as first seen, in pixels.
+    /// From the place followed as first seen, in pixels.
     fn offset(&self, (i, j): Spot) -> Point {
-        Point::new(f64::from(i), f64::from(j)) * (self.object.radius / f64::from(FINE))
+        self.middle + Point::new(f64::from(i), f64::from(j)) * (self.radius / f64::from(FINE))
     }
 
     /// As much of a picture as is needed around a place, no finer than is needed.
@@ -124,6 +140,19 @@ fn value_at(crop: &Crop, place: Point) -> f64 {
 
 fn length((i, j): Spot) -> f64 {
     f64::from(i).hypot(f64::from(j))
+}
+
+/// The spots inside the outline.
+fn spots(block: Option<Block>) -> Vec<Spot> {
+    let Some(block) = block else {
+        return disc().collect();
+    };
+    let shape = Shape::Block(block);
+    let scale = block.half.length() / f64::from(FINE);
+    let is_on = |(i, j): &Spot| {
+        shape.out(Point::new(f64::from(*i), f64::from(*j)) * scale) < shape.narrow()
+    };
+    disc().filter(is_on).collect()
 }
 
 /// The spots inside the circle.

@@ -2,6 +2,8 @@
 
 use super::crop::{Crop, Region};
 use super::outline::{Clicked, MEASURED, Outline, closed};
+use super::shape::{Block, Shape};
+use super::view::Pose;
 use crate::geom::Point;
 use crate::image::Yuv;
 
@@ -88,24 +90,33 @@ impl Object {
     /// Centre and size chosen by the user.
     pub fn sized(image: &Yuv, centre: Point, radius: f64) -> Self {
         let radius = radius.clamp(MIN_RADIUS, MAX_RADIUS);
-        let region = Region {
-            centre,
-            half: 1.5 * radius + 8.0,
-        };
-        let contrast = (0..3)
-            .map(|plane| {
-                (
-                    plane,
-                    contrast(&Crop::cut(image, plane, region), centre, radius),
-                )
-            })
-            .collect::<Vec<_>>();
         Self {
             centre,
             radius,
-            plane: stands_out(&contrast, |s| *s).0,
+            plane: clearest_plane(image, centre, &Shape::Disc(radius)),
         }
     }
+
+    /// The same, followed by what makes the block stand out rather than the circle around it.
+    pub fn cut_to(self, image: &Yuv, block: &Block) -> Self {
+        let plane = clearest_plane(image, self.centre + block.middle, &Shape::Block(*block));
+        Self { plane, ..self }
+    }
+}
+
+/// The plane in which something about `middle` stands out from what is around it.
+fn clearest_plane(image: &Yuv, middle: Point, shape: &Shape) -> usize {
+    let region = Region {
+        centre: middle,
+        half: shape.reach(AROUND) + 8.0,
+    };
+    let of = |plane| {
+        (
+            plane,
+            contrast(&Crop::cut(image, plane, region), middle, shape),
+        )
+    };
+    stands_out(&[0, 1, 2].map(of), |s| *s).0
 }
 
 /// Something with an outline that holds the click.
@@ -325,20 +336,25 @@ fn stands_out<T: Copy>(planes: &[(usize, T)], strength: impl Fn(&T) -> f64) -> (
     }
 }
 
-/// How much a disc differs from the mean of what is around it. A pattern on the disc counts,
-/// and what varies only around it does not.
-fn contrast(crop: &Crop, centre: Point, radius: f64) -> f64 {
+/// How far around something counts as beside it, in narrow radii.
+const AROUND: f64 = 1.5;
+
+/// How much something differs from the mean of what is around it. A pattern on it counts, and
+/// what varies only around it does not.
+fn contrast(crop: &Crop, middle: Point, shape: &Shape) -> f64 {
+    let as_it_is = Pose::at(middle);
     let values = |from: f64, to: f64| -> Vec<f64> {
         let places = (0..crop.height).flat_map(|j| (0..crop.width).map(move |i| (i, j)));
         places
             .filter(|&(i, j)| {
-                (from..to).contains(&(crop.centre_of(i, j).distance(centre) / radius))
+                let share = shape.share(crop.centre_of(i, j) - middle, as_it_is);
+                (from..to).contains(&share)
             })
             .map(|(i, j)| f64::from(crop.data[j * crop.width + i]))
             .collect()
     };
     let mean = |values: &[f64]| values.iter().sum::<f64>() / values.len().max(1) as f64;
-    let (inside, around) = (values(0.0, 0.9), values(1.1, 1.5));
+    let (inside, around) = (values(f64::NEG_INFINITY, 0.9), values(1.1, AROUND));
     if around.is_empty() {
         return 0.0;
     }
@@ -374,6 +390,33 @@ mod tests {
         largest
             .copied()
             .unwrap_or_else(|| Object::sized(image, click, USUAL_RADIUS))
+    }
+
+    /// A long block is as bright as the wall, and the circle also holds a dark strip.
+    #[test]
+    fn a_block_is_followed_by_what_makes_it_stand_out_and_not_the_circle() {
+        let (width, height) = (200, 200);
+        let value = |plane: usize, x: usize, y: usize| match plane {
+            0 if (118..130).contains(&y) => 30,
+            0 => 150,
+            _ if (60..140).contains(&x) && (90..110).contains(&y) => 160,
+            _ => 128,
+        };
+        let mut data = Vec::new();
+        for (plane, step) in [(0, 1), (1, 2), (2, 2)] {
+            for y in (0..height).step_by(step) {
+                data.extend((0..width).step_by(step).map(|x| value(plane, x, y)));
+            }
+        }
+        let image = Yuv::new(width, height, data).unwrap();
+        let object = Object::sized(&image, Point::new(100.0, 100.0), 38.0);
+        let block = Block {
+            middle: Point::default(),
+            half: Point::new(40.0, 10.0),
+            angle: 0.0,
+        };
+        assert_eq!(object.plane, 0);
+        assert_ne!(object.cut_to(&image, &block).plane, 0);
     }
 
     fn check(scene: &Scene, centre: Point, click: Point, plane: usize) {

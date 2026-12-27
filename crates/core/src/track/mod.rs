@@ -4,6 +4,7 @@
 //! (Lucas and Kanade 1981; Baker and Matthews 2004), and refuse when unsure.
 
 mod apart;
+mod both;
 mod crop;
 mod find;
 mod kernel;
@@ -11,9 +12,12 @@ mod look;
 mod outline;
 mod pattern;
 mod same;
+mod shape;
 mod view;
 
+pub use both::Both;
 pub use find::{Guess, MAX_RADIUS, MIN_RADIUS, Object};
+pub use shape::Block;
 
 use crate::geom::{Cov2, Point};
 use crate::image::Yuv;
@@ -21,6 +25,7 @@ use apart::Start;
 use crop::{Crop, Region};
 use look::{Look, Sight, TOO_CLOSE};
 use same::Seen;
+use shape::Shape;
 use std::fmt;
 use view::Pose;
 
@@ -152,6 +157,10 @@ struct Rates {
 
 pub struct Tracker {
     object: Object,
+    /// What it is cut to, unless it is the circle.
+    block: Option<Block>,
+    /// How large it is at the click, however it is cut.
+    radius: f64,
     anchor: Look,
     recent: Option<Look>,
     known: Known,
@@ -168,8 +177,17 @@ pub struct Tracker {
 }
 
 impl Tracker {
-    /// `None` if the patch is featureless.
+    /// Follow what is in the circle. `None` if the patch is featureless.
     pub fn new(image: &Yuv, object: Object, time: f64) -> Option<Self> {
+        Self::shaped(image, object, None, time)
+    }
+
+    /// Follow what is in a rectangle around the object, if one is given.
+    pub fn shaped(image: &Yuv, object: Object, block: Option<Block>, time: f64) -> Option<Self> {
+        let object = match &block {
+            Some(block) => object.cut_to(image, block),
+            None => object,
+        };
         let fix = Fix {
             centre: object.centre,
             cov: Cov2::default(),
@@ -179,7 +197,9 @@ impl Tracker {
         };
         Some(Self {
             object,
-            anchor: Look::take(image, &object, &fix)?,
+            block,
+            radius: Shape::of(&object, block.as_ref(), 0.0, 1.0).spread(),
+            anchor: Look::take(image, &object, block.as_ref(), &fix)?,
             recent: None,
             known: Known {
                 time,
@@ -189,7 +209,7 @@ impl Tracker {
             last: image.clone(),
             misses: 0,
             tied: false,
-            start: Start::new(image, &object),
+            start: Start::new(image, &object, block),
             hold: Hold::Firm,
             has_slid: false,
         })
@@ -248,10 +268,10 @@ impl Tracker {
     }
 
     fn seek(&self, image: &Yuv, expected: Pose) -> Result<Fix, Miss> {
-        let radius = self.object.radius * self.known.pose.size;
+        let radius = self.radius * self.known.pose.size;
         let moved = expected.centre.distance(self.known.pose.centre);
         let near = 1.5 * radius + 0.5 * moved;
-        let surprise = |sight: &Sight| sight.fix.centre.distance(expected.centre);
+        let surprise = |sight: &Sight| self.apart(sight.fix.centre, expected.centre);
         if self.misses > 0 {
             // Something else may have come along unseen, so only the expected place
             // will do.
@@ -287,7 +307,7 @@ impl Tracker {
     ) -> Result<Fix, Miss> {
         const ALMOST_AS_GOOD: f64 = 0.1;
         let known = self.known.pose;
-        let radius = self.object.radius * known.size;
+        let radius = self.radius * known.size;
         let path = expected.centre - known.centre;
         // A twin may be turned another way, so look for it as it was found too.
         let before = [fix.centre, fix.centre - path].map(|centre| Pose {
@@ -295,6 +315,7 @@ impl Tracker {
             ..fix.pose()
         });
         let away = |pose: &Pose| pose.centre.distance(known.centre);
+        let is_other = |twin: &Fix| self.apart(twin.centre, known.centre) > radius;
         let reach = away(&before[0]) + 4.0 * radius;
         let half = reach.max(away(&before[1]) + 4.0 * radius);
         let crops = self.crops(&self.last, known.centre, half);
@@ -306,7 +327,7 @@ impl Tracker {
         let surprise = fix.centre.distance(expected.centre);
         let doubtful = alike
             .into_iter()
-            .filter(|twin| away(&twin.pose()) > radius)
+            .filter(is_other)
             .filter(|twin| twin.score > fix.score - ALMOST_AS_GOOD)
             .filter(|twin| off_path(fix.centre, twin.centre, path) < 2.0 * surprise)
             .any(|twin| self.misses > 0 || !self.seen_elsewhere(image, by, &twin, &fix, path));
@@ -320,7 +341,7 @@ impl Tracker {
     /// Whether something in this picture other than the find accounts for the twin
     /// better, as when two equal balls collide in full view.
     fn seen_elsewhere(&self, image: &Yuv, by: &Look, twin: &Fix, fix: &Fix, path: Point) -> bool {
-        let radius = self.object.radius * self.known.pose.size;
+        let radius = self.radius * self.known.pose.size;
         let near = Pose {
             centre: twin.centre + path * 0.5,
             ..twin.pose()
@@ -332,10 +353,16 @@ impl Tracker {
         by.matches(&self.crops(image, near.centre, reach), near, reach)
             .iter()
             .any(|other| {
-                other.centre.distance(fix.centre) > radius
+                self.apart(other.centre, fix.centre) > radius
                     && other.score > VERY_ALIKE
                     && off(other.centre) + clearly < off(fix.centre)
             })
+    }
+
+    /// How far apart two places of the object are, as [`Shape::apart`] has it.
+    fn apart(&self, a: Point, b: Point) -> f64 {
+        let Pose { angle, size, .. } = self.known.pose;
+        Shape::of(&self.object, self.block.as_ref(), angle, size).apart(a - b)
     }
 
     fn expected(&self, time: f64) -> Pose {
@@ -361,9 +388,10 @@ impl Tracker {
     }
 
     fn crops(&self, image: &Yuv, centre: Point, reach: f64) -> Vec<Crop> {
+        let away = self.block.map_or(0.0, |block| block.middle.length());
         let region = Region {
             centre,
-            half: reach + 1.5 * self.object.radius * self.known.pose.size + 8.0,
+            half: away + reach + 1.5 * self.radius * self.known.pose.size + 8.0,
         };
         let levels = self
             .recent
@@ -374,6 +402,14 @@ impl Tracker {
     }
 
     fn at_edge(&self, image: &Yuv, pose: Pose) -> bool {
+        if let Some(block) = self.block {
+            let corners = block.posed(pose.angle, pose.size).corners(pose.centre);
+            let is_in = |p: &Point| {
+                (0.0..=image.width as f64).contains(&p.x)
+                    && (0.0..=image.height as f64).contains(&p.y)
+            };
+            return !corners.iter().all(is_in);
+        }
         let r = self.object.radius * pose.size;
         let Point { x, y } = pose.centre;
         x < r || y < r || x > image.width as f64 - r || y > image.height as f64 - r
@@ -437,7 +473,7 @@ impl Tracker {
     fn goes_on(&self, expected: Pose, found: Pose) -> bool {
         const MOVING: f64 = 0.1;
         let path = expected.centre.distance(self.known.pose.centre);
-        let radius = self.object.radius * self.known.pose.size;
+        let radius = self.radius * self.known.pose.size;
         path > MOVING * radius && found.centre.distance(expected.centre) < 0.5 * path
     }
 
@@ -447,8 +483,8 @@ impl Tracker {
             image: &self.last,
             pose: self.known.pose,
         };
-        let Object { plane, radius, .. } = self.object;
-        same::is_same(plane, radius, &before, &Seen { image, pose })
+        let now = Seen { image, pose };
+        same::is_same(&self.object, self.block.as_ref(), &before, &now)
     }
 
     /// A better match to the recent view, if it is still the same object. A tie
@@ -495,7 +531,8 @@ impl Tracker {
         };
         self.misses = 0;
         if (VERY_ALIKE..CHANGING).contains(&fix.score) {
-            self.recent = Look::take(&image, &self.object, fix).or(self.recent.take());
+            self.recent =
+                Look::take(&image, &self.object, self.block.as_ref(), fix).or(self.recent.take());
         }
         self.last = image;
     }

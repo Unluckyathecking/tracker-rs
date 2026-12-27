@@ -1,26 +1,28 @@
 //! Whether what was found is the object, and not scenery that it has just left.
 //!
-//! The circle also holds some of what is beside and behind the object. That stays where it is
+//! The outline also holds some of what is beside and behind the object. That stays where it is
 //! when the object goes, and can then be the best match. A match forgives any change of light,
 //! so it does not mind that the object is missing. The last picture shows it: the inside of an
 //! object does not change its brightness all at once.
 
+use super::Object;
 use super::crop::{Crop, Region};
+use super::shape::{Block, Shape};
 use super::view::Pose;
 use crate::geom::Point;
 use crate::image::Yuv;
 
-/// Samples from the middle of the circle to its rim.
-const FINE: i32 = 8;
-
-/// How far around the object counts for how strongly it stands out, in radii.
+/// How far around the object counts for how strongly it stands out, in narrow radii.
 const AROUND: f64 = 1.3;
 
-/// The part of the circle that is sure to be the object, in radii.
+/// The part inside the outline that is sure to be the object, in narrow radii.
 const INSIDE: f64 = 0.7;
 
 /// Largest change inside from one picture to the next, as a share of the contrast (variance).
 const JUMP: f64 = 0.4;
+
+/// Places from the middle to the nearest part of the outline.
+const APART: f64 = 8.0;
 
 /// Where the object is, or is thought to be, in one picture.
 pub struct Seen<'a> {
@@ -28,57 +30,43 @@ pub struct Seen<'a> {
     pub pose: Pose,
 }
 
-/// Whether the circle, which had this radius at the click, holds the same thing in both
-/// pictures.
-pub fn is_same(plane: usize, radius: f64, before: &Seen, now: &Seen) -> bool {
-    let was = Values::around(before, plane, radius);
-    let is = Values::around(now, plane, radius);
-    let old: Vec<f64> = spots(AROUND).map(|away| was.at(away)).collect();
-    let middle = mean(old.iter().copied());
-    let contrast = mean(old.iter().map(|value| (value - middle).powi(2)));
-    let change = mean(spots(INSIDE).map(|away| (is.at(away) - was.at(away)).powi(2)));
-    change <= JUMP * contrast.max(1.0)
-}
-
-/// Places spread evenly over a disc, in radii of the object from its middle.
-fn spots(reach: f64) -> impl Iterator<Item = Point> {
-    let line = -2 * FINE..=2 * FINE;
-    line.clone()
-        .flat_map(move |j| line.clone().map(move |i| (i, j)))
-        .map(|(i, j)| Point::new(f64::from(i), f64::from(j)) * (1.0 / f64::from(FINE)))
-        .filter(move |away| away.length() <= reach)
-}
-
-/// One plane of a picture around the object, no finer than is needed.
-struct Values {
-    crop: Crop,
-    pose: Pose,
-    radius: f64,
-}
-
-impl Values {
-    fn around(seen: &Seen, plane: usize, radius: f64) -> Self {
-        let pose = seen.pose;
-        let reach = AROUND * radius * pose.size;
+/// Whether the outline holds the same thing in both pictures.
+pub fn is_same(object: &Object, block: Option<&Block>, before: &Seen, now: &Seen) -> bool {
+    let shape = Shape::of(object, block, 0.0, 1.0);
+    let middle = block.map_or(Point::default(), |block| block.middle);
+    let values = |seen: &Seen, places: &[Point]| -> Vec<f64> {
+        let size = seen.pose.size;
         let region = Region {
-            centre: pose.centre,
-            half: reach + 8.0,
+            centre: seen.pose.place(middle),
+            half: shape.reach(AROUND) * size + 8.0,
         };
-        let mut crop = Crop::cut(seen.image, plane, region);
-        while f64::from(2 * crop.step) * f64::from(FINE) <= reach {
+        // No finer than the places are apart.
+        let mut crop = Crop::cut(seen.image, object.plane, region);
+        while f64::from(2 * crop.step) * APART <= AROUND * shape.narrow() * size {
             crop = crop.halved();
         }
-        Self { crop, pose, radius }
-    }
-
-    /// The value at a place given in radii from the middle, turned as the object is.
-    fn at(&self, away: Point) -> f64 {
-        let (x, y) = self.crop.inside(self.pose.place(away * self.radius));
-        f64::from(self.crop.linear(x, y))
-    }
+        let value = |place: &Point| {
+            let (x, y) = crop.inside(seen.pose.place(middle + *place));
+            f64::from(crop.linear(x, y))
+        };
+        places.iter().map(value).collect()
+    };
+    let old = values(before, &shape.spots(AROUND));
+    let average = mean(&old);
+    let contrast = mean(
+        &old.iter()
+            .map(|v| (v - average).powi(2))
+            .collect::<Vec<_>>(),
+    );
+    let inside = shape.spots(INSIDE);
+    let changes: Vec<f64> = values(before, &inside)
+        .iter()
+        .zip(values(now, &inside))
+        .map(|(old, new)| (new - old).powi(2))
+        .collect();
+    mean(&changes) <= JUMP * contrast.max(1.0)
 }
 
-fn mean(values: impl Iterator<Item = f64>) -> f64 {
-    let (count, sum) = values.fold((0.0, 0.0), |(n, sum), value| (n + 1.0, sum + value));
-    sum / count
+fn mean(values: &[f64]) -> f64 {
+    values.iter().sum::<f64>() / values.len() as f64
 }

@@ -2,7 +2,7 @@
 //! The places where that may be so are to be checked, and ordinary motions are left alone.
 
 use std::f64::consts::TAU;
-use tracker_core::follow::{Follower, Run, Step, Target};
+use tracker_core::follow::{Circle, Follower, Run, Step, Target};
 use tracker_core::geom::Point;
 use tracker_core::image::Yuv;
 use tracker_core::project::{Clip, Project, Reason, TrackedObject};
@@ -16,42 +16,66 @@ const NEAR: f64 = 0.25;
 const SMALL: (f64, f64) = (8.0, 20.0);
 const LARGE: (f64, f64) = (30.0, 45.0);
 
-/// Follow the block in a film, as the window and the command line do.
-fn slide(ramp: &Ramp, name: &str, seed: u64) -> Project {
+/// Follow the block in a film, as the window and the command line do. A drag finds the block's
+/// rectangle, which does not slide, so `is_round` keeps to the circle as for one the program
+/// could not find.
+fn slide(ramp: &Ramp, name: &str, seed: u64, is_round: bool) -> Project {
     let file = format!("tracker-slid-{}-{name}-{seed}.mkv", std::process::id());
     let path = std::env::temp_dir().join(file);
-    encode(&path, 30.0, Codec::Lossless, None, ramp.pictures(seed)).unwrap();
+    let pictures = ramp.pictures(seed);
+    let (centre, radius) = (ramp.at(0.0), ramp.radius);
+    let circle = if is_round {
+        Circle::Found(Object::sized(&pictures[0], centre, radius))
+    } else {
+        Circle::Drawn { centre, radius }
+    };
+    encode(&path, 30.0, Codec::Lossless, None, pictures).unwrap();
     let video = Video::open(&path).unwrap();
     let mut project = Project::new(Clip::of(&video));
     project.objects.push(TrackedObject::new("Block"));
-    let target = Target {
-        at: ramp.at(0.0),
-        radius: Some(ramp.radius),
-    };
-    for step in Run::start(&video, 0, usize::MAX, target, 0).unwrap() {
+    for step in Run::start_on(&video, 0, usize::MAX, circle, 0).unwrap() {
         project.record(0, &step.unwrap());
     }
     std::fs::remove_file(&path).unwrap();
     project
 }
 
+/// Wrong places in twelve films, those of them that are not to be checked, and all places.
+fn count(name: &str, sizes: (f64, f64), is_round: bool) -> (usize, usize, usize) {
+    let (mut wrong, mut silent, mut all) = (0, 0, 0);
+    for seed in 0..12 {
+        let ramp = Ramp::new(seed, sizes, false);
+        let project = slide(&ramp, &format!("{name}-{is_round}"), seed, is_round);
+        let to_check = project.to_check(0);
+        for (frame, mark) in &project.objects[0].marks {
+            let off = mark.pixel.distance(ramp.at(*frame as f64)) / ramp.radius;
+            wrong += usize::from(off >= NEAR);
+            silent += usize::from(off >= NEAR && !to_check.contains(frame));
+            all += 1;
+        }
+    }
+    (wrong, silent, all)
+}
+
 /// The hand and the ramp match so well that the circle stays with them.
 #[test]
 fn every_place_that_has_slid_along_the_block_is_to_be_checked() {
     for (name, sizes) in [("small", SMALL), ("large", LARGE)] {
-        let (mut wrong, mut silent) = (0, 0);
-        for seed in 0..12 {
-            let ramp = Ramp::new(seed, sizes, false);
-            let project = slide(&ramp, name, seed);
-            let to_check = project.to_check(0);
-            for (frame, mark) in &project.objects[0].marks {
-                let off = mark.pixel.distance(ramp.at(*frame as f64)) / ramp.radius;
-                wrong += usize::from(off >= NEAR);
-                silent += usize::from(off >= NEAR && !to_check.contains(frame));
-            }
-        }
+        let (wrong, silent, _) = count(name, sizes, true);
         println!("PASSMARK slid along a {name} block: {wrong} places, {silent} not to check");
         assert!(wrong > 0, "nothing was put to the test");
+        assert_eq!(silent, 0, "{name}");
+    }
+}
+
+/// The same films, with the outline that a drag gives.
+#[test]
+fn hardly_any_place_slides_along_the_block_after_a_drag() {
+    for (name, sizes) in [("small", SMALL), ("large", LARGE)] {
+        let (round, ..) = count(&format!("round-{name}"), sizes, true);
+        let (wrong, silent, all) = count(name, sizes, false);
+        println!("PASSMARK dragged {name} block: {wrong} of {all} wrong, {round} with a circle");
+        assert!(4 * wrong < round, "{name}: {wrong}, {round} with a circle");
         assert_eq!(silent, 0, "{name}");
     }
 }
@@ -161,7 +185,7 @@ fn a_hand_that_lets_go_of_a_ball_is_no_slide() {
 #[test]
 fn the_reason_is_told_until_the_block_is_followed_again() {
     let seeds = 0..12;
-    let mut slides = seeds.map(|seed| slide(&Ramp::new(seed, LARGE, false), "reason", seed));
+    let mut slides = seeds.map(|seed| slide(&Ramp::new(seed, LARGE, false), "reason", seed, true));
     let slid = slides.find(|project| project.objects[0].may_have_slid);
     let project = slid.expect("one that slides");
     let mut project = Project::from_bytes(&project.to_bytes().unwrap()).unwrap();
@@ -185,6 +209,7 @@ fn the_reason_is_told_until_the_block_is_followed_again() {
         end: project.clip.frames - 1,
         picture: first,
         slid: None,
+        block: None,
     };
     project.record(0, &click);
     assert!(project.to_check(0).is_empty() && !project.objects[0].may_have_slid);

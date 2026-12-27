@@ -44,7 +44,7 @@ impl Reason {
                  checked.",
             ),
             Self::Slid => Some(
-                "The circle may have slid along the object, so some places may be wrong. Check \
+                "The outline may have slid along the object, so some places may be wrong. Check \
                  that it stays on the same part, or mark it by hand. This warning stays until \
                  all are checked.",
             ),
