@@ -51,6 +51,8 @@ pub struct Brightness {
     /// Why the last change was not made.
     problem: Option<String>,
     looker: Looker,
+    /// The frame on show could not be read from the clip.
+    is_blank: bool,
     readings: Readings,
     /// A region has just been drawn or moved.
     is_moved: bool,
@@ -158,6 +160,10 @@ impl Brightness {
 
     /// Look at the chosen line in the picture on show.
     fn look(&mut self, canvas: &Canvas<'_>, session: &Session, marks: &Marks) {
+        self.is_blank = canvas.frame.is_some() && canvas.picture().is_none();
+        if self.is_blank {
+            self.looker.forget();
+        }
         let line = marks
             .lines
             .iter()
@@ -181,8 +187,15 @@ impl Brightness {
         if std::mem::take(&mut self.is_moved) || (is_down && self.due.is_some()) {
             self.due = Some(now + SETTLED);
         }
+        self.readings.give_up_unless(session, &marks.regions);
+        if marks.regions.is_empty() {
+            self.due = None;
+        }
         if let Some(due) = self.due {
-            if now < due || is_down {
+            if must_wait(session) {
+                // To begin now would throw away what the other has done, such as half a film.
+                ctx.request_repaint_after(LOOK);
+            } else if now < due || is_down {
                 let left = Duration::from_secs_f64((due - now).max(0.0));
                 ctx.request_repaint_after(left);
             } else {
@@ -191,6 +204,7 @@ impl Brightness {
         }
         if self.readings.was_stopped(session) {
             self.failed = Some("Reading stopped, as another tool needed the clip.".into());
+            ctx.request_repaint();
         }
         if self.readings.progress().is_some() {
             ctx.request_repaint_after(LOOK);
@@ -202,6 +216,11 @@ impl Brightness {
         self.failed = None;
         self.readings.start(session, &marks.regions);
     }
+}
+
+/// Whether another tool has the clip.
+fn must_wait(session: &Session) -> bool {
+    session.has_work() && !session.is_working(KEY)
 }
 
 /// The edges of what a line is averaged over, if they stand apart from it.
@@ -358,6 +377,10 @@ impl Plugin for Brightness {
 
     fn columns(&self, session: &Session) -> Vec<Column> {
         table::columns(session, &self.readings)
+    }
+
+    fn has_new_columns(&mut self) -> bool {
+        self.readings.take_new()
     }
 
     fn hear(&mut self, _session: &mut Session, answer: Result<Answer, String>) {

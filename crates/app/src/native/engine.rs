@@ -209,7 +209,7 @@ impl Native {
 
     /// Look at a picture on a thread of its own, as neither drawing nor decoding may wait
     /// for it. When it cannot be done, nothing was found.
-    fn look(&self, request: u64, picture: Yuv, at: Point) {
+    fn look(&self, request: u64, picture: Arc<Yuv>, at: Point) {
         let teller = self.teller(self.look_turn.next());
         let answer = move |guess| News::Looked { request, guess };
         let refused = teller.clone();

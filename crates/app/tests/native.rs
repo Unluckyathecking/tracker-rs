@@ -182,7 +182,7 @@ fn every_way_to_a_frame_shows_that_frame() {
     for (request, frame) in places.into_iter().enumerate() {
         let shown = bench.show(request as u64, frame, frame);
         assert_eq!(frames(&shown), [frame]);
-        assert!(shown[0].image == flat(frame), "{frame} after {request}");
+        assert!(*shown[0].image == flat(frame), "{frame} after {request}");
     }
 }
 
@@ -247,7 +247,7 @@ fn every_look_at_a_picture_is_answered() {
     bench.open_clip();
     let shown = bench.show(1, 0, 0);
     bench.native.start(follow_ball(0));
-    let looks = [shown[0].image.clone(), flat(100)];
+    let looks = [shown[0].image.clone(), flat(100).into()];
     for (request, picture) in (1..).zip(looks) {
         let at = demo::pixel(0.0);
         let is_blank = picture.width == 64;

@@ -47,6 +47,8 @@ fn full_strength_colours_match_the_standards() {
     assert!(sd.light([173.0, 42.0, 26.0]).green > 290.0);
     assert_eq!(Encoding::usual(1920, 1080), hd);
     assert_eq!(Encoding::usual(640, 480), sd);
+    // Wide but low: the window shows this one with the older colours.
+    assert_eq!(Encoding::usual(1280, 544), sd);
 }
 
 #[test]

@@ -167,7 +167,7 @@ impl Screen {
                 }
             }
             self.covers = vec2(shown.covers.0 as f32, shown.covers.1 as f32);
-            self.image = Some(Arc::new(picture.image.clone()));
+            self.image = Some(picture.image.clone());
             self.shown = Some(picture.frame);
             self.place = Shown::default();
             self.blank = false;

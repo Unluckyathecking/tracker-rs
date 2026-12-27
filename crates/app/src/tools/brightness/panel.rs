@@ -4,7 +4,7 @@ use super::fringes::{Seen, Spacing};
 use super::model::{
     COLOURS, EXPOSURE, Item, MEANING, Marks, Patch, Shape, Strip, colour_name, widest,
 };
-use super::{Brightness, Draw, graph, table};
+use super::{Brightness, Draw, graph, must_wait, table};
 use crate::model::{Session, told};
 use crate::ui::theme::{is_short, is_small};
 use crate::ui::{is_meant, main_button, say};
@@ -134,6 +134,10 @@ impl Brightness {
     fn of_line(&mut self, ui: &mut Ui, session: &mut Session, line: Strip, colour: Channel) {
         let name = line.item().name();
         match self.looker.of(line.number) {
+            None if self.is_blank => {
+                let why = "This frame of the video could not be read, so it has no brightness.";
+                say(ui, why, true);
+            }
             None => {
                 ui.label("Reading the line…");
             }
@@ -243,12 +247,17 @@ impl Brightness {
             if ui.button("Stop reading").on_hover_text(hint).clicked() {
                 self.readings.stop();
             }
+        } else if self.due.is_some() && must_wait(session) {
+            let why = "Reading waits, as another tool is still working on the clip.";
+            say(ui, why, false);
         } else if self.due.is_some() {
             ui.label("Reading begins in a moment.");
         } else if !self.readings.is_whole(session, &marks.regions)
             && main_button(ui, "Read every frame").clicked()
         {
-            self.read(session, marks);
+            // At once, or when another tool is done with the clip.
+            self.failed = None;
+            self.due = Some(0.0);
         }
     }
 }

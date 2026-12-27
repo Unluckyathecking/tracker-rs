@@ -3,6 +3,9 @@
 #[allow(dead_code, reason = "not every test needs all that a person can do")]
 mod person;
 
+#[allow(dead_code, reason = "only the clip is needed here")]
+mod gap;
+
 use eframe::egui::{Event, Key, Modifiers, Vec2, vec2};
 use egui_kittest::kittest::{NodeT, Queryable};
 use person::sample::{go_to, graph_the_sample};
@@ -321,17 +324,16 @@ fn a_region_has_a_column_beside_the_points() {
     );
 }
 
-/// The window goes on while a clip is read, and what was read until then is kept.
-#[test]
-fn reading_can_be_stopped_and_goes_on_from_there() {
-    let folder = tempfile::tempdir().unwrap();
-    let path = folder.path().join("long.mkv");
+/// Long enough to do something while it is read.
+fn open_long(folder: &Path) -> Person<'static> {
+    let path = folder.join("long.mkv");
     let picture = |frame: usize| {
         let mut data = vec![128; Yuv::byte_len(320, 240)];
         data[..320 * 240].fill(50 + (frame % 100) as u8);
         Yuv::new(320, 240, data).unwrap()
     };
-    encode(&path, 100.0, Codec::Lossless, None, (0..6000).map(picture)).unwrap();
+    let pictures = (0..6000).map(picture);
+    encode(&path, 100.0, Codec::Lossless, None, pictures).unwrap();
     let mut person = Person::at(LAPTOP);
     person.drop_file(&path);
     person.wait("the clip to open", |p| p.shows_video());
@@ -340,11 +342,60 @@ fn reading_can_be_stopped_and_goes_on_from_there() {
     // Nearly all of the picture, so that it takes a while.
     person.drag_on_video(Point::new(5.0, 5.0), Point::new(315.0, 235.0));
     person.wait("some of it", |p| {
-        texts(p)
-            .iter()
-            .any(|text| text.ends_with("of 6000 frames") && !text.starts_with("0 "))
-            || p.window.query_by_label("Stop reading").is_some()
+        p.window.query_by_label("Stop reading").is_some()
     });
+    person
+}
+
+#[test]
+fn a_region_that_is_gone_is_not_read_any_more() {
+    let folder = tempfile::tempdir().unwrap();
+    let mut person = open_long(folder.path());
+    let button = person.window.get_by_label("Delete Region 1");
+    button.scroll_to_me();
+    person.look();
+    person.click("Delete Region 1");
+    person.look();
+    assert!(person.session().project().tools.is_empty() || !person.sees("Region 1"));
+    assert!(!person.session().has_work());
+    // It comes back with what had been read, and the rest can be asked for.
+    person.press_with(Modifiers::COMMAND, Key::Z);
+    assert!(!person.session().has_work());
+    person.find("Read every frame");
+
+    // The same if drawing it is undone, while it is read.
+    person.click("Read every frame");
+    person.wait("reading", |p| p.session().is_working("brightness"));
+    person.press_with(Modifiers::COMMAND, Key::Z);
+    person.look();
+    assert!(!person.session().has_work());
+}
+
+/// The peaks of another frame would be taken for those of this one.
+#[test]
+fn a_frame_that_cannot_be_read_has_no_peaks() {
+    let mut person = Person::with(LAPTOP, Box::new(gap::Gap::new()));
+    person.wait("the clip to open", |p| p.shows_video());
+    take_brightness(&mut person);
+    person.drag_on_video(Point::new(5.0, 20.0), Point::new(60.0, 20.0));
+    person.wait("the line", |p| p.sees("No peak stands clear"));
+    let step = |person: &mut Person<'_>, frame| {
+        let desk = &mut person.window.state_mut().desk;
+        desk.session_mut().unwrap().show(frame);
+        person.look();
+    };
+    step(&mut person, gap::MISSING);
+    assert!(person.sees("could not be read, so it has no brightness"));
+    assert!(!person.sees("No peak stands clear") && !person.sees("Copy numbers"));
+    step(&mut person, gap::MISSING + 1);
+    person.wait("the line again", |p| p.sees("No peak stands clear"));
+}
+
+/// The window goes on while a clip is read, and what was read until then is kept.
+#[test]
+fn reading_can_be_stopped_and_goes_on_from_there() {
+    let folder = tempfile::tempdir().unwrap();
+    let mut person = open_long(folder.path());
     person.click("Stop reading");
     person.wait("it to stop", |p| !p.session().is_working("brightness"));
     person.find("Read every frame");

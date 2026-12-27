@@ -21,6 +21,8 @@ pub struct Readings {
     /// Frames whose pictures cannot be decoded.
     missing: BTreeSet<usize>,
     going: Option<Going>,
+    /// The table has not been told of the last readings yet.
+    is_new: bool,
 }
 
 /// Reading that goes on in the background.
@@ -174,10 +176,56 @@ impl Readings {
         self.keep();
     }
 
-    /// Another tool has the clip now. Returns whether that stopped anything. The table was
-    /// not told of what had been read, so it is not kept.
+    /// Another tool has the clip now. Returns whether that stopped anything. What there was
+    /// until then is kept.
     pub fn was_stopped(&mut self, session: &Session) -> bool {
-        !session.is_working(KEY) && self.going.take().is_some()
+        let is_stopped = self.going.is_some() && !session.is_working(KEY);
+        if is_stopped {
+            self.keep();
+            self.is_new = true;
+        }
+        is_stopped
+    }
+
+    /// Stop if none of the regions that are being read is still there. They may come back
+    /// with an undo, so what there was until then is kept.
+    pub fn give_up_unless(&mut self, session: &mut Session, there: &[Patch]) {
+        let is_there = |region: &Patch| there.iter().any(|other| is_same(region, other));
+        let going = self.going.as_ref();
+        if going.is_some_and(|going| !going.regions.iter().any(is_there)) {
+            session.stop_work(KEY);
+            self.keep();
+            self.is_new = true;
+        }
+    }
+
+    /// Whether the table has something to hear, once.
+    pub fn take_new(&mut self) -> bool {
+        std::mem::take(&mut self.is_new)
+    }
+}
+
+#[cfg(test)]
+impl Readings {
+    /// As if this frame had been read just now.
+    pub fn pretend_to_read(&self, frame: usize) {
+        let going = self.going.as_ref().unwrap();
+        let light = tracker_core::light::Light {
+            red: 1.0,
+            green: 1.0,
+            blue: 1.0,
+            overall: 1.0,
+        };
+        let reading = Reading {
+            mean: light,
+            spread: light,
+            pixels: 1,
+            clipped: 0,
+            black: 0,
+            cut_off: false,
+        };
+        let of = vec![reading; going.regions.len()];
+        going.so_far.with(|read| read.push((frame, of)));
     }
 }
 

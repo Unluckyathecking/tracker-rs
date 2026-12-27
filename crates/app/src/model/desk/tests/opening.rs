@@ -85,7 +85,7 @@ fn finding_a_missing_video_asks_about_unsaved_work_first() {
 fn pictures_of_the_clip_before_are_not_shown() {
     let (mut desk, mut engine) = desk_with_clip();
     let mut pictures = Pictures::default();
-    let image = Yuv::new(2, 2, vec![0; 6]).unwrap();
+    let image = Yuv::new(2, 2, vec![0; 6]).unwrap().into();
     engine
         .news
         .push_back(News::Picture(Picture { frame: 0, image }));

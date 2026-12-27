@@ -256,3 +256,46 @@ fn without_a_scale_distances_are_in_pixels() {
     );
     assert_eq!(colour_name(marks(&session).colour), "All colours");
 }
+
+/// Two regions being read, in a tool that nobody has to look at.
+fn reading() -> (Session, Readings) {
+    let mut session = session();
+    for x in [10.0, 200.0] {
+        let (a, b) = (at(x, 10.0), at(x + 50.0, 60.0));
+        Marks::add_region(&mut session, Shape::Rectangle, a, b).unwrap();
+    }
+    let mut readings = Readings::default();
+    let regions = marks(&session).regions;
+    readings.start(&mut session, &regions);
+    assert!(session.is_working(KEY) && readings.progress().is_some());
+    (session, readings)
+}
+
+#[test]
+fn reading_goes_on_only_while_one_of_its_regions_is_there() {
+    let (mut session, mut readings) = reading();
+    Marks::delete(&mut session, Item::Region(1)).unwrap();
+    let regions = marks(&session).regions;
+    readings.give_up_unless(&mut session, &regions);
+    assert!(session.is_working(KEY));
+    Marks::delete(&mut session, Item::Region(2)).unwrap();
+    let regions = marks(&session).regions;
+    readings.give_up_unless(&mut session, &regions);
+    assert!(!session.has_work() && readings.progress().is_none());
+    assert!(readings.take_new() && !readings.take_new());
+    // It was not another tool that stopped it.
+    assert!(!readings.was_stopped(&session));
+}
+
+#[test]
+fn what_was_read_before_another_tool_took_the_clip_is_kept() {
+    let (mut session, mut readings) = reading();
+    let region = marks(&session).regions[0];
+    readings.pretend_to_read(3);
+    assert_eq!(readings.in_frame(&region, 3), None);
+    session.start_work(crate::model::Work::new("film", |_, _| Ok(())));
+    assert!(readings.was_stopped(&session) && readings.take_new());
+    assert!(readings.in_frame(&region, 3).is_some());
+    assert!(session.is_working("film"));
+    assert!(!readings.was_stopped(&session));
+}

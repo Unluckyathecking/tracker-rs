@@ -68,9 +68,9 @@ impl Matrix {
 
 impl Encoding {
     /// What video of this size normally uses. Only a guess, for files that do
-    /// not say.
+    /// not say, and the same one that decoding and the window make.
     pub fn usual(width: usize, height: usize) -> Self {
-        let high_definition = width.min(height) >= 720 || width.max(height) >= 1280;
+        let high_definition = width.min(height) >= 720;
         Self {
             matrix: if high_definition {
                 Matrix::Bt709

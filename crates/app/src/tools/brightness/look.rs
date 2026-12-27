@@ -45,6 +45,12 @@ impl Looker {
         self.going = Some((which, answer));
     }
 
+    /// The frame on show has no picture. What was seen in another is not about it.
+    pub fn forget(&mut self) {
+        self.going = None;
+        self.seen = None;
+    }
+
     /// The last look at this line, even if a newer one is still going.
     pub fn of(&self, line: u32) -> Option<&(Which, Result<Seen, String>)> {
         self.seen

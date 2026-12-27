@@ -72,6 +72,11 @@ impl Toolbox {
                 tool.enter(session);
             }
         }
+        for tool in &mut self.tools {
+            if tool.has_new_columns() {
+                self.columns_of = None;
+            }
+        }
         let now = Some((session.revision(), session.chosen_object().number));
         if self.columns_of != now {
             let columns = self.tools.iter().flat_map(|tool| tool.columns(session));
