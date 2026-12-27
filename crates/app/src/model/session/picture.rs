@@ -1,7 +1,7 @@
 //! The graph on show as a picture, for a report.
 
 use super::{Remark, Session};
-use crate::model::{Dot, quantity};
+use crate::model::{Dot, Kind, Way, quantity};
 use tracker_core::export::{Part, Picture, Subject};
 use tracker_core::table::Decimal;
 
@@ -11,15 +11,39 @@ const FEWEST: usize = 2;
 impl Session {
     /// Whether there are points enough for a graph of what was chosen to draw.
     pub fn has_graph(&self) -> bool {
+        self.has_points_for((self.kind(), self.way()))
+    }
+
+    /// Whether there are points enough for any of the graphs under one another.
+    pub fn has_any_graph(&self) -> bool {
+        self.graphs().into_iter().any(|g| self.has_points_for(g))
+    }
+
+    fn has_points_for(&self, (kind, way): (Kind, Way)) -> bool {
         let is_enough = |dots: &[Dot]| dots.len() >= FEWEST;
-        let mut others = self.other_dots().into_iter();
-        is_enough(&self.graph().dots) || others.any(|(_, dots)| is_enough(&dots))
+        let mut others = self.other_dots_of(kind, way).into_iter();
+        is_enough(&self.graph_of(kind, way).dots) || others.any(|(_, dots)| is_enough(&dots))
     }
 
     /// The graph with the objects that are not hidden, and with the curve or without it.
     /// It has the limits of the graph on show, as people save what they see.
     pub fn picture(&self, with_curve: bool) -> Result<Picture, String> {
-        if !self.has_graph() {
+        self.picture_of((self.kind(), self.way()), with_curve)
+    }
+
+    /// The graphs beside the chosen one, by their places from the top, without curves as on
+    /// the screen. One without points enough is left out.
+    pub fn other_pictures(&self) -> Result<Vec<(usize, Picture)>, String> {
+        let graphs = self.graphs().into_iter().enumerate();
+        let others = graphs.filter(|(place, _)| *place != self.chosen_graph());
+        let drawn = others.filter(|(_, graph)| self.has_points_for(*graph));
+        drawn
+            .map(|(place, graph)| Ok((place, self.picture_of(graph, false)?)))
+            .collect()
+    }
+
+    fn picture_of(&self, (kind, way): (Kind, Way), with_curve: bool) -> Result<Picture, String> {
+        if !self.has_points_for((kind, way)) {
             return Err(self.too_few_points().into());
         }
         let others = self.other_analyses().filter(|(other, _)| !other.is_hidden);
@@ -39,8 +63,8 @@ impl Session {
             (object.place, subject)
         });
         let subjects: Vec<_> = subjects.collect();
-        let quantity = quantity(self.kind(), self.way());
-        let limits = self.limits();
+        let quantity = quantity(kind, way);
+        let limits = self.limits_of(quantity.symbol());
         let drawn = Picture::of_motion(&subjects, quantity, Decimal::Point);
         let drawn = drawn.map(|mut picture| {
             picture.limits = [limits.x, limits.y];

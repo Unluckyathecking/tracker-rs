@@ -120,7 +120,7 @@ The numbers give the order, not dates. "1" means version 1. Some parts of later 
 | Comparing objects | 1 | Yes | All are drawn on the same graph |
 | Motion of one object as seen from another | 1.2 | Yes | The tool "Relative motion". Measured from something at rest in the background, it also takes out a camera that shook or shifted, but not one that turned or zoomed |
 | Any quantity against any other, with a line of best fit | 1.2 | Yes | The tool "Any graph". The ± along both axes counts |
-| Stacked graphs | 1.2 | No | One graph until you add more |
+| Stacked graphs | 1.2 | Yes | One graph until you add more, up to three against the same time. Curves and tools use the chosen one. A small window shows one at a time |
 | Zooming, moving and setting the limits of a graph | 1.2 | Yes | With the wheel, a pinch, keys or typed numbers. The graph says how many points are in view |
 | Picking points on the graph to find them in the video | 1.2 | Yes | Click a point on the graph or a row of the table |
 | Choosing, sorting and formatting columns | 1.2 | Partly | Columns can be chosen and sorted. Their number formats cannot be changed yet |
@@ -168,7 +168,7 @@ The numbers give the order, not dates. "1" means version 1. Some parts of later 
 | --- | --- | --- | --- |
 | Its own project files | 1 | Yes | A format of our own |
 | Copying data or saving it as text | 1 | Yes | Copy for spreadsheets, CSV and .xlsx |
-| Copying or saving graphs as pictures | 1 | Yes | Save as PNG or SVG, or copy. The command `opt-track` can save them too |
+| Copying or saving graphs as pictures | 1 | Yes | Save as PNG or SVG, or copy. The command `opt-track` can save them too. With several graphs, the chosen one or all under one another |
 | Choosing what to export: columns, objects, separators, full precision | 1.2 | Partly | You choose the columns that are copied. A saved table always has all of them, at full precision |
 | Exporting video with the tracks drawn on it | 1.2 | Partly | An MP4 of the part in use, which most web browsers cannot play. No GIF or pictures yet |
 | Printing, and pictures of any view | 1.2 | No | Same idea |

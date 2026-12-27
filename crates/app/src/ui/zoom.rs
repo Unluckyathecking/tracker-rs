@@ -148,8 +148,9 @@ pub fn take_keys(ctx: &Context, screen: &mut Screen) {
     if ctx.text_edit_focused() || is_covered(ctx) {
         return;
     }
-    let is_for_graph =
-        graph.is_some_and(|area| is_on(ctx, area) || screen.graph_zoom.has_keyboard_on_sign(ctx));
+    let mut graphs = screen.graph_zooms.iter();
+    let is_for_graph = graph
+        .is_some_and(|area| is_on(ctx, area) || graphs.any(|zoom| zoom.has_keyboard_on_sign(ctx)));
     let is_whole = screen.zoom.is_whole();
     let mut wishes = Vec::new();
     ctx.input_mut(|i| {
