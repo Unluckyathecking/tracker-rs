@@ -823,3 +823,43 @@ fn an_arrow_out_of_sight_has_no_letter() {
     enlarge(&mut person, Point::new(630.0, 100.0), 4.0);
     assert!(written(&person, "v").is_empty());
 }
+
+/// They are for whichever of the two is meant.
+#[test]
+fn the_graph_is_left_its_keys() {
+    let mut person = Person::at(LAPTOP);
+    graph_the_sample(&mut person);
+    let video = video(&person);
+    let graph = person.window.get_by(|node| {
+        let name = node.label().unwrap_or_default();
+        node.role() == Role::Canvas && name.starts_with("Graph")
+    });
+    let graph = graph.rect();
+    let whole = painted(&person);
+    let point_at = |person: &mut Person<'_>, at: Pos2| {
+        person.window.event(Event::PointerMoved(at));
+        person.look();
+    };
+    point_at(&mut person, graph.center());
+    person.press(Key::Plus);
+    assert_eq!(painted(&person), whole);
+    point_at(&mut person, video.center());
+    person.press(Key::Plus);
+    let larger = painted(&person);
+    assert!(larger.width() > whole.width());
+    point_at(&mut person, graph.center());
+    for key in [Key::Minus, Key::Num0] {
+        person.press(key);
+        assert_eq!(painted(&person), larger, "{key:?}");
+    }
+    // Only the video can mean these.
+    person.press_with(Modifiers::ALT, Key::ArrowRight);
+    assert_ne!(painted(&person), larger);
+
+    // The keyboard is on the graph, and the pointer on neither.
+    person.window.event(Event::PointerGone);
+    person.tab_to("Graph of");
+    let before = painted(&person);
+    person.press(Key::Num0);
+    assert_eq!(painted(&person), before);
+}

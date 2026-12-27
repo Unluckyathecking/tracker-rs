@@ -72,6 +72,8 @@ pub struct Screen {
     pub headline: Option<Headline>,
     /// Where on the screen the button went down on the graph, for a tool that has it.
     pub graph_press: Option<Pos2>,
+    /// Where the graph was drawn last, with the numbers of its axes.
+    pub graph_area: Option<Rect>,
     /// How much of the picture is seen, and how large.
     pub zoom: Zoom,
     /// What the box beside the tape is about to do.

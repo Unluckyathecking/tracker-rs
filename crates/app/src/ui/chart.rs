@@ -90,6 +90,7 @@ pub fn show(
             ui.label(why);
             return;
         }
+        screen.graph_area = Some(ui.max_rect());
         let look = session.chosen_object().look;
         let is_low = ui.available_height() < LOW;
         let all = others.iter().flat_map(|other| &other.dots);
