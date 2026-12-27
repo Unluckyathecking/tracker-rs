@@ -77,8 +77,8 @@
 //! [`Work`]: crate::model::Work
 //! [`Column::with_note`]: tracker_core::table::Column::with_note
 
-mod bounces;
 mod any_graph;
+mod bounces;
 mod camera;
 mod collisions;
 mod column;
