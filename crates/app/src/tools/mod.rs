@@ -78,6 +78,7 @@
 //! [`Column::with_note`]: tracker_core::table::Column::with_note
 
 mod any_graph;
+mod arrows;
 mod camera;
 mod centre_of_mass;
 mod collisions;
@@ -103,6 +104,7 @@ pub fn all() -> Vec<Box<dyn Plugin>> {
     vec![
         // One to a line. This comment keeps them so.
         Box::<any_graph::AnyGraph>::default(),
+        Box::<arrows::Arrows>::default(),
         Box::<camera::Camera>::default(),
         Box::<centre_of_mass::CentreOfMass>::default(),
         Box::<collisions::Collisions>::default(),
