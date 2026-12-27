@@ -5,6 +5,7 @@ use std::fs;
 use tracker_core::analysis::Quantity;
 use tracker_core::export::PICTURES;
 use tracker_core::fit::Model;
+use tracker_core::geom::Point;
 use tracker_core::project::{Axis, FitChoice};
 
 const EXPORT: [&str; 2] = ["export", "a"];
@@ -160,4 +161,25 @@ fn an_unlikely_filming_speed_is_told() {
     let doubt = "Note: The filming speed is slower than the clip plays.";
     assert!(said.notes.contains(doubt), "{}", said.notes);
     assert!(folder.read("a.svg").contains(doubt));
+}
+
+#[test]
+fn a_loose_correction_of_the_camera_is_told_in_the_picture() {
+    let folder = Folder::new("picture of a corrected clip");
+    let mut project = made_up(&["Ball"]);
+    // Small, and far from where the ball goes.
+    let corners = [
+        (600.0, 470.0),
+        (630.0, 466.0),
+        (628.0, 440.0),
+        (601.0, 441.0),
+    ];
+    let corners = corners.map(|(x, y)| Point::new(x, y));
+    let found = project.calibration.with_rectangle(corners, (0.1, 0.1));
+    project.calibration = found.unwrap().calibration;
+    folder.save("a", &project);
+    folder.works(&[&EXPORT[..], &["--picture", "x.svg", "--quantity", "x"]].concat());
+    let picture = folder.read("x.svg");
+    assert!(picture.contains("Position across, x (m)"), "{picture}");
+    assert!(picture.contains("Lengths could be out"), "{picture}");
 }
