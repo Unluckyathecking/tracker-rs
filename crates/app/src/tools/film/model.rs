@@ -1,6 +1,6 @@
 //! What goes into the video that is saved.
 
-use crate::model::Session;
+use crate::model::{Listed, Session};
 use std::num::NonZeroUsize;
 use tracker_core::film::{Film, Shape, Track};
 use tracker_core::project::ClipRange;
@@ -71,6 +71,7 @@ pub fn film(
         name: object.name.clone(),
         colour: colour_of(object.look),
         shape: shape(object.look),
+        trail: session.trail_wanted(object),
     });
     Film {
         project: session.project().clone(),
@@ -101,12 +102,16 @@ pub fn to_check(session: &Session) -> Option<String> {
     let counts = session
         .marks()
         .map(|(object, _)| project.to_check(object.place).len());
+    let is_cut = |(object, _): (&Listed, _)| session.trail_wanted(object).is_some();
+    let sign = if session.marks().any(is_cut) {
+        "Those that the video shows get hollow triangles."
+    } else {
+        "They get hollow triangles."
+    };
     match counts.sum::<usize>() {
         0 => None,
         1 => Some("1 place is still to be checked. It gets a hollow triangle.".into()),
-        n => Some(format!(
-            "{n} places are still to be checked. They get hollow triangles."
-        )),
+        n => Some(format!("{n} places are still to be checked. {sign}")),
     }
 }
 

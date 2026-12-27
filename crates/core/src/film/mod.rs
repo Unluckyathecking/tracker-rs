@@ -11,6 +11,7 @@ mod shots;
 
 use crate::drawing::Drawing;
 use crate::project::{ClipRange, Project, ProjectError};
+use crate::trail::Trail;
 use crate::video::{Picture, Stop, Video, VideoError, encode_timed};
 use overlay::Overlay;
 use shots::Shots;
@@ -36,6 +37,8 @@ pub struct Track {
     pub name: String,
     pub colour: [u8; 3],
     pub shape: Shape,
+    /// How much of it to draw. If nothing says so, a line grows from point to point.
+    pub trail: Option<Trail>,
 }
 
 #[derive(Debug, Error)]
@@ -61,7 +64,7 @@ pub struct Film {
     pub ring: [u8; 3],
     /// Which way x and y go, from the zero point.
     pub axes: bool,
-    /// The names of the objects, and the time as in the table.
+    /// The names of the objects, the labels of their points, and the time as in the table.
     pub words: bool,
     /// What a person has drawn on the clip.
     pub drawings: Vec<Drawing>,

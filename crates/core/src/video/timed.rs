@@ -50,15 +50,33 @@ pub fn encode_timed(
         picture
             .map_err(|why| failed = Some(why))
             .ok()
-            .map(|picture| [before(&picture), picture.data])
+            .map(|picture| {
+                let (time, length) = (millionths(picture.time), millionths(picture.length));
+                [before(time, length, picture.data.len()), picture.data]
+            })
     });
-    let pieces = std::iter::once(beginning(width, height)).chain(pictures.flatten());
+    let pieces =
+        std::iter::once(beginning((width, height), Bare::Rgba, 1000)).chain(pictures.flatten());
     let fed = feed(&mut command, pieces, stop);
     failed.map_or(fed, Err)
 }
 
-/// Everything in the file up to the first picture.
-fn beginning(width: usize, height: usize) -> Vec<u8> {
+fn millionths(seconds: f64) -> u64 {
+    (seconds * 1e6).round() as u64
+}
+
+/// What the pictures in the file are.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Bare {
+    /// Four bytes to a pixel.
+    Rgba,
+    /// Whole files of some other kind. ffmpeg has to be told which.
+    Files,
+}
+
+/// Everything in the file up to the first picture. `unit` is how many nanoseconds the
+/// times count in.
+pub(super) fn beginning((width, height): (usize, usize), bare: Bare, unit: u64) -> Vec<u8> {
     const TO_THE_END: [u8; 8] = [0x01, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff];
     let header = [
         number(0x4286, 1),
@@ -69,16 +87,19 @@ fn beginning(width: usize, height: usize) -> Vec<u8> {
         number(0x4287, 2),
         number(0x4285, 2),
     ];
-    // Nanoseconds in a unit of time.
     let about = [
-        number(0x2a_d7b1, 1000),
+        number(0x2a_d7b1, unit),
         element(0x4d80, b"-"),
         element(0x5741, b"-"),
     ];
+    let (codec, colours): (&[u8], _) = match bare {
+        Bare::Rgba => (b"V_UNCOMPRESSED", element(0x2e_b524, b"RGBA")),
+        Bare::Files => (b"V_MJPEG", Vec::new()),
+    };
     let picture = [
         number(0xb0, width as u64),
         number(0xba, height as u64),
-        element(0x2e_b524, b"RGBA"),
+        colours,
     ];
     let track = [
         number(0xd7, 1),
@@ -86,7 +107,7 @@ fn beginning(width: usize, height: usize) -> Vec<u8> {
         // A video track, with one picture to a block.
         number(0x83, 1),
         number(0x9c, 0),
-        element(0x86, b"V_UNCOMPRESSED"),
+        element(0x86, codec),
         element(0xe0, &picture.concat()),
     ];
     [
@@ -99,15 +120,14 @@ fn beginning(width: usize, height: usize) -> Vec<u8> {
     .concat()
 }
 
-/// What goes before the bytes of a picture: when it is shown, and for how long.
-fn before(picture: &Timed) -> Vec<u8> {
-    let millionths = |seconds: f64| (seconds * 1e6).round() as u64;
+/// What goes before the bytes of a picture, this many: when it is shown, and for how long.
+pub(super) fn before(time: u64, length: u64, bytes: usize) -> Vec<u8> {
     // The track's number, no time besides the cluster's, and no flags.
     const BLOCK: [u8; 4] = [0x81, 0, 0, 0];
-    let time = number(0xe7, millionths(picture.time));
-    let length = number(0x9b, millionths(picture.length));
-    let block = opening(0xa1, BLOCK.len() + picture.data.len());
-    let in_group = length.len() + block.len() + BLOCK.len() + picture.data.len();
+    let time = number(0xe7, time);
+    let length = number(0x9b, length);
+    let block = opening(0xa1, BLOCK.len() + bytes);
+    let in_group = length.len() + block.len() + BLOCK.len() + bytes;
     let group = opening(0xa0, in_group);
     let cluster = opening(0x1f43_b675, time.len() + group.len() + in_group);
     [cluster, time, group, length, block, BLOCK.to_vec()].concat()

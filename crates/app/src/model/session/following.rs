@@ -2,10 +2,10 @@
 
 use super::change::TAKE_BACK;
 use super::zero::Basis;
-use super::{Aim, Session, Step, Tool};
+use super::{Aim, Session, Step, Tool, limits};
 use crate::model::Job;
 use tracker_core::follow::{self, Circle};
-use tracker_core::project::{Mark, TrackedObject};
+use tracker_core::project::{ClipRange, Mark, TrackedObject};
 use tracker_core::track::Miss;
 
 /// A run under way.
@@ -16,6 +16,8 @@ pub(super) struct Following {
     is_drawn: bool,
     /// The object before the click, and where tracking had stopped then.
     before: (TrackedObject, Option<Trouble>),
+    /// The part used before the click, which can begin elsewhere after it.
+    range: Option<ClipRange>,
     /// What was measured from somewhere else before the click, if that was being told.
     basis: Option<Basis>,
     /// Whether the object has been found where it was clicked.
@@ -85,6 +87,7 @@ impl Session {
             start,
             is_drawn: matches!(circle, Circle::Drawn { .. }),
             before: (self.object().clone(), self.trouble),
+            range: self.project().range,
             basis: self.worked.before.clone(),
             begun: false,
             found: false,
@@ -128,13 +131,16 @@ impl Session {
                 self.put_down();
             }
             self.step = Step::Graph;
+            let part = self.part_to_begin_at(step.frame);
             self.edit("tracking", |p| {
+                p.range = part.or(p.range);
                 p.record(object, step);
             });
         } else {
             // One run is one step to undo. The graph is worked out later, once for
             // all the points that arrive together.
-            self.history.extend(|p| p.record(object, step));
+            self.history
+                .extend(limits::keeping_up(|p| p.record(object, step)));
         }
         if step.found.is_ok() {
             self.show(step.frame);
@@ -213,6 +219,7 @@ impl Session {
         self.edit(TAKE_BACK, |p| {
             clicked = p.take_back_click(object, following.start);
             if clicked.is_some() {
+                p.range = following.range;
                 let object = &mut p.objects[object];
                 // What the user can set during a run stays.
                 *object = TrackedObject {

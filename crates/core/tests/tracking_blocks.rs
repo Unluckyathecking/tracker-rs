@@ -220,6 +220,7 @@ fn the_film_shows_the_rectangle() {
             name: String::new(),
             colour: [0x20, 0xe0, 0x20],
             shape: Shape::Circle,
+            trail: None,
         }],
         project,
         range: only,

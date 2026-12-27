@@ -45,6 +45,7 @@ const CORE: Rules = Rules {
         "project",
         "import",
         "drawing",
+        "trail",
         "film",
         "measure",
         "follow",

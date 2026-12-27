@@ -40,10 +40,12 @@ The numbers give the order, not dates. "1" means version 1. Some parts of later 
 | Play, pause and step through frames | 1 | Yes | Same idea |
 | Start frame and end frame | 1 | Yes | Drag the ends of the timeline. The whole clip is used unless you change it |
 | Time zero at a chosen frame | 1 | Yes | Set from the timeline |
-| Step size, or a start time that you type | 1.2 | No | Set from the timeline |
-| Play speed, looping, jump to a frame or time, zoom | 1.2 | No | On the timeline and the picture |
+| Step size | 1.2 | Yes | In the box that the clock opens. Following still looks at every frame |
+| A start time that you type | 1.2 | No | Set from the timeline |
+| Play speed, looping, jump to a frame or time, zoom | 1.2 | Yes | In the box that the clock opens, and with the wheel or keys on the picture |
 | Several clips open in tabs, with tracks copied between them | 1.9 | No | Same idea |
-| Numbered images, zipped images, pasted pictures, adding or removing frames | 1.7 | No | Opened like a clip |
+| Numbered images | 1.7 | Yes | Opened like a clip, once the time between them is typed. One alone opens for measuring |
+| Zipped images, pasted pictures, adding or removing frames | 1.7 | No | Opened like a clip |
 | Webcam recording (not confirmed on a public page) | 1.7 | No | Record, then carry on as with any clip |
 | Opening a clip or project from a web address | 1.9 | No | Part of the library |
 
@@ -89,7 +91,7 @@ The numbers give the order, not dates. "1" means version 1. Some parts of later 
 | Finding and filling gaps | 1.2 | Yes | The tool "Gaps between points". Filled points look different, carry a label in exports, and never count as measurements |
 | Names, colours, markers and hiding of tracks | 1 | Yes | A menu on each object |
 | Notes on tracks, locking and copying them | 1.2 | No | In the same menu |
-| Trails, paths and labels on the video | 1.2 | No | Off until you ask |
+| Trails, paths and labels on the video | 1.2 | Yes | The tool "Trails and labels". For each object: nothing, the current point, the last points, all up to now or the whole track, joined or not, with names, frame numbers or times. Places to check are always told. Saved videos follow it |
 | Match settings: extra key frames, shape, drift control, search area, search along a line | 1.6 | No | Automatic first, with the settings there for hard clips |
 | Marking a point beside the object being followed | 1.6 | No | Move the mark away from the match |
 | Autotracking axes, calibration points and picture corners | 1.5 | No | Needed for moving cameras |
@@ -119,7 +121,7 @@ The numbers give the order, not dates. "1" means version 1. Some parts of later 
 | Motion of one object as seen from another | 1.2 | Yes | The tool "Relative motion". Measured from something at rest in the background, it also takes out a camera that shook or shifted, but not one that turned or zoomed |
 | Any quantity against any other, with a line of best fit | 1.2 | Yes | The tool "Any graph". The ± along both axes counts |
 | Stacked graphs | 1.2 | No | One graph until you add more |
-| Zooming, moving and setting the limits of a graph | 1.2 | No | Same idea |
+| Zooming, moving and setting the limits of a graph | 1.2 | Yes | With the wheel, a pinch, keys or typed numbers. The graph says how many points are in view |
 | Picking points on the graph to find them in the video | 1.2 | Yes | Click a point on the graph or a row of the table |
 | Choosing, sorting and formatting columns | 1.2 | Partly | Columns can be chosen and sorted. Their number formats cannot be changed yet |
 | Calculated columns, saved for next time | 1.2 | Partly | Type a formula using other columns. It is kept in the project, not yet for the next one |

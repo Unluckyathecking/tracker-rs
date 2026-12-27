@@ -1,6 +1,6 @@
 //! From what was tracked to a picture of one quantity against time.
 
-use super::fitted::changing;
+use super::fitted::{changing, curve};
 use super::picture::short;
 use super::picture::{About, Curve, Set, Side};
 use super::{BestFit, GraphError, Picture, Point, about_unchecked, to_check};
@@ -58,6 +58,7 @@ impl Picture {
             title: String::new(),
             lines: Vec::new(),
             part: None,
+            limits: [None; 2],
             across: Side::Words {
                 label: Analysis::TIME.into(),
                 unit: "s".into(),
@@ -85,7 +86,16 @@ impl Picture {
     ) -> Result<Self, GraphError> {
         let (x, y) = (Analysis::TIME_COLUMN, choice.quantity().column());
         let between = analysis.fitted_between(choice);
-        let best = BestFit::new(fit, &analysis.table(), x, y, between, self.decimal)?;
+        let mut best = BestFit::new(fit, &analysis.table(), x, y, between, self.decimal)?;
+        if let Some([low, high]) = self.limits[0]
+            && let [(first, _), .., (last, _)] = best.curve[..]
+            && first.max(low) < last.min(high)
+        {
+            // Or it would have corners from close by.
+            best.curve
+                .extend(curve(fit, first.max(low), last.min(high)));
+            best.curve.sort_by(|a, b| a.0.total_cmp(&b.0));
+        }
         let order = match (quantity, choice.axis) {
             (Quantity::X, Axis::X) | (Quantity::Y, Axis::Y) => 0,
             (Quantity::Vx, Axis::X) | (Quantity::Vy, Axis::Y) => 1,

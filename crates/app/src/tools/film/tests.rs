@@ -23,6 +23,7 @@ use tracker_core::film::{Film, Shape};
 use tracker_core::geom::Point;
 use tracker_core::project::{Clip, ClipRange, Mark, Project, TrackedObject};
 use tracker_core::synth::Scene;
+use tracker_core::trail::{Reach, Trail};
 use tracker_core::video::{Codec, Video, encode};
 
 const LAPTOP_AT_200: Vec2 = vec2(683.0, 384.0);
@@ -478,4 +479,28 @@ fn it_draws_what_the_window_shows() {
     ];
     assert_eq!(tracks, expected);
     assert_eq!(model::file_name(&session), "clip with track.mp4");
+}
+
+/// Without a choice it stays as it always was, and is not that of the window.
+#[test]
+fn it_draws_as_much_of_a_track_as_was_chosen() {
+    let mut opened = testing::opened();
+    let mark = Mark::by_hand(0.0, testing::place(0), 12.0);
+    let mut ball = TrackedObject::new("Ball");
+    ball.marks.insert(0, mark);
+    opened.project.objects.push(ball);
+    let mut session = Session::new(opened);
+    let trail = |session: &Session| {
+        let film = model::film(session, Choices::default(), |_| [0; 3], [9; 3]);
+        film.tracks[0].trail
+    };
+    assert_eq!(trail(&session), None);
+    let chosen = Trail {
+        reach: Reach::Last(3),
+        is_joined: true,
+        labels: None,
+    };
+    let number = session.objects()[0].number;
+    session.set_trails(vec![(number, chosen)]);
+    assert_eq!(trail(&session), Some(chosen));
 }
