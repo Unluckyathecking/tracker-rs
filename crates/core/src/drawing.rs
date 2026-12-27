@@ -20,6 +20,11 @@ pub const EDGE_STRENGTH: u8 = 170;
 pub const LETTERS: f64 = 16.0;
 /// How strong the dark plate under words is, out of 255.
 pub const PLATE_STRENGTH: u8 = 190;
+/// Pixels for each unit, on a picture of this size.
+pub fn unit(picture: Point) -> f64 {
+    picture.x.min(picture.y) / UNITS
+}
+
 const HEAD: f64 = 18.0;
 /// The plate reaches further on the side where it can be taken hold of.
 const PLATE: Point = Point::new(12.0, 24.0);

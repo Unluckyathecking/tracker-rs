@@ -571,3 +571,69 @@ fn letters_that_the_font_has_not_are_told() {
         assert_eq!(!notes.is_empty(), is_told, "{notes:?}");
     }
 }
+
+/// It would make both hard to read. The time stays where it is for the whole film.
+#[test]
+fn the_time_is_in_a_corner_without_words() {
+    let (_file, video) = sample("film-time.mp4");
+    let mut film = film(Project::new(Clip::of(&video)), range(0, 20, 10));
+    let (width, height) = (video.width as f64, video.height as f64);
+    let corners = [
+        Point::new(3.0, 15.0),
+        Point::new(width - 3.0, 15.0),
+        Point::new(3.0, height - 15.0),
+    ];
+    // Only in the last frame, but the time has made room from the start.
+    let when = When::Frames {
+        first: 20,
+        last: 20,
+    };
+    for taken in 0..=3 {
+        film.drawings = (corners[..taken].iter().enumerate())
+            .map(|(n, at)| {
+                let words = "ramp, 20°".to_owned();
+                let figure = Figure::Text { at: *at, words };
+                drawing(n as u32 + 1, figure, Colour::White, when)
+            })
+            .collect();
+        film.words = false;
+        let (_, without, _) = write(&film, &video, "film-time-without.mp4");
+        film.words = true;
+        let (_, with, _) = write(&film, &video, "film-time-with.mp4");
+        for (with, without) in with.iter().zip(&without) {
+            let time = drawn(with, without);
+            assert!(time.len() > 50, "{taken}: no time");
+            let is_there = |p: &Point| {
+                (p.x > width / 2.0) == (taken % 2 == 1) && (p.y > height / 2.0) == (taken > 1)
+            };
+            assert!(time.iter().all(is_there), "{taken}");
+        }
+    }
+}
+
+/// A small one would else have letters that hide it, which the window does not show.
+#[test]
+fn drawings_are_small_on_a_small_picture() {
+    let file = clip("film-small.mp4");
+    let scene = Scene {
+        width: 160,
+        height: 120,
+        background: [220.0, 128.0, 128.0],
+        texture: 0.0,
+        ..Scene::default()
+    };
+    let pictures = (0..3).map(|n| scene.render(demo::pose(0), n));
+    encode(&file.0, 60.0, Codec::Mpeg4 { quality: 2 }, None, pictures).unwrap();
+    let video = Video::open(&file.0).unwrap();
+    let mut film = film(Project::new(Clip::of(&video)), range(1, 1, 1));
+    let figure = Figure::Text {
+        at: Point::new(20.0, 30.0),
+        words: "ramp".into(),
+    };
+    film.drawings = vec![drawing(1, figure, Colour::White, When::WholeClip)];
+    let (_, frames, _) = write(&film, &video, "film-small-out.mp4");
+    let ink = drawn(&frames[0], &every(&video)[1]);
+    let low = ink.iter().map(|p| p.y).fold(f64::MAX, f64::min);
+    let high = ink.iter().map(|p| p.y).fold(0.0, f64::max);
+    assert!((4.0..=8.0).contains(&(high - low + 1.0)), "{low} to {high}");
+}

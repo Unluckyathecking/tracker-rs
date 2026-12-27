@@ -3,10 +3,13 @@
 use super::Film;
 use super::letters::Line;
 use super::overlay::Pen;
-use crate::drawing::{Drawing, LETTERS, PLATE_STRENGTH, Plate, UNITS, WIDTH, unit_that_fits};
+use crate::drawing::{Drawing, LETTERS, PLATE_STRENGTH, Plate, WIDTH, unit, unit_that_fits};
 use crate::geom::Point;
 
-pub struct Drawings<'a>(Vec<Ready<'a>>);
+pub struct Drawings<'a> {
+    ready: Vec<Ready<'a>>,
+    unit: f64,
+}
 
 /// All that does not change from one picture to the next.
 struct Ready<'a> {
@@ -25,17 +28,34 @@ impl<'a> Drawings<'a> {
             lines: drawing.figure.lines(placed, unit),
             words: words(drawing, placed(drawing.figure.places()[0]), unit, size),
         });
-        Self(ready.collect())
+        Self {
+            ready: ready.collect(),
+            unit,
+        }
+    }
+
+    /// The plates that are in the film at any time.
+    pub fn plates(&self, film: &Film) -> Vec<Plate> {
+        let is_shown = |ready: &&Ready<'_>| {
+            let has = |frame: usize| film.range.uses(frame) && ready.drawing.when.has(frame);
+            (film.range.start..=film.range.end).any(has)
+        };
+        let shown = self.ready.iter().filter(is_shown);
+        shown
+            .filter_map(|ready| Some(ready.words.as_ref()?.1))
+            .collect()
     }
 
     /// Whether some letters are not in the font.
     pub fn have_boxes(&self) -> bool {
-        let mut words = self.0.iter().filter_map(|ready| ready.words.as_ref());
+        let mut words = self.ready.iter().filter_map(|ready| ready.words.as_ref());
         words.any(|(line, _)| line.has_boxes)
     }
 
     pub fn draw(&self, pen: &mut Pen<'_>, index: usize) {
-        for ready in self.0.iter().filter(|r| r.drawing.when.has(index)) {
+        // The rest does not get as small on a small picture.
+        let others = std::mem::replace(&mut pen.unit, self.unit);
+        for ready in self.ready.iter().filter(|r| r.drawing.when.has(index)) {
             let lines: Vec<&[Point]> = ready.lines.iter().map(|line| &line[..]).collect();
             pen.lines(&lines, WIDTH, ready.drawing.colour.rgb());
             if let Some((line, plate)) = &ready.words {
@@ -49,12 +69,8 @@ impl<'a> Drawings<'a> {
                 );
             }
         }
+        pen.unit = others;
     }
-}
-
-/// Pixels for each unit, as for all else that is drawn.
-pub fn unit(size: Point) -> f64 {
-    (size.x.min(size.y) / UNITS).max(0.75)
 }
 
 fn words(drawing: &Drawing, at: Point, unit: f64, picture: Point) -> Option<(Line, Plate)> {

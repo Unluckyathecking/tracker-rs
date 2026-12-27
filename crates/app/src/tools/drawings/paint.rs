@@ -4,7 +4,7 @@
 use crate::ui::Canvas;
 use eframe::egui::{Color32, FontId, Rect, Shape, Stroke, pos2, vec2};
 use tracker_core::drawing::{
-    Colour, Drawing, EDGE, EDGE_STRENGTH, LETTERS, PLATE_STRENGTH, Plate, UNITS, WIDTH,
+    Colour, Drawing, EDGE, EDGE_STRENGTH, LETTERS, PLATE_STRENGTH, Plate, WIDTH, unit,
     unit_that_fits,
 };
 use tracker_core::geom::Point;
@@ -52,16 +52,14 @@ pub fn colour(colour: Colour) -> Color32 {
     Color32::from_rgb(red, green, blue)
 }
 
-/// Points on the screen for each unit. Letters have to be large enough to read in a small
-/// window, and must not fill an enlarged picture.
-fn unit(canvas: &Canvas<'_>, size: Point) -> f64 {
-    (size.x.min(size.y) * f64::from(canvas.scale()) / UNITS).clamp(0.75, 2.0)
-}
+/// The least points on the screen for each unit, or nobody could read letters in a small
+/// window. In any other they are as large on the picture as in a saved video.
+const LEAST: f64 = 0.75;
 
 /// Draw it on a video of this size, and say where it is.
 pub fn draw(canvas: &Canvas<'_>, drawing: &Drawing, size: Point, strength: f32) -> Place {
-    let unit = unit(canvas, size);
     let scale = f64::from(canvas.scale());
+    let unit = (unit(size) * scale).max(LEAST);
     let painter = canvas.painter();
     let ink = colour(drawing.colour).gamma_multiply(strength);
     let dark = |alpha: u8| Color32::from_black_alpha(alpha).gamma_multiply(strength);

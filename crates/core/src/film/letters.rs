@@ -55,6 +55,8 @@ fn safe(text: &str) -> String {
         match c {
             '&' => safe += "&amp;",
             '<' => safe += "&lt;",
+            // It would end a part of the file after "]]".
+            '>' => safe += "&gt;",
             // XML has no way to hold these.
             c if c.is_control() || matches!(c, '\u{fffe}' | '\u{ffff}') => safe.push(' '),
             c => safe.push(c),
@@ -95,7 +97,11 @@ mod tests {
         assert!(!plain.has_boxes && plain.above > 10);
         assert!((30..60).contains(&plain.pixels.width()));
         // Longer than the start of it, so nothing is taken for a sign of SVG.
-        for name in ["Ball <b>&amp;", "Ball\u{0}\u{1f}. \"x\" & 'y'"] {
+        for name in [
+            "Ball <b>&amp;",
+            "Ball\u{0}\u{1f}. \"x\" & 'y'",
+            "Ball ]]> here",
+        ] {
             let named = line(name);
             assert!(named.pixels.width() > 2 * plain.pixels.width(), "{name}");
             assert!(!named.has_boxes, "{name}");

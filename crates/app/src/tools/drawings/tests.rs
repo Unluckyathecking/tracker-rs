@@ -32,6 +32,7 @@ fn each_change_is_one_step_to_undo() {
     Drawings::set_colour(&mut session, 1, Colour::Blue).unwrap();
     before.push(Drawings::of(&session).unwrap());
     Drawings::set_when(&mut session, 1, when).unwrap();
+    session.settle();
     before.push(Drawings::of(&session).unwrap());
     for to in [10.0, 20.0, 30.0] {
         let figure = moved(&session, &arrow(), Point::new(to, 0.0));
@@ -98,11 +99,20 @@ fn words_have_to_be_there_and_are_cut() {
     let number = Drawings::add(&mut session, Figure::Text { at: A, words }, Colour::White);
     let number = number.unwrap();
     let before = session.project().clone();
-    assert!(Drawings::set_words(&mut session, number, "  \n ").is_err());
-    assert_eq!(session.project(), &before);
-    Drawings::set_words(&mut session, number, &"é".repeat(500)).unwrap();
+    let mut type_words = |typed: &str| {
+        Drawings::type_words(&mut session, number, typed, "ramp, 20°").unwrap();
+        session.project().clone()
+    };
+    type_words("ra");
+    // None at all bring back those from before.
+    assert_eq!(type_words("  \n "), before);
+    type_words(&"é".repeat(500));
     let words = only(&session).figure;
     assert_eq!(words.words().unwrap().chars().count(), 60);
+    // All that was typed is one step.
+    session.settle();
+    session.undo();
+    assert_eq!(session.project(), &before);
 }
 
 #[test]

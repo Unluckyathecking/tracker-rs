@@ -35,6 +35,8 @@ pub struct Overlay<'a> {
     next: usize,
     axes: Option<Axes>,
     drawings: Drawings<'a>,
+    /// The corner of the picture that the time stands in.
+    time_at: Point,
 }
 
 /// An object, and how far its path has been drawn.
@@ -80,7 +82,7 @@ impl<'a> Overlay<'a> {
             zero: placed(project.zero().place, scale),
             ways: [(along, line("x")), (up, line("y"))],
         };
-        Some(Self {
+        let mut overlay = Self {
             film,
             size,
             scale,
@@ -90,7 +92,51 @@ impl<'a> Overlay<'a> {
             next: film.range.start,
             axes: film.axes.then_some(axes),
             drawings: Drawings::new(film, Point::new(width, height), scale),
-        })
+            time_at: Point::default(),
+        };
+        if film.words {
+            overlay.time_at = overlay.free_corner();
+        }
+        Some(overlay)
+    }
+
+    /// The first corner in which the time covers no words of the drawings at any moment, so
+    /// that it never moves. If there is none, the one where it covers the least.
+    fn free_corner(&self) -> Point {
+        let (width, height) = (self.size.0 as f64, self.size.1 as f64);
+        let plates = self.drawings.plates(self.film);
+        if plates.is_empty() {
+            return Point::default();
+        }
+        let clip = &self.film.project.clip;
+        let ends = [0.0, clip.frames as f64 / clip.rate];
+        let sizes = ends.map(|end| {
+            let time = Line::new(&self.clock(end), (LETTER_SIZE * self.unit) as f32);
+            time.map_or((0, 0), |time| (time.pixels.width(), time.pixels.height()))
+        });
+        let [first, last] = sizes;
+        // With a little room, as other digits can be wider.
+        let room = 2.0 * GAP * self.unit;
+        let time = Point::new(
+            f64::from(first.0.max(last.0)) + room,
+            f64::from(first.1.max(last.1)) + room,
+        );
+        let covered = |at: Point| -> f64 {
+            let from = Point::new((at.x - time.x).max(0.0), (at.y - time.y).max(0.0));
+            let along = |from: f64, size: f64, plate: f64, long: f64| {
+                ((from + size).min(plate + long) - from.max(plate)).max(0.0)
+            };
+            let of = plates.iter().map(|plate| {
+                along(from.x, time.x, plate.corner.x, plate.size.x)
+                    * along(from.y, time.y, plate.corner.y, plate.size.y)
+            });
+            of.sum()
+        };
+        let corners = [(0.0, 0.0), (width, 0.0), (0.0, height), (width, height)];
+        let corners = corners.map(|(x, y)| Point::new(x, y));
+        let least = corners.into_iter().map(covered).fold(f64::MAX, f64::min);
+        let best = corners.into_iter().find(|at| covered(*at) <= least);
+        best.unwrap_or_default()
     }
 
     /// What the user should be told about what is drawn.
@@ -159,7 +205,7 @@ impl<'a> Overlay<'a> {
         if self.film.words {
             let time = Line::new(&self.clock(in_clip), (LETTER_SIZE * self.unit) as f32);
             if let Some(time) = &time {
-                pen.text(time, Point::new(0.0, 0.0));
+                pen.text(time, self.time_at);
             }
         }
     }
@@ -255,7 +301,7 @@ fn plain(value: f64, digits: usize) -> String {
 
 pub struct Pen<'a> {
     on: PixmapMut<'a>,
-    unit: f64,
+    pub unit: f64,
 }
 
 impl Pen<'_> {

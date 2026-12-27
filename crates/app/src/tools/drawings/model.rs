@@ -9,6 +9,7 @@ pub const KEY: &str = "drawings";
 
 /// More would hide the picture.
 const MOST: usize = 50;
+const FULL: &str = "There is no room for more drawings. Delete one first.";
 
 /// Two places nearer to each other than this, in pixels, are a slip.
 const SHORTEST: f64 = 1.0;
@@ -110,20 +111,75 @@ impl Drawings {
         self.all.iter().find(|drawing| drawing.number == number)
     }
 
-    /// Put another one on the clip, and give its number.
-    pub fn add(session: &mut Session, figure: Figure, colour: Colour) -> Result<u32, String> {
-        let mut drawings = Self::of(session)?;
-        let last = drawings.all.last().map_or(0, |drawing| drawing.number);
-        let number = last.checked_add(1).filter(|_| drawings.all.len() < MOST);
-        let number = number.ok_or("There is no room for more drawings. Delete one first.")?;
-        drawings.all.push(Drawing {
+    fn push(&mut self, figure: Figure, colour: Colour) -> Result<u32, String> {
+        let last = self.all.last().map_or(0, |drawing| drawing.number);
+        let number = last.checked_add(1).filter(|_| self.all.len() < MOST);
+        let number = number.ok_or(FULL)?;
+        self.all.push(Drawing {
             number,
-            figure: on_picture(session, figure),
+            figure,
             colour,
             when: When::WholeClip,
         });
+        Ok(number)
+    }
+
+    /// Put another one on the clip, and give its number.
+    pub fn add(session: &mut Session, figure: Figure, colour: Colour) -> Result<u32, String> {
+        let mut drawings = Self::of(session)?;
+        let number = drawings.push(on_picture(session, figure), colour)?;
         session.set_part(KEY, "drawing", &drawings)?;
         Ok(number)
+    }
+
+    /// Why there can be no other one.
+    pub fn is_full(session: &Session) -> Option<&'static str> {
+        let drawings = Self::of(session).ok()?;
+        (drawings.all.len() >= MOST).then_some(FULL)
+    }
+
+    /// Words while they are typed, so that whatever is saved has them. Gives the number of
+    /// their drawing, or none as long as there are none. Call [`Session::settle`] after it.
+    pub fn type_new(
+        session: &mut Session,
+        number: Option<u32>,
+        (at, colour): (Point, Colour),
+        typed: &str,
+    ) -> Result<Option<u32>, String> {
+        let words = tidy(typed);
+        let mut drawings = Self::of(session)?;
+        drawings
+            .all
+            .retain(|drawing| Some(drawing.number) != number);
+        let number = if words.is_empty() {
+            None
+        } else {
+            let figure = on_picture(session, Figure::Text { at, words });
+            Some(drawings.push(figure, colour)?)
+        };
+        session.adjust_part(KEY, "drawing", &drawings)?;
+        Ok(number)
+    }
+
+    /// Other words while they are typed. No words at all leave those from `before`.
+    pub fn type_words(
+        session: &mut Session,
+        number: u32,
+        typed: &str,
+        before: &str,
+    ) -> Result<(), String> {
+        let typed = tidy(typed);
+        let typed = if typed.is_empty() {
+            before.into()
+        } else {
+            typed
+        };
+        let drawings = Self::with(session, number, |drawing| {
+            if let Figure::Text { words, .. } = &mut drawing.figure {
+                *words = typed;
+            }
+        })?;
+        session.adjust_part(KEY, "the words of a drawing", &drawings)
     }
 
     pub fn delete(session: &mut Session, number: u32) -> Result<(), String> {
@@ -156,22 +212,10 @@ impl Drawings {
         session.set_part(KEY, "the colour of a drawing", &drawings)
     }
 
+    /// Call [`Session::settle`] after it, as the frames may still be typed.
     pub fn set_when(session: &mut Session, number: u32, when: When) -> Result<(), String> {
         let drawings = Self::with(session, number, |drawing| drawing.when = when)?;
-        session.set_part(KEY, "the frames of a drawing", &drawings)
-    }
-
-    pub fn set_words(session: &mut Session, number: u32, typed: &str) -> Result<(), String> {
-        let typed = tidy(typed);
-        if typed.is_empty() {
-            return Err("Type some words, or delete this text.".into());
-        }
-        let drawings = Self::with(session, number, |drawing| {
-            if let Figure::Text { words, .. } = &mut drawing.figure {
-                *words = typed;
-            }
-        })?;
-        session.set_part(KEY, "the words of a drawing", &drawings)
+        session.adjust_part(KEY, "the frames of a drawing", &drawings)
     }
 }
 
@@ -223,13 +267,17 @@ pub fn some_frames(session: &Session) -> When {
     }
 }
 
+/// One frame typed in a box, if the clip has it.
+pub fn typed_frame(session: &Session, text: &str) -> Option<usize> {
+    let frame = text.trim().parse::<usize>().ok();
+    frame.filter(|frame| *frame <= session.clip.last())
+}
+
 /// The frames typed in two boxes.
 pub fn typed_frames(session: &Session, [first, last]: &[String; 2]) -> Result<When, String> {
     let end = session.clip.last();
     let read = |text: &str| {
-        let frame = text.trim().parse::<usize>().ok();
-        let frame = frame.filter(|frame| *frame <= end);
-        frame.ok_or_else(|| format!("Type whole numbers from 0 to {end}."))
+        typed_frame(session, text).ok_or_else(|| format!("Type whole numbers from 0 to {end}."))
     };
     let (first, last) = (read(first)?, read(last)?);
     if first > last {

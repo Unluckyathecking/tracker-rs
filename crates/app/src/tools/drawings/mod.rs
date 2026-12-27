@@ -24,11 +24,14 @@ pub struct DrawOnVideo {
     colour: Colour,
     /// The number of the one that can be changed.
     chosen: Option<u32>,
-    /// What to draw was just picked, so the next click draws it, also on another drawing.
-    is_picked: bool,
+    /// A click chooses a drawing, instead of making one. Only then there are handles, which
+    /// would be in the way of an arrow from where another one begins.
+    is_moving: bool,
+    /// The one that is dragged along by its line, as it was before.
+    grabbed: Option<(u32, Figure)>,
     draft: Draft,
     /// Words of the chosen one that are being changed.
-    words: Option<(u32, String)>,
+    words: Option<TypedWords>,
     frames: Option<TypedFrames>,
     /// Why the last change was not made.
     problem: Option<String>,
@@ -50,15 +53,23 @@ enum Draft {
     Words {
         at: Point,
         text: String,
+        /// The drawing that has them already.
+        number: Option<u32>,
         /// The box for them has not been shown yet.
         is_new: bool,
     },
 }
 
-/// Frames typed for a drawing that are not in the project yet.
+/// What is in the box now. The project has it too, but for words that are no words.
+struct TypedWords {
+    text: String,
+    before: String,
+}
+
+/// What is in the boxes now. The project has it too, if it makes sense.
 struct TypedFrames {
-    number: u32,
     texts: [String; 2],
+    before: When,
     refused: Option<String>,
 }
 
@@ -85,26 +96,29 @@ impl DrawOnVideo {
         }
     }
 
-    /// Put everything typed so far in the project. What cannot be read stays in its box.
-    fn take_typed(&mut self, session: &mut Session) {
-        if let Draft::Words { at, text, .. } = &self.draft {
-            let (at, words) = (*at, tidy(text));
-            if !words.is_empty() {
-                self.draft = Draft::Nothing;
-                self.add(session, Figure::Text { at, words });
-            }
+    /// Nothing more is typed, so the next change is another step to undo. What makes no sense
+    /// is refused with a reason.
+    fn end_typing(&mut self, session: &mut Session) {
+        if let Draft::Words {
+            number: Some(number),
+            ..
+        } = self.draft
+        {
+            self.draft = Draft::Nothing;
+            self.choose(Some(number));
         }
-        if let Some((number, text)) = self.words.take() {
-            self.problem = Drawings::set_words(session, number, &text).err();
+        if let Some(typed) = self.words.take()
+            && tidy(&typed.text).is_empty()
+        {
+            self.problem = Some("Type some words, or delete this text.".into());
         }
         if let Some(typed) = &mut self.frames {
-            let done = model::typed_frames(session, &typed.texts);
-            let done = done.and_then(|when| Drawings::set_when(session, typed.number, when));
-            typed.refused = done.err();
+            typed.refused = model::typed_frames(session, &typed.texts).err();
             if typed.refused.is_none() {
                 self.frames = None;
             }
         }
+        session.settle();
     }
 
     /// The one at a place, with the topmost first.
@@ -115,38 +129,64 @@ impl DrawOnVideo {
         Some(place.number)
     }
 
+    /// Say why nothing more can be drawn, before anybody goes to the trouble.
+    fn has_room(&mut self, session: &Session) -> bool {
+        let full = Drawings::is_full(session);
+        if let Some(why) = full {
+            self.draft = Draft::Nothing;
+            self.choose(None);
+            self.problem = Some(why.into());
+        }
+        full.is_none()
+    }
+
     fn click(&mut self, session: &mut Session, at: Point) {
-        match self.draft {
-            Draft::Begun(from) => {
-                if model::are_apart(from, at) {
-                    self.draft = Draft::Nothing;
-                    self.add_between(session, from, at);
-                }
-                return;
+        if let Draft::Begun(from) = self.draft {
+            if model::are_apart(from, at) {
+                self.draft = Draft::Nothing;
+                self.add_between(session, from, at);
             }
-            // Without a word, it is only put elsewhere.
-            Draft::Words { .. } => {}
-            Draft::Nothing | Draft::Dragged(..) => {
-                // A second click there begins another one, which may have to touch this one.
-                // But nobody puts words on words.
-                let is_words = self.places.iter().any(|place| place.is_on_plate(at));
-                let here = self.at(at);
-                if here.is_some() && !self.is_picked && (is_words || here != self.chosen) {
-                    self.choose(here);
-                    return;
-                }
-            }
+            return;
+        }
+        if !self.has_room(session) {
+            return;
         }
         self.choose(None);
-        self.is_picked = false;
         self.draft = match self.kind {
             Kind::Text => Draft::Words {
                 at,
                 text: String::new(),
+                number: None,
                 is_new: true,
             },
             _ => Draft::Begun(at),
         };
+    }
+
+    /// Choose the drawing that is touched, or drag it along.
+    fn touch_to_move(&mut self, session: &mut Session, touch: Touch) {
+        let (from, to, is_over) = match touch {
+            Touch::Click { at, .. } => {
+                self.choose(self.at(at));
+                return;
+            }
+            Touch::Drag { from, to, .. } => (from, to, false),
+            Touch::Drop { from, to, .. } => (from, to, true),
+        };
+        if self.grabbed.is_none() {
+            let drawings = Drawings::of(session).unwrap_or_default();
+            let found = self.at(from).and_then(|number| drawings.get(number));
+            self.choose(found.map(|drawing| drawing.number));
+            self.grabbed = found.map(|drawing| (drawing.number, drawing.figure.clone()));
+        }
+        if let Some((number, figure)) = &self.grabbed {
+            let figure = model::moved(session, figure, to - from);
+            self.problem = Drawings::move_to(session, *number, figure).err();
+        }
+        if is_over {
+            self.grabbed = None;
+            session.settle();
+        }
     }
 
     /// The one that is being made, as it would be now.
@@ -155,12 +195,12 @@ impl DrawOnVideo {
             Draft::Nothing => None,
             Draft::Begun(from) => self.kind.between(*from, canvas.aim?),
             Draft::Dragged(from, to) => self.kind.between(*from, *to),
-            Draft::Words { at, text, .. } => Some(Figure::Text {
+            Draft::Words {
+                number: Some(_), ..
+            } => None,
+            Draft::Words { at, .. } => Some(Figure::Text {
                 at: *at,
-                words: match tidy(text) {
-                    words if words.is_empty() => "…".into(),
-                    words => words,
-                },
+                words: "…".into(),
             }),
         };
         Some(Drawing {
@@ -235,11 +275,13 @@ impl DrawOnVideo {
         }
     }
 
-    /// The key works wherever the keyboard is, but in a box or behind a dialog.
+    /// The key works wherever the keyboard is, but in a box or behind a dialog, and only for
+    /// a drawing that is on show.
     fn delete_by_key(&mut self, canvas: &Canvas<'_>, session: &mut Session) {
         let ctx = canvas.painter().ctx().clone();
         let is_covered = Popup::is_any_open(&ctx) || ctx.memory(|m| m.top_modal_layer().is_some());
-        if let Some(number) = self.chosen
+        let is_seen = |number: &u32| self.places.iter().any(|place| place.number == *number);
+        if let Some(number) = self.chosen.filter(is_seen)
             && !is_covered
             && !ctx.text_edit_focused()
             && ctx.input_mut(|i| {
@@ -282,7 +324,7 @@ impl Plugin for DrawOnVideo {
     }
 
     fn leave(&mut self, session: &mut Session) {
-        self.take_typed(session);
+        self.end_typing(session);
         *self = Self {
             kind: self.kind,
             colour: self.colour,
@@ -291,6 +333,13 @@ impl Plugin for DrawOnVideo {
     }
 
     fn hint(&self, _session: &Session) -> String {
+        if self.is_moving {
+            return match self.chosen {
+                Some(_) => "Drag it or its handles. Tab takes the keyboard to a handle.",
+                None => "Click a drawing to move or change it.",
+            }
+            .into();
+        }
         match (&self.draft, self.kind) {
             (Draft::Words { .. }, _) => "Type the words, then press Enter.",
             (Draft::Begun(_), Kind::Line) => "Click where the line should end.",
@@ -310,20 +359,27 @@ impl Plugin for DrawOnVideo {
     }
 
     fn touch(&mut self, session: &mut Session, touch: Touch) {
-        self.take_typed(session);
+        if self.grabbed.is_none() {
+            // Or each bit of a drag would be a step of its own.
+            self.end_typing(session);
+        }
+        if self.is_moving {
+            self.touch_to_move(session, touch);
+            return;
+        }
         let begun = match self.draft {
             Draft::Begun(from) => Some(from),
             _ => None,
         };
         match touch {
             Touch::Click { at, .. } => self.click(session, at),
+            Touch::Drag { .. } | Touch::Drop { .. } if !self.has_room(session) => {}
             Touch::Drag { from, to, .. } if self.kind != Kind::Text => {
                 let from = match self.draft {
                     Draft::Dragged(from, _) => from,
                     _ => begun.unwrap_or(from),
                 };
                 self.choose(None);
-                self.is_picked = false;
                 self.draft = Draft::Dragged(from, to);
             }
             Touch::Drag { .. } => {}
@@ -358,8 +414,9 @@ impl Plugin for DrawOnVideo {
         if let Some(unfinished) = self.unfinished(canvas) {
             paint::draw(canvas, &unfinished, size, strength);
         }
-        // A handle would take the click that sets the other end.
-        if let (Draft::Nothing, Some(number)) = (&self.draft, self.chosen)
+        if let Some(number) = self
+            .chosen
+            .filter(|_| self.is_moving && self.grabbed.is_none())
             && let Some(drawing) = drawings.get(number)
             && let Some(n) = self.places.iter().position(|place| place.number == number)
         {
