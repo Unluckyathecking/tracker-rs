@@ -41,15 +41,27 @@ impl Look {
     pub fn posed(&self, object: Pose) -> Pose {
         let (angle, size) = (object.angle - self.angle, object.size / self.size);
         Pose {
-            centre: object.centre - self.offset.rotated(angle) * size,
+            centre: object.centre - self.carried(angle) * size,
             angle,
             size,
         }
     }
 
+    /// From the middle of the view to the point, once the view has turned.
+    ///
+    /// The point goes round with an object that turns. But the streak of a plain ball turns as
+    /// well when its path bends, and noise can seem to turn. A round outline has a middle of
+    /// its own, so there the point stays beside that.
+    fn carried(&self, angle: f64) -> Point {
+        match self.view.pivot() {
+            Some(pivot) => pivot.rotated(angle) + (self.offset - pivot),
+            None => self.offset.rotated(angle),
+        }
+    }
+
     fn read(&self, found: Match) -> Fix {
         Fix {
-            centre: found.pose.place(self.offset),
+            centre: found.pose.centre + self.carried(found.pose.angle) * found.pose.size,
             cov: found.cov + found.pose.carry(self.cov),
             score: found.score,
             angle: self.angle + found.pose.angle,

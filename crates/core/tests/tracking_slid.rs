@@ -6,7 +6,7 @@ use tracker_core::follow::{Circle, Follower, Run, Step, Target};
 use tracker_core::geom::Point;
 use tracker_core::image::Yuv;
 use tracker_core::project::{Clip, Project, Reason, TrackedObject};
-use tracker_core::synth::{Noise, Pose, Ramp, Scene};
+use tracker_core::synth::{Noise, Pose, Ramp, Scene, Slide};
 use tracker_core::track::{Hold, Object, Tracker};
 use tracker_core::video::{Codec, Video, encode};
 
@@ -213,4 +213,137 @@ fn the_reason_is_told_until_the_block_is_followed_again() {
     };
     project.record(0, &click);
     assert!(project.to_check(0).is_empty() && !project.objects[0].may_have_slid);
+}
+
+/// Dark rods stand behind a dark ball, which then leaves between two pictures. The rods look
+/// enough like what was drawn round, and they stay.
+#[test]
+fn a_circle_does_not_stay_with_what_stood_behind_the_ball() {
+    const BALL: f64 = 14.0;
+    let scene = Scene {
+        ball: [30.0, 128.0, 128.0],
+        marking: [30.0, 128.0, 128.0],
+        background: [60.0, 128.0, 128.0],
+        noise: 2.0,
+        ..Scene::default()
+    };
+    let picture = |centre: Point, rod: usize, seed| {
+        let mut image = scene.render(Pose { centre, angle: 0.0 }, seed);
+        for y in 120..300 {
+            for x in (180..240).filter(|x| (x / rod).is_multiple_of(2)) {
+                let place = Point::new(x as f64 + 0.5, y as f64 + 0.5);
+                if place.distance(centre) > BALL {
+                    image.data[y * image.width + x] = 20;
+                }
+            }
+        }
+        image
+    };
+    for (rod, x) in [(10, 210.0), (16, 224.0)] {
+        for speed in [35.0, 60.0] {
+            let start = Point::new(x, 200.0);
+            let first = picture(start, rod, 0);
+            let object = Object::sized(&first, start, 22.0);
+            let mut tracker = Tracker::new(&first, object, 0.0).unwrap();
+            for k in 1..5 {
+                let ball = start + Point::new(speed * k as f64, 0.0);
+                if let Ok(fix) = tracker.step(picture(ball, rod, k), k as f64 / 30.0) {
+                    let off = fix.centre.distance(ball);
+                    assert!(off < BALL / 2.0, "rods {rod}, {speed} px: {off:.0} px off");
+                }
+            }
+        }
+    }
+}
+
+/// A picture in other light. What gets brighter than white is white.
+fn lit(mut image: Yuv, light: f64) -> Yuv {
+    let brightness = image.width * image.height;
+    for value in &mut image.data[..brightness] {
+        *value = (f64::from(*value) * light).round().min(255.0) as u8;
+    }
+    image
+}
+
+/// A camera sets its exposure and lamps flicker. That changes the inside of the outline as
+/// much as something else there would.
+#[test]
+fn a_change_of_light_is_no_reason_to_give_up() {
+    let lights = [1.0, 0.7, 1.05, 0.65, 1.0, 1.4, 1.4, 0.9];
+    let near = |name: &str, found: Result<Point, _>, true_place: Point, radius: f64| {
+        let place = found.unwrap_or_else(|why: tracker_core::track::Miss| panic!("{name}: {why}"));
+        assert!(place.distance(true_place) < NEAR * radius, "{name}");
+    };
+    // The first is white in the brightest light. Neither moves enough to be known by it.
+    for grey in [210.0, 60.0] {
+        let scene = Scene {
+            ball: [grey, 128.0, 128.0],
+            marking: [grey, 128.0, 128.0],
+            background: [120.0, 128.0, 128.0],
+            noise: 2.0,
+            ..Scene::default()
+        };
+        let centre = Point::new(150.0, 150.0);
+        let picture = |k: usize| scene.render(Pose { centre, angle: 0.0 }, k as u64);
+        let object = Object::sized(&picture(0), centre, scene.radius);
+        let mut tracker = Tracker::new(&picture(0), object, 0.0).unwrap();
+        for (k, light) in lights.into_iter().enumerate().skip(1) {
+            let found = tracker.step(lit(picture(k), light), k as f64 / 30.0);
+            let name = format!("ball {grey}, {k}");
+            near(&name, found.map(|fix| fix.centre), centre, scene.radius);
+        }
+    }
+    for seed in [1000, 1001, 1002] {
+        let slide = Slide::new(seed);
+        let (off, radius) = slide.drag;
+        let circle = Circle::Drawn {
+            centre: slide.at(0.0) + off,
+            radius,
+        };
+        let (mut follower, _) = Follower::start_on(&slide.picture(0), 0.0, circle, 0).unwrap();
+        assert!(follower.block().is_some(), "{seed}");
+        for (k, light) in lights.into_iter().enumerate().skip(1) {
+            let found = follower.step(lit(slide.picture(k), light), k as f64 / 30.0);
+            let true_place = slide.at(k as f64) + off;
+            let name = format!("block {seed}, {k}");
+            near(&name, found.map(|mark| mark.pixel), true_place, radius);
+        }
+    }
+}
+
+/// Light from a lamp on the right, and the bands that a rolling shutter makes of a flicker.
+#[test]
+fn uneven_light_is_no_reason_to_give_up() {
+    let scene = Scene {
+        ball: [100.0, 128.0, 128.0],
+        marking: [100.0, 128.0, 128.0],
+        background: [130.0, 128.0, 128.0],
+        noise: 2.0,
+        ..Scene::default()
+    };
+    let centre = Point::new(150.0, 150.0);
+    let from_right = |k: usize, x: f64, _: f64| 1.0 + 0.0006 * x * [0.0, 1.0, -1.0][k % 3];
+    let bands = |k: usize, _: f64, y: f64| 1.0 + 0.12 * (TAU * (y / 250.0 - 0.37 * k as f64)).sin();
+    type Light<'a> = &'a dyn Fn(usize, f64, f64) -> f64;
+    let lights: [(&str, Light); 2] = [("from the right", &from_right), ("bands", &bands)];
+    for (name, light) in lights {
+        let picture = |k: usize| {
+            let mut image = scene.render(Pose { centre, angle: 0.0 }, k as u64);
+            for n in 0..image.width * image.height {
+                let light = light(k, (n % image.width) as f64, (n / image.width) as f64);
+                image.data[n] = (f64::from(image.data[n]) * light).round().min(255.0) as u8;
+            }
+            image
+        };
+        let object = Object::sized(&picture(0), centre, scene.radius);
+        let mut tracker = Tracker::new(&picture(0), object, 0.0).unwrap();
+        for k in 1..12 {
+            let fix = tracker.step(picture(k), k as f64 / 30.0);
+            let fix = fix.unwrap_or_else(|why| panic!("{name}, {k}: {why}"));
+            assert!(
+                fix.centre.distance(centre) < NEAR * scene.radius,
+                "{name}, {k}"
+            );
+        }
+    }
 }
