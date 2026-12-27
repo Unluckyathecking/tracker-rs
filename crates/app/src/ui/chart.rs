@@ -281,7 +281,7 @@ fn plot(
 
 /// Round steps between the lines, at least this far apart, so that each has room
 /// for its number.
-fn steps(least: f64) -> [f64; 3] {
+pub fn steps(least: f64) -> [f64; 3] {
     let least = least.max(1e-12);
     let ten = 10f64.powf(least.log10().floor());
     let round = [1.0, 2.0, 5.0, 10.0].map(|by| by * ten);
@@ -291,7 +291,7 @@ fn steps(least: f64) -> [f64; 3] {
 }
 
 /// A number for a line, with as many decimals as the step between lines needs.
-fn number(value: f64, step: f64) -> String {
+pub fn number(value: f64, step: f64) -> String {
     let digits = (-step.log10().floor()).clamp(0.0, 12.0) as usize;
     let text = format!("{value:.digits$}");
     let text = match text.split_once('.') {
@@ -307,7 +307,7 @@ fn number(value: f64, step: f64) -> String {
 
 /// Whether a number that takes up this part of the axis on each side of its line
 /// can be drawn whole.
-fn is_clear_of_ends(value: f64, range: &RangeInclusive<f64>, part: f32) -> bool {
+pub fn is_clear_of_ends(value: f64, range: &RangeInclusive<f64>, part: f32) -> bool {
     let margin = f64::from(part) * (range.end() - range.start());
     (range.start() + margin..=range.end() - margin).contains(&value)
 }

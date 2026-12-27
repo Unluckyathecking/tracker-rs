@@ -46,7 +46,10 @@ mod widgets;
 
 // What a tool is, and all that tools may use from here besides `theme`. Keep it small.
 pub use canvas::{Canvas, Grip};
+pub use chart::{is_clear_of_ends, number as number_on_axis, steps};
+pub use dots::points;
 pub use lines::dashed;
+pub use looks::colour as object_colour;
 pub use on_graph::GraphCanvas;
 pub use plugin::{CallBack, GraphLine, Plugin, Touch};
 pub use remarks::{Headline, say};

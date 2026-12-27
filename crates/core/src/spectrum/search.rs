@@ -17,11 +17,15 @@ pub(super) struct Search {
 }
 
 /// Make whichever change explains most of what is left, refit everything, and
-/// stop when no change does better than luck.
-pub(super) fn search(clip: &Clip, mut fitted: Fitted) -> Search {
+/// stop when no change does better than luck. Nothing if the answer is not wanted any more.
+pub(super) fn search(
+    clip: &Clip,
+    mut fitted: Fitted,
+    is_wanted: &dyn Fn() -> bool,
+) -> Option<Search> {
     let mut unsteady: Vec<f64> = Vec::new();
     loop {
-        let Changes { best, crowded } = changes(clip, &fitted, &unsteady);
+        let Changes { best, crowded } = changes(clip, &fitted, &unsteady, is_wanted)?;
         let full = best
             .as_ref()
             .is_some_and(|b| b.model.waves.len() > MOST_PEAKS);
@@ -33,11 +37,11 @@ pub(super) fn search(clip: &Clip, mut fitted: Fitted) -> Search {
                 fitted = without_weak(clip, fitted, turn);
             }
             _ => {
-                return Search {
+                return Some(Search {
                     fitted,
                     unsteady,
                     full,
-                };
+                });
             }
         }
     }
@@ -49,11 +53,19 @@ struct Changes {
     crowded: Option<f64>,
 }
 
-fn changes(clip: &Clip, fitted: &Fitted, unsteady: &[f64]) -> Changes {
+fn changes(
+    clip: &Clip,
+    fitted: &Fitted,
+    unsteady: &[f64],
+    is_wanted: &dyn Fn() -> bool,
+) -> Option<Changes> {
     let mut sound = Vec::new();
     // The best change that is not to be trusted, and the wave it is about.
     let mut crowded: Option<(f64, f64)> = None;
     for option in options(clip, fitted, unsteady) {
+        if !is_wanted() {
+            return None;
+        }
         let Some(fuller) = clip.fit(&option) else {
             continue;
         };
@@ -89,10 +101,10 @@ fn changes(clip: &Clip, fitted: &Fitted, unsteady: &[f64]) -> Changes {
         .filter(trusted)
         .map(|(fuller, _)| fuller)
         .min_by(|a, b| a.solved.chi2.total_cmp(&b.solved.chi2));
-    Changes {
+    Some(Changes {
         best,
         crowded: crowded.map(|(turn, _)| turn),
-    }
+    })
 }
 
 /// The much stronger wave that the newest one stands beside, if any.
