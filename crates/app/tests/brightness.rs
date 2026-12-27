@@ -464,3 +464,49 @@ fn the_width_and_the_colour_are_steps_to_undo() {
     person.window.event(Event::PointerGone);
     person.look();
 }
+
+/// Whatever stands for the decimals, one number with three figures after it can mean two things.
+#[test]
+fn a_width_that_could_mean_two_things_is_asked_about() {
+    use tracker_core::notation::{self, Decimal, Notation, Style};
+    let folder = tempfile::tempdir().unwrap();
+    let mut person = open(LAPTOP, folder.path());
+    take_brightness(&mut person);
+    person.drag_on_video(LINE.0, LINE.1);
+    spacing(&mut person);
+    let retype = |person: &mut Person<'_>, text: &str| {
+        let field = person.find("Average over");
+        person.click_at(field);
+        person.press_with(Modifiers::COMMAND, Key::A);
+        person.type_text(text);
+        person.press(Key::Enter);
+        person.look();
+    };
+    let drawn = person.session().project().tools.clone();
+    for (decimal, unclear, asked, clear) in [
+        (
+            Decimal::Point,
+            "1,234",
+            "1,234 could mean 1234 or 1.234",
+            "2.5",
+        ),
+        (
+            Decimal::Comma,
+            "1.234",
+            "1.234 could mean 1234 or 1,234",
+            "2,5",
+        ),
+    ] {
+        notation::set_style(Style::with(decimal));
+        retype(&mut person, unclear);
+        assert_eq!(person.session().project().tools, drawn);
+        assert!(person.sees(asked), "{:#?}", texts(&person));
+        retype(&mut person, clear);
+        assert!(!person.sees("could mean"));
+        let saved: serde_json::Value = person.session().part("brightness").unwrap();
+        assert!(saved.to_string().contains("\"width\":2.5"), "{saved}");
+        person.press_with(Modifiers::COMMAND, Key::Z);
+        assert_eq!(person.session().project().tools, drawn);
+    }
+    notation::set(Notation::default());
+}

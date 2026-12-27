@@ -11,6 +11,7 @@ use eframe::egui::{
 };
 use tracker_core::calibration::Scale;
 use tracker_core::geom::Point;
+use tracker_core::notation::written;
 
 /// On a line shorter than this on the screen, the middle would be under the ends.
 const ROOM_FOR_MIDDLE: f32 = 48.0;
@@ -114,7 +115,7 @@ fn known_length(session: &Session) -> Option<String> {
     let calibration = &session.project().calibration;
     match calibration.scale {
         Some(Scale::Line { length, .. }) if !session.is_drafting() => {
-            Some(format!("{length} {}", calibration.unit))
+            Some(written(&format!("{length} {}", calibration.unit)))
         }
         _ => None,
     }
@@ -191,5 +192,29 @@ fn move_ends(ui: &Ui, session: &mut Session, screen: &mut Screen, view: View, ac
         handle
             .response
             .on_hover_text("Drag this end to where the known length ends.");
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::model::testing::session;
+    use tracker_core::geom::Point;
+    use tracker_core::notation::{Decimal, Notation, Style, within};
+
+    #[test]
+    fn the_length_on_the_line_has_the_comma_that_was_chosen() {
+        let mut session = session();
+        session.draw_line(Point::new(50.0, 100.0), Point::new(50.0, 300.0));
+        session.length_text = "2.45".into();
+        session.set_length();
+        assert_eq!(known_length(&session).as_deref(), Some("2.45 m"));
+        let notation = Notation {
+            style: Style::with(Decimal::Comma),
+            ..Notation::default()
+        };
+        within(notation, || {
+            assert_eq!(known_length(&session).as_deref(), Some("2,45 m"));
+        });
     }
 }

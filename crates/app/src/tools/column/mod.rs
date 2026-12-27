@@ -12,7 +12,7 @@ use eframe::egui::text::{CCursor, CCursorRange};
 use eframe::egui::{Key, Modifiers, Response, RichText, TextEdit, Ui};
 use model::{Calculated, Columns, LONGEST_FORMULA, Refused};
 use sheet::Sheet;
-use tracker_core::notation::{self, seconds};
+use tracker_core::notation::{self, Units, seconds};
 use tracker_core::table::Column;
 
 /// [`Session::revision`] and the number of the chosen object.
@@ -42,8 +42,15 @@ const MOST_TYPED: usize = 2 * LONGEST_FORMULA;
 
 const NAMES: &str = "Use t for the time, x and y for the place, vx and vy for the velocity, v for \
     the speed, ax and ay for the acceleration, a for its size, and the names of your own columns \
-    and of tapes, with _ for a space. Multiply with * and write powers with ^. Angles are in \
-    radians.";
+    and of tapes, with _ for a space. Multiply with * and write powers with ^.";
+
+/// What it says of angles while the table shows them as they are kept, and otherwise.
+const ANGLES: [&str; 2] = ["Angles are in radians.", "sin, cos and tan take radians."];
+
+fn names() -> String {
+    let has_other_units = notation::now().units != Units::default();
+    format!("{NAMES} {}", ANGLES[usize::from(has_other_units)])
+}
 
 impl CalculatedColumn {
     fn form(&mut self, ui: &mut Ui, session: &mut Session) {
@@ -257,9 +264,13 @@ impl Plugin for CalculatedColumn {
         if let Some(about) = notation::in_equations() {
             ui.label(small(&about));
         }
+        if notation::now().units != Units::default() {
+            let all = Columns::of(session).unwrap_or_default().all;
+            ui.label(small(&Sheet::new(session, &all).own_units(session, &all)));
+        }
         let all = Columns::of(session).unwrap_or_default().all;
         if all.is_empty() {
-            ui.label(small(NAMES));
+            ui.label(small(&names()));
             return;
         }
         let problems = self.problems(session, &all);
@@ -271,7 +282,7 @@ impl Plugin for CalculatedColumn {
         }
         ui.separator();
         // Their values matter more by now, and have to be in sight on a small screen.
-        ui.label(small(NAMES));
+        ui.label(small(&names()));
         ui.label(small(work::ABOUT));
         let left_out = session.analysis().not_covered.clone();
         if !left_out.is_empty() {

@@ -1,7 +1,7 @@
 //! What the tool for typed curves says.
 
 use super::work::{Found, Question};
-use crate::model::{Remark, Session, tidy_unit, told};
+use crate::model::{Remark, Session, tidy_unit, told, told_up};
 use tracker_core::analysis::{Quantity, Row, unit_of};
 use tracker_core::custom::CustomError;
 use tracker_core::fit::{Doubt, Model};
@@ -165,7 +165,7 @@ fn told_of(found: &Found, value: Measured, unit: &str) -> String {
 /// How well the curve fits.
 pub fn fit(question: &Question, found: &Found) -> String {
     let unit = tidy_unit(&question.quantity.unit(&question.length));
-    let far = told(Measured::new(rounded(found.fit.rms), 0.0), &unit);
+    let far = told_up(rounded(found.fit.rms), &unit);
     let points = found.fit.count;
     let far = format!("Points are typically {far} from the curve, over {points} points.");
     let is_doubted = found.fit.doubts.contains(&Doubt::Misses);

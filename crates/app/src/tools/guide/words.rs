@@ -1,6 +1,6 @@
 //! What the guide says.
 
-use super::model::{Kept, Now, Stage, Whole};
+use super::model::{Kept, Now, Stage, Whole, known_turn};
 use tracker_core::geom::Measured;
 use tracker_core::notation::{self, written};
 use tracker_core::practicals::{Practical, Verdict, compare};
@@ -69,9 +69,13 @@ pub fn comparison(practical: &Practical, whole: &Whole, known: f64, has_warnings
         off => format!("It is {off} % lower."),
     };
     let symbol = practical.symbol;
-    // The text needs both of them in the unit of the result on show.
-    let shown = notation::now().units.turn(practical.unit).value(known);
-    let shown = written(&shown.to_string());
+    // The unit is told if the result on show has another one.
+    let turn = known_turn(practical);
+    let shown = written(&turn.value(known).to_string());
+    let shown = match turn == notation::now().units.turn(practical.unit) {
+        true => shown,
+        false => format!("{shown} {}", turn.unit).replace(' ', "\u{a0}"),
+    };
     let off = written(&off);
     if whole.misses {
         return format!(
@@ -115,7 +119,7 @@ pub fn average(practical: &Practical, whole: &Whole) -> String {
     };
     let shared = Value::new(two_figures(whole.shared), None).filter(|_| whole.shared > 0.0);
     let shared = shared.map_or(String::new(), |shared| {
-        let shared = shared.told(practical.unit);
+        let shared = shared.told_up(practical.unit);
         format!(" ± {shared} of it is shared by all clips, so more clips do not make it smaller.")
     });
     let few = if whole.count < ENOUGH {

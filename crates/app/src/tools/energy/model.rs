@@ -9,7 +9,7 @@ use tracker_core::analysis::{Quantity, Row};
 use tracker_core::calibration::{Calibration, Scale};
 use tracker_core::expr::Expr;
 use tracker_core::geom::{Measured, Point};
-use tracker_core::notation::{self, typed, typed_mass_places, written};
+use tracker_core::notation::{typed, typed_mass_places, written};
 use tracker_core::stats::calculate;
 use tracker_core::table::{Column, Value};
 
@@ -280,23 +280,13 @@ fn read_mass(text: &str) -> Result<Option<f64>, String> {
 fn read_gravity(text: &str) -> Result<Option<f64>, String> {
     const EXAMPLE: &str = "Type g as a number above zero, such as 9.81.";
     let mut text = text.trim();
-    let own = super::words::gravity_unit();
-    let mut is_shown = true;
-    for unit in ["m/s²", "m/s^2", "m/s2", "m s⁻²", "N/kg", &own] {
-        if let Some(rest) = text.strip_suffix(unit) {
-            text = rest.trim_end();
-            is_shown = unit == own;
-        }
+    for unit in ["m/s²", "m/s^2", "m/s2", "m s⁻²", "N/kg"] {
+        text = text.strip_suffix(unit).unwrap_or(text).trim_end();
     }
     if text.is_empty() {
         return Ok(None);
     }
     let g = number(text).ok_or_else(|| written(EXAMPLE))??;
-    // Without a unit it is in the one beside the box.
-    let g = match is_shown {
-        true => notation::now().units.turn("m s⁻²").back(g),
-        false => g,
-    };
     if GRAVITY.contains(&g) {
         Ok(Some(g))
     } else {

@@ -8,6 +8,7 @@ use egui_kittest::kittest::{NodeT, Queryable};
 use person::sample::graph_the_sample;
 use person::{LAPTOP, LAPTOP_AT_200, Person, SMALLEST};
 use std::path::Path;
+use tracker_core::geom::Point;
 use tracker_core::notation::{self, Decimal, Figures, Notation, Style, Time};
 
 const SIZES: [Vec2; 3] = [SMALLEST, LAPTOP_AT_200, LAPTOP];
@@ -316,5 +317,77 @@ fn damaged_units_are_told_and_not_written_over() {
             assert_eq!(*later.session().project(), before);
             notation::set(Notation::default());
         }
+    }
+}
+
+/// A column of angles is in degrees in a formula, even while the table shows radians.
+#[test]
+fn the_names_in_a_formula_are_listed_with_their_own_units() {
+    let _usual = AsUsual;
+    for size in SIZES {
+        let mut person = Person::at(size);
+        graph_the_sample(&mut person);
+        tool(&mut person, "Protractor");
+        for (x, y) in [(300.0, 300.0), (420.0, 300.0), (400.0, 200.0)] {
+            person.click_on_video(Point::new(x, y));
+        }
+        tool(&mut person, "formula");
+        for (text, key) in [
+            ("Half", Key::Tab),
+            ("", Key::Tab),
+            ("sin(Angle_1*pi/180)", Key::Enter),
+        ] {
+            person.type_text(text);
+            person.press(key);
+        }
+        let columns = person.session().tool_columns().to_vec();
+        assert!(!person.sees("Angle_1 in °"));
+        open(&mut person);
+        choose(&mut person, "Angles in", "radians");
+        assert_eq!(person.session().tool_columns(), &columns[..]);
+        tool(&mut person, "formula");
+        assert!(person.sees("Angle_1 in °"), "{:#?}", texts(&person));
+        assert!(person.sees("sin, cos and tan take radians"));
+        assert!(!person.sees("angles in radians, whatever"));
+    }
+}
+
+/// The value of a slider is typed like any other number, and nothing is ignored in silence.
+#[test]
+fn a_slider_takes_a_comma_and_says_what_it_cannot_read() {
+    let _usual = AsUsual;
+    for size in SIZES {
+        notation::set(Notation::default());
+        let mut person = Person::at(size);
+        graph_the_sample(&mut person);
+        tool(&mut person, "contrast");
+        person.click("Add a filter");
+        person.click("Brightness and contrast");
+        let contrast = |person: &Person<'_>| {
+            let part: serde_json::Value = person.session().part("filtering").unwrap();
+            part["all"][0]["filter"]["Levels"]["contrast"].as_f64()
+        };
+        let retype = |person: &mut Person<'_>, text: &str| {
+            person.tab_to("1. Contrast");
+            person.press(Key::Tab);
+            person.press_with(Modifiers::COMMAND, Key::A);
+            person.type_text(text);
+            person.press(Key::Enter);
+            person.look();
+        };
+        retype(&mut person, "2.5");
+        assert_eq!(contrast(&person), Some(2.5), "at {size}");
+        notation::set_style(Style::with(Decimal::Comma));
+        retype(&mut person, "3,25");
+        assert_eq!(contrast(&person), Some(3.25), "at {size}");
+        retype(&mut person, "1.234");
+        assert_eq!(contrast(&person), Some(3.25), "at {size}");
+        assert!(person.sees("1.234 could mean 1234 or 1,234"), "at {size}");
+        retype(&mut person, "4,5");
+        assert_eq!(contrast(&person), Some(4.5), "at {size}");
+        assert!(!person.sees("could mean"), "at {size}");
+        retype(&mut person, "much");
+        assert_eq!(contrast(&person), Some(4.5), "at {size}");
+        assert!(person.sees("Type a number"), "at {size}");
     }
 }

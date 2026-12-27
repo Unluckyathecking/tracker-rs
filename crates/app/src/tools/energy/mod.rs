@@ -250,7 +250,7 @@ impl Plugin for Energy {
         ui.add_space(8.0);
         self.height(ui, session);
         if Settings::of(session).is_ok_and(|settings| settings.is_upright(session)) {
-            self.field(ui, session, Field::Gravity, "g", &words::gravity_unit());
+            self.field(ui, session, Field::Gravity, "g", words::GRAVITY);
         }
         let small = |text: &str| RichText::new(text).size(13.0);
         if session.has_several() {

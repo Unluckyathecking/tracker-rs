@@ -43,7 +43,7 @@ pub use session::{
 };
 pub use words::{
     advice, curve_hint, curve_name, equation, main_parameter, parameters, tidy_unit, told,
-    told_angle,
+    told_angle, told_as_typed, told_up,
 };
 pub use work::{Answer, Work};
 

@@ -7,9 +7,12 @@
 //! What a tool needs:
 //!
 //! - [`Value::told`](crate::table::Value::told) writes a value with its ± and its unit.
+//! - [`Value::told_up`](crate::table::Value::told_up) writes a limit or a ± that stands alone,
+//!   and [`Value::told_as_typed`](crate::table::Value::told_as_typed) what somebody typed.
 //! - [`seconds`] writes a moment, such as `2.35 s`.
 //! - [`written`] gives any other number the decimal sign that was chosen.
-//! - [`typed`] makes what was typed ready for a parser that wants a point.
+//! - [`typed`] makes what was typed ready for a parser that wants a point, and [`number`]
+//!   reads a number without a unit.
 //! - [`Units::turn`] turns numbers for an axis or a column.
 //!
 //! The choice in force belongs to the thread, as words are made in many places that nobody
@@ -22,7 +25,7 @@ mod unit;
 mod units;
 
 pub use style::{Decimal, Figures, Powers, Style};
-pub use typed::typed;
+pub use typed::{number, typed};
 pub use unit::unit_text;
 pub use units::{Angle, Mass, Time, Turn, Units};
 
@@ -124,8 +127,8 @@ pub fn in_equations() -> Option<String> {
     let mut said = Vec::new();
     if units != Units::default() {
         said.push(
-            "In an equation times are always in s, masses in kg and angles in radians, whatever \
-             you chose to see.",
+            "In an equation times are always in s and masses in kg, whatever you chose to see. \
+             sin, cos and tan take radians.",
         );
     }
     if style.decimal == Decimal::Comma {

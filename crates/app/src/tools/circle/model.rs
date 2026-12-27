@@ -1,7 +1,7 @@
 //! What the circle saves and works out.
 
 use super::scale;
-use crate::model::{Listed, Session, Unit, told};
+use crate::model::{Listed, Session, Unit, told, told_up};
 use serde::{Deserialize, Serialize};
 use std::f64::consts::TAU;
 use std::ops::Range;
@@ -332,8 +332,8 @@ impl Found {
         // Nobody can click so well that less than this would mean anything.
         let least = 0.1 * self.circle.radius.placing;
         let stray = |spread: f64| match spread < least {
-            true => format!("less than {}", told(exact(least), unit)),
-            false => told(exact(spread), unit),
+            true => format!("less than {}", told_up(rough(least), unit)),
+            false => told_up(rough(spread), unit),
         };
         let round = self.circle.reach.to_degrees().round();
         match self.circle.spread {

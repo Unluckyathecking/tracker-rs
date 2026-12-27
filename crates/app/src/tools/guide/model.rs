@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 use std::ops::RangeInclusive;
 use tracker_core::fit::{Doubt, Fit};
 use tracker_core::geom::Measured;
-use tracker_core::notation::{self, typed, typed_mass_places, written};
+use tracker_core::notation::{self, Turn, Units, typed, typed_mass_places, written};
 use tracker_core::practicals::{Found, Kind, Practical, find};
 use tracker_core::project::FitChoice;
 use tracker_core::stats::average;
@@ -438,7 +438,7 @@ pub fn read(kind: Kind, text: &str, example: &str) -> Result<f64, String> {
 
 /// A value to compare with, in the unit that stands beside the box. That may be typed too.
 pub fn read_known(practical: &Practical, text: &str) -> Result<f64, String> {
-    let turn = notation::now().units.turn(practical.unit);
+    let turn = known_turn(practical);
     let text = text.trim();
     let digits = text.trim_end_matches(&turn.unit);
     let wrong = || {
@@ -452,9 +452,18 @@ pub fn read_known(practical: &Practical, text: &str) -> Result<f64, String> {
         .ok_or_else(wrong)
 }
 
+/// The unit beside the box for a known value. g is always typed as in every book, as nobody
+/// knows it in another unit.
+pub fn known_turn(practical: &Practical) -> Turn {
+    match practical.unit {
+        "m s⁻²" => Units::default().turn(practical.unit),
+        unit => notation::now().units.turn(unit),
+    }
+}
+
 /// A likely value to compare with, in the unit beside the box.
 pub fn known_example(practical: &Practical) -> String {
-    let turn = notation::now().units.turn(practical.unit);
+    let turn = known_turn(practical);
     let example = practical.example.parse().map(|value| turn.value(value));
     written(&example.map_or(practical.example.into(), |value: f64| value.to_string()))
 }

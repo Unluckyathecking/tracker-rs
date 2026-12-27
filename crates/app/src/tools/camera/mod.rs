@@ -36,7 +36,7 @@ pub struct Camera {
 fn in_use(session: &Session) -> String {
     let calibration = &session.project().calibration;
     let unit = &calibration.unit;
-    let scale = match calibration.scale {
+    let scale = written(&match calibration.scale {
         None => "No length is set yet, so lengths are in pixels.".to_owned(),
         Some(Scale::Line { length, .. }) if calibration.marks_between.is_empty() => {
             format!("Lengths come from your line of {length} {unit}.")
@@ -47,7 +47,7 @@ fn in_use(session: &Session) -> String {
         Some(Scale::Rectangle { width, height, .. }) => {
             format!("Lengths come from your rectangle of {width} by {height} {unit}.")
         }
-    };
+    });
     let lens = if calibration.lens.bulge == 0.0 {
         ""
     } else {

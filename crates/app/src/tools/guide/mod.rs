@@ -125,7 +125,7 @@ impl Guided {
             let turn = units.turn(unit(kind));
             written(&format!("{} {}", turn.value(value), turn.unit))
         };
-        let compared = units.turn(practical.unit);
+        let compared = model::known_turn(practical);
         let known_example = model::known_example(practical);
         let (name, hint, saved) = match (into, practical.typed) {
             (Field::Known, _) => (

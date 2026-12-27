@@ -85,6 +85,48 @@ impl Value {
         self.turned(&turn).styled(notation.style, &turn.unit)
     }
 
+    /// As [`Value::told`], for a limit or a ± that stands by itself. With fewer figures or in
+    /// another unit it is rounded up, as one that is too small would claim too much.
+    pub fn told_up(self, unit: &str) -> String {
+        let notation = notation::now();
+        let turn = notation.units.turn(unit);
+        let figures = match notation.style.figures {
+            Figures::AtMost(count) => i32::from(count.get()),
+            Figures::FromSpread if turn.is_none() => return self.told(unit),
+            // As many as a ± has.
+            Figures::FromSpread => 2,
+        };
+        let value = turn.value(self.value);
+        if value == 0.0 {
+            return self.told(unit);
+        }
+        let last = exponent(value) + 1 - figures;
+        // What rounding of these sums leaves over is no reason for a larger one.
+        let whole = (scaled(value, -last) - 1e-9).ceil();
+        let style = Style {
+            figures: Figures::FromSpread,
+            ..notation.style
+        };
+        let value = Self {
+            value: scaled(whole, last),
+            half: None,
+            ..self
+        };
+        value.styled(style, &turn.unit)
+    }
+
+    /// As [`Value::told`], for what somebody typed. Fewer figures would make another number
+    /// of it.
+    pub fn told_as_typed(self, unit: &str) -> String {
+        let notation = notation::now();
+        let turn = notation.units.turn(unit);
+        let style = Style {
+            figures: Figures::FromSpread,
+            ..notation.style
+        };
+        self.turned(&turn).styled(style, &turn.unit)
+    }
+
     /// The same value in another unit.
     pub fn turned(self, turn: &Turn) -> Self {
         Self {
@@ -241,6 +283,40 @@ mod tests {
             },
             ..Notation::default()
         }
+    }
+
+    #[test]
+    fn a_limit_is_rounded_up_and_what_was_typed_stays() {
+        let up = |value: f64, unit: &str, notation| {
+            within(notation, || Value::new(value, None).unwrap().told_up(unit))
+        };
+        let few = |figures| style(Decimal::Point, figures, Powers::WhereLong);
+        for (value, figures, shown) in [
+            (0.123, 1, "0.2 J"),
+            (0.2, 1, "0.2 J"),
+            (0.3, 2, "0.3 J"),
+            (0.121, 2, "0.13 J"),
+            (0.96, 1, "1 J"),
+            (1234.0, 2, "1300 J"),
+            (0.0, 1, "0 J"),
+        ] {
+            assert_eq!(up(value, "J", few(figures)), shown);
+        }
+        let usual = Notation::default();
+        for value in [0.0, 0.123, 0.1234567, 2.5e6, 3e-7] {
+            let told = Value::new(value, None).unwrap().told("s");
+            assert_eq!(up(value, "s", usual), told);
+        }
+        let units = Units {
+            time: Time::Minutes,
+            ..Units::default()
+        };
+        // 0.02 s is a bit more than 0.00033 min.
+        assert_eq!(up(0.02, "s", Notation { units, ..usual }), "3.4 × 10⁻⁴ min");
+        let typed = within(few(1), || {
+            Value::new(2.45, None).unwrap().told_as_typed("m")
+        });
+        assert_eq!(typed, "2.45 m");
     }
 
     #[test]

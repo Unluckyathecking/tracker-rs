@@ -9,8 +9,9 @@ use crate::model::{Session, told};
 use crate::ui::theme::{is_short, is_small};
 use crate::ui::{is_meant, main_button, say};
 use eframe::egui::{ComboBox, DragValue, Grid, ProgressBar, RichText, Ui};
+use std::cell::RefCell;
 use tracker_core::light::{Channel, Reading};
-use tracker_core::notation::{typed, written};
+use tracker_core::notation::{number, written};
 
 /// A line at an angle to the fringes crosses them further apart than they are.
 const ACROSS: &str = "Draw the line straight across the fringes. At an angle, the distance reads \
@@ -179,6 +180,7 @@ impl Brightness {
 
     fn width(&mut self, ui: &mut Ui, session: &mut Session, line: Strip) {
         let mut width = line.width;
+        let typed = RefCell::new(None);
         let field = ui
             .horizontal(|ui| {
                 let label = ui.label("Average over");
@@ -190,11 +192,18 @@ impl Brightness {
                     .custom_formatter(|width, places| {
                         written(&eframe::emath::format_with_decimals_in_range(width, places))
                     })
-                    .custom_parser(|text| typed(text.trim()).ok()?.replace(',', ".").parse().ok())
+                    .custom_parser(|text| {
+                        let read = number(text);
+                        typed.replace(Some(read.clone().err()));
+                        read.ok()
+                    })
                     .suffix(" pixels across");
                 ui.add(field).labelled_by(label.id)
             })
             .inner;
+        if let Some(wrong) = typed.take() {
+            self.problem = wrong;
+        }
         let is_new = width != line.width;
         if is_new {
             self.problem = Marks::widen(session, line, width).err();

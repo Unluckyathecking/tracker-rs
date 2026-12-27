@@ -51,7 +51,7 @@ pub fn about(average: &Average, list: &[Listed], unit: &str) -> Vec<String> {
     let half = |sigma: f64| {
         // Two figures, as in the average itself.
         let half = format!("{:.1e}", 1.96 * sigma).parse().unwrap_or(f64::NAN);
-        let half = Value::new(half, None).map(|half| half.told(unit));
+        let half = Value::new(half, None).map(|half| half.told_up(unit));
         half.unwrap_or_else(|| "not known".into())
     };
     let random = half(average.random);
@@ -365,5 +365,28 @@ mod tests {
         list.truncate(1);
         list[0].run.left_out = false;
         assert!(warnings(&list).is_empty());
+    }
+
+    fn with_one_figure<T>(work: impl FnOnce() -> T) -> T {
+        use tracker_core::notation::{Figures, Notation, Style, within};
+        let style = Style {
+            figures: Figures::at_most(1).unwrap(),
+            ..Style::default()
+        };
+        let units = Default::default();
+        within(Notation { units, style }, work)
+    }
+
+    /// One that is shown too small would claim more than is known.
+    #[test]
+    fn a_part_of_the_uncertainty_is_never_shown_smaller_than_it_is() {
+        let average = Average {
+            mean: -9.8,
+            random: 0.123,
+            scale: 0.0,
+            is_from_runs: false,
+        };
+        let said = with_one_figure(|| about(&average, &vec![run("a"); ENOUGH], "m s⁻²"));
+        assert!(said[0].starts_with("± 0.3 m s⁻²"), "{said:?}");
     }
 }

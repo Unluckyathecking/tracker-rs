@@ -2,8 +2,7 @@
 
 use super::model::{Change, Mass, Settings, Work};
 use super::work::Verdict;
-use crate::model::{Session, told};
-use tracker_core::geom::Measured;
+use crate::model::{Session, told, told_up};
 use tracker_core::notation::{self, seconds, written};
 
 pub const NOT_UPRIGHT: &str = "Without y as the height there is no potential energy, and no sum. \
@@ -62,7 +61,7 @@ pub fn about(session: &Session, work: &Work<'_>) -> Vec<String> {
             "Potential energy counts from the zero of the axes, with g = {} {} taken as \
              exact and y taken as straight up. Below the zero it is negative.",
             gravity(&work.settings),
-            gravity_unit()
+            GRAVITY
         ));
         said.extend([LINKED, NOT_COVERED].map(str::to_owned));
     } else {
@@ -102,7 +101,7 @@ pub fn verdict(verdict: Verdict) -> String {
         Verdict::CannotTell { most } => format!(
             "That is within its ±, so this clip cannot tell whether the sum stayed the same. \
              It may have changed by up to {}.",
-            told(Measured::new(rounded_up(most), 0.0), "J")
+            told_up(rounded_up(most), "J")
         ),
         Verdict::Rose => format!("The sum went up by more than its ± explains. {BUT}"),
         Verdict::Fell => format!("The sum went down by more than its ± explains. {BUT}"),
@@ -121,15 +120,11 @@ fn rounded_up(number: f64) -> f64 {
 
 /// What stands in the box for g.
 pub fn gravity(settings: &Settings) -> String {
-    let turn = notation::now().units.turn(GRAVITY);
-    written(&turn.value(settings.gravity()).to_string())
+    written(&settings.gravity().to_string())
 }
 
-const GRAVITY: &str = "m s⁻²";
-
-pub fn gravity_unit() -> String {
-    notation::now().units.turn(GRAVITY).unit
-}
+/// Whatever unit times have, as nobody knows g in another one.
+pub const GRAVITY: &str = "m s⁻²";
 
 #[cfg(test)]
 mod tests {
@@ -156,5 +151,21 @@ mod tests {
             assert!(!said.contains("conserved"), "{said}");
             assert!(!said.contains("lost") || said.contains("does not mean"));
         }
+    }
+
+    fn with_one_figure<T>(work: impl FnOnce() -> T) -> T {
+        use tracker_core::notation::{Figures, Notation, Style, within};
+        let style = Style {
+            figures: Figures::at_most(1).unwrap(),
+            ..Style::default()
+        };
+        let units = Default::default();
+        within(Notation { units, style }, work)
+    }
+
+    #[test]
+    fn a_limit_is_never_shown_smaller_than_it_is() {
+        let said = with_one_figure(|| verdict(Verdict::CannotTell { most: 0.123 }));
+        assert!(said.contains("up to 0.2 J"), "{said}");
     }
 }

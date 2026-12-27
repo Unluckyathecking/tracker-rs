@@ -401,3 +401,31 @@ fn what_was_typed_is_kept_on_leaving_and_goes_to_its_own_object() {
     tool.leave(&mut session);
     assert_eq!(session.project(), &before);
 }
+
+/// Nobody knows it in metres per minute squared, and 9.81 of those is next to nothing.
+#[test]
+fn g_is_always_in_metres_per_second_squared() {
+    use tracker_core::notation::{Notation, Time, Units, within};
+    for time in Time::ALL {
+        let units = Units {
+            time,
+            ..Units::default()
+        };
+        let style = Default::default();
+        within(Notation { units, style }, || {
+            let mut session = weighed("58 g");
+            session
+                .set_part(tracker_core::project::UNITS, "units", &units)
+                .unwrap();
+            Settings::set_gravity(&mut session, "1.62").unwrap();
+            let settings = Settings::of(&session).unwrap();
+            assert_eq!(settings.gravity(), 1.62, "{time:?}");
+            assert_eq!(words::gravity(&settings), "1.62");
+            assert_eq!(words::gravity(&Settings::default()), "9.81");
+            // What an error gives as an example can be typed.
+            let why = Settings::set_gravity(&mut session, "no").unwrap_err();
+            assert!(why.contains("9.81"), "{why}");
+            Settings::set_gravity(&mut session, "9.81").unwrap();
+        });
+    }
+}

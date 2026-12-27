@@ -2,12 +2,16 @@
 
 use crate::model::Session;
 use crate::ui::say;
-use eframe::egui::{Response, Slider, SliderClamping, Ui, emath::Numeric};
+use eframe::egui::{Response, Slider, SliderClamping, Ui};
+use eframe::emath::{Numeric, format_with_decimals_in_range};
+use std::cell::RefCell;
 use std::ops::RangeInclusive;
 use tracker_core::filters::{
     Average, Background, Combine, Deinterlace, Field, Filter, Greyscale, Levels, Negative, Object,
     Shades, Strobe, Trails,
 };
+
+use tracker_core::notation::{self, written};
 
 /// The most frames that a filter can combine.
 const MOST_FRAMES: usize = 50;
@@ -80,13 +84,12 @@ pub fn beginnings(session: &Session) -> Vec<Filter> {
     ]
 }
 
-/// The settings of the filter with this number. Returns whether a change to them has come to
-/// its end.
-pub fn show(ui: &mut Ui, session: &Session, number: usize, filter: &mut Filter) -> bool {
+/// The settings of the filter with this number. Returns what has been done to them.
+pub fn show(ui: &mut Ui, session: &Session, number: usize, filter: &mut Filter) -> Done {
     let mut row = Row {
         ui,
         number,
-        is_done: false,
+        done: Done::default(),
     };
     match filter {
         Filter::Greyscale(_) | Filter::Negative(_) => {}
@@ -133,7 +136,7 @@ pub fn show(ui: &mut Ui, session: &Session, number: usize, filter: &mut Filter) 
             row.choose(&mut set.keep, &lines);
         }
     }
-    row.is_done
+    row.done
 }
 
 fn background(row: &mut Row<'_>, session: &Session, set: &mut Background) {
@@ -148,7 +151,7 @@ fn background(row: &mut Row<'_>, session: &Session, set: &mut Background) {
     let button = button.accessible_name(format!("{number}. Use the frame on show"));
     if button.clicked() && !is_same {
         set.frame = session.frame();
-        row.is_done = true;
+        row.done.is_over = true;
     }
 }
 
@@ -156,7 +159,15 @@ struct Row<'a> {
     ui: &'a mut Ui,
     /// Of the filter, to tell its settings from those of another of the same kind.
     number: usize,
-    is_done: bool,
+    done: Done,
+}
+
+#[derive(Default)]
+pub struct Done {
+    /// Whether a change has come to its end.
+    pub is_over: bool,
+    /// If a number was typed, what is wrong with it.
+    pub typed: Option<Option<String>>,
 }
 
 impl Row<'_> {
@@ -171,13 +182,23 @@ impl Row<'_> {
         range: RangeInclusive<N>,
         more: impl FnOnce(Slider<'_>) -> Slider<'_>,
     ) {
+        let typed = RefCell::new(None);
         let slider = Slider::new(value, range)
             // Or "1" would count on the way to "15".
             .update_while_editing(false)
             .clamping(SliderClamping::Always)
+            .custom_formatter(|value, places| {
+                written(&format_with_decimals_in_range(value, places))
+            })
+            .custom_parser(|text| {
+                let read = notation::number(text);
+                typed.replace(Some(read.clone().err()));
+                read.ok()
+            })
             .text(name);
         let slider = self.ui.add(more(slider));
-        self.is_done |= slider.drag_stopped() || slider.lost_focus();
+        self.done.typed = typed.take().or(self.done.typed.take());
+        self.done.is_over |= slider.drag_stopped() || slider.lost_focus();
         self.name(slider, name);
     }
 
@@ -186,7 +207,7 @@ impl Row<'_> {
             let radio = self.ui.radio(*value == *way, *name);
             if self.name(radio, name).clicked() && *value != *way {
                 *value = *way;
-                self.is_done = true;
+                self.done.is_over = true;
             }
         }
     }
