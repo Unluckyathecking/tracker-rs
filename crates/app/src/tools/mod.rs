@@ -87,6 +87,7 @@ mod frequencies;
 mod gaps;
 mod gradient;
 mod guide;
+mod own_curve;
 mod predict;
 mod protractor;
 mod repeats;
@@ -111,6 +112,7 @@ pub fn all() -> Vec<Box<dyn Plugin>> {
         Box::<gradient::Gradient>::default(),
         Box::<predict::Predict>::default(),
         Box::<guide::Guided>::default(),
+        Box::<own_curve::OwnCurve>::default(),
         Box::<protractor::Protractor>::default(),
         Box::<repeats::RepeatRuns>::default(),
         Box::<statistics::Statistics>::default(),
