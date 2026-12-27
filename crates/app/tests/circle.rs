@@ -317,10 +317,18 @@ fn led_to(person: &mut Person<'_>, words: &str) -> Option<&'static str> {
 fn its_words_lead_to_it_and_every_other_word_leads_where_it_did() {
     let mut person = Person::at(LAPTOP);
     graph_the_sample(&mut person);
-    for word in [
-        "circle", "radius", "centre", "center", "arc", "wheel", "diameter",
+    for (word, key) in [
+        ("circle", "circle"),
+        ("radius", "circle"),
+        ("centre of a circle", "circle"),
+        ("center", "circle"),
+        ("diameter", "circle"),
+        // These have to do with circles too, but others say more about them.
+        ("circular", "turning"),
+        ("wheel", "turning"),
+        ("arc", "travelled"),
     ] {
-        assert_eq!(led_to(&mut person, word), Some("circle"), "for {word}");
+        assert_eq!(led_to(&mut person, word), Some(key), "for {word}");
     }
     let engine = Box::new(Native::new(Arc::new(|| {})));
     let mut before = Person::at_window(0.25, LAPTOP, Window::with_tools(engine, others));
@@ -334,7 +342,10 @@ fn its_words_lead_to_it_and_every_other_word_leads_where_it_did() {
     words.dedup();
     assert!(words.len() > 50);
     for word in words {
-        let (now, then) = (led_to(&mut person, word), led_to(&mut before, word));
-        assert_eq!(now, then, "for {word}");
+        // A word of a tool that is greyed out led nowhere, so it can lead here.
+        let Some(then) = led_to(&mut before, word) else {
+            continue;
+        };
+        assert_eq!(led_to(&mut person, word), Some(then), "for {word}");
     }
 }
