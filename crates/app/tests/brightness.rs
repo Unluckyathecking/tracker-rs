@@ -311,7 +311,8 @@ fn damaged_numbers_are_refused_and_the_rest_still_works() {
         let saved = later.session().project().tools.clone();
         assert_eq!(saved.len(), 1);
         later.click("Tools");
-        later.type_text("brightness");
+        // Enter takes the next tool that can be used, and only this one has this word.
+        later.type_text("fringes");
         assert!(later.sees(why), "{why} in {:?}", texts(&later));
         let button = later.window.get_by_label("Brightness");
         assert!(button.accesskit_node().is_disabled());
