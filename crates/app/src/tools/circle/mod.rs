@@ -21,10 +21,34 @@ pub struct FitCircle {
     radius: String,
     unit: Unit,
     /// Why the last change was not made.
-    problem: Option<String>,
+    problem: Option<Problem>,
     /// The circle, with the state of the project and the object that it is for. Every
     /// drawing needs it, and only a change makes another.
     seen: Option<((u64, u32), Result<Found, String>)>,
+}
+
+/// Why a change was not made, and when that was.
+struct Problem {
+    why: String,
+    revision: u64,
+    was_settled: bool,
+}
+
+impl Problem {
+    fn of(session: &Session, done: Result<(), String>) -> Option<Self> {
+        done.err().map(|why| Self {
+            why,
+            revision: session.revision(),
+            was_settled: session.is_settled(),
+        })
+    }
+
+    /// Any change can have taken the reason away. While an object is followed the project
+    /// changes all the time, and then only the end of it counts.
+    fn still_holds(&self, session: &Session) -> bool {
+        let is_same = !self.was_settled || self.revision == session.revision();
+        self.was_settled == session.is_settled() && is_same
+    }
 }
 
 impl FitCircle {
@@ -43,7 +67,8 @@ impl FitCircle {
     }
 
     fn save(&mut self, session: &mut Session, points: &Points, label: &'static str) {
-        self.problem = points.save(session, label).err();
+        let done = points.save(session, label);
+        self.problem = Problem::of(session, done);
     }
 
     fn paint_points(&mut self, canvas: &Canvas<'_>, session: &mut Session, points: &Points) {
@@ -58,7 +83,8 @@ impl FitCircle {
             }
             let grip = canvas.handle(&format!("Circle, point {}", k + 1), *at);
             if let Some(to) = grip.to {
-                self.problem = Points::move_to(session, k, to).err();
+                let done = Points::move_to(session, k, to);
+                self.problem = Problem::of(session, done);
             }
             if grip.is_held {
                 canvas.magnify(*at);
@@ -70,15 +96,20 @@ impl FitCircle {
     }
 
     fn choose_points(&mut self, ui: &mut Ui, session: &mut Session, points: &mut Points) {
-        let object = session.chosen_object();
-        let (name, has_marks) = (short(&object.name), object.has_marks);
         let before = points.through;
+        let chosen = session.chosen_object();
+        // The one it goes through stays, whichever object is looked at.
+        let used = points.object(session).map(|(object, _)| object);
+        let other = used.filter(|used| used.number != chosen.number);
         ui.horizontal_wrapped(|ui| {
             ui.radio_value(&mut points.through, Through::Clicks, "Points I click");
-            ui.add_enabled_ui(has_marks || before == Through::Object, |ui| {
-                let text = format!("Path of {name}");
-                ui.radio_value(&mut points.through, Through::Object, text);
-            });
+            for object in other.into_iter().chain([chosen]) {
+                let through = Through::Object(object.number);
+                ui.add_enabled_ui(object.has_marks || before == through, |ui| {
+                    let text = format!("Path of {}", short(&object.name));
+                    ui.radio_value(&mut points.through, through, text);
+                });
+            }
         });
         if points.through != before {
             self.is_adding = true;
@@ -102,7 +133,8 @@ impl FitCircle {
                 }
             }
             if ui.button("Remove the last point").clicked() {
-                self.problem = Points::remove_last(session).err();
+                let done = Points::remove_last(session);
+                self.problem = Problem::of(session, done);
             }
         });
     }
@@ -152,7 +184,8 @@ impl FitCircle {
             ui.button("Put the zero at the centre")
         });
         if is_meant(&button.inner) {
-            self.problem = model::set_zero(session, found).err();
+            let done = model::set_zero(session, found);
+            self.problem = Problem::of(session, done);
         }
         match why_not {
             Some(why) => say(ui, &why, true),
@@ -184,7 +217,8 @@ impl FitCircle {
         let ready = typed.clone().and_then(Result::ok).filter(|_| plan.is_ok());
         let pressed = main_button_if(ui, ready.is_some(), "Set the scale from it");
         if let Some(typed) = ready.filter(|_| entered || is_meant(&pressed)) {
-            self.problem = model::set_radius(session, points, found, typed).err();
+            let done = model::set_radius(session, points, found, typed);
+            self.problem = Problem::of(session, done);
             if self.problem.is_none() {
                 self.radius.clear();
                 self.unit = typed.1;
@@ -273,7 +307,7 @@ impl Plugin for FitCircle {
     fn hint(&self, session: &Session) -> String {
         let points = Points::of(session).unwrap_or_default();
         match (points.through, points.clicks.len()) {
-            (Through::Object, _) => "The circle goes through the path of the object.".into(),
+            (Through::Object(_), _) => "The circle goes through the path of the object.".into(),
             (_, 0) => "Click points on the edge of something round, far apart.".into(),
             (_, n @ (1 | 2)) => format!("Click another point on the edge. {n} of 3 are placed."),
             _ if self.is_adding => "Click more points on the edge, for a surer circle.".into(),
@@ -288,7 +322,8 @@ impl Plugin for FitCircle {
     fn touch(&mut self, session: &mut Session, touch: Touch) {
         // The end of a drag is where the hand meant to be.
         if let Touch::Click { at, .. } | Touch::Drop { to: at, .. } = touch {
-            self.problem = Points::add(session, at).err();
+            let done = Points::add(session, at);
+            self.problem = Problem::of(session, done);
         }
     }
 
@@ -315,7 +350,9 @@ impl Plugin for FitCircle {
     }
 
     fn panel(&mut self, ui: &mut Ui, session: &mut Session) {
-        if let Some(why) = &self.problem {
+        self.problem
+            .take_if(|problem| !problem.still_holds(session));
+        if let Some(Problem { why, .. }) = &self.problem {
             ui.label(RichText::new(why).color(palette(ui).on_alert));
         }
         let mut points = Points::of(session).unwrap_or_default();
@@ -325,13 +362,12 @@ impl Plugin for FitCircle {
             show(ui, session, found);
         } else if let Err(why) = &found {
             // Before there are enough points nothing is wrong yet.
-            let is_begun =
-                points.through == Through::Object || points.clicks.len() >= model::FEWEST;
+            let is_begun = points.is_path() || points.clicks.len() >= model::FEWEST;
             say(ui, why, is_begun);
         }
         match points.through {
             Through::Clicks => self.change_clicks(ui, session, &points),
-            Through::Object => self.change_part(ui, session, &mut points),
+            Through::Object(_) => self.change_part(ui, session, &mut points),
         }
         if let Ok(found) = &found {
             ui.separator();
@@ -362,7 +398,7 @@ fn show(ui: &mut Ui, session: &Session, found: &Found) {
     let from = model::counts_from(session);
     let stretch = match &found.stretch {
         Some(stretch) => format!("{stretch}. "),
-        None => format!("{} points. ", found.count),
+        None => format!("{} points. ", found.through.len()),
     };
     say(
         ui,

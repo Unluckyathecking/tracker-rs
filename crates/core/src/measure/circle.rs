@@ -72,6 +72,38 @@ impl Ruler {
         })?;
         best.circle(best.own(|_| 1.0), scale, 0.0)
     }
+
+    /// How far out a short length at each of these pixels would be, as a fraction, if the
+    /// sides typed for the scale were changed to give this circle its real radius: one
+    /// standard error. `placing` is that of the radius, as a fraction. What placing the scale
+    /// does to the circle and to a length close by is much the same, and then cancels. Far
+    /// away it adds up.
+    pub fn errors_if_set_by(
+        &self,
+        circle: &[Point],
+        placing: f64,
+        pixels: &[Point],
+    ) -> Result<Vec<f64>, MeasureError> {
+        const STEP: f64 = 4.0;
+        let places: Vec<Place> = circle.iter().map(|at| Place::click(*at, 1.0)).collect();
+        let steps = [Point::new(STEP, 0.0), Point::new(0.0, STEP)];
+        let (doubts, share) = self.doubts();
+        let mut sums = vec![[placing * placing; 2]; pixels.len()];
+        for [up, down] in doubts {
+            let radius = |m| Ok::<_, MeasureError>(fit(&apart_in_world(m, &places)?)?.arc.radius());
+            let circle = (radius(up)? / radius(down)?).ln();
+            for (at, sums) in pixels.iter().zip(&mut sums) {
+                for (step, sum) in steps.iter().zip(sums) {
+                    let long =
+                        |m: &Mapping| m.to_world(*at + *step).distance(m.to_world(*at - *step));
+                    let change = ((long(up) / long(down)).ln() - circle) * share;
+                    *sum += change * change;
+                }
+            }
+        }
+        let worst = sums.iter().map(|[across, up]| across.max(*up).sqrt());
+        Ok(worst.collect())
+    }
 }
 
 /// A circle by a point on it, the unit normal there and the curvature, whose

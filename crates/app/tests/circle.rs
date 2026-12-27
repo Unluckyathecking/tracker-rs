@@ -97,6 +97,25 @@ fn a_circle_is_clicked_read_undone_and_left() {
     }
 }
 
+#[test]
+fn a_message_goes_when_its_reason_has_gone() {
+    let mut person = Person::at(LAPTOP);
+    open_sample(&mut person);
+    take_circle(&mut person);
+    for at in round(50) {
+        person.click_on_video(at);
+    }
+    assert!(!person.sees("There is no room"));
+    person.click_on_video(CENTRE);
+    assert!(person.sees("There is no room for more points."));
+    // It stays until something changes.
+    person.window.run_steps(4);
+    assert!(person.sees("There is no room for more points."));
+    person.press_with(Modifiers::COMMAND, Key::Z);
+    assert_eq!(count(person.session()), 49);
+    assert!(!person.sees("There is no room"));
+}
+
 /// Points close to each other have to be possible in a small window too.
 #[test]
 fn points_that_are_there_do_not_take_the_clicks_beside_them() {

@@ -1,7 +1,7 @@
 //! What the circle saves and works out.
 
 use super::scale;
-use crate::model::{Session, Unit, told};
+use crate::model::{Listed, Session, Unit, told};
 use serde::{Deserialize, Serialize};
 use std::f64::consts::TAU;
 use std::ops::Range;
@@ -31,8 +31,8 @@ const CORNERS: usize = 720;
 pub enum Through {
     #[default]
     Clicks,
-    /// The object that is chosen.
-    Object,
+    /// The object with this number, whichever is chosen.
+    Object(u32),
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -121,9 +121,30 @@ impl Points {
         }
     }
 
-    /// The best circle in a project, which need not be the one that is open.
+    /// Whether an object's path is used, and not clicks.
+    pub fn is_path(&self) -> bool {
+        self.through != Through::Clicks
+    }
+
+    /// The object whose path is used, with its motion if it has any points. For clicks, that
+    /// is the chosen one.
+    pub fn object<'a>(&self, session: &'a Session) -> Option<(&'a Listed, Option<&'a Analysis>)> {
+        let chosen = session.chosen_object();
+        match self.through {
+            Through::Object(number) if number != chosen.number => {
+                let object = session.objects().iter().find(|o| o.number == number)?;
+                let mut others = session.other_analyses();
+                let other = others.find(|(other, _)| other.number == number);
+                Some((object, other.map(|(_, analysis)| analysis)))
+            }
+            _ => Some((chosen, Some(session.analysis()))),
+        }
+    }
+
+    /// The best circle in a project, which need not be the one that is open. `analysis` is
+    /// that of the object.
     pub fn fit(&self, project: &Project, analysis: &Analysis) -> Result<Circle, MeasureError> {
-        if self.through == Through::Object {
+        if self.is_path() {
             return analysis.circle(self.rows(analysis));
         }
         let error = project.calibration.click_error();
@@ -154,8 +175,6 @@ fn on_picture(session: &Session, at: Point) -> Point {
 #[derive(Clone, Debug)]
 pub struct Found {
     pub circle: Circle,
-    /// How many points it goes through.
-    pub count: usize,
     /// In pixels, if the camera could see it.
     pub centre: Result<Point, String>,
     /// The parts of it that show, in pixels. With a tilted camera it looks like an ellipse.
@@ -163,37 +182,50 @@ pub struct Found {
     pub mapping: Mapping,
     /// Such as `38 points, from 0.10 s to 0.45 s`, for an object.
     pub stretch: Option<String>,
+    /// What it goes through, in pixels.
+    pub through: Vec<Point>,
+    /// Whether a rectangle that took its sides from this circle would still be right about
+    /// how sure lengths are.
+    pub is_covered: bool,
     /// How many of these points the user still has to look at.
     pub to_check: usize,
 }
 
 /// Work out the circle, or say why there is none.
 pub fn look(session: &Session, points: &Points) -> Result<Found, String> {
-    let (project, analysis) = (session.project(), session.analysis());
+    let project = session.project();
+    let gone = "The object of this circle has been removed. Choose above what it goes through.";
+    let (object, analysis) = points.object(session).ok_or(gone)?;
+    let none = "The object of this circle has no points now.";
+    let analysis = analysis.ok_or(none)?;
     let circle = points.fit(project, analysis);
     let circle = circle.map_err(|why| why_none(&why, points))?;
     let mapping = project.mapping().map_err(|why| why.to_string())?;
     let (mut stretch, mut to_check) = (None, 0);
-    let mut count = points.clicks.len();
-    if points.through == Through::Object {
+    let mut through = points.clicks.clone();
+    if points.is_path() {
         let rows = &analysis.rows[points.rows(analysis)];
-        count = rows.len();
+        let marks = &project.objects[object.place].marks;
+        let pixels = rows.iter().filter_map(|row| marks.get(&row.frame));
+        through = pixels.map(|mark| mark.pixel).collect();
+        let count = rows.len();
         if let (Some(first), Some(last)) = (rows.first(), rows.last()) {
             let (from, to) = (session.clock(first.frame), session.clock(last.frame));
             stretch = Some(format!("{count} points, from {from} to {to}"));
         }
-        let unsure = project.to_check(session.chosen_object().place);
+        let unsure = project.to_check(object.place);
         let is_unsure = |frame: usize| unsure.binary_search(&frame).is_ok();
         to_check = rows.iter().filter(|row| is_unsure(row.frame)).count();
     }
     let place = seen(&mapping, circle.centre);
     let centre = place.ok_or("The camera could not see this centre, so nothing can count from it.");
     Ok(Found {
-        count,
         centre: centre.map_err(Into::into),
         outline: outline(session, &mapping, &circle),
         mapping,
         circle,
+        is_covered: scale::is_covered(project, &circle, &through),
+        through,
         stretch,
         to_check,
     })
@@ -229,7 +261,7 @@ fn outline(session: &Session, mapping: &Mapping, circle: &Circle) -> Vec<Vec<Poi
 }
 
 fn why_none(why: &MeasureError, points: &Points) -> String {
-    let is_object = points.through == Through::Object;
+    let is_object = points.is_path();
     match why {
         MeasureError::TooFewPoints if is_object => {
             "A circle needs at least 3 points, and this part has fewer.".into()

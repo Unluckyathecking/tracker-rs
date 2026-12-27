@@ -47,7 +47,7 @@ fn swung(radius: f64, frames: usize) -> Session {
 
 fn use_path(session: &mut Session, part: Option<[usize; 2]>) {
     let points = Points {
-        through: Through::Object,
+        through: Through::Object(session.chosen_object().number),
         part,
         ..Points::of(session).unwrap()
     };
@@ -110,7 +110,7 @@ fn the_path_of_an_object_or_a_part_of_it_is_used() {
     assert!(whole.circle.centre.distance(Point::new(-150.0, 0.0)) < 1e-6);
     use_path(&mut s, Some([10, 29]));
     let part = found(&s).unwrap();
-    assert_eq!(part.count, 20);
+    assert_eq!(part.through.len(), 20);
     assert!(part.circle.radius.placing > whole.circle.radius.placing);
     use_path(&mut s, Some([10, 11]));
     assert!(found(&s).unwrap_err().contains("this part has fewer"));
@@ -380,6 +380,161 @@ fn a_scale_from_a_radius_is_as_sure_as_it_says() {
             "{name}: {share} of {given}"
         );
     }
+}
+
+/// The sides of the rectangle are changed, and then lengths within it are measured.
+#[test]
+fn a_rectangle_that_took_its_sides_from_a_circle_is_as_sure_as_it_says() {
+    const RUNS: usize = 300;
+    let mut rng = Noise::new(5);
+    let (w, h) = (640.0, 480.0);
+    let click_error = session().project().calibration.click_error();
+    let flat = |p: Point| Point::new(50.0 + 100.0 * p.x, 340.0 - 100.0 * p.y);
+    let on_wall = |p: Point| {
+        let far = 1.0 + 0.12 * p.y + 0.06 * p.x;
+        Point::new(50.0 + 130.0 * p.x / far, 400.0 - 130.0 * p.y / far)
+    };
+    let mut results = Vec::new();
+    for (name, is_flat, sides, centre, radius) in [
+        (
+            "flat, far from it",
+            true,
+            (2.0, 1.4),
+            Point::new(4.6, 1.0),
+            1.0,
+        ),
+        (
+            "tilted, far from it",
+            false,
+            (1.6, 1.2),
+            Point::new(3.6, 1.0),
+            0.9,
+        ),
+        (
+            "flat, beside it",
+            true,
+            (2.0, 1.4),
+            Point::new(3.0, 1.0),
+            0.8,
+        ),
+        (
+            "flat, partly in it",
+            true,
+            (2.0, 1.4),
+            Point::new(1.8, 0.7),
+            0.9,
+        ),
+        (
+            "tilted, in it",
+            false,
+            (4.0, 2.2),
+            Point::new(2.0, 1.1),
+            1.0,
+        ),
+        (
+            "flat, round it",
+            true,
+            (2.0, 1.4),
+            Point::new(1.0, 0.7),
+            1.3,
+        ),
+    ] {
+        let see = |p| if is_flat { flat(p) } else { on_wall(p) };
+        let corners = [(0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0)];
+        let corners = corners.map(|(x, y)| Point::new(x * sides.0, y * sides.1));
+        let at = |x, y| Point::new(x * sides.0, y * sides.1);
+        let lengths = [
+            (at(0.0, 0.5), at(0.3, 0.5)),
+            (at(0.4, 0.4), at(0.6, 0.6)),
+            (at(0.1, 0.1), at(0.1, 0.4)),
+            (at(0.9, 0.7), at(0.9, 1.0)),
+        ];
+        let (mut inside, mut given) = ([0; 4], 0);
+        for _ in 0..RUNS {
+            let mut shake = |p: Point| p + Point::new(rng.gaussian(), rng.gaussian()) * click_error;
+            let mut opened = opened();
+            opened.project.calibration.scale = Some(Scale::Rectangle {
+                corners: corners.map(|p| shake(see(p))),
+                width: 3.0 * sides.0,
+                height: 3.0 * sides.1,
+            });
+            opened.project.calibration.unit = "m".into();
+            let clicks: Vec<Point> = round(centre, radius, 40, TAU)
+                .into_iter()
+                .map(see)
+                .collect();
+            let is_seen = |p: &Point| (0.0..=w).contains(&p.x) && (0.0..=h).contains(&p.y);
+            assert!(clicks.iter().all(is_seen), "{name}");
+            let clicks = clicks.into_iter().map(shake).collect();
+            let points = Points {
+                clicks,
+                ..Points::default()
+            };
+            opened.project.set_part(KEY, &points).unwrap();
+            let mut s = Session::new(opened);
+            let circle = found(&s).unwrap();
+            if set_radius(&mut s, &points, &circle, (radius, Unit::Metres)).is_err() {
+                continue;
+            }
+            given += 1;
+            let ruler = Ruler::new(s.project()).unwrap();
+            for ((a, b), inside) in lengths.iter().zip(&mut inside) {
+                let ends = [a, b].map(|p| Place::click(see(*p), 0.0));
+                let length = ruler.tape(ends[0], ends[1]).unwrap().length;
+                let off = (length.value - a.distance(*b)).abs();
+                *inside += usize::from(off < 1.96 * length.scale);
+            }
+        }
+        println!("PASSMARK sides from a circle {name}: {given} of {RUNS}, inside {inside:?}");
+        results.push((name, given, inside));
+    }
+    for (name, given, inside) in &results {
+        let far = name.contains("far from");
+        assert!(!far || *given == 0, "{name}: {given}");
+        for inside in inside {
+            let share = *inside as f64 / (*given).max(1) as f64;
+            assert!(*given < 20 || share > 0.9, "{name}: {share} of {given}");
+        }
+    }
+    assert!(results.iter().any(|(_, given, _)| *given > RUNS / 2));
+}
+
+/// Two objects, of which only the second goes round.
+#[test]
+fn the_path_of_an_object_stays_that_of_the_same_one() {
+    let mut opened = opened();
+    for (name, radius) in [("Ball", 60.0), ("Wheel", 150.0)] {
+        let mut object = TrackedObject::new(name);
+        for frame in 0..40 {
+            let turn = (5.0 * frame as f64).to_radians();
+            let at = CENTRE + Point::new(radius, 0.0).rotated(turn);
+            let mark = Mark::by_hand(opened.clip.time(frame), at, 8.0);
+            object.marks.insert(frame, mark);
+        }
+        opened.project.objects.push(object);
+    }
+    let again = || crate::model::testing::opened();
+    let mut s = Session::new(opened);
+    s.choose_object(1);
+    use_path(&mut s, None);
+    let radius = |s: &Session| found(s).unwrap().circle.radius.value;
+    assert!((radius(&s) - 150.0).abs() < 1e-6);
+    s.choose_object(0);
+    assert!((radius(&s) - 150.0).abs() < 1e-6);
+    // As when the file is opened again, which chooses the first.
+    let mut reopened = again();
+    reopened.project = Project::from_bytes(&s.project().to_bytes().unwrap()).unwrap();
+    let mut s = Session::new(reopened);
+    assert_eq!(s.chosen_object().name, "Ball");
+    assert!((radius(&s) - 150.0).abs() < 1e-6);
+    // The scale is checked against the same one.
+    let (points, circle) = (Points::of(&s).unwrap(), found(&s).unwrap());
+    set_radius(&mut s, &points, &circle, (3.0, Unit::Metres)).unwrap();
+    assert!((radius(&s) - 3.0).abs() < 0.01);
+    s.remove_object(1);
+    assert!(found(&s).unwrap_err().contains("has been removed"));
+    s.undo();
+    assert!((radius(&s) - 3.0).abs() < 0.01);
 }
 
 #[test]
