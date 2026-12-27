@@ -80,6 +80,9 @@ impl Toolbox {
             let estimates = self.tools.iter().filter_map(|tool| tool.estimates(session));
             let estimates = estimates.collect();
             session.set_estimates(estimates);
+            let effects = self.tools.iter().filter_map(|tool| tool.effect(session));
+            let effects = effects.collect();
+            session.set_effects(effects);
             self.columns_of = now;
         }
     }

@@ -59,6 +59,8 @@
 //! - The project may have changed since the work began. Note [`Session::revision`] or
 //!   the scale at the start, and compare it in [`Plugin::hear`]. Another object may have
 //!   been chosen too, which changes neither, so note [`Session::chosen_object`] as well.
+//! - A tool that changes how the video looks gives an [`Effect`] with [`Plugin::effect`],
+//!   and draws nothing itself. `filtering/` is the example.
 //! - [`Plugin::columns`] is asked again only after a change to the project, an answer or
 //!   the choice of another object.
 //! - What was worked out for a frame without a point is no measurement. Give it with
@@ -75,6 +77,7 @@
 //! [`Session::revision`]: crate::model::Session::revision
 //! [`Session::step`]: crate::model::Session::step
 //! [`Work`]: crate::model::Work
+//! [`Effect`]: crate::model::Effect
 //! [`Column::with_note`]: tracker_core::table::Column::with_note
 
 mod any_graph;
@@ -84,6 +87,7 @@ mod column;
 mod energy;
 mod film;
 mod frequencies;
+mod filtering;
 mod gaps;
 mod gradient;
 mod guide;
@@ -108,6 +112,7 @@ pub fn all() -> Vec<Box<dyn Plugin>> {
         Box::<energy::Energy>::default(),
         Box::<film::SaveFilm>::default(),
         Box::<frequencies::Frequencies>::default(),
+        Box::<filtering::ChangePicture>::default(),
         Box::<gaps::Gaps>::default(),
         Box::<gradient::Gradient>::default(),
         Box::<predict::Predict>::default(),
