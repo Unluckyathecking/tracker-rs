@@ -49,6 +49,9 @@ pub struct Common {
 pub enum Neighbours {
     /// As for places that were each clicked.
     Separate,
+    /// The same, for uncertainties that somebody gave with the points. The line is never
+    /// surer than they make it, however near to it the points happen to lie.
+    Stated,
     /// As for places that were followed from picture to picture, and for speeds, which share
     /// some of their places.
     Linked,
@@ -161,7 +164,7 @@ impl Axis {
 /// Some say that they are far surer than the others: the place that all others are measured
 /// from, or the square of a value near zero. The line must not have to go through those, so
 /// they count like most.
-fn believable(sigmas: Vec<f64>) -> Vec<f64> {
+pub(crate) fn believable(sigmas: Vec<f64>) -> Vec<f64> {
     let mut sorted: Vec<f64> = sigmas.iter().copied().filter(|s| *s > 0.0).collect();
     sorted.sort_by(f64::total_cmp);
     let usual = sorted.get(sorted.len() / 2).copied().unwrap_or(0.0);
@@ -210,13 +213,16 @@ pub fn straight(
     let (data, meeting, height) = meet(&points, &x, &y, slope);
     let cov = inverse(&meeting.normal()).ok_or(StraightError::Upright)?;
     let link = match neighbours {
-        Neighbours::Separate => 0.0,
+        Neighbours::Separate | Neighbours::Stated => 0.0,
         Neighbours::Linked => FOLLOWED_LINK,
     };
     let runs = [data.as_slice()];
     let assumed = Assumed::new(&runs, &[link], &meeting, &cov);
     let together = [&Together::default()];
-    let scatter = Scatter::new(&runs, &meeting, &cov, data.len() - 2, assumed, &together);
+    let mut scatter = Scatter::new(&runs, &meeting, &cov, data.len() - 2, assumed, &together);
+    if is_stated && neighbours == Neighbours::Stated {
+        scatter = scatter.at_least_stated();
+    }
 
     let size = if y.reach > 0.0 { y.reach } else { 1.0 };
     let gradient = slope * size / x.reach;

@@ -48,6 +48,7 @@ const CORE: Rules = Rules {
         "measure",
         "follow",
         "table",
+        "sheet",
         "analysis",
         "practicals",
         "export",
