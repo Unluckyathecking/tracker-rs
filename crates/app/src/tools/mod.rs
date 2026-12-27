@@ -85,6 +85,7 @@ mod arrows;
 mod brightness;
 mod camera;
 mod centre_of_mass;
+mod circle;
 mod collisions;
 mod column;
 mod energy;
@@ -115,6 +116,7 @@ pub fn all() -> Vec<Box<dyn Plugin>> {
         Box::<brightness::Brightness>::default(),
         Box::<camera::Camera>::default(),
         Box::<centre_of_mass::CentreOfMass>::default(),
+        Box::<circle::FitCircle>::default(),
         Box::<collisions::Collisions>::default(),
         Box::<column::CalculatedColumn>::default(),
         Box::<energy::Energy>::default(),

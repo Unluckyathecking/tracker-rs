@@ -11,7 +11,7 @@ use super::{MeasureError, Place, Reading, Ruler, in_world};
 use crate::calibration::Mapping;
 use crate::geom::{Cov2, Point, small_sample_widening};
 use nalgebra::{Matrix3, SMatrix, Vector3};
-use std::f64::consts::FRAC_PI_2;
+use std::f64::consts::{FRAC_PI_2, PI, TAU};
 
 /// A curvature known no better than this share of itself is refused. Beyond it
 /// the radius could be almost anything on the large side.
@@ -28,6 +28,14 @@ const APART: f64 = 14.0;
 /// far too sure.
 const CAUTION: f64 = 0.4;
 
+/// Points that stray this many times further than their own errors are not on a circle.
+/// Clicks twice as rough as usual hardly ever do.
+const FAR_OFF: f64 = 4.0;
+
+/// Points that stray less than this share of how deep their arc is are on one, however well
+/// each is known. A real pendulum or wheel is no truer.
+const TRUE_ENOUGH: f64 = 0.005;
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Circle {
     /// Counted from [`Project::zero`](crate::project::Project::zero), whose own
@@ -40,6 +48,11 @@ pub struct Circle {
     /// Typical distance of a point from the circle. None for three points, which
     /// always lie on one.
     pub spread: Option<f64>,
+    /// How far round it the points go, in radians: a whole turn without the widest gap.
+    pub reach: f64,
+    /// Whether the points stray so far that they are not on a circle. Then the uncertainties
+    /// mean nothing.
+    pub is_off: bool,
 }
 
 impl Ruler {
@@ -50,28 +63,46 @@ impl Ruler {
     /// points to spare that can happen by chance, so they are then on the large
     /// side. Three points show nothing of their own error.
     pub fn circle(&self, places: &[Place]) -> Result<Circle, MeasureError> {
-        let best = fit(&self.mapping, places)?;
+        let points = apart_in_world(&self.mapping, places)?;
+        let best = fit(&points)?;
         let scale = self.scale_covariance(|m| {
-            let arc = fit(m, places)?.arc;
+            let arc = fit(&apart_in_world(m, places)?)?.arc;
             let centre = arc.centre();
             Ok([centre.x, centre.y, arc.radius()])
         })?;
-        let placing = best.centre_and_radius_cov();
-        let both = placing + scale;
-        Ok(Circle {
-            centre: best.arc.centre(),
-            centre_cov: Cov2 {
-                xx: both[(0, 0)],
-                xy: both[(0, 1)],
-                yy: both[(1, 1)],
-            },
-            radius: Reading {
-                value: best.arc.radius(),
-                placing: placing[(2, 2)].sqrt(),
-                scale: scale[(2, 2)].sqrt(),
-            },
-            spread: best.spread,
-        })
+        best.circle(best.own(|_| 1.0), scale, 0.0)
+    }
+
+    /// How far out a short length at each of these pixels would be, as a fraction, if the
+    /// sides typed for the scale were changed to give this circle its real radius: one
+    /// standard error. `placing` is that of the radius, as a fraction. What placing the scale
+    /// does to the circle and to a length close by is much the same, and then cancels. Far
+    /// away it adds up.
+    pub fn errors_if_set_by(
+        &self,
+        circle: &[Point],
+        placing: f64,
+        pixels: &[Point],
+    ) -> Result<Vec<f64>, MeasureError> {
+        const STEP: f64 = 4.0;
+        let places: Vec<Place> = circle.iter().map(|at| Place::click(*at, 1.0)).collect();
+        let steps = [Point::new(STEP, 0.0), Point::new(0.0, STEP)];
+        let (doubts, share) = self.doubts();
+        let mut sums = vec![[placing * placing; 2]; pixels.len()];
+        for [up, down] in doubts {
+            let radius = |m| Ok::<_, MeasureError>(fit(&apart_in_world(m, &places)?)?.arc.radius());
+            let circle = (radius(up)? / radius(down)?).ln();
+            for (at, sums) in pixels.iter().zip(&mut sums) {
+                for (step, sum) in steps.iter().zip(sums) {
+                    let long =
+                        |m: &Mapping| m.to_world(*at + *step).distance(m.to_world(*at - *step));
+                    let change = ((long(up) / long(down)).ln() - circle) * share;
+                    *sum += change * change;
+                }
+            }
+        }
+        let worst = sums.iter().map(|[across, up]| across.max(*up).sqrt());
+        Ok(worst.collect())
     }
 }
 
@@ -84,15 +115,67 @@ struct Arc {
     bend: f64,
 }
 
-struct Fitted {
+/// The best circle through some points, before anything is said of how sure it is.
+pub(crate) struct Fitted {
     arc: Arc,
-    /// Covariance of a slide along the normal, a turn and a change of curvature.
+    points: Vec<Point>,
+    /// The error of each point towards the centre.
+    across: Vec<f64>,
+    /// Covariance of a slide along the normal, a turn and a change of curvature, if every
+    /// point had an error of its own.
     cov: Matrix3<f64>,
-    spread: Option<f64>,
+    /// Mean square of how far points stray, in those errors.
+    strays: f64,
 }
 
 impl Fitted {
-    fn centre_and_radius_cov(&self) -> Matrix3<f64> {
+    /// What the errors that points have to themselves do to the arc. `linked` is by how much
+    /// more they do it, as a variance, than if neighbours had nothing in common.
+    pub fn own(&self, linked: impl Fn(usize) -> f64) -> Matrix3<f64> {
+        let mut sum = Matrix3::zeros();
+        for (k, (p, sigma)) in self.points.iter().zip(&self.across).enumerate() {
+            let slope = self.arc.miss(*p).1 / *sigma;
+            sum += slope * slope.transpose() * linked(k);
+        }
+        // The size of a click is known beforehand, so a lucky fit does not shrink the
+        // uncertainty, but a poor one does grow it.
+        self.cov * sum * self.cov * self.strays.max(1.0)
+    }
+
+    /// How many times further points stray than their errors say, or 1 if they don't.
+    pub fn roughness(&self) -> f64 {
+        self.strays.max(1.0).sqrt()
+    }
+
+    /// How much larger the variances may be than the points show. A few can lie near a circle
+    /// by luck, however rough they are.
+    fn luck(&self) -> f64 {
+        let few = small_sample_widening(self.freedom()).powf(2.0 * CAUTION);
+        (self.strays * few / self.strays.max(1.0)).max(1.0)
+    }
+
+    /// What an error does to the arc that moves each point by so much.
+    pub fn moved(&self, by: impl Fn(usize) -> Point) -> Matrix3<f64> {
+        let mut right = Vector3::zeros();
+        for (k, (p, sigma)) in self.points.iter().zip(&self.across).enumerate() {
+            let slope = self.arc.miss(*p).1;
+            right -= slope * dot(by(k), self.arc.inward(*p)) / (sigma * sigma);
+        }
+        let step = self.cov * right;
+        step * step.transpose()
+    }
+
+    /// Away from the centre at this place, one long.
+    pub fn outward(&self, p: Point) -> Point {
+        self.arc.inward(p) * -self.arc.bend.signum()
+    }
+
+    fn freedom(&self) -> usize {
+        self.points.len() - 3
+    }
+
+    /// Turn what errors do to the arc into what they do to the centre and the radius.
+    pub fn centre_and_radius_cov(&self, arc: Matrix3<f64>) -> Matrix3<f64> {
         let Arc { normal, bend, .. } = self.arc;
         let side = normal.rotated(FRAC_PI_2) * (1.0 / bend);
         let pull = normal * (-1.0 / (bend * bend));
@@ -107,8 +190,65 @@ impl Fitted {
             0.0,
             -bend.signum() / (bend * bend),
         );
-        effect * self.cov * effect.transpose()
+        effect * arc * effect.transpose()
     }
+
+    /// The circle, given what placing the points does to the arc, and the scale to the centre
+    /// and the radius. Points that stray no further than `least` are on it, whatever is said
+    /// of their errors.
+    pub fn circle(
+        &self,
+        placing: Matrix3<f64>,
+        scale: Matrix3<f64>,
+        least: f64,
+    ) -> Result<Circle, MeasureError> {
+        let arc = &self.arc;
+        let doubt = placing[(2, 2)].sqrt() / arc.bend.abs();
+        // Written so that a result that is not a number is refused too.
+        let is_bent = doubt <= VAGUEST;
+        if !is_bent {
+            return Err(MeasureError::TooStraight);
+        }
+        let widen = Matrix3::from_diagonal(&Vector3::new(1.0, 1.0, widening_for_skew(doubt)));
+        let placing = self.centre_and_radius_cov(widen * placing * widen * self.luck());
+        let both = placing + scale;
+        let square: f64 = self.points.iter().map(|p| arc.miss(*p).0.powi(2)).sum();
+        let spread = (square / self.points.len() as f64).sqrt();
+        let (centre, radius) = (arc.centre(), arc.radius());
+        let reach = reach(&self.points, centre);
+        let depth = radius * (1.0 - (reach / 2.0).min(PI).cos());
+        let is_off = self.freedom() > 0
+            && self.strays > FAR_OFF * FAR_OFF
+            && spread > least.max(TRUE_ENOUGH * depth);
+        Ok(Circle {
+            centre,
+            centre_cov: Cov2 {
+                xx: both[(0, 0)],
+                xy: both[(0, 1)],
+                yy: both[(1, 1)],
+            },
+            radius: Reading {
+                value: radius,
+                placing: placing[(2, 2)].sqrt(),
+                scale: scale[(2, 2)].sqrt(),
+            },
+            spread: (self.freedom() > 0).then_some(spread),
+            reach,
+            is_off,
+        })
+    }
+}
+
+/// A whole turn round a centre without the widest gap between points.
+fn reach(points: &[Point], centre: Point) -> f64 {
+    let turn = |p: &Point| (p.y - centre.y).atan2(p.x - centre.x);
+    let mut turns: Vec<f64> = points.iter().map(turn).collect();
+    turns.sort_by(f64::total_cmp);
+    let (Some(first), Some(last)) = (turns.first(), turns.last()) else {
+        return 0.0;
+    };
+    let gaps = turns.windows(2).map(|pair| pair[1] - pair[0]);
+    TAU - gaps.fold(first + TAU - last, f64::max)
 }
 
 impl Arc {
@@ -146,10 +286,15 @@ impl Arc {
         }
     }
 
+    /// The way in which a point's distance inside the curve grows, one long.
+    fn inward(&self, p: Point) -> Point {
+        let back = self.normal - (p - self.on) * self.bend;
+        back * (1.0 / back.length().max(1e-9))
+    }
+
     /// Standard uncertainty of a place towards the centre.
     fn sigma_across(&self, p: Point, cov: Cov2) -> f64 {
-        let outward = (p - self.on) * self.bend - self.normal;
-        let d = outward * (1.0 / outward.length().max(1e-9));
+        let d = self.inward(p);
         cov.through([[d.x, d.y], [0.0, 0.0]]).sigma_x()
     }
 }
@@ -158,52 +303,43 @@ fn dot(a: Point, b: Point) -> f64 {
     a.x * b.x + a.y * b.y
 }
 
-fn fit(mapping: &Mapping, places: &[Place]) -> Result<Fitted, MeasureError> {
+/// The places in real units, if there are enough of them and they are apart.
+fn apart_in_world(mapping: &Mapping, places: &[Place]) -> Result<Vec<(Point, Cov2)>, MeasureError> {
     if places.len() < 3 {
         return Err(MeasureError::TooFewPoints);
     }
     if !has_three_apart(places) {
         return Err(MeasureError::TooCrowded);
     }
-    let points = places
-        .iter()
-        .map(|p| in_world(mapping, *p))
-        .collect::<Result<Vec<_>, _>>()?;
-    let mut arc = start(&points).ok_or(MeasureError::TooStraight)?;
+    places.iter().map(|p| in_world(mapping, *p)).collect()
+}
+
+/// The best circle through at least three points in real units.
+pub(crate) fn fit(points: &[(Point, Cov2)]) -> Result<Fitted, MeasureError> {
+    let freedom = points.len().checked_sub(3);
+    let freedom = freedom.ok_or(MeasureError::TooFewPoints)?;
+    let mut arc = start(points).ok_or(MeasureError::TooStraight)?;
+    let weigh = |arc: &Arc| -> Vec<(Point, f64)> {
+        let weighed = points.iter();
+        weighed
+            .map(|(p, cov)| (*p, arc.sigma_across(*p, *cov)))
+            .collect()
+    };
     // Each point counts by how well it is known towards the centre, which needs
     // a first circle.
     for _ in 0..2 {
-        let weighed: Vec<(Point, f64)> = points
-            .iter()
-            .map(|(p, cov)| (*p, arc.sigma_across(*p, *cov)))
-            .collect();
-        arc = refine(arc, &weighed);
+        arc = refine(arc, &weigh(&arc));
     }
-    let weighed: Vec<(Point, f64)> = points
-        .iter()
-        .map(|(p, cov)| (*p, arc.sigma_across(*p, *cov)))
-        .collect();
+    let weighed = weigh(&arc);
     let (normal, _, chi2) = normal_equations(&arc, &weighed);
-    let freedom = places.len() - 3;
-    let strays = chi2 / freedom.max(1) as f64;
-    // The size of a click is known beforehand, so a lucky fit does not shrink the
-    // uncertainty, but a poor one does grow it.
-    let excess = strays.max(1.0);
-    let mut cov = invert(&normal).ok_or(MeasureError::TooStraight)? * excess;
-    let doubt = cov[(2, 2)].sqrt();
-    // Written so that a result that is not a number is refused too.
-    let is_bent = doubt <= VAGUEST * arc.bend.abs();
-    if !is_bent {
-        return Err(MeasureError::TooStraight);
-    }
-    let one_sided = widening_for_skew(doubt / arc.bend.abs());
-    let widen = Matrix3::from_diagonal(&Vector3::new(1.0, 1.0, one_sided));
-    // A few points can also lie near a circle by luck, however rough they are.
-    let unlucky = (strays * small_sample_widening(freedom).powf(2.0 * CAUTION)).max(excess);
-    cov = widen * cov * widen * (unlucky / excess);
-    let square: f64 = points.iter().map(|(p, _)| arc.miss(*p).0.powi(2)).sum();
-    let spread = (freedom > 0).then(|| (square / places.len() as f64).sqrt());
-    Ok(Fitted { arc, cov, spread })
+    let (points, across) = weighed.into_iter().unzip();
+    Ok(Fitted {
+        arc,
+        points,
+        across,
+        cov: invert(&normal).ok_or(MeasureError::TooStraight)?,
+        strays: chi2 / freedom.max(1) as f64,
+    })
 }
 
 /// Whether some three of the places are clearly separate.
@@ -362,12 +498,9 @@ mod tests {
         let (mut short_cut, mut fitted) = (Vec::new(), Vec::new());
         for _ in 0..RUNS {
             let places = arc(20.0, 10, 0.5, &mut rng);
-            let points: Vec<_> = places
-                .iter()
-                .map(|p| in_world(&mapping, *p).unwrap())
-                .collect();
+            let points = apart_in_world(&mapping, &places).unwrap();
             short_cut.push(start(&points).unwrap().radius());
-            fitted.extend(fit(&mapping, &places).map(|f| f.arc.radius()));
+            fitted.extend(fit(&points).map(|f| f.arc.radius()));
         }
         // An arc this short is still clear of a straight line.
         assert!(fitted.len() > RUNS * 99 / 100, "{}", fitted.len());
