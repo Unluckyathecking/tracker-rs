@@ -275,50 +275,148 @@ fn marked(
     lines.iter().map(line).collect()
 }
 
-/// Percent of the 95 % intervals that hold the wavelength of a line between the marks.
+/// Percent of the 95 % intervals that hold the wavelength of a line between the marks, and
+/// their typical half width.
 fn held(
     seed: u64,
-    place: impl Fn(f64) -> f64 + Copy,
+    place: &dyn Fn(f64) -> f64,
     lines: &[f64],
     may_bend: bool,
     (sigma, of_peak): (f64, f64),
-) -> f64 {
+) -> (f64, f64) {
+    const TURNS: u32 = 2000;
     let mut rng = Noise::new(seed);
-    let mut inside = 0;
-    for turn in 0..4000 {
+    let (mut inside, mut read, mut wide) = (0, 0, 0.0);
+    for turn in 0..TURNS {
         let marks = marked(&mut rng, place, lines, sigma);
-        let scale = WavelengthScale::through(&marks, may_bend).unwrap();
+        let scale = match WavelengthScale::through(&marks, may_bend) {
+            // By hand, on the weakest grating, two lines of helium are 7 pixels apart.
+            Err(ScaleError::TooClose | ScaleError::Disordered) => continue,
+            scale => scale.unwrap(),
+        };
         // All over the scale, as the middle is the easiest.
-        let truth = lines[0] + (lines[lines.len() - 1] - lines[0]) * f64::from(turn % 40) / 40.0;
+        let part = (f64::from(turn % 40) + 0.5) / 40.0;
+        let truth = lines[0] + (lines[lines.len() - 1] - lines[0]) * part;
         let seen = Measured::new(place(truth) + of_peak * rng.gaussian(), of_peak);
-        let found = scale.at(seen).unwrap().value;
-        inside += u32::from((found.value - truth).abs() <= 1.96 * found.sigma);
+        let found = scale.at(seen).unwrap();
+        // Near the outer marks a hand can end up beyond them, where no ± is shown.
+        assert_eq!(found.is_judged, !found.beyond_marks);
+        if found.beyond_marks {
+            continue;
+        }
+        read += 1;
+        inside += u32::from((found.value.value - truth).abs() <= 1.96 * found.value.sigma);
+        wide += 1.96 * found.value.sigma;
     }
-    f64::from(inside) / 40.0
+    assert!(read > TURNS / 2);
+    let read = f64::from(read);
+    (100.0 * f64::from(inside) / read, wide / read)
 }
 
-#[test]
-fn the_error_bars_hold_the_wavelength_95_times_in_100() {
-    let even = |w: f64| 1.7 * w - 600.0;
-    // Falling along the line, as half of all pictures are.
-    let mirrored = |w: f64| 1500.0 - 1.7 * w;
-    let mercury = [404.66, 435.83, 546.07, 579.07];
-    let six = [404.66, 435.83, 486.13, 546.07, 587.57, 656.28];
-    // A fitted peak and a hand, for the marks and for the line that is read.
-    for errors in [(0.05, 0.05), (1.0, 0.05), (1.0, 1.0)] {
-        let cases = [
-            ("2 lines", held(21, even, &[435.83, 656.28], false, errors)),
-            ("3 lines", held(22, even, &six[3..], false, errors)),
-            ("4 lines", held(23, mirrored, &mercury, false, errors)),
-            ("6 lines", held(24, even, &six, false, errors)),
-            ("6 lines, bent", held(26, place, &six, true, errors)),
-            ("4 lines, bent", held(25, place, &mercury, true, errors)),
-        ];
-        for (name, held) in cases {
-            println!("PASSMARK {name}, off by {errors:?} px: {held:.1} % held");
-            assert!((93.0..=98.0).contains(&held), "{name} {errors:?}: {held}");
+/// Its name, and where it puts a wavelength.
+type Instrument = (String, Box<dyn Fn(f64) -> f64>);
+
+/// Where real instruments put a wavelength, in pixels. The scale knows nothing of them but
+/// how large the powers above the square can be.
+fn instruments() -> Vec<Instrument> {
+    let mut all: Vec<Instrument> = Vec::new();
+    for lines in [300.0, 600.0, 1000.0] {
+        // The camera faces the green light, or the grating itself. The picture is flat.
+        for (faces, middle) in [("the light", 550.0), ("the grating", 0.0)] {
+            let turned = move |w: f64| (w * lines / 1e6).asin();
+            let place = move |w: f64| 2300.0 * (turned(w) - turned(middle)).tan();
+            all.push((format!("{lines} lines/mm, facing {faces}"), Box::new(place)));
         }
     }
+    // Glass bends light by an amount that goes as 1 / wavelength^2.
+    all.push(("prism".into(), Box::new(|w| 1600.0 - 2.5e8 / (w * w))));
+    all
+}
+
+const HYDROGEN: [f64; 4] = [410.17, 434.05, 486.13, 656.28];
+const HELIUM: [f64; 7] = [447.15, 471.32, 492.19, 501.57, 587.57, 667.82, 706.52];
+const MERCURY: [f64; 4] = [404.66, 435.83, 546.07, 579.07];
+
+/// With lines enough for a bend the bars are as wide as they should be, taken over all
+/// instruments. For any one of them the shape is always off to the same side, and they may
+/// be wider. A straight scale through a bent spectrum is off by the bend, and has to say so.
+#[test]
+fn the_error_bars_hold_the_wavelength_with_real_gratings_and_prisms() {
+    let strong = [HELIUM[0], HELIUM[3], HELIUM[4], HELIUM[5]];
+    let sets: [(&str, &[f64], bool); 9] = [
+        ("3 of hydrogen", &HYDROGEN[1..], false),
+        ("3 of helium", &strong[1..], false),
+        ("3 of mercury", &MERCURY[1..], false),
+        ("4 of hydrogen", &HYDROGEN, false),
+        ("7 of helium", &HELIUM, false),
+        ("4 of hydrogen", &HYDROGEN, true),
+        ("4 of helium", &strong, true),
+        ("4 of mercury", &MERCURY, true),
+        ("7 of helium", &HELIUM, true),
+    ];
+    let mut least = 100.0f64;
+    // A fitted peak and a hand, for the marks and for the line that is read.
+    for (seed, errors) in [(0.05, 0.05), (1.0, 0.05), (1.0, 1.0)]
+        .into_iter()
+        .enumerate()
+    {
+        for (name, lines, may_bend) in sets {
+            let mut mean = 0.0;
+            let instruments = instruments();
+            for (instrument, place) in &instruments {
+                let (held, wide) = held(50 + seed as u64, place, lines, may_bend, errors);
+                println!(
+                    "{name}, bend {may_bend}, off by {errors:?} px, {instrument}: {held:.1} % \
+                     held, typically ± {wide:.2} nm"
+                );
+                assert!(
+                    held >= 93.0,
+                    "{name} {may_bend} {errors:?} {instrument}: {held}"
+                );
+                least = least.min(held);
+                mean += held / instruments.len() as f64;
+            }
+            println!("PASSMARK {name}, bend {may_bend}, off by {errors:?} px: {mean:.1} % held");
+            assert!(!may_bend || mean <= 98.5, "{name} {errors:?}: {mean}");
+        }
+    }
+    println!("PASSMARK least of all instruments and lamps: {least:.1} % held");
+}
+
+/// Two lines of hydrogen, and the yellow one of helium read between them: 1.3 nm off, where
+/// the places of the lines say 0.1. Nothing in the picture can show that.
+#[test]
+fn two_marks_judge_nothing() {
+    let turned = |w: f64| (w * 600.0 / 1e6).asin();
+    let place = |w: f64| 2300.0 * (turned(w) - turned(550.0)).tan();
+    let marks = [434.05, 656.28].map(|w| mark(place(w), 0.05, w));
+    let scale = WavelengthScale::new(&marks).unwrap();
+    let found = scale.at(Measured::new(place(587.57), 0.05)).unwrap();
+    let off = (found.value.value - 587.57).abs();
+    assert!(off > 1.0 && 1.96 * found.value.sigma < 0.2, "{found:?}");
+    assert!(!found.is_judged && !found.beyond_marks);
+    assert!(says(&scale.notes, "uncertainty is not known"));
+}
+
+/// The others were placed well, and say nothing of an error that has not been said already.
+#[test]
+fn one_vague_mark_does_not_widen_the_others() {
+    let lines = [404.66, 435.83, 486.13, 546.07, 587.57, 656.28];
+    let half_width = |vague: f64| {
+        let mut marks = lines.map(|w| mark(place(w), 0.05, w));
+        marks[2].distance = Measured::new(place(lines[2]) + 1.5 * vague, vague);
+        let scale = WavelengthScale::new(&marks).unwrap();
+        scale
+            .at(Measured::new(place(550.0), 0.05))
+            .unwrap()
+            .value
+            .sigma
+    };
+    assert!(
+        half_width(5.0) < 1.5 * half_width(0.05),
+        "{}",
+        half_width(5.0)
+    );
 }
 
 /// A hand can be worse than is said of it. The misfit shows that if there are lines to spare.

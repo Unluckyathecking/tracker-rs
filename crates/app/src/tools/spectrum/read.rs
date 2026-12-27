@@ -116,9 +116,10 @@ impl Scaled {
     }
 }
 
-/// A wavelength as text. Beyond the known lines nothing checks the scale, so there is no ±.
+/// A wavelength as text. Beyond the known lines, or with only two, nothing checks the scale,
+/// so there is no ±.
 pub fn say(wavelength: &Wavelength) -> String {
-    if !wavelength.beyond_marks {
+    if wavelength.is_judged {
         return told(wavelength.value, "nm");
     }
     let value = Value::measured(wavelength.value).map(Value::not_known);
@@ -155,11 +156,14 @@ impl Seen {
         (near.1 <= 0.5 * peak.width.value).then_some(near.0)
     }
 
-    /// The peak at a place along the line, if one is within `near` pixels or the place is on it.
+    /// The peak at a place along the line, if the place is on it, or within `near` pixels and
+    /// no further off than the peak is wide. In a large photo that is shown small, a hand
+    /// reaches over many pixels, and another place may be meant.
     pub fn peak_at(&self, place: f64, near: f64) -> Option<&Peak> {
         let far = |peak: &Peak| (peak.distance.value - place).abs();
         let peak = self.peaks.iter().min_by(|a, b| far(a).total_cmp(&far(b)))?;
-        (far(peak) <= near.max(0.5 * peak.width.value)).then_some(peak)
+        let wide = peak.width.value;
+        (far(peak) <= near.clamp(0.5 * wide, wide)).then_some(peak)
     }
 
     pub fn spot(&self, which: &Which, peak: &Peak) -> Option<Spot> {
@@ -168,8 +172,18 @@ impl Seen {
             angle: which.part.line?.angle(),
             error: peak.distance.sigma,
             frame: which.frame,
+            width: which.part.line?.width,
             is_clipped: peak.clipped,
         })
+    }
+
+    /// How wide the peak at a place is, in nanometres. None without a scale or a peak there.
+    pub fn nanometres_wide(&self, place: f64) -> Option<f64> {
+        let peak = self.peak_at(place, 0.0)?;
+        let (at, half) = (peak.distance.value, 0.5 * peak.width.value);
+        let scaled = self.scaled()?;
+        let there = |at: f64| Some(scaled.at(Measured::new(at, 0.0))?.value.value);
+        Some((there(at + half)? - there(at - half)?).abs())
     }
 
     /// Where the peaks are on the picture.
@@ -214,12 +228,15 @@ impl Seen {
                     .into(),
             );
         }
-        if known.iter().any(|known| !known.spot.is_on(&line)) {
-            said.push(
-                "The line has been moved away from where the known lines were marked. That is \
-                 right only if it still crosses the lines of light squarely."
-                    .into(),
-            );
+        let moved = known.iter().filter(|k| !k.spot.is_as_marked(&line));
+        let moved: Vec<String> = moved.map(|known| known.name()).collect();
+        if !moved.is_empty() {
+            said.push(format!(
+                "The line has been moved, turned or made wider or narrower since these were \
+                 marked: {}. If the lines of light are slanted or bent, their places are wrong \
+                 now, and the ± does not cover it. Delete these marks and set them again.",
+                moved.join(", ")
+            ));
         }
         // Its first says what brightness is.
         said.extend(self.profile.notes.iter().skip(1).cloned());

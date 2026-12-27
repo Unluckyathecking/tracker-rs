@@ -156,9 +156,11 @@ fn filters(picture: Picture, video: &Video, stretched: bool) -> String {
     let is_photo = program::is_jpeg(&video.path);
     let stored = if is_photo { "smpte170m" } else { matrix };
     let format = match picture {
+        // By way of every pixel's colour, so that the half that is kept ends up where a
+        // video has it. A photo has it half a pixel further right.
         Picture::Yuv if is_photo => format!(
             "scale=in_color_matrix={stored}:out_color_matrix={matrix}:out_range=tv:flags={EXACT},\
-             format=yuv420p"
+             format=yuv444p,scale=out_h_chr_pos=0:flags={EXACT},format=yuv420p"
         ),
         Picture::Yuv => "format=yuv420p".into(),
         Picture::Rgba { .. } => {

@@ -18,12 +18,22 @@ use tracker_core::table::Decimal;
 const LAMPS: [&str; 6] = ["Hydrogen", "Helium", "Mercury", "Sodium", "Neon", "Cadmium"];
 
 const COVERS: &str = "± allows for how exactly the known lines and the peak were placed, and for \
-    how far the known lines are off the scale. It does not cover a line of light that was taken \
-    for another one.";
+    how unevenly a grating or a prism may spread the light between them. It does not cover a \
+    line of light that was taken for another one, or two lines seen as one.";
 
-/// The lines of a lamp, and those that a simple spectroscope shows as one.
-fn lines_of(lamp: &str) -> Vec<(Measured, &'static str)> {
+/// The lines of a lamp, and those that a simple spectroscope shows as one. Where the light is
+/// `wide` nanometres wide, two that are closer together can only be seen as one.
+pub(super) fn lines_of(lamp: &str, wide: Option<f64>) -> Vec<(Measured, &'static str)> {
+    let is_hidden = |nm: f64| {
+        LAMP_PAIRS.iter().any(|pair| {
+            // Its lines are three times its uncertainty from its middle.
+            let half = 3.0 * pair.wavelength.sigma;
+            let is_of_it = (nm - pair.wavelength.value).abs() < half + 0.005;
+            pair.element == lamp && is_of_it && wide.is_some_and(|wide| wide > 2.0 * half)
+        })
+    };
     let lines = LAMP_LINES.iter().filter(|line| line.element == lamp);
+    let lines = lines.filter(|line| !is_hidden(line.wavelength));
     let lines = lines.map(|line| (Measured::new(line.wavelength, 0.0), ""));
     let pairs = LAMP_PAIRS.iter().filter(|pair| pair.element == lamp);
     let pairs = pairs.map(|pair| (pair.wavelength, ", 2 seen as 1"));
@@ -126,6 +136,10 @@ impl SpectrumTool {
             let why = "It is overexposed, so its place is unsure. Choose another if you can.";
             say(ui, why, true);
         }
+        let wide = self.looker.last().and_then(|(which, seen)| {
+            let place = spot.place(&which.part.line?)?.value;
+            seen.as_ref().ok()?.nanometres_wide(place)
+        });
         let mut chosen = None;
         ui.horizontal(|ui| {
             let label = ui.label("Type it:");
@@ -162,7 +176,7 @@ impl SpectrumTool {
             menu.response.accessible_name("Lamp");
         });
         ui.horizontal_wrapped(|ui| {
-            for (wavelength, more) in lines_of(self.lamp.unwrap_or(LAMPS[0])) {
+            for (wavelength, more) in lines_of(self.lamp.unwrap_or(LAMPS[0]), wide) {
                 let nm = wavelength.value;
                 let is_free = !part.known.iter().any(|known| is_same(nm, known));
                 let name = format!("{nm:.2} nm {}{more}", colour_word(nm));

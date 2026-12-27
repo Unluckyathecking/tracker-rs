@@ -92,6 +92,7 @@ impl SpectrumTool {
             angle: line.angle(),
             error: session.project().calibration.click_error(),
             frame,
+            width: line.width,
             is_clipped: false,
         };
         let spot = of_peak.unwrap_or(by_hand);

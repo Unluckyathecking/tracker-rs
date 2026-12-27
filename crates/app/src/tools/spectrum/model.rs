@@ -66,6 +66,8 @@ pub struct Spot {
     pub error: f64,
     /// Which picture it was marked in.
     pub frame: usize,
+    /// How wide the line was then, in pixels.
+    pub width: f64,
     /// The peak was overexposed, so its middle is unsure.
     pub is_clipped: bool,
 }
@@ -86,7 +88,15 @@ impl Spot {
         self.frame == frame && self.is_on(line)
     }
 
-    /// Whether the line still crosses it where it was marked.
+    /// Whether what is read here is still what was marked. A line of light may be slanted or
+    /// bent, so its place holds only as long as the middle of the line goes through the mark,
+    /// and the same stretch of it is averaged.
+    pub fn is_as_marked(&self, line: &Strip) -> bool {
+        const NEAR: f64 = 0.5;
+        line.reach(self.at).1.abs() <= NEAR && (self.width - line.width).abs() <= NEAR
+    }
+
+    /// Whether the line still crosses it near where it was marked.
     pub fn is_on(&self, line: &Strip) -> bool {
         line.reach(self.at).1.abs() <= 0.5 * line.width + 1.0
     }
@@ -133,12 +143,17 @@ impl Spectrum {
         let (w, h) = (size.0 as f64, size.1 as f64);
         let known = |known: &Known| {
             let Spot {
-                at, angle, error, ..
+                at,
+                angle,
+                error,
+                width,
+                ..
             } = known.spot;
             (0.0..=w).contains(&at.x)
                 && (0.0..=h).contains(&at.y)
                 && angle.is_finite()
                 && (0.0..=w + h).contains(&error)
+                && (1.0..=Line::widest(size)).contains(&width)
                 && WAVELENGTHS.contains(&known.wavelength)
                 && (0.0..=100.0).contains(&known.unsure)
         };

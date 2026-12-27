@@ -98,7 +98,14 @@ impl Png {
         for (channel, share) in [(2, blue), (0, red)] {
             for y in (0..h).step_by(2) {
                 for x in (0..w).step_by(2) {
-                    let colour = self.mean(x..(x + 2).min(w), y..(y + 2).min(h));
+                    // Video keeps the colour of every other column, at that column, so what
+                    // is on its left counts as much as what is on its right.
+                    let column = |x: usize| self.mean(x..x + 1, y..(y + 2).min(h));
+                    let sides = [column(x.saturating_sub(1)), column((x + 1).min(w - 1))];
+                    let middle = column(x);
+                    let colour: [f64; 3] = std::array::from_fn(|c| {
+                        0.5 * middle[c] + 0.25 * (sides[0][c] + sides[1][c])
+                    });
                     let by = (colour[channel] - luma(colour)) / (2.0 * (1.0 - share));
                     data.push((128.0 + by * 224.0 / 255.0).round() as u8);
                 }

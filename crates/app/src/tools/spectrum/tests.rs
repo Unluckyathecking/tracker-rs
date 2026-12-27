@@ -18,9 +18,11 @@ fn part(session: &Session) -> Spectrum {
     Spectrum::of(session).unwrap()
 }
 
-/// Where a line of light is on the pictures here, on an even scale.
+/// Where a line of light is on the pictures here: through a grating of 600 lines a
+/// millimetre, with a camera that faces it and has a flat picture.
 fn place(wavelength: f64) -> f64 {
-    30.4 + 1.9 * (wavelength - 390.0)
+    let turned = (wavelength * 600.0 / 1e6).asin();
+    1800.0 * turned.tan() - 400.0
 }
 
 /// Grey lines of light on a dark ground: wavelength and height.
@@ -76,6 +78,7 @@ fn by_hand(wavelength: f64, off: f64, error: f64) -> Known {
             angle: 0.0,
             error,
             frame: 0,
+            width: 5.0,
             is_clipped: false,
         },
         wavelength,
@@ -90,11 +93,9 @@ fn the_error_bar_of_a_peak_holds_its_wavelength_95_times_in_100() {
     let error = session().project().calibration.click_error();
     let unknown = 521.3;
     for (seed, known, is_by_hand, may_bend) in [
-        (1, &[434.05, 656.28][..], false, false),
-        (2, &[434.05, 486.13, 656.28], false, false),
+        (2, &[434.05, 486.13, 656.28][..], false, false),
         (3, &[404.66, 435.83, 546.07, 579.07, 656.28], false, false),
         (4, &[404.66, 435.83, 546.07, 579.07, 656.28], false, true),
-        (5, &[434.05, 656.28], true, false),
         (6, &[434.05, 486.13, 656.28], true, false),
         (7, &[404.66, 435.83, 546.07, 579.07, 656.28], true, true),
     ] {
@@ -113,7 +114,7 @@ fn the_error_bar_of_a_peak_holds_its_wavelength_95_times_in_100() {
             let Reading::At(there) = seen.reading(&which, peak) else {
                 panic!("{:?}", seen.reading(&which, peak));
             };
-            assert!(!there.beyond_marks);
+            assert!(there.is_judged);
             held += u32::from((there.value.value - unknown).abs() <= 1.96 * there.value.sigma);
         }
         let percent = 100.0 * f64::from(held) / f64::from(TURNS);
@@ -122,8 +123,10 @@ fn the_error_bar_of_a_peak_holds_its_wavelength_95_times_in_100() {
             "PASSMARK {} known lines {how}, may bend {may_bend}: {percent:.1} % held",
             known.len()
         );
-        // As asked for, less what luck does to a count of this many.
-        assert!((92.5..=98.4).contains(&percent), "{seed}: {percent}");
+        // As asked for, less what luck does to a count of this many. A straight scale is
+        // off by the bend of the real one, always to the same side, and may say too much.
+        assert!(percent >= 92.5, "{seed}: {percent}");
+        assert!(!may_bend || percent <= 98.4, "{seed}: {percent}");
     }
 }
 
@@ -136,14 +139,19 @@ fn a_known_line_is_named_and_one_beyond_has_no_error_bar() {
         &mut rng,
     );
     let marks = vec![on_peak(&image, 434.05), on_peak(&image, 546.07)];
-    let (which, seen) = read(&image, marks, false);
+    let (which, seen) = read(&image, marks.clone(), false);
     let readings: Vec<Reading> = seen.peaks.iter().map(|p| seen.reading(&which, p)).collect();
     let [Reading::Known(0), Reading::Known(1), Reading::At(red)] = readings[..] else {
         panic!("{readings:?}");
     };
-    assert!(red.beyond_marks && (red.value.value - 656.28).abs() < 0.5);
+    // The scale is not even, and two lines cannot tell.
+    let off = (red.value.value - 656.28).abs();
+    assert!(red.beyond_marks && off > 1.0 && off < 20.0, "{red:?}");
     let text = read::say(&red);
-    assert_eq!(text, "about 656 nm, uncertainty not known");
+    assert!(
+        text.starts_with("about 6") && text.ends_with(" nm, uncertainty not known"),
+        "{text}"
+    );
     // Two lines fit any straight scale, and that is said.
     let warnings = seen.warnings(&which);
     assert!(
@@ -159,19 +167,84 @@ fn a_known_line_is_named_and_one_beyond_has_no_error_bar() {
     let warnings = seen.warnings(&later);
     assert!(warnings.iter().any(|w| w.contains("another picture")));
 
-    let table = table::table(&seen, &later).unwrap();
-    let wavelengths = &table.columns()[0];
-    let near = |nm: f64| {
+    // With two lines no row of the table has a ±, and with three those between them do.
+    let half_at = |known: Vec<Known>, nm: f64| {
+        let (which, seen) = read(&image, known, false);
+        let table = table::table(&seen, &which).unwrap();
+        let wavelengths = &table.columns()[0];
+        assert!(wavelengths.note.starts_with("Spectrum: a straight scale"));
         let far = |row: &usize| (wavelengths.value(*row).unwrap().value() - nm).abs();
-        (0..table.rows())
-            .min_by(|a, b| far(a).total_cmp(&far(b)))
-            .unwrap()
+        let row = (0..table.rows()).min_by(|a, b| far(a).total_cmp(&far(b)));
+        let value = wavelengths.value(row.unwrap()).unwrap();
+        assert_eq!(value.is_not_known(), value.half().is_none());
+        value.half()
     };
-    let (between, beyond) = (near(500.0), near(656.28));
-    assert!(wavelengths.value(between).unwrap().half().is_some());
-    let beyond = wavelengths.value(beyond).unwrap();
-    assert!(beyond.is_not_known() && beyond.half().is_none());
-    assert!(wavelengths.note.starts_with("Spectrum: a straight scale"));
+    assert_eq!(half_at(marks.clone(), 500.0), None);
+    let three = [marks, vec![by_hand(500.0, 0.0, 0.5)]].concat();
+    assert!(half_at(three.clone(), 520.0).is_some());
+    assert_eq!(half_at(three, 656.28), None);
+}
+
+/// Two lines of hydrogen say nothing of how uneven the scale is, wherever that is told.
+#[test]
+fn between_two_known_lines_the_uncertainty_is_not_known() {
+    let lines = [(434.05, 90.0), (587.57, 90.0), (656.28, 90.0)];
+    let image = lamp(&lines, 3.0, &mut Noise::new(8));
+    let marks = vec![on_peak(&image, 434.05), on_peak(&image, 656.28)];
+    let (which, seen) = read(&image, marks, false);
+    let Reading::At(yellow) = seen.reading(&which, &seen.peaks[1]) else {
+        panic!("{:?}", seen.peaks);
+    };
+    assert!((yellow.value.value - 587.57).abs() > 1.0, "{yellow:?}");
+    assert!(!yellow.beyond_marks);
+    let text = read::say(&yellow);
+    assert!(
+        text.starts_with("about 58") && text.ends_with("uncertainty not known"),
+        "{text}"
+    );
+}
+
+/// In a wide photo that is shown small a hand is near to 60 pixels of it.
+#[test]
+fn a_click_beside_a_peak_is_not_taken_for_it() {
+    let image = lamp(&[(546.07, 90.0)], 3.0, &mut Noise::new(9));
+    let (_, seen) = read(&image, Vec::new(), false);
+    let peak = seen.peaks[0];
+    let (at, wide) = (peak.distance.value, peak.width.value);
+    assert!(seen.peak_at(at + 0.9 * wide, 60.0).is_some());
+    assert!(seen.peak_at(at + 1.1 * wide, 60.0).is_none());
+    // Near for a hand still counts where a pixel is large, and on the peak always.
+    assert!(seen.peak_at(at + 0.9 * wide, 0.6 * wide).is_none());
+    assert!(seen.peak_at(at + 0.4 * wide, 0.0).is_some());
+}
+
+/// A pair that the picture shows as one is offered as one, and as two where it can be both.
+#[test]
+fn a_close_pair_is_offered_as_what_can_be_seen() {
+    let offered = |lamp: &str, wide| -> Vec<String> {
+        let lines = panel::lines_of(lamp, wide).into_iter();
+        lines
+            .map(|(nm, more)| format!("{:.2}{more}", nm.value))
+            .collect()
+    };
+    let both = ["589.00", "589.30, 2 seen as 1", "589.59"];
+    assert_eq!(offered("Sodium", None), both);
+    assert_eq!(offered("Sodium", Some(0.4)), both);
+    assert_eq!(offered("Sodium", Some(3.0)), both[1..2]);
+    assert_eq!(offered("Mercury", Some(1.0)).len(), 6);
+    assert_eq!(offered("Mercury", Some(3.0)).len(), 4);
+    assert_eq!(offered("Helium", Some(3.0)), offered("Helium", None));
+
+    let lines = [(434.05, 90.0), (546.07, 90.0), (656.28, 90.0)];
+    let image = lamp(&lines, 3.0, &mut Noise::new(10));
+    let known = vec![on_peak(&image, 434.05), on_peak(&image, 656.28)];
+    let (_, seen) = read(&image, known, false);
+    let there = place(546.07) - strip().from.x;
+    // Drawn 2.355 times 2.4 pixels wide.
+    let real = 5.65 * 2.0 / (place(547.07) - place(545.07));
+    let wide = seen.nanometres_wide(there).unwrap();
+    assert!((wide - real).abs() < 0.2 * real, "{wide} {real}");
+    assert_eq!(seen.nanometres_wide(there + 40.0), None);
 }
 
 #[test]
@@ -244,6 +317,39 @@ fn marks_hold_when_the_line_is_turned_or_moved() {
         width: 5.0,
     };
     assert_eq!(known.spot.place(&across), None);
+
+    // Lines of light may be slanted, so a mark is only sure where it was made. It is said
+    // even if the mark is still on what a wide line covers.
+    let image = lamp(&[], 1.0, &mut Noise::new(1));
+    let warned = |line: Strip| {
+        let part = Spectrum {
+            line: Some(line),
+            known: vec![known],
+            ..Spectrum::default()
+        };
+        let which = Which { frame: 0, part };
+        let seen = look(&image, encoding(&session()), &which).unwrap();
+        let said = seen.warnings(&which);
+        said.iter()
+            .any(|w| w.contains("since these were marked: 500 nm"))
+    };
+    let base = strip();
+    assert!(!warned(base));
+    let shorter = Strip {
+        to: at(600.0, Y),
+        ..base
+    };
+    assert!(!warned(shorter), "it runs as before");
+    assert!(warned(Strip {
+        width: 30.0,
+        ..base
+    }));
+    assert!(warned(Strip {
+        from: at(10.5, Y + 2.0),
+        to: at(630.5, Y + 2.0),
+        ..base
+    }));
+    assert!(warned(turned));
     let image = lamp(&[], 0.0, &mut Noise::new(1));
     let part = Spectrum {
         line: Some(across),
@@ -287,7 +393,7 @@ fn numbers_from_a_file_are_checked() {
     session.set_part(KEY, "", &good).unwrap();
     assert_eq!(part(&session), good);
     type Harm = fn(&mut Spectrum);
-    let harms: [Harm; 13] = [
+    let harms: [Harm; 14] = [
         |s| s.line = None,
         |s| s.known = vec![s.known[0]; 13],
         |s| s.known[0].wavelength = -1.0,
@@ -298,6 +404,7 @@ fn numbers_from_a_file_are_checked() {
         |s| s.known[0].spot.at.y = 1e9,
         |s| s.known[0].spot.error = -0.1,
         |s| s.known[0].spot.error = 1e9,
+        |s| s.known[0].spot.width = 0.0,
         |s| s.line.as_mut().unwrap().width = 0.0,
         |s| s.line.as_mut().unwrap().width = 1e6,
         |s| s.line.as_mut().unwrap().to.x = 1e6,

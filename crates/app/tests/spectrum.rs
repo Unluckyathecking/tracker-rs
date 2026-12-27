@@ -186,8 +186,9 @@ fn a_lamp_is_measured_with_the_mouse_at_every_size_and_look() {
         press(&mut person, "434.05 nm violet");
         assert!(person.sees("One more is needed for a scale"));
         mark(&mut person, 656.28);
+        // Nothing checks a scale through two lines, so there is no ±.
         let told = peak(&person, 3).unwrap();
-        is_helium(&told);
+        assert_eq!(told, "about 588 nm, uncertainty not known");
         assert!(person.sees("Two marks cannot show"), "{:?}", texts(&person));
 
         // A third one shows how well they fit.
@@ -234,7 +235,7 @@ fn a_lamp_is_measured_with_the_keyboard_alone() {
         go_to(&mut person, LINE.0, LINE.1);
         person.press(Key::Enter);
         wait_for_peaks(&mut person);
-        for (number, wavelength) in [(1, "434.05"), (4, "656,28")] {
+        for (number, wavelength) in [(1, "434.05"), (2, "486.13"), (4, "656,28")] {
             person.tab_to(&format!("Set the wavelength of peak {number}"));
             person.press(Key::Enter);
             // The box has the keyboard.
@@ -251,7 +252,7 @@ fn a_lamp_is_measured_with_the_keyboard_alone() {
         assert_ne!(person.session().project().tools, drawn);
         // The marks go with the lines of light, so the scale still holds.
         person.wait("the line to be read again", |p| {
-            peak(p, 3).is_some_and(|t| t.ends_with(" nm"))
+            peak(p, 3).is_some_and(|t| t.ends_with(" nm")) && p.sees("since these were marked")
         });
         is_helium(&peak(&person, 3).unwrap());
         person.press_with(Modifiers::COMMAND, Key::Z);
@@ -303,7 +304,7 @@ fn what_cannot_be_right_is_said() {
     let at = person.on_screen(Point::new(place(460.0), LINE.0.y));
     person.window.event(Event::PointerMoved(at));
     person.look();
-    assert!(person.sees("At the cross: 460") && person.sees("± "));
+    assert!(person.sees("At the cross: about 460 nm, uncertainty not known"));
     // Where there is no peak, as in a continuous spectrum, the hand decides.
     person.click_on_video(Point::new(place(540.0), LINE.0.y));
     person.type_text("540");
@@ -352,13 +353,19 @@ fn numbers_are_copied_and_saved_as_a_table() {
     mark(&mut person, 434.05);
     mark(&mut person, 656.28);
     let text = copied(&mut person);
+    let second = text.lines().nth(300).unwrap().split('\t').nth(1);
+    assert_eq!(second, Some("not known"), "with two lines");
+    mark(&mut person, 486.13);
+    let text = copied(&mut person);
     let head = text.lines().next().unwrap();
+    let half = text.lines().nth(300).unwrap().split('\t').nth(1).unwrap();
+    assert!(half.parse::<f64>().is_ok_and(|half| half > 0.0), "{half}");
     assert!(
         head.contains("nm") && head.contains('±') && head.contains("Brightness"),
         "{head}"
     );
     assert!(text.lines().count() > 500);
-    assert!(text.contains("434.05 nm, 656.28 nm"));
+    assert!(text.contains("434.05 nm, 486.13 nm, 656.28 nm"));
 
     press(&mut person, "Save as a table…");
     let question = person.question();
@@ -437,6 +444,7 @@ fn a_single_picture_is_read_and_kept_with_the_project() {
     person.drag_on_video(LINE.0, LINE.1);
     wait_for_peaks(&mut person);
     mark(&mut person, 434.05);
+    mark(&mut person, 486.13);
     mark(&mut person, 656.28);
     let told = peak(&person, 3).unwrap();
     let (value, half) = value(&told);

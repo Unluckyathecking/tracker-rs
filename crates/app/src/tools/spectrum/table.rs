@@ -14,10 +14,10 @@ pub fn table(seen: &Seen, which: &Which) -> Option<Table> {
             let at = |distance: f64| {
                 let there = scaled.at(Measured::new(distance, 0.0))?;
                 let value = Value::measured(there.value)?;
-                Some(if there.beyond_marks {
-                    value.not_known()
-                } else {
+                Some(if there.is_judged {
                     value
+                } else {
+                    value.not_known()
                 })
             };
             let values = points.iter().map(|p| at(p.distance));
@@ -60,9 +60,15 @@ fn about_scale(seen: &Seen, which: &Which) -> String {
         Some(_) => "slightly bent",
         None => "straight",
     };
+    let sure = match known.len() {
+        2 => "The uncertainty is not known, as nothing checks a scale through two lines.",
+        _ => {
+            "The ± is that of the scale. It is not known beyond the outer known lines, where \
+             nothing checks the scale."
+        }
+    };
     let mut note = format!(
-        "Spectrum: a {shape} scale through the known lines {}. The ± is that of the scale. It is \
-         not known beyond the outer known lines, where nothing checks the scale.",
+        "Spectrum: a {shape} scale through the known lines {}. {sure}",
         known.join(", ")
     );
     if let Some(miss) = seen.scaled().and_then(|scaled| scaled.miss()) {
