@@ -91,6 +91,7 @@ mod column;
 mod energy;
 mod film;
 mod filtering;
+mod forces;
 mod frequencies;
 mod gaps;
 mod gradient;
@@ -99,6 +100,7 @@ mod moving_camera;
 mod own_curve;
 mod predict;
 mod protractor;
+mod relative;
 mod repeats;
 mod statistics;
 mod table;
@@ -123,6 +125,7 @@ pub fn all() -> Vec<Box<dyn Plugin>> {
         Box::<energy::Energy>::default(),
         Box::<film::SaveFilm>::default(),
         Box::<filtering::ChangePicture>::default(),
+        Box::<forces::Forces>::default(),
         Box::<frequencies::Frequencies>::default(),
         Box::<gaps::Gaps>::default(),
         Box::<gradient::Gradient>::default(),
@@ -132,6 +135,7 @@ pub fn all() -> Vec<Box<dyn Plugin>> {
         Box::<moving_camera::MovingCamera>::default(),
         Box::<own_curve::OwnCurve>::default(),
         Box::<protractor::Protractor>::default(),
+        Box::<relative::RelativeMotion>::default(),
         Box::<repeats::RepeatRuns>::default(),
         Box::<statistics::Statistics>::default(),
         Box::<table::DataTable>::default(),
