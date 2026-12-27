@@ -17,9 +17,14 @@ const MOST_LISTED: usize = 20;
 const APART: &str = "The two sides do not meet here, so the mark may be in the wrong place, or the \
      place of the object jumps.";
 
-const RANGE: &str = "The ± is a 95 % range. It takes the bounce to be over in an instant, and the \
-     motion on each side to be smooth right up to it. If the object was pressed against something \
-     for longer than a frame, mark the bounce in a frame where they touch.";
+const RANGE: &str = "The ± is a 95 % range. It takes the motion on each side to be smooth right up \
+     to the bounce. If you mark it between two frames, it also takes the bounce to be over in an \
+     instant. A ball that touches the ground for 10 ms can have speeds 0.05 m/s further out. If \
+     you mark it in a frame, it may have lasted a while, so the ± is larger.";
+
+const INSIDE: &str = "There are points between these frames now. They get no speed, as nobody can \
+     tell which side they are on. If you can see between which of them the bounce was, remove this \
+     bounce and mark it there. The ± gets smaller.";
 
 const CURVES: &str = "Speeds, accelerations and curves now use one side of a bounce at a time. A \
      curve takes the side with the most points, until you drag its ends on the graph.";
@@ -76,6 +81,9 @@ impl Bounces {
         if bounce.is_apart {
             warn(ui, APART);
         }
+        if bounce.inside > 1 {
+            ui.label(INSIDE);
+        }
         for line in model::lines(session, bounce) {
             ui.label(line);
         }
@@ -95,11 +103,11 @@ impl Bounces {
         let old = old.and_then(|old| object.bounces.iter().position(|other| *other == old));
         let (title, button) = match old {
             Some(k) => (
-                format!("Bounce {} may belong {place}", k + 1),
+                format!("Does bounce {} belong {place}?", k + 1),
                 format!("Move bounce {} there", k + 1),
             ),
             None => (
-                format!("Perhaps {place}"),
+                format!("Was there a bounce or a knock {place}?"),
                 format!("Accept frames {} and {}", bounce.before, bounce.after),
             ),
         };

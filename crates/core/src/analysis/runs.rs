@@ -4,9 +4,11 @@ use super::smear::{Smear, smears};
 use super::{LeftOut, Row, click_error};
 use crate::calibration::Mapping;
 use crate::geom::Cov2;
-use crate::kinematics::{Errors, Moment, NOISE_WINDOW, Sample, Track, Vector, is_usable};
+use crate::kinematics::{
+    Errors, MIN_WINDOW, Moment, NOISE_WINDOW, Sample, Track, Vector, is_usable,
+};
 use crate::measure::is_in_view;
-use crate::project::{Bounce, Mark, Project, TrackedObject, part_of};
+use crate::project::{Bounce, Mark, Project, TrackedObject, is_inside, part_of};
 use std::collections::BTreeMap;
 
 /// The scatter of this many points in a row shows how good tracking or clicking was.
@@ -123,7 +125,10 @@ fn own_errors(marks: &[(usize, Mark)], click: f64, bounces: &[Bounce]) -> Vec<(M
     let mut pieces: BTreeMap<(u32, usize), usize> = BTreeMap::new();
     for (frame, run) in marks.iter().filter_map(|(f, m)| Some((*f, m.run?))) {
         *sizes.entry(run).or_default() += 1;
-        *pieces.entry((run, part_of(bounces, frame))).or_default() += 1;
+        let part = part_of(bounces, frame);
+        if !is_inside(part) {
+            *pieces.entry((run, part)).or_default() += 1;
+        }
     }
     let short = pieces.values().all(|n| *n < ENOUGH);
     // The latest error seen in each run, going backwards.
@@ -179,7 +184,8 @@ fn times(cov: Cov2, k: f64) -> Cov2 {
     }
 }
 
-/// The points of one run on one side of any bounce, in order of time.
+/// The points of one run on one side of any bounce, in order of time, or one point between the
+/// sides.
 struct Piece<'a> {
     part: usize,
     points: Vec<&'a Point>,
@@ -209,6 +215,12 @@ impl<'a> Motion<'a> {
         }
     }
 
+    /// Whether a part of the motion has a curve anywhere.
+    pub fn has_curve(&self, part: usize) -> bool {
+        let mut pieces = self.pieces.iter();
+        pieces.any(|piece| piece.part == part && piece.points.len() >= MIN_WINDOW)
+    }
+
     /// The motion at a moment that no point has, by the points of one part of the motion that
     /// are nearest to it, with the last or the first of those. None if there are too few, or
     /// if they are too far away.
@@ -235,17 +247,21 @@ pub(super) fn motions<'a>(
     object: &TrackedObject,
     points: &'a [Point],
 ) -> [Motion<'a>; 2] {
-    /// The run and the part that points are in, and the points.
-    type Found<'a> = ((Option<u32>, usize), Vec<&'a Point>);
-    let mut pieces: BTreeMap<(Option<u32>, usize), Vec<&Point>> = BTreeMap::new();
+    /// The run and the part that points are in, and the frame of one that is alone.
+    type Place = (Option<u32>, usize, Option<usize>);
+    type Found<'a> = (Place, Vec<&'a Point>);
+    let mut pieces: BTreeMap<Place, Vec<&Point>> = BTreeMap::new();
     for point in points {
         let part = part_of(&object.bounces, point.frame);
-        pieces.entry((point.run, part)).or_default().push(point);
+        // No curve goes through the points between the sides, so each is by itself.
+        let alone = is_inside(part).then_some(point.frame);
+        let place = (point.run, part, alone);
+        pieces.entry(place).or_default().push(point);
     }
     let (by_hand, followed): (Vec<_>, Vec<_>) =
-        pieces.into_iter().partition(|((run, _), _)| run.is_none());
+        pieces.into_iter().partition(|((run, ..), _)| run.is_none());
     let motion = |pieces: Vec<Found<'a>>, is_followed| {
-        let piece = |((_, part), points)| Piece { part, points };
+        let piece = |((_, part, _), points)| Piece { part, points };
         let pieces = pieces.into_iter().map(piece).collect();
         Motion::new(pieces, is_followed, project.window)
     };

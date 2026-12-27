@@ -10,8 +10,8 @@ mod same;
 mod to_check;
 mod write;
 
-pub(crate) use bounce::part_of;
 pub use bounce::{Bounce, MOST_BOUNCES};
+pub(crate) use bounce::{is_inside, part_of};
 pub(crate) use check::cleaned;
 pub use check::{LONGEST, quoted};
 pub use file::ProjectError;

@@ -28,14 +28,26 @@ pub struct AtBounce {
     pub time: Option<Measured>,
     /// The velocity just before and just after, with the whole of its uncertainty. None for a
     /// side with too few points near the bounce.
-    pub before: Option<Vector>,
-    pub after: Option<Vector>,
+    pub before: Result<Vector, NoSpeed>,
+    pub after: Result<Vector, NoSpeed>,
     /// The vertical speed after a vertical bounce over that before it. The error of a scale
     /// that is one length cancels in it.
     pub ratio: Result<Measured, NoRatio>,
     /// The curves of both sides are not in one place at any time between the two frames, so
     /// the mark may be in the wrong place.
     pub is_apart: bool,
+    /// Points between the two sides. With any, the object may have touched something for a
+    /// while, so the bounce could have been at any moment of the mark.
+    pub inside: usize,
+}
+
+/// Why there is no speed on a side of a bounce.
+#[derive(Clone, Copy, Debug, Error, PartialEq, Eq)]
+pub enum NoSpeed {
+    #[error("not known, with fewer than 3 points on that side.")]
+    TooFew,
+    #[error("not known, as the points on that side are too far from the bounce.")]
+    TooFar,
 }
 
 /// Why a bounce has no ratio of speeds.
@@ -64,6 +76,9 @@ pub(super) struct Found {
     pub mark: Bounce,
     time: Option<Measured>,
     sides: [Option<Side>; 2],
+    /// Whether each side has points enough for a speed, if not here.
+    has_curve: [bool; 2],
+    inside: usize,
     /// One moment serves both sides, so its error moves both.
     is_one_moment: bool,
     /// Time from the last frame before it to the first after it.
@@ -142,7 +157,9 @@ impl Found {
         let late = if self.is_one_moment {
             late(&after) - late(&before)
         } else {
-            late(&after).hypot(late(&before))
+            // The two moments can be any in the mark, and in the worst case both errors go
+            // the same way.
+            late(&after).abs() + late(&before).abs()
         };
         let error = own(&before).hypot(own(&after)).hypot(late);
         Ok(Measured::new(ratio, ratio * error))
@@ -185,6 +202,8 @@ fn at(
         mark,
         time: None,
         sides: [None, None],
+        has_curve: parts.map(|part| motions.iter().any(|motion| motion.has_curve(part))),
+        inside: 0,
         is_one_moment: true,
         lasts: 0.0,
         is_apart: false,
@@ -202,22 +221,22 @@ fn at(
     };
     let inside = points.partition_point(|p| p.frame <= mark.before)
         ..points.partition_point(|p| p.frame < mark.after);
-    if let [first, .., last] = &points[inside] {
-        // It touched something for a while, and each side ends at its own moment.
-        let spans = [(from, first.sample.time), (last.sample.time, to)];
+    if !inside.is_empty() {
+        // It may have touched something for a while, and nobody knows when that began or ended,
+        // so each side ends at any moment of the mark.
+        let (middle, late) = somewhere((from, to));
         let sides = [0, 1].map(|k| {
-            let (moment, late) = somewhere(spans[k]);
-            let ([_, velocity, acceleration], _) = side(k, moment)?;
+            let ([_, velocity, acceleration], _) = side(k, middle)?;
             Some(Side {
                 velocity,
                 acceleration,
                 late,
             })
         });
-        let (middle, late) = somewhere((from, to));
         return Found {
             time: Some(Measured::new(middle, late)),
             sides,
+            inside: inside.len(),
             is_one_moment: false,
             lasts: to - from,
             ..nothing
@@ -304,8 +323,8 @@ fn time_of(points: &[Point], frame: usize) -> Option<f64> {
 }
 
 impl Analysis {
-    /// What each marked bounce shows, in order. All of it assumes that the bounce took no
-    /// time, and that the object moved smoothly on each side right up to it.
+    /// What each marked bounce shows, in order. With no point between the two sides it assumes
+    /// that the bounce took no time. It always assumes the object moved smoothly on each side right up to it.
     pub fn bounces(&self) -> Vec<AtBounce> {
         let bounces = self.bounces.iter().enumerate();
         bounces.map(|(k, found)| self.at_bounce(k, found)).collect()
@@ -319,9 +338,11 @@ impl Analysis {
             Some(self.with_scale(own, 1, &self.marked.each(moved)?))
         };
         let side = |side: usize| {
-            Some(Vector {
-                x: speed(side, |v| v.x)?,
-                y: speed(side, |v| v.y)?,
+            let (x, y) = (speed(side, |v| v.x), speed(side, |v| v.y));
+            let velocity = x.zip(y).map(|(x, y)| Vector { x, y });
+            velocity.ok_or(match found.has_curve[side] {
+                true => NoSpeed::TooFar,
+                false => NoSpeed::TooFew,
             })
         };
         let ratio = found.ratio().and_then(|own| {
@@ -337,6 +358,7 @@ impl Analysis {
             after: side(1),
             ratio,
             is_apart: found.is_apart,
+            inside: found.inside,
         }
     }
 }

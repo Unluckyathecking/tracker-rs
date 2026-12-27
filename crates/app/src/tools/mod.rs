@@ -78,8 +78,8 @@
 //! [`Column::with_note`]: tracker_core::table::Column::with_note
 
 mod any_graph;
-mod bounces;
 mod arrows;
+mod bounces;
 mod camera;
 mod centre_of_mass;
 mod collisions;

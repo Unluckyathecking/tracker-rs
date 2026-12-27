@@ -4,7 +4,7 @@ mod bounced;
 
 use bounced::{Flight, G, analyse, clicked, followed, project, times};
 use serde_json::{Value, json};
-use tracker_core::analysis::{NoRatio, Quantity};
+use tracker_core::analysis::{NoRatio, NoSpeed, Quantity};
 use tracker_core::calibration::Scale;
 use tracker_core::export::csv;
 use tracker_core::fit::Model;
@@ -258,11 +258,9 @@ fn a_bounce_during_a_frame_or_over_several_leaves_those_frames_out() {
                 assert!(is_between, "frame {}", row.frame);
                 continue;
             };
-            assert!(!is_between || bounce.between().len() > 2);
-            if !is_between {
-                let truth = flight.at(times[row.frame]).1;
-                assert!((speed.y.value - truth.y).abs() < 1e-6, "{}", row.frame);
-            }
+            assert!(!is_between, "frame {}", row.frame);
+            let truth = flight.at(times[row.frame]).1;
+            assert!((speed.y.value - truth.y).abs() < 1e-6, "{}", row.frame);
         }
         let found = &analysis.bounces()[0];
         let (before, after) = (found.before.unwrap(), found.after.unwrap());
@@ -357,9 +355,13 @@ fn a_bounce_without_points_on_a_side_says_nothing_of_it() {
     let (_, _, mut project) = dropped(60.0, 60);
     project.objects[0].bounces = vec![Bounce::after(57), Bounce::after(900)];
     let bounces = analyse(&project).bounces();
-    assert!(bounces[0].before.is_some() && bounces[0].after.is_none());
+    assert!(bounces[0].before.is_ok());
+    assert_eq!(bounces[0].after, Err(NoSpeed::TooFew));
     assert_eq!(bounces[0].ratio, Err(NoRatio::OneSide));
-    assert_eq!((bounces[1].time, bounces[1].before), (None, None));
+    assert_eq!(
+        (bounces[1].time, bounces[1].before),
+        (None, Err(NoSpeed::TooFew))
+    );
     project.objects[0].marks.clear();
     assert_eq!(analyse(&project).bounces().len(), 2);
 }

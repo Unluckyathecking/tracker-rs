@@ -18,7 +18,7 @@ mod swing;
 mod table;
 mod zero;
 
-pub use bounces::{AtBounce, NoRatio};
+pub use bounces::{AtBounce, NoRatio, NoSpeed};
 pub use distance::{AboutLine, Distance, FARTHEST};
 pub use left_over::LeftOver;
 pub(crate) use notes::Weight;
@@ -29,7 +29,9 @@ use crate::calibration::{CalibrationError, Mapping};
 use crate::fit::{Curve, Datum, Doubt, Fit, FitError, Together, fit_runs_from};
 use crate::geom::{Cov2, Measured, Point};
 use crate::kinematics::{FOLLOWED_LINK, State, Vector, place_widening};
-use crate::project::{Axis, FitChoice, Mark, Project, Reason, TrackedObject, not_checked};
+use crate::project::{
+    Axis, FitChoice, Mark, Project, Reason, TrackedObject, is_inside, not_checked,
+};
 use crate::table::Tilt;
 use marked::Marked;
 pub use shared::Shift;
@@ -385,7 +387,8 @@ impl Analysis {
         for row in self.rows.iter().filter(is_in) {
             *sizes.entry(row.part).or_default() += 1;
         }
-        let largest = sizes.iter().rev().max_by_key(|(_, size)| **size);
+        let sides = sizes.iter().filter(|(part, _)| !is_inside(**part));
+        let largest = sides.rev().max_by_key(|(_, size)| **size);
         largest.map(|(part, _)| *part).filter(|_| sizes.len() > 1)
     }
 
@@ -396,6 +399,7 @@ impl Analysis {
         let is_in = |row: &&Row| {
             between.is_none_or(|times| row.is_within(times))
                 && part.is_none_or(|part| row.part == part)
+                && !is_inside(row.part)
         };
         let mut sizes: BTreeMap<Option<u32>, usize> = BTreeMap::new();
         for row in self.rows.iter().filter(is_in) {

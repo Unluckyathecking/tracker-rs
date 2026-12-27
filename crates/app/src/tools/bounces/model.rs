@@ -2,7 +2,7 @@
 
 use crate::model::Session;
 use crate::ui::unbroken;
-use tracker_core::analysis::{AtBounce, Proposal, Quantity};
+use tracker_core::analysis::{AtBounce, NoSpeed, Proposal, Quantity};
 use tracker_core::geom::Measured;
 use tracker_core::kinematics::Vector;
 use tracker_core::project::{Bounce, TrackedObject};
@@ -88,9 +88,9 @@ pub fn place(object: &TrackedObject, bounce: Bounce) -> String {
 /// Lines on one marked bounce, the main ones first.
 pub fn lines(session: &Session, bounce: &AtBounce) -> Vec<String> {
     let unit = Quantity::Speed.unit(&session.analysis().unit);
-    let speed = |when: &str, velocity: Option<Vector>| match velocity {
-        Some(v) => format!("Speed just {when}: {}", told(v.magnitude(), &unit)),
-        None => format!("Speed just {when}: not known, with fewer than 3 points on that side."),
+    let speed = |when: &str, velocity: Result<Vector, NoSpeed>| match velocity {
+        Ok(v) => format!("Speed just {when}: {}", told(v.magnitude(), &unit)),
+        Err(why) => format!("Speed just {when}: {why}"),
     };
     let ratio = match bounce.ratio {
         Ok(ratio) => format!("Speed after ÷ speed before = {}", told(ratio, "")),

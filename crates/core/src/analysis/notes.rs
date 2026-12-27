@@ -4,7 +4,7 @@ use super::runs::{ENOUGH, Point, Used, in_hundredths, is_wanted};
 use super::{Analysis, Quantity, Row, repeats};
 use crate::calibration::Scale;
 use crate::measure::Ruler;
-use crate::project::{Bounce, Project, TrackedObject, quoted};
+use crate::project::{Bounce, Project, TrackedObject, is_inside, quoted};
 use crate::table::{Decimal, Value};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -273,10 +273,9 @@ fn few_clicks(rows: &[Row]) -> Option<String> {
 }
 
 fn without_speed(rows: &[Row]) -> Option<String> {
-    let n = rows
-        .iter()
-        .filter(|row| row.state.velocity.is_none())
-        .count();
+    // Those between the sides of a bounce have none however many there are.
+    let sides = rows.iter().filter(|row| !is_inside(row.part));
+    let n = sides.filter(|row| row.state.velocity.is_none()).count();
     let is_parted = rows.iter().any(|row| row.part > 0);
     let one_side = if is_parted {
         " on one side of a bounce"

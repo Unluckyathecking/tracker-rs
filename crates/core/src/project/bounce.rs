@@ -55,6 +55,12 @@ pub(crate) fn part_of(bounces: &[Bounce], frame: usize) -> usize {
     begun + over
 }
 
+/// Whether a part is that between the two sides of a bounce. Nothing can be worked out from
+/// its points, as nobody knows which of them are before the bounce and which after it.
+pub(crate) fn is_inside(part: usize) -> bool {
+    part % 2 == 1
+}
+
 /// What is wrong with the bounces of an object, in words.
 pub(super) fn check(bounces: &[Bounce], frames: usize) -> Result<(), String> {
     super::check::need(
@@ -79,6 +85,8 @@ mod tests {
         let parts: Vec<usize> = (0..10).map(|frame| part_of(&bounces, frame)).collect();
         // One bounce lies between two frames, so nothing is in part 1.
         assert_eq!(parts, [0, 0, 0, 0, 2, 2, 2, 3, 4, 4]);
+        let inside: Vec<usize> = (0..10).filter(|frame| is_inside(parts[*frame])).collect();
+        assert_eq!(inside, [7]);
         assert_eq!(part_of(&[], 5), 0);
         assert_eq!(bounces[0].between().count(), 0);
         assert_eq!(bounces[1].between(), 7..8);

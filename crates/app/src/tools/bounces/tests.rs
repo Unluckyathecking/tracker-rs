@@ -125,3 +125,34 @@ fn no_word_for_another_tool_leads_here() {
         }
     }
 }
+
+#[test]
+fn points_in_a_marked_gap_are_counted() {
+    let mark = Bounce {
+        before: 27,
+        after: 32,
+    };
+    let inside = |frames: std::ops::Range<usize>| {
+        let mut session = bounced((0..28).chain(frames).chain(32..FRAMES));
+        session.mark_bounce(mark, None).unwrap();
+        session.analysis().bounces()[0].inside
+    };
+    assert_eq!([inside(28..28), inside(29..30), inside(28..32)], [0, 1, 4]);
+}
+
+#[test]
+fn a_side_that_is_too_far_away_says_so() {
+    let mut session = bounced((0..FRAMES).filter(|n| !(20..32).contains(n)));
+    let mark = Bounce {
+        before: 19,
+        after: 32,
+    };
+    session.mark_bounce(mark, None).unwrap();
+    let bounce = &session.analysis().bounces()[0];
+    let lines = model::lines(&session, bounce);
+    assert!(lines[0].contains("too far from the bounce"), "{lines:?}");
+    session.undo();
+    session.mark_bounce(Bounce::after(1), None).unwrap();
+    let lines = model::lines(&session, &session.analysis().bounces()[0]);
+    assert!(lines[0].contains("fewer than 3 points"), "{lines:?}");
+}

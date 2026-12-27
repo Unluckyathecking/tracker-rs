@@ -213,7 +213,7 @@ fn a_mark_that_is_off_is_told_and_moved_as_one_step() {
     session.show(30);
     person.look();
     person.click("Mark between frames 30 and 31");
-    assert!(person.sees("Bounce 1 may belong between frames 28 and 29"));
+    assert!(person.sees("Does bounce 1 belong between frames 28 and 29?"));
     person.click("Move bounce 1 there");
     assert_eq!(marks(&person), [MARK]);
     person.press_with(Modifiers::COMMAND, Key::Z);

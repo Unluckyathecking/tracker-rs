@@ -19,6 +19,9 @@ const LEAST_SIDE: usize = 4;
 const NUMBERS: usize = 6;
 /// Points that the object may be touching something in.
 const LONGEST: usize = 2;
+/// Seconds that it may last at most, if there are points in it. A push of a hand takes longer,
+/// and with few frames it could be over within as many points.
+const QUICK: f64 = 0.06;
 /// How rarely chance alone may make two parabolas fit so much better.
 const BY_CHANCE: f64 = 1e-4;
 /// A bounce between two points is taken over a longer one, unless that fits this much better.
@@ -236,6 +239,9 @@ impl<'a> Search<'a> {
     fn between(&self, k: usize, within: usize) -> Option<Match> {
         let next = k + 1 + within;
         let last = self.points.get(next)?;
+        if within > 0 && last.sample.time - self.points[k].sample.time > QUICK {
+            return None;
+        }
         // Nothing marked or found already may lie in between.
         if self.parts[k] != self.parts[next] {
             return None;

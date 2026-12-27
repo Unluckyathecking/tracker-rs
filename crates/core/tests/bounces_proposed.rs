@@ -60,8 +60,16 @@ fn most_bounces_are_proposed() {
 
 type Path = fn(f64) -> Point;
 
+/// How high something is that is pushed up evenly for a while from 0.3 s on, and then flies.
+fn pushed(t: f64, lasts: f64, speed: f64) -> f64 {
+    let since = (t - 0.3).max(0.0);
+    let push = since.min(lasts);
+    let free = since - push;
+    speed / lasts * push * push / 2.0 + speed * free - G * free * free / 2.0
+}
+
 /// Smooth motions, some of them quick for the frames, and none with a bounce.
-const SMOOTH: [(&str, Path); 7] = [
+const SMOOTH: [(&str, Path); 9] = [
     ("throw", |t| {
         Point::new(0.3 * t, 0.5 + 4.0 * t - G * t * t / 2.0)
     }),
@@ -83,6 +91,8 @@ const SMOOTH: [(&str, Path); 7] = [
         let fell = (t - 0.5).max(0.0);
         Point::new(1.0, 1.9 - G * fell * fell / 2.0)
     }),
+    ("push", |t| Point::new(1.0, 0.3 + pushed(t, 0.15, 4.0))),
+    ("quick push", |t| Point::new(1.0, 0.3 + pushed(t, 0.1, 3.0))),
     ("at rest", |_| Point::new(1.0, 1.0)),
 ];
 
@@ -120,7 +130,10 @@ fn smooth_motions_are_left_alone() {
             println!(
                 "PASSMARK {name} at {rate} a second, link {link}: {count} of {CLIPS} clips with a false bounce"
             );
-            assert!(count <= CLIPS / 20, "{name} {rate} {link}: {count}");
+            // Three rough points within a push look the same as a knock.
+            if is_followed || name != "quick push" {
+                assert!(count <= CLIPS / 20, "{name} {rate} {link}: {count}");
+            }
         }
     }
 }
