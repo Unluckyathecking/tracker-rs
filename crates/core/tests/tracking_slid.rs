@@ -269,7 +269,7 @@ fn lit(mut image: Yuv, light: f64) -> Yuv {
 /// much as something else there would.
 #[test]
 fn a_change_of_light_is_no_reason_to_give_up() {
-    let lights = [1.0, 0.7, 1.05, 0.65, 1.0, 1.4, 1.4];
+    let lights = [1.0, 0.7, 1.05, 0.65, 1.0, 1.4, 1.4, 0.9];
     let near = |name: &str, found: Result<Point, _>, true_place: Point, radius: f64| {
         let place = found.unwrap_or_else(|why: tracker_core::track::Miss| panic!("{name}: {why}"));
         assert!(place.distance(true_place) < NEAR * radius, "{name}");
@@ -307,6 +307,43 @@ fn a_change_of_light_is_no_reason_to_give_up() {
             let true_place = slide.at(k as f64) + off;
             let name = format!("block {seed}, {k}");
             near(&name, found.map(|mark| mark.pixel), true_place, radius);
+        }
+    }
+}
+
+/// Light from a lamp on the right, and the bands that a rolling shutter makes of a flicker.
+#[test]
+fn uneven_light_is_no_reason_to_give_up() {
+    let scene = Scene {
+        ball: [100.0, 128.0, 128.0],
+        marking: [100.0, 128.0, 128.0],
+        background: [130.0, 128.0, 128.0],
+        noise: 2.0,
+        ..Scene::default()
+    };
+    let centre = Point::new(150.0, 150.0);
+    let from_right = |k: usize, x: f64, _: f64| 1.0 + 0.0006 * x * [0.0, 1.0, -1.0][k % 3];
+    let bands = |k: usize, _: f64, y: f64| 1.0 + 0.12 * (TAU * (y / 250.0 - 0.37 * k as f64)).sin();
+    type Light<'a> = &'a dyn Fn(usize, f64, f64) -> f64;
+    let lights: [(&str, Light); 2] = [("from the right", &from_right), ("bands", &bands)];
+    for (name, light) in lights {
+        let picture = |k: usize| {
+            let mut image = scene.render(Pose { centre, angle: 0.0 }, k as u64);
+            for n in 0..image.width * image.height {
+                let light = light(k, (n % image.width) as f64, (n / image.width) as f64);
+                image.data[n] = (f64::from(image.data[n]) * light).round().min(255.0) as u8;
+            }
+            image
+        };
+        let object = Object::sized(&picture(0), centre, scene.radius);
+        let mut tracker = Tracker::new(&picture(0), object, 0.0).unwrap();
+        for k in 1..12 {
+            let fix = tracker.step(picture(k), k as f64 / 30.0);
+            let fix = fix.unwrap_or_else(|why| panic!("{name}, {k}: {why}"));
+            assert!(
+                fix.centre.distance(centre) < NEAR * scene.radius,
+                "{name}, {k}"
+            );
         }
     }
 }
