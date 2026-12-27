@@ -49,6 +49,7 @@ pub use chart::{is_clear_of_ends, number as number_on_axis, steps};
 pub use dots::points;
 pub use lines::dashed;
 pub use looks::colour as object_colour;
+pub use objects::short_name;
 pub use on_graph::GraphCanvas;
 pub use plugin::{CallBack, GraphLine, Plugin, Touch};
 pub use remarks::{Headline, say};

@@ -412,3 +412,42 @@ fn ten_thousand_rows_can_be_chosen_and_changed() {
     });
     timed("drawing it again", &mut || window.run_steps(1));
 }
+
+/// With several objects the menu and the forms say which is meant, however long its name is.
+#[test]
+fn a_long_name_fits_in_the_menu_and_the_forms() {
+    let size = vec2(300.0, 320.0);
+    let mut window = window(throw(&TEN, &["W".repeat(200).as_str(), "Ball"]), size);
+    let fits = |window: &Harness<'_, _>, start: &str| {
+        let starts = |node: &AccessKitNode<'_>| {
+            let words = node.label().or_else(|| node.value());
+            words.is_some_and(|words| words.starts_with(start))
+        };
+        let rects: Vec<_> = window.query_all_by(starts).map(|n| n.rect()).collect();
+        assert!(!rects.is_empty(), "{start}");
+        for rect in rects {
+            assert!(
+                rect.left() >= 0.0 && rect.right() <= size.x,
+                "{start} {rect:?}"
+            );
+        }
+    };
+    window.key_press_modifiers(Modifiers::COMMAND, Key::A);
+    window.run_steps(2);
+    window.get_by_label("Edit").click();
+    window.run_steps(4);
+    for start in [
+        "Move 10 points of W",
+        "Leave out 9 points of W",
+        "Delete 10 points of W",
+    ] {
+        fits(&window, start);
+    }
+    let is_delete = |node: &AccessKitNode<'_>| {
+        node.role() == Role::Button && node.label().is_some_and(|l| l.starts_with("Delete 10"))
+    };
+    window.get_by(is_delete).click();
+    window.run_steps(4);
+    window.get_by_label("Cancel");
+    fits(&window, "Delete 10 points of W");
+}

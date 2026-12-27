@@ -2,6 +2,7 @@
 //! in the rows chosen. The table itself says which frames that is about.
 
 use crate::model::{Among, Placing, Session, tidy_unit};
+use crate::ui::short_name;
 use crate::ui::theme::palette;
 use crate::ui::{is_meant, main_button};
 use eframe::egui::{
@@ -244,7 +245,7 @@ fn item(ui: &mut Ui, is_on: bool, face: String) -> Response {
 /// " of Ball", if there are others.
 fn of_object(session: &Session) -> String {
     match session.has_several() {
-        true => format!(" of {}", session.object().name),
+        true => format!(" of {}", short_name(&session.object().name)),
         false => String::new(),
     }
 }
