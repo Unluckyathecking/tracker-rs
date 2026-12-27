@@ -138,3 +138,41 @@ impl Circle {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::geom::{Cov2, Point};
+    use crate::synth::Slide;
+
+    /// In films of a book at rest, a small circle slid along it and was taken for the object.
+    #[test]
+    fn a_circle_that_has_slid_says_nothing_against_the_rectangle() {
+        let slide = Slide::new(1000);
+        let image = slide.picture(0);
+        let (off, radius) = slide.drag;
+        let object = Object::sized(&image, slide.at(0.0) + off, radius);
+        let block = Block::around(&image, &object).expect("a rectangle");
+        let at = |moved: f64| {
+            Ok(Fix {
+                centre: object.centre + Point::new(moved * object.radius, 0.0),
+                cov: Cov2::default(),
+                score: 1.0,
+                angle: 0.0,
+                size: 1.0,
+            })
+        };
+        let is_circle = |has_slid| {
+            let circle = Circle {
+                tracker: Tracker::new(&image, object, 0.0).unwrap(),
+                object,
+                block,
+                has_slid,
+            };
+            let meant = circle.compare(&image, &at(0.0), &at(0.5));
+            matches!(meant, Meant::Circle)
+        };
+        assert!(is_circle(false));
+        assert!(!is_circle(true));
+    }
+}
