@@ -53,7 +53,7 @@ Each module may use those above it in this table, and none below it.
 
 [`modules.rs`](../crates/core/tests/modules.rs) checks this order, that of the window's modules, and which crate uses which. It allows no exceptions.
 
-Not all of this can be reached yet. Neither the window nor the command uses `sequence`. Only the window uses `custom`, `filters`, `light` and `spectrum`, and nothing tracks through `filters`. Of `light`, wavelengths and lamps are not used. Of `bodies`, vectors are not used: the arrows tool takes its numbers from `analysis`, so that their ± is that of the graph, and its tests hold them against `bodies::vectors`. A project can hold marks along a ruler, but nothing in the window or the command sets them. The exports they offer are those in two lists: `export::FORMATS` for the table (CSV and .xlsx) and `export::PICTURES` for the graph (PNG and SVG). The workbook has no graph yet.
+Not all of this can be reached yet. Only the window uses `custom`, `filters`, `light` and `spectrum`, and nothing tracks through `filters`. Of `light`, wavelengths and lamps are not used. Of `bodies`, vectors are not used: the arrows tool takes its numbers from `analysis`, so that their ± is that of the graph, and its tests hold them against `bodies::vectors`. A project can hold marks along a ruler, but nothing in the window or the command sets them. The exports they offer are those in two lists: `export::FORMATS` for the table (CSV and .xlsx) and `export::PICTURES` for the graph (PNG and SVG). The workbook has no graph yet.
 
 The core must also build for a browser, which has no threads, files or other programs. `video` leaves out the parts that need them there, and takes pictures through `video::Feed` instead.
 
@@ -76,7 +76,7 @@ The core must also build for a browser, which has no threads, files or other pro
 
 ## From clip to graph
 
-1. `Video::open` reads the size and every frame's own time. `Video::frames` gives the pictures in order.
+1. `Video::open` reads the size and every frame's own time. `Video::frames` gives the pictures in order. `Video::open_pictures` does the same for numbered pictures, in the order of `sequence`. Their times only count them, and `Project::has_times` says no until the user has typed one.
 2. `Object::guess` in `track` finds what a click could mean.
 3. `follow::Run` takes the pictures one by one. `Tracker::step` finds the object in each and gives a `Fix`, which is a place with an uncertainty, or a `Miss`, which says why there is none.
 4. Each place becomes a `Mark` in the project, in pixels of the video. So does a place marked by hand. Only marks and settings are saved, so all that follows is worked out afresh.

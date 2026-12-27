@@ -44,7 +44,8 @@ The numbers give the order, not dates. "1" means version 1. Some parts of later 
 | A start time that you type | 1.2 | No | Set from the timeline |
 | Play speed, looping, jump to a frame or time, zoom | 1.2 | Yes | In the box that the clock opens, and with the wheel or keys on the picture |
 | Several clips open in tabs, with tracks copied between them | 1.9 | No | Same idea |
-| Numbered images, zipped images, pasted pictures, adding or removing frames | 1.7 | No | Opened like a clip |
+| Numbered images | 1.7 | Yes | Opened like a clip, once the time between them is typed. One alone opens for measuring |
+| Zipped images, pasted pictures, adding or removing frames | 1.7 | No | Opened like a clip |
 | Webcam recording (not confirmed on a public page) | 1.7 | No | Record, then carry on as with any clip |
 | Opening a clip or project from a web address | 1.9 | No | Part of the library |
 

@@ -67,7 +67,7 @@ The aim is to do everything Tracker can. [FEATURES.md](FEATURES.md) lists each p
 2. The rest of the small, common tools: more choices for exports, a packaged Linux app.
 3. The rest of motion models, then sums of vectors.
 4. Moving cameras, then many objects at once.
-5. Tracking through video filters, then image sequences and webcam.
+5. Tracking through video filters, then webcam. Numbered pictures can be opened.
 6. Spectroscopy.
 7. The library, lesson pages and languages.
 
@@ -134,6 +134,7 @@ Speed is measured against the current version, stage by stage, on the same clips
 
 - With ffmpeg 4.4, clips stored as mirrored show the wrong way round. The version the installers bring must not have this fault.
 - One camera sees one plane. Something nearer the camera than the scale by a fraction `d` of the camera distance reads about `d` too large.
+- Numbered pictures carry no times, so every time and speed is as right as the number that was typed for them. A missing number is taken for a missing picture.
 - Rolling shutters time each row of the sensor differently. Fast motion along the readout direction is slightly stretched or squeezed.
 - Error bars cover image noise and tracking, not a wrong scale length.
 - Several marks along one ruler can correct a bulging lens and allow for a camera tilted along the ruler. They cannot show a camera turned sideways, a ruler that is nearer or further than the motion, a ruler that leaned towards or away from the camera, filmed from far away with 3 times zoom or more, or a first or last mark that is a few pixels out of place. The ± assumes that the camera was square on sideways to within 3 degrees, as one standard error. That is an assumption, not a measurement.
