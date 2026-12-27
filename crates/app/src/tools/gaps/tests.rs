@@ -683,3 +683,19 @@ fn intervals_hold_for_places_that_are_off_together() {
         held.check_followed(&format!("estimates in a gap with a link of {link}"));
     }
 }
+
+/// Every tenth frame is a rhythm and no hole, and one more or less is no hole either.
+#[test]
+fn only_a_break_in_the_rhythm_of_marking_by_hand_is_a_hole() {
+    let holes = |frames: &[usize]| {
+        let put = |n: &usize| (*n, Mark::by_hand(*n as f64 / 60.0, place(*n), 12.0));
+        super::model::passed_over(&with(ball(frames.iter().map(put))))
+    };
+    assert!(holes(&[0, 10, 20, 30]).is_empty());
+    assert!(holes(&[0, 10, 21, 30]).is_empty());
+    assert!(holes(&[0]).is_empty());
+    assert!(holes(&[]).is_empty());
+    assert_eq!(holes(&[0, 1, 2, 4, 5]), [(3, 3)]);
+    assert_eq!(holes(&[0, 1, 9]), [(2, 8)]);
+    assert_eq!(holes(&[0, 5, 10, 25, 30]), [(15, 20)]);
+}

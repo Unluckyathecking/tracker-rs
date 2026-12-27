@@ -17,6 +17,10 @@ const NOT_USED: &str = "No speed, curve, average or count uses estimates. A save
 
 const PASSED_OVER: &str = "Frames that you passed over while placing points by hand do not count.";
 
+const LEFT: &str = "You passed over these frames while placing points by hand, so the graph has a \
+     hole here. If you can see the object, press Done after going there, and add points. Gaps \
+     between points placed by hand are not estimated.";
+
 const RANGE: &str = "The ± is a 95 % range if the motion was smooth. It does not allow for a bounce \
      or a push in the gap.";
 
@@ -116,6 +120,23 @@ fn warn(ui: &mut Ui, text: &str) {
     ui.label(RichText::new(text).color(palette(ui).on_alert));
 }
 
+/// The holes that the user has left, with a way to each.
+fn left_by_hand(ui: &mut Ui, session: &mut Session, all: &[(usize, usize)]) {
+    ui.label(LEFT);
+    for (first, last) in all.iter().take(MOST_GAPS) {
+        let name = match first == last {
+            true => format!("Frame {first}"),
+            false => format!("Frames {first} to {last}"),
+        };
+        ui.label(RichText::new(name).strong());
+        if ui.button(format!("Go to frame {first}")).clicked() {
+            session.pause();
+            session.show(*first);
+        }
+    }
+    ui.add_space(8.0);
+}
+
 fn estimated(ui: &mut Ui, session: &Session, found: &Found) {
     if found.is_doubtful {
         warn(ui, &found.warning);
@@ -197,6 +218,11 @@ impl Plugin for Gaps {
     fn panel(&mut self, ui: &mut Ui, session: &mut Session) {
         self.look(session);
         let gaps = model::gaps(session);
+        let passed_over = model::passed_over(session);
+        if gaps.is_empty() && !passed_over.is_empty() {
+            left_by_hand(ui, session, &passed_over);
+            return;
+        }
         if gaps.is_empty() {
             ui.label("No points are missing between the first one and the last.");
             if session.analysis().rows.iter().any(|row| row.by_hand) {
@@ -219,6 +245,9 @@ impl Plugin for Gaps {
                 "Only the first {MOST_GAPS} of {} gaps are listed.",
                 gaps.len()
             ));
+        }
+        if !passed_over.is_empty() {
+            left_by_hand(ui, session, &passed_over);
         }
         if is_low {
             self.graph(ui, session, &gaps, 140.0);

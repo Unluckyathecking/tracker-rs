@@ -163,6 +163,21 @@ fn between(session: &Session, a: &Row, b: &Row) -> Option<Gap> {
     })
 }
 
+/// Frames between two points placed by hand, where they are much further apart than most. The graph
+/// has a hole there, though nothing looked for the object in it. The first and the last frame.
+pub fn passed_over(session: &Session) -> Vec<(usize, usize)> {
+    let rows = session.analysis().rows.windows(2);
+    let by_hand = rows.filter(|pair| pair.iter().all(|row| row.by_hand));
+    let pairs: Vec<(usize, usize)> = by_hand.map(|p| (p[0].frame, p[1].frame)).collect();
+    let mut apart: Vec<usize> = pairs.iter().map(|(a, b)| b - a).collect();
+    apart.sort_unstable();
+    let Some(usual) = apart.get(apart.len().saturating_sub(1) / 2).copied() else {
+        return Vec::new();
+    };
+    let wide = pairs.into_iter().filter(|(a, b)| 2 * (b - a) > 3 * usual);
+    wide.map(|(a, b)| (a + usual, b - usual)).collect()
+}
+
 /// The first and the last of them.
 fn ends(mut frames: impl DoubleEndedIterator<Item = usize>) -> Option<(usize, usize)> {
     let first = frames.next()?;
