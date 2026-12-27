@@ -26,7 +26,8 @@ pub use distance::read_distance;
 pub use graph::{Dot, Graph, Kind, Way, quantity};
 pub use history::History;
 pub use job::{
-    Clip, Engine, Job, News, NoVideo, Opened, Picture, TableToSave, Version, Wanted, is_project,
+    Clip, Engine, Job, News, NoVideo, Opened, Picture, Placed, TableToSave, Version, Wanted,
+    is_project,
 };
 pub use left_behind::{Decision, LeftBehind, Unreadable};
 pub use length::Unit;
