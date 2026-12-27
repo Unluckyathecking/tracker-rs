@@ -2,7 +2,7 @@
 
 use super::axis::{Axis, Tick};
 use super::marks::{Shape, colour, colour_of_bars};
-use super::picture::Set;
+use super::picture::{Kind, Set, short};
 use super::words::{equation, escaped, fitted, paragraph, width, wrapped};
 use super::{FitValue, GraphError, NamedLine, Part, Picture, Point};
 use crate::table::{Decimal, Value, unit_text};
@@ -196,22 +196,28 @@ fn pieces(body: &mut String, group: &[Piece], mut y: f64) -> f64 {
 fn key(picture: &Picture) -> Vec<Vec<Piece>> {
     let mut sets: Vec<&Set> = picture.sets.iter().collect();
     sets.sort_by_key(|set| set.place);
-    let mut marks: Vec<Piece> = Vec::new();
+    let mut kinds: Vec<(Shape, usize, Kind)> = Vec::new();
     for set in &sets {
-        for (shape, words) in set.kinds() {
-            let look = match shape {
-                // It is the same for all of them.
-                Shape::ToCheck | Shape::Square if sets.len() > 1 && words != set.name => 0,
-                _ => set.look,
-            };
-            if !marks
-                .iter()
-                .any(|(_, told)| *told == words && sets.len() > 1)
-            {
-                marks.push((Sample::Mark(shape, look), words));
+        for (shape, kind) in set.kinds() {
+            let same = kinds.iter_mut().find_map(|(.., told)| {
+                let both = told.with(&kind)?;
+                Some((told, both))
+            });
+            match same {
+                Some((told, both)) => *told = both,
+                None => {
+                    // Those of any other kind look the same for all of them.
+                    let is_own = sets.len() == 1 || matches!(kind, Kind::Own(_));
+                    kinds.push((shape, if is_own { set.look } else { 0 }, kind));
+                }
             }
         }
     }
+    // After all the objects, as they are about any of them.
+    kinds.sort_by_key(|(.., kind)| !matches!(kind, Kind::Own(_)));
+    let marks = kinds.into_iter();
+    let marks = marks.map(|(shape, look, kind)| (Sample::Mark(shape, look), kind.words()));
+    let mut marks: Vec<Piece> = marks.collect();
     let mut values = Vec::new();
     if let Some(curve) = &picture.curve {
         marks.push((Sample::Line(LINE, None), curve.label.clone()));
@@ -229,8 +235,10 @@ fn key(picture: &Picture) -> Vec<Vec<Piece>> {
     let read = picture.part.iter().flat_map(|part| part.readings.iter());
     let read = read.enumerate().map(|(k, words)| match k {
         0 => {
-            let name = picture.name_on_top();
-            let of = name.map_or(String::new(), |name| format!("{name}: "));
+            let of = match picture.chosen.as_str() {
+                "" => String::new(),
+                name => format!("{}: ", short(name)),
+            };
             (Sample::Shade, format!("{of}{words}"))
         }
         _ => (Sample::Nothing, words.clone()),
@@ -273,7 +281,10 @@ fn lines_about(picture: &Picture) -> Vec<String> {
     }
     told.extend(about.notes.iter().map(String::as_str));
     let of_part = picture.part.iter().flat_map(|part| &part.warnings);
-    let is_new = |text: &&String| !told.iter().any(|told| told.contains(text.as_str()));
+    let is_new = |text: &&String| {
+        let mut others = told.iter().copied();
+        !others.any(|told| told.contains(text.as_str())) && !about.passed_over.contains(text)
+    };
     let of_part: Vec<&str> = of_part.filter(is_new).map(String::as_str).collect();
     told.splice(after_warnings..after_warnings, of_part);
 

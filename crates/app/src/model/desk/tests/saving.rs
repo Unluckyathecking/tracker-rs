@@ -84,7 +84,7 @@ fn a_name_asked_for_one_clip_is_not_for_the_next() {
         Request::AskWhereToSave,
         Request::AskWhereToSaveCopy,
         Request::AskWhereToPutTable(&FORMATS[0]),
-        Request::AskWhereToPutPicture(&PICTURES[0]),
+        Request::AskWhereToPutPicture(&PICTURES[0], 1),
     ] {
         desk.request(Request::AskWhatToOpen);
         desk.request(request);

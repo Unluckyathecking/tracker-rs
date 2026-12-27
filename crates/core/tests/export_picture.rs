@@ -362,3 +362,221 @@ fn nothing_to_draw_is_said() {
     let none = Picture::of_motion(&[(0, subject)], Quantity::Y, Decimal::Point);
     assert!(none.is_err());
 }
+
+/// As the window draws it, with this object chosen.
+fn with_chosen(project: &Project, chosen: usize, quantity: Quantity) -> Picture {
+    let analyses = analyses(project);
+    let mut subjects: Vec<_> = analyses.iter().zip(&project.objects).enumerate().collect();
+    subjects.sort_by_key(|(place, _)| *place == chosen);
+    let subjects = subjects.into_iter().map(|(place, (analysis, object))| {
+        let name = object.name.as_str();
+        let look = place;
+        (
+            place,
+            Subject {
+                name,
+                look,
+                analysis,
+            },
+        )
+    });
+    let subjects: Vec<_> = subjects.collect();
+    Picture::of_motion(&subjects, quantity, Decimal::Point).unwrap()
+}
+
+fn png(picture: &Picture) -> Vec<u8> {
+    let format = PictureFormat::of(Path::new("a.png")).unwrap();
+    (format.write)(picture).unwrap_or_else(|why| panic!("{why}"))
+}
+
+/// Followed at a size that makes it easy to follow the wrong thing.
+fn shrink(object: &mut TrackedObject) {
+    object.marks.values_mut().for_each(|mark| mark.radius = 5.0);
+}
+
+const DISTRUST: &str = "Check every place before you trust its ±";
+
+#[test]
+fn an_object_without_points_is_not_taken_for_another() {
+    let mut project = thrown(&["Ball", "Cart"], 40, 1.5);
+    // Followed for two frames from each of two clicks: enough for a line, not for a speed.
+    let marks = &mut project.objects[1].marks;
+    marks.retain(|frame, _| [0, 1, 20, 21].contains(frame));
+    for (frame, mark) in marks {
+        mark.run = Some(u32::from(*frame >= 20));
+    }
+    shrink(&mut project.objects[1]);
+    let analysis = analyses(&project).pop().unwrap();
+    let line = FitChoice {
+        model: Model::Line,
+        ..PARABOLA
+    };
+    let (fit, notes) = analysis.fit_with_notes(line).unwrap();
+    let picture = with_chosen(&project, 1, Quantity::Vy);
+    let of = (&analysis, line, Quantity::Vy);
+    let mut picture = picture.with_curve(of, &fit, &notes).unwrap();
+    picture.part = Some(Part {
+        between: (0.0, 0.1),
+        readings: vec!["Area = 1 m".into()],
+        warnings: Vec::new(),
+    });
+    let told = words(&svg(&picture));
+    for text in [
+        "fitted to the positions of Cart",
+        "Cart: Area = 1 m",
+        "Cart has no points on this graph.",
+        "Cart: This object is small",
+    ] {
+        assert!(told.contains(text), "{text}: {told}");
+    }
+}
+
+#[test]
+fn the_most_serious_of_all_the_objects_is_never_cut() {
+    let names = ["Ball", "Cart", "Bus", "Car", "Kite"];
+    let mut project = thrown(&names, 40, 1.5);
+    for (place, object) in project.objects.iter_mut().enumerate() {
+        // Each has a mild remark of its own.
+        object.left_out = (3..5 + place).collect();
+    }
+    shrink(&mut project.objects[4]);
+    let told = words(&svg(&with_chosen(&project, 0, Quantity::Y)));
+    let at = |text: &str| told.find(text).unwrap_or_else(|| panic!("{text}: {told}"));
+    assert!(
+        at("Kite: This object is small") < at("Ball: You left out 2 points"),
+        "{told}"
+    );
+    assert!(told.contains(DISTRUST));
+    assert!(told.contains("more remarks on these points"), "{told}");
+    // What a tool tells of the same points is left out only if it is there.
+    let mut picture = with_chosen(&project, 4, Quantity::Y);
+    let note = |start: &str| {
+        let notes = analyses(&project).pop().unwrap().notes;
+        notes
+            .into_iter()
+            .find(|note| note.starts_with(start))
+            .unwrap()
+    };
+    picture.part = Some(Part {
+        between: (0.0, 0.1),
+        readings: Vec::new(),
+        warnings: vec![
+            note("This object is small"),
+            "Only the tool knows this.".into(),
+        ],
+    });
+    let told = words(&svg(&picture));
+    assert_eq!(told.matches(DISTRUST).count(), 1, "{told}");
+    assert!(told.contains("Only the tool knows this."));
+}
+
+#[test]
+fn an_unlikely_filming_speed_is_told() {
+    let mut project = thrown(&["Ball", "Cart"], 40, 1.5);
+    for (speed, text) in [
+        (None, None),
+        (Some(240.0), None),
+        (
+            Some(10.0),
+            Some("The filming speed is slower than the clip plays"),
+        ),
+        (
+            Some(24_000.0),
+            Some("The filming speed is faster than most cameras"),
+        ),
+    ] {
+        project.filmed_at = speed;
+        let told = words(&svg(&picture(&project, Quantity::Y)));
+        assert_eq!(
+            told.matches("filming speed").count(),
+            text.map_or(0, |_| 1),
+            "{told}"
+        );
+        assert!(
+            text.is_none_or(|text| told.contains(&format!("Note: {text}"))),
+            "{told}"
+        );
+    }
+}
+
+#[test]
+fn a_name_in_any_script_does_not_stop_a_picture() {
+    let plain = thrown(&["Ball", "Cart"], 40, 1.5);
+    let plain = picture(&plain, Quantity::Y);
+    let marked = "stands for a character";
+    assert!(!words(&svg(&plain)).contains(marked));
+    for name in [
+        "落体",
+        "गेंद",
+        "🏀",
+        "👩\u{200d}🔬 ❤\u{fe0f}",
+        "🇬🇧",
+        "كرة",
+        "\u{e000}",
+    ] {
+        let project = thrown(&[name, "Cart"], 40, 1.5);
+        let picture = picture(&project, Quantity::Y);
+        assert!(png(&picture).len() > 10_000, "{name}");
+        let pixels = picture.pixels().unwrap();
+        assert!(pixels.width > 1000, "{name}");
+        // A drawing leaves it to the program that shows it.
+        let told = words(&svg(&picture));
+        assert!(told.contains(name) && !told.contains(marked), "{told}");
+    }
+}
+
+#[test]
+fn the_key_adds_up_and_keeps_objects_apart() {
+    let long = "The red ball that was thrown by the taller student in run";
+    let names = [1, 2, 3, 4, 5, 6].map(|n| format!("{long} {n}"));
+    let names: Vec<&str> = names.iter().map(String::as_str).collect();
+    let mut project = thrown(&names, 40, 1.5);
+    for object in &mut project.objects {
+        object.to_check = (30..33).collect();
+        object.was_lost = true;
+    }
+    let told = words(&svg(&picture(&project, Quantity::Y)));
+    assert!(
+        told.contains("To check (18)") && !told.contains("(3)"),
+        "{told}"
+    );
+    for n in 1..=6 {
+        assert!(told.contains(&format!("…ent in run {n}")), "{n}: {told}");
+    }
+    // Even two of one name are two.
+    let told = words(&svg(&picture(
+        &thrown(&["Ball", "Ball"], 40, 1.5),
+        Quantity::Y,
+    )));
+    assert_eq!(told.matches("Ball").count(), 2, "{told}");
+}
+
+#[test]
+fn a_warning_of_many_objects_is_told_once() {
+    let names: Vec<String> = (1..=20).map(|n| format!("Ball {n}")).collect();
+    let names: Vec<&str> = names.iter().map(String::as_str).collect();
+    let mut project = thrown(&names, 40, 1.5);
+    for object in &mut project.objects {
+        object.to_check = (30..33).collect();
+        object.was_lost = true;
+        shrink(object);
+    }
+    let all = picture(&project, Quantity::Y);
+    assert!(png(&all).len() > 10_000);
+    let told = words(&svg(&all));
+    assert!(told.contains("Warning: All objects: 60 places"), "{told}");
+    assert_eq!(told.matches(DISTRUST).count(), 1, "{told}");
+    // With one that it is not true of, it says of which.
+    project.objects[7].to_check.clear();
+    project.objects[7]
+        .marks
+        .values_mut()
+        .for_each(|mark| mark.radius = 14.0);
+    let told = words(&svg(&picture(&project, Quantity::Y)));
+    let who = "Ball 1, Ball 2 and 17 others: ";
+    assert!(told.contains(&format!("Warning: {who}57 places")), "{told}");
+    assert!(
+        told.contains(&format!("{who}This object is small")),
+        "{told}"
+    );
+}

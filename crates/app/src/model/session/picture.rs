@@ -59,15 +59,11 @@ impl Session {
         remarks: &[Remark],
     ) -> Option<Part> {
         let graph = self.graph();
-        let notes = &self.analysis().notes;
-        // The picture has a line on those already.
-        let own = remarks
-            .iter()
-            .filter(|remark| !notes.contains(&remark.text));
         Some(Part {
             between: (graph.time_of(first)?, graph.time_of(last)?),
             readings: readings.into_iter().collect(),
-            warnings: own.map(|remark| remark.text.clone()).collect(),
+            // It leaves out those that it tells anyway.
+            warnings: remarks.iter().map(|remark| remark.text.clone()).collect(),
         })
     }
 }

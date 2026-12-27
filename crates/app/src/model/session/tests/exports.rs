@@ -112,3 +112,16 @@ fn a_workbook_is_in_the_unit_that_was_typed() {
         assert!((told / (one * real) - 1.0).abs() < 1e-6, "{told} {unit}");
     }
 }
+
+/// Only the picture knows which of them it tells anyway.
+#[test]
+fn a_part_of_a_picture_keeps_every_remark() {
+    let session = finished();
+    let notes = session.analysis().notes.iter().cloned();
+    let remarks: Vec<_> = notes.map(Remark::warning).collect();
+    assert!(!remarks.is_empty());
+    let ends = [0, FRAMES - 1];
+    let part = session.part_of_picture(ends, [], &remarks).unwrap();
+    let texts: Vec<String> = remarks.into_iter().map(|remark| remark.text).collect();
+    assert_eq!(part.warnings, texts);
+}

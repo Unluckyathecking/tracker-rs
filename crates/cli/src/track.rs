@@ -124,6 +124,7 @@ pub fn run(options: &Options) -> Result<()> {
             )
         })
     };
+    report::notes(analysis.speed_doubt.as_slice());
     report::notes(&analysis.notes);
     if let Some(file) = &file {
         report::notes(&[analysis.about_uncertainties()]);

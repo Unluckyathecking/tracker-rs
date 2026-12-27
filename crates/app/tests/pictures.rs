@@ -55,7 +55,11 @@ fn every_kind_of_picture_is_near_the_graph_and_in_the_menu() {
                 }
                 person.click(&format!("{}…", format.name));
                 let question = person.question();
-                assert_eq!(question.request, Request::AskWhereToPutPicture(format));
+                let asked = match question.request {
+                    Request::AskWhereToPutPicture(asked, _) => Some(asked),
+                    _ => None,
+                };
+                assert_eq!(asked, Some(format));
                 let file = format!("{place}-{}.{}", size.x, format.ending);
                 person.answer(question, &folder.path().join(&file));
                 let notice = format!("Saved {file}");

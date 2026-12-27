@@ -44,7 +44,8 @@ pub enum Request {
     /// The same, for a copy beside the project's own file.
     AskWhereToSaveCopy,
     AskWhereToPutTable(&'static Format),
-    AskWhereToPutPicture(&'static PictureFormat),
+    /// For the picture that got this number when it was asked for.
+    AskWhereToPutPicture(&'static PictureFormat, u64),
     Quit,
 }
 
@@ -55,7 +56,7 @@ impl Request {
             Self::AskWhereToSave
             | Self::AskWhereToSaveCopy
             | Self::AskWhereToPutTable(_)
-            | Self::AskWhereToPutPicture(_) => true,
+            | Self::AskWhereToPutPicture(..) => true,
             Self::AskWhatToOpen | Self::AskForVideo | Self::AskForAnother | Self::Quit => false,
         }
     }
@@ -63,7 +64,7 @@ impl Request {
     /// Whether it asks where the work goes, and not only a table or a picture.
     pub fn asks_for_work(self) -> bool {
         match self {
-            Self::AskWhereToPutTable(_) | Self::AskWhereToPutPicture(_) => false,
+            Self::AskWhereToPutTable(_) | Self::AskWhereToPutPicture(..) => false,
             _ => self.is_to_save(),
         }
     }
@@ -101,8 +102,11 @@ pub struct Desk {
     /// Files handed over to be written that nothing has been heard of yet, first to
     /// last. A table or a picture has no version.
     writing: VecDeque<Option<Version>>,
-    /// The graph as it was when the user asked to save it, until its file has a name.
-    picture: Option<Box<Picture>>,
+    /// Graphs as they were when the user asked to save them, each with its number, until
+    /// their files have names.
+    pictures: Vec<(u64, Box<Picture>)>,
+    /// How many have been asked for.
+    asked_pictures: u64,
     /// The last save of the open clip, until it is done.
     last_save: Option<Saving>,
     /// Work whose name was refused, until it gets another or is given up. An older save

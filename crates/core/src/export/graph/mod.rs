@@ -145,6 +145,10 @@ pub enum GraphError {
     )]
     TooTall,
     #[error(
+        "There is too much writing around the graph for this kind of picture. Hide some of the objects, or save the graph as SVG instead."
+    )]
+    TooMuchToSay,
+    #[error(
         "The picture cannot show the character \"{0}\". Remove it, or save the graph as SVG instead."
     )]
     NoSuchLetter(char),
@@ -179,12 +183,16 @@ fn curve(graph: &Graph) -> Result<&[(f64, f64)], GraphError> {
 /// What to say beside a graph that shows places nobody has checked, whether or not its
 /// line uses them.
 pub(super) fn unchecked(table: &Table, graph: &Graph) -> Result<Option<String>, GraphError> {
-    Ok(about_unchecked(&points(table, graph)?, table.reason(), ""))
+    let points = points(table, graph)?;
+    Ok(about_unchecked(to_check(&points), table.reason(), ""))
+}
+
+fn to_check(points: &[Point]) -> usize {
+    points.iter().filter(|point| point.to_check).count()
 }
 
 /// `of` stands before it, such as `Ball: `.
-fn about_unchecked(points: &[Point], reason: Reason, of: &str) -> Option<String> {
-    let count = points.iter().filter(|point| point.to_check).count();
+fn about_unchecked(count: usize, reason: Reason, of: &str) -> Option<String> {
     let lost = match reason {
         Reason::Lost => ", near where the object was lost,",
         Reason::Fast | Reason::LostAndFast | Reason::Slid => "",

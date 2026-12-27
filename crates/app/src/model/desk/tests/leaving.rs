@@ -53,11 +53,11 @@ fn closing_waits_for_a_picture_still_being_written() {
     desk.ask_where_to_put(picture, &PICTURES[0]);
     assert_eq!(
         desk.take_requests(),
-        [Request::AskWhereToPutPicture(&PICTURES[0])]
+        [Request::AskWhereToPutPicture(&PICTURES[0], 1)]
     );
-    desk.save_picture_to("a.svg".into());
+    desk.save_picture_to(1, "a.svg".into());
     // There is one for each time it was asked for.
-    desk.save_picture_to("b.svg".into());
+    desk.save_picture_to(1, "b.svg".into());
     desk.exchange(&mut engine, &mut Pictures::default());
     let is_picture = |job: &&Job| matches!(job, Job::SavePicture { .. });
     assert_eq!(engine.jobs.iter().filter(is_picture).count(), 1);

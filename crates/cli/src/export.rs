@@ -43,6 +43,7 @@ pub fn run(options: &Options) -> Result<()> {
         "There are no positions to use for {}. Track it first.",
         quoted(&object.name)
     );
+    report::notes(analysis.speed_doubt.as_slice());
     report::notes(&analysis.notes);
     report::notes(&[analysis.about_uncertainties()]);
     let (curve, table) = match object.fit.map(|choice| report::curve(&analysis, choice)) {
@@ -60,25 +61,27 @@ pub fn run(options: &Options) -> Result<()> {
             (String::new(), analysis.table())
         }
     };
+    if let Some(file) = &file {
+        file.write(&table, &origin(&project, object))?;
+    }
     if let Some(picture) = &picture {
         let name = match project.objects.len() {
             1 => "",
             _ => &object.name,
         };
-        picture.write(&analysis, name, object.fit)?;
+        // The numbers are worth having without it.
+        let drawn = picture.write(&analysis, name, object.fit);
+        print(&curve)?;
+        return drawn;
     }
-    let Some(file) = file else {
-        if picture.is_some() {
-            return print(&curve);
-        }
+    if file.is_none() {
         // Only the table, so that it can go straight into another program.
         if !curve.is_empty() {
             note(curve.trim_end());
         }
         report::notes(&table.column_notes());
         return print(&report::piped(&table));
-    };
-    file.write(&table, &origin(&project, object))?;
+    }
     print(&curve)
 }
 

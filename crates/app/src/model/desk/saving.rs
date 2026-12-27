@@ -112,13 +112,19 @@ impl Desk {
 
     /// Ask where to save this picture of the graph.
     pub fn ask_where_to_put(&mut self, picture: Picture, format: &'static PictureFormat) {
-        self.picture = Some(Box::new(picture));
-        self.request(Request::AskWhereToPutPicture(format));
+        self.asked_pictures += 1;
+        let number = self.asked_pictures;
+        self.pictures.push((number, Box::new(picture)));
+        self.request(Request::AskWhereToPutPicture(format, number));
     }
 
-    /// Save that picture as the format that the name ends with, or else as the usual one.
-    pub fn save_picture_to(&mut self, to: PathBuf) {
-        if let Some(picture) = self.picture.take() {
+    /// Save the picture with this number as the format that the name ends with, or else as
+    /// the usual one.
+    pub fn save_picture_to(&mut self, number: u64, to: PathBuf) {
+        let place = self.pictures.iter().position(|(n, _)| *n == number);
+        let picture = place.map(|place| self.pictures.swap_remove(place).1);
+        self.forget_pictures();
+        if let Some(picture) = picture {
             let format = PictureFormat::of(&to).unwrap_or(&PICTURES[0]);
             self.jobs.push(Job::SavePicture {
                 picture,
@@ -127,6 +133,17 @@ impl Desk {
             });
             self.writing.push_back(None);
         }
+    }
+
+    /// There is one dialog at a time. Once it is answered, only those still to be asked
+    /// about can get a name.
+    fn forget_pictures(&mut self) {
+        let requests = &self.requests;
+        let is_to_ask = |number| {
+            let is_it = |request: &Request| matches!(request, Request::AskWhereToPutPicture(_, n) if *n == number);
+            requests.iter().any(is_it)
+        };
+        self.pictures.retain(|(number, _)| is_to_ask(*number));
     }
 
     /// Nothing was written, and this is why. A question about unsaved work stays open.
@@ -153,6 +170,7 @@ impl Desk {
 
     /// The user closed a file dialog without choosing.
     pub fn nothing_chosen(&mut self) {
+        self.forget_pictures();
         if self.has_to_ask_where() {
             return;
         }

@@ -115,3 +115,49 @@ fn a_picture_needs_a_name_of_its_own_that_says_what_to_draw() {
     let alone = [&EXPORT[..], &["--quantity", "y"]].concat();
     assert!(folder.fails(2, &alone).contains("--picture"));
 }
+
+#[test]
+fn a_table_is_written_though_the_picture_cannot_be() {
+    let folder = Folder::new("table without picture");
+    let mut project = made_up(&["Ball"]);
+    // Two marks give no acceleration to draw.
+    project.objects[0].marks.retain(|frame, _| *frame < 2);
+    folder.save("a", &project);
+    let more = ["--table", "a.csv", "--picture", "a.png", "--quantity", "ay"];
+    let said = folder.fails(1, &[&EXPORT[..], &more].concat());
+    assert!(said.contains("Wrote a.csv"), "{said}");
+    assert!(said.contains("nothing to draw"), "{said}");
+    assert!(folder.read("a.csv").contains("Time"));
+    assert!(!folder.0.join("a.png").exists());
+}
+
+#[test]
+fn a_name_that_the_font_lacks_stops_nothing() {
+    let folder = Folder::new("names in any script");
+    folder.save("a", &made_up(&["落体", "🏀"]));
+    for number in ["1", "2"] {
+        let (table, picture) = (format!("{number}.csv"), format!("{number}.png"));
+        let more = [
+            "--object-number",
+            number,
+            "--table",
+            &table,
+            "--picture",
+            &picture,
+        ];
+        folder.works(&[&EXPORT[..], &more].concat());
+        assert!(folder.0.join(table).is_file() && folder.0.join(picture).is_file());
+    }
+}
+
+#[test]
+fn an_unlikely_filming_speed_is_told() {
+    let folder = Folder::new("filming speed");
+    let mut project = made_up(&["Ball"]);
+    project.filmed_at = Some(10.0);
+    folder.save("a", &project);
+    let said = folder.works(&["export", "a", "--picture", "a.svg"]);
+    let doubt = "Note: The filming speed is slower than the clip plays.";
+    assert!(said.notes.contains(doubt), "{}", said.notes);
+    assert!(folder.read("a.svg").contains(doubt));
+}
