@@ -4,7 +4,7 @@ use std::f64::consts::TAU;
 use tracker_core::fit::Datum;
 use tracker_core::geom::{Cov2, Measured, Point};
 use tracker_core::kinematics::{Sample, differentiate};
-use tracker_core::spectrum::{MIN_POINTS, Peak, Spectrum, SpectrumError, spectrum};
+use tracker_core::spectrum::{MIN_POINTS, Peak, Spectrum, SpectrumError, spectrum, spectrum_while};
 use tracker_core::synth::Noise;
 
 fn data(times: &[f64], sigma: f64, value: impl FnMut(f64) -> f64) -> Vec<Datum> {
@@ -437,4 +437,18 @@ fn poor_input_is_refused_or_noted() {
     assert_eq!(found.peaks.len(), 1);
     near(found.peaks[0].frequency, 3.3, 1e-6);
     assert!(says(&found, "no proper value: 1."));
+}
+
+#[test]
+fn a_search_that_nobody_wants_any_more_is_given_up() {
+    let clip = data(&even(300, 30.0), 0.01, |t| (TAU * 1.3 * t).sin());
+    let asked = std::cell::Cell::new(0);
+    let is_wanted = |most: u32| {
+        asked.set(asked.get() + 1);
+        asked.get() <= most
+    };
+    let stopped = spectrum_while(&clip, &|| is_wanted(2));
+    assert_eq!(stopped, Err(SpectrumError::Stopped));
+    assert_eq!(asked.get(), 3);
+    assert_eq!(spectrum_while(&clip, &|| true), spectrum(&clip));
 }
