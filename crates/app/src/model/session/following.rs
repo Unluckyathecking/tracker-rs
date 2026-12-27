@@ -2,7 +2,7 @@
 
 use super::change::TAKE_BACK;
 use super::zero::Basis;
-use super::{Aim, Session, Step, Tool};
+use super::{Aim, Session, Step, Tool, limits};
 use crate::model::Job;
 use tracker_core::follow::{self, Circle};
 use tracker_core::project::{Mark, TrackedObject};
@@ -134,7 +134,8 @@ impl Session {
         } else {
             // One run is one step to undo. The graph is worked out later, once for
             // all the points that arrive together.
-            self.history.extend(|p| p.record(object, step));
+            self.history
+                .extend(limits::keeping_up(|p| p.record(object, step)));
         }
         if step.found.is_ok() {
             self.show(step.frame);

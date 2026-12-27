@@ -4,13 +4,15 @@
 //! tools keep in the project. All objects share them, as they share the graph: a click on a
 //! point of another object may not make the graph jump.
 
+use super::length::told_in;
 use super::tools::WAIT;
 use super::{Session, Unit};
 use crate::model::length::is_ambiguous;
 use crate::model::{Kind, Way, quantity};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
-use tracker_core::project::Project;
+use tracker_core::calibration::Calibration;
+use tracker_core::project::{Project, Zero};
 
 /// Where they are in the project.
 const KEY: &str = "limits";
@@ -145,20 +147,116 @@ fn graphs() -> impl Iterator<Item = (Kind, Way)> {
     kinds.flat_map(|kind| kind.ways().iter().map(move |way| (kind, *way)))
 }
 
-/// Every value on those graphs has the length in it once.
-pub(super) fn change_unit(project: &mut Project, from: Unit, into: Unit) {
-    let (Ok(mut kept), Some(by)) = (project.part::<Kept>(KEY), from.turn(1.0, into)) else {
-        return;
-    };
-    for (kind, way) in graphs() {
-        if let Some(limits) = kept.get_mut(name(kind, way)) {
-            let ends = limits.sound().y;
-            limits.y = ends.and_then(|[low, high]| tidy([low * by, high * by]));
+/// What all the numbers on the graphs depend on, besides the points themselves.
+struct Measure {
+    zero: Zero,
+    time_scale: f64,
+    calibration: Calibration,
+}
+
+impl Measure {
+    fn of(project: &Project) -> Self {
+        Self {
+            zero: project.zero(),
+            time_scale: project.time_scale(),
+            calibration: project.calibration.clone(),
         }
     }
-    kept.retain(|_, limits| !limits.is_none());
-    // Should there be no room for it, the graph says that no point is in view.
-    let _ = project.set_part(KEY, &kept);
+
+    /// The same place on an axis for a length once `self` has become `now`. None if lengths
+    /// are measured in another way than before.
+    fn length_in(&self, now: &Self, place: f64) -> Option<f64> {
+        let new = &now.calibration;
+        // Where zero is and which way the axes point makes nothing longer.
+        let old = Calibration {
+            origin: new.origin,
+            angle: new.angle,
+            ..self.calibration.clone()
+        };
+        if old == *new {
+            return Some(place);
+        }
+        let from = Unit::from_symbol(&old.unit)?;
+        let into = Unit::from_symbol(&new.unit)?;
+        let turned = Calibration {
+            scale: Some(told_in(old.scale?, from, into)?),
+            unit: new.unit.clone(),
+            ..old
+        };
+        (turned == *new).then(|| from.turn_any(place, into))?
+    }
+}
+
+/// What the limits of a graph are once the numbers have changed. Those that would show
+/// another part of the motion are dropped.
+fn kept_up(limits: Limits, (kind, way): (Kind, Way), old: &Measure, now: &Measure) -> Limits {
+    let Limits { mut x, mut y } = limits.sound();
+    let is_same_speed = old.time_scale == now.time_scale;
+    let later = (now.zero.time - old.zero.time) * now.time_scale;
+    if !is_same_speed {
+        x = None;
+    } else if later != 0.0 {
+        x = x.and_then(|ends| tidy(ends.map(|end| end - later)));
+    }
+    y = y.and_then(|[low, high]| {
+        let ends = [old.length_in(now, low)?, old.length_in(now, high)?];
+        if ends == [low, high] {
+            Some(ends)
+        } else {
+            tidy(ends)
+        }
+    });
+    let is_moved = kind == Kind::Position && old.zero.place != now.zero.place;
+    let is_turned = way != Way::Overall && old.calibration.angle != now.calibration.angle;
+    if is_moved || is_turned || (kind != Kind::Position && !is_same_speed) {
+        y = None;
+    }
+    Limits { x, y }
+}
+
+/// This change to a project, after which its limits still are around the same part of the
+/// motion, or gone. Every change that a graph depends on goes through here.
+pub(super) fn keeping_up(change: impl FnOnce(&mut Project)) -> impl FnOnce(&mut Project) {
+    |project| {
+        let old = (project.tools.contains_key(KEY)).then(|| Measure::of(project));
+        change(project);
+        let Some(old) = old else {
+            return;
+        };
+        let now = Measure::of(project);
+        let is_same = old.zero == now.zero
+            && old.time_scale == now.time_scale
+            && old.calibration == now.calibration;
+        let Some(kept) = (!is_same).then(|| project.part::<Kept>(KEY).ok()).flatten() else {
+            return;
+        };
+        // Nobody knows here what a graph of another name shows, so it shows everything.
+        let graphs = graphs().filter_map(|graph| {
+            let name = name(graph.0, graph.1);
+            let limits = kept_up(*kept.get(name)?, graph, &old, &now);
+            (!limits.is_none()).then(|| (name.to_owned(), limits))
+        });
+        let kept: Kept = graphs.collect();
+        // There is always room for less, and the graph says how many points are in view.
+        let _ = project.set_part(KEY, &kept);
+    }
+}
+
+/// Whether two projects differ in nothing but the limits, and whether other tools keep
+/// something else.
+pub(super) fn differences(before: &Project, now: &Project) -> (bool, bool) {
+    let others = |project: &Project| {
+        let mut tools = project.tools.clone();
+        tools.remove(KEY);
+        tools
+    };
+    let is_other_tool = others(before) != others(now);
+    let rest = Project {
+        tools: now.tools.clone(),
+        ..before.clone()
+    };
+    let is_only_limits = !is_other_tool && before.tools != now.tools && rest == *now;
+    (is_only_limits, is_other_tool)
 }
 
 impl Session {
@@ -180,8 +278,12 @@ impl Session {
         self.limits_of(self.graph_name())
     }
 
-    /// The limits of the graph with this name.
+    /// The limits of the graph with this name. While points arrive there are none, so that
+    /// every one of them is seen to come.
     pub fn limits_of(&self, graph: &str) -> Limits {
+        if !self.is_settled() {
+            return Limits::default();
+        }
         let kept = self.limits.kept.as_ref().ok();
         let limits = kept.and_then(|kept| kept.get(graph));
         limits.copied().unwrap_or_default()
@@ -243,7 +345,6 @@ impl Session {
             let name = name(*kind, *way);
             old.get(name) != new.get(name)
         };
-        // Those of several graphs change with the unit.
         let is_here = differs(&(self.kind(), self.way()));
         let Some((kind, way)) = graphs().find(differs).filter(|_| !is_here) else {
             return;

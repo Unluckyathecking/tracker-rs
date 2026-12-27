@@ -594,9 +594,8 @@ pub fn note(
         ui.spacing_mut().button_padding = vec2(4.0, 0.0);
         ui.spacing_mut().interact_size.y = 18.0;
         let button = button.shrink(2.0);
-        let is_free = session.is_settled();
         let all = Button::new(RichText::new(*name).font(font)).min_size(button.size());
-        let all = ui.add_enabled_ui(is_free, |ui| ui.put(button, all)).inner;
+        let all = ui.put(button, all);
         let is_clicked = all.clicked();
         all.accessible_name("Show all points");
         if is_clicked {

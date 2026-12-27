@@ -239,6 +239,16 @@ fn each_axis_can_be_zoomed_and_moved_by_itself() {
     }
 }
 
+fn touch(id: u64, phase: TouchPhase, pos: Pos2) -> Event {
+    Event::Touch {
+        device_id: TouchDeviceId(1),
+        id: TouchId(id),
+        phase,
+        pos,
+        force: None,
+    }
+}
+
 #[test]
 fn a_pinch_zooms_and_two_fingers_move_the_graph() {
     let mut person = quick(LAPTOP);
@@ -249,13 +259,6 @@ fn a_pinch_zooms_and_two_fingers_move_the_graph() {
     person.look();
     let first = person.session().limits().x.expect("the pinch zooms");
 
-    let touch = |id: u64, phase, pos| Event::Touch {
-        device_id: TouchDeviceId(1),
-        id: TouchId(id),
-        phase,
-        pos,
-        force: None,
-    };
     let fingers = |by: f32, shift: f32| {
         let across = |side: f32| middle + vec2(side * by + shift, 0.0);
         [across(-1.0), across(1.0)]
@@ -602,4 +605,50 @@ fn the_signs_are_for_the_graph_only_on_the_graph() {
         person.press(Key::Num0);
         assert!(person.session().limits().is_none(), "at {size}");
     }
+}
+
+/// Nobody lifts two fingers at the same moment.
+#[test]
+fn the_last_finger_of_a_pinch_chooses_nothing() {
+    let mut person = quick(LAPTOP);
+    draw(&mut person, Kind::Velocity, Way::Up);
+    person.click("Tools");
+    person.type_text("gradient");
+    person.press(Key::Enter);
+    let kept = |person: &Person<'_>| {
+        let mut tools = person.session().project().tools.clone();
+        tools.remove("limits");
+        (tools, person.session().frame())
+    };
+    let before = kept(&person);
+    let button = |pos, pressed| Event::PointerButton {
+        pos,
+        button: PointerButton::Primary,
+        pressed,
+        modifiers: PLAIN,
+    };
+    let (a, b) = (at(&person, 0.3, 0.5), at(&person, 0.5, 0.5));
+    // The first finger is the pointer as well.
+    person.window.event(Event::PointerMoved(a));
+    person.window.event(touch(1, TouchPhase::Start, a));
+    person.window.event(touch(2, TouchPhase::Start, b));
+    person.window.event(button(a, true));
+    person.window.step();
+    person.window.event(touch(2, TouchPhase::End, b));
+    person.window.step();
+    for across in [0.4, 0.6, 0.8] {
+        let to = at(&person, across, 0.5);
+        person.window.event(touch(1, TouchPhase::Move, to));
+        person.window.event(Event::PointerMoved(to));
+        person.window.step();
+    }
+    let end = at(&person, 0.8, 0.5);
+    person.window.event(touch(1, TouchPhase::End, end));
+    person.window.event(button(end, false));
+    person.look();
+    assert_eq!(kept(&person), before);
+    // The next finger means something again.
+    let (from, to) = (at(&person, 0.3, 0.5), at(&person, 0.7, 0.5));
+    person.drag(from, to);
+    assert_ne!(kept(&person), before);
 }

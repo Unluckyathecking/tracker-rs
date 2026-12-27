@@ -1,7 +1,7 @@
 //! The known length.
 
 use super::change::SET_LENGTH;
-use super::{Session, Step, limits, line};
+use super::{Session, Step, line};
 use crate::model::Unit;
 use crate::model::length::without_unit;
 use tracker_core::analysis::Distance;
@@ -21,7 +21,7 @@ const SHORTEST: f64 = 3.0;
 const ENDS: &str = "ends of the line";
 
 /// The same scale in another unit, unless its numbers could not be saved.
-fn told_in(scale: Scale, from: Unit, into: Unit) -> Option<Scale> {
+pub(super) fn told_in(scale: Scale, from: Unit, into: Unit) -> Option<Scale> {
     let turn = |length| from.turn(length, into);
     Some(match scale {
         Scale::Line { a, b, length } => Scale::Line {
@@ -273,7 +273,6 @@ impl Session {
             self.edit("unit of length", |p| {
                 p.calibration.scale = Some(scale);
                 p.calibration.unit = into.symbol().into();
-                limits::change_unit(p, from, into);
             });
             self.prefill_length();
         }

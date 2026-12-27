@@ -409,10 +409,11 @@ fn point(
         }
     };
     response.widget_info(|| WidgetInfo::labeled(Role::Canvas, true, &name));
+    let is_pointing = is_pointing(ui);
     if !session.is_settled() {
         return;
     }
-    if let Some(at) = response.interact_pointer_pos().filter(|_| is_pointing(ui)) {
+    if let Some(at) = response.interact_pointer_pos().filter(|_| is_pointing) {
         if response.clicked()
             && session.aim() == Aim::Nothing
             && let Some(place) = nearest_other(graph, others, &plot.transform, at)

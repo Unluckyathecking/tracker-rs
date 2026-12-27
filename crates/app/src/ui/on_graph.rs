@@ -3,7 +3,7 @@
 use super::theme::palette;
 use super::widgets::{handle, within};
 use crate::model::Graph;
-use eframe::egui::{Color32, Painter, Pos2, Response, Ui, pos2};
+use eframe::egui::{Color32, Id, Painter, Pos2, Response, Ui, pos2};
 use egui_plot::{PlotPoint, PlotResponse, PlotTransform};
 
 /// The graph on show, for a tool to draw on.
@@ -76,12 +76,23 @@ pub fn dragged(
 }
 
 /// Whether the pointer means a point or a time. The other buttons and two fingers move the
-/// graph.
+/// graph. After two fingers the last one still means nothing. Call this for every drawing.
 pub fn is_pointing(ui: &Ui) -> bool {
-    ui.input(|i| {
-        let is_main = i.pointer.primary_down() || i.pointer.primary_released();
-        is_main && i.multi_touch().is_none()
-    })
+    let (is_main, are_two, is_over) = ui.input(|i| {
+        let is_released = i.pointer.primary_released();
+        (
+            i.pointer.primary_down() || is_released,
+            i.multi_touch().is_some(),
+            !i.any_touches() && !i.pointer.any_down() && !is_released,
+        )
+    });
+    let id = Id::unique("two fingers on the graph");
+    let were_two = ui.data_mut(|data| {
+        let were_two = data.get_temp_mut_or_default::<bool>(id);
+        *were_two = are_two || (*were_two && !is_over);
+        *were_two
+    });
+    is_main && !were_two
 }
 
 /// From where to where the pointer has been dragged, unless it was only a click.
