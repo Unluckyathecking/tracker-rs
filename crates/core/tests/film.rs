@@ -14,6 +14,7 @@ use tracker_core::geom::Point;
 use tracker_core::image::Yuv;
 use tracker_core::project::{Clip, ClipRange, Mark, Project, TrackedObject};
 use tracker_core::synth::Scene;
+use tracker_core::trail::{Label, Labels, Reach, Trail};
 use tracker_core::video::{Codec, Frame, Picture, Stop, Video, VideoError, encode, find_ffmpeg};
 
 const GREEN: [u8; 3] = [0x20, 0xe0, 0x20];
@@ -44,6 +45,7 @@ fn film(project: Project, range: ClipRange) -> Film {
         name: named.name.clone(),
         colour,
         shape,
+        trail: None,
     });
     Film {
         tracks: tracks.collect(),
@@ -269,6 +271,112 @@ fn paths_grow_and_are_broken_where_nothing_was_found() {
     assert!(has(5, 190.5, 200.5));
     // Nobody knows the way from frame 2 to frame 4.
     assert!(!has(5, 270.5, 200.5) && has(5, 330.5, 200.5));
+}
+
+/// The same two objects, with this much of their tracks.
+#[test]
+fn a_track_is_drawn_as_far_as_was_chosen() {
+    let (_file, video) = sample("film-trails.mp4");
+    let plain = every(&video);
+    let mut project = marked(&video);
+    // The cart was followed, and its place in frame 4 is to check.
+    let cart = &mut project.objects[1];
+    for (frame, mark) in &mut cart.marks {
+        mark.run = Some(1);
+        mark.cov = tracker_core::geom::Cov2::round(if *frame == 0 { 0.0 } else { 0.1 });
+    }
+    cart.to_check.insert(4);
+    let ink = |reach: Reach, is_joined: bool| -> Vec<Vec<Point>> {
+        let mut film = film(project.clone(), range(0, 5, 1));
+        for track in &mut film.tracks {
+            track.trail = Some(Trail {
+                reach,
+                is_joined,
+                labels: None,
+            });
+        }
+        let (_, frames, _) = write(&film, &video, "film-trails-out.mp4");
+        let pairs = frames.iter().zip(&plain);
+        pairs.map(|(film, plain)| drawn(film, plain)).collect()
+    };
+    let x = |frame: usize| 150.5 + 40.0 * frame as f64;
+    // For each reach, the places of the cart to be seen in frame 3 and in frame 4.
+    for (reach, places) in [
+        // The place to check is there in its own frame.
+        (Reach::Nothing, [vec![], vec![4]]),
+        (Reach::Now, [vec![3], vec![4]]),
+        (Reach::Last(2), [vec![2, 3], vec![3, 4]]),
+        (Reach::UpToNow, [vec![0, 1, 2, 3], vec![0, 1, 2, 3, 4]]),
+        (
+            Reach::Whole,
+            [vec![0, 1, 2, 3, 4, 5], vec![0, 1, 2, 3, 4, 5]],
+        ),
+    ] {
+        for is_joined in [false, true] {
+            let ink = ink(reach, is_joined);
+            for (now, places) in [3, 4].into_iter().zip(&places) {
+                let has = |x: f64, y: f64| is_near(&ink[now], Point::new(x, y), 2.0);
+                let told = format!("{reach:?} {is_joined} {now}");
+                for frame in 0..6 {
+                    // The outside of a point, and that of the triangle.
+                    let is_there = places.contains(&frame);
+                    let y = if frame == 4 { 344.5 } else { 350.5 };
+                    assert_eq!(has(x(frame), y), is_there, "{told} {frame}");
+                    if frame == 5 {
+                        continue;
+                    }
+                    let both = [frame, frame + 1].map(|n| places.contains(&n));
+                    let is_line = is_joined && both == [true; 2];
+                    assert_eq!(has(x(frame) + 20.0, 350.5), is_line, "{told} {frame}");
+                }
+                // The ball was not found in frame 3.
+                assert!(!has(x(3) - 10.0, 200.5), "{told}");
+            }
+            // The ring of the ball is there with its point only.
+            let ring = is_near(&ink[4], Point::new(x(4), 206.5), 1.0);
+            assert_eq!(ring, reach != Reach::Nothing, "{reach:?}");
+        }
+    }
+}
+
+#[test]
+fn labels_stand_beside_the_points_that_are_there() {
+    let (_file, video) = sample("film-labels.mp4");
+    let plain = every(&video);
+    let mut project = marked(&video);
+    project.objects.remove(0);
+    let ink = |reach: Reach, words: bool| -> Vec<Vec<Point>> {
+        let mut film = film(project.clone(), range(0, 5, 1));
+        film.words = words;
+        film.tracks[0].trail = Some(Trail {
+            reach,
+            is_joined: false,
+            labels: Some(Labels {
+                what: Label::Frame,
+                every: 2,
+            }),
+        });
+        let (_, frames, _) = write(&film, &video, "film-labels-out.mp4");
+        let pairs = frames.iter().zip(&plain);
+        pairs.map(|(film, plain)| drawn(film, plain)).collect()
+    };
+    // Above the point of a frame, and clear of its ring.
+    let labels = |ink: &[Point]| -> Vec<usize> {
+        let has = |frame: &usize| {
+            let x = 150.5 + 40.0 * *frame as f64;
+            let above = |at: &&Point| (at.x - x).abs() < 8.0 && (328.0..342.0).contains(&at.y);
+            ink.iter().filter(above).count() > 15
+        };
+        (0..6).filter(has).collect()
+    };
+    let shown = |reach, now: usize| labels(&ink(reach, true)[now]);
+    assert_eq!(shown(Reach::Whole, 1), [0, 2, 4]);
+    assert_eq!(shown(Reach::UpToNow, 3), [0, 2]);
+    assert_eq!(shown(Reach::Last(2), 3), [2]);
+    // The only point has one, whichever it is.
+    assert_eq!(shown(Reach::Now, 3), [3]);
+    assert!(shown(Reach::Nothing, 3).is_empty());
+    assert!(labels(&ink(Reach::Whole, false)[1]).is_empty());
 }
 
 #[test]

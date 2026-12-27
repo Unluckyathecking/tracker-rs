@@ -47,7 +47,7 @@ fn lines(found: &Corrected, inside: Rect) -> Vec<Vec<Point>> {
 }
 
 pub fn paint(canvas: &Canvas<'_>, found: &Corrected) {
-    let (size, zoom) = (canvas.painter().clip_rect().size(), canvas.scale());
+    let (size, zoom) = (canvas.whole().size(), canvas.scale());
     // So far outside that lines still reach the sides of the picture.
     let whole = Rect::from_min_size(Default::default(), size / zoom);
     let inside = whole.expand2(vec2(0.2 * whole.width(), 0.2 * whole.height()));

@@ -15,6 +15,7 @@ use std::path::{Path, PathBuf};
 use tracker_core::export::{Format, Picture, PictureFormat};
 use tracker_core::import::is_foreign;
 use tracker_core::project::Project;
+use tracker_core::video::Offer;
 
 /// Something the user has to wait for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -27,6 +28,8 @@ pub enum Busy {
 #[derive(Clone, Debug, PartialEq)]
 pub enum Leaving {
     Open(PathBuf),
+    /// Several pictures.
+    OpenSeveral(Vec<PathBuf>),
     /// Work that a crash left behind.
     Recover(u64),
     Sample,
@@ -38,6 +41,8 @@ pub enum Leaving {
 pub enum Request {
     /// Let the user choose a video or project.
     AskWhatToOpen,
+    /// Let the user choose a folder of numbered pictures.
+    AskForFolder,
     /// Let the user find the video of a project.
     AskForVideo,
     /// Let the user choose the next clip of the same experiment.
@@ -59,7 +64,11 @@ impl Request {
             | Self::AskWhereToSaveCopy
             | Self::AskWhereToPutTable(_)
             | Self::AskWhereToPutPicture(..) => true,
-            Self::AskWhatToOpen | Self::AskForVideo | Self::AskForAnother | Self::Quit => false,
+            Self::AskWhatToOpen
+            | Self::AskForFolder
+            | Self::AskForVideo
+            | Self::AskForAnother
+            | Self::Quit => false,
         }
     }
 
@@ -106,6 +115,8 @@ pub struct Desk {
     /// A project whose video the user has to find. Kept until it is open, so that a
     /// wrong guess does not lose it.
     missing: Option<Missing>,
+    /// Pictures that can be opened, until the user has chosen.
+    pictures_offered: Option<Box<Offer>>,
     /// What became of the file of another program that the open clip is from.
     report: Option<Box<Report>>,
     leaving: Option<Leaving>,
@@ -191,6 +202,34 @@ impl Desk {
         self.stop_opening();
     }
 
+    /// Open the waiting project without the pictures that are gone.
+    pub fn open_without_missing(&mut self) {
+        if let Some(waiting) = self.missing().cloned() {
+            self.problem = None;
+            self.busy = Some(Busy::Opening);
+            self.jobs.push(Job::AttachSome(Box::new(waiting)));
+        }
+    }
+
+    /// Pictures that can be opened together, for the user to choose.
+    pub fn pictures_offered(&self) -> Option<&Offer> {
+        self.pictures_offered.as_deref()
+    }
+
+    /// Open these, which were offered. Unsaved work has been asked about by now.
+    pub fn open_pictures(&mut self, files: Vec<PathBuf>) {
+        self.pictures_offered = None;
+        self.problem = None;
+        self.busy = Some(Busy::Opening);
+        self.jobs.push(Job::OpenPictures(files));
+    }
+
+    /// Open none of them.
+    pub fn refuse_pictures(&mut self) {
+        self.pictures_offered = None;
+        self.another = None;
+    }
+
     /// Work was left behind by a crash.
     pub fn offer(&mut self, left_behind: Vec<LeftBehind>) {
         self.left_behind = left_behind;
@@ -200,6 +239,7 @@ impl Desk {
     pub fn offered(&self) -> &[LeftBehind] {
         let waits = self.busy.is_some()
             || self.missing.is_some()
+            || self.pictures_offered.is_some()
             || self.changed.is_some()
             || self.leaving.is_some();
         if waits { &[] } else { &self.left_behind }
@@ -251,6 +291,18 @@ impl Desk {
         self.leave(Leaving::Open(path));
     }
 
+    /// Open what was chosen or dropped together.
+    pub fn open_files(&mut self, paths: Vec<PathBuf>) {
+        match <[PathBuf; 1]>::try_from(paths) {
+            Ok([path]) => self.open_file(path),
+            Err(paths) if paths.is_empty() => {}
+            Err(paths) => {
+                self.another = None;
+                self.leave(Leaving::OpenSeveral(paths));
+            }
+        }
+    }
+
     /// Give up waiting for a file, for example on a drive that does not answer, and
     /// go back to the clip that is open.
     pub fn stop_opening(&mut self) {
@@ -259,14 +311,26 @@ impl Desk {
         }
     }
 
-    /// Open the video chosen as the next clip of the same experiment.
+    /// Open one as the next clip of the same experiment.
     pub fn open_another(&mut self, path: PathBuf) {
-        if is_project(&path) || is_foreign(&path) {
+        self.open_others(vec![path]);
+    }
+
+    /// Open the video or the pictures chosen as the next clip of the same experiment.
+    pub fn open_others(&mut self, mut paths: Vec<PathBuf>) {
+        if paths
+            .iter()
+            .any(|path| is_project(path) || is_foreign(path))
+        {
             self.problem = Some("That is a project. Choose the video of the next run.".into());
         } else if self.another.is_some() {
             // Or it would be taken for the video of that project.
             self.missing = None;
-            self.leave(Leaving::Open(path));
+            self.leave(if paths.len() == 1 {
+                Leaving::Open(paths.remove(0))
+            } else {
+                Leaving::OpenSeveral(paths)
+            });
         } else {
             self.problem = Some(
                 "Something else was opened meanwhile, so that video was not. Ask for the next run again.".into(),
@@ -288,6 +352,7 @@ impl Desk {
                 file: None,
                 recovered: Some(id),
                 why: None,
+                some_at: None,
             })));
         }
     }
@@ -351,6 +416,11 @@ impl Desk {
                 self.busy = None;
                 self.missing = Some(Missing::OfForeign(waiting));
             }
+            News::Offered(offer) => {
+                self.busy = None;
+                self.missing = None;
+                self.pictures_offered = Some(offer);
+            }
             News::NotOpened(why) => {
                 self.busy = None;
                 self.problem = Some(why);
@@ -411,6 +481,7 @@ impl Desk {
         let has_settings = opened.file.is_some() || opened.recovered.is_some() || report.is_some();
         self.busy = None;
         self.missing = None;
+        self.pictures_offered = None;
         // An answer would now save the new clip over the project before it.
         if let Some(file) = self.changed.take() {
             self.stay();

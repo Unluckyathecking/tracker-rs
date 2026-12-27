@@ -34,6 +34,7 @@ pub mod stats;
 pub mod synth;
 pub mod table;
 pub mod track;
+pub mod trail;
 pub mod video;
 
 /// The program's full name, wherever it is shown.

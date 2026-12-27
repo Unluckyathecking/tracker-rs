@@ -1,10 +1,14 @@
 //! The picture on show.
 
 use super::asking::{Pointing, SEEN, is_covered};
+use super::limits::Zoom as GraphZoom;
+use super::playing::Playing;
 use super::remarks::Headline;
 use super::shown::Shown;
 use super::speed::Other;
 use super::touch::Drag;
+use super::trail::Beside;
+use super::zoom::Zoom;
 use crate::model::{Aim, Edition, LineBefore, Painted, Pictures, Session, for_screen};
 use eframe::egui::{
     ColorImage, Context, Event, Key, Pos2, Rect, TextureHandle, TextureId, TextureOptions, Vec2,
@@ -80,10 +84,22 @@ pub struct Screen {
     pub detail: Option<bool>,
     /// Whether the user wants the bar for places to check where it is optional.
     pub checks: bool,
+    /// Whether the user has asked to say when the pictures were taken.
+    pub wants_times: bool,
     /// What the strip above the video says of the results, if it does.
     pub headline: Option<Headline>,
     /// Where on the screen the button went down on the graph, for a tool that has it.
     pub graph_press: Option<Pos2>,
+    /// The labels beside the points.
+    pub beside: Beside,
+    /// Where the graph was drawn last, with the numbers of its axes.
+    pub graph_area: Option<Rect>,
+    /// How much of the picture is seen, and how large.
+    pub zoom: Zoom,
+    /// What the box beside the tape is about to do.
+    pub playing: Playing,
+    /// What is going on with the limits of the graph.
+    pub graph_zoom: GraphZoom,
 }
 
 impl Screen {

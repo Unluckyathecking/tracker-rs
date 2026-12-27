@@ -1,7 +1,7 @@
 //! The drawing itself, as SVG.
 
 use super::axis::{Axis, Tick};
-use super::lines::{Parts, seen};
+use super::lines::{Parts, on_graph, seen};
 use super::marks::{Shape, colour, colour_of_bars};
 use super::picture::{Kind, Set, short};
 use super::words::{equation, escaped, fitted, paragraph, width, wrapped};
@@ -38,7 +38,11 @@ pub(super) fn drawing(picture: &Picture) -> Result<Drawing, GraphError> {
     let lines = || picture.lines.iter().flat_map(NamedLine::pieces).flatten();
     let ends = extent(points().map(|p| p.y), curve.iter().map(|c| c.1));
     let (low, high) = with_room(ends, lines().map(|at| at[1]));
-    let y = Axis::new(low, high, decimal, |_| true).ok_or(GraphError::ImpossibleSize)?;
+    let y = match picture.limits[1] {
+        Some(ends) => Axis::between(ends, decimal, |_| true),
+        None => Axis::new(low, high, decimal, |_| true),
+    };
+    let y = y.ok_or(GraphError::ImpossibleSize)?;
     let left = MARGIN + 1.5 * HEADING + widest(&y.ticks) + 12.0;
     let right = WIDTH - 2.0 * MARGIN;
 
@@ -46,7 +50,20 @@ pub(super) fn drawing(picture: &Picture) -> Result<Drawing, GraphError> {
     let (low, high) = with_room(ends, lines().map(|at| at[0]));
     let room = right - left;
     let fit = |t: &[Tick]| 1.3 * widest(t) * (t.len() - 1) as f64 <= room;
-    let x = Axis::new(low, high, decimal, fit).ok_or(GraphError::ImpossibleSize)?;
+    let x = match picture.limits[0] {
+        Some(ends) => Axis::between(ends, decimal, fit),
+        None => Axis::new(low, high, decimal, fit),
+    };
+    let x = x.ok_or(GraphError::ImpossibleSize)?;
+    let seen_only;
+    let picture = match picture.limits {
+        [None, None] => picture,
+        _ => {
+            seen_only = picture.in_view(&x, &y);
+            &seen_only
+        }
+    };
+    let points = || picture.sets.iter().flat_map(|set| &set.points);
 
     // One that is nowhere on the graph has no place in the key either.
     let lines = picture.lines.iter();
@@ -75,7 +92,17 @@ pub(super) fn drawing(picture: &Picture) -> Result<Drawing, GraphError> {
     for set in &picture.sets {
         frame.draw_points(&mut body, set, size);
     }
-    frame.draw_curve(&mut body, curve, size);
+    if picture.limits == [None; 2] {
+        frame.draw_curve(&mut body, curve, size);
+    } else {
+        let curve: Vec<[f64; 2]> = curve.iter().map(|&(x, y)| [x, y]).collect();
+        for part in on_graph([&curve[..]].into_iter(), &frame.x, &frame.y) {
+            let ends = |axis: &Axis, part: f64| axis.low + part * (axis.high - axis.low);
+            let part = part.iter();
+            let part = part.map(|[x, y]| (ends(&frame.x, *x), ends(&frame.y, *y)));
+            frame.draw_curve(&mut body, &part.collect::<Vec<_>>(), size);
+        }
+    }
     frame.draw_lines(&mut body, &lines);
     let below = frame.bottom + 2.0 * HEADING + SMALL + MARGIN;
     let height = footer(&mut body, picture, below);
@@ -466,27 +493,28 @@ impl Frame {
         let (x, y) = (self.across(point.x.value()), self.up(point.y.value()));
         let (cap, whole) = (0.8 * size, 1.6 * size);
         let mut path = String::new();
+        // A bar that goes on past the end of an axis stops there, without its cap.
         if let Some(half) = point.y.half() {
-            let (low, high) = (
-                self.up(point.y.value() - half),
-                self.up(point.y.value() + half),
-            );
+            let ends = [-half, half].map(|by| self.up(point.y.value() + by));
+            let [low, high] = ends.map(|end| end.clamp(self.top, self.bottom));
+            let _ = write!(path, "M{x:.2} {low:.2}V{high:.2}");
             let l = x - cap;
-            let _ = write!(
-                path,
-                "M{x:.2} {low:.2}V{high:.2}M{l:.2} {low:.2}h{whole:.2}M{l:.2} {high:.2}h{whole:.2}"
-            );
+            for (end, at) in ends.into_iter().zip([low, high]) {
+                if (end - at).abs() < 0.01 {
+                    let _ = write!(path, "M{l:.2} {at:.2}h{whole:.2}");
+                }
+            }
         }
         if let Some(half) = point.x.half() {
-            let (low, high) = (
-                self.across(point.x.value() - half),
-                self.across(point.x.value() + half),
-            );
+            let ends = [-half, half].map(|by| self.across(point.x.value() + by));
+            let [low, high] = ends.map(|end| end.clamp(self.left, self.right));
+            let _ = write!(path, "M{low:.2} {y:.2}H{high:.2}");
             let t = y - cap;
-            let _ = write!(
-                path,
-                "M{low:.2} {y:.2}H{high:.2}M{low:.2} {t:.2}v{whole:.2}M{high:.2} {t:.2}v{whole:.2}"
-            );
+            for (end, at) in ends.into_iter().zip([low, high]) {
+                if (end - at).abs() < 0.01 {
+                    let _ = write!(path, "M{at:.2} {t:.2}v{whole:.2}");
+                }
+            }
         }
         path
     }
@@ -548,9 +576,19 @@ impl Frame {
     fn draw_ends(&self, body: &mut String, part: &Part) {
         let (from, to) = self.part(part);
         let (top, bottom) = (self.top, self.bottom);
-        let _ = writeln!(
-            body,
-            "<path d=\"M{from:.2} {top:.2}V{bottom:.2}M{to:.2} {top:.2}V{bottom:.2}\" {EDGE}/>"
-        );
+        let edges = [
+            (part.between.0.min(part.between.1), from),
+            (part.between.0.max(part.between.1), to),
+        ];
+        // The ends of the axis are no ends of the part.
+        let edges = edges
+            .iter()
+            .filter(|(end, _)| (-1e-6..=1.0 + 1e-6).contains(&self.x.along(*end)));
+        let edges: String = edges
+            .map(|(_, at)| format!("M{at:.2} {top:.2}V{bottom:.2}"))
+            .collect();
+        if !edges.is_empty() {
+            let _ = writeln!(body, "<path d=\"{edges}\" {EDGE}/>");
+        }
     }
 }
