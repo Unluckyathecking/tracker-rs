@@ -1,6 +1,7 @@
 //! Saving the open clip and its table, and what may not have been saved.
 
 use super::{Desk, Job, LATER, Request, Saving, TOO_LATE, Version, name};
+use crate::model::Placed;
 use std::path::PathBuf;
 use tracker_core::export::{FORMATS, Format};
 use tracker_core::project::Project;
@@ -191,13 +192,29 @@ impl Desk {
         }
     }
 
-    pub(super) fn saved(&mut self, file: PathBuf, version: Version) {
-        self.notice = Some(format!("Saved {}", name(&file)));
+    pub(super) fn saved(&mut self, file: PathBuf, version: Version, video: Option<Placed>) {
+        let saved = name(&file);
+        self.notice = Some(format!("Saved {saved}"));
         self.last_save.take_if(|save| save.version == version);
         self.unsure.retain(|save| save.version != version);
         // Another clip may have been opened since.
         if version.clip == self.opened {
             self.with_session(|s| s.was_saved(file, version));
+            if let Some(video) = &video {
+                // A save on its way holds the change since then, and names the video itself.
+                let is_last = self.last_save.is_none();
+                self.with_session(|s| s.video_is_called(&video.name, is_last));
+            }
+        }
+        if video.is_some_and(|video| !video.is_there) {
+            // To be read before the window closes.
+            self.leaving = None;
+            self.leave_after_saving = false;
+            self.problem = Some(format!(
+                "Saved {saved}, but not its video, which this computer has cleared away. Keep the \
+                 project that it came from. The video is still in there, so choose that project \
+                 when {saved} asks for its video."
+            ));
         }
         self.go_on_leaving();
     }

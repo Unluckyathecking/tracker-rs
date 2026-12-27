@@ -5,6 +5,7 @@ mod file;
 mod parts;
 mod recovery;
 mod room;
+mod same;
 mod to_check;
 mod write;
 
@@ -14,6 +15,7 @@ pub use file::ProjectError;
 pub(crate) use file::plain_name;
 pub use recovery::{LeftBehind, Recoverable, WorkingCopy, recoverable};
 pub use room::Parts;
+pub use same::has_same;
 pub(crate) use to_check::not_checked;
 pub use to_check::{BEFORE_A_MISS, FAST, Reason, ToCheck};
 pub use write::{flush, write_whole};

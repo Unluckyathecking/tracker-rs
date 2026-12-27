@@ -13,6 +13,7 @@ mod job;
 mod left_behind;
 mod length;
 mod pictures;
+mod report;
 mod session;
 #[cfg(test)]
 pub(crate) mod testing;
@@ -25,11 +26,13 @@ pub use distance::read_distance;
 pub use graph::{Dot, Graph, Kind, Way, quantity};
 pub use history::History;
 pub use job::{
-    Clip, Engine, Job, News, NoVideo, Opened, Picture, TableToSave, Version, is_project,
+    Clip, Engine, Job, News, NoVideo, Opened, Picture, Placed, TableToSave, Version, Wanted,
+    is_project,
 };
 pub use left_behind::{Decision, LeftBehind, Unreadable};
 pub use length::Unit;
 pub use pictures::Pictures;
+pub use report::{Report, in_short};
 pub use session::{
     Aim, End, Estimated, Estimates, LOOKS, Listed, Remark, Session, Step, Tool, Trouble,
 };
@@ -37,3 +40,11 @@ pub use words::{
     advice, curve_hint, curve_name, equation, main_parameter, parameters, tidy_unit, told,
 };
 pub use work::{Answer, Work};
+
+use std::path::Path;
+
+/// The name of a file without its folder, for people.
+fn name(file: &Path) -> String {
+    let name = file.file_name().unwrap_or(file.as_os_str());
+    name.to_string_lossy().into_owned()
+}

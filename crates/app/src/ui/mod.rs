@@ -4,6 +4,7 @@
 //! on it. Nothing here waits for anything.
 
 mod asking;
+mod brought;
 mod canvas;
 mod chart;
 mod dialogs;
@@ -96,6 +97,9 @@ impl Window {
             self.clip = self.desk.opened();
             self.screen = Screen::default();
             self.tools.reset();
+            if self.desk.report().is_some() {
+                self.dialog = Some(Dialog::Brought { details: false });
+            }
         }
         self.tell_tools();
         if let Some(session) = self.desk.session_mut()
@@ -149,6 +153,7 @@ impl Window {
             || self.desk.changed().is_some()
             || self.desk.leaving().is_some()
             || self.desk.missing().is_some()
+            || self.desk.wanted().is_some()
             || !self.desk.offered().is_empty();
         dialogs::show(ui.ctx(), &mut self.desk, &mut self.dialog, &mut self.tools);
         if has_menu {
