@@ -11,6 +11,9 @@ pub const NOT_UPRIGHT: &str = "Without y as the height there is no potential ene
 pub const TURNED: &str = "The axes are turned. Tick this only if you turned them to put right a \
     camera that was not held straight.";
 
+pub const ALONG_RECTANGLE: &str = "The axes run along your rectangle. Is its height straight up \
+    in reality, and not along a slope or a floor? Then tick this.";
+
 pub const HERE_UNCHECKED: &str = "This place has not been checked. If it is wrong, so is this.";
 
 pub const UNCHECKED: &str = "Some places have not been checked. A wrong one could change this.";

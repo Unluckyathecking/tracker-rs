@@ -1,6 +1,7 @@
 //! The bar at the top: the steps, undo, and the menu.
 
 use super::dialogs::Dialog;
+use super::save_graph;
 use super::signs::{self, Sign};
 use super::theme::{is_short, on_header, palette, tighten};
 use super::toolbox::Toolbox;
@@ -44,7 +45,7 @@ pub fn show(ui: &mut Ui, desk: &mut Desk, dialog: &mut Option<Dialog>, tools: &m
                     steps(ui, desk);
                 }
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    menu(ui, desk, dialog);
+                    menu(ui, desk, dialog, tools);
                     undo(ui, desk);
                     if desk.session_mut().is_some() && tools_button(ui) {
                         tools.open();
@@ -135,7 +136,7 @@ fn notice(ui: &mut Ui, desk: &Desk) {
     }
 }
 
-fn menu(ui: &mut Ui, desk: &mut Desk, dialog: &mut Option<Dialog>) {
+fn menu(ui: &mut Ui, desk: &mut Desk, dialog: &mut Option<Dialog>, tools: &mut Toolbox) {
     // Reset what `on_header` changed, inside the menu.
     let style = ui.ctx().style_of(ui.ctx().theme());
     let button = Button::new("").min_size(ui.spacing().interact_size);
@@ -150,6 +151,7 @@ fn menu(ui: &mut Ui, desk: &mut Desk, dialog: &mut Option<Dialog>) {
         }
         ui.set_min_width(210.0);
         files(ui, desk);
+        graph(ui, desk, tools);
         if let Some(report) = desk.report() {
             let about = Button::new(format!("What came from {}…", report.file)).truncate();
             if ui.add(about).clicked() {
@@ -204,6 +206,18 @@ fn files(ui: &mut Ui, desk: &mut Desk) {
             }
         });
     });
+}
+
+fn graph(ui: &mut Ui, desk: &mut Desk, tools: &mut Toolbox) {
+    let can_save = desk
+        .session_mut()
+        .is_some_and(|session| save_graph::is_possible(session));
+    let shown = ui.add_enabled_ui(can_save, |ui| {
+        ui.menu_button(save_graph::NAME, save_graph::choices).inner
+    });
+    if let Some(Some(wish)) = shown.inner {
+        save_graph::grant(wish, ui.ctx(), desk, tools);
+    }
 }
 
 /// The line has done its work once there is a graph, and may be in the way.

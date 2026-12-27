@@ -173,6 +173,25 @@ fn curve(fit: &Fit, low: f64, high: f64) -> Vec<(f64, f64)> {
         .collect()
 }
 
+/// How fast the curve changes at each of these places, or for an `order` of 2 how fast
+/// that changes.
+pub(super) fn changing(fit: &Fit, order: u8, curve: &[(f64, f64)]) -> Vec<(f64, f64)> {
+    let (Some(first), Some(last)) = (curve.first(), curve.last()) else {
+        return Vec::new();
+    };
+    // A curve that swings often has more places.
+    let h = 0.2 * (last.0 - first.0) / curve.len() as f64;
+    let at = |t: f64| {
+        let (before, here, after) = (fit.at(t - h), fit.at(t), fit.at(t + h));
+        match order {
+            0 => here,
+            1 => (after - before) / (2.0 * h),
+            _ => (after - 2.0 * here + before) / (h * h),
+        }
+    };
+    curve.iter().map(|&(t, _)| (t, at(t))).collect()
+}
+
 /// The unit of something that goes as powers of what is up the side and what is
 /// along the bottom: `m/s` and `s`, to the powers 1 and -1, give `m s⁻²`.
 fn parameter_unit(up: &str, across: &str, ups: i32, acrosses: i32) -> String {

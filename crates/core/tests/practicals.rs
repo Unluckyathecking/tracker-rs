@@ -118,8 +118,7 @@ fn result(project: &Project, key: &str, model: Model, typed: Option<Measured>) -
     };
     let analysis = project.analyse(&project.objects[0]).unwrap();
     let fit = analysis.fit(choice).unwrap();
-    let turned = project.calibration.angle;
-    let found = practical.work_out(&analysis, choice, &fit, typed, turned);
+    let found = practical.work_out(&analysis, choice, &fit, typed, &project.calibration);
     found.unwrap()
 }
 

@@ -3,18 +3,70 @@
 mod axis;
 mod draw;
 mod fitted;
+mod lines;
+mod marks;
+mod motion;
 mod picture;
+mod png;
+mod svg;
 mod words;
 
-pub use draw::svg;
-pub use picture::{FONT_LICENCE, png};
+pub use motion::Subject;
+pub use picture::{NamedLine, Part, Picture};
+pub use png::{FONT_LICENCE, Pixels, png};
+pub use svg::svg;
 
 pub(super) use words::equation;
 
 use crate::fit::{Doubt, FitError};
 use crate::project::{Reason, not_checked};
 use crate::table::{Table, TableError, Value};
+use std::path::Path;
 use thiserror::Error;
+
+/// A kind of file that a graph can be saved as.
+#[derive(Debug)]
+pub struct PictureFormat {
+    /// What it is, for a line in a menu.
+    pub name: &'static str,
+    /// The ending of its files, in small letters. No other format may have it.
+    pub ending: &'static str,
+    /// The contents of the file, or a sentence that says why there can be none. Names come
+    /// from strangers, so none of them may become anything but words in it.
+    pub write: fn(&Picture) -> Result<Vec<u8>, String>,
+}
+
+/// Every kind of file that a graph can be saved as, the usual one first.
+pub static PICTURES: &[PictureFormat] = &[
+    PictureFormat {
+        name: "PNG picture",
+        ending: "png",
+        write: png::file,
+    },
+    PictureFormat {
+        name: "SVG drawing",
+        ending: "svg",
+        write: svg::file,
+    },
+];
+
+impl PictureFormat {
+    /// The format that the ending of a file's name stands for, if there is one.
+    pub fn of(path: &Path) -> Option<&'static Self> {
+        let ending = path.extension()?;
+        let mut all = PICTURES.iter();
+        all.find(|format| ending.eq_ignore_ascii_case(format.ending))
+    }
+}
+
+/// No two have the same ending.
+impl PartialEq for PictureFormat {
+    fn eq(&self, other: &Self) -> bool {
+        self.ending == other.ending
+    }
+}
+
+impl Eq for PictureFormat {}
 
 /// What to draw from a table.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -55,8 +107,13 @@ impl BestFit {
     pub(super) fn label(&self) -> String {
         match self.equation.trim() {
             "" => "The curve".into(),
-            typed => format!("Best fit: {}", equation(typed)),
+            _ => format!("Best fit: {}", self.printed()),
         }
+    }
+
+    /// The equation as in a book.
+    fn printed(&self) -> String {
+        equation(self.equation.trim())
     }
 }
 
@@ -85,9 +142,13 @@ pub enum GraphError {
     #[error("A picture can be from {} to {} pixels wide.", .0, .1)]
     PictureSize(u32, u32),
     #[error(
-        "There is too much writing above the graph for a picture. Shorten the title, or save the graph as SVG instead."
+        "There is too much writing around the graph for a picture. Shorten the title, or save the graph as SVG instead."
     )]
     TooTall,
+    #[error(
+        "There is too much writing around the graph for this kind of picture. Hide some of the objects, or save the graph as SVG instead."
+    )]
+    TooMuchToSay,
     #[error(
         "The picture cannot show the character \"{0}\". Remove it, or save the graph as SVG instead."
     )]
@@ -96,11 +157,13 @@ pub enum GraphError {
     Picture(String),
 }
 
+#[derive(Clone, Copy, Debug, PartialEq)]
 struct Point {
     x: Value,
     y: Value,
     left_out: bool,
     to_check: bool,
+    by_hand: bool,
 }
 
 /// Whether there is anything wrong with a graph before it is drawn.
@@ -118,23 +181,30 @@ fn curve(graph: &Graph) -> Result<&[(f64, f64)], GraphError> {
     }
 }
 
-/// What to say above a graph that shows places nobody has checked, whether or not its
+/// What to say beside a graph that shows places nobody has checked, whether or not its
 /// line uses them.
 pub(super) fn unchecked(table: &Table, graph: &Graph) -> Result<Option<String>, GraphError> {
     let points = points(table, graph)?;
-    let count = points.iter().filter(|point| point.to_check).count();
-    let reason = table.reason();
+    Ok(about_unchecked(to_check(&points), table.reason(), ""))
+}
+
+fn to_check(points: &[Point]) -> usize {
+    points.iter().filter(|point| point.to_check).count()
+}
+
+/// `of` stands before it, such as `Ball: `.
+fn about_unchecked(count: usize, reason: Reason, of: &str) -> Option<String> {
     let lost = match reason {
         Reason::Lost => ", near where the object was lost,",
         Reason::Fast | Reason::LostAndFast | Reason::Slid => "",
     };
     let places = match count {
-        0 => return Ok(None),
+        0 => return None,
         1 => format!("A place on this graph{lost} has not been checked"),
         n => format!("{n} places on this graph{lost} have not been checked"),
     };
     let told = not_checked(&places, count, reason);
-    Ok(Some(format!("{}: {told}", reason.label())))
+    Some(format!("{}: {of}{told}", reason.label()))
 }
 
 /// Rows with a number in both columns.
@@ -153,6 +223,7 @@ fn points(table: &Table, graph: &Graph) -> Result<Vec<Point>, GraphError> {
                 y: y.value(row)?,
                 left_out: table.is_left_out(row),
                 to_check: table.is_to_check(row),
+                by_hand: false,
             })
         })
         .collect();

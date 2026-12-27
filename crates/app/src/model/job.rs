@@ -2,7 +2,7 @@
 
 use super::{Answer, Report, Work};
 use std::path::{Path, PathBuf};
-use tracker_core::export::{Format, Origin};
+use tracker_core::export::{Format, Origin, Picture as GraphPicture, PictureFormat};
 use tracker_core::follow::{Circle, Step};
 use tracker_core::geom::Point;
 use tracker_core::image::Yuv;
@@ -74,6 +74,12 @@ pub enum Job {
         table: Box<TableToSave>,
         to: PathBuf,
     },
+    /// Save a picture of the graph.
+    SavePicture {
+        picture: Box<GraphPicture>,
+        format: &'static PictureFormat,
+        to: PathBuf,
+    },
     /// Do something slow for a tool. It takes the place of the work before.
     Work(Work),
     StopWork,
@@ -118,6 +124,7 @@ pub enum News {
         version: Version,
     },
     TableSaved(PathBuf),
+    PictureSaved(PathBuf),
     /// The work of the tool with this key has ended.
     WorkDone {
         tool: &'static str,

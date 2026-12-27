@@ -1,8 +1,10 @@
 //! The program as a user runs it.
 
 mod blurred;
+mod camera;
 mod from_tracker;
 mod lost;
+mod pictures;
 mod same;
 mod still;
 mod strangers;

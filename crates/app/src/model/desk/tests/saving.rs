@@ -1,5 +1,5 @@
 use super::*;
-use tracker_core::export::FORMATS;
+use tracker_core::export::{FORMATS, PICTURES};
 
 #[test]
 fn a_change_made_while_saving_is_still_unsaved() {
@@ -84,6 +84,7 @@ fn a_name_asked_for_one_clip_is_not_for_the_next() {
         Request::AskWhereToSave,
         Request::AskWhereToSaveCopy,
         Request::AskWhereToPutTable(&FORMATS[0]),
+        Request::AskWhereToPutPicture(&PICTURES[0], 1),
     ] {
         desk.request(Request::AskWhatToOpen);
         desk.request(request);

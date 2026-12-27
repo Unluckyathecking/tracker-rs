@@ -2,7 +2,7 @@ use super::estimate::estimate;
 use super::model::{empty, fill, gaps};
 use super::*;
 use crate::model::testing::{FRAMES, circle, opened, place, step, tracked};
-use crate::model::{Job, Opened};
+use crate::model::{Job, Opened, Unit};
 use calamine::{Reader, Xlsx, open_workbook_from_rs};
 use serde::{Deserialize, Serialize};
 use std::io::Cursor;
@@ -314,6 +314,17 @@ fn a_gap_that_is_not_safe_says_why_and_changes_nothing() {
     change(&mut ruler, |p| {
         p.calibration = p.calibration.with_marks(&marks, 0.1).unwrap().calibration;
     });
+    let mut tilted = without(&[20, 21]);
+    let corners = [
+        (100.0, 400.0),
+        (400.0, 380.0),
+        (390.0, 120.0),
+        (110.0, 100.0),
+    ];
+    let corners = corners.map(|(x, y)| Point::new(x, y));
+    tilted
+        .set_rectangle(corners, (1.0, 0.9), Unit::Metres)
+        .unwrap();
     for (mut session, why) in [
         (without(&[2, 3]), "needs at least 6 measured points"),
         (
@@ -326,6 +337,7 @@ fn a_gap_that_is_not_safe_says_why_and_changes_nothing() {
         ),
         (with(ball(far)), "This gap is too long"),
         (ruler, "marks along a ruler"),
+        (tilted, "corrected with a rectangle"),
     ] {
         let found = gaps(&session)[0];
         let (before, revision) = (session.project().clone(), session.revision());

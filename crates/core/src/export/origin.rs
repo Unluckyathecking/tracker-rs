@@ -39,7 +39,7 @@ impl Origin {
 fn scale(project: &Project) -> String {
     let calibration = &project.calibration;
     let unit = unit_text(&calibration.unit);
-    match calibration.scale {
+    let scale = match calibration.scale {
         Some(Scale::Line { a, b, length }) => {
             let marks = match calibration.marks_between.len() {
                 0 => String::new(),
@@ -53,6 +53,10 @@ fn scale(project: &Project) -> String {
             format!("A rectangle in the video was set as {width} {unit} by {height} {unit}")
         }
         None => "None, so lengths are in pixels".into(),
+    };
+    match calibration.edge.len() {
+        0 => scale,
+        n => format!("{scale}. The lens is corrected with {n} points along a straight edge"),
     }
 }
 
@@ -102,6 +106,9 @@ mod tests {
             height: 1.5,
         });
         let told = "A rectangle in the video was set as 2 m by 1.5 m";
+        assert_eq!(Origin::of(&project).scale, told);
+        project.calibration.edge = vec![a, b, a];
+        let told = format!("{told}. The lens is corrected with 3 points along a straight edge");
         assert_eq!(Origin::of(&project).scale, told);
     }
 

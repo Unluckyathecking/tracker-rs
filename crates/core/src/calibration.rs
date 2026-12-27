@@ -5,8 +5,12 @@ use nalgebra::{Matrix3, SMatrix, SVector, SymmetricEigen, Vector3};
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
+mod camera;
 mod marks;
 
+pub(crate) use camera::MOST as MOST_ON_EDGE;
+pub(crate) use camera::OFF_HORIZON;
+pub use camera::{FEWEST_ON_EDGE, go_round, in_order, is_in_view};
 pub(crate) use marks::{Correction, MOST as MOST_MARKS};
 pub use marks::{MARKS_ADVICE, Replaced};
 
@@ -53,6 +57,11 @@ pub struct Lens {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Calibration {
     pub lens: Lens,
+    /// Places along an edge that is really straight, if the bulge of the lens comes from
+    /// one. Set them with [`Calibration::with_straight_edge`]. A bulge without them is
+    /// taken as exact.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub edge: Vec<Point>,
     /// Without a scale, lengths are in pixels.
     pub scale: Option<Scale>,
     /// Marks between the two ends of a scale line along a ruler, in order. With its
@@ -78,6 +87,11 @@ pub enum CalibrationError {
         "Those four corners do not make a rectangle seen at an angle. Place them in order around it."
     )]
     BadRectangle,
+    #[error(
+        "The zero point of the axes is not on the flat surface that the rectangle shows, so \
+         nothing can be measured from it. Move the zero point, or check the corners."
+    )]
+    ZeroUnseen,
     #[error(
         "The gaps between the marks on the ruler differ too much. One may be missing, or out of \
          order. Place a mark at every step from one end to the other."
@@ -123,6 +137,13 @@ impl Lens {
         self.centre + d * grow
     }
 
+    /// How far from straight an edge through these points comes out: the sum of squares off
+    /// the best line, in units of the error of placing a point.
+    fn bent(&self, points: &[Point]) -> f64 {
+        let points: Vec<Point> = points.iter().map(|p| self.straighten(*p)).collect();
+        crookedness(&points) / self.click_error().powi(2)
+    }
+
     /// The bulge that makes points along a straight edge line up again.
     ///
     /// `None` when the edge says too little: fewer than three points, or an edge
@@ -131,12 +152,7 @@ impl Lens {
         if points.len() < 3 {
             return None;
         }
-        // Sum of squares off the line, in units of the error of placing a point.
-        let bent = |bulge: f64| {
-            let lens = Self { bulge, ..self };
-            let pts: Vec<Point> = points.iter().map(|p| lens.straighten(*p)).collect();
-            crookedness(&pts) / self.click_error().powi(2)
-        };
+        let bent = |bulge: f64| Self { bulge, ..self }.bent(points);
         const LIMIT: f64 = 0.5;
         const STEPS: i32 = 100;
         let at = |i: i32| LIMIT * f64::from(i) / f64::from(STEPS);
@@ -173,6 +189,7 @@ impl Calibration {
     pub fn pixels(width: usize, height: usize) -> Self {
         Self {
             lens: Lens::perfect(width, height),
+            edge: Vec::new(),
             scale: None,
             marks_between: Vec::new(),
             origin: None,
@@ -244,23 +261,19 @@ impl Calibration {
 
     /// Fractional uncertainty of every length, from placing the scale by hand.
     /// It is shared by all points, so it is not part of any one error bar. `None` if
-    /// marks along a ruler correct the picture: then it differs over the picture, and no
-    /// one number would do.
+    /// marks along a ruler, a rectangle or a straight edge correct the picture: then it
+    /// differs over the picture, and no one number would do. See
+    /// [`Ruler::scale_error_at`](crate::measure::Ruler::scale_error_at).
     pub fn scale_uncertainty(&self) -> Option<f64> {
-        if self.along_marks_uncertainty().is_some() {
+        if self.along_marks_uncertainty().is_some() || !self.edge.is_empty() {
             return None;
         }
         let ends = self.click_error() * std::f64::consts::SQRT_2;
-        Some(match self.scale {
-            None => 0.0,
-            Some(Scale::Line { a, b, .. }) => ends / a.distance(b).max(1.0),
-            Some(Scale::Rectangle { corners, .. }) => {
-                let shortest = (0..4)
-                    .map(|i| corners[i].distance(corners[(i + 1) % 4]))
-                    .fold(f64::INFINITY, f64::min);
-                ends / shortest.max(1.0)
-            }
-        })
+        match self.scale {
+            None => Some(0.0),
+            Some(Scale::Line { a, b, .. }) => Some(ends / a.distance(b).max(1.0)),
+            Some(Scale::Rectangle { .. }) => None,
+        }
     }
 
     /// What [`Calibration::scale_uncertainty`] cannot tell, as a sentence for the user. A
@@ -268,17 +281,26 @@ impl Calibration {
     /// the user said that the scale was as far from the camera as the object.
     pub(crate) fn not_covered(&self, is_as_far: bool) -> String {
         const DISTANCE: &str = "a scale nearer to the camera or further away than the object";
+        const PLANE: &str = "motion nearer to the camera or further away than the flat surface \
+                             of the rectangle";
         const LENS: &str = "a lens that bends the picture";
-        if self.scale.is_none() {
-            return String::new();
-        }
+        const EDGE: &str = "a lens that one straight edge cannot correct";
         // Marks along a ruler tell about the lens, and the uncertainty covers the rest.
-        let has_lens = self.along_marks_uncertainty().is_none();
-        match (is_as_far, has_lens) {
-            (false, true) => format!("The uncertainty does not cover {DISTANCE}, or {LENS}."),
-            (false, false) => format!("The uncertainty does not cover {DISTANCE}."),
-            (true, true) => format!("{AS_FAR}, and does not cover {LENS}."),
-            (true, false) => format!("{AS_FAR}."),
+        let lens = match self.along_marks_uncertainty() {
+            Some(_) => None,
+            None if self.lens.bulge != 0.0 => Some(EDGE),
+            None => Some(LENS),
+        };
+        let distance = match self.scale {
+            None => return String::new(),
+            Some(Scale::Line { .. }) => DISTANCE,
+            Some(Scale::Rectangle { .. }) => PLANE,
+        };
+        match (is_as_far, lens) {
+            (false, Some(lens)) => format!("The uncertainty does not cover {distance}, or {lens}."),
+            (false, None) => format!("The uncertainty does not cover {distance}."),
+            (true, Some(lens)) => format!("{AS_FAR}, and does not cover {lens}."),
+            (true, None) => format!("{AS_FAR}."),
         }
     }
 }

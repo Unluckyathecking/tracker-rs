@@ -23,6 +23,8 @@ programs() {
 notices() {
   mkdir -p "$1"
   cp LICENSE "$1/Open Physics Tracker.txt"
+  # Its package has the font without this.
+  cp crates/core/src/export/graph/DejaVu-LICENSE.txt "$1/DejaVu fonts.txt"
   cp -R "$parts/notices/." "$1/"
   cp -R "$parts/ffmpeg-$system" "$1/ffmpeg"
   rm "$1/ffmpeg/$ffmpeg"

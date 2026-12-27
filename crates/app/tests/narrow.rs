@@ -7,6 +7,7 @@ use eframe::egui::{Shape, vec2};
 use egui_kittest::kittest::Queryable;
 use person::sample::graph_the_sample;
 use person::{Person, SMALLEST};
+use tracker_app::model::Kind;
 
 /// The reading above the graph changes its width from frame to frame.
 #[test]
@@ -39,6 +40,28 @@ fn all_of_the_graph_and_its_buttons_are_in_the_window() {
                         assert!(right <= edge, "{name}: {right} at {size}");
                     }
                 }
+            }
+        }
+    }
+}
+
+#[test]
+fn whatever_is_drawn_leaves_room_for_the_buttons_beside_it() {
+    let mut person = Person::at(SMALLEST);
+    graph_the_sample(&mut person);
+    for kind in Kind::ALL {
+        for way in kind.ways() {
+            let desk = &mut person.window.state_mut().desk;
+            desk.session_mut().unwrap().draw(kind, *way);
+            person.look();
+            // It panics if any of them is cut off.
+            for name in [
+                "What to draw",
+                "Direction",
+                "Add another object",
+                "Save or copy the graph",
+            ] {
+                person.find(name);
             }
         }
     }

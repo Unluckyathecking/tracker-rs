@@ -4,7 +4,7 @@
 use super::open::{Found, Opener, Opening};
 use super::orders::{Follow, Orders, Show};
 use super::reader::Reader;
-use super::saving::{LastSeen, save, save_table};
+use super::saving::{LastSeen, save, save_picture, save_table};
 use super::tell::{Message, Teller, Ticket, Turn, Wake, What};
 use super::unpacked::Unpacked;
 use super::{BROKEN, NO_ROOM, Start, guarded, start_thread};
@@ -320,6 +320,11 @@ impl Engine for Native {
                     save(&project, to, version, replace, &seen, video)
                 });
             }
+            Job::SavePicture {
+                picture,
+                format,
+                to,
+            } => self.write(move || save_picture(&picture, format, to)),
             Job::SaveTable { table, to } => self.write(move || save_table(&table, to)),
             Job::Work(work) => self.work(work),
             Job::StopWork => {

@@ -3,17 +3,19 @@
 use super::dots::{Others, band, nearest_other, points};
 use super::lines;
 use super::results;
+use super::save_graph::{self, Wish};
 use super::screen::Screen;
+use super::signs::Sign;
 use super::theme::{is_short, palette};
 use super::to_check;
 use super::toolbox::Toolbox;
 use super::units;
-use super::widgets::{Handle, arrows, fits, handle, keep_arrows};
+use super::widgets::{Handle, arrows, fits, handle, keep_arrows, paint_sign};
 use super::{looks, objects};
 use crate::model::{Aim, Dot, End, Graph, Kind, Session, told};
 use eframe::egui::{
-    CentralPanel, Color32, ComboBox, FontId, Frame, Label, Margin, Panel, Rangef, RichText, Role,
-    Shape, Stroke, Ui, WidgetInfo, pos2, vec2,
+    Button, CentralPanel, Color32, ComboBox, FontId, Frame, Label, Margin, Panel, Rangef, RichText,
+    Role, Shape, Stroke, Ui, WidgetInfo, containers::menu::MenuButton, pos2, vec2,
 };
 use egui_plot::{
     AxisHints, Line, Plot, PlotPoint, PlotResponse, PlotTransform, PlotUi, Points, VLine,
@@ -25,7 +27,13 @@ use tracker_core::geom::Measured;
 /// A graph with its axes is low below this height.
 const LOW: f32 = 100.0;
 
-pub fn show(ui: &mut Ui, session: &mut Session, screen: &mut Screen, tools: &mut Toolbox) {
+/// Returns what is to be done with a picture of the graph.
+pub fn show(
+    ui: &mut Ui,
+    session: &mut Session,
+    screen: &mut Screen,
+    tools: &mut Toolbox,
+) -> Option<Wish> {
     let is_taken = tools.takes_graph(session);
     let graph = match is_taken {
         // Or the numbers of the tool would seem to be those of the curve.
@@ -41,14 +49,20 @@ pub fn show(ui: &mut Ui, session: &mut Session, screen: &mut Screen, tools: &mut
     objects::row(ui, session);
     let names = whole - ui.available_height();
     let (is_narrow, is_tight) = (objects::is_narrow(ui), objects::is_tight(ui));
+    let mut wish = None;
     // Wrapped, as a reading that sticks out would push the graph out of the window too.
     ui.horizontal_wrapped(|ui| {
-        choose(ui, session);
+        if is_narrow {
+            // Or a value with its ± does not fit behind the sign.
+            ui.spacing_mut().item_spacing.x = 4.0;
+        }
+        choose(ui, session, is_tight);
         if !is_narrow {
             objects::add_to_one(ui, session, true);
         } else if is_tight {
             objects::add_to_one(ui, session, false);
         }
+        wish = save(ui, session);
         readout(ui, session, &graph, now);
     });
     let short = is_short(ui);
@@ -99,18 +113,46 @@ pub fn show(ui: &mut Ui, session: &mut Session, screen: &mut Screen, tools: &mut
             units::beside_axes(ui, session, *plot.transform.frame());
         }
     });
+    wish
 }
 
-fn choose(ui: &mut Ui, session: &mut Session) {
+/// How wide the button that saves the graph is.
+const SIGN: f32 = 28.0;
+
+fn save(ui: &mut Ui, session: &Session) -> Option<Wish> {
+    let can_save = save_graph::is_possible(session);
+    let button = Button::new("").min_size(vec2(SIGN, ui.spacing().interact_size.y));
+    let shown = ui.add_enabled_ui(can_save, |ui| {
+        let (response, chosen) = MenuButton::from_button(button).ui(ui, save_graph::choices);
+        paint_sign(ui, &response, Sign::Save);
+        response.widget_info(|| WidgetInfo::labeled(Role::Button, can_save, save_graph::SIGN));
+        response.on_hover_text(save_graph::SIGN);
+        chosen
+    });
+    shown.inner?.inner
+}
+
+/// `is_tight` is whether the buttons and the reading behind them need the room.
+fn choose(ui: &mut Ui, session: &mut Session, is_tight: bool) {
     let (mut kind, mut way) = (session.kind(), session.way());
-    let combo = ComboBox::from_id_salt("quantity").selected_text(kind.name());
+    let chosen = if is_tight {
+        kind.short_name()
+    } else {
+        kind.name()
+    };
+    let combo = ComboBox::from_id_salt("quantity").selected_text(chosen);
     let combo = combo.show_ui(ui, |ui| {
         for k in Kind::ALL {
             ui.selectable_value(&mut kind, k, k.name());
         }
     });
     combo.response.accessible_name("What to draw");
-    let combo = ComboBox::from_id_salt("direction").selected_text(way.name());
+    let chosen = if is_tight {
+        way.short_name()
+    } else {
+        way.name()
+    };
+    let combo = ComboBox::from_id_salt("direction").selected_text(chosen);
     let combo = combo.show_ui(ui, |ui| {
         for w in kind.ways() {
             ui.selectable_value(&mut way, *w, w.name());

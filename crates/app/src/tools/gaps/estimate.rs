@@ -21,8 +21,9 @@ const TWO_CLICKS: &str = "The points before and after this gap come from differe
      can be about a pixel apart, and an estimate could be wrong. Place the missing points by hand \
      instead.";
 
-const RULER: &str = "The scale comes from marks along a ruler, and the uncertainty of an estimate \
-     cannot allow for their errors yet. Place the missing points by hand instead.";
+const UNEVEN: &str = "The picture is corrected with a rectangle, a straight edge or marks along a \
+     ruler, and the uncertainty of an estimate cannot allow for their errors yet. Place the \
+     missing points by hand instead.";
 
 const NOT_PLACED: &str =
     "The places in this gap could not be worked out. Check the scale and the axes.";
@@ -54,9 +55,9 @@ pub fn estimate(session: &Session, gap: &Gap) -> Result<Found, String> {
     if gap.missing > LONGEST {
         return Err(TOO_LONG.into());
     }
-    // It is one fraction of every length, unless marks along a ruler set the scale.
+    // It is one fraction of every length, unless something corrects the picture.
     if !analysis.scale_error.is_finite() {
-        return Err(RULER.into());
+        return Err(UNEVEN.into());
     }
     let (last, samples) = beside(&analysis.rows, gap)?;
     let frames: Vec<usize> = gap.frames(session).collect();
