@@ -53,6 +53,7 @@ impl LeftBehind {
 fn has_other_work(project: &Project) -> bool {
     let untouched = Project {
         objects: project.objects.clone(),
+        pictures: project.pictures.clone(),
         ..Project::new(project.clip.clone())
     };
     *project != untouched

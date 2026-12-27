@@ -47,37 +47,43 @@ fn folders(path: &OsStr) -> impl Iterator<Item = PathBuf> {
 /// addresses, and it recognises them by content whatever the file is called.
 const FORMATS: &str = "mov,mp4,matroska,webm,avi,mpegts,mpeg,asf,flv,ogg,gif";
 
-/// ffmpeg's reader for one JPEG, which takes no other file. The usual one is not used, as
-/// it goes by the name: `a%d.jpg` would open `a1.jpg`.
-const JPEG: &str = "jpeg_pipe";
-
-/// Whether the file ends in one of these, in small letters or large.
-pub fn ends_in(path: &Path, endings: &[&str]) -> bool {
-    let ending = path.extension().and_then(OsStr::to_str);
-    ending.is_some_and(|ending| endings.iter().any(|e| e.eq_ignore_ascii_case(ending)))
-}
-
-/// Whether the file is one picture, and not a video.
-pub fn is_jpeg(path: &Path) -> bool {
-    ends_in(path, &["jpg", "jpeg"])
-}
-
 /// Name the file to read. Everything that opens a user's file goes through here.
 pub fn read_from(command: &mut Command, path: &Path) -> std::io::Result<()> {
-    let formats = if is_jpeg(path) {
-        command.args(["-f", JPEG]);
-        JPEG
-    } else {
-        FORMATS
-    };
     command
         .args(["-protocol_whitelist", "file"])
         // Refused before ffmpeg makes room for them.
         .args(["-max_pixels", &MAX_PIXELS.to_string()])
-        .args(["-format_whitelist", formats, "-i"])
+        .args(["-format_whitelist", FORMATS, "-i"])
         // A bare name such as `-y.mp4` or `a:b.mp4` would be read as something else.
         .arg(std::path::absolute(path)?);
     Ok(())
+}
+
+/// Read pictures that the program hands over one after another. `decoder` is for whole
+/// files, or `None` if they are bare pixels.
+pub fn command_for_pictures(decoder: Option<&str>) -> Result<Command, VideoError> {
+    let mut command = command()?;
+    command
+        .args(["-loglevel", "info", "-copyts"])
+        .args(["-protocol_whitelist", "pipe"])
+        .args(["-max_pixels", &MAX_PIXELS.to_string()])
+        // Or damaged pictures would be joined to the ones after them.
+        .args(["-fflags", "+noparse+nofillin"])
+        // The program turns them itself, as older versions do not.
+        .arg("-noautorotate");
+    if let Some(decoder) = decoder {
+        command.args(["-c:v", decoder]);
+        // Or half a photo would pass for a whole one. The others refuse one anyway, and
+        // take odd notes in a sound file for damage.
+        if decoder == "mjpeg" {
+            command.args(["-err_detect", "explode"]);
+        }
+    }
+    command
+        .args(["-f", "matroska", "-i", "pipe:0"])
+        // However many are damaged.
+        .args(["-max_error_rate", "1"]);
+    Ok(command)
 }
 
 /// ffmpeg with quiet, script-friendly settings and no console window.

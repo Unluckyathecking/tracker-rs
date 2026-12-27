@@ -65,7 +65,7 @@ enum HowSure {
     /// Two marks: only how well they were placed is known, and not whether the scale is even.
     Marks(Solved),
     /// What the scale may really be, given the marks.
-    Shape(Shape),
+    Shape(Box<Shape>),
 }
 
 /// A wavelength read off a scale.
@@ -127,7 +127,7 @@ impl WavelengthScale {
         Ok(Self {
             ends,
             amounts,
-            how_sure: HowSure::Shape(shape),
+            how_sure: HowSure::Shape(Box::new(shape)),
             miss: Some(miss),
             notes: notes(count, misfits),
         })

@@ -5,7 +5,7 @@ use std::process::Command;
 use tracker_core::geom::Point;
 use tracker_core::image::Yuv;
 use tracker_core::light::{Channel, Encoding, Line, peaks, profile_in_pixels};
-use tracker_core::video::{Codec, Picture, Video, VideoError, encode, find_ffmpeg};
+use tracker_core::video::{Codec, Picture, Stop, Video, VideoError, encode, find_ffmpeg};
 
 struct Clip(PathBuf);
 
@@ -151,12 +151,16 @@ fn png(width: usize, height: usize) -> Vec<u8> {
     file
 }
 
+fn picture(file: &Clip) -> Result<Video, VideoError> {
+    Video::open_pictures(std::slice::from_ref(&file.0), &Stop::default())
+}
+
 /// Its size, if it has one frame with the stripes in it, read as tools read them and as the
 /// window shows them.
 fn stripes(name: &str, file: &[u8]) -> (usize, usize) {
     let clip = clip(name);
     std::fs::write(&clip.0, file).unwrap();
-    let video = Video::open(&clip.0).unwrap();
+    let video = picture(&clip).unwrap();
     assert_eq!((video.frame_count(), video.time(0)), (1, 0.0));
     let only = |picture| {
         let mut frames = video.frames(0, picture).unwrap();
@@ -226,7 +230,7 @@ fn a_coloured_line_is_at_the_same_place_in_every_colour() {
     ] {
         let clip = clip(name);
         std::fs::write(&clip.0, file).unwrap();
-        let video = Video::open(&clip.0).unwrap();
+        let video = picture(&clip).unwrap();
         let mut frames = video.frames(0, Picture::Yuv).unwrap();
         let image = frames.next().unwrap().unwrap().into_yuv().unwrap();
         let line = Line {
@@ -273,7 +277,7 @@ fn damaged_pictures_are_refused_and_open_no_other_file() {
     ] {
         let clip = clip(name);
         std::fs::write(&clip.0, file).unwrap();
-        let opened = Video::open(&clip.0);
+        let opened = picture(&clip);
         assert!(opened.is_err(), "{name}: {opened:?}");
     }
 }

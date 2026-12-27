@@ -3,7 +3,7 @@
 use super::decode::Ffmpeg;
 use super::log::{FrameInfo, Line, parse, ratio};
 use super::run::{Output, Pipe, Running, Stop, everything};
-use super::{Ratio, Times, Video, VideoError, png, program, shown_size};
+use super::{Ratio, Times, Video, VideoError, program, shown_size};
 use std::collections::HashSet;
 use std::io::{self, BufReader, Read};
 use std::path::Path;
@@ -24,22 +24,14 @@ impl Video {
         if !stop.unless_stopped(move || file.is_file())? {
             return Err(VideoError::NoFile(path.display().to_string()));
         }
-        if program::ends_in(path, &["png"]) {
-            let file = path.to_owned();
-            return stop.unless_stopped(move || png::open(&file))?;
-        }
         let first = first_frame(path, stop)?;
         let size = shown_size(first.width, first.height, first.pixel_shape)?;
         // Times the file does not state are worked out by decoding from the start,
         // and decoding from anywhere else could give others.
-        let (mut listed, stated) = match stated_times(path, stop)? {
+        let (listed, stated) = match stated_times(path, stop)? {
             Some(listed) => (listed, true),
             None => (decoded_times(path, stop)?, false),
         };
-        if program::is_jpeg(path) {
-            // Cameras put more pictures after the one that is shown, such as a small one.
-            listed.pts.truncate(1);
-        }
         let times = Times::new(listed.base, listed.pts)
             .ok_or_else(|| VideoError::Unreadable("It holds no frames.".into()))?;
         let source = Ffmpeg {

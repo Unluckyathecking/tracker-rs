@@ -4,11 +4,13 @@ use super::letters::Line;
 use super::{Film, Shape, Track};
 use crate::geom::Point;
 use crate::project::TrackedObject;
+use crate::trail::{Label, Reach, Room, Trail, Wish, is_broken, pieces};
 use crate::video::Video;
 use resvg::tiny_skia::{
     Color, FillRule, LineCap, LineJoin, Paint, PathBuilder, Pixmap, PixmapMut, PixmapPaint, Stroke,
     Transform,
 };
+use std::collections::HashMap;
 
 const LETTER_SIZE: f64 = 16.0;
 const AXIS_LENGTH: f64 = 58.0;
@@ -16,6 +18,10 @@ const LEAST_RING: f64 = 6.0;
 /// Around text, up to the edge of the picture.
 const GAP: f64 = 8.0;
 const LONGEST_NAME: usize = 40;
+/// Of the labels of points.
+const SMALL_LETTERS: f64 = 12.0;
+/// Between a point and its label.
+const BESIDE: f64 = 7.0;
 
 const WHITE: [u8; 3] = [255; 3];
 
@@ -30,9 +36,20 @@ pub struct Overlay<'a> {
     /// The objects' paths so far, on nothing. They only grow, so a long clip takes no
     /// longer for each picture than a short one.
     paths: Pixmap,
-    /// The first frame whose marks are not on them yet.
-    next: usize,
     axes: Option<Axes>,
+    /// Labels beside points that stay, once their places are known, and the room they leave.
+    lasting: Option<(Vec<Placed>, Room)>,
+    /// Every label drawn so far, by what it says. Letters take long to draw.
+    labels: HashMap<String, Option<Line>>,
+}
+
+/// A label that there is room for.
+#[derive(Clone)]
+struct Placed {
+    /// The first frame that has it.
+    from: usize,
+    text: String,
+    corner: Point,
 }
 
 /// An object, and how far its path has been drawn.
@@ -41,6 +58,10 @@ struct Drawn<'a> {
     object: &'a TrackedObject,
     to_check: Vec<usize>,
     name: Option<Line>,
+    /// The size of its labels, if it has any.
+    size: Option<Point>,
+    /// The first frame whose marks are not on the paths yet.
+    next: usize,
     /// The last place that the path went through, and its frame.
     last: Option<(usize, Point)>,
 }
@@ -68,7 +89,10 @@ impl<'a> Overlay<'a> {
                 track,
                 object: project.objects.get(track.object)?,
                 to_check: project.to_check(track.object),
-                name: line(&shortened(&track.name)),
+                // Its labels say enough, and would be under it.
+                name: line(&shortened(&track.name)).filter(|_| labels(track).is_none()),
+                size: None,
+                next: film.range.start,
                 last: None,
             })
         });
@@ -85,8 +109,9 @@ impl<'a> Overlay<'a> {
             unit,
             objects: objects.collect(),
             paths: Pixmap::new(size.0 as u32, size.1 as u32)?,
-            next: film.range.start,
             axes: film.axes.then_some(axes),
+            lasting: None,
+            labels: HashMap::new(),
         })
     }
 
@@ -100,8 +125,9 @@ impl<'a> Overlay<'a> {
             let note = "The zero point is outside the picture, so the axes may not be seen.";
             notes.push(note.into());
         }
-        let mut names = self.objects.iter().filter_map(|drawn| drawn.name.as_ref());
-        if names.any(|name| name.has_boxes) {
+        let mut tracks = self.objects.iter().map(|drawn| drawn.track);
+        let has_boxes = |name: &str| Line::new(name, 1.0).is_some_and(|line| line.has_boxes);
+        if self.film.words && tracks.any(|track| has_boxes(&shortened(&track.name))) {
             let note = "Some letters in the names are not in the font. Boxes stand for them.";
             notes.push(note.into());
         }
@@ -116,6 +142,7 @@ impl<'a> Overlay<'a> {
             pixel[3] = 255;
         }
         self.go_on(index);
+        let labels = self.labels_at(index);
         let (width, height) = (self.size.0 as u32, self.size.1 as u32);
         let Some(mut on) = PixmapMut::from_bytes(picture, width, height) else {
             return;
@@ -128,9 +155,22 @@ impl<'a> Overlay<'a> {
             unit: self.unit,
         };
         for drawn in &self.objects {
+            self.passing(&mut pen, drawn, index);
+        }
+        for Placed { text, corner, .. } in &labels {
+            if let Some(Some(line)) = self.labels.get(text) {
+                pen.put(line, *corner);
+            }
+        }
+        for drawn in &self.objects {
             let Some(mark) = drawn.object.marks.get(&index) else {
                 continue;
             };
+            // As a place to check is drawn, so is what it is about.
+            let is_hidden = reach(drawn.track) == Reach::Nothing;
+            if is_hidden && !drawn.is_to_check(index) {
+                continue;
+            }
             let at = placed(mark.pixel, self.scale);
             let radius = (mark.radius * self.scale.x).max(LEAST_RING * self.unit);
             match drawn.object.block(index) {
@@ -167,42 +207,228 @@ impl<'a> Overlay<'a> {
         };
         for drawn in &mut self.objects {
             let Drawn { track, object, .. } = *drawn;
-            let marks = object.marks.range(self.next..index + 1);
+            let reach = reach(track);
+            let to = match reach {
+                Reach::Whole => range.end.max(index),
+                _ => index,
+            };
+            if !reach.is_lasting() {
+                continue;
+            }
+            let marks = object.marks.range(drawn.next..(to + 1).max(drawn.next));
             for (&frame, mark) in marks.filter(|(frame, _)| range.uses(**frame)) {
                 let at = placed(mark.pixel, scale);
-                let is_joined = counts(frame) && !object.left_out.contains(&frame);
+                let is_joined = track.trail.is_none_or(|trail| trail.is_joined)
+                    && counts(frame)
+                    && !object.left_out.contains(&frame);
                 if is_joined {
-                    // Nobody knows where it went while it was not found.
-                    let lost = |since: usize| object.missed.range(since..frame).any(|f| counts(*f));
                     let last = drawn.last.replace((frame, at));
-                    if let Some((_, from)) = last.filter(|(since, _)| !lost(*since)) {
+                    let last = last.filter(|(since, _)| !is_broken(object, used, *since, frame));
+                    if let Some((since, from)) = last {
                         pen.lines(&[&[from, at]], 1.0, track.colour);
                         // The line has gone over it.
-                        if let Some((since, _)) = last {
-                            pen.point(track, from, kind(drawn, since, true));
-                        }
+                        pen.point(track, from, kind(drawn, since, true));
                     }
                 }
                 pen.point(track, at, kind(drawn, frame, counts(frame)));
             }
+            drawn.next = drawn.next.max(to + 1);
         }
-        self.next = self.next.max(index + 1);
     }
 
-    /// Real time from the zero point, as in tables and graphs, with enough digits to
-    /// tell frames apart.
-    fn clock(&self, in_clip: f64) -> String {
-        const QUICK: f64 = 500.0;
-        let project = &self.film.project;
-        let scale = project.time_scale();
-        let digits = if project.clip.rate / scale > QUICK {
-            5
-        } else {
-            3
+    /// Draw the points that go again, for the frame on show.
+    fn passing(&self, pen: &mut Pen<'_>, drawn: &Drawn<'_>, index: usize) {
+        let Drawn { track, object, .. } = *drawn;
+        let reach = reach(track);
+        let (used, range) = (self.film.project.range, self.film.range);
+        let frames = reach.frames(&object.marks, index);
+        // A place to check is there in its own frame, whatever was chosen.
+        let frames = frames.or_else(|| drawn.is_to_check(index).then_some(index..=index));
+        let Some(frames) = frames.filter(|_| !reach.is_lasting()) else {
+            return;
         };
-        let time = plain((in_clip - project.zero().time) * scale, digits);
-        format!("t = {time} s")
+        let place = |frame: &usize| placed(object.marks[frame].pixel, self.scale);
+        if track.trail.is_some_and(|trail| trail.is_joined) {
+            for mut piece in pieces(object, used, frames.clone()) {
+                piece.retain(|frame| range.uses(*frame));
+                let piece: Vec<Point> = piece.iter().map(place).collect();
+                pen.lines(&[&piece], 1.0, track.colour);
+            }
+        }
+        let frames = object.marks.range(frames).map(|(frame, _)| frame);
+        for frame in frames.filter(|frame| range.uses(**frame)) {
+            let is_used = used.is_none_or(|used| used.uses(*frame));
+            pen.point(track, place(frame), kind(drawn, *frame, is_used));
+        }
     }
+
+    /// The labels to draw for the frame on show.
+    fn labels_at(&mut self, index: usize) -> Vec<Placed> {
+        if !(self.film.words
+            && self
+                .objects
+                .iter()
+                .any(|drawn| labels(drawn.track).is_some()))
+        {
+            return Vec::new();
+        }
+        if self.lasting.is_none() {
+            // Those that stay have to know of the whole track, or they would move about.
+            for n in 0..self.objects.len() {
+                self.objects[n].size = self.largest(&self.objects[n]);
+            }
+            let mut room = self.room();
+            let end = self.film.range.end;
+            let placed = self.place(&mut room, end, true);
+            self.lasting = Some((placed, room));
+        }
+        let (lasting, room) = self.lasting.as_ref().expect("it has just been made");
+        let has_come = |placed: &&Placed| placed.from <= index;
+        let mut all: Vec<Placed> = lasting.iter().filter(has_come).cloned().collect();
+        let mut room = room.clone();
+        all.extend(self.place(&mut room, index, false));
+        for Placed { text, .. } in &all {
+            if !self.labels.contains_key(text) {
+                let line = Line::new(text, self.letters());
+                self.labels.insert(text.clone(), line);
+            }
+        }
+        all
+    }
+
+    fn letters(&self) -> f32 {
+        (SMALL_LETTERS * self.unit) as f32
+    }
+
+    /// What a label beside the point of this frame says.
+    fn label(&self, track: &Track, what: Label, frame: usize, in_clip: f64) -> String {
+        match what {
+            Label::Name => shortened(&track.name),
+            Label::Frame => frame.to_string(),
+            // As in the window, pictures that have no times yet are told by their number.
+            Label::Time if self.film.project.has_times().is_err() => format!("frame {frame}"),
+            Label::Time => self.time(in_clip),
+        }
+    }
+
+    /// Enough for every label of an object. The first and the last have the most digits.
+    fn largest(&self, drawn: &Drawn<'_>) -> Option<Point> {
+        let what = labels(drawn.track)?;
+        let marks = &drawn.object.marks;
+        let ends = [marks.first_key_value()?, marks.last_key_value()?];
+        let sizes = ends.map(|(frame, mark)| {
+            let text = self.label(drawn.track, what, *frame, mark.time);
+            let line = Line::new(&text, self.letters());
+            line.map_or(Point::default(), |line| {
+                let (width, height) = (line.pixels.width(), line.pixels.height());
+                Point::new(f64::from(width), f64::from(height))
+            })
+        });
+        let [a, b] = sizes;
+        Some(Point::new(a.x.max(b.x), a.y.max(b.y)))
+    }
+
+    /// The picture without labels, and what they should not cover.
+    fn room(&self) -> Room {
+        let size = Point::new(self.size.0 as f64, self.size.1 as f64);
+        let sizes = self.objects.iter().filter_map(|drawn| drawn.size);
+        let largest = sizes.fold(Point::default(), |a, b| {
+            Point::new(a.x.max(b.x), a.y.max(b.y))
+        });
+        let mut room = Room::new(size, largest, BESIDE * self.unit);
+        for drawn in &self.objects {
+            let is_lasting = reach(drawn.track).is_lasting();
+            let marks = drawn.object.marks.iter();
+            for (frame, mark) in marks.filter(|(frame, _)| self.film.range.uses(**frame)) {
+                let at = placed(mark.pixel, self.scale);
+                if drawn.is_to_check(*frame) {
+                    room.keep_free(at);
+                } else if is_lasting {
+                    room.avoid(at);
+                }
+            }
+        }
+        room
+    }
+
+    /// Find places for the labels of the tracks whose points stay, or of the others.
+    fn place(&self, room: &mut Room, index: usize, is_lasting: bool) -> Vec<Placed> {
+        for drawn in self.objects.iter().filter(|_| !is_lasting) {
+            let marks = &drawn.object.marks;
+            let reach = reach(drawn.track);
+            let frames = reach.frames(marks, index).filter(|_| !reach.is_lasting());
+            for (_, mark) in frames.into_iter().flat_map(|frames| marks.range(frames)) {
+                room.avoid(placed(mark.pixel, self.scale));
+            }
+            if let Some(mark) = marks.get(&index) {
+                let radius = (mark.radius * self.scale.x).max(LEAST_RING * self.unit);
+                room.ring(placed(mark.pixel, self.scale), radius);
+            }
+        }
+        let (mut wishes, mut texts) = (Vec::new(), Vec::new());
+        for drawn in &self.objects {
+            let (track, object) = (drawn.track, drawn.object);
+            let (Some(trail), Some(size)) = (track.trail, drawn.size) else {
+                continue;
+            };
+            let (Some(what), true) = (labels(track), trail.reach.is_lasting() == is_lasting) else {
+                continue;
+            };
+            let Some(frames) = trail.reach.frames(&object.marks, index) else {
+                continue;
+            };
+            let labelled = trail.labelled(object, self.film.project.range, frames);
+            let labelled = labelled.into_iter();
+            for (frame, order) in labelled.filter(|(frame, _)| self.film.range.uses(*frame)) {
+                let mark = &object.marks[&frame];
+                let at = placed(mark.pixel, self.scale);
+                wishes.push(Wish { at, size, order });
+                let from = match trail.reach {
+                    Reach::Whole => 0,
+                    _ => frame,
+                };
+                texts.push((from, self.label(track, what, frame, mark.time)));
+            }
+        }
+        let corners = room.place(&wishes).into_iter().zip(texts);
+        let placed = corners.filter_map(|(corner, (from, text))| {
+            Some(Placed {
+                from,
+                text,
+                corner: corner?,
+            })
+        });
+        placed.collect()
+    }
+
+    /// What stands in the corner. Pictures have no times until the user has typed them.
+    fn clock(&self, in_clip: f64) -> String {
+        match self.film.project.has_times() {
+            Ok(()) => format!("t = {}", self.time(in_clip)),
+            Err(_) => String::new(),
+        }
+    }
+
+    /// Real time from the zero point, as the window says it.
+    fn time(&self, in_clip: f64) -> String {
+        let project = &self.film.project;
+        project.time_in_words((in_clip - project.zero().time) * project.time_scale())
+    }
+}
+
+impl Drawn<'_> {
+    fn is_to_check(&self, frame: usize) -> bool {
+        self.to_check.binary_search(&frame).is_ok()
+    }
+}
+
+fn reach(track: &Track) -> Reach {
+    track.trail.map_or(Reach::UpToNow, |trail| trail.reach)
+}
+
+fn labels(track: &Track) -> Option<Label> {
+    let Trail { labels, .. } = track.trail?;
+    labels.map(|labels| labels.what)
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -214,7 +440,7 @@ enum Kind {
 }
 
 fn kind(drawn: &Drawn, frame: usize, is_used: bool) -> Kind {
-    if drawn.to_check.binary_search(&frame).is_ok() {
+    if drawn.is_to_check(frame) {
         Kind::ToCheck
     } else if is_used {
         Kind::Used
@@ -233,16 +459,6 @@ fn shortened(name: &str) -> String {
         short.push('…');
     }
     short
-}
-
-/// A number without a sign on nought.
-fn plain(value: f64, digits: usize) -> String {
-    let text = format!("{value:.digits$}");
-    match text.strip_prefix('-') {
-        Some(rest) if rest.chars().all(|c| matches!(c, '0' | '.')) => rest.into(),
-        Some(rest) => format!("−{rest}"),
-        None => text,
-    }
 }
 
 struct Pen<'a> {
@@ -432,13 +648,6 @@ fn paint([red, green, blue, strength]: [u8; 4]) -> Paint<'static> {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn nought_has_no_sign() {
-        assert_eq!(plain(-0.0001, 3), "0.000");
-        assert_eq!(plain(-0.0006, 3), "−0.001");
-        assert_eq!(plain(1.25, 3), "1.250");
-    }
 
     #[test]
     fn a_long_name_is_cut() {

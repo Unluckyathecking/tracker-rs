@@ -51,7 +51,7 @@ impl Predict {
 /// behind the camera has none.
 fn trail(canvas: &Canvas<'_>, mapping: &Mapping, places: impl Iterator<Item = Point>) -> Trail {
     let mut parts: Trail = vec![Vec::new()];
-    let picture = canvas.painter().clip_rect();
+    let picture = canvas.whole();
     // A part of a line that ends far away would have dashes without end.
     let near = picture.expand2(picture.size());
     for place in places {
@@ -135,10 +135,10 @@ impl Plugin for Predict {
         for (width, colour) in [(width + 2.0, edge), (width, Color32::WHITE)] {
             painter.extend(dashed(&parts, Stroke::new(width, colour), 7.0, 6.0));
         }
-        let time = canvas.frame.map(|frame| {
-            let project = session.project();
-            (session.clip.time(frame) - project.zero().time) * project.time_scale()
-        });
+        let project = session.project();
+        let frame = canvas.frame.filter(|_| project.has_times().is_ok());
+        let time = frame
+            .map(|frame| (session.clip.time(frame) - project.zero().time) * project.time_scale());
         let place = time.and_then(|time| work.at(time));
         let picture = painter.clip_rect();
         let is_seen = |pixel: &Point| picture.contains(canvas.to_screen(*pixel));

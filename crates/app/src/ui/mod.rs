@@ -17,12 +17,14 @@ mod header;
 mod keys;
 mod length_line;
 mod lens;
+pub mod limits;
 mod lines;
 mod looker;
 mod looks;
 mod objects;
 mod on_graph;
 mod overlay;
+mod playing;
 mod plugin;
 mod prompt;
 mod question;
@@ -35,17 +37,21 @@ mod signs;
 mod speed;
 pub mod theme;
 mod timeline;
+mod times;
 mod to_check;
 mod toolbox;
 mod touch;
+mod trail;
 mod trim;
 mod units;
 mod video;
 mod view;
 mod welcome;
+mod which_pictures;
 mod widgets;
+mod zoom;
 
-// What a tool is, and all that tools may use from here besides `theme`. Keep it small.
+// What a tool is, and all that tools may use from here besides `theme` and `limits`. Keep it small.
 pub use along::{at_limits, choose_colour, choose_width, small_graph, small_graph_height};
 pub use canvas::{Canvas, Grip};
 pub use chart::{is_clear_of_ends, number as number_on_axis, steps};
@@ -64,7 +70,12 @@ use crate::model::{Aim, Desk, Engine, Painted, Pictures, Session, Step, Tool};
 use dialogs::Dialog;
 use eframe::egui::{CentralPanel, Color32, Context, Frame, Panel, Ui};
 use screen::Screen;
+use std::time::Duration;
 use toolbox::Toolbox;
+use tracker_core::video::is_picture;
+
+/// For a next frame so late that no time can say it.
+const LONGEST: Duration = Duration::from_secs(3600);
 
 pub struct Window {
     pub desk: Desk,
@@ -75,6 +86,8 @@ pub struct Window {
     tools: Toolbox,
     /// Which opened clip the screen belongs to.
     clip: u64,
+    /// When it was last drawn, on the window's own clock.
+    drawn: Option<f64>,
 }
 
 impl Window {
@@ -88,6 +101,7 @@ impl Window {
             dialog: None,
             tools: Toolbox::new(make),
             clip: 0,
+            drawn: None,
         }
     }
 
@@ -114,12 +128,14 @@ impl Window {
             }
         }
         self.tell_tools();
+        // Also while nothing plays, as the first frame is on show from the drawing in which
+        // it was started.
+        let now = ctx.input(|i| i.time);
+        let seconds = now - self.drawn.replace(now).unwrap_or(now);
         if let Some(session) = self.desk.session_mut()
             && session.is_playing()
         {
-            let seconds = f64::from(ctx.input(|i| i.stable_dt));
             session.tick(seconds, self.screen.is_ready(session.frame()));
-            ctx.request_repaint();
         }
         if let Some(session) = self.desk.session_mut()
             && let Some(job) = session.next_look(&self.pictures)
@@ -136,6 +152,11 @@ impl Window {
                 && let Some(job) = self.pictures.next(session)
             {
                 self.engine.start(job);
+            }
+            if let Some(due) = session.next_due() {
+                let is_late = !self.screen.is_ready(session.frame());
+                let wait = if is_late { 0.0 } else { due };
+                ctx.request_repaint_after(Duration::try_from_secs_f64(wait).unwrap_or(LONGEST));
             }
         }
     }
@@ -155,6 +176,7 @@ impl Window {
         let was_typing = ui.ctx().text_edit_focused();
         self.screen.watch_press(ui.ctx());
         keys::drop_held(ui.ctx());
+        zoom::take_keys(ui.ctx(), &mut self.screen);
         widgets::drop_long_pastes(ui);
         widgets::watch_clicks(ui.ctx());
         if theme::is_short(ui) {
@@ -168,11 +190,15 @@ impl Window {
             welcome::show(ui, &mut self.desk);
         }
         keys::quit(ui.ctx(), &mut self.desk);
+        if std::mem::take(&mut self.screen.wants_times) {
+            self.dialog = Some(Dialog::Times);
+        }
         let asking = self.dialog.is_some()
             || self.desk.changed().is_some()
             || self.desk.leaving().is_some()
             || self.desk.missing().is_some()
             || self.desk.wanted().is_some()
+            || self.desk.pictures_offered().is_some()
             || !self.desk.offered().is_empty();
         dialogs::show(ui.ctx(), &mut self.desk, &mut self.dialog, &mut self.tools);
         widgets::mark_typing(ui);
@@ -187,7 +213,7 @@ impl Window {
                 asking::answer(ui.ctx(), session, &self.screen);
             }
             let (dialog, tools) = (&mut self.dialog, &mut self.tools);
-            keys::act(ui.ctx(), &mut self.desk, dialog, tools, &self.screen);
+            keys::act(ui.ctx(), &mut self.desk, dialog, tools, &mut self.screen);
         }
         asking::watch_keyboard(ui.ctx(), &mut self.screen, !asking);
         let is_covered = asking || asking::is_covered(ui.ctx());
@@ -265,11 +291,18 @@ impl Window {
 
     fn take_files(&mut self, ui: &Ui) {
         let (over, dropped) = ui.input(|i| {
-            let path = i.raw.dropped_files.first().map(|f| f.path().to_owned());
-            (!i.raw.hovered_files.is_empty(), path)
+            let paths = i.raw.dropped_files.iter().map(|f| f.path().to_owned());
+            (!i.raw.hovered_files.is_empty(), paths.collect::<Vec<_>>())
         });
-        if let Some(path) = dropped {
-            self.desk.open_file(path);
+        if !dropped.is_empty() {
+            // Only pictures belong together.
+            let is_run = dropped.iter().all(|path| is_picture(path));
+            let dropped = if is_run {
+                dropped
+            } else {
+                dropped[..1].to_vec()
+            };
+            self.desk.open_files(dropped);
         } else if over {
             welcome::drop_here(ui);
         }
