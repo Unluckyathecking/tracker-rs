@@ -111,8 +111,8 @@ pub fn all() -> Vec<Box<dyn Plugin>> {
     vec![
         // One to a line. This comment keeps them so.
         Box::<any_graph::AnyGraph>::default(),
-        Box::<brightness::Brightness>::default(),
         Box::<arrows::Arrows>::default(),
+        Box::<brightness::Brightness>::default(),
         Box::<camera::Camera>::default(),
         Box::<centre_of_mass::CentreOfMass>::default(),
         Box::<collisions::Collisions>::default(),
