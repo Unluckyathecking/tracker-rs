@@ -3,7 +3,7 @@
 use super::model::*;
 use super::words;
 use crate::model::testing::{followed, session};
-use crate::model::{Kind as Drawn, Session, Way};
+use crate::model::{Kind as Drawn, Session, Unit, Way};
 use tracker_core::analysis::Distance;
 use tracker_core::fit::{Doubt, Model};
 use tracker_core::geom::{Measured, Point};
@@ -364,4 +364,31 @@ fn a_clip_taken_instead_counts_again() {
     let guide = Guide::of(&session).unwrap();
     let own = guide.without_this().own(practical("free fall"));
     assert!(!own.this_left_out && own.earlier.len() == 1);
+}
+
+/// It counts as the known length, and the ± of its corners is in the result.
+#[test]
+fn a_rectangle_does_in_place_of_a_length() {
+    let mut session = followed(60..60);
+    session.draw(Drawn::Position, Way::Up);
+    session.set_curve(Some(Model::Parabola));
+    Guide::choose(&mut session, Some("free fall")).unwrap();
+    assert_eq!(Now::of(&session).unwrap().next(), [Stage::Length]);
+    let corners = [(50.0, 300.0), (250.0, 300.0), (250.0, 100.0), (50.0, 100.0)];
+    let corners = corners.map(|(x, y)| Point::new(x, y));
+    session
+        .set_rectangle(corners, (2.0, 2.0), Unit::Metres)
+        .unwrap();
+    session.settle();
+    let now = Now::of(&session).unwrap();
+    assert_eq!(now.next(), []);
+    let found = now.found.as_ref().unwrap().as_ref().unwrap();
+    let line = Now::of(&thrown(60..60)).unwrap().found.unwrap().unwrap();
+    assert!((found.value / line.value - 1.0).abs() < 1e-3, "{found:?}");
+    assert!(
+        found.measured().sigma >= 0.8 * line.measured().sigma,
+        "{found:?} {line:?}"
+    );
+    let why = now.kept(&session).unwrap_err();
+    assert!(why.contains("rectangle"), "{why}");
 }

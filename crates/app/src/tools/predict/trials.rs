@@ -4,7 +4,7 @@
 use super::model::{Begin, adjust, choose, made};
 use super::work::Work;
 use crate::model::testing::{RATE, circle, project, step, tracked};
-use crate::model::{Clip, Job, Opened, Session};
+use crate::model::{Clip, Job, Opened, Session, Unit};
 use tracker_core::geom::Point;
 use tracker_core::predict::{READY, Start, Verdict};
 use tracker_core::project::Mark;
@@ -20,6 +20,14 @@ struct Trial {
     noise: f64,
     /// How much of its error each frame keeps from the one before.
     link: f64,
+    /// Seen at an angle, with a rectangle in place of the line.
+    is_tilted: bool,
+}
+
+/// Where a tilted camera sees a place on the wall, in metres.
+fn at_an_angle(x: f64, y: f64) -> Point {
+    let far = 1.0 + 0.15 * x + 0.1 * y;
+    Point::new(100.0 + 230.0 * x + 10.0 * y, 380.0 - 20.0 * x - 210.0 * y) * (1.0 / far)
 }
 
 /// A ball thrown at 1.2 m/s across and 4.5 m/s up, followed with errors, after a person
@@ -44,14 +52,25 @@ fn throw(trial: Trial, seed: u64) -> Session {
         recovered: None,
     });
     let click = session.project().calibration.click_error();
-    let ends = [Point::new(40.0, 420.0), Point::new(40.0, 420.0 - PIXELS)];
-    let [a, b] = ends.map(|end| end + off(click));
-    session.draw_line(a, b);
-    session.length_text = "1".into();
-    session.set_length();
+    if trial.is_tilted {
+        let corners = [(0.0, 0.0), (1.2, 0.0), (1.2, 0.8), (0.0, 0.8)];
+        let corners = corners.map(|(x, y)| at_an_angle(x, y) + off(click));
+        session
+            .set_rectangle(corners, (1.2, 0.8), Unit::Metres)
+            .unwrap();
+    } else {
+        let ends = [Point::new(40.0, 420.0), Point::new(40.0, 420.0 - PIXELS)];
+        let [a, b] = ends.map(|end| end + off(click));
+        session.draw_line(a, b);
+        session.length_text = "1".into();
+        session.set_length();
+    }
     let place = |frame: usize| {
         let t = frame as f64 / RATE;
         let up = 4.5 * t - 0.5 * 9.81 * t * t;
+        if trial.is_tilted {
+            return at_an_angle(1.2 * t, up);
+        }
         Point::new(100.0 + PIXELS * 1.2 * t, 380.0 - PIXELS * up)
     };
     session.track(0, circle(place(0)));
@@ -114,6 +133,7 @@ fn a_right_model_is_hardly_ever_called_wrong_and_a_wrong_one_is() {
                 points,
                 noise,
                 link,
+                is_tilted: false,
             };
             let right = told(trial, 9.81);
             println!("PASSMARK link {link}, {points} points, {noise} px: {right:?}");
@@ -128,6 +148,26 @@ fn a_right_model_is_hardly_ever_called_wrong_and_a_wrong_one_is() {
     }
 }
 
+/// Then the corners have errors, and each moves some places more than others.
+#[test]
+fn a_right_model_is_not_called_wrong_in_a_corrected_picture() {
+    for noise in [0.05, 0.1] {
+        let trial = Trial {
+            points: 60,
+            noise,
+            link: 0.85,
+            is_tilted: true,
+        };
+        let right = told(trial, 9.81);
+        println!("PASSMARK tilted, {noise} px: {right:?}");
+        assert!(right[Verdict::Beyond as usize] <= 3, "{right:?}");
+        assert!(right[Verdict::Explained as usize] >= 48, "{right:?}");
+        let wrong = told(trial, 0.8 * 9.81);
+        println!("PASSMARK tilted, {noise} px, 0.8 g: {wrong:?}");
+        assert!(wrong[Verdict::Beyond as usize] >= 57, "{wrong:?}");
+    }
+}
+
 /// Then only the points have errors, but all of them that of the zero and the scale.
 #[test]
 fn a_right_model_that_was_typed_is_not_called_wrong() {
@@ -135,6 +175,7 @@ fn a_right_model_that_was_typed_is_not_called_wrong() {
         points: 60,
         noise: 0.1,
         link: 0.85,
+        is_tilted: false,
     };
     let mut beyond = 0;
     for seed in 520_000..520_000 + RUNS {

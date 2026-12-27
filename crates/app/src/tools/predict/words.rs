@@ -10,6 +10,8 @@ pub const NOT_MEASURED: &str = "The dashed line and the hollow square are the mo
 pub const EXACT: &str = "The start is taken as exact, as it was typed.";
 
 pub const TURNED: &str = "The axes are turned. These formulas take y as straight up.";
+pub const ALONG_RECTANGLE: &str = "The axes run along the rectangle. These formulas are right \
+    only if its height is straight up.";
 
 pub const STALE: &str = "The zero, the axes, the length or the filming speed has changed since \
      numbers of this model were typed or chosen. The points have moved and those numbers have \
