@@ -44,7 +44,7 @@ pub(super) fn notes(
         unknown_rate(project),
         repeats::note(&used.points),
         small(used),
-        resized(used),
+        resized(project, used),
         loose_scale(project),
         loose_correction(project, used),
         project.calibration.about_marks(),
@@ -243,12 +243,14 @@ fn without_speed(rows: &[Row]) -> Option<String> {
     })
 }
 
-/// Each click judges the size afresh, so sizes are only compared within a run.
-fn resized(used: &Used) -> Option<String> {
+/// Each click judges the size afresh, so sizes are only compared within a run. What a tilted
+/// camera or the lens makes of them is no news once it is corrected.
+fn resized(project: &Project, used: &Used) -> Option<String> {
+    let mapping = project.mapping().ok()?;
     let mut sizes: BTreeMap<u32, (f64, f64)> = BTreeMap::new();
     for point in &used.points {
         if let Some(run) = point.run {
-            let r = point.mark.radius;
+            let r = point.mark.radius * mapping.evens(point.mark.pixel);
             let (small, big) = sizes.entry(run).or_insert((r, r));
             (*small, *big) = (small.min(r), big.max(r));
         }

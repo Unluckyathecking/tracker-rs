@@ -1,6 +1,6 @@
 //! Four corners of a real rectangle, for a camera that was not square-on.
 
-use super::{Canvas, grid, handles, percent};
+use super::{Canvas, grid, handles, is_waiting, percent};
 use crate::model::{Corrected, Session, Unit};
 use crate::ui::{main_button_if, say, unit_menu};
 use eframe::egui::{Id, Key, TextEdit, Ui};
@@ -10,6 +10,9 @@ use tracker_core::geom::Point;
 /// What no rectangle can put right. It belongs beside every result of one.
 const PLANE: &str = "Only motion flat against the rectangle comes out right. Anything nearer to \
      the camera or further away stays wrong, and no ± shows it.";
+
+/// Width and height.
+type Size = (f64, f64);
 
 /// Corners of anything worth using are further apart than this, in pixels.
 const SLIP: f64 = 3.0;
@@ -57,9 +60,12 @@ impl Rectangle {
         }
     }
 
-    pub fn hint(&self) -> String {
+    pub fn hint(&self, session: &Session) -> String {
+        if is_waiting(session, self.found.as_ref()) {
+            return "Nothing changes before you press “Use this rectangle”.".into();
+        }
         match self.corners.len() {
-            0 => "Click the four corners of something rectangular, flat against the motion.".into(),
+            0 => "Click the four corners of something rectangular.".into(),
             4 => "Type its real width and height. Drag a corner to move it.".into(),
             n => format!("Click the next corner. {n} of 4 are placed."),
         }
@@ -86,7 +92,7 @@ impl Rectangle {
     }
 
     /// The typed width and height and the unit of both. `None` while one is missing.
-    fn size(&self) -> Option<Result<((f64, f64), Unit), String>> {
+    fn size(&self) -> Option<Result<(Size, Unit), String>> {
         if self.width.trim().is_empty() || self.height.trim().is_empty() {
             return None;
         }
@@ -173,7 +179,7 @@ impl Rectangle {
         if let Some(corners) = self.four() {
             let entered = self.ask_size(ui);
             self.look(session);
-            let is_ready = matches!(self.found, Some(Ok(_)));
+            let is_ready = is_waiting(session, self.found.as_ref());
             let use_it = main_button_if(ui, is_ready, "Use this rectangle").clicked();
             match &self.found {
                 Some(Ok(found)) => explain(ui, session, found),
@@ -188,7 +194,7 @@ impl Rectangle {
                 done = Some(session.set_rectangle(corners, size, unit));
             }
         } else {
-            ui.label("A door, a poster or a board will do, as large as you can find.");
+            ui.label("A door, a poster or a board will do, as large as you can find. The motion has to be flat against it.");
         }
         ui.label(PLANE);
         ui.horizontal_wrapped(|ui| {

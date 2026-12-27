@@ -1,9 +1,10 @@
 //! An edge that is really straight, for a lens that bends the picture.
 
-use super::{Canvas, grid, handles, percent};
+use super::{Canvas, grid, handles, is_waiting, percent};
 use crate::model::{Corrected, Session};
 use crate::ui::{main_button_if, say};
 use eframe::egui::Ui;
+use tracker_core::calibration::Scale;
 use tracker_core::geom::Point;
 
 /// Fewer say nothing about a bend.
@@ -28,9 +29,12 @@ impl Edge {
         }
     }
 
-    pub fn hint(&self) -> String {
+    pub fn hint(&self, session: &Session) -> String {
+        if is_waiting(session, self.found.as_ref()) {
+            return "Nothing changes before you press “Use this edge”.".into();
+        }
         match self.points.len() {
-            0 => "Click along something that is really straight, near a side of the picture.",
+            0 => "Click along something really straight, near a side.",
             n if n < FEWEST => "Click more points along the same edge.",
             _ if self.takes_more() => "Click more points along the edge, or drag one to move it.",
             _ => "That is as many points as it takes. Drag one to move it.",
@@ -74,7 +78,7 @@ impl Edge {
         let mut done = None;
         self.look(session);
         if let Some(found) = &self.found {
-            let is_ready = found.as_ref().is_ok_and(|found| !found.is_straight);
+            let is_ready = is_waiting(session, self.found.as_ref());
             if main_button_if(ui, is_ready, "Use this edge").clicked() {
                 done = Some(session.set_edge(&self.points));
             }
@@ -92,7 +96,7 @@ impl Edge {
             }
         } else {
             ui.label(
-                "A door frame or the edge of a wall will do. Use at least 5 points, from end to \
+                "A door frame or the edge of a wall will do, near a side of the picture. Use at least 5 points, from end to \
                  end.",
             );
         }
@@ -139,6 +143,11 @@ fn explain(ui: &mut Ui, found: &Corrected) {
     ));
     ui.label(
         "It takes the edge to be really straight, and the lens to bend the picture evenly all \
-         round. The length that you set still counts.",
+         round.",
     );
+    match found.calibration.scale {
+        Some(Scale::Line { .. }) => ui.label("The length that you set still counts."),
+        Some(Scale::Rectangle { .. }) => ui.label("Your rectangle still counts."),
+        None => return,
+    };
 }

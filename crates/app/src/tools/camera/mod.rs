@@ -7,7 +7,7 @@ mod grid;
 mod rectangle;
 
 use super::{Canvas, Plugin, Touch};
-use crate::model::Session;
+use crate::model::{Corrected, Session};
 use crate::ui::say;
 use edge::Edge;
 use eframe::egui::{RichText, Ui};
@@ -53,6 +53,15 @@ fn in_use(session: &Session) -> String {
         " The lens is corrected."
     };
     format!("In use now: {scale}{lens}")
+}
+
+/// Whether it could be used and is not yet. The tool can be left without using it, so it has
+/// to be said.
+fn is_waiting(session: &Session, found: Option<&Result<Corrected, String>>) -> bool {
+    let found = found.and_then(|found| found.as_ref().ok());
+    found.is_some_and(|found| {
+        !found.is_straight && found.calibration != session.project().calibration
+    })
 }
 
 /// `1.2 %`, without a precision that no estimate has.
@@ -121,10 +130,10 @@ impl Plugin for Camera {
         *self = Self::default();
     }
 
-    fn hint(&self, _session: &Session) -> String {
+    fn hint(&self, session: &Session) -> String {
         match self.part {
-            Part::Rectangle => self.rectangle.hint(),
-            Part::Edge => self.edge.hint(),
+            Part::Rectangle => self.rectangle.hint(session),
+            Part::Edge => self.edge.hint(session),
         }
     }
 

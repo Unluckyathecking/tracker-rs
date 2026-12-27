@@ -149,6 +149,22 @@ impl Calibration {
 }
 
 impl Mapping {
+    /// What to multiply a size in pixels by, so that the same thing has the same size all over
+    /// the plane. Only ratios between places mean anything.
+    pub(crate) fn evens(&self, pixel: Point) -> f64 {
+        const H: f64 = 0.01;
+        let slope = |step: Point| {
+            let [on, back] = [pixel + step, pixel - step].map(|at| self.lens.straighten(at));
+            (on - back) * (0.5 / H)
+        };
+        let (dx, dy) = (slope(Point::new(H, 0.0)), slope(Point::new(0.0, H)));
+        let lens = (dx.x * dy.y - dx.y * dy.x).abs().sqrt();
+        // This goes down as the distance from the camera goes up, as sizes do.
+        let flat = self.lens.straighten(pixel);
+        let nearness = self.plane.row(2) * nalgebra::Vector3::new(flat.x, flat.y, 1.0);
+        lens / nearness.x.abs()
+    }
+
     /// Which ways the axes point in the picture at this place, each one pixel long. In a
     /// tilted view they are not square to each other.
     pub fn axes_at(&self, pixel: Point) -> [Point; 2] {

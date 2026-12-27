@@ -112,6 +112,7 @@ fn a_rectangle_can_be_placed_and_moved_with_the_keyboard() {
     person.press(Key::Enter);
     person.type_text("1");
     // It says so before anything changes.
+    assert!(person.sees("Nothing changes before you press"));
     assert!(person.sees("The rectangle takes the place of the length that was set."));
     assert_eq!(person.session().project(), &before);
     person.tab_to("Corner 1");
@@ -130,6 +131,8 @@ fn a_rectangle_can_be_placed_and_moved_with_the_keyboard() {
     // What is set can be seen again and changed.
     take(&mut person, "rectangle");
     person.find("Corner 1");
+    // It is in use, so there is nothing to press.
+    assert!(!person.sees("Nothing changes before you press"));
     assert!(person.sees("Lengths come from your rectangle of 0.1 by 1 m."));
     person.press(Key::Escape);
     assert_eq!(person.session().project().calibration.scale, scale);
@@ -198,6 +201,7 @@ fn a_bent_edge_is_clicked_and_undone() {
             person.click_on_video(point);
         }
         assert!(person.sees("Going by your clicks"), "at {size}");
+        assert!(person.sees("The length that you set still counts."));
         assert_eq!(person.session().project(), &before);
         person.click("Use this edge");
         let calibration = &person.session().project().calibration;
@@ -255,4 +259,30 @@ fn a_corrected_clip_is_saved_and_opened_again() {
     assert!(project.calibration.has_rectangle() && !project.calibration.edge.is_empty());
     drop(person);
     std::fs::remove_dir_all(&folder).unwrap();
+}
+
+/// Or the next click would miss its corner by as much.
+#[test]
+fn the_picture_stays_where_it_is_between_clicks() {
+    let mut person = Person::at(SMALLEST);
+    open_sample(&mut person);
+    take(&mut person, "tilted");
+    let place = |person: &Person<'_>| person.on_screen(RULE[0]);
+    let before = place(&person);
+    for corner in RULE {
+        person.click_on_video(corner);
+        assert_eq!(place(&person), before);
+    }
+    person.type_text("0.1");
+    person.press(Key::Enter);
+    person.type_text("1");
+    assert!(person.sees("Nothing changes before you press"));
+    assert_eq!(place(&person), before);
+    person.click("Bent edges");
+    for point in bent(&person) {
+        assert_eq!(place(&person), before);
+        person.click_on_video(point);
+    }
+    assert!(person.sees("Nothing changes before you press"));
+    assert_eq!(place(&person), before);
 }

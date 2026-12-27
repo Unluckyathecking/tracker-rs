@@ -73,6 +73,20 @@ pub fn scale(text: &str) -> Result<(Scale, String), String> {
         .split_once('=')
         .ok_or("needs a length after `=`, such as 10,20,10,220=1.5m")?;
     let [x1, y1, x2, y2] = numbers(ends)?;
+    let (length, unit) = measured(length)?;
+    if (x1, y1) == (x2, y2) {
+        return Err("both points are in the same place".into());
+    }
+    let scale = Scale::Line {
+        a: Point::new(x1, y1),
+        b: Point::new(x2, y2),
+        length,
+    };
+    Ok((scale, unit.to_owned()))
+}
+
+/// A length with a unit after it, or in metres without one.
+fn measured(length: &str) -> Result<(f64, &str), String> {
     let digits = length
         .find(|c: char| !(c.is_ascii_digit() || c == '.'))
         .unwrap_or(length.len());
@@ -85,15 +99,44 @@ pub fn scale(text: &str) -> Result<(Scale, String), String> {
         "" => "m",
         named => unit(named)?,
     };
-    if (x1, y1) == (x2, y2) {
-        return Err("both points are in the same place".into());
+    Ok((length, unit))
+}
+
+/// Four corners in the picture and what is between them in reality.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Rectangle {
+    pub corners: [Point; 4],
+    pub size: (f64, f64),
+    pub unit: String,
+}
+
+/// `x1,y1,x2,y2,x3,y3,x4,y4=widthxheight`, with one unit after both or metres without one.
+pub fn rectangle(text: &str) -> Result<Rectangle, String> {
+    let needs = "needs a width and a height after `=`, such as \
+                 10,220,310,230,300,20,20,10=1.2x0.8m";
+    let (corners, size) = text.split_once('=').ok_or(needs)?;
+    let (width, height) = size.split_once(['x', '×']).ok_or(needs)?;
+    let [x1, y1, x2, y2, x3, y3, x4, y4] = numbers(corners)?;
+    let width = positive(width).map_err(|why| format!("the width `{width}`: {why}"))?;
+    let (height, unit) = measured(height.trim_start())?;
+    Ok(Rectangle {
+        corners: [(x1, y1), (x2, y2), (x3, y3), (x4, y4)].map(|(x, y)| Point::new(x, y)),
+        size: (width, height),
+        unit: unit.to_owned(),
+    })
+}
+
+/// `x1,y1,x2,y2,x3,y3` and so on, along an edge.
+pub fn edge(text: &str) -> Result<Vec<Point>, String> {
+    let parts: Vec<f64> = text.split(',').map(number).collect::<Result<_, _>>()?;
+    if !parts.len().is_multiple_of(2) || parts.len() < 6 {
+        return Err(format!(
+            "needs two numbers for each of at least 3 points, not {} numbers",
+            parts.len()
+        ));
     }
-    let scale = Scale::Line {
-        a: Point::new(x1, y1),
-        b: Point::new(x2, y2),
-        length,
-    };
-    Ok((scale, unit.to_owned()))
+    let points = parts.chunks_exact(2);
+    Ok(points.map(|xy| Point::new(xy[0], xy[1])).collect())
 }
 
 /// Every curve as it is typed, such as `line, parabola or damped-sine`.
@@ -159,6 +202,35 @@ mod tests {
         assert!(long.unwrap_err().contains("too long"));
         assert!(fit("z=line").is_err());
         assert!(fit("y=wiggle").unwrap_err().contains("parabola"));
+    }
+
+    #[test]
+    fn rectangles_have_two_sides_in_one_unit() {
+        let corners = "1,2,3,4,5,6,7,8";
+        let found = rectangle(&format!("{corners}=1.2x0.8 cm")).unwrap();
+        assert_eq!((found.size, found.unit.as_str()), ((1.2, 0.8), "cm"));
+        assert_eq!(found.corners[3], Point::new(7.0, 8.0));
+        assert_eq!(rectangle(&format!("{corners}=2 x 3")).unwrap().unit, "m");
+        for (wrong, why) in [
+            (corners.to_owned(), "width and a height"),
+            (format!("{corners}=1.2m"), "width and a height"),
+            (format!("{corners}=1.2mx0.8m"), "width"),
+            (format!("{corners}=1.2x"), "number"),
+            (format!("{corners}=0x1"), "zero"),
+            ("1,2,3,4=1x1".into(), "not 4"),
+        ] {
+            let found = rectangle(&wrong).unwrap_err();
+            assert!(found.contains(why), "{wrong}: {found}");
+        }
+    }
+
+    #[test]
+    fn an_edge_has_three_points_or_more() {
+        assert_eq!(edge("1,2,3,4,5,6,7,8").unwrap().len(), 4);
+        for wrong in ["1,2,3,4", "1,2,3,4,5,6,7"] {
+            assert!(edge(wrong).unwrap_err().contains("at least 3 points"));
+        }
+        assert!(edge("1,2,3,4,5,b").unwrap_err().contains("`b`"));
     }
 
     #[test]
