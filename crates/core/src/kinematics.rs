@@ -131,6 +131,28 @@ pub(crate) fn differentiate_with_scatter(samples: &[Sample], window: usize) -> V
         .concat()
 }
 
+/// As [`differentiate_runs`], with no uncertainties at all, which are most of the work. For
+/// what comes out if the same places are moved a little.
+pub(crate) fn differentiate_values<R: AsRef<[Sample]>>(
+    runs: &[R],
+    window: usize,
+) -> Vec<Vec<State>> {
+    let window = window.clamp(MIN_WINDOW, MAX_WINDOW);
+    let runs = usable(runs);
+    let axis = |value: fn(&Sample) -> (f64, f64)| -> Vec<Vec<Derivatives>> {
+        let values = |points: &Vec<Datum>| {
+            let mut all = derivatives(points, window, |_| Some([0.0; 2]));
+            let values = all.iter_mut().flatten().flatten();
+            values.for_each(|value| value.sigma = 0.0);
+            all
+        };
+        data(&runs, value).iter().map(values).collect()
+    };
+    let x = axis(|s| (s.position.x, s.cov.sigma_x()));
+    let y = axis(|s| (s.position.y, s.cov.sigma_y()));
+    joined(&runs, &x, &y)
+}
+
 /// Which errors the uncertainties of speeds and accelerations are for.
 #[derive(Clone, Copy, PartialEq)]
 pub(crate) enum Errors {
@@ -160,10 +182,7 @@ impl Track {
         errors: Errors,
     ) -> Self {
         let window = window.clamp(MIN_WINDOW, MAX_WINDOW);
-        let runs: Vec<Vec<Sample>> = runs
-            .iter()
-            .map(|run| run.as_ref().iter().copied().filter(is_usable).collect())
-            .collect();
+        let runs = usable(runs);
         let axis =
             |value: fn(&Sample) -> (f64, f64)| Axis::new(&runs, changed, window, errors, value);
         Self {
@@ -175,19 +194,7 @@ impl Track {
 
     /// The states of each run in turn.
     pub(crate) fn states(&self) -> Vec<Vec<State>> {
-        let (xs, ys) = (self.x.derivatives(), self.y.derivatives());
-        let pair = |x: Option<Measured>, y: Option<Measured>| Some(Vector { x: x?, y: y? });
-        let state = |(s, (x, y)): (&Sample, (&Derivatives, &Derivatives))| State {
-            time: s.time,
-            position: pair(x[0], y[0]).unwrap_or_default(),
-            velocity: pair(x[1], y[1]),
-            acceleration: pair(x[2], y[2]),
-        };
-        self.runs
-            .iter()
-            .zip(xs.iter().zip(&ys))
-            .map(|(run, (x, y))| run.iter().zip(x.iter().zip(y)).map(state).collect())
-            .collect()
+        joined(&self.runs, &self.x.derivatives(), &self.y.derivatives())
     }
 
     /// The motion of a run just before its first point or just after its last, by the curve
@@ -197,6 +204,31 @@ impl Track {
         let (x, y) = (self.x.beyond(run, time)?, self.y.beyond(run, time)?);
         Some([0, 1, 2].map(|k| Vector { x: x[k], y: y[k] }))
     }
+}
+
+fn usable<R: AsRef<[Sample]>>(runs: &[R]) -> Vec<Vec<Sample>> {
+    runs.iter()
+        .map(|run| run.as_ref().iter().copied().filter(is_usable).collect())
+        .collect()
+}
+
+/// The states of each run from what was found along both axes.
+fn joined(
+    runs: &[Vec<Sample>],
+    xs: &[Vec<Derivatives>],
+    ys: &[Vec<Derivatives>],
+) -> Vec<Vec<State>> {
+    let pair = |x: Option<Measured>, y: Option<Measured>| Some(Vector { x: x?, y: y? });
+    let state = |(s, (x, y)): (&Sample, (&Derivatives, &Derivatives))| State {
+        time: s.time,
+        position: pair(x[0], y[0]).unwrap_or_default(),
+        velocity: pair(x[1], y[1]),
+        acceleration: pair(x[2], y[2]),
+    };
+    runs.iter()
+        .zip(xs.iter().zip(ys))
+        .map(|(run, (x, y))| run.iter().zip(x.iter().zip(y)).map(state).collect())
+        .collect()
 }
 
 /// Whether [`differentiate`] keeps a sample.
@@ -228,6 +260,23 @@ struct Quadratic {
 /// Value, slope and second derivative at one point.
 type Derivatives = [Option<Measured>; 3];
 
+/// The runs along one axis, each point with the error that it states.
+fn data(runs: &[Vec<Sample>], value: impl Fn(&Sample) -> (f64, f64)) -> Vec<Vec<Datum>> {
+    let least = least_sigma(runs.iter().flatten().map(&value));
+    let datum = |s: &Sample| {
+        let (value, sigma) = value(s);
+        Datum {
+            time: s.time,
+            value,
+            sigma: sigma.max(least),
+            noise: 1.0,
+        }
+    };
+    runs.iter()
+        .map(|run| run.iter().map(datum).collect())
+        .collect()
+}
+
 /// The runs along one axis, with how far their places may be off.
 struct Axis {
     runs: Vec<Vec<Datum>>,
@@ -245,22 +294,7 @@ impl Axis {
         errors: Errors,
         value: impl Fn(&Sample) -> (f64, f64),
     ) -> Self {
-        let least = least_sigma(runs.iter().flatten().map(&value));
-        let runs: Vec<Vec<Datum>> = runs
-            .iter()
-            .map(|run| {
-                let datum = |s: &Sample| {
-                    let (value, sigma) = value(s);
-                    Datum {
-                        time: s.time,
-                        value,
-                        sigma: sigma.max(least),
-                        noise: 1.0,
-                    }
-                };
-                run.iter().map(datum).collect()
-            })
-            .collect();
+        let runs = data(runs, value);
         let levels = noise::levels(&runs, |run| changed.contains(&run));
         let runs: Vec<Vec<Datum>> = runs
             .into_iter()
@@ -298,7 +332,10 @@ impl Axis {
     fn derivatives(&self) -> Vec<Vec<Derivatives>> {
         self.runs
             .iter()
-            .map(|points| derivatives(points, self.window, &self.bends(points)))
+            .map(|points| {
+                let bends = self.bends(points);
+                derivatives(points, self.window, |i| bends.sigmas(i))
+            })
             .collect()
     }
 
@@ -343,12 +380,17 @@ fn least_sigma(points: impl Iterator<Item = (f64, f64)>) -> f64 {
     }
 }
 
-fn derivatives(points: &[Datum], window: usize, bends: &Bends) -> Vec<Derivatives> {
+/// `sigmas` are those of the speed and the acceleration at a point.
+fn derivatives(
+    points: &[Datum],
+    window: usize,
+    sigmas: impl Fn(usize) -> Option<[f64; 2]>,
+) -> Vec<Derivatives> {
     (0..points.len())
         .map(|i| {
             let here = Measured::new(points[i].value, points[i].sigma * points[i].noise);
             let fit = quadratic(nearest(points, i, window), points[i].time);
-            let sigmas = bends.sigmas(i);
+            let sigmas = sigmas(i);
             let smoothed = |k: usize| {
                 let (fit, sigmas) = (fit.as_ref()?, sigmas?);
                 Some(Measured::new(fit.derivatives[k], sigmas[k - 1]))

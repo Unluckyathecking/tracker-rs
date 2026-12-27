@@ -9,6 +9,7 @@ mod marked;
 mod notes;
 mod proposals;
 mod readings;
+mod relative;
 mod repeats;
 mod runs;
 mod shared;
@@ -25,6 +26,7 @@ pub use distance::{AboutLine, Distance, FARTHEST};
 pub use left_over::LeftOver;
 pub(crate) use notes::Weight;
 pub use proposals::Proposal;
+pub use relative::{Apart, Relative};
 pub use show::{Quantity, unit};
 pub use typed::unit_of;
 
