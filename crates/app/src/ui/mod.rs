@@ -151,6 +151,7 @@ impl Window {
             || self.desk.missing().is_some()
             || !self.desk.offered().is_empty();
         dialogs::show(ui.ctx(), &mut self.desk, &mut self.dialog, &mut self.tools);
+        widgets::mark_typing(ui);
         if has_menu {
             keys::drop_escape(ui.ctx());
         }
