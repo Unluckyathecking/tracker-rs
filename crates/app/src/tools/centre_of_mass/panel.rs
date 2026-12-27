@@ -5,7 +5,7 @@ use super::model::Choice;
 use super::work::{Found, Lacking, Place, SHOWN, WayOut, listed};
 use crate::model::{Listed, Session, tidy_unit, told};
 use crate::ui::theme::palette;
-use crate::ui::{main_button, unbroken};
+use crate::ui::{is_meant, main_button, unbroken};
 use eframe::egui::{RichText, Ui};
 use tracker_core::analysis::Quantity;
 use tracker_core::table::{Column, Decimal, Value};
@@ -22,6 +22,16 @@ pub enum Asked {
     Include(u32, bool),
     /// Keep to those that are chosen and still there.
     Keep,
+    Remove,
+}
+
+/// A way to be without it again, with its path, its columns and its line on the graph.
+pub fn remove(ui: &mut Ui, choice: &Choice) -> Option<Asked> {
+    if *choice == Choice::default() {
+        return None;
+    }
+    ui.add_space(6.0);
+    is_meant(&ui.button("Remove centre of mass")).then_some(Asked::Remove)
 }
 
 /// Which objects it is of, if there is anything to choose.

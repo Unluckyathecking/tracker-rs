@@ -1,7 +1,7 @@
 //! The centre of mass and its path, drawn on the video.
 
 use super::work::{Found, Place};
-use crate::model::Session;
+use crate::model::{Aim, Session};
 use crate::ui::Canvas;
 use eframe::egui::{Color32, Painter, Pos2, Shape, Stroke, Vec2, epaint::PathStroke};
 use tracker_core::calibration::Mapping;
@@ -51,6 +51,10 @@ pub fn paint(canvas: &Canvas<'_>, session: &Session, found: &Found) {
                 None => {}
             }
         }
+    }
+    // While the next click means a place, it must not lie over that place.
+    if !matches!(session.aim(), Aim::Nothing | Aim::InHand) {
+        return;
     }
     let now = canvas.frame.and_then(|frame| found.at(frame));
     let Some((place, at)) = now.and_then(|place| Some((place, pixel(&mapping, place)?))) else {
