@@ -118,6 +118,7 @@ The numbers give the order, not dates. "1" means version 1. Some parts of later 
 | Momentum | 1 | Yes | For two objects, before and after they collide. ± is given only if all the points were marked by hand. Otherwise it says that ± is not known |
 | Kinetic energy, path length and angular motion | 1.2 | Yes | Kinetic and potential energy from a mass that you type, and the kinetic energy of a collision. The distance along the path. The angle, angular velocity and angular acceleration about the origin, a clicked point or another object, with period and frequency. They are not on the main graph |
 | Comparing objects | 1 | Yes | All are drawn on the same graph |
+| Motion of one object as seen from another | 1.2 | Yes | The tool "Relative motion". Measured from something at rest in the background, it also takes out a camera that shook or shifted, but not one that turned or zoomed |
 | Any quantity against any other, with a line of best fit | 1.2 | Yes | The tool "Any graph". The ± along both axes counts |
 | Stacked graphs | 1.2 | No | One graph until you add more |
 | Zooming, moving and setting the limits of a graph | 1.2 | Yes | With the wheel, a pinch, keys or typed numbers. The graph says how many points are in view |
@@ -151,7 +152,7 @@ The numbers give the order, not dates. "1" means version 1. Some parts of later 
 | Turning a model into an ordinary track | 1.3 | No | Same idea |
 | Centre of mass | 1.4 | Yes | Choose the objects to include and type their masses. ± only if all points are marked by hand |
 | Arrows for velocity, acceleration, momentum and net force | 1.4 | Partly | On the video, for the chosen object, with ± and units. No arrow where its direction is not known. They can be stretched, but not moved to the origin |
-| Force diagrams: vectors, tip-to-tail and sums | 1.4 | No | On a video, a picture or a blank page |
+| Force diagrams: vectors, tip-to-tail and sums | 1.4 | Partly | On a video, with a ± for the sum. Not yet on a picture or a blank page |
 
 ## Light and spectra
 
