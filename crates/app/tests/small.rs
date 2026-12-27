@@ -95,3 +95,23 @@ fn no_button_covers_another_once_there_is_a_graph() {
     // The buttons say what can be done. Words that would run into them are left out.
     assert!(!person.sees("Here is your graph."));
 }
+
+#[test]
+fn no_step_is_covered_by_the_buttons_beside_them() {
+    let mut person = Person::at(SMALLEST);
+    graph_the_sample(&mut person);
+    let steps = [
+        "Step: Video, done",
+        "Step: Length, done",
+        "Step: Object, done",
+        "Step: Graph, now",
+    ];
+    let all = buttons(
+        &person,
+        &[&steps[..], &["Tools", "Undo", "Redo", "Menu"]].concat(),
+    );
+    assert_eq!(all.len(), 8, "{all:?}");
+    assert_apart(&all);
+    let window = person.window.ctx.content_rect();
+    assert!(all.iter().all(|(_, rect)| window.contains_rect(*rect)));
+}

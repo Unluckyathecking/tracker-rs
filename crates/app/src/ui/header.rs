@@ -18,6 +18,9 @@ use tracker_core::export::FORMATS;
 /// Below this width there is room for the steps only.
 const ROOMY: f32 = 900.0;
 
+/// Below this width the names on the buttons need all the room there is.
+const NARROW: f32 = 560.0;
+
 pub fn show(ui: &mut Ui, desk: &mut Desk, dialog: &mut Option<Dialog>, tools: &mut Toolbox) {
     let frame = Frame::new()
         .fill(palette(ui).header)
@@ -27,6 +30,10 @@ pub fn show(ui: &mut Ui, desk: &mut Desk, dialog: &mut Option<Dialog>, tools: &m
         .show_separator_line(false)
         .show(ui, |ui| {
             on_header(ui);
+            if ui.available_width() < NARROW {
+                // Or the buttons on the right would cover the last step.
+                ui.spacing_mut().button_padding.x = 4.0;
+            }
             ui.horizontal(|ui| {
                 if ui.available_width() > ROOMY || desk.session_mut().is_none() {
                     let name = RichText::new(NAME).size(17.0);
@@ -118,6 +125,10 @@ fn tools_button(ui: &mut Ui) -> bool {
 }
 
 fn notice(ui: &mut Ui, desk: &Desk) {
+    // Less would not hold a word.
+    if ui.available_width() < 40.0 {
+        return;
+    }
     if let Some(notice) = &desk.notice {
         let text = RichText::new(notice).small().color(palette(ui).header_weak);
         ui.add(Label::new(text).truncate());
