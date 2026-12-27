@@ -1,12 +1,12 @@
 //! What repeat runs save, and which of them can be averaged.
 
-use super::average::{self, Average};
 use crate::model::{Session, Step, Unit, curve_name, main_parameter, parameters, tidy_unit};
 use serde::{Deserialize, Serialize};
 use tracker_core::analysis::unit;
 use tracker_core::fit::{Doubt, Fit, Model};
 use tracker_core::geom::Measured;
 use tracker_core::project::{Axis, FitChoice};
+use tracker_core::stats::{Average, average};
 
 pub const KEY: &str = "repeats";
 
@@ -310,6 +310,18 @@ impl Runs {
         Ok(next)
     }
 
+    /// The same if another tool goes on. This clip was in the list too, if there was one, but
+    /// need not be a run yet.
+    pub fn go_along(session: &mut Session, is_instead: bool) {
+        let Ok(runs) = Self::of(session) else {
+            return;
+        };
+        let with_this = (!is_instead && !runs.earlier.is_empty())
+            .then(|| runs.and_this(session).ok())
+            .flatten();
+        session.take_along(KEY, &with_this.unwrap_or_else(|| runs.without_this()));
+    }
+
     /// Take a run out of the average, or put it back.
     pub fn leave_out(session: &mut Session, place: usize, out: bool) -> Result<(), String> {
         let mut runs = Self::of(session)?;
@@ -368,9 +380,10 @@ pub fn result(list: &[Listed], model: Model, place: usize) -> Option<(Average, S
     let (_, lengths, _) = model.parameters()[place];
     let counted = counted(list);
     let runs: Vec<&Run> = counted.iter().map(|&k| &list[k].run).collect();
-    let numbers: Vec<Number> = runs.iter().map(|run| run.numbers[place]).collect();
+    let numbers = runs.iter().map(|run| run.numbers[place]);
+    let numbers: Vec<Measured> = numbers.map(|n| Measured::new(n.value, n.sigma)).collect();
     let scale_error = runs.iter().map(|run| run.scale_error).fold(0.0, f64::max);
-    let average = average::of(&numbers, scale_error * f64::from(lengths))?;
+    let average = average(&numbers, scale_error * f64::from(lengths))?;
     let first: &Run = runs.first()?;
     let number = Number {
         value: average.mean,

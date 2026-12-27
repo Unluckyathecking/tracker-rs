@@ -2,7 +2,7 @@
 
 use super::canvas::Canvas;
 use super::on_graph::{GraphCanvas, dragged};
-use super::plugin::{Plugin, Touch};
+use super::plugin::{CallBack, GraphLine, Plugin, Touch};
 use super::screen::Screen;
 use super::theme::{is_short, palette};
 use super::view::View;
@@ -55,6 +55,11 @@ impl Toolbox {
                 self.columns_of = None;
             }
         }
+        if let Some((key, is_instead)) = session.take_going_on() {
+            for tool in self.tools.iter().filter(|tool| tool.key() != key) {
+                tool.go_along(session, is_instead);
+            }
+        }
         let now = session.in_hand();
         if self.told != now {
             let before = std::mem::replace(&mut self.told, now);
@@ -89,6 +94,15 @@ impl Toolbox {
         let tool = self.in_hand(session)?;
         let hint = tool.why_not(session).unwrap_or_else(|| tool.hint(session));
         Some((tool.name().into(), hint))
+    }
+
+    /// The tool that waits for the user to come back to it, and its button.
+    pub fn calls_back(&self, session: &Session) -> Option<(&'static str, CallBack)> {
+        if session.in_hand().is_some() || !session.is_settled() {
+            return None;
+        }
+        let mut tools = self.tools.iter();
+        tools.find_map(|tool| Some((tool.key(), tool.calls_back(session)?)))
     }
 
     pub fn takes_touches(&self, session: &Session) -> bool {
@@ -174,6 +188,12 @@ impl Toolbox {
             }
             tool.paint_graph(&canvas, session);
         }
+    }
+
+    /// What the tools add to the graph, in use or not.
+    pub fn graph_lines(&self, session: &Session) -> Vec<GraphLine> {
+        let tools = self.tools.iter();
+        tools.flat_map(|tool| tool.graph_lines(session)).collect()
     }
 
     /// What the tool that has the graph says, in the place of the results of the curve. It

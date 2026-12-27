@@ -24,6 +24,8 @@ tracker-quit.workspace = true
 calamine.workspace = true
 csv.workspace = true
 egui_kittest.workspace = true
+# Makes projects as Tracker does.
+zip.workspace = true
 
 [lints]
 workspace = true

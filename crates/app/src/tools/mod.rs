@@ -29,6 +29,8 @@
 //!   to point, with the arrow keys too.
 //! - [`Plugin::readings`] shows the numbers. Put the main one first: a short window has
 //!   room for a few lines only, and the rest has to be scrolled to.
+//! - [`Plugin::graph_lines`] adds a line for something that nobody measured, which stays
+//!   when the tool is put away.
 //! - What is chosen on the graph belongs in the tool's own fields. Nothing tells when a drag
 //!   has ended, so each movement would be a step of its own to undo.
 //! - Points go by their frames. The graph can change to another quantity or object at any
@@ -50,6 +52,8 @@
 //!   misread the project itself, as they then refuse all of it.
 //! - A field with `#[serde(skip)]` must always have its default when it is saved.
 //!   Keep the rest in the tool's own fields.
+//! - What belongs to several clips of an experiment is lost on the next one, unless
+//!   [`Plugin::go_along`] keeps it.
 //! - Never wait. Decoding goes into [`Work`] for [`Session::start_work`]. It takes the
 //!   place of any work that is going, another tool's too.
 //! - The project may have changed since the work began. Note [`Session::revision`] or
@@ -79,13 +83,15 @@ mod energy;
 mod film;
 mod gaps;
 mod gradient;
+mod guide;
+mod predict;
 mod protractor;
 mod repeats;
 mod statistics;
 mod table;
 mod tape;
 
-pub use crate::ui::{Canvas, GraphCanvas, Grip, Plugin, Touch};
+pub use crate::ui::{Canvas, GraphCanvas, GraphLine, Grip, Plugin, Touch, dashed};
 
 /// Every tool, new for each clip. The window sorts them by name.
 pub fn all() -> Vec<Box<dyn Plugin>> {
@@ -97,6 +103,8 @@ pub fn all() -> Vec<Box<dyn Plugin>> {
         Box::<film::SaveFilm>::default(),
         Box::<gaps::Gaps>::default(),
         Box::<gradient::Gradient>::default(),
+        Box::<predict::Predict>::default(),
+        Box::<guide::Guided>::default(),
         Box::<protractor::Protractor>::default(),
         Box::<repeats::RepeatRuns>::default(),
         Box::<statistics::Statistics>::default(),

@@ -150,6 +150,12 @@ fn menu(ui: &mut Ui, desk: &mut Desk, dialog: &mut Option<Dialog>) {
         }
         ui.set_min_width(210.0);
         files(ui, desk);
+        if let Some(report) = desk.report() {
+            let about = Button::new(format!("What came from {}…", report.file)).truncate();
+            if ui.add(about).clicked() {
+                *dialog = Some(Dialog::Brought { details: false });
+            }
+        }
         ui.separator();
         look(ui);
         length_line(ui, desk);

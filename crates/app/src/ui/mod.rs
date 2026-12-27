@@ -4,6 +4,7 @@
 //! on it. Nothing here waits for anything.
 
 mod asking;
+mod brought;
 mod canvas;
 mod chart;
 mod dialogs;
@@ -14,6 +15,7 @@ mod header;
 mod keys;
 mod length_line;
 mod lens;
+mod lines;
 mod looks;
 mod objects;
 mod on_graph;
@@ -41,11 +43,12 @@ mod widgets;
 
 // What a tool is, and all that tools may use from here besides `theme`. Keep it small.
 pub use canvas::{Canvas, Grip};
+pub use lines::dashed;
 pub use on_graph::GraphCanvas;
-pub use plugin::{Plugin, Touch};
+pub use plugin::{CallBack, GraphLine, Plugin, Touch};
 pub use remarks::{Headline, say};
 pub use results::unbroken;
-pub use widgets::fits;
+pub use widgets::{fits, main_button};
 
 use crate::model::{Aim, Desk, Engine, Pictures, Session, Step, Tool};
 use dialogs::Dialog;
@@ -96,6 +99,9 @@ impl Window {
             self.clip = self.desk.opened();
             self.screen = Screen::default();
             self.tools.reset();
+            if self.desk.report().is_some() {
+                self.dialog = Some(Dialog::Brought { details: false });
+            }
         }
         self.tell_tools();
         if let Some(session) = self.desk.session_mut()
@@ -149,6 +155,7 @@ impl Window {
             || self.desk.changed().is_some()
             || self.desk.leaving().is_some()
             || self.desk.missing().is_some()
+            || self.desk.wanted().is_some()
             || !self.desk.offered().is_empty();
         dialogs::show(ui.ctx(), &mut self.desk, &mut self.dialog, &mut self.tools);
         widgets::mark_typing(ui);

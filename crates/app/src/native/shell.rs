@@ -66,6 +66,10 @@ impl Shell {
             if request == Request::AskWhereToSaveCopy {
                 return Some(format!("{} copy", stem(session.file.as_ref()?)?));
             }
+            // The old file has the name that the user knows.
+            if let Some(report) = self.window.desk.report() {
+                return stem(Path::new(&report.file));
+            }
             stem(Path::new(&session.clip.name))
         });
         name.unwrap_or_else(|| "motion".into())

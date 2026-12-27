@@ -2,6 +2,8 @@
 //! should. In a file of its own, because starting programs beside other tests can
 //! hold on to their locks.
 
+#[allow(dead_code, reason = "the other tests use the rest")]
+mod old;
 #[allow(dead_code, reason = "the other tests do more with the window")]
 mod person;
 
@@ -949,4 +951,41 @@ fn every_answer_can_be_reached_in_the_smallest_window() {
     assert_eq!(left(&person), [1, 2]);
     person.click("Not now");
     assert!(left(&person).is_empty());
+}
+
+/// Its video was in a private folder, and may be gone with the program.
+#[test]
+fn work_on_a_project_of_another_program_is_recovered_with_that_file() {
+    let _alone = alone();
+    let folder = tempfile::tempdir().unwrap();
+    let copies = copies_in(folder.path());
+    let file = old::write_trz(folder.path());
+    let empty = old::write_trk(folder.path());
+    let mut program = Program::start(copies.clone());
+    program.person.drop_file(&file);
+    program.wait("the project", |p| p.sees("What came from old.trz"));
+    program.person.click("Close");
+    program.mark(20);
+    drop(program);
+
+    let mut program = Program::start(copies.clone());
+    program.wait("the offer", |p| p.sees("This may not have been saved"));
+    program.person.click("Recover");
+    program.wait("the question", |p| p.sees("inside a project from Tracker"));
+    // One without the video does not take the place of the work.
+    program.person.drop_file(&empty);
+    program.wait("the answer", |p| p.sees("does not have its video in it"));
+    program.person.drop_file(&file);
+    program.wait("the work to open", |p| p.shows_video());
+    let session = program.person.session();
+    assert!(
+        session.object().marks.contains_key(&20),
+        "the work after it"
+    );
+    assert!(session.is_unsaved() && session.file.is_none());
+    // It has its video beside it from now on.
+    let to = folder.path().join("mine.motion");
+    program.save(to.clone());
+    let project = Project::open(&to).unwrap();
+    assert!(project.video_beside(&to).is_some());
 }

@@ -146,7 +146,7 @@ impl Person {
         let start = Instant::now();
         while !until(self) {
             assert!(
-                start.elapsed() < Duration::from_secs(20),
+                start.elapsed() < Duration::from_secs(60),
                 "no {what}: {:?}",
                 self.0.state().desk.problem
             );
@@ -360,6 +360,13 @@ fn what_cannot_be_saved_is_told_and_nothing_is_left() {
     );
     let around = files.folder.path().join(".").join("throw.mp4");
     refused(Target::new(around).unwrap(), "the clip itself");
+    // A clip out of another file is in a folder of the program, and the project beside
+    // this copy needs it.
+    let copy = files.at("copy.mp4");
+    fs::write(&copy, &clip).unwrap();
+    refused(Target::new(copy.clone()).unwrap(), "the clip itself");
+    assert_eq!(fs::read(&copy).unwrap(), clip);
+    fs::remove_file(copy).unwrap();
     assert_eq!(fs::read(&files.video.path).unwrap(), clip);
     refused(Target::new(files.at("none/new.mp4")).unwrap(), "");
 

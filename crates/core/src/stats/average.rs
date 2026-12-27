@@ -1,7 +1,6 @@
 //! The average of a few runs, and how sure it is.
 
-use super::model::Number;
-use tracker_core::geom::small_sample_widening;
+use crate::geom::{Measured, small_sample_widening};
 
 /// Standard uncertainties, widened for how few runs there are. 1.96 of them make a 95 %
 /// interval only if the uncertainties of the runs are right and there are no other errors.
@@ -26,18 +25,19 @@ impl Average {
 
 /// Every run counts the same. `None` for fewer than two.
 ///
-/// `scale_error` is the fraction of the average that the known length may put it out by.
+/// The uncertainties of `numbers` leave out what the runs share, such as the error of the known
+/// length. `scale_error` is the fraction of the average that the known length may put it out by.
 /// It is counted in full, however many runs there are. If each run has a line drawn
 /// afresh, the spread has this error in it too, and the interval is a little wide. But a
 /// line that was only nudged keeps most of its old error, which no spread can show.
-pub fn of(numbers: &[Number], scale_error: f64) -> Option<Average> {
+pub fn average(numbers: &[Measured], scale_error: f64) -> Option<Average> {
     let count = numbers.len();
     if count < 2 {
         return None;
     }
     let n = count as f64;
     let mean = numbers.iter().map(|number| number.value / n).sum::<f64>();
-    let off = |number: &Number| (number.value - mean).powi(2);
+    let off = |number: &Measured| (number.value - mean).powi(2);
     let spread = (numbers.iter().map(off).sum::<f64>() / (n - 1.0)).sqrt();
     let from_spread = spread / n.sqrt() * small_sample_widening(count - 1);
     // Two runs can agree by luck. That makes neither of them any surer.
@@ -56,11 +56,8 @@ pub fn of(numbers: &[Number], scale_error: f64) -> Option<Average> {
 mod tests {
     use super::*;
 
-    fn numbers(values: &[f64], sigma: f64) -> Vec<Number> {
-        let number = |value: &f64| Number {
-            value: *value,
-            sigma,
-        };
+    fn numbers(values: &[f64], sigma: f64) -> Vec<Measured> {
+        let number = |value: &f64| Measured::new(*value, sigma);
         values.iter().map(number).collect()
     }
 
@@ -68,13 +65,13 @@ mod tests {
     /// 2 to spare is 4.303.
     #[test]
     fn the_spread_of_few_runs_gives_a_wide_interval() {
-        let found = of(&numbers(&[9.0, 10.0, 11.0], 0.01), 0.0).unwrap();
+        let found = average(&numbers(&[9.0, 10.0, 11.0], 0.01), 0.0).unwrap();
         assert!((found.mean - 10.0).abs() < 1e-12);
         let half = 1.96 * found.sigma();
         assert!((half - 4.303 / 3f64.sqrt()).abs() < 0.002, "{half}");
         assert!(!found.is_from_runs);
         // Two runs say very little: 12.706 times 0.5.
-        let two = of(&numbers(&[9.5, 10.5], 0.01), 0.0).unwrap();
+        let two = average(&numbers(&[9.5, 10.5], 0.01), 0.0).unwrap();
         assert!((1.96 * two.sigma() - 12.706 * 0.5).abs() < 0.01);
     }
 
@@ -82,8 +79,8 @@ mod tests {
     #[test]
     fn more_runs_do_not_shrink_the_error_of_the_known_length() {
         let values: Vec<f64> = (0..32).map(|k| [9.7, 9.9][k % 2]).collect();
-        let few = of(&numbers(&values[..2], 0.05), 0.02).unwrap();
-        let many = of(&numbers(&values, 0.05), 0.02).unwrap();
+        let few = average(&numbers(&values[..2], 0.05), 0.02).unwrap();
+        let many = average(&numbers(&values, 0.05), 0.02).unwrap();
         assert!((few.scale - 0.02 * 9.8).abs() < 1e-12);
         assert!((many.scale - few.scale).abs() < 1e-12);
         assert!(many.random < 0.1 * few.random);
@@ -92,16 +89,16 @@ mod tests {
 
     #[test]
     fn runs_that_agree_by_luck_are_no_surer_than_they_were() {
-        let found = of(&numbers(&[9.8, 9.8], 0.3), 0.0).unwrap();
+        let found = average(&numbers(&[9.8, 9.8], 0.3), 0.0).unwrap();
         assert!((found.random - 0.3 / 2f64.sqrt()).abs() < 1e-12);
         assert!(found.is_from_runs);
     }
 
     #[test]
     fn one_run_has_no_average_and_nor_do_impossible_numbers() {
-        assert_eq!(of(&numbers(&[9.8], 0.1), 0.0), None);
-        assert_eq!(of(&[], 0.0), None);
-        assert_eq!(of(&numbers(&[1e300, -1e300], 0.1), 0.0), None);
+        assert_eq!(average(&numbers(&[9.8], 0.1), 0.0), None);
+        assert_eq!(average(&[], 0.0), None);
+        assert_eq!(average(&numbers(&[1e300, -1e300], 0.1), 0.0), None);
     }
 
     /// Runs with a shared error of the length and one of their own, many times over. This
@@ -116,7 +113,7 @@ mod tests {
                 let shared = 1.0 + 0.01 * noise.next();
                 let run = |_| (9.81 + 0.2 * noise.next()) * shared;
                 let values: Vec<f64> = (0..count).map(run).collect();
-                let found = of(&numbers(&values, 0.02), 0.01).unwrap();
+                let found = average(&numbers(&values, 0.02), 0.01).unwrap();
                 (found.mean - 9.81).abs() <= 1.96 * found.sigma()
             });
             let part = inside.count() as f64 / f64::from(tries);
