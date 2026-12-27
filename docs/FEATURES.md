@@ -104,7 +104,7 @@ The numbers give the order, not dates. "1" means version 1. Some parts of later 
 | Tape measure | 1 | Yes | Fixed in the picture, with readings in the table |
 | Protractor, and measuring tools attached to tracked objects | 1.2 | Partly | The protractor is there, with readings in the table. Measuring tools cannot be attached to tracked objects yet |
 | Rulers drawn along the measuring tools | 1.2 | No | Same idea |
-| Circle fitter | 1.4 | No | From marked points or a track. Its centre can set the origin and its radius the scale |
+| Circle fitter | 1.4 | Yes | From marked points or a track. Its centre can set the origin and its radius the scale. It says when the points cover too short an arc or are not on a circle |
 | Drawings and labels on the video | 1.4 | No | Lines, arrows, ellipses and text, for chosen frames |
 
 ## Reading graphs and tables
@@ -200,7 +200,7 @@ We did not find these on the public pages we read, but Tracker may still have th
 | Autosave and a sample clip | 1 | Yes | Nothing lost in a crash, and something to try first |
 | Command line | 1 | Yes | For repeating the same work on many clips |
 | Averages of repeated runs | 1 | Yes | The next clip with the same settings, and the mean of all the runs with its spread |
-| Guided modes for school practicals | 1.1 | Partly | Led step by step to g by free fall or from a pendulum, or to the constant of a spring. Momentum has the tool "Collision", without a guide |
+| Guided modes for school practicals | 1.1 | Partly | Led step by step to g by free fall or from a pendulum, to the constant of a spring, or to the momentum before and after a collision |
 
 ## What was checked
 

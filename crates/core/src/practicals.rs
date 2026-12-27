@@ -3,8 +3,11 @@
 //! Each practical is one file in `practicals/`, and [`ALL`] lists them. The file says what
 //! to do in words and gives a formula. All the numbers come from the curve that is fitted
 //! anyway, and their uncertainties go through the formula with [`calculate`].
+//!
+//! Only [`momentum`] stands apart. It is about two objects, and no single curve gives it.
 
 mod free_fall;
+pub mod momentum;
 mod pendulum;
 mod spring;
 

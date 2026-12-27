@@ -166,6 +166,39 @@ fn stated_intervals_hold_the_truth() {
     }
 }
 
+#[test]
+fn rough_clicks_on_a_circle_are_not_said_to_be_off_it() {
+    for (count, sigma, most) in [(4, CLICK_SIGMA, 0.001), (4, 1.0, 0.005), (8, 1.0, 0.005)] {
+        let mut rng = Noise::new(8);
+        let ruler = ruler(None);
+        let mut off = 0;
+        for _ in 0..RUNS {
+            let points = places(200.0, &evenly([0.0, 240.0], count), sigma, &mut rng);
+            off += u32::from(ruler.circle(&points).unwrap().is_off);
+        }
+        let share = f64::from(off) / f64::from(RUNS);
+        println!("PASSMARK {count} clicks, {sigma} px off: {share:.4} said to be off a circle");
+        assert!(share < most, "{count} {sigma} {share}");
+    }
+}
+
+#[test]
+fn clicks_round_a_square_or_an_ellipse_are_off_a_circle() {
+    let ruler = ruler(None);
+    let seen = |at: &dyn Fn(f64) -> Point| {
+        let turns = evenly([0.0, 315.0], 8);
+        let place = |turn: &f64| Place::click(CENTRE + at(turn.to_radians()), CLICK_SIGMA);
+        let places: Vec<Place> = turns.iter().map(place).collect();
+        ruler.circle(&places).unwrap()
+    };
+    let ellipse = seen(&|t| Point::new(200.0 * t.cos(), 150.0 * t.sin()));
+    let square =
+        seen(&|t| Point::new(t.cos(), t.sin()) * (150.0 / t.cos().abs().max(t.sin().abs())));
+    let round = seen(&|t| Point::new(t.cos(), t.sin()) * 200.0);
+    assert!(ellipse.is_off && square.is_off && !round.is_off);
+    assert!((round.reach.to_degrees() - 315.0).abs() < 1e-6);
+}
+
 /// The largest share of attempts that gave a circle whose interval for the radius
 /// or a coordinate of the centre misses the truth.
 fn wrong((inside, read): ([f64; 3], f64)) -> f64 {

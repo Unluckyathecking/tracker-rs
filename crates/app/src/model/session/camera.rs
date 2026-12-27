@@ -10,7 +10,7 @@ use tracker_core::project::Project;
 /// Undo has to tell this one apart.
 pub(super) const SET_RECTANGLE: &str = "rectangle";
 
-const WAIT: &str = "Wait until tracking has finished, or stop it first.";
+pub(super) const WAIT: &str = "Wait until tracking has finished, or stop it first.";
 const SAYS_LITTLE: &str = "This edge says too little about the lens. Choose a long one near a \
      side of the picture, not through its middle, and click along all of it.";
 
@@ -186,7 +186,7 @@ impl Session {
     }
 
     /// The project with another calibration and no points, which are slow to copy.
-    fn bare(&self, calibration: &Calibration, zero: Point) -> Project {
+    pub(super) fn bare(&self, calibration: &Calibration, zero: Point) -> Project {
         Project {
             calibration: Calibration {
                 origin: Some(zero),
