@@ -87,8 +87,9 @@ impl Session {
         };
         let seconds = seconds.max(0.0);
         // After a pause of the whole program, do not leap ahead. But the window sleeps until
-        // the next frame is due.
-        let used = if ready { seconds.min(due + 0.1) } else { 0.0 };
+        // the next frame is due, and wakes up a little after that.
+        let most = (due + 0.02).max(0.1);
+        let used = if ready { seconds.min(most) } else { 0.0 };
         self.lag.add(seconds, seconds - used);
         if !ready {
             return;

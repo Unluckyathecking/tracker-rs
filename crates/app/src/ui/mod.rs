@@ -76,8 +76,8 @@ pub struct Window {
     tools: Toolbox,
     /// Which opened clip the screen belongs to.
     clip: u64,
-    /// When playback was last moved on, on the window's own clock.
-    ticked: Option<f64>,
+    /// When it was last drawn, on the window's own clock.
+    drawn: Option<f64>,
 }
 
 impl Window {
@@ -91,7 +91,7 @@ impl Window {
             dialog: None,
             tools: Toolbox::new(make),
             clip: 0,
-            ticked: None,
+            drawn: None,
         }
     }
 
@@ -118,14 +118,14 @@ impl Window {
             }
         }
         self.tell_tools();
+        // Also while nothing plays, as the first frame is on show from the drawing in which
+        // it was started.
+        let now = ctx.input(|i| i.time);
+        let seconds = now - self.drawn.replace(now).unwrap_or(now);
         if let Some(session) = self.desk.session_mut()
             && session.is_playing()
         {
-            let now = ctx.input(|i| i.time);
-            let seconds = now - self.ticked.replace(now).unwrap_or(now);
             session.tick(seconds, self.screen.is_ready(session.frame()));
-        } else {
-            self.ticked = None;
         }
         if let Some(session) = self.desk.session_mut()
             && let Some(job) = session.next_look(&self.pictures)
