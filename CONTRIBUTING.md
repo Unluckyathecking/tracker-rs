@@ -99,7 +99,18 @@ Get the columns from `strips`, as `text.rs` does. It puts uncertainties and mark
 
 With several objects, the window's table has all of them side by side, and the command makes a table of the one that is asked for. A format gets the finished table, so it need not choose.
 
-A picture of a graph is not in this list, as it needs a graph as well as a table.
+### A picture format
+
+This is another kind of file for the graph.
+
+- New: `crates/core/src/export/graph/<name>.rs`, with a function from a `&Picture` to the bytes of the file, or to a sentence that says why it can't be made.
+- Change: `crates/core/src/export/graph/mod.rs`, with a `mod` line and an entry in `PICTURES`: its name, its file ending and that function.
+
+The window then has it under "Save graph as picture" in the menu and beside the graph, and `opt-track` takes a file with that ending after `--picture`. Leave PNG first in the list, as it is the usual one.
+
+`draw.rs` makes the one drawing that all of them show, as SVG. Start from that, as `png.rs` does, so that no format leaves out a warning. It writes names from a project as plain text, whatever is in them.
+
+`crates/core/tests/export_picture.rs` makes a picture in every format in the list, with no line to add.
 
 ### A file of another program
 

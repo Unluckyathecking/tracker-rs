@@ -130,3 +130,31 @@ fn a_click_that_closes_the_menu_of_units_takes_no_length() {
     assert!(held.looks().is_empty());
     assert!(!person.session().is_done(Step::Length));
 }
+
+/// The click was meant for the object, but the length was not typed yet. The line used to be
+/// gone, and undo did not bring it back.
+#[test]
+fn a_click_on_the_object_before_the_length_does_not_lose_the_line() {
+    for size in SIZES {
+        for way_back in ["Escape", "a second click"] {
+            let (mut person, _) = typed(size, "");
+            let before = person.session().line();
+            assert!(before.is_some());
+            person.click_on_video(HERE);
+            assert!(person.sees("Did you mean the object?"), "at {size}");
+            if way_back == "Escape" {
+                person.press(Key::Escape);
+            } else {
+                person.click_on_video(HERE);
+            }
+            assert_eq!(person.session().line(), before, "{way_back} at {size}");
+            // The keyboard is back in the box.
+            person.type_text("1");
+            person.press(Key::Enter);
+            assert!(
+                person.session().is_done(Step::Length),
+                "{way_back} at {size}"
+            );
+        }
+    }
+}

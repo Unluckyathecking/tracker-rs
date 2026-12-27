@@ -333,6 +333,23 @@ fn a_length_from_marks_along_a_ruler_is_refused_with_the_reason() {
     }
 }
 
+#[test]
+fn a_corrected_camera_is_refused_with_the_reason() {
+    let mut session = Session::new(throw(None, Model::Parabola));
+    let corners = [
+        (100.0, 400.0),
+        (400.0, 380.0),
+        (390.0, 120.0),
+        (110.0, 100.0),
+    ];
+    let corners = corners.map(|(x, y)| Point::new(x, y));
+    session
+        .set_rectangle(corners, (1.0, 0.9), crate::model::Unit::Metres)
+        .unwrap();
+    let why = Run::now(&session).unwrap_err();
+    assert!(why.contains("corrected with a rectangle"), "{why}");
+}
+
 /// The period of a pendulum needs no length.
 #[test]
 fn times_can_be_averaged_without_a_length() {

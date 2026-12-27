@@ -3,6 +3,7 @@
 use super::{Canvas, GraphCanvas};
 use crate::model::{Answer, Estimates, Session};
 use eframe::egui::Ui;
+use tracker_core::export::Part;
 use tracker_core::geom::Point;
 use tracker_core::table::Column;
 
@@ -134,7 +135,8 @@ pub trait Plugin {
 
     /// Lines for what is on the graph now. Every tool is asked for them at every look, in use
     /// or not, so keep what takes long. The graph makes room for them up to as far again as
-    /// the points reach, and what is outside of that is cut off.
+    /// the points reach, and what is outside of that is cut off. A saved picture of the graph
+    /// has them too.
     fn graph_lines(&self, _session: &Session) -> Vec<GraphLine> {
         Vec::new()
     }
@@ -142,6 +144,13 @@ pub trait Plugin {
     /// What it reads from the graph. It stands under the graph, or under the video if the
     /// window is short. It scrolls if it is long.
     fn readings(&mut self, _ui: &mut Ui, _session: &mut Session) {}
+
+    /// The part of the graph that [`Self::readings`] is about, and its numbers, for a picture
+    /// of the graph. [`Session::part_of_picture`] makes it. Asked only of the tool that has
+    /// the graph.
+    fn part_of_picture(&mut self, _session: &Session) -> Option<Part> {
+        None
+    }
 
     /// Columns for the table, with an entry for each row of [`Session::analysis`],
     /// in that order. Asked for when the project has changed or an answer has come.

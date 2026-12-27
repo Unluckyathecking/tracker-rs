@@ -119,7 +119,8 @@ impl DataTable {
         let mut warnings = session.warnings();
         warnings.retain(|told| !all.iter().any(|note| note.contains(told.as_str())));
         let is_open = self.shows_notes(ui);
-        let height = if is_open { 0.4 } else { 0.25 } * room;
+        // Enough for four lines in the smallest window, as less would cut the last one.
+        let height = if is_open { 0.4 } else { 0.3 } * room;
         ScrollArea::vertical()
             .id_salt("notes on the table")
             .max_height(height)

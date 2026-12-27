@@ -3,7 +3,8 @@
 //! Everything here returns text or bytes. Saving them is the caller's job.
 //!
 //! To add a kind of file for the table, write its file, then add its `mod` line and its
-//! line in [`FORMATS`]. The window and the command offer whatever is in that list.
+//! line in [`FORMATS`]. The window and the command offer whatever is in that list. Pictures
+//! of a graph have a list of their own, [`PICTURES`], whose files are in `graph`.
 
 mod graph;
 mod origin;
@@ -11,7 +12,10 @@ mod sheet;
 mod text;
 mod workbook;
 
-pub use graph::{BestFit, FONT_LICENCE, FitValue, Graph, GraphError, png, svg};
+pub use graph::{
+    BestFit, FONT_LICENCE, FitValue, Graph, GraphError, NamedLine, PICTURES, Part, Picture,
+    PictureFormat, Pixels, Subject, png, svg,
+};
 pub use origin::Origin;
 pub use sheet::{Sheet, SheetColumn};
 pub use text::{clipboard, csv};

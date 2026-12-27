@@ -1,7 +1,9 @@
 //! What the user should know before trusting the numbers.
 
 use super::runs::{ENOUGH, Point, Used, in_hundredths, is_wanted};
-use super::{Row, repeats};
+use super::{Analysis, Quantity, Row, repeats};
+use crate::calibration::Scale;
+use crate::measure::Ruler;
 use crate::project::{Project, TrackedObject, quoted};
 use crate::table::{Decimal, Value};
 use std::collections::{BTreeMap, BTreeSet};
@@ -31,36 +33,82 @@ pub(super) fn notes(
     object: &TrackedObject,
     used: &Used,
     rows: &[Row],
-) -> Vec<String> {
+) -> Vec<(Weight, String)> {
     if object.marks.is_empty() {
         return Vec::new();
     }
-    // The most serious first, as there may be room to show only one.
-    [
-        project.distance_doubt(),
-        unscaled(project),
-        unknown_rate(project),
-        repeats::note(&used.points),
-        small(used),
-        resized(used),
-        loose_scale(project),
-        project.calibration.about_marks(),
-        beyond_marks(project, used),
-        misplaced(used),
-        few_clicks(rows),
-        lost_at_end(project, object, rows),
-        gaps(project, object, rows),
-        restarted(rows, project.calibration.click_error()),
-        zero_elsewhere(project, object, rows),
-        left_out(object),
-        without_speed(rows),
-    ]
-    .into_iter()
-    .flatten()
-    .collect()
+    // The most serious first, as there may be room to show only one. Those with `true` say
+    // that the points or their uncertainties cannot be trusted as they are.
+    let all = [
+        (true, project.distance_doubt()),
+        (true, unscaled(project)),
+        (true, unknown_rate(project)),
+        (true, repeats::note(&used.points)),
+        (true, small(used)),
+        (true, resized(project, used)),
+        (true, loose_scale(project)),
+        (true, loose_correction(project, used)),
+        (true, project.calibration.about_marks()),
+        (true, project.calibration.about_edge().map(Into::into)),
+        (true, beyond_marks(project, used)),
+        (true, misplaced(used)),
+        (true, few_clicks(rows)),
+        (false, lost_at_end(project, object, rows)),
+        (false, gaps(project, object, rows)),
+        (true, restarted(rows, project.calibration.click_error())),
+        (false, zero_elsewhere(project, object, rows)),
+        (false, left_out(object)),
+        (false, without_speed(rows)),
+    ];
+    let all = all.into_iter().enumerate();
+    let told =
+        all.filter_map(|(place, (is_serious, note))| Some((Weight { is_serious, place }, note?)));
+    told.collect()
 }
 
+/// How much a note matters.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Weight {
+    /// Whether it says that the points or their ± cannot be trusted as they are.
+    pub is_serious: bool,
+    /// Its place among all that there could be, the most serious first.
+    pub place: usize,
+}
+
+impl Analysis {
+    /// Those of [`Analysis::notes`] that matter for a graph of this quantity.
+    pub(crate) fn notes_on(&self, quantity: Quantity) -> impl Iterator<Item = (Weight, &str)> {
+        let is_place = matches!(quantity, Quantity::X | Quantity::Y);
+        let no_speed = without_speed(&self.rows).filter(|_| is_place);
+        let notes = self.notes.iter().map(String::as_str);
+        let notes = self.weights.iter().copied().zip(notes);
+        notes.filter(move |(_, note)| no_speed.as_deref() != Some(*note))
+    }
+}
+
+/// How near the filming speed comes to that of the clip when they are the same. The clip has
+/// the mean of its frames, and the nearest that differ are 24 and 25.
+const SAME: f64 = 0.99;
+const SLOWER: &str = "The filming speed is slower than the clip plays. That is right for a \
+    time-lapse, but not for slow motion.";
+
+/// Phones film up to 960 frames a second, and a few up to 1920.
+const FASTEST: f64 = 2000.0;
+const FASTER: &str =
+    "The filming speed is faster than most cameras can film. Check that it is right.";
+
 impl Project {
+    /// What to say of a filming speed that is more likely a slip than meant. It is used all
+    /// the same, for every time and all that comes from one.
+    pub fn speed_doubt(&self) -> Option<&'static str> {
+        let speed = self.filmed_at?;
+        if speed < SAME * self.clip.rate {
+            Some(SLOWER)
+        } else {
+            (speed > FASTEST).then_some(FASTER)
+        }
+    }
+
     /// Those of [`Analysis::notes`](super::Analysis::notes) that are about the scale or the
     /// video, and so the same for every object.
     pub fn notes_for_all(&self) -> Vec<String> {
@@ -70,6 +118,7 @@ impl Project {
             unknown_rate(self),
             loose_scale(self),
             self.calibration.about_marks(),
+            self.calibration.about_edge().map(Into::into),
         ]
         .into_iter()
         .flatten()
@@ -238,12 +287,14 @@ fn without_speed(rows: &[Row]) -> Option<String> {
     })
 }
 
-/// Each click judges the size afresh, so sizes are only compared within a run.
-fn resized(used: &Used) -> Option<String> {
+/// Each click judges the size afresh, so sizes are only compared within a run. What a tilted
+/// camera or the lens makes of them is no news once it is corrected.
+fn resized(project: &Project, used: &Used) -> Option<String> {
+    let mapping = project.mapping().ok()?;
     let mut sizes: BTreeMap<u32, (f64, f64)> = BTreeMap::new();
     for point in &used.points {
         if let Some(run) = point.run {
-            let r = point.mark.radius;
+            let r = point.mark.radius * mapping.evens(point.mark.pixel);
             let (small, big) = sizes.entry(run).or_insert((r, r));
             (*small, *big) = (small.min(r), big.max(r));
         }
@@ -281,6 +332,35 @@ fn loose_scale(project: &Project) -> Option<String> {
                  {percent:.1} %. Use something longer if you can."
             )
         }
+    })
+}
+
+/// The error of such a correction grows quickly away from what was placed, so what matters is
+/// where the object went.
+fn loose_correction(project: &Project, used: &Used) -> Option<String> {
+    let calibration = &project.calibration;
+    let (by, advice) = match calibration.scale {
+        Some(Scale::Rectangle { .. }) => (
+            "corners of the rectangle",
+            "Use a larger rectangle that reaches around the motion if you can.",
+        ),
+        _ if !calibration.edge.is_empty() => (
+            "scale and the straight edge",
+            "Use a longer scale, and more points along a longer edge, if you can.",
+        ),
+        _ => return None,
+    };
+    let ruler = Ruler::new(project).ok()?;
+    let places = used.points.iter().map(|point| point.mark.pixel);
+    let errors = places.map(|at| ruler.scale_error_at(at).unwrap_or(f64::INFINITY));
+    let error = errors.fold(0.0, f64::max);
+    let far = if error.is_finite() {
+        format!("by {:.1} %", 196.0 * error)
+    } else {
+        "by any amount".into()
+    };
+    (error > LOOSE).then(|| {
+        format!("Lengths could be out {far} in part of the motion, judging by the {by}. {advice}")
     })
 }
 

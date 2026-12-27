@@ -163,6 +163,43 @@ fn between(session: &Session, a: &Row, b: &Row) -> Option<Gap> {
     })
 }
 
+/// The frames without a point between two that were placed by hand, where these are much
+/// further apart than others on both sides of them. The graph has a hole there, though
+/// nothing looked for the object in it. The first and the last frame.
+pub fn passed_over(session: &Session) -> Vec<(usize, usize)> {
+    let rows = session.analysis().rows.windows(2);
+    let by_hand = rows.filter(|pair| pair.iter().all(|row| row.by_hand));
+    let pairs: Vec<(usize, usize)> = by_hand.map(|p| (p[0].frame, p[1].frame)).collect();
+    let apart: Vec<usize> = pairs.iter().map(|(a, b)| b - a).collect();
+    let holes = pairs.iter().enumerate().filter(|(i, _)| {
+        let rhythm = rhythm_around(&apart, *i);
+        rhythm.is_some_and(|rhythm| 2 * apart[*i] > 3 * rhythm)
+    });
+    holes
+        .filter_map(|(_, (a, b))| ends(followed(session, *a, *b)))
+        .collect()
+}
+
+/// How far apart the points are beside this pair. Of both sides the wider, as the user may
+/// have begun to mark fewer frames there.
+fn rhythm_around(apart: &[usize], at: usize) -> Option<usize> {
+    /// So many pairs on a side are enough to know its rhythm in spite of another hole.
+    const NEAR: usize = 3;
+    let usual = |side: &[usize]| {
+        let mut side = side.to_vec();
+        side.sort_unstable();
+        side.get(side.len().saturating_sub(1) / 2).copied()
+    };
+    let before = &apart[at.saturating_sub(NEAR)..at];
+    let after = &apart[at + 1..apart.len().min(at + 1 + NEAR)];
+    match (usual(before), usual(after)) {
+        (Some(before), Some(after)) => Some(before.max(after)),
+        // At an end the next pair alone can tell a new rhythm from a hole.
+        (Some(_), None) => before.last().copied(),
+        (None, _) => after.first().copied(),
+    }
+}
+
 /// The first and the last of them.
 fn ends(mut frames: impl DoubleEndedIterator<Item = usize>) -> Option<(usize, usize)> {
     let first = frames.next()?;

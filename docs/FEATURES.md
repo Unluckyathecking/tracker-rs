@@ -51,8 +51,8 @@ The numbers give the order, not dates. "1" means version 1. Some parts of later 
 
 | Tracker feature | Release | Now | How ours does it, or will |
 | --- | --- | --- | --- |
-| Perspective filter for a tilted camera | 1 | No | Mark a rectangle of known size. The measuring part is written and tested, but no button or command leads to it |
-| Radial distortion filter for wide-angle lenses | 1 | No | Mark points along an edge that should be straight. Tracker offers named lens types. Written and tested inside, like the one above, and not offered either |
+| Perspective filter for a tilted camera | 1 | Yes | Mark a rectangle of known size, in the camera correction tool or with `--rectangle` |
+| Radial distortion filter for wide-angle lenses | 1 | Partly | Mark points along an edge that should be straight, in the same tool or with `--straight-edge`. Tracker also offers named lens types |
 | Brightness, contrast, highlights, shadows, greyscale, negative | 1.7 | No | Changes what you see, with the original kept |
 | Rotate, mirror, resize, deinterlace | 1.7 | No | Same idea |
 | Strobe and ghost trails | 1.7 | No | Shows earlier positions in one picture |
@@ -164,7 +164,7 @@ The numbers give the order, not dates. "1" means version 1. Some parts of later 
 | --- | --- | --- | --- |
 | Its own project files | 1 | Yes | A format of our own |
 | Copying data or saving it as text | 1 | Yes | Copy for spreadsheets, CSV and .xlsx |
-| Copying or saving graphs as pictures | 1 | No | PNG or SVG. The drawing part is written and tested, but no button or command leads to it |
+| Copying or saving graphs as pictures | 1 | Yes | Save as PNG or SVG, or copy. The command `opt-track` can save them too |
 | Choosing what to export: columns, objects, separators, full precision | 1.2 | Partly | You choose the columns that are copied. A saved table always has all of them, at full precision |
 | Exporting video with the tracks drawn on it | 1.2 | Partly | An MP4 of the part in use, which most web browsers cannot play. No GIF or pictures yet |
 | Printing, and pictures of any view | 1.2 | No | Same idea |

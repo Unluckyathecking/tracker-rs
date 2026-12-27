@@ -4,7 +4,7 @@ use super::signs::{self, Sign};
 use super::theme::{BIG_BUTTON, palette};
 use eframe::egui::{
     Button, Color32, CursorIcon, Event, EventFilter, FontId, Id, Key, Modifiers, Pos2, Rect,
-    Response, RichText, Role, Sense, Stroke, Ui, Vec2, WidgetInfo, vec2,
+    Response, RichText, Role, Sense, Stroke, StrokeKind, Ui, Vec2, WidgetInfo, vec2,
 };
 
 /// Whether a text fits on one line of this width.
@@ -158,4 +158,23 @@ pub fn arrows(ui: &Ui) -> Option<Vec2> {
         }
     });
     (by != Vec2::ZERO).then_some(by)
+}
+/// Show which box is being typed in, wherever it is. The edge that it has of its own then
+/// takes the colour of selected text, which nobody can see on the box.
+pub fn mark_typing(ui: &Ui) {
+    let ctx = ui.ctx();
+    if !ctx.text_edit_focused() {
+        return;
+    }
+    let focused = ctx.memory(|memory| memory.focused());
+    // Its response would take the keyboard away from a box in a dialog that has only begun.
+    let field = |id| ctx.viewport(|now| now.this_pass.widgets.get(id).copied());
+    let Some(field) = focused.and_then(field) else {
+        return;
+    };
+    // Not over what hides a part of it, such as the end of a list that scrolls.
+    let seen = field.interact_rect.expand(3.0);
+    let ring = Stroke::new(2.0, palette(ui).accent);
+    let painter = ctx.layer_painter(field.layer_id).with_clip_rect(seen);
+    painter.rect_stroke(field.rect, 5.0, ring, StrokeKind::Outside);
 }

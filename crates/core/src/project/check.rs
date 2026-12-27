@@ -4,7 +4,7 @@
 //! numbers overflow when squared, and a result made from one looks like any other.
 
 use super::{Clip, FitChoice, Mark, Project, TrackedObject, room};
-use crate::calibration::{Calibration, MOST_MARKS, Scale};
+use crate::calibration::{Calibration, MOST_MARKS, MOST_ON_EDGE, Scale};
 use crate::geom::{Cov2, Point};
 use serde::de::{Deserializer, Error, SeqAccess, Visitor};
 use std::fmt;
@@ -173,8 +173,17 @@ fn is_sound_calibration(calibration: &Calibration, clip: &Clip) -> bool {
     let marks = &calibration.marks_between;
     let is_line = matches!(calibration.scale, Some(Scale::Line { .. }));
     let marked = is_line && lens.bulge == 0.0 && marks.len() + 2 <= MOST_MARKS && near(marks);
+    // The bulge must be the one that the edge gives, or its uncertainty would be of something
+    // else.
+    let edge = &calibration.edge;
+    let from_edge = || calibration.lens.from_straight_edge(edge);
+    let edged = marks.is_empty()
+        && edge.len() <= MOST_ON_EDGE
+        && near(edge)
+        && from_edge().is_some_and(|found| (found.bulge - lens.bulge).abs() < 1e-3);
     scale
         && (marks.is_empty() || marked)
+        && (edge.is_empty() || edged)
         && near(&[lens.centre])
         && calibration.origin.is_none_or(|p| is_near(p, clip))
         && (1e-3..=1e6).contains(&lens.half_diagonal)

@@ -1,4 +1,6 @@
 use super::*;
+use crate::model::testing::followed;
+use tracker_core::export::PICTURES;
 
 #[test]
 fn unsaved_work_is_asked_about_before_it_is_lost() {
@@ -41,6 +43,28 @@ fn closing_waits_for_a_table_still_being_written() {
     engine.news.push_back(News::TableSaved("a.csv".into()));
     desk.exchange(&mut engine, &mut Pictures::default());
     assert!(desk.may_quit() && desk.leaving().is_none());
+    assert_eq!(desk.take_requests(), [Request::Quit]);
+}
+
+#[test]
+fn closing_waits_for_a_picture_still_being_written() {
+    let (mut desk, mut engine) = desk_with_clip();
+    let picture = followed(0..0).picture(true).unwrap();
+    desk.ask_where_to_put(picture, &PICTURES[0]);
+    assert_eq!(
+        desk.take_requests(),
+        [Request::AskWhereToPutPicture(&PICTURES[0], 1)]
+    );
+    desk.save_picture_to(1, "a.svg".into());
+    // There is one for each time it was asked for.
+    desk.save_picture_to(1, "b.svg".into());
+    desk.exchange(&mut engine, &mut Pictures::default());
+    let is_picture = |job: &&Job| matches!(job, Job::SavePicture { .. });
+    assert_eq!(engine.jobs.iter().filter(is_picture).count(), 1);
+    desk.quit();
+    assert!(desk.is_waiting_to_leave() && desk.take_requests().is_empty());
+    engine.news.push_back(News::PictureSaved("a.svg".into()));
+    desk.exchange(&mut engine, &mut Pictures::default());
     assert_eq!(desk.take_requests(), [Request::Quit]);
 }
 

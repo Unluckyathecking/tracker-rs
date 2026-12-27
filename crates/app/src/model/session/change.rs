@@ -1,5 +1,6 @@
 //! Changing the project, and undoing it.
 
+use super::camera::SET_RECTANGLE;
 use super::{Session, Step, Tool};
 use std::collections::BTreeMap;
 use tracker_core::project::{Mark, Project};
@@ -17,6 +18,11 @@ pub(super) const TAKE_BACK: &str = "taking back a click";
 enum Travel {
     Back,
     Forward,
+}
+
+/// Whether the change was the step that gives the clip its scale.
+fn sets_scale(change: &str) -> bool {
+    [SET_LENGTH, SET_RECTANGLE].contains(&change)
 }
 
 impl Session {
@@ -109,7 +115,7 @@ impl Session {
         // A change to no mark leaves the user with the tool that was in use.
         if [MARK, MOVE, REMOVE].contains(&change) && self.marking && !turned {
             self.stay_marking(marks, change, travel);
-        } else if turned || change == SET_LENGTH || *marks != self.object().marks {
+        } else if turned || sets_scale(change) || *marks != self.object().marks {
             self.trouble = None;
             self.put_down();
         }
@@ -138,7 +144,7 @@ impl Session {
     fn step_after(&self, change: &'static str) -> Step {
         let (marked, scaled) = (self.is_done(Step::Object), self.is_done(Step::Length));
         match self.step {
-            _ if !marked && !scaled && change == SET_LENGTH => Step::Length,
+            _ if !marked && !scaled && sets_scale(change) => Step::Length,
             _ if !marked && scaled => Step::Object,
             Step::Graph if !marked => Step::Object,
             Step::Object if marked => Step::Graph,

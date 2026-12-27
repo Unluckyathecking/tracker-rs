@@ -10,7 +10,7 @@ use std::sync::Arc;
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::task::{Poll, Wake};
 use std::thread::{self, Thread};
-use tracker_core::export::Format;
+use tracker_core::export::{Format, PictureFormat};
 use tracker_core::import;
 
 /// Videos that the core reads.
@@ -52,6 +52,11 @@ impl Question {
                 // Someone who types the ending of another format wants that one.
                 let format = Format::of(&path).unwrap_or(format);
                 save(desk, path, format.ending, Desk::save_table_to)
+            }
+            Request::AskWhereToPutPicture(format, number) => {
+                let format = PictureFormat::of(&path).unwrap_or(format);
+                let put = |desk: &mut Desk, to| desk.save_picture_to(number, to);
+                save(desk, path, format.ending, put)
             }
             Request::Quit => {}
         }
@@ -114,6 +119,12 @@ impl Dialogs {
             Request::AskWhereToPutTable(format) => {
                 // Only this one, as not every system changes the ending of the name, or
                 // tells us, if another is chosen here.
+                let dialog = dialog
+                    .add_filter(format.name, &[format.ending])
+                    .set_file_name(format!("{name}.{}", format.ending));
+                self.wait(question, dialog.save_file(), ctx);
+            }
+            Request::AskWhereToPutPicture(format, _) => {
                 let dialog = dialog
                     .add_filter(format.name, &[format.ending])
                     .set_file_name(format!("{name}.{}", format.ending));
@@ -212,10 +223,10 @@ fn block_on<T>(future: impl Future<Output = T>) -> T {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::model::testing::opened;
-    use crate::model::{Engine, Job, News, Pictures};
+    use crate::model::testing::{followed, opened};
+    use crate::model::{Engine, Job, Kind, News, Pictures, Way};
     use std::cell::RefCell;
-    use tracker_core::export::FORMATS;
+    use tracker_core::export::{FORMATS, PICTURES};
 
     #[test]
     fn a_name_without_its_ending_gets_one_but_replaces_nothing() {
@@ -301,6 +312,78 @@ mod tests {
                 assert_eq!(Format::of(&to), Some(format));
             }
         }
+    }
+
+    #[test]
+    fn a_picture_is_the_kind_that_its_name_ends_with() {
+        let folder = tempfile::tempdir().unwrap();
+        let picture = followed(0..0).picture(true).unwrap();
+        for asked in PICTURES {
+            let ending = asked.ending;
+            for (typed, named) in [
+                ("a.png", "a.png".to_owned()),
+                ("a.SVG", "a.SVG".to_owned()),
+                ("fall 1.5 m", format!("fall 1.5 m.{ending}")),
+                ("a.csv", format!("a.csv.{ending}")),
+            ] {
+                let (mut desk, mut engine) = (Desk::default(), Fake(Vec::new()));
+                desk.exchange(&mut engine, &mut Pictures::default());
+                desk.ask_where_to_put(picture.clone(), asked);
+                let request = desk.take_requests()[0];
+                let question = Question::new(request, &desk);
+                question.answer(&mut desk, Some(folder.path().join(typed)));
+                desk.exchange(&mut engine, &mut Pictures::default());
+                let saved = engine.0.iter().find_map(|job| match job {
+                    Job::SavePicture { format, to, .. } => Some((*format, to.clone())),
+                    _ => None,
+                });
+                let (format, to) = saved.expect("the picture is saved");
+                assert_eq!(to, folder.path().join(named));
+                assert_eq!(PictureFormat::of(&to), Some(format));
+            }
+        }
+    }
+
+    #[test]
+    fn a_file_gets_the_graph_that_it_was_asked_for() {
+        let folder = tempfile::tempdir().unwrap();
+        let (mut desk, mut engine) = (Desk::default(), Fake(Vec::new()));
+        desk.exchange(&mut engine, &mut Pictures::default());
+        let mut dialogs = Dialogs::new();
+        let ask = |desk: &mut Desk, kind| {
+            let mut session = followed(0..0);
+            session.draw(kind, Way::Up);
+            let picture = session.picture(true).unwrap();
+            desk.ask_where_to_put(picture.clone(), &PICTURES[1]);
+            picture
+        };
+        // The window goes on while the dialog is open, and the second question is dropped.
+        let position = ask(&mut desk, Kind::Position);
+        let first = dialogs.next(&mut desk)[0];
+        dialogs.open = Some(first);
+        let velocity = ask(&mut desk, Kind::Velocity);
+        assert_ne!(position, velocity);
+        let second = dialogs.next(&mut desk)[0];
+        assert_ne!(first, second);
+        let to = folder.path().join("position.svg");
+        dialogs.out.send((first, Some(to.clone()))).unwrap();
+        dialogs.answer(&mut desk);
+        desk.exchange(&mut engine, &mut Pictures::default());
+        let saved = engine.0.iter().filter_map(|job| match job {
+            Job::SavePicture { picture, to, .. } => Some((picture, to)),
+            _ => None,
+        });
+        let saved: Vec<_> = saved.collect();
+        assert_eq!(saved, [(&Box::new(position), &to)]);
+        // Nothing is kept for a question that nobody was asked.
+        let jobs = engine.0.len();
+        second.answer(&mut desk, Some(folder.path().join("velocity.svg")));
+        desk.exchange(&mut engine, &mut Pictures::default());
+        assert!(
+            !engine.0[jobs..]
+                .iter()
+                .any(|job| matches!(job, Job::SavePicture { .. }))
+        );
     }
 
     #[test]

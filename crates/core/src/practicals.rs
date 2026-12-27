@@ -9,6 +9,7 @@ mod pendulum;
 mod spring;
 
 use crate::analysis::Analysis;
+use crate::calibration::Calibration;
 use crate::expr::Expr;
 use crate::fit::{Fit, Model};
 use crate::geom::Measured;
@@ -107,6 +108,8 @@ pub struct Seen<'a> {
     pub reach: Option<f64>,
     /// How far the axes are turned, in radians.
     pub turned: f64,
+    /// Whether they run along a rectangle, which need not stand upright.
+    pub along_rectangle: bool,
 }
 
 /// What the formula leaves out for one clip.
@@ -181,14 +184,14 @@ impl Practical {
     }
 
     /// The result of a clip, or what to do before there is one. `fit` is what the analysis
-    /// gave for `choice`, and `turned` is the angle of the axes.
+    /// gave for `choice`, and `calibration` is that of the project.
     pub fn work_out(
         &self,
         analysis: &Analysis,
         choice: FitChoice,
         fit: &Fit,
         typed: Option<Measured>,
-        turned: f64,
+        calibration: &Calibration,
     ) -> Result<Found, String> {
         const NO_CURVE: &str = "This needs the right curve first.";
         if !self.takes(choice) {
@@ -230,11 +233,13 @@ impl Practical {
             ));
         }
 
+        let turned = calibration.angle;
         let seen = Seen {
             fit,
             typed: self.typed.map(|_| typed.value),
             reach: unit.and_then(|unit| Some(unit * reach(analysis, choice)?)),
             turned: turned - TAU * (turned / TAU).round(),
+            along_rectangle: calibration.has_rectangle(),
         };
         let Check {
             short,

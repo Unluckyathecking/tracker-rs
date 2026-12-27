@@ -9,15 +9,8 @@ use tracker_core::project::{FitChoice, Project};
 /// Frames a second that a project can be saved with.
 const RATES: std::ops::RangeInclusive<f64> = 1e-9..=1e18;
 
-/// How near the filming speed comes to that of the clip when they are the same. The clip has
-/// the mean of its frames, and the nearest that differ are 24 and 25.
-const SAME: f64 = 0.99;
-const SLOWER: &str = "The filming speed is slower than the clip plays. That is right for a time-lapse, but not for slow motion.";
-
-/// Phones film up to 960 frames a second, and a few up to 1920.
-const FASTEST: f64 = 2000.0;
-const FASTER: &str =
-    "The filming speed is faster than most cameras can film. Check that it is right.";
+/// How near to level or upright is taken to mean just that, in radians.
+const NEARLY: f64 = 0.04;
 
 impl Session {
     /// Move the zero point of the axes.
@@ -31,6 +24,26 @@ impl Session {
         if angle.is_finite() {
             self.adjust("direction of the axes", |p| p.calibration.angle = angle);
         }
+    }
+
+    /// Turn the axes so that x points at this place in the picture. `snaps` is whether nearly
+    /// level means level. In a tilted view that is along the bottom of the rectangle.
+    pub fn point_axes_at(&mut self, to: Point, snaps: bool) {
+        let project = self.project();
+        let zero = project.zero().place;
+        let way = to - zero;
+        let Some(mapping) = project.mapping().ok().filter(|_| way.length() > 0.0) else {
+            return;
+        };
+        let step = zero + way * (1.0 / way.length());
+        let way = mapping.to_world(step) - mapping.to_world(zero);
+        let angle = project.calibration.angle + way.y.atan2(way.x);
+        let quarter = std::f64::consts::FRAC_PI_2;
+        let nearest = (angle / quarter).round() * quarter;
+        let is_meant = snaps && (angle - nearest).abs() < NEARLY;
+        let angle = if is_meant { nearest } else { angle };
+        // Within half a turn either way.
+        self.turn_axes(angle.sin().atan2(angle.cos()));
     }
 
     pub fn set_window(&mut self, window: usize) {
@@ -48,13 +61,7 @@ impl Session {
     /// What to say of a filming speed that is more likely a slip than meant. It is used all
     /// the same.
     pub fn speed_doubt(&self) -> Option<&'static str> {
-        let project = self.project();
-        let speed = project.filmed_at?;
-        if speed < SAME * project.clip.rate {
-            Some(SLOWER)
-        } else {
-            (speed > FASTEST).then_some(FASTER)
-        }
+        self.project().speed_doubt()
     }
 
     /// Draw a best-fit curve through the position being shown, or none.

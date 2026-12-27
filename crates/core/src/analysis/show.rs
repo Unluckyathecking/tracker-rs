@@ -1,7 +1,7 @@
 //! Quantities, units and numbers as text.
 
-use super::Analysis;
 use super::runs::in_hundredths;
+use super::{Analysis, Row};
 use crate::calibration::{Calibration, Scale};
 use crate::fit::Fit;
 use crate::geom::Measured;
@@ -57,6 +57,47 @@ impl Quantity {
             Self::Ax => "Acceleration along x",
             Self::Ay => "Acceleration along y",
             Self::Acceleration => "Size of the acceleration",
+        }
+    }
+
+    /// What stands along the axis of a graph, with the symbol that equations use.
+    pub fn on_axis(self) -> &'static str {
+        match self {
+            Self::X => "Position across, x",
+            Self::Y => "Position up, y",
+            Self::Vx => "Velocity across, vx",
+            Self::Vy => "Velocity up, vy",
+            Self::Speed => "Speed",
+            Self::Ax => "Acceleration across, ax",
+            Self::Ay => "Acceleration up, ay",
+            Self::Acceleration => "Size of the acceleration",
+        }
+    }
+
+    /// The position to draw first: up and down, unless the motion is nearly flat. Falling
+    /// and throwing are what people film most, and there the height says more.
+    pub fn clearest<'a>(objects: impl Iterator<Item = &'a [Row]> + Clone) -> Self {
+        const NEARLY_FLAT: f64 = 0.2;
+        let spread_of = |rows: &[Row], of: fn(&Row) -> f64| {
+            let (low, high) = rows
+                .iter()
+                .map(of)
+                .fold((f64::INFINITY, f64::NEG_INFINITY), |(low, high), v| {
+                    (low.min(v), high.max(v))
+                });
+            (high - low).max(0.0)
+        };
+        // Of the one that moves most. How far apart they are says nothing about it.
+        let spread = |of: fn(&Row) -> f64| {
+            let each = objects.clone().map(|rows| spread_of(rows, of));
+            each.fold(0.0, f64::max)
+        };
+        let across = spread(|r| r.state.position.x.value);
+        let up = spread(|r| r.state.position.y.value);
+        if up < NEARLY_FLAT * across {
+            Self::X
+        } else {
+            Self::Y
         }
     }
 
@@ -200,9 +241,8 @@ impl Analysis {
         let scale = if !self.marked.is_empty() {
             // A corrected lens can change phases and periods too.
             format!(
-                " ± includes the error of placing the marks on the ruler, which shifts many \
-                 values together. {}",
-                self.not_covered
+                " ± includes the error of placing the {}, which shifts many values together. {}",
+                self.marked.placed, self.not_covered
             )
         } else if self.scale_error > 0.0 {
             format!(
