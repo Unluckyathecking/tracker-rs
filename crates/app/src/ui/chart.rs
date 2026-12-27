@@ -56,7 +56,7 @@ pub fn show(
             // Or a value with its ± does not fit behind the sign.
             ui.spacing_mut().item_spacing.x = 4.0;
         }
-        choose(ui, session);
+        choose(ui, session, is_tight);
         if !is_narrow {
             objects::add_to_one(ui, session, true);
         } else if is_tight {
@@ -132,16 +132,27 @@ fn save(ui: &mut Ui, session: &Session) -> Option<Wish> {
     shown.inner?.inner
 }
 
-fn choose(ui: &mut Ui, session: &mut Session) {
+/// `is_tight` is whether the buttons and the reading behind them need the room.
+fn choose(ui: &mut Ui, session: &mut Session, is_tight: bool) {
     let (mut kind, mut way) = (session.kind(), session.way());
-    let combo = ComboBox::from_id_salt("quantity").selected_text(kind.name());
+    let chosen = if is_tight {
+        kind.short_name()
+    } else {
+        kind.name()
+    };
+    let combo = ComboBox::from_id_salt("quantity").selected_text(chosen);
     let combo = combo.show_ui(ui, |ui| {
         for k in Kind::ALL {
             ui.selectable_value(&mut kind, k, k.name());
         }
     });
     combo.response.accessible_name("What to draw");
-    let combo = ComboBox::from_id_salt("direction").selected_text(way.name());
+    let chosen = if is_tight {
+        way.short_name()
+    } else {
+        way.name()
+    };
+    let combo = ComboBox::from_id_salt("direction").selected_text(chosen);
     let combo = combo.show_ui(ui, |ui| {
         for w in kind.ways() {
             ui.selectable_value(&mut way, *w, w.name());

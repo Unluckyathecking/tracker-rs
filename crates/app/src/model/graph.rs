@@ -36,6 +36,14 @@ impl Kind {
         }
     }
 
+    /// The least that says it, for a button in a narrow line.
+    pub fn short_name(self) -> &'static str {
+        match self {
+            Self::Acceleration => "Accel.",
+            _ => self.name(),
+        }
+    }
+
     /// The ways that mean something for it.
     pub fn ways(self) -> &'static [Way] {
         match self {
@@ -68,6 +76,15 @@ impl Way {
             Self::Across => "Across (x)",
             Self::Up => "Up (y)",
             Self::Overall => "Overall",
+        }
+    }
+
+    /// The least that says it, for a button in a narrow line.
+    pub fn short_name(self) -> &'static str {
+        match self {
+            Self::Across => "x",
+            Self::Up => "y",
+            Self::Overall => "Total",
         }
     }
 
