@@ -64,12 +64,12 @@ fn is_waiting(session: &Session, found: Option<&Result<Corrected, String>>) -> b
     })
 }
 
-/// `1.2 %`, without a precision that no estimate has.
+/// `1.2 %` that no line ends within, without a precision that no estimate has.
 fn percent(share: f64) -> String {
     match 100.0 * share {
         p if !p.is_finite() || p >= 100.0 => "more than 100 %".into(),
-        p if p >= 10.0 => format!("{p:.0} %"),
-        p if p >= 0.1 => format!("{p:.1} %"),
+        p if p >= 10.0 => format!("{p:.0}\u{a0}%"),
+        p if p >= 0.1 => format!("{p:.1}\u{a0}%"),
         _ => "less than 0.1 %".into(),
     }
 }
@@ -118,6 +118,9 @@ impl Plugin for Camera {
     }
 
     fn enter(&mut self, session: &mut Session) {
+        if self.rectangle.is_kept(session) || self.edge.is_kept(session) {
+            return;
+        }
         self.rectangle = Rectangle::of(session);
         self.edge = Edge::of(session);
         let calibration = &session.project().calibration;
@@ -126,8 +129,19 @@ impl Plugin for Camera {
         }
     }
 
-    fn leave(&mut self, _session: &mut Session) {
-        *self = Self::default();
+    fn leave(&mut self, session: &mut Session) {
+        // Four clicks and two numbers are too much to do again after "Done".
+        let Self {
+            part,
+            rectangle,
+            edge,
+            ..
+        } = std::mem::take(self);
+        match part {
+            Part::Rectangle if rectangle.is_kept(session) => self.rectangle = rectangle,
+            Part::Edge if edge.is_kept(session) => (self.part, self.edge) = (part, edge),
+            _ => {}
+        }
     }
 
     fn hint(&self, session: &Session) -> String {

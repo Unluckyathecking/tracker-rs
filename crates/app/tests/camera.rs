@@ -3,7 +3,7 @@
 #[allow(dead_code, reason = "not every test needs all that a person can do")]
 mod person;
 
-use eframe::egui::{Key, Modifiers};
+use eframe::egui::{Key, Modifiers, Role};
 use egui_kittest::kittest::{NodeT, Queryable};
 use person::sample::{go_to, graph_the_sample, open_sample};
 use person::{LAPTOP, LAPTOP_AT_200, Person, SMALLEST};
@@ -358,4 +358,58 @@ fn the_picture_stays_where_it_is_between_clicks() {
     }
     assert!(person.sees("Nothing changes before you press"));
     assert_eq!(place(&person), before);
+}
+
+/// "Done" is the larger button, and four clicks and two numbers were gone with it.
+#[test]
+fn done_keeps_a_rectangle_that_was_not_used_yet() {
+    for size in [SMALLEST, LAPTOP] {
+        let mut person = Person::at(size);
+        open_sample(&mut person);
+        take(&mut person, "tilted");
+        place_rule(&mut person, "10 cm");
+        person.click("Done");
+        assert!(!person.session().project().calibration.has_rectangle());
+        take(&mut person, "tilted");
+        assert!(person.sees("Going by your clicks"), "at {size}");
+        person.click("Use this rectangle");
+        assert!(person.session().project().calibration.has_rectangle());
+    }
+}
+
+#[test]
+fn done_keeps_an_edge_that_was_not_used_yet() {
+    let mut person = Person::at(SMALLEST);
+    graph_the_sample(&mut person);
+    take(&mut person, "fisheye");
+    person.click("Bent edges");
+    for point in bent(&person) {
+        person.click_on_video(point);
+    }
+    person.click("Done");
+    take(&mut person, "fisheye");
+    person.click("Use this edge");
+    assert_eq!(person.session().project().calibration.edge.len(), 5);
+}
+
+#[test]
+fn the_name_of_a_side_stays_beside_its_box() {
+    for size in [SMALLEST, LAPTOP_AT_200, LAPTOP] {
+        let mut person = Person::at(size);
+        open_sample(&mut person);
+        take(&mut person, "tilted");
+        place_rule(&mut person, "10 cm");
+        for side in ["Width", "Height"] {
+            let name = person
+                .window
+                .get_by(|node| {
+                    node.role() == Role::Label && node.value().is_some_and(|text| text == side)
+                })
+                .rect();
+            let named = format!("{side} of the rectangle");
+            let field = person.window.get_by_label(&named).rect();
+            let is_beside = name.y_range().contains(field.center().y);
+            assert!(is_beside && name.right() < field.left(), "{side} at {size}");
+        }
+    }
 }

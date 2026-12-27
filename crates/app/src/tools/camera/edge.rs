@@ -40,6 +40,11 @@ impl Edge {
         .into()
     }
 
+    /// Whether it could be used and is not yet.
+    pub fn is_kept(&self, session: &Session) -> bool {
+        is_waiting(session, self.found.as_ref())
+    }
+
     pub fn takes_more(&self) -> bool {
         self.points.len() < MOST
     }
