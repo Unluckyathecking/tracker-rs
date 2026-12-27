@@ -135,7 +135,7 @@ The numbers give the order, not dates. "1" means version 1. Some parts of later 
 | Curves you define, saved for next time | 1.2 | No | Type the equation |
 | Statistics for all or some points | 1.2 | Yes | Smallest, largest, mean, spread, standard error and count |
 | Typing or pasting in other data to plot and fit | 1.3 | No | Shares the reader used for outside models |
-| Fourier spectrum | 1.8 | No | Will say when uneven times make it unreliable |
+| Fourier spectrum | 1.8 | Yes | The tool "Frequencies", for one object at a time. Fits waves at the real times, so points may be missing. Says when the clip is too short, the pictures too far apart or the points uneven |
 
 ## Modelling and combining motion
 
