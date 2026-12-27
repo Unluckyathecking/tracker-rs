@@ -163,7 +163,8 @@ jobs:
           || '[{"os":"ubuntu-latest"}, {"os":"ubuntu-22.04"}, {"os":"macos-latest"},
           {"os":"windows-latest", "part":"core"}, {"os":"windows-latest", "part":"rest"}]') }}
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 30
+    # On Linux one job runs everything, which takes about 27 minutes.
+    timeout-minutes: 45
     env:
       PACKAGES: ffmpeg libwayland-dev
     steps:
