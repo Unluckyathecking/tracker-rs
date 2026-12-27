@@ -3,9 +3,13 @@
 //! Something that is neither round nor a block can lie before a plate that is. In the first
 //! picture nothing tells which of the two was meant. Later the object goes and the plate
 //! stays, so the circle is followed as well until the rectangle has moved away.
+//!
+//! An object that turns or changes in time looks like none of what was clicked. Where it is
+//! lost for that, a recent view goes on alone until the object is found again.
 
 use super::shape::Block;
 use super::{Fix, Hold, Miss, Object, Tracker};
+use crate::follow::GIVE_UP;
 use crate::image::Yuv;
 
 /// Follows the object in the shape that turns out to fit it.
@@ -14,6 +18,12 @@ pub struct Both {
     block: Option<Block>,
     /// The circle, while the rectangle can still be something behind the object.
     circle: Option<Circle>,
+    /// The picture of the click.
+    first: Yuv,
+    /// What goes on by recent views, while the object is lost to the tracker.
+    alone: Option<Tracker>,
+    /// It was said that all places since then are to be checked.
+    is_told: bool,
     hold: Hold,
 }
 
@@ -41,6 +51,9 @@ impl Both {
             tracker: Tracker::shaped(image, object, block, time)?,
             block,
             circle: block.and_then(beside),
+            first: image.clone(),
+            alone: None,
+            is_told: false,
             hold: Hold::Firm,
         })
     }
@@ -56,10 +69,44 @@ impl Both {
     }
 
     pub fn misses(&self) -> usize {
-        self.tracker.misses()
+        let misses = self.tracker.misses();
+        let alone = self.alone.as_ref().map_or(misses, Tracker::misses);
+        misses.min(alone)
     }
 
     pub fn step(&mut self, image: Yuv, time: f64) -> Result<Fix, Miss> {
+        let is_given_up = self.alone.is_some() && self.tracker.misses() >= GIVE_UP;
+        let found = if is_given_up {
+            Err(Miss::Unlike)
+        } else {
+            self.known(image.clone(), time)
+        };
+        if found.is_ok() {
+            self.alone = None;
+            return found;
+        }
+        let is_first_miss = found == Err(Miss::Unlike) && self.tracker.misses() == 1;
+        let alone = if is_first_miss {
+            self.tracker.alone(&self.first)
+        } else {
+            self.alone.take()
+        };
+        let Some(mut alone) = alone else {
+            return found;
+        };
+        let by_recent = alone.step(image, time);
+        if by_recent.is_ok() {
+            self.hold = if self.is_told { Hold::Firm } else { Hold::Slid };
+            self.is_told = true;
+        } else if is_first_miss {
+            return found;
+        }
+        self.alone = Some(alone);
+        by_recent.or(found)
+    }
+
+    /// Follow it by what is known to be the object.
+    fn known(&mut self, image: Yuv, time: f64) -> Result<Fix, Miss> {
         let Some(mut circle) = self.circle.take() else {
             let found = self.tracker.step(image, time);
             self.hold = self.tracker.hold();

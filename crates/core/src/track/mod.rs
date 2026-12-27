@@ -27,6 +27,7 @@ use look::{Look, Sight, TOO_CLOSE};
 use same::Seen;
 use shape::Shape;
 use std::fmt;
+use std::sync::Arc;
 use view::Pose;
 
 /// Where the object was found.
@@ -93,8 +94,8 @@ pub enum Hold {
     Firm,
     /// Something does, but too little to say so.
     Unsure,
-    /// It may have slid since it was last [`Firm`](Self::Firm). This is said in one picture
-    /// only, and not looked for again.
+    /// It may have slid since it was last [`Firm`](Self::Firm), or goes on by a recent view
+    /// alone. This is said in one picture only, and not looked for again.
     Slid,
 }
 
@@ -110,7 +111,8 @@ const CLOSE_TO_ANCHOR: f64 = 0.9;
 const CHANGING: f64 = 0.95;
 
 /// A recent view must still be this much like the first one, or something else
-/// may have been learnt.
+/// may have been learnt. Below that it counts only as in [`Tracker::is_steady`], and the
+/// places are to be checked.
 const STILL_THE_OBJECT: f64 = 0.6;
 
 /// Fastest change of size believed, as a fraction per picture, beyond one that goes on as in
@@ -161,8 +163,8 @@ pub struct Tracker {
     block: Option<Block>,
     /// How large it is at the click, however it is cut.
     radius: f64,
-    anchor: Look,
-    recent: Option<Look>,
+    anchor: Arc<Look>,
+    recent: Option<Arc<Look>>,
     known: Known,
     /// The picture it was last found in.
     last: Yuv,
@@ -174,6 +176,16 @@ pub struct Tracker {
     hold: Hold,
     /// Said once, so not to be said again.
     has_slid: bool,
+    /// Set if this goes on by recent views alone.
+    alone: Option<Alone>,
+}
+
+/// What a recent view on its own is held against, so that it learns nothing else bit by bit.
+struct Alone {
+    /// The picture of the click.
+    first: Yuv,
+    /// Size of the object when the first view was given up.
+    size: f64,
 }
 
 impl Tracker {
@@ -199,7 +211,7 @@ impl Tracker {
             object,
             block,
             radius: Shape::of(&object, block.as_ref(), 0.0, 1.0).spread(),
-            anchor: Look::take(image, &object, block.as_ref(), &fix)?,
+            anchor: Arc::new(Look::take(image, &object, block.as_ref(), &fix)?),
             recent: None,
             known: Known {
                 time,
@@ -212,6 +224,31 @@ impl Tracker {
             start: Start::new(image, &object, block),
             hold: Hold::Firm,
             has_slid: false,
+            alone: None,
+        })
+    }
+
+    /// The same, but it goes on by a recent view even where the object no longer looks as it
+    /// did when it was clicked in picture `first`. Whatever it finds is to be checked. `None`
+    /// if there is no recent view.
+    fn alone(&self, first: &Yuv) -> Option<Self> {
+        Some(Self {
+            object: self.object,
+            block: self.block,
+            radius: self.radius,
+            anchor: self.anchor.clone(),
+            recent: Some(self.recent.clone()?),
+            known: self.known,
+            last: self.last.clone(),
+            misses: 0,
+            tied: false,
+            start: None,
+            hold: Hold::Firm,
+            has_slid: true,
+            alone: Some(Alone {
+                first: first.clone(),
+                size: self.known.pose.size,
+            }),
         })
     }
 
@@ -302,7 +339,7 @@ impl Tracker {
     fn unless_twin(
         &self,
         image: &Yuv,
-        Sight { fix, by }: Sight,
+        Sight { fix, by, .. }: Sight,
         expected: Pose,
     ) -> Result<Fix, Miss> {
         const ALMOST_AS_GOOD: f64 = 0.1;
@@ -437,6 +474,7 @@ impl Tracker {
         let by_anchor = first.map(|fix| Sight {
             fix,
             by: &self.anchor,
+            first: fix.score,
         });
         let sight = match (&self.recent, first) {
             (Some(recent), Ok(f)) if f.score < CLOSE_TO_ANCHOR => {
@@ -456,13 +494,20 @@ impl Tracker {
         let foreseen = (expected.size / self.known.pose.size).ln().abs();
         let sudden = foreseen + (RESIZING * pictures).min(0.25);
         let resized = (fix.size / expected.size).ln().abs() > sudden;
+        let is_it = || {
+            if sight.first <= STILL_THE_OBJECT {
+                self.is_steady(image, expected, pose)
+            } else {
+                self.goes_on(expected, pose) || self.is_same(image, pose)
+            }
+        };
         if fix.score < needed || resized {
             Err(Miss::Unlike)
         } else if self.at_edge(image, pose) {
             Err(self.edge())
         } else if fix.cov.sigma_max() > MAX_SIGMA {
             Err(Miss::Vague)
-        } else if !self.goes_on(expected, pose) && !self.is_same(image, pose) {
+        } else if !is_it() {
             Err(Miss::Unlike)
         } else {
             Ok(sight)
@@ -475,6 +520,31 @@ impl Tracker {
         let path = expected.centre.distance(self.known.pose.centre);
         let radius = self.radius * self.known.pose.size;
         path > MOVING * radius && found.centre.distance(expected.centre) < 0.5 * path
+    }
+
+    /// Whether a recent view can be believed on its own: it was found in the picture before,
+    /// is about where it was to be expected, and has neither changed at once, nor crept to
+    /// another size, nor taken in scenery.
+    fn is_steady(&self, image: &Yuv, expected: Pose, found: Pose) -> bool {
+        const NEAR: f64 = 0.1;
+        /// A circle that drifts most often grows or shrinks as well. Of the logarithm.
+        const CREPT: f64 = 0.1;
+        let Some(Alone { first, size }) = &self.alone else {
+            return false;
+        };
+        let path = expected.centre.distance(self.known.pose.centre);
+        let radius = self.radius * self.known.pose.size;
+        let off = found.centre.distance(expected.centre);
+        let click = Seen {
+            image: first,
+            pose: Pose::at(self.object.centre),
+        };
+        let now = Seen { image, pose: found };
+        self.misses == 0
+            && off < (0.5 * path).max(NEAR * radius)
+            && (found.size / size).ln().abs() < CREPT
+            && self.is_same(image, found)
+            && !same::holds_scenery(&self.object, self.block.as_ref(), &click, &now)
     }
 
     /// Whether this is what was followed, and not scenery that it has just left.
@@ -505,8 +575,13 @@ impl Tracker {
         let better = fix.score > beat + TOO_CLOSE && fix.score > VERY_ALIKE;
         let pose = self.anchor.posed(fix.pose());
         let likeness = self.anchor.view.refine(crops, pose);
-        let same = likeness.is_some_and(|m| m.score > STILL_THE_OBJECT);
-        Ok((better && same).then_some(Sight { fix, by: recent }))
+        let first = likeness.map_or(0.0, |m| m.score);
+        let same = first > STILL_THE_OBJECT || self.alone.is_some();
+        Ok((better && same).then_some(Sight {
+            fix,
+            by: recent,
+            first,
+        }))
     }
 
     fn accept(&mut self, image: Yuv, time: f64, fix: &Fix) {
@@ -531,8 +606,9 @@ impl Tracker {
         };
         self.misses = 0;
         if (VERY_ALIKE..CHANGING).contains(&fix.score) {
-            self.recent =
-                Look::take(&image, &self.object, self.block.as_ref(), fix).or(self.recent.take());
+            self.recent = Look::take(&image, &self.object, self.block.as_ref(), fix)
+                .map(Arc::new)
+                .or(self.recent.take());
         }
         self.last = image;
     }

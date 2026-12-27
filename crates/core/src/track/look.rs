@@ -100,4 +100,6 @@ impl Look {
 pub struct Sight<'a> {
     pub fix: Fix,
     pub by: &'a Look,
+    /// How much it is like the first view there.
+    pub first: f64,
 }

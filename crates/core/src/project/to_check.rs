@@ -105,11 +105,7 @@ pub(crate) fn not_checked(told: &str, count: usize, reason: Reason) -> String {
 impl TrackedObject {
     /// The object is often already lost in the last frames before following notices.
     pub(crate) fn doubt_before_miss(&mut self, missed: usize) {
-        let earlier = self.marks.range(..missed).rev();
-        let run = earlier
-            .filter(|(_, mark)| mark.run.is_some())
-            .take_while(|(_, mark)| !mark.is_click());
-        let last: Vec<usize> = run.take(BEFORE_A_MISS).map(|(frame, _)| *frame).collect();
+        let last = self.last_before(missed);
         last.into_iter().for_each(|frame| self.doubt(frame));
         self.was_lost = true;
     }
@@ -152,12 +148,26 @@ impl TrackedObject {
         self.hard_to_follow = true;
     }
 
-    /// A circle that slides does so slowly, with no miss to show it, and never comes back.
+    /// A circle that slides does so slowly, with no miss to show it, and never comes back. Nor
+    /// is there a miss where the object is lost to all but a recent view.
     /// This doubts the places from the first where it can have begun to where that was
-    /// noticed. [`Self::doubt_after_miss`] then does the same for those still to come.
+    /// noticed, and as many before as at a miss. [`Self::doubt_after_miss`] then does the same
+    /// for those still to come.
     pub(crate) fn doubt_if_slid(&mut self, from: usize, noticed: usize) {
-        (from..=noticed).for_each(|frame| self.doubt(frame));
+        let before = self.last_before(from);
+        before.into_iter().chain(from..=noticed).for_each(|frame| {
+            self.to_check.insert(frame);
+        });
         self.may_have_slid = true;
+    }
+
+    /// The last few places that following found before a frame.
+    fn last_before(&self, frame: usize) -> Vec<usize> {
+        let earlier = self.marks.range(..frame).rev();
+        let run = earlier
+            .filter(|(_, mark)| mark.run.is_some())
+            .take_while(|(_, mark)| !mark.is_click());
+        run.take(BEFORE_A_MISS).map(|(frame, _)| *frame).collect()
     }
 
     pub fn reason(&self) -> Reason {

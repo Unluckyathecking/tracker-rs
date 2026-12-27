@@ -41,7 +41,8 @@ fn follow(project: &mut Project, start: usize, seen: &str) {
 }
 
 /// What a run finds from frame `from` on. In `seen` a dot is a frame where the object is
-/// found, an x is one where it is missed, and ! is the click.
+/// found, an x is one where it is missed, and ! is the click. From an s on the circle may have
+/// slid.
 fn go_on(project: &mut Project, run: u32, from: usize, seen: &str) {
     for (frame, seen) in (from..).zip(seen.chars()) {
         let sigma = if seen == '!' { 0.0 } else { 0.05 };
@@ -59,7 +60,7 @@ fn go_on(project: &mut Project, run: u32, from: usize, seen: &str) {
             },
             end: FRAMES - 1,
             picture: Yuv::new(2, 2, vec![0; 6]).unwrap(),
-            slid: None,
+            slid: (seen == 's').then_some(frame),
             block: None,
         };
         project.record(0, &step);
@@ -152,6 +153,14 @@ fn the_last_places_before_a_miss_are_to_check() {
     // A click is never in doubt, whatever a file says.
     project.objects[0].to_check = [0].into();
     assert!(project.to_check(0).is_empty());
+}
+
+/// Where a recent view goes on alone there is no miss, but the places before are as doubtful.
+#[test]
+fn the_last_places_before_a_slide_are_to_check_as_before_a_miss() {
+    let project = followed(0, ".........s....");
+    let first = 10 - BEFORE_A_MISS;
+    assert_eq!(project.to_check(0), Vec::from_iter(first..15));
 }
 
 #[test]
