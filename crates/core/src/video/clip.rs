@@ -1,6 +1,7 @@
 //! What a video holds, and who decodes it.
 
 use super::{Frames, Picture, Ratio, Times, VideoError};
+use crate::sequence::Numbered;
 use std::fmt::Debug;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -12,6 +13,10 @@ pub const MAX_PIXELS: usize = 1 << 26;
 /// Real pixels are at most about twice as wide as high, or the reverse.
 const PIXEL_SHAPES: std::ops::RangeInclusive<f64> = 0.25..=4.0;
 
+/// Numbered pictures are played this many a second, counting those missing. Nobody has said
+/// how fast they were taken, so nothing may be worked out from it.
+pub const PICTURE_RATE: f64 = 10.0;
+
 /// Something that decodes one clip.
 pub trait Source: Debug + Send + Sync {
     /// Pictures in order from frame `start`, which the clip has, to its end.
@@ -21,13 +26,14 @@ pub trait Source: Debug + Send + Sync {
 /// A clip: its size, the time of every frame, and its pictures from any of them on.
 #[derive(Clone, Debug)]
 pub struct Video {
-    /// Where the file is. In a browser, which does not say, only its name.
+    /// Where the file is, or the first of several. In a browser, which does not say, only its name.
     pub path: PathBuf,
     /// Size as shown, after any rotation, with square pixels.
     pub width: usize,
     pub height: usize,
     times: Times,
     source: Arc<dyn Source>,
+    numbered: Option<Numbered>,
 }
 
 impl Video {
@@ -43,7 +49,23 @@ impl Video {
             height,
             times,
             source,
+            numbered: None,
         }
+    }
+
+    /// Say that these are pictures with numbers in their names.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(super) fn with_numbers(self, numbered: Numbered) -> Self {
+        Self {
+            numbered: Some(numbered),
+            ..self
+        }
+    }
+
+    /// Which numbers its pictures have, if it is not a video but pictures in files of their
+    /// own. Their times are made up, as [`PICTURE_RATE`] says.
+    pub fn numbered(&self) -> Option<&Numbered> {
+        self.numbered.as_ref()
     }
 
     pub fn frame_count(&self) -> usize {
@@ -56,10 +78,10 @@ impl Video {
         self.times.stamp(i) - self.times.stamp(0)
     }
 
-    /// Mean frames a second.
+    /// Mean frames a second, or 0 if nothing tells.
     pub fn rate(&self) -> f64 {
         let last = self.frame_count() - 1;
-        if last == 0 {
+        if last == 0 || self.numbered.is_some() {
             0.0
         } else {
             last as f64 / self.time(last)

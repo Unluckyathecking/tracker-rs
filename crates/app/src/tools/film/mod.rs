@@ -15,7 +15,6 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc::{Receiver, TryRecvError};
 use std::time::Duration;
 use tracker_core::film::Film;
-use tracker_core::geom::Point;
 
 /// How often to look how far it is.
 const LOOK: Duration = Duration::from_millis(100);
@@ -205,16 +204,15 @@ impl Plugin for SaveFilm {
             return;
         }
         // The panel is not there to say it.
-        let top = Point::new(session.clip.width as f64 / 2.0, 0.0);
         if let State::Saving(saving) = &self.state {
             let percent = (100.0 * saving.part()).floor();
-            canvas.label(top, &format!("Saving the video: {percent} %"));
+            canvas.note(&format!("Saving the video: {percent} %"));
         } else if let Some(outcome) = &mut self.outcome {
             let ctx = canvas.painter().ctx().clone();
             let now = ctx.input(|i| i.time);
             let left = *outcome.since.get_or_insert(now) + STAYS - now;
             if !outcome.is_seen && (outcome.is_bad || left > 0.0) {
-                canvas.label(top, &outcome.said);
+                canvas.note(&outcome.said);
                 ctx.request_repaint_after(Duration::from_secs_f64(left.max(STAYS / 10.0)));
             }
         }

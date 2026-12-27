@@ -103,6 +103,16 @@ pub enum CalibrationError {
     TooManyMarks,
     #[error("The marks along the ruler do not go with the scale that is set. Set the scale again.")]
     LooseMarks,
+    #[error(
+        "Pictures do not say when they were taken. Type the time between them, or how many were \
+         taken a second."
+    )]
+    NoTimes,
+    #[error(
+        "One picture alone shows no motion, so there is no time, speed or graph. Lengths and \
+         angles can be measured in it."
+    )]
+    OnePicture,
 }
 
 impl Lens {

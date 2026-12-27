@@ -82,7 +82,7 @@ fn draw(canvas: &Canvas<'_>, angle: &Angle, text: &str) {
     // The canvas puts a label this much above the place it is given.
     let at = away * room + vec2(0.0, 18.0);
     let at = Point::new(f64::from(at.x), f64::from(at.y)) * (1.0 / f64::from(canvas.scale()));
-    canvas.label(angle.corner + at, text);
+    canvas.label_beside(angle.corner, angle.corner + at, text);
 }
 
 impl Plugin for Protractor {

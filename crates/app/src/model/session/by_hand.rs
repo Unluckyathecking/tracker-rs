@@ -19,14 +19,15 @@ impl Session {
         self.pause();
         self.halt();
         self.stop_asking();
-        if frame != self.nearest_used(frame) {
+        let part = self.part_to_begin_at(frame);
+        if part.is_none() && frame != self.nearest_used(frame) {
             // A mark in a frame that is not used would not reach the graph.
             self.show_nearest_used(frame);
             return;
         }
         let at = self.inside(at);
         let is_checking = self.to_check().contains(&frame);
-        self.edit_mark(frame, at);
+        self.edit_mark(frame, at, part);
         self.trouble = None;
         self.found_nothing = false;
         self.tool = Some(Tool::Mark);
@@ -48,13 +49,14 @@ impl Session {
         }
     }
 
-    fn edit_mark(&mut self, frame: usize, at: Point) {
+    fn edit_mark(&mut self, frame: usize, at: Point, part: Option<ClipRange>) {
         let (object, time) = (self.object, self.clip.time(frame));
         let marks = &self.object().marks;
         let near = marks.range(..=frame).next_back();
         let near = near.or_else(|| marks.range(frame..).next());
         let radius = near.map_or(USUAL_RADIUS, |(_, m)| m.radius);
         self.edit(MARK, |p| {
+            p.range = part.or(p.range);
             p.put(object, frame, Mark::by_hand(time, at, radius));
         });
     }
@@ -69,12 +71,10 @@ impl Session {
     pub fn back(&mut self) {
         self.pause();
         let mut before = self.object().marks.range(..self.frame);
-        let frame = before
-            .rfind(|(frame, _)| self.is_in_part(**frame))
-            .map_or_else(
-                || self.nearest_used(self.frame.saturating_sub(self.every())),
-                |(frame, _)| *frame,
-            );
+        let frame = before.rfind(|(frame, _)| self.uses(**frame)).map_or_else(
+            || self.nearest_used(self.frame.saturating_sub(self.frames_a_click())),
+            |(frame, _)| *frame,
+        );
         self.show(frame);
     }
 
@@ -86,7 +86,8 @@ impl Session {
             return;
         }
         let mut before = self.object().marks.range(..=self.frame);
-        let last = before.rfind(|(frame, _)| self.is_in_part(**frame));
+        // One between two steps is not on the graph, and would move unseen.
+        let last = before.rfind(|(frame, _)| self.uses(**frame));
         let Some((frame, mark)) = last.map(|(frame, mark)| (*frame, *mark)) else {
             return;
         };
@@ -126,11 +127,18 @@ impl Session {
 
     /// Judged by real time, so that a slow-motion clip needs no more clicks.
     fn suggested_every(&self) -> usize {
+        if self.step_size() > 1 {
+            // The user, or the project, has said how far to go on.
+            return 1;
+        }
         let project = self.project();
+        // Somebody took each of them for a reason.
+        if project.pictures.is_some() {
+            return 1;
+        }
         let filmed = project.filmed_at.unwrap_or(project.clip.rate);
-        let used = filmed / project.range.map_or(1, step) as f64;
         // A clip that does not tell its rate gives 0 here.
-        (used / MARKS_A_SECOND).round().max(1.0) as usize
+        (filmed / MARKS_A_SECOND).round().max(1.0) as usize
     }
 
     /// Show the next frame to mark after this one. If there is none, marking is

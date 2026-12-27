@@ -44,7 +44,8 @@ fn help() -> String {
         .map(|format| format!(".{} ({})", format.ending, format.name))
         .collect();
     format!(
-        "Where to draw a graph. The end of the name says as what: {}",
+        "Where to draw a graph. It shows every point, also of a project whose graph is zoomed \
+         in the window. The end of the name says as what: {}",
         kinds.join(", ")
     )
 }

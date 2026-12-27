@@ -7,6 +7,7 @@ mod left_over;
 mod marked;
 mod notes;
 mod readings;
+mod relative;
 mod repeats;
 mod runs;
 mod shared;
@@ -21,6 +22,7 @@ mod zero;
 pub use distance::{AboutLine, Distance, FARTHEST};
 pub use left_over::LeftOver;
 pub(crate) use notes::Weight;
+pub use relative::{Apart, Relative};
 pub use show::{Quantity, unit};
 pub use typed::unit_of;
 
@@ -154,8 +156,9 @@ pub struct Analysis {
 }
 
 impl Project {
-    /// The motion of one of the project's objects.
+    /// The motion of one of the project's objects. An error too if nothing tells its times.
     pub fn analyse(&self, object: &TrackedObject) -> Result<Analysis, CalibrationError> {
+        self.has_times()?;
         let mapping = self.mapping()?;
         let used = runs::used(self, object, &mapping);
         let rows = runs::rows(self, object, &used.points, &mapping);

@@ -13,6 +13,9 @@ struct Entry {
     revision: u64,
     /// The revision it began with, which stays while more is added to it.
     step: u64,
+    /// The first revision with the same marks, settings and results. Only what the graph
+    /// shows of them has changed since.
+    content: u64,
     project: Project,
 }
 
@@ -33,6 +36,7 @@ impl History {
             label: "",
             revision: 0,
             step: 0,
+            content: 0,
             project,
         };
         Self {
@@ -50,6 +54,12 @@ impl History {
 
     pub fn revision(&self) -> u64 {
         self.now.revision
+    }
+
+    /// The same for two states that differ only in what the graph shows, so that nothing
+    /// has to be worked out again for that.
+    pub fn content(&self) -> u64 {
+        self.now.content
     }
 
     /// Different for every step to undo, and the same for all that is added to one.
@@ -73,6 +83,13 @@ impl History {
         }
     }
 
+    /// The same for a change that no result depends on.
+    pub fn adjust_look(&mut self, label: &'static str, change: impl FnOnce(&mut Project)) {
+        let content = self.content();
+        self.adjust(label, change);
+        self.now.content = content;
+    }
+
     /// The drag has ended.
     pub fn settle(&mut self) {
         self.moving = false;
@@ -82,6 +99,7 @@ impl History {
     pub fn extend(&mut self, change: impl FnOnce(&mut Project)) {
         change(&mut self.now.project);
         self.now.revision = self.next_revision();
+        self.now.content = self.now.revision;
     }
 
     /// Give the clip another name in every state, as that is no change of the user's.
@@ -127,6 +145,7 @@ impl History {
             label,
             revision,
             step: revision,
+            content: revision,
             project,
         };
         self.past.push(std::mem::replace(&mut self.now, entry));
@@ -177,6 +196,24 @@ mod tests {
         assert_eq!(window(&history), 14);
         history.undo();
         assert_eq!(window(&history), first);
+    }
+
+    #[test]
+    fn a_change_of_looks_can_be_undone_and_leaves_the_content() {
+        let mut history = History::new(project());
+        history.edit("smooth", |p| p.window = 9);
+        let (content, revision) = (history.content(), history.revision());
+        for w in 10..13 {
+            history.adjust_look("look", |p| p.window = w);
+        }
+        assert_eq!(history.content(), content);
+        assert_ne!(history.revision(), revision);
+        history.edit("smooth", |p| p.window = 20);
+        assert_ne!(history.content(), content);
+        history.undo();
+        assert_eq!((history.content(), window(&history)), (content, 12));
+        history.undo();
+        assert_eq!((history.content(), window(&history)), (content, 9));
     }
 
     #[test]

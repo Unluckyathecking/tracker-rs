@@ -65,6 +65,8 @@
 //!   the choice of another object.
 //! - What was worked out for a frame without a point is no measurement. Give it with
 //!   [`Plugin::estimates`], never with a column.
+//! - The video and what is saved from it draw the tracks. [`Plugin::trails`] says how, by
+//!   the numbers of the objects. Places to check stay to be seen in all of it.
 //! - Say what every number is in, how sure it is, and what that leaves out. For a
 //!   column, [`Column::with_note`] puts that into the saved table. Begin it with the
 //!   name of the tool, as it stands among notes on other columns.
@@ -91,6 +93,7 @@ mod column;
 mod energy;
 mod film;
 mod filtering;
+mod forces;
 mod frequencies;
 mod gaps;
 mod gradient;
@@ -99,10 +102,12 @@ mod own_curve;
 mod own_data;
 mod predict;
 mod protractor;
+mod relative;
 mod repeats;
 mod statistics;
 mod table;
 mod tape;
+mod trails;
 mod travelled;
 mod turning;
 
@@ -123,6 +128,7 @@ pub fn all() -> Vec<Box<dyn Plugin>> {
         Box::<energy::Energy>::default(),
         Box::<film::SaveFilm>::default(),
         Box::<filtering::ChangePicture>::default(),
+        Box::<forces::Forces>::default(),
         Box::<frequencies::Frequencies>::default(),
         Box::<gaps::Gaps>::default(),
         Box::<gradient::Gradient>::default(),
@@ -132,10 +138,12 @@ pub fn all() -> Vec<Box<dyn Plugin>> {
         Box::<own_curve::OwnCurve>::default(),
         Box::<own_data::OwnData>::default(),
         Box::<protractor::Protractor>::default(),
+        Box::<relative::RelativeMotion>::default(),
         Box::<repeats::RepeatRuns>::default(),
         Box::<statistics::Statistics>::default(),
         Box::<table::DataTable>::default(),
         Box::<tape::TapeMeasure>::default(),
+        Box::<trails::Trails>::default(),
         Box::<turning::Turns>::default(),
     ]
 }

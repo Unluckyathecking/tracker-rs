@@ -42,7 +42,7 @@ impl Stop {
 
     /// Do something that cannot be called off, such as asking a network drive that has
     /// stopped answering. Once stopped, it is left behind.
-    pub(super) fn unless_stopped<T: Send + 'static>(
+    pub fn unless_stopped<T: Send + 'static>(
         &self,
         work: impl FnOnce() -> T + Send + 'static,
     ) -> Result<T, VideoError> {
