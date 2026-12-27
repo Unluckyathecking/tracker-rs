@@ -25,7 +25,7 @@ mod strobe;
 mod trails;
 
 pub use chain::{Chain, Clip};
-pub use player::Player;
+pub use player::{Made, Player};
 
 use crate::image::Yuv;
 use chain::{MOST_BYTES, MOST_FILTERS};
@@ -142,6 +142,12 @@ trait Step: Send + Sync {
         1
     }
 
+    /// What to work on when some of the pictures asked for in `needs` cannot be had, in the
+    /// same order. `None` if it cannot do without them.
+    fn fill_gaps(&self, from: Vec<Option<Arc<Yuv>>>) -> Option<Vec<Arc<Yuv>>> {
+        from.into_iter().collect()
+    }
+
     /// Write whole rows of one plane, starting at row `top`. `from` holds the
     /// pictures asked for in `needs`, in that order. Rows must not depend on how
     /// they are shared out between calls.
@@ -179,6 +185,16 @@ pub enum FilterError {
     NoBackground,
     #[error("A picture is {width} x {height}, which is not the size the filters were set up for.")]
     WrongSize { width: usize, height: usize },
+}
+
+/// Puts the first picture in the place of any that cannot be had. For filters that show the
+/// lightest or darkest of all, where one more of the same changes nothing.
+fn first_for_gaps(from: Vec<Option<Arc<Yuv>>>) -> Option<Vec<Arc<Yuv>>> {
+    let now = from.first()?.clone()?;
+    let filled = from
+        .into_iter()
+        .map(|one| one.unwrap_or_else(|| now.clone()));
+    Some(filled.collect())
 }
 
 /// Refuses settings outside their range, and those that are not numbers.

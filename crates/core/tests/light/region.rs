@@ -49,6 +49,32 @@ fn each_shape_holds_the_right_pixels() {
 }
 
 #[test]
+fn an_ellipse_fills_its_box() {
+    let image = draw(120, 90, |_, _| grey(50.0));
+    let read = |a, b| brightness(&image, SD, &Region::Ellipse { a, b });
+    // Pi a b, whichever corners are given.
+    let flat = read(at(100.2, 20.1), at(20.2, 60.1)).unwrap().pixels;
+    assert!(
+        (flat as f64 - PI * 40.0 * 20.0).abs() < 40.0,
+        "{flat} pixels"
+    );
+    let round = read(at(30.3, 14.8), at(90.3, 74.8)).unwrap();
+    assert_eq!(Ok(round), brightness(&image, SD, &circle(60.3, 44.8, 30.0)));
+    let line = read(at(10.0, 10.0), at(10.0, 40.0));
+    assert_eq!(line, Err(RegionError::NoSize));
+    let broken = read(at(f64::NAN, 10.0), at(10.0, 40.0));
+    assert_eq!(broken, Err(RegionError::NoSize));
+}
+
+#[test]
+fn black_pixels_are_counted_and_dark_ones_are_not() {
+    let image = draw(40, 40, |x, _| grey(if x < 20.0 { 0.0 } else { 4.0 }));
+    let (a, b) = (at(15.0, 5.0), at(25.0, 15.0));
+    let found = brightness(&image, SD, &Region::Rectangle { a, b }).unwrap();
+    assert_eq!((found.pixels, found.black, found.clipped), (100, 50, 0));
+}
+
+#[test]
 fn mean_and_spread_match_the_formula() {
     // Across a ramp of slope k and width w: mean at the middle, and a standard
     // deviation of k sqrt((w^2 - 1) / 12), from the sum of whole numbers.

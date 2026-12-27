@@ -4,8 +4,9 @@ use crate::tools::{
     at, centroid, clip_of, filtered, from, grain, patterned, places, plain, player,
 };
 use std::f64::consts::PI;
+use std::sync::Arc;
 use tracker_core::filters::{
-    Average, Background, Chain, Clip, Combine, Filter, FilterError, Object, Strobe, Trails,
+    Average, Background, Chain, Clip, Combine, Filter, FilterError, Made, Object, Strobe, Trails,
 };
 use tracker_core::geom::Point;
 use tracker_core::image::Yuv;
@@ -317,4 +318,66 @@ fn holding_too_many_large_pictures_is_refused() {
     assert!(Chain::new(&chain, clip(3840, 2160, 3)).is_ok());
     let many = vec![strobe(9, 50, Object::Dark); 4];
     assert!(Chain::new(&many, clip(1920, 1080, 900)).is_err());
+}
+
+/// Everything but these frames can be read.
+fn without(pictures: &[Yuv], gone: &[usize], i: usize) -> Result<Option<Made>, FilterError> {
+    let picture = || Arc::new(pictures[i].clone()).into();
+    Ok((!gone.contains(&i)).then(picture))
+}
+
+#[test]
+fn frames_that_cannot_be_read_are_left_out_and_that_is_told() {
+    let pictures: Vec<Yuv> = (0..12).map(|i| grain(8, 8, i)).collect();
+    let mean = average(4, Combine::Mean);
+    let made = |filter: &Filter, gone: &[usize], index| {
+        let mut player = player(std::slice::from_ref(filter), &pictures);
+        let made = player.picture_with_gaps(index, |i| without(&pictures, gone, i));
+        made.unwrap()
+    };
+    let one = made(&mean, &[8], 9).unwrap();
+    assert!(one.has_gaps);
+    // The mean of the three that are left, as after the beginning of a clip.
+    let left = [6, 7, 9].map(|i| pictures[i].clone());
+    assert_eq!(
+        *one.picture,
+        filtered(std::slice::from_ref(&mean), &left, 2)
+    );
+    assert!(
+        !made(&mean, &[5, 10], 9).unwrap().has_gaps,
+        "none of its own"
+    );
+
+    // The lightest of all needs no place for a missing one: a black picture is as good.
+    for filter in [trails(4, Object::Light), strobe(2, 4, Object::Light)] {
+        let one = made(&filter, &[8], 9).unwrap();
+        assert!(one.has_gaps);
+        let mut dark = pictures.clone();
+        dark[8] = Yuv::new(8, 8, [[16; 64].as_slice(), &[128; 32]].concat()).unwrap();
+        let luma = |yuv: &Yuv| yuv.plane(0).0.to_vec();
+        assert_eq!(luma(&one.picture), luma(&filtered(&[filter], &dark, 9)));
+    }
+    // The frame itself and the background are needed.
+    for filter in [mean, trails(4, Object::Light), strobe(2, 4, Object::Dark)] {
+        assert!(made(&filter, &[9], 9).is_none(), "{filter:?}");
+    }
+    assert!(made(&background(3, Object::Light), &[3], 9).is_none());
+}
+
+#[test]
+fn a_gap_is_told_through_all_filters_and_read_once() {
+    let pictures: Vec<Yuv> = (0..12).map(|i| grain(8, 8, i)).collect();
+    let chain = [average(3, Combine::Mean), trails(3, Object::Light)];
+    let mut player = player(&chain, &pictures);
+    let mut reads = Vec::new();
+    let mut has_gaps = Vec::new();
+    for index in 6..12 {
+        let made = player.picture_with_gaps(index, |i| {
+            reads.push(i);
+            without(&pictures, &[5], i)
+        });
+        has_gaps.push(made.unwrap().unwrap().has_gaps);
+    }
+    assert_eq!(reads, (2..12).collect::<Vec<_>>());
+    assert_eq!(has_gaps, [true, true, true, true, false, false]);
 }

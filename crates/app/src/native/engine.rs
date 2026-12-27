@@ -3,6 +3,7 @@
 
 use super::open::{Found, Opener, Opening};
 use super::orders::{Follow, Orders, Show};
+use super::painter::{self, Painter};
 use super::reader::Reader;
 use super::saving::{LastSeen, save, save_picture, save_table};
 use super::tell::{Message, Teller, Ticket, Turn, Wake, What};
@@ -45,10 +46,14 @@ pub struct Native {
     follow_turn: Turn,
     work_turn: Turn,
     look_turn: Turn,
+    paint_turn: Turn,
     /// The open clip, for the work of tools.
     video: Option<Video>,
     /// For the thread that reads the open clip.
     orders: Option<Arc<Orders>>,
+    /// For the thread that puts effects on its pictures, while there are any. It ends when
+    /// this is dropped.
+    painter: Option<Sender<painter::Order>>,
     /// Every thread that may run ffmpeg holds a copy of the first until it ends.
     decoding: (Sender<()>, Receiver<()>),
     writer: Option<Writer>,
@@ -87,8 +92,10 @@ impl Native {
             follow_turn: Turn::default(),
             work_turn: Turn::default(),
             look_turn: Turn::default(),
+            paint_turn: Turn::default(),
             video: None,
             orders: None,
+            painter: None,
             decoding: channel(),
             writer: None,
             seen: LastSeen::default(),
@@ -160,6 +167,7 @@ impl Native {
         self.follow_turn.next();
         self.work_turn.next();
         self.look_turn.next();
+        self.stop_painting();
         self.video = Some(video.clone());
         self.unpacked = unpacked;
         if let Some(before) = self.orders.take() {
@@ -209,7 +217,7 @@ impl Native {
 
     /// Look at a picture on a thread of its own, as neither drawing nor decoding may wait
     /// for it. When it cannot be done, nothing was found.
-    fn look(&self, request: u64, picture: Yuv, at: Point) {
+    fn look(&self, request: u64, picture: Arc<Yuv>, at: Point) {
         let teller = self.teller(self.look_turn.next());
         let answer = move |guess| News::Looked { request, guess };
         let refused = teller.clone();
@@ -220,6 +228,38 @@ impl Native {
         if started.is_err() {
             refused.tell(answer(Guess::Nothing));
         }
+    }
+
+    fn paint(&mut self, order: painter::Order) {
+        let request = order.request;
+        let is_sent = self.painter().is_some_and(|to| to.send(order).is_ok());
+        if !is_sent {
+            self.painter = None;
+            self.answer(News::AllPainted { request });
+        }
+    }
+
+    /// The way to the thread that paints, which is started if there is none.
+    fn painter(&mut self) -> Option<&Sender<painter::Order>> {
+        if self.painter.is_none() {
+            let painter = Painter::new(self.video.clone()?, self.opener.files.clone());
+            let (send, orders) = channel();
+            let (decoding, uses) = (self.decoding.0.clone(), self.unpacked.clone());
+            let work = move || {
+                let _decoding = decoding;
+                // Let go of before that, as the last one to do so clears the video away.
+                let _uses = uses;
+                painter.run(&orders);
+            };
+            (self.start)(Box::new(work)).ok()?;
+            self.painter = Some(send);
+        }
+        self.painter.as_ref()
+    }
+
+    fn stop_painting(&mut self) {
+        self.paint_turn.next();
+        self.painter = None;
     }
 
     fn write(&mut self, work: impl FnOnce() -> News + Send + 'static) {
@@ -330,6 +370,27 @@ impl Engine for Native {
             Job::StopWork => {
                 self.work_turn.next();
             }
+            Job::Paint {
+                request,
+                effects,
+                first,
+                from,
+                to,
+            } => {
+                let tell = self.teller(self.paint_turn.next());
+                self.paint(painter::Order {
+                    request,
+                    effects,
+                    first,
+                    from,
+                    to,
+                    tell,
+                });
+            }
+            Job::PausePainting => {
+                self.paint_turn.next();
+            }
+            Job::StopPainting => self.stop_painting(),
         }
     }
 
@@ -387,6 +448,7 @@ impl Engine for Native {
         self.follow_turn.next();
         self.work_turn.next();
         self.look_turn.next();
+        self.stop_painting();
         if let Some(Writer { work, written }) = self.writer.take() {
             drop(work);
             if written.recv_timeout(PATIENCE) == Err(RecvTimeoutError::Timeout) {
@@ -470,6 +532,49 @@ mod tests {
         assert!(matches!(native.news(), Some(News::Shown { request: 7 })));
         native.start(follow());
         assert!(matches!(native.news(), Some(News::FollowingFailed(_))));
+        native.start(paint(8));
+        let news = native.news();
+        assert!(matches!(news, Some(News::AllPainted { request: 8 })));
+    }
+
+    fn paint(request: u64) -> Job {
+        Job::Paint {
+            request,
+            effects: Vec::new(),
+            first: 0,
+            from: 0,
+            to: 5,
+        }
+    }
+
+    #[test]
+    fn painting_that_gets_no_thread_is_answered_and_can_be_tried_again() {
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join("a.mp4");
+        demo::write(&path).unwrap();
+        let mut native = native();
+        native.start(Job::Open(path));
+        assert!(matches!(next(&mut native), News::Opened(_)));
+        native.start = FULL;
+        native.start(paint(1));
+        assert!(matches!(next(&mut native), News::AllPainted { request: 1 }));
+        native.start = start_thread;
+        native.start(paint(2));
+        assert!(matches!(
+            next(&mut native),
+            News::Painted { request: 2, .. }
+        ));
+        // The rest is given up, but not what was read for it.
+        native.start(Job::PausePainting);
+        assert!(native.news().is_none() && native.painter.is_some());
+        native.start(paint(3));
+        assert!(matches!(
+            next(&mut native),
+            News::Painted { request: 3, .. }
+        ));
+        // Nothing of it comes once it is stopped.
+        native.start(Job::StopPainting);
+        assert!(native.news().is_none() && native.painter.is_none());
     }
 
     #[test]

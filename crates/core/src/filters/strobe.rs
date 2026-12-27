@@ -1,6 +1,8 @@
 //! A picture as if lit by a flashing lamp.
 
-use super::{Clip, Describe, FilterError, Greys, MOST_FRAMES, Object, Step, within};
+use super::{
+    Clip, Describe, FilterError, Greys, MOST_FRAMES, Object, Step, first_for_gaps, within,
+};
 use crate::image::Yuv;
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
@@ -12,6 +14,7 @@ use std::sync::Arc;
 /// clear of its other images, but where they overlap its centre is dragged
 /// towards them.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Strobe {
     /// Frames from one flash to the next. Frame 0 is always lit.
     pub every: usize,
@@ -51,6 +54,10 @@ impl Step for Strobe {
 
     fn most_needed(&self) -> usize {
         self.flashes + 1
+    }
+
+    fn fill_gaps(&self, from: Vec<Option<Arc<Yuv>>>) -> Option<Vec<Arc<Yuv>>> {
+        first_for_gaps(from)
     }
 
     fn fill(&self, from: &[Arc<Yuv>], plane: usize, top: usize, rows: &mut [u8]) {

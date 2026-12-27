@@ -68,9 +68,9 @@ impl Matrix {
 
 impl Encoding {
     /// What video of this size normally uses. Only a guess, for files that do
-    /// not say.
+    /// not say, and the same one that decoding and the window make.
     pub fn usual(width: usize, height: usize) -> Self {
-        let high_definition = width.min(height) >= 720 || width.max(height) >= 1280;
+        let high_definition = width.min(height) >= 720;
         Self {
             matrix: if high_definition {
                 Matrix::Bt709
@@ -111,6 +111,13 @@ impl Encoding {
         let top = light.red.max(light.green).max(light.blue);
         top.max(light.overall) >= 255.0 - ROUNDING
     }
+
+    /// Whether the picture is black here, where less light would not show. One colour alone
+    /// is often at the bottom of its scale, as blue is in a pure red.
+    pub(super) fn is_black(self, stored: [f64; 3]) -> bool {
+        const NEAR: f64 = 1.0;
+        self.light(stored).overall <= NEAR
+    }
 }
 
 /// A running mean of stored values.
@@ -118,6 +125,7 @@ impl Encoding {
 pub(super) struct Mean {
     stored: [f64; 3],
     clipped: f64,
+    black: f64,
     weight: f64,
 }
 
@@ -129,15 +137,18 @@ impl Mean {
         if encoding.is_clipped(stored) {
             self.clipped += weight;
         }
+        if encoding.is_black(stored) {
+            self.black += weight;
+        }
         self.weight += weight;
     }
 
-    /// The mean light, and the share of it from overexposed pixels.
-    pub fn finish(self, encoding: Encoding) -> Option<(Light, f64)> {
+    /// The mean light, and the shares of it from overexposed and from black pixels.
+    pub fn finish(self, encoding: Encoding) -> Option<(Light, f64, f64)> {
         let share = |sum: f64| sum / self.weight;
         (self.weight > 0.0).then(|| {
             let light = encoding.light(self.stored.map(share));
-            (light, share(self.clipped))
+            (light, share(self.clipped), share(self.black))
         })
     }
 }

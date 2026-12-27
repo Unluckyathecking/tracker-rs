@@ -14,6 +14,7 @@ use serde::{Deserialize, Serialize};
 /// 20 that differs from its background by 80 grey levels, over a pattern of up to
 /// 24 either way.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Shades {
     /// From -1, darkest, to 1, lightest. Zero changes nothing.
     pub shadows: f64,

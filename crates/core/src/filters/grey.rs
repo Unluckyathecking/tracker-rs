@@ -9,6 +9,7 @@ use serde::{Deserialize, Serialize};
 /// Tracking: does not move an object. One that differs from what is behind it only
 /// in colour will disappear.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Greyscale {}
 
 impl Describe for Greyscale {

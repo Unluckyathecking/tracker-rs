@@ -12,6 +12,7 @@ use serde::{Deserialize, Serialize};
 /// faint ball by 1.1 pixels. Weak contrast rounds nearby greys to the same one: at
 /// 0.1 that moved it by 0.05 of a pixel, and with less there is a caution.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Levels {
     /// Grey levels to add, from -128 to 128. Zero changes nothing.
     pub brightness: f64,

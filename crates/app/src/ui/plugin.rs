@@ -1,7 +1,7 @@
 //! What a tool can do. Only the first three have to be written.
 
 use super::{Canvas, GraphCanvas};
-use crate::model::{Answer, Estimates, Session};
+use crate::model::{Answer, Effect, Estimates, Session};
 use eframe::egui::Ui;
 use tracker_core::export::Part;
 use tracker_core::geom::Point;
@@ -152,11 +152,26 @@ pub trait Plugin {
         None
     }
 
+    /// What it makes of the picture on show, in use or not. Those of several tools work one
+    /// after another, in the order of their names. The window makes the pictures in the
+    /// background, says that they are changed, and shows the original at a press. Nothing
+    /// but the eye sees them: tracking, tools and saved videos go by the video itself. Asked
+    /// for when the columns are, so keep what takes long.
+    fn effect(&self, _session: &Session) -> Option<Effect> {
+        None
+    }
+
     /// Columns for the table, with an entry for each row of [`Session::analysis`],
     /// in that order. Asked for when the project has changed or an answer has come.
     /// Two of all the tools' columns must not have the same name.
     fn columns(&self, _session: &Session) -> Vec<Column> {
         Vec::new()
+    }
+
+    /// Whether [`Self::columns`] has something new for another reason than those. Asked
+    /// before every frame, and true only once for each.
+    fn has_new_columns(&mut self) -> bool {
+        false
     }
 
     /// Places of the chosen object that were worked out for frames without a point. The

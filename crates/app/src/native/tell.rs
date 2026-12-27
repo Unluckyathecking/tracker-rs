@@ -143,7 +143,7 @@ mod tests {
     use tracker_core::image::Yuv;
 
     fn picture(frame: usize) -> Picture {
-        let image = Yuv::new(2, 2, vec![0; 6]).unwrap();
+        let image = Yuv::new(2, 2, vec![0; 6]).unwrap().into();
         Picture { frame, image }
     }
 
