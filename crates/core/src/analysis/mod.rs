@@ -16,6 +16,7 @@ mod still;
 mod swing;
 mod table;
 mod typed;
+mod written;
 mod zero;
 
 pub use distance::{AboutLine, Distance, FARTHEST};

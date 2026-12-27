@@ -178,7 +178,8 @@ impl TrackedObject {
 
     /// Whether a place is still to be checked. Files can name frames without one.
     pub(crate) fn is_to_check(&self, frame: usize) -> bool {
-        self.to_check.contains(&frame) && self.marks.get(&frame).is_some_and(is_followed)
+        let may_be_wrong = |mark: &Mark| is_followed(mark) || self.moved_together.contains(&frame);
+        self.to_check.contains(&frame) && self.marks.get(&frame).is_some_and(may_be_wrong)
     }
 }
 
@@ -216,6 +217,18 @@ impl Project {
             words: format!("Check the last {places} before this. {wrong}"),
             frames,
         })
+    }
+
+    /// Put marks in the place of those in their frames, moved together by one amount. That says
+    /// nothing about whether each of them was right.
+    pub fn move_together(&mut self, object: usize, marks: impl IntoIterator<Item = (usize, Mark)>) {
+        for (frame, mark) in marks {
+            let is_to_check = self.objects[object].is_to_check(frame);
+            self.put(object, frame, mark);
+            if is_to_check {
+                self.objects[object].moved_together.insert(frame);
+            }
+        }
     }
 
     /// The user has looked at these places and they are right.

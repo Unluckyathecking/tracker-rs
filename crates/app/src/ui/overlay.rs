@@ -85,6 +85,7 @@ fn points(ui: &Ui, session: &Session, screen: &Screen, view: View) {
     for (object, marks) in session.marks() {
         let fill = looks::colour(ui, object.look).gamma_multiply(strength);
         let to_check = session.project().to_check(object.place);
+        let left_out = &session.project().objects[object.place].left_out;
         for (frame, mark) in marks {
             let at = view.to_screen(mark.pixel);
             // None of these is outside the part used.
@@ -93,7 +94,8 @@ fn points(ui: &Ui, session: &Session, screen: &Screen, view: View) {
                 sign(&painter, at, 6.0, Stroke::new(2.0, fill));
                 continue;
             }
-            let (outer, inner, middle) = if session.uses(*frame) {
+            let is_used = session.uses(*frame) && !left_out.contains(frame);
+            let (outer, inner, middle) = if is_used {
                 (edge, fill, 2.4)
             } else {
                 // Empty, as it is not on the graph.

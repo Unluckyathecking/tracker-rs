@@ -14,6 +14,7 @@ mod history;
 mod job;
 mod left_behind;
 mod length;
+mod number;
 mod pictures;
 mod report;
 mod session;
@@ -38,8 +39,8 @@ pub use length::Unit;
 pub use pictures::Pictures;
 pub use report::{Report, in_short};
 pub use session::{
-    Aim, Corrected, End, Estimated, Estimates, LOOKS, LineBefore, Listed, Painted, Remark, Session,
-    Step, Tool, Trouble,
+    Aim, Among, Corrected, End, Estimated, Estimates, LOOKS, LineBefore, Listed, Painted, Placing,
+    Remark, Session, Step, Tool, Trouble,
 };
 pub use words::{
     advice, curve_hint, curve_name, equation, main_parameter, parameters, tidy_unit, told,

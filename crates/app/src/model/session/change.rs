@@ -100,10 +100,11 @@ impl Session {
         let marks = &before.objects[self.object].marks;
         let turned = self.turn_to_changed(&before);
         self.work();
-        // A tool changes nothing that the steps depend on, and no look does. A length is set
-        // together with what was said about its distance.
+        // A tool changes nothing that the steps depend on, and no look or note does. A length
+        // is set together with what was said about its distance.
         let now = self.project();
-        let is_look = before.tools != now.tools && before.objects == now.objects;
+        let is_told = before.tools != now.tools || before.notes != now.notes;
+        let is_look = is_told && before.objects == now.objects;
         if !turned && is_look && change != SET_LENGTH {
             return;
         }

@@ -31,14 +31,27 @@ pub fn act(
     sideways(ui, places);
     let chosen = tool.choices.chosen().map(|chosen| chosen.to);
     let from = chosen.or_else(|| view.row_of(session.frame()));
-    let Some((to, extend)) = moved(ui, from, view, places.page()) else {
+    let pressed = |held, key| ui.input_mut(|i| i.consume_key(held, key));
+    let is_choosing =
+        pressed(Modifiers::NONE, Key::Space) || pressed(Modifiers::COMMAND, Key::Space);
+    if let Some(row) = from.filter(|_| is_choosing) {
+        tool.choices.toggle(row);
+    }
+    if pressed(Modifiers::NONE, Key::Delete) || pressed(Modifiers::NONE, Key::Backspace) {
+        tool.edits
+            .ask_to_delete(session, tool.choices.frames(view, session.frame()));
+    }
+    let Some((to, held)) = moved(ui, from, view, places.page()) else {
         return;
     };
-    if extend {
+    if held == Modifiers::SHIFT {
         if let Some(from) = from.filter(|_| chosen.is_none()) {
             tool.choices.choose(from);
         }
         tool.choices.extend(to);
+    } else if held == Modifiers::COMMAND {
+        tool.choices.go_to(to);
+        go_to(session, view, to);
     } else {
         tool.choices.choose(to);
         go_to(session, view, to);
@@ -63,15 +76,13 @@ fn sideways(ui: &Ui, places: &Places<'_>) {
         None
     };
     if let Some(column) = next {
-        let mut across = across(column);
-        across.min -= places.across(0).span();
-        ui.scroll_to_rect(Rect::from_x_y_ranges(across, places.seen.y_range()), None);
+        places.show_column(ui, column);
     }
 }
 
-/// Where the keys go from a row, and whether Shift was held. From none they go to the
+/// Where the keys go from a row, and what was held. From none they go to the
 /// first or the last.
-fn moved(ui: &Ui, from: Option<usize>, view: &View, page: isize) -> Option<(usize, bool)> {
+fn moved(ui: &Ui, from: Option<usize>, view: &View, page: isize) -> Option<(usize, Modifiers)> {
     let last = view.last()?;
     let end = isize::MAX;
     let keys = [
@@ -83,17 +94,17 @@ fn moved(ui: &Ui, from: Option<usize>, view: &View, page: isize) -> Option<(usiz
         (Key::End, end),
     ];
     let mut at = from;
-    let mut extend = None;
+    let mut held_last = None;
     for (key, by) in keys {
-        for held in [Modifiers::SHIFT, Modifiers::NONE] {
+        for held in [Modifiers::SHIFT, Modifiers::COMMAND, Modifiers::NONE] {
             for _ in 0..ui.input_mut(|i| i.count_and_consume_key(held, key)) {
                 at = Some(at.map_or(0, |row| row.saturating_add_signed(by).min(last)));
                 if from.is_none() && key == Key::End {
                     at = Some(last);
                 }
-                extend = Some(held == Modifiers::SHIFT);
+                held_last = Some(held);
             }
         }
     }
-    at.zip(extend)
+    at.zip(held_last)
 }

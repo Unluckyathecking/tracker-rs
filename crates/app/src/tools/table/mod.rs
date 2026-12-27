@@ -1,5 +1,6 @@
 //! The data table: the numbers of the saved table, beside the video.
 
+mod edits;
 mod grid;
 mod head;
 mod keys;
@@ -9,12 +10,16 @@ mod tests;
 
 use super::Plugin;
 use crate::model::Session;
-use crate::ui::theme::{is_short, palette};
+use crate::ui::theme::{is_short, is_small, palette};
+use edits::{Done, Edits};
 use eframe::egui::containers::menu::{MenuButton, MenuConfig};
-use eframe::egui::{Button, Label, PopupCloseBehavior, RichText, ScrollArea, Ui};
+use eframe::egui::{Button, Label, PopupCloseBehavior, RichText, ScrollArea, TextStyle, Ui};
 use model::{Choices, View};
 use std::rc::Rc;
 use tracker_core::table::Decimal;
+
+/// The width that the buttons need at their usual size, with many rows to copy.
+const ROOMY: f32 = 370.0;
 
 #[derive(Default)]
 pub struct DataTable {
@@ -25,6 +30,9 @@ pub struct DataTable {
     followed: Option<usize>,
     /// The rows were put in another order, so show the first.
     to_top: bool,
+    /// What the student wrote has just changed, so show its column.
+    to_note: bool,
+    edits: Edits,
     /// It has just been opened, so the keys are for it.
     is_new: bool,
     /// Whether all the notes show, if the student has said so.
@@ -45,28 +53,66 @@ impl DataTable {
     }
 
     /// Its buttons, on one line.
-    fn bar(&mut self, ui: &mut Ui, view: &View) {
+    fn bar(&mut self, ui: &mut Ui, session: &mut Session, view: &View) {
         ui.horizontal_wrapped(|ui| {
             ui.spacing_mut().item_spacing.x = 4.0;
-            if is_short(ui) {
-                ui.spacing_mut().button_padding.x = 6.0;
+            if is_short(ui) || ui.available_width() < ROOMY {
+                // On two lines they would hide a row, and the rows would move under the
+                // pointer once some are chosen.
+                ui.spacing_mut().item_spacing.x = 2.0;
+                ui.spacing_mut().button_padding.x = if is_small(ui) { 3.0 } else { 4.0 };
+                let style = ui.style_mut();
+                if let Some(font) = style.text_styles.get_mut(&TextStyle::Button) {
+                    font.size = 12.0;
+                }
             }
             // Several can be ticked before it closes.
             let stays = MenuConfig::new().close_behavior(PopupCloseBehavior::CloseOnClickOutside);
             let menu = MenuButton::new("Columns").config(stays);
             menu.ui(ui, |ui| self.columns(ui, view));
-            let face = match self.choices.to_copy() {
-                Some(chosen) => format!("Copy {} rows", chosen.rows().count()),
-                None => "Copy all".into(),
+            let name = match self.choices.count() {
+                0 | 1 => "Copy all".into(),
+                rows => format!("Copy {rows} rows"),
+            };
+            // There is no room for more words in the smallest window.
+            let face = match is_small(ui) {
+                true => name.trim_end_matches(" rows"),
+                false => &name,
             };
             let (button, _) = MenuButton::new(face).ui(ui, |ui| self.copying(ui, view));
+            let button = button.accessible_name(&name);
             button.on_hover_text("For a spreadsheet, with every digit.");
             let is_open = self.shows_notes(ui);
             let button = Button::selectable(is_open, "Notes").frame_when_inactive(true);
             if ui.add(button).clicked() {
                 self.has_notes = Some(!is_open);
             }
+            let edit = MenuButton::new("Edit");
+            let (button, _) = edit.ui(ui, |ui| {
+                // Only now, as it takes a look at every point.
+                let frames = self.choices.frames(view, session.frame());
+                self.edits.menu(ui, session, frames);
+            });
+            button.on_hover_text("Write a note, or change the points you chose.");
         });
+    }
+
+    /// The questions and forms of the "Edit" menu.
+    fn edit(&mut self, ui: &Ui, session: &mut Session) {
+        let Some(done) = self.edits.show(ui.ctx(), session) else {
+            return;
+        };
+        // The keys are for the rows again.
+        self.is_new = true;
+        match done {
+            Done::Nothing => {}
+            Done::Note => self.to_note = true,
+            Done::Points(frames) => {
+                // They are likely to be wanted for the next change too.
+                let view = self.choices.view(session);
+                self.choices.choose_frames(&view, &frames);
+            }
+        }
     }
 
     fn columns(&mut self, ui: &mut Ui, view: &View) {
@@ -127,6 +173,9 @@ impl DataTable {
             .min_scrolled_height(height)
             .auto_shrink([false, true])
             .show(ui, |ui| {
+                if let Some(told) = self.edits.told(session) {
+                    say(ui, told, false);
+                }
                 for told in &warnings {
                     say(ui, told, true);
                 }
@@ -183,6 +232,7 @@ impl Plugin for DataTable {
 
     fn leave(&mut self, _session: &mut Session) {
         self.choices.choose_none();
+        self.edits = Edits::default();
     }
 
     fn hint(&self, _session: &Session) -> String {
@@ -198,7 +248,8 @@ impl Plugin for DataTable {
         let top = ui.cursor().top();
         let bottom = ui.clip_rect().bottom();
         let view = self.choices.view(session);
-        self.bar(ui, &view);
+        self.bar(ui, session, &view);
+        self.edit(ui, session);
         self.notes(ui, session, &view, bottom - top);
         // The buttons may have changed it.
         let view = self.choices.view(session);

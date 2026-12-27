@@ -15,6 +15,7 @@ mod line;
 mod objects;
 mod picture;
 mod play;
+mod points;
 mod range;
 mod settings;
 mod size;
@@ -47,6 +48,7 @@ pub use following::Trouble;
 pub use kept::LOOKS;
 pub use length::{End, LineBefore};
 pub use objects::Listed;
+pub use points::{Among, Placing};
 
 /// The steps after opening a video, in order.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]

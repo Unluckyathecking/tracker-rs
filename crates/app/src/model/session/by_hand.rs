@@ -50,13 +50,18 @@ impl Session {
 
     fn edit_mark(&mut self, frame: usize, at: Point) {
         let (object, time) = (self.object, self.clip.time(frame));
-        let marks = &self.object().marks;
-        let near = marks.range(..=frame).next_back();
-        let near = near.or_else(|| marks.range(frame..).next());
-        let radius = near.map_or(USUAL_RADIUS, |(_, m)| m.radius);
+        let radius = self.radius_near(frame);
         self.edit(MARK, |p| {
             p.put(object, frame, Mark::by_hand(time, at, radius));
         });
+    }
+
+    /// The size for a mark in this frame.
+    pub(super) fn radius_near(&self, frame: usize) -> f64 {
+        let marks = &self.object().marks;
+        let near = marks.range(..=frame).next_back();
+        let near = near.or_else(|| marks.range(frame..).next());
+        near.map_or(USUAL_RADIUS, |(_, m)| m.radius)
     }
 
     /// Go on to the next frame to mark, leaving this one as it is.
@@ -108,6 +113,8 @@ impl Session {
         if self.is_settled() && self.object().marks.contains_key(&frame) {
             self.edit(REMOVE, |p| {
                 p.objects[object].marks.remove(&frame);
+                // Or one put here later would not count, and nobody would know why.
+                p.objects[object].left_out.remove(&frame);
             });
             if !self.is_done(Step::Object) {
                 self.step = Step::Object;

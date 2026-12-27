@@ -56,6 +56,19 @@ impl Places<'_> {
         (self.seen.height() / self.row).max(2.0) as isize - 1
     }
 
+    /// Bring a column into sight. The first one covers what is behind it.
+    pub fn show_column(&self, ui: &Ui, column: usize) {
+        let there = Rect::from_x_y_ranges(self.around(column), self.seen.y_range());
+        ui.scroll_to_rect(there, None);
+    }
+
+    /// What has to be in sight for a column to be.
+    fn around(&self, column: usize) -> Rangef {
+        let mut across = self.across(column);
+        across.min -= self.across(0).span();
+        across
+    }
+
     /// The column at a place, or nearest to it.
     fn column_at(&self, x: f32) -> usize {
         if x < self.across(0).max {
@@ -153,15 +166,15 @@ fn body(
     let seen = places.seen;
     let above = ((seen.top() - places.origin.y) / places.row).max(0.0) as usize;
     let below = ((seen.bottom() - places.origin.y) / places.row).ceil() as usize;
-    let chosen = tool.choices.chosen();
     for row in above..below.min(view.rows()) {
         let rect = Rect::from_x_y_ranges(seen.x_range(), places.down(row));
         let is_now = now == Some(row);
-        let node = ui.interact(rect.intersect(seen), id.with(row), Sense::hover());
+        // Not of the number alone, as the text beside the pointer gets such a name.
+        let node = ui.interact(rect.intersect(seen), id.with(("row", row)), Sense::hover());
         node.widget_info(|| WidgetInfo::labeled(Role::Row, true, view.words(row)));
         ui.ctx()
             .accesskit_node_builder(node.id, |node| node.set_selected(is_now));
-        let is_chosen = chosen.is_some_and(|chosen| chosen.rows().contains(&row));
+        let is_chosen = tool.choices.is_chosen(row);
         paint_row(ui, view, places, row, is_now, is_chosen);
     }
     // A finger scrolls instead.
@@ -170,9 +183,13 @@ fn body(
         false => Sense::click_and_drag(),
     };
     let table = ui.interact(seen, id, sense);
-    let at = chosen.map(|chosen| chosen.to).or(now);
+    let at = tool.choices.chosen().map(|chosen| chosen.to).or(now);
     table.widget_info(|| WidgetInfo::labeled(Role::Table, true, name(view, at)));
-    if std::mem::take(&mut tool.is_new) {
+    // A form that has just closed keeps the keyboard for one more frame.
+    let is_covered = ui.memory(|m| m.top_modal_layer().is_some());
+    if is_covered {
+        ui.ctx().request_repaint();
+    } else if std::mem::take(&mut tool.is_new) {
         table.request_focus();
     }
     if table.has_focus() {
@@ -253,11 +270,17 @@ fn point(
     places: &Places<'_>,
 ) {
     let rows = view.rows();
-    let (shift, start) = ui.input(|i| (i.modifiers.shift, i.pointer.press_origin()));
+    let (held, start) = ui.input(|i| (i.modifiers, i.pointer.press_origin()));
+    let shift = held.shift;
     if table.drag_started() {
         table.request_focus();
         if let Some(start) = start.filter(|_| !shift) {
-            tool.choices.choose(places.row_at(start.y, rows));
+            let row = places.row_at(start.y, rows);
+            if held.command {
+                tool.choices.go_to(row);
+            } else {
+                tool.choices.choose(row);
+            }
         }
     }
     let Some(at) = table.interact_pointer_pos() else {
@@ -274,6 +297,9 @@ fn point(
             tool.choices.choose_none();
         } else if shift {
             tool.choices.extend(row);
+        } else if held.command {
+            tool.choices.toggle(row);
+            go_to(session, view, row);
         } else {
             tool.choices.choose(row);
             go_to(session, view, row);
@@ -286,15 +312,17 @@ fn point(
 fn follow(ui: &Ui, session: &Session, tool: &mut DataTable, view: &View, places: &Places<'_>) {
     let frame = session.frame();
     let to_top = std::mem::take(&mut tool.to_top);
-    if tool.followed == Some(frame) && !to_top {
+    let to_note = std::mem::take(&mut tool.to_note);
+    let note = view.notes().filter(|_| to_note);
+    if tool.followed == Some(frame) && !to_top && note.is_none() {
         return;
     }
     tool.followed = Some(frame);
     let row = if to_top { Some(0) } else { view.row_of(frame) };
-    if let Some(row) = row {
-        let across = places.seen.x_range();
-        ui.scroll_to_rect(Rect::from_x_y_ranges(across, places.down(row)), None);
-    }
+    // Both ways at once, as only the last call of a drawing counts.
+    let across = note.map_or(places.seen.x_range(), |column| places.around(column));
+    let down = row.map_or(places.seen.y_range(), |row| places.down(row));
+    ui.scroll_to_rect(Rect::from_x_y_ranges(across, down), None);
 }
 
 /// The number with every digit, or the whole of a cell that is cut short.

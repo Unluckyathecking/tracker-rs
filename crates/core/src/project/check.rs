@@ -3,11 +3,12 @@
 //! The limits are far wider than anything filmed. They are there because larger
 //! numbers overflow when squared, and a result made from one looks like any other.
 
-use super::{Clip, FitChoice, Mark, Project, TrackedObject, room};
+use super::{Clip, FitChoice, Mark, Note, Project, TrackedObject, room};
 use crate::calibration::{Calibration, MOST_MARKS, MOST_ON_EDGE, Scale};
 use crate::geom::{Cov2, Point};
 use crate::track::Block;
 use serde::de::{Deserializer, Error, SeqAccess, Visitor};
+use std::collections::BTreeMap;
 use std::fmt;
 use std::ops::RangeInclusive;
 
@@ -95,12 +96,27 @@ pub(super) fn check(project: &Project) -> Result<(), String> {
         is_sound_calibration(&project.calibration, clip),
         "Its scale or axes are impossible.",
     )?;
+    check_notes(&project.notes, clip)?;
     room::check(&project.tools)?;
     need(project.objects.len() <= MOST_OBJECTS, TOO_MANY)?;
     project
         .objects
         .iter()
         .try_for_each(|object| check_object(object, clip))
+}
+
+fn check_notes(notes: &BTreeMap<usize, Note>, clip: &Clip) -> Result<(), String> {
+    need(
+        notes.keys().all(|frame| *frame < clip.frames),
+        "It has a note on a frame that its video does not have.",
+    )?;
+    need(
+        notes.values().all(|note| TIMES.contains(&note.time)),
+        "The time of a note is impossible.",
+    )?;
+    notes
+        .values()
+        .try_for_each(|note| check_text(&note.text, "A note"))
 }
 
 pub(super) fn need(good: bool, problem: &str) -> Result<(), String> {
@@ -199,6 +215,7 @@ fn check_object(object: &TrackedObject, clip: &Clip) -> Result<(), String> {
         object.missed.last(),
         object.left_out.last(),
         object.to_check.last(),
+        object.moved_together.last(),
     ];
     need(
         last.into_iter().flatten().all(|f| *f < clip.frames),
