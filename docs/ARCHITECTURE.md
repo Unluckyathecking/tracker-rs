@@ -33,9 +33,9 @@ Each module may use those above it in this table, and none below it.
 | `calibration` | Turns pixels into lengths: lens, then tilt and scale, then axes |
 | `kinematics` | Speed and acceleration from positions at uneven times |
 | `gaps` | Estimates of where an object was while it was not found |
-| `bodies` | Centre of mass, collisions, turning and vectors |
+| `bodies` | Centre of mass, collisions, turning, the length of a path and vectors |
 | `stats` | Statistics, averages of runs, gradients, areas and calculated columns |
-| `fit` | The standard curves, with an uncertainty on each number |
+| `fit` | The standard curves, with an uncertainty on each number, and the straight line for one quantity against another, where both are uncertain |
 | `custom` | Fits a curve that a person types |
 | `predict` | The motion that a person's own formulas give, and how far it is from the points |
 | `spectrum` | The frequencies in a quantity |
@@ -52,7 +52,7 @@ Each module may use those above it in this table, and none below it.
 
 [`modules.rs`](../crates/core/tests/modules.rs) checks this order, that of the window's modules, and which crate uses which. It allows no exceptions.
 
-Not all of this can be reached yet. Neither the window nor the command uses `filters`, `custom`, `spectrum`, `light` or `sequence`. Of `bodies`, only collisions are used. A project can hold marks along a ruler, but nothing in the window or the command sets them. The exports they offer are those in two lists: `export::FORMATS` for the table (CSV and .xlsx) and `export::PICTURES` for the graph (PNG and SVG). The workbook has no graph yet.
+Not all of this can be reached yet. Neither the window nor the command uses `filters`, `custom`, `spectrum`, `light` or `sequence`. Of `bodies`, vectors are not used: the arrows tool takes its numbers from `analysis`, so that their ± is that of the graph, and its tests hold them against `bodies::vectors`. A project can hold marks along a ruler, but nothing in the window or the command sets them. The exports they offer are those in two lists: `export::FORMATS` for the table (CSV and .xlsx) and `export::PICTURES` for the graph (PNG and SVG). The workbook has no graph yet.
 
 The core must also build for a browser, which has no threads, files or other programs. `video` leaves out the parts that need them there, and takes pictures through `video::Feed` instead.
 
@@ -62,7 +62,7 @@ The core must also build for a browser, which has no threads, files or other pro
 | --- | --- | --- |
 | `model` | What the window knows, and how each action changes it. It does not draw, read files, start threads or decode | the core |
 | `ui` | Draws the model and passes on what the user does. It never waits | `model` |
-| `tools` | The tools behind the "Tools" button, each in a folder of its own | `model`, and what `ui/mod.rs` hands out for tools: `Plugin`, `CallBack` and `Touch`, `Canvas`, `Grip`, `GraphCanvas` and `GraphLine`, `theme`, `main_button`, `main_button_if` and `unit_menu`, and `Headline`, `say`, `unbroken` and `fits` for text, and `dashed` for lines |
+| `tools` | The tools behind the "Tools" button, each in a folder of its own | `model`, and what `ui/mod.rs` hands out for tools: `Plugin`, `CallBack` and `Touch`, `Canvas`, `Grip`, `GraphCanvas` and `GraphLine`, `theme`, `main_button`, `main_button_if` and `unit_menu`, and `Headline`, `say`, `unbroken` and `fits` for text, `dashed` for lines, and `points`, `object_colour`, `steps`, `number_on_axis` and `is_clear_of_ends` for graphs |
 | `native` | Files, threads and ffmpeg | all of them |
 
 - `Desk` holds what is open and what is being saved. `Session` is the open clip and its project.
