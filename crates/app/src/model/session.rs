@@ -3,6 +3,7 @@
 mod another;
 mod asking;
 mod bounces;
+mod by_circle;
 mod by_hand;
 mod camera;
 mod change;

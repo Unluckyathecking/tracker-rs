@@ -47,7 +47,7 @@ Each module may use those above it in this table, and none below it.
 | `follow` | Follows an object through a video and records it in the project |
 | `table` | Columns of results, with units and rounding |
 | `analysis` | The motion of one object of a project: its rows, notes, doubts, fits and table |
-| `practicals` | School practicals: what to do at each step, and the result with its uncertainty |
+| `practicals` | School practicals: what to do at each step, and the result with its uncertainty. `momentum` has two objects and no curve, and uses `bodies` |
 | `export` | A table or graph as text, a workbook or a picture |
 
 [`modules.rs`](../crates/core/tests/modules.rs) checks this order, that of the window's modules, and which crate uses which. It allows no exceptions.

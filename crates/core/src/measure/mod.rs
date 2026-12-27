@@ -12,6 +12,7 @@ pub mod known;
 mod lines;
 
 pub use circle::Circle;
+pub(crate) use circle::fit as fit_circle;
 pub use lines::Tape;
 
 pub use crate::calibration::is_in_view;

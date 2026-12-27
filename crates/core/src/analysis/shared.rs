@@ -43,6 +43,11 @@ impl Analysis {
     /// [`Analysis::own_error`] they make the uncertainty of [`Analysis::value`]. Nothing if
     /// there is no telling.
     pub fn shared_errors(&self) -> Option<Vec<Vec<Shift>>> {
+        self.shared_from(self.zero.scatter)
+    }
+
+    /// The same, with another error of the mark that is zero.
+    pub(super) fn shared_from(&self, scatter: Vector) -> Option<Vec<Vec<Shift>>> {
         let mut found = Vec::new();
         let mut add = |error: Vector, part: &dyn Fn(&Row) -> f64| {
             for along in [[error.x.sigma, 0.0], [0.0, error.y.sigma]] {
@@ -53,7 +58,7 @@ impl Analysis {
             }
         };
         let is_zero = |row: &Row| self.zero.frame == Some(row.frame);
-        add(self.zero.scatter, &|row| f64::from(!is_zero(row)));
+        add(scatter, &|row| f64::from(!is_zero(row)));
         // Everything counts from the zero, so its click moves all but its own run.
         let of_zero = self
             .rows

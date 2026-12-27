@@ -1,6 +1,7 @@
 //! From marks in a video to motion in real units.
 
 mod bounces;
+mod circle;
 mod distance;
 mod doubt;
 mod left_over;
@@ -67,6 +68,8 @@ pub struct Row {
     pub part: usize,
     /// The error of the click that `run` shares. None for places that share it with no other.
     click: Vector,
+    /// The error of its own that its mark was given, before the scatter was looked at.
+    given: Vector,
     smear: Smear,
 }
 

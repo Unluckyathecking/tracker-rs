@@ -43,7 +43,7 @@ Checked on 27 December 2026. "Done" means that a test covers it and it was seen 
 | Apps for Windows and macOS | Partly | Packed and started by automatic tests. Not signed, not tried by a person |
 | Command line, and use from Rust | Done | |
 
-Also there already, some of it planned for later releases: the protractor, statistics, energy, calculated columns, gaps, a video with the track, averages of repeated runs, a guide through three school practicals, motion models, your own curves, a graph of any quantity against any other, the frequencies in a motion, brightness along a line and in a region, filters for the picture on show, arrows on the video, centre of mass, turning about a point, the distance along the path, and opening Tracker's files, in the window or with `opt-track import`.
+Also there already, some of it planned for later releases: the protractor, statistics, energy, calculated columns, gaps, a video with the track, averages of repeated runs, a guide through four school practicals, motion models, a circle through points or a track, your own curves, a graph of any quantity against any other, the frequencies in a motion, brightness along a line and in a region, filters for the picture on show, arrows on the video, centre of mass, turning about a point, the distance along the path, and opening Tracker's files, in the window or with `opt-track import`.
 
 ### Before a release
 
@@ -63,7 +63,7 @@ Also there already, some of it planned for later releases: the protractor, stati
 
 The aim is to do everything Tracker can. [FEATURES.md](FEATURES.md) lists each part and its release.
 
-1. School practicals (1.1): the guide through `g` by free fall, a pendulum and a mass on a spring is there. A guide for conservation of momentum is not.
+1. School practicals (1.1): the guide through `g` by free fall, a pendulum, a mass on a spring and conservation of momentum is there.
 2. The rest of the small, common tools: more choices for exports, a packaged Linux app.
 3. The rest of motion models, then sums of vectors.
 4. Moving cameras, then many objects at once.
