@@ -20,6 +20,7 @@ pub enum Combine {
 /// out, where it was `(n - 1) / 2` frames ago if its speed is steady. Things that
 /// stay still are not moved, unless a sum turns them full white.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Average {
     /// How many frames to combine, counting the one shown, from 2 to 50.
     pub frames: usize,

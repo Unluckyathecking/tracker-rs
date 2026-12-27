@@ -5,6 +5,7 @@ mod asking;
 mod by_hand;
 mod camera;
 mod change;
+mod effects;
 mod estimated;
 mod following;
 mod kept;
@@ -39,6 +40,7 @@ const LOST: &str = "The object was not found in the last";
 
 pub(super) use another::Next;
 pub use camera::Corrected;
+pub use effects::Painted;
 pub use estimated::{Estimated, Estimates};
 pub use following::Trouble;
 pub use kept::LOOKS;
@@ -142,6 +144,7 @@ pub struct Session {
     /// Why the last change to the objects was not made.
     refused: Option<String>,
     tools: tools::Tools,
+    effects: effects::Effects,
     /// What the next clip should start with, once it has been asked for.
     another: Option<Box<Next>>,
     /// What this clip started with, if it came after another.
@@ -206,6 +209,7 @@ impl Session {
             worked: worked::Worked::default(),
             refused: None,
             tools: tools::Tools::default(),
+            effects: effects::Effects::default(),
             another: None,
             began: None,
             carried: None,

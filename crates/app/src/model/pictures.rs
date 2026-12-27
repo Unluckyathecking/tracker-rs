@@ -4,7 +4,7 @@ use super::{Clip, Job, Picture, Session};
 use std::collections::{BTreeMap, BTreeSet};
 use tracker_core::image::Yuv;
 
-/// Memory to spend on pictures, in bytes.
+/// Memory to spend on the video's own pictures, in bytes.
 const BUDGET: usize = 256 << 20;
 
 /// Ask for more when fewer than this many are ready after the one shown.
@@ -15,8 +15,10 @@ const NEEDED: usize = 8;
 const BATCH: usize = 24;
 const BEHIND: usize = 12;
 
-#[derive(Debug, Default)]
+#[derive(Clone, Debug)]
 pub struct Pictures {
+    /// Memory to spend on them, in bytes.
+    budget: usize,
     kept: BTreeMap<usize, Picture>,
     bytes: usize,
     /// Frames that were asked for and never came, as in a damaged clip.
@@ -28,14 +30,49 @@ pub struct Pictures {
     requests: u64,
 }
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 struct Asked {
     request: u64,
     /// Frames that have not come yet.
     awaited: BTreeSet<usize>,
 }
 
+impl Default for Pictures {
+    fn default() -> Self {
+        Self::holding(BUDGET)
+    }
+}
+
 impl Pictures {
+    /// None yet, and never more than this many bytes of them.
+    pub fn holding(budget: usize) -> Self {
+        Self {
+            budget,
+            kept: BTreeMap::new(),
+            bytes: 0,
+            absent: BTreeSet::new(),
+            asked: None,
+            requests: 0,
+        }
+    }
+
+    /// Forget them all, as others are wanted. Returns the number of the last request for
+    /// these.
+    pub fn start_again(&mut self) -> u64 {
+        let requests = self.requests;
+        *self = Self {
+            requests,
+            ..Self::holding(self.budget)
+        };
+        requests
+    }
+
+    /// Whether this one was asked for and may still come.
+    pub fn awaits(&self, frame: usize) -> bool {
+        let asked = self.asked.as_ref();
+        asked.is_some_and(|asked| asked.awaited.contains(&frame))
+    }
+
     pub fn get(&self, frame: usize) -> Option<&Picture> {
         self.kept.get(&frame)
     }
@@ -63,7 +100,7 @@ impl Pictures {
         if let Some(old) = self.kept.insert(frame, picture) {
             self.bytes -= old.image.data.len();
         }
-        while self.bytes > BUDGET && self.kept.len() > 1 {
+        while self.bytes > self.budget && self.kept.len() > 1 {
             let (first, last) = (self.kept.first_key_value(), self.kept.last_key_value());
             let (Some((first, _)), Some((last, _))) = (first, last) else {
                 break;
@@ -107,16 +144,14 @@ impl Pictures {
 
     /// What to ask for so that `frame` and those after it are ready. Nothing if
     /// they are here, on their way, or cannot be shown.
-    fn ask(&mut self, frame: usize, clip: &Clip) -> Option<Job> {
+    pub(super) fn ask(&mut self, frame: usize, clip: &Clip) -> Option<Job> {
         let bytes = Yuv::byte_len(clip.width, clip.height).max(1);
         // The nearest are kept, on both sides alike. Asking for one that has to go
         // again at once would never end.
-        let reach = (BUDGET / bytes).saturating_sub(1) / 2;
+        let reach = (self.budget / bytes).saturating_sub(1) / 2;
         let end = (frame + reach).min(clip.last());
-        let asked = self.asked.as_ref();
-        let coming = |f: &usize| asked.is_some_and(|asked| asked.awaited.contains(f));
         let missing = (frame..=(frame + NEEDED).min(end))
-            .find(|f| !self.kept.contains_key(f) && !self.absent.contains(f) && !coming(f))?;
+            .find(|f| !self.kept.contains_key(f) && !self.absent.contains(f) && !self.awaits(*f))?;
         // Having the next one but not this means moving backwards.
         let backwards = missing == frame && self.kept.contains_key(&(frame + 1));
         let from = if backwards {

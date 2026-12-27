@@ -5,12 +5,16 @@ use super::remarks::Headline;
 use super::shown::Shown;
 use super::speed::Other;
 use super::touch::Drag;
-use crate::model::{Aim, LineBefore, Pictures, Session, for_screen};
+use crate::model::{Aim, Edition, LineBefore, Painted, Pictures, Session, for_screen};
 use eframe::egui::{
     ColorImage, Context, Event, Key, Pos2, Rect, TextureHandle, TextureId, TextureOptions, Vec2,
     vec2,
 };
+use std::time::Duration;
 use tracker_core::geom::Point;
+
+/// Seconds to wait for a changed picture before that is said.
+const SLOW: f64 = 0.4;
 
 #[derive(Default)]
 pub struct Screen {
@@ -24,6 +28,11 @@ pub struct Screen {
     is_early: bool,
     /// Whether the clip has no picture for the frame on show.
     blank: bool,
+    /// Whether that is the video's own picture.
+    edition: Edition,
+    /// Since when a changed picture has been waited for.
+    waits: Option<f64>,
+    is_slow: bool,
     /// Where the keyboard points on the video, in its pixels.
     pub cross: Option<Point>,
     /// What a click on the video meant when it was last drawn.
@@ -99,6 +108,16 @@ impl Screen {
         self.blank
     }
 
+    /// What the picture on show is, whatever has been asked for since.
+    pub fn edition(&self) -> Edition {
+        self.edition
+    }
+
+    /// Whether changing the picture takes so long that it has to be said.
+    pub fn is_slow(&self) -> bool {
+        self.is_slow
+    }
+
     /// The picture, and how much of the video it shows.
     pub fn picture(&self) -> Option<(TextureId, Vec2)> {
         let texture = self.texture.as_ref().filter(|_| !self.blank)?;
@@ -133,8 +152,19 @@ impl Screen {
     /// Show the picture asked for if it is here.
     pub fn update(&mut self, ctx: &Context, session: &Session, pictures: &Pictures) {
         let frame = session.frame();
+        let painting = session.painting(frame);
+        let awaited = matches!(painting, Painted::Awaited);
+        self.watch_wait(ctx, awaited);
+        let edition = match painting {
+            Painted::Not => Edition::Original,
+            Painted::Refused => Edition::Refused,
+            Painted::Ready(_, edition) => edition,
+            // The one before stays, with all that is said of it.
+            Painted::Awaited => return,
+        };
         // One that was thought missing may have come late.
-        if self.is_held || (self.shown == Some(frame) && !self.blank) {
+        let is_there = self.shown == Some(frame) && !self.blank && self.edition == edition;
+        if self.is_held || is_there {
             return;
         }
         // A click is meant for the picture that was there when it was made.
@@ -147,7 +177,11 @@ impl Screen {
             Some(shown) if session.is_following() && shown < frame => shown + 1,
             _ => frame,
         };
-        if let Some(picture) = pictures.latest(after, frame) {
+        let picture = match painting {
+            Painted::Ready(picture, _) => Some(picture),
+            _ => pictures.latest(after, frame),
+        };
+        if let Some(picture) = picture {
             let shown = for_screen(&picture.image);
             let size = [shown.width, shown.height];
             let image = ColorImage::from_rgba_unmultiplied(size, &shown.rgba);
@@ -158,13 +192,27 @@ impl Screen {
                 }
             }
             self.covers = vec2(shown.covers.0 as f32, shown.covers.1 as f32);
-            self.shown = Some(picture.frame);
-            self.place = Shown::default();
+            if self.shown.replace(picture.frame) != Some(picture.frame) || self.blank {
+                self.place = Shown::default();
+            }
             self.blank = false;
+            self.edition = edition;
         } else if pictures.has_none(frame) {
             self.shown = Some(frame);
             self.place = Shown::default();
             self.blank = true;
+            self.edition = edition;
+        }
+    }
+
+    fn watch_wait(&mut self, ctx: &Context, awaited: bool) {
+        let now = ctx.input(|i| i.time);
+        let since = *self.waits.get_or_insert(now);
+        self.is_slow = awaited && now - since >= SLOW;
+        if !awaited {
+            self.waits = None;
+        } else if !self.is_slow {
+            ctx.request_repaint_after(Duration::from_secs_f64(SLOW - (now - since)));
         }
     }
 }

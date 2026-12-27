@@ -12,6 +12,7 @@ use std::sync::Arc;
 /// clear of its trail, but where they overlap its centre is dragged back towards
 /// where it came from.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Trails {
     /// How many frames to show at once, counting the current one, from 2 to 50.
     pub frames: usize,

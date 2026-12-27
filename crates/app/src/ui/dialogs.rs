@@ -342,6 +342,7 @@ fn keys(ui: &mut Ui) {
         ("Enter".into(), "Marking by hand: skip this frame"),
         ("Delete".into(), "Delete the point in this frame"),
         ("Esc".into(), "Stop tracking, or put a tool away"),
+        ("O".into(), "See the original of a changed picture"),
         (format!("{command} T"), "Find a tool"),
         (format!("{command} O"), "Open"),
         (format!("{command} S"), "Save the project"),

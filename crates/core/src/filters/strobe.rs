@@ -12,6 +12,7 @@ use std::sync::Arc;
 /// clear of its other images, but where they overlap its centre is dragged
 /// towards them.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Strobe {
     /// Frames from one flash to the next. Frame 0 is always lit.
     pub every: usize,

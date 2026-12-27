@@ -1,7 +1,7 @@
 //! What a tool can do. Only the first three have to be written.
 
 use super::{Canvas, GraphCanvas};
-use crate::model::{Answer, Estimates, Session};
+use crate::model::{Answer, Effect, Estimates, Session};
 use eframe::egui::Ui;
 use tracker_core::export::Part;
 use tracker_core::geom::Point;
@@ -149,6 +149,15 @@ pub trait Plugin {
     /// of the graph. [`Session::part_of_picture`] makes it. Asked only of the tool that has
     /// the graph.
     fn part_of_picture(&mut self, _session: &Session) -> Option<Part> {
+        None
+    }
+
+    /// What it makes of the picture on show, in use or not. Those of several tools work one
+    /// after another, in the order of their names. The window makes the pictures in the
+    /// background, says that they are changed, and shows the original at a press. Nothing
+    /// but the eye sees them: tracking, tools and saved videos go by the video itself. Asked
+    /// for when the columns are, so keep what takes long.
+    fn effect(&self, _session: &Session) -> Option<Effect> {
         None
     }
 

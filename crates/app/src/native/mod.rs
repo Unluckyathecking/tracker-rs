@@ -8,6 +8,7 @@ mod keeping;
 mod look;
 mod open;
 mod orders;
+mod painter;
 mod quit;
 mod reader;
 mod room;

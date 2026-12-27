@@ -27,18 +27,19 @@ impl Player {
     ///
     /// `fetch` gives the video's own picture for a frame number. It is asked only
     /// for frames not already held. When playing forwards that is one new frame at
-    /// a time; after a jump it may be a run of earlier ones, in rising order.
-    pub fn picture<E: From<FilterError>>(
+    /// a time; after a jump it may be a run of earlier ones, in rising order. It may
+    /// give an `Arc` of a picture that is held elsewhere too.
+    pub fn picture<E: From<FilterError>, P: Into<Arc<Yuv>>>(
         &mut self,
         index: usize,
-        mut fetch: impl FnMut(usize) -> Result<Yuv, E>,
+        mut fetch: impl FnMut(usize) -> Result<P, E>,
     ) -> Result<Arc<Yuv>, E> {
         if index >= self.chain.source().frames {
             return Err(FilterError::NoFrame.into());
         }
         let last = self.chain.stages().len();
         self.held[last].retain(|i, _| *i == index);
-        self.make(last, index, &mut fetch)
+        self.make(last, index, &mut |index| fetch(index).map(Into::into))
     }
 
     /// Frame `index` after the first `depth` filters.
@@ -46,7 +47,7 @@ impl Player {
         &mut self,
         depth: usize,
         index: usize,
-        fetch: &mut dyn FnMut(usize) -> Result<Yuv, E>,
+        fetch: &mut dyn FnMut(usize) -> Result<Arc<Yuv>, E>,
     ) -> Result<Arc<Yuv>, E> {
         if let Some(ready) = self.held[depth].get(&index) {
             return Ok(ready.clone());
@@ -65,14 +66,13 @@ impl Player {
             }
             let before = &self.held[depth - 1];
             let from: Vec<_> = needs.iter().map(|i| before[i].clone()).collect();
-            self.chain.stages()[depth - 1].apply(&from)
+            Arc::new(self.chain.stages()[depth - 1].apply(&from))
         };
-        let made = Arc::new(made);
         self.held[depth].insert(index, made.clone());
         Ok(made)
     }
 
-    fn sized(&self, picture: Yuv) -> Result<Yuv, FilterError> {
+    fn sized(&self, picture: Arc<Yuv>) -> Result<Arc<Yuv>, FilterError> {
         let Clip {
             width: w,
             height: h,
