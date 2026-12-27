@@ -91,6 +91,7 @@ mod column;
 mod energy;
 mod film;
 mod filtering;
+mod forces;
 mod frequencies;
 mod gaps;
 mod gradient;
@@ -123,6 +124,7 @@ pub fn all() -> Vec<Box<dyn Plugin>> {
         Box::<energy::Energy>::default(),
         Box::<film::SaveFilm>::default(),
         Box::<filtering::ChangePicture>::default(),
+        Box::<forces::Forces>::default(),
         Box::<frequencies::Frequencies>::default(),
         Box::<gaps::Gaps>::default(),
         Box::<gradient::Gradient>::default(),

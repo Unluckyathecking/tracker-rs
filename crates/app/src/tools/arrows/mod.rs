@@ -272,7 +272,7 @@ impl Plugin for Arrows {
     }
 
     fn search(&self) -> &'static str {
-        "vector direction speed newton free body diagram"
+        "vector speed newton"
     }
 
     fn why_not(&self, session: &Session) -> Option<String> {
