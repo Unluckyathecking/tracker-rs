@@ -169,7 +169,7 @@ The numbers give the order, not dates. "1" means version 1. Some parts of later 
 | Exporting video with the tracks drawn on it | 1.2 | Partly | An MP4 of the part in use, which most web browsers cannot play. No GIF or pictures yet |
 | Printing, and pictures of any view | 1.2 | No | Same idea |
 | One file holding the clip, the work and handouts | 1.9 | No | With a title, description and keywords |
-| Opening Tracker's files (`.trk`, `.trz`), whole or in part | 1.9 | Partly | With the command `opt-track import`, not in the window. As far as the format is publicly documented |
+| Opening Tracker's files (`.trk`, `.trz`), whole or in part | 1.9 | Partly | Dropped on the window, from the open dialog, or with the command `opt-track import`. As far as the format is publicly documented |
 | Library of clips and projects, with search | 1.9 | No | Local folders and shared online collections, which you can also make |
 | Notes and pages of instructions | 1.9 | No | Shown beside the video |
 | Hiding features for beginners | 1.9 | No | A teacher can save the choice in a project |
