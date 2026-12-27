@@ -419,4 +419,42 @@ mod tests {
             assert_eq!(names.first(), Some(&first), "{search}: {names:?}");
         }
     }
+
+    /// Whoever types a word of another tool is led where they were led before there was
+    /// "Spectrum". Only its own name is its own, and "Frequencies" is still in the list.
+    #[test]
+    fn spectrum_takes_no_word_from_another_tool() {
+        let with = crate::tools::all();
+        let mut without = crate::tools::all();
+        without.retain(|tool| tool.key() != "spectrum");
+        let first = |tools: &[Box<dyn Plugin>], word: &str| {
+            let first = found(tools, word).first().map(|tool| tool.key());
+            first.unwrap_or_else(|| panic!("{word} leads to no tool"))
+        };
+        let mut words = 0;
+        for tool in &without {
+            let text = format!("{} {} {}", tool.name(), tool.search(), tool.about());
+            let text = text.to_lowercase();
+            for word in text.split(|c: char| !c.is_alphanumeric() && c != '-') {
+                if word.is_empty() || word == "spectrum" {
+                    continue;
+                }
+                words += 1;
+                assert_eq!(first(&with, word), first(&without, word), "{word}");
+            }
+        }
+        assert!(words > 200, "{words}");
+        assert_eq!(first(&with, "spectrum"), "spectrum");
+        let all: Vec<_> = found(&with, "spectrum").iter().map(|t| t.key()).collect();
+        assert_eq!(all, ["spectrum", "frequencies"]);
+        for word in [
+            "wavelength",
+            "grating",
+            "spectroscope",
+            "hydrogen",
+            "sodium",
+        ] {
+            assert_eq!(first(&with, word), "spectrum", "{word}");
+        }
+    }
 }

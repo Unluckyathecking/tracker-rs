@@ -58,6 +58,11 @@ impl Question {
                 let put = |desk: &mut Desk, to| desk.save_picture_to(number, to);
                 save(desk, path, format.ending, put)
             }
+            Request::AskWhereToPutToolTable(format, _, number) => {
+                let format = Format::of(&path).unwrap_or(format);
+                let put = |desk: &mut Desk, to| desk.save_tool_table_to(number, to);
+                save(desk, path, format.ending, put)
+            }
             Request::Quit => {}
         }
     }
@@ -130,6 +135,12 @@ impl Dialogs {
                     .set_file_name(format!("{name}.{}", format.ending));
                 self.wait(question, dialog.save_file(), ctx);
             }
+            Request::AskWhereToPutToolTable(format, what, _) => {
+                let dialog = dialog
+                    .add_filter(format.name, &[format.ending])
+                    .set_file_name(format!("{name} {what}.{}", format.ending));
+                self.wait(question, dialog.save_file(), ctx);
+            }
             Request::Quit => self.open = None,
         }
     }
@@ -162,12 +173,16 @@ impl Dialogs {
     }
 }
 
+/// Single pictures that open as a clip of one frame, such as one of a spectrum.
+const PICTURES_TO_OPEN: [&str; 7] = ["png", "jpg", "jpeg", "bmp", "webp", "tif", "tiff"];
+
 /// Which files to offer.
 fn to_open(request: Request) -> (&'static str, Vec<&'static str>) {
     let mut endings = VIDEOS.to_vec();
     if request == Request::AskForAnother {
         return ("Videos", endings);
     }
+    endings.extend(PICTURES_TO_OPEN);
     if request == Request::AskWhatToOpen {
         endings.extend([PROJECT_ENDING, "json"]);
     }

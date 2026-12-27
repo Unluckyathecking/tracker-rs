@@ -6,11 +6,12 @@ use super::screen::Screen;
 use super::theme::palette;
 use super::view::View;
 use super::widgets::handle;
-use eframe::egui::{Color32, Painter, Pos2, Ui};
+use eframe::egui::{Color32, Painter, Pos2, Shape, Stroke, Ui, vec2};
 use std::cell::Cell;
 use std::sync::Arc;
 use tracker_core::geom::Point;
 use tracker_core::image::Yuv;
+use tracker_core::light::Line;
 
 pub struct Canvas<'a> {
     pub(super) ui: &'a Ui,
@@ -89,9 +90,41 @@ impl Canvas<'_> {
         outlined(&self.painter(), ends, width, self.colour());
     }
 
+    /// The edges of what a line is averaged over, if they stand apart from it.
+    pub fn band(&self, line: &Line) {
+        if line.width * f64::from(self.scale()) < 6.0 {
+            return;
+        }
+        let along = line.to - line.from;
+        let aside = Point::new(-along.y, along.x) * (0.5 * line.width / along.length());
+        let corners = [
+            line.from + aside,
+            line.to + aside,
+            line.to - aside,
+            line.from - aside,
+        ];
+        let corners = corners.map(|corner| self.to_screen(corner)).to_vec();
+        let edge = |width, colour| Shape::closed_line(corners.clone(), Stroke::new(width, colour));
+        let painter = self.painter();
+        painter.add(edge(2.5, Color32::from_black_alpha(120)));
+        painter.add(edge(1.0, self.colour()));
+    }
+
+    /// A mark across a line, such as at a peak.
+    pub fn tick(&self, line: &Line, at: Point, colour: Color32) {
+        let along = self.to_screen(line.to) - self.to_screen(line.from);
+        let half = 0.5 * line.width as f32 * self.scale() + 5.0;
+        let aside = vec2(-along.y, along.x).normalized() * half;
+        let at = self.to_screen(at);
+        let ends = [at - aside, at + aside];
+        let painter = self.painter();
+        painter.line_segment(ends, Stroke::new(4.0, Color32::from_black_alpha(170)));
+        painter.line_segment(ends, Stroke::new(2.0, colour));
+    }
+
     /// Text on a dark plate, a little above this place and kept inside the picture.
     pub fn label(&self, at: Point, text: &str) {
-        let above = self.to_screen(at) - eframe::egui::vec2(0.0, 18.0);
+        let above = self.to_screen(at) - vec2(0.0, 18.0);
         plate(&self.painter(), self.view.rect, above, text);
     }
 

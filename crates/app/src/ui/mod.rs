@@ -3,6 +3,7 @@
 //! Each part draws one piece of the model and turns what the user does into calls
 //! on it. Nothing here waits for anything.
 
+mod along;
 mod asking;
 mod brought;
 mod canvas;
@@ -17,6 +18,7 @@ mod keys;
 mod length_line;
 mod lens;
 mod lines;
+mod looker;
 mod looks;
 mod objects;
 mod on_graph;
@@ -44,10 +46,12 @@ mod welcome;
 mod widgets;
 
 // What a tool is, and all that tools may use from here besides `theme`. Keep it small.
+pub use along::{at_limits, choose_colour, choose_width, small_graph, small_graph_height};
 pub use canvas::{Canvas, Grip};
 pub use chart::{is_clear_of_ends, number as number_on_axis, steps};
 pub use dots::points;
 pub use lines::dashed;
+pub use looker::Looker;
 pub use looks::colour as object_colour;
 pub use on_graph::GraphCanvas;
 pub use plugin::{CallBack, GraphLine, Plugin, Touch};

@@ -1,5 +1,7 @@
 use super::*;
+use std::path::Path;
 use tracker_core::export::{FORMATS, PICTURES};
+use tracker_core::table::{Column, Table, Value};
 
 #[test]
 fn a_change_made_while_saving_is_still_unsaved() {
@@ -85,6 +87,7 @@ fn a_name_asked_for_one_clip_is_not_for_the_next() {
         Request::AskWhereToSaveCopy,
         Request::AskWhereToPutTable(&FORMATS[0]),
         Request::AskWhereToPutPicture(&PICTURES[0], 1),
+        Request::AskWhereToPutToolTable(&FORMATS[0], "spectrum", 1),
     ] {
         desk.request(Request::AskWhatToOpen);
         desk.request(request);
@@ -155,4 +158,39 @@ fn a_clip_about_to_go_is_not_saved_by_a_key() {
     desk.save_and_leave();
     desk.exchange(&mut engine, &mut Pictures::default());
     assert_eq!(last_save(&engine), (Path::new("mine.motion"), false));
+}
+
+/// The table is as it was when the button was pressed, and goes by the name that was chosen.
+#[test]
+fn a_table_of_a_tool_is_asked_about_and_written() {
+    let (mut desk, mut engine) = desk_with_clip();
+    let table = |value: f64| {
+        let values = [Value::new(value, None)];
+        Table::new(vec![Column::numbers("Wavelength", "", "nm", values)]).unwrap()
+    };
+    for (value, name, ending) in [(1.0, "a.csv", "csv"), (2.0, "b.xlsx", "xlsx")] {
+        let session = desk.session_mut().unwrap();
+        session.save_tool_table("spectrum", table(value));
+        desk.exchange(&mut engine, &mut Pictures::default());
+        let asked = desk.take_requests();
+        let [Request::AskWhereToPutToolTable(_, "spectrum", number)] = asked[..] else {
+            panic!("{asked:?}");
+        };
+        desk.save_tool_table_to(number, name.into());
+        // It has its file, and is not written a second time.
+        desk.save_tool_table_to(number, "again.csv".into());
+        desk.exchange(&mut engine, &mut Pictures::default());
+        let Some(Job::SaveTable { table: saved, to }) = engine.jobs.last() else {
+            panic!("{:?}", engine.jobs.last());
+        };
+        assert_eq!(
+            (to.as_path(), saved.format.ending),
+            (Path::new(name), ending)
+        );
+        assert_eq!(saved.table, table(value));
+        assert!(!desk.may_quit());
+        engine.news.push_back(News::TableSaved(to.clone()));
+        desk.exchange(&mut engine, &mut Pictures::default());
+        assert!(desk.may_quit());
+    }
 }

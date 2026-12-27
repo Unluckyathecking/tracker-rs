@@ -10,15 +10,9 @@ pub const KEY: &str = "brightness";
 /// Of each kind. More would hide the picture.
 const MOST: usize = 8;
 
-/// Shorter than this, in pixels, a line is a slip and has nothing to read.
-const SHORTEST: f64 = 2.0;
-
 /// The least width and height of a region. Any smaller, an ellipse could lie between the
 /// middles of the pixels and hold none.
 const SMALLEST: f64 = 2.0;
-
-/// How wide a new line is, in pixels. Averaging over a few takes away much of the noise.
-const WIDTH: f64 = 5.0;
 
 /// A line to read along. Brightness is averaged across its width.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
@@ -112,9 +106,7 @@ impl Marks {
         let marks: Self = session.part(KEY)?;
         let (w, h) = size(session);
         let inside = |p: Point| (0.0..=w).contains(&p.x) && (0.0..=h).contains(&p.y);
-        let widths = 1.0..=widest(session);
-        let line =
-            |line: &Strip| inside(line.from) && inside(line.to) && widths.contains(&line.width);
+        let line = |line: &Strip| line.line().is_on_picture(picture(session));
         let region = |r: &Patch| inside(r.a) && inside(r.b) && r.is_large_enough();
         let is_right = are_in_order(marks.lines.iter().map(|line| line.number))
             && are_in_order(marks.regions.iter().map(|region| region.number))
@@ -133,13 +125,12 @@ impl Marks {
     /// Put another line on the picture. A slip is passed over.
     pub fn add_line(session: &mut Session, from: Point, to: Point) -> Result<Option<Item>, String> {
         let mut marks = Self::of(session)?;
-        let (from, to) = (on_picture(session, from), on_picture(session, to));
-        if from.distance(to) < SHORTEST {
+        let Some(line) = Line::drawn(from, to, Line::USUAL_WIDTH, picture(session)) else {
             return Ok(None);
-        }
+        };
         let number = next(marks.lines.iter().map(|line| line.number))
             .ok_or("There is no room for more lines. Delete one first.")?;
-        let width = WIDTH.min(widest(session));
+        let Line { from, to, width } = line;
         marks.lines.push(Strip {
             number,
             from,
@@ -188,14 +179,20 @@ impl Marks {
     /// While an end is dragged. Call [`Session::settle`] after it. An end that would leave
     /// nothing of the line stays where it is.
     pub fn move_line(session: &mut Session, moved: Strip) -> Result<(), String> {
-        let (from, to) = (
-            on_picture(session, moved.from),
-            on_picture(session, moved.to),
-        );
-        if from.distance(to) < SHORTEST {
+        let Some(line) = Line::drawn(moved.from, moved.to, moved.width, picture(session)) else {
             return Ok(());
-        }
-        Self::change_line(session, "moving a line", Strip { from, to, ..moved })
+        };
+        let Line { from, to, width } = line;
+        Self::change_line(
+            session,
+            "moving a line",
+            Strip {
+                from,
+                to,
+                width,
+                ..moved
+            },
+        )
     }
 
     /// While the width is dragged. Call [`Session::settle`] after it.
@@ -255,14 +252,17 @@ fn next(numbers: impl Iterator<Item = u32>) -> Option<u32> {
     last.checked_add(1).filter(|_| numbers.len() < MOST)
 }
 
+fn picture(session: &Session) -> (usize, usize) {
+    (session.clip.width, session.clip.height)
+}
+
 fn size(session: &Session) -> (f64, f64) {
     (session.clip.width as f64, session.clip.height as f64)
 }
 
 /// The most that a line's brightness can be averaged over, in pixels.
 pub fn widest(session: &Session) -> f64 {
-    let (w, h) = size(session);
-    w.min(h).max(1.0)
+    Line::widest(picture(session))
 }
 
 /// A place at the very edge of the screen's picture can be a hair outside.
@@ -276,41 +276,11 @@ pub fn encoding(session: &Session) -> Encoding {
     Encoding::usual(session.clip.width, session.clip.height)
 }
 
-pub const COLOURS: [Channel; 4] = [
-    Channel::Overall,
-    Channel::Red,
-    Channel::Green,
-    Channel::Blue,
-];
-
-pub fn colour_name(colour: Channel) -> &'static str {
-    match colour {
-        Channel::Overall => "All colours",
-        Channel::Red => "Red",
-        Channel::Green => "Green",
-        Channel::Blue => "Blue",
-    }
-}
-
-/// As on the axis of a graph.
-pub fn quantity(colour: Channel) -> &'static str {
-    match colour {
-        Channel::Overall => "Brightness",
-        Channel::Red => "Brightness of red",
-        Channel::Green => "Brightness of green",
-        Channel::Blue => "Brightness of blue",
-    }
-}
-
 /// Seconds on the clock of the graph and the table.
 pub fn time(session: &Session, frame: usize) -> f64 {
     let project = session.project();
     (session.clip.time(frame) - project.zero().time) * project.time_scale()
 }
-
-/// What the numbers mean and what they do not.
-pub const MEANING: &str = "Brightness is the number stored in the video, from 0 (black) to 255 \
-    (white). It is not in proportion to the light: twice the light does not give twice the number.";
 
 /// Whatever is compared between frames depends on this.
 pub const EXPOSURE: &str = "A camera that adjusts its exposure by itself changes the brightness \

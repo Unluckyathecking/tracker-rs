@@ -2,10 +2,10 @@
 //! keeps in the project, its columns, and its work in the background.
 
 use super::{Estimates, Session};
-use crate::model::{Answer, Job, Work};
+use crate::model::{Answer, Job, TableToSave, Work};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
-use tracker_core::export;
+use tracker_core::export::{self, FORMATS, Origin};
 use tracker_core::table::{Cells, Column, Decimal, Table};
 
 /// Said if a tool tries to change something while points are arriving.
@@ -24,6 +24,8 @@ pub(super) struct Tools {
     /// Whose work is being done in the background.
     working: Option<&'static str>,
     answers: Vec<(&'static str, Result<Answer, String>)>,
+    /// A table to ask a name for, and what it is of.
+    to_save: Option<(&'static str, Box<TableToSave>)>,
 }
 
 impl Session {
@@ -84,6 +86,30 @@ impl Session {
         let mut done = Ok(());
         self.adjust(label, |project| done = project.set_part(key, part));
         done
+    }
+
+    /// Save a table that a tool made, one whose rows are not those of the points. The user is
+    /// asked for a name. `what` goes into the one to begin with, after that of the clip.
+    pub fn save_tool_table(&mut self, what: &'static str, table: Table) {
+        // What a project says of these two is about points.
+        let origin = Origin {
+            scale: "Not used for this table".into(),
+            smoothing: "Not used for this table".into(),
+            ..Origin::of(self.project())
+        };
+        let format = &FORMATS[0];
+        self.tools.to_save = Some((
+            what,
+            Box::new(TableToSave {
+                format,
+                table,
+                origin,
+            }),
+        ));
+    }
+
+    pub(in crate::model) fn take_tool_table(&mut self) -> Option<(&'static str, Box<TableToSave>)> {
+        self.tools.to_save.take()
     }
 
     /// The columns that the tools add, with an entry for each row of

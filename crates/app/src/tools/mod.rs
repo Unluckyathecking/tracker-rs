@@ -99,6 +99,7 @@ mod own_curve;
 mod predict;
 mod protractor;
 mod repeats;
+mod spectrum;
 mod statistics;
 mod table;
 mod tape;
@@ -131,6 +132,7 @@ pub fn all() -> Vec<Box<dyn Plugin>> {
         Box::<own_curve::OwnCurve>::default(),
         Box::<protractor::Protractor>::default(),
         Box::<repeats::RepeatRuns>::default(),
+        Box::<spectrum::SpectrumTool>::default(),
         Box::<statistics::Statistics>::default(),
         Box::<table::DataTable>::default(),
         Box::<tape::TapeMeasure>::default(),
