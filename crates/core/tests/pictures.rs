@@ -537,7 +537,7 @@ fn times_of_day_in_names_are_not_taken_for_numbers_of_pictures() {
     let folder = Folder::new("times of day");
     let put = |time: u32| folder.put(&format!("IMG_20240101_{time}.png"), &png(90, SIZE));
     let files = [120_057, 120_058, 120_059, 120_100].map(put);
-    let whole = offer(&[folder.0.clone()]);
+    let whole = offer(std::slice::from_ref(&folder.0));
     let why = whole.runs[0].problem.as_ref().unwrap();
     assert!(why.contains("times of day"), "{why}");
     // Within a minute there is no harm, but across two there is.
@@ -575,7 +575,7 @@ fn trials_are_offered_apart_and_together() {
     let two = offer(&[1, 2].map(|i| folder.0.join(format!("trial1_{i}.png"))));
     assert_eq!(two.runs.len(), 1);
     assert_eq!(names(&two.runs[0].files), apart);
-    let all = offer(&[folder.0.clone()]);
+    let all = offer(std::slice::from_ref(&folder.0));
     assert_eq!(names(&all.runs[0].files), apart);
     assert!(all.notes.is_empty(), "{:?}", all.notes);
 }
@@ -632,7 +632,7 @@ fn a_project_can_do_without_a_picture_that_is_gone() {
     for n in 1..=5 {
         folder.put(&format!("a{n:02}.png"), &png(40 * n, SIZE));
     }
-    let video = open(&offer(&[folder.0.clone()]).runs[0].files).unwrap();
+    let video = open(&offer(std::slice::from_ref(&folder.0)).runs[0].files).unwrap();
     let project = Project::of(&video);
     // Also the first, which the project is named after.
     for gone in ["a01.png", "a03.png"] {

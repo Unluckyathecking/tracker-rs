@@ -52,10 +52,10 @@ pub fn show(ui: &mut Ui, desk: &mut Desk, offer: &Offer) -> bool {
         {
             chosen = Some(run);
         }
-        if let Some(few) = &offer.chosen {
-            if button(ui, few, &only(few)) {
-                chosen = Some(few);
-            }
+        if let Some(few) = &offer.chosen
+            && button(ui, few, &only(few))
+        {
+            chosen = Some(few);
         }
         ui.button("Cancel").clicked()
     });

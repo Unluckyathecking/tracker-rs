@@ -3,8 +3,8 @@
 use super::write::write_whole;
 use super::{Project, check, room};
 #[cfg(not(target_arch = "wasm32"))]
-#[cfg(not(target_arch = "wasm32"))]
 use crate::sequence::Numbered;
+#[cfg(not(target_arch = "wasm32"))]
 use crate::video::{VideoError, find_pictures, find_some_pictures};
 use serde::{Deserialize, Serialize};
 use std::fs::{self, File};
