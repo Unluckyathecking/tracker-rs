@@ -36,7 +36,7 @@ const SIZES: [Vec2; 3] = [SMALLEST, LAPTOP_AT_200, LAPTOP];
 /// Find it by what it does and not by its name.
 fn take_tool(person: &mut Person<'_>) {
     person.press_with(Modifiers::COMMAND, Key::T);
-    person.type_text("brightness");
+    person.type_text("contrast");
     person.press(Key::Enter);
     assert_eq!(person.session().in_hand(), Some("filtering"));
 }

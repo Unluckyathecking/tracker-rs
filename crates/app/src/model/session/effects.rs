@@ -130,7 +130,14 @@ mod tests {
         let (width, height) = (session.clip.width, session.clip.height);
         let data = vec![0; Yuv::byte_len(width, height)];
         let image = Yuv::new(width, height, data).unwrap();
-        session.painted(request, Picture { frame, image }, false);
+        session.painted(
+            request,
+            Picture {
+                frame,
+                image: image.into(),
+            },
+            false,
+        );
     }
 
     fn edition(session: &Session, frame: usize) -> Option<Edition> {
@@ -299,7 +306,14 @@ mod tests {
         session.set_effects(effect(1));
         let (request, frame, _) = asked(&mut session).unwrap();
         let image = Yuv::new(2, 2, vec![0; 6]).unwrap();
-        session.painted(request, Picture { frame, image }, true);
+        session.painted(
+            request,
+            Picture {
+                frame,
+                image: image.into(),
+            },
+            true,
+        );
         assert_eq!(edition(&session, frame), Some(Edition::WithGaps(1)));
         session.set_effects(effect(2));
         let (request, _, _) = asked(&mut session).unwrap();

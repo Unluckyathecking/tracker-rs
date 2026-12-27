@@ -43,7 +43,7 @@ Checked on 27 December 2026. "Done" means that a test covers it and it was seen 
 | Apps for Windows and macOS | Partly | Packed and started by automatic tests. Not signed, not tried by a person |
 | Command line, and use from Rust | Done | |
 
-Also there already, some of it planned for later releases: the protractor, statistics, energy, calculated columns, gaps, a video with the track, averages of repeated runs, a guide through three school practicals, motion models, your own curves, a graph of any quantity against any other, the frequencies in a motion, and opening Tracker's files, in the window or with `opt-track import`.
+Also there already, some of it planned for later releases: the protractor, statistics, energy, calculated columns, gaps, a video with the track, averages of repeated runs, a guide through three school practicals, motion models, your own curves, a graph of any quantity against any other, the frequencies in a motion, brightness along a line and in a region, filters for the picture on show, and opening Tracker's files, in the window or with `opt-track import`.
 
 ### Before a release
 
@@ -67,8 +67,8 @@ The aim is to do everything Tracker can. [FEATURES.md](FEATURES.md) lists each p
 2. The rest of the small, common tools: more choices for exports, a packaged Linux app.
 3. The rest of motion models, then centre of mass, then vectors and sums.
 4. Moving cameras, then many objects at once.
-5. Video filters, then image sequences and webcam.
-6. Line profiles, then spectroscopy.
+5. Tracking through video filters, then image sequences and webcam.
+6. Spectroscopy.
 7. The library, lesson pages and languages.
 
 A browser version is planned too. It comes after the desktop release, and has no number yet. It will not open to students until marking by hand works there.

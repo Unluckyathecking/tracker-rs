@@ -136,6 +136,30 @@ fn a_line_across_fringes_gives_their_distance_and_is_undone_and_left() {
     }
 }
 
+/// Turned to negative, the line would have 9 peaks between its ends.
+#[test]
+fn a_changed_picture_is_not_what_is_measured() {
+    let folder = tempfile::tempdir().unwrap();
+    let mut person = open(LAPTOP, folder.path());
+    person.click("Tools");
+    person.type_text("negative");
+    person.press(Key::Enter);
+    person.click("Add a filter");
+    person.click("Negative");
+    person.wait("the changed picture", |p| p.sees("Changed picture"));
+    take_brightness(&mut person);
+    person.drag_on_video(LINE.0, LINE.1);
+    let told = spacing(&mut person);
+    assert!((number(&told) - EACH).abs() < 0.1, "{told}");
+    assert!(person.sees("From 10 peaks"), "{:?}", texts(&person));
+    // In another frame too, whose changed picture comes later than the original.
+    let desk = &mut person.window.state_mut().desk;
+    desk.session_mut().unwrap().show(9);
+    person.wait("the next picture", |p| {
+        p.sees("Changed picture") && p.sees("From 10 peaks")
+    });
+}
+
 #[test]
 fn a_lamp_is_followed_through_the_clip() {
     let folder = tempfile::tempdir().unwrap();

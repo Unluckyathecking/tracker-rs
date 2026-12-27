@@ -103,10 +103,12 @@ impl Painter {
             // Clicks would be about another place in one of another size.
             let is_right = |made: &Made| (made.picture.width, made.picture.height) == size;
             if let Some(made) = made.ok().filter(is_right) {
-                let image = Arc::unwrap_or_clone(made.picture);
                 tell.tell(News::Painted {
                     request: order.request,
-                    picture: Picture { frame, image },
+                    picture: Picture {
+                        frame,
+                        image: made.picture,
+                    },
                     has_gaps: made.has_gaps,
                 });
             }
@@ -292,7 +294,7 @@ mod tests {
     }
 
     /// The frames in the order in which they came, with their pictures, for each request.
-    fn paint(painter: Painter, orders: &[(Effect, [usize; 3])]) -> Vec<Vec<(usize, Yuv)>> {
+    fn paint(painter: Painter, orders: &[(Effect, [usize; 3])]) -> Vec<Vec<(usize, Arc<Yuv>)>> {
         let (send, receive) = channel();
         let (out, inbox) = channel::<Message>();
         // Each has a turn of its own, so none takes the place of another.
@@ -354,7 +356,7 @@ mod tests {
             frames.sort_unstable();
             assert_eq!(frames, (*from..=*to).collect::<Vec<_>>());
             for (frame, picture) in told {
-                assert!(*picture == own[frame.saturating_sub(back)], "{frame}");
+                assert!(**picture == own[frame.saturating_sub(back)], "{frame}");
             }
         }
     }
