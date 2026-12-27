@@ -1,10 +1,10 @@
 //! The motion of a model for the times of the clip, and how far it is from the points.
 
-use super::model::{Made, corners, metres, other_unit, place_of, start_at};
+use super::model::{Made, corners, metres, other_unit, place_of};
 use crate::model::{Kind, Session, Way};
-use tracker_core::analysis::Row;
+use tracker_core::analysis::{Analysis, Row, Shift};
 use tracker_core::geom::Point;
-use tracker_core::predict::{Apart, Case, Model, Moment, Motion, Pair, apart};
+use tracker_core::predict::{Apart, Case, Model, Moment, Motion, Pair, Start, apart};
 
 /// Even times to draw the model at, besides those of the points.
 const PIECES: usize = 300;
@@ -29,8 +29,12 @@ pub struct Work {
     /// Points after the model has stopped.
     pub after: usize,
     /// How far the ± of the start alone can move the end of the model, if the start is
-    /// that of a point.
+    /// that of a point and there is time to tell.
     pub reach: Option<f64>,
+    /// It starts from a point, so that the ± of the start counts too.
+    pub is_from_point: bool,
+    /// Its numbers mean something else now; see [`Made::is_stale`].
+    pub is_stale: bool,
     /// The ± of a usual point.
     pub half: Option<f64>,
 }
@@ -56,13 +60,22 @@ impl Work {
         };
         let times = times(rows, made.start.time);
         let motion = model.run(&case, &times);
+        let errors = Errors::of(
+            session.analysis(),
+            (&model, &case, &motion),
+            made.source(rows),
+        );
         let mut pairs = Vec::new();
-        for row in rows {
-            let time = row.state.time;
-            let at = motion.moments.binary_search_by(|m| m.time.total_cmp(&time));
-            if let (Ok(k), Some(point)) = (at, place_of(session, row)) {
-                let model = motion.moments[k].place;
-                pairs.push((row.frame, time, Pair { point, model }));
+        for (row, at) in rows.iter().enumerate() {
+            let time = at.state.time;
+            let k = motion.moments.binary_search_by(|m| m.time.total_cmp(&time));
+            if let (Ok(k), Some(point)) = (k, place_of(session, at)) {
+                let pair = Pair {
+                    point,
+                    model: motion.moments[k].place,
+                    sigma: errors.as_ref().and_then(|errors| errors.apart(row, k)),
+                };
+                pairs.push((at.frame, time, pair));
             }
         }
         let before = rows.partition_point(|row| row.state.time < made.start.time);
@@ -79,7 +92,9 @@ impl Work {
             before,
             after: (rows.len() - before).saturating_sub(pairs.len()),
             pairs,
-            reach: reach(session, &model, &case, &motion),
+            reach: errors.and_then(|errors| errors.reach(motion.moments.len())),
+            is_from_point: made.source(rows).is_some(),
+            is_stale: made.is_stale(session),
             half: halves.get(halves.len() / 2).copied(),
             motion,
             made,
@@ -152,30 +167,133 @@ fn between(a: &Moment, b: &Moment, time: f64) -> Point {
     straight + bend * (h * s * (1.0 - s))
 }
 
-/// Move each number of the start by its ±, and see where the model ends.
-fn reach(session: &Session, model: &Model, case: &Case, motion: &Motion) -> Option<f64> {
-    let rows = &session.analysis().rows;
-    let row = rows.iter().find(|row| start_at(row) == Some(case.start))?;
-    let end = motion.moments.last()?;
-    if motion.stopped.is_some() || motion.work > LIGHT {
-        return None;
+/// What can put the model and the points apart if the model is right.
+struct Errors<'a> {
+    analysis: &'a Analysis,
+    /// See [`Analysis::shared_errors`].
+    shared: Vec<Vec<Shift>>,
+    from: Option<Source>,
+}
+
+/// The point that the model starts from.
+struct Source {
+    row: usize,
+    /// How far the model moves at each of its times, for each number of the start: its
+    /// place across and up, and its speed across and up.
+    turns: [Vec<Point>; 4],
+}
+
+impl Source {
+    /// How far the model is off at one of its times if the start is.
+    fn moved(&self, start: Shift, moment: usize) -> Option<Point> {
+        let parts = start.0.iter().zip(&self.turns);
+        let mut parts = parts.filter(|(by, _)| **by != 0.0);
+        parts.try_fold(Point::default(), |sum, (by, turn)| {
+            Some(sum + *turn.get(moment)? * *by)
+        })
     }
-    let (place, velocity) = (row.state.position, row.state.velocity?);
-    let halves = [place.x, place.y, velocity.x, velocity.y].map(|m| HALF * m.sigma);
-    let mut squares = 0.0;
-    for (k, half) in halves.into_iter().enumerate() {
-        let mut moved = case.clone();
-        let start = &mut moved.start;
-        let number = match k {
-            0 => &mut start.place.x,
-            1 => &mut start.place.y,
-            2 => &mut start.velocity.x,
-            _ => &mut start.velocity.y,
+}
+
+impl<'a> Errors<'a> {
+    /// Nothing if it cannot be told, or not in time.
+    fn of(
+        analysis: &'a Analysis,
+        (model, case, motion): (&Model, &Case, &Motion),
+        source: Option<&Row>,
+    ) -> Option<Self> {
+        let shared = analysis.shared_errors()?;
+        let Some(source) = source else {
+            return Some(Self {
+                analysis,
+                shared,
+                from: None,
+            });
         };
-        *number += half;
-        let ended = model.run(&moved, &[case.start.time, end.time]);
-        let to = ended.moments.last().filter(|m| m.time == end.time)?;
-        squares += to.place.distance(end.place).powi(2);
+        if motion.work > LIGHT {
+            return None;
+        }
+        let row = analysis.rows.iter().position(|row| row == source)?;
+        let own = analysis.own_error(source);
+        let times: Vec<f64> = motion.moments.iter().map(|m| m.time).collect();
+        let turn = |k: usize| {
+            // Moved by its whole error, in case the motion is not in proportion to it.
+            let errors = shared.iter().map(|shifts| shifts[row]).chain([own]);
+            let by = errors.map(|e| e.0[k].powi(2)).sum::<f64>().sqrt();
+            if by == 0.0 {
+                return Vec::new();
+            }
+            let mut moved = case.clone();
+            let Start {
+                place, velocity, ..
+            } = &mut moved.start;
+            *[&mut place.x, &mut place.y, &mut velocity.x, &mut velocity.y][k] += by;
+            // If this one stops sooner, nothing is known about the times after that.
+            let moved = model.run(&moved, &times).moments;
+            let pairs = moved.iter().zip(&motion.moments);
+            pairs
+                .map(|(a, b)| (a.place - b.place) * by.recip())
+                .collect()
+        };
+        let turns = std::array::from_fn(turn);
+        Some(Self {
+            analysis,
+            shared,
+            from: Some(Source { row, turns }),
+        })
     }
-    Some(squares.sqrt()).filter(|reach| *reach > 0.0)
+
+    /// The standard uncertainty of how far the model is from a point.
+    fn apart(&self, row: usize, moment: usize) -> Option<[f64; 2]> {
+        let place = |shift: Shift| Point::new(shift.0[0], shift.0[1]);
+        let mut parts = apiece(self.analysis.own_error(&self.analysis.rows[row]))[..2]
+            .iter()
+            .map(|own| place(*own))
+            .collect::<Vec<_>>();
+        match &self.from {
+            // It cannot miss that one.
+            Some(from) if from.row == row => return Some([0.0; 2]),
+            Some(from) => {
+                parts.extend(self.of_start(from, moment)?);
+                for shifts in &self.shared {
+                    parts.push(from.moved(shifts[from.row], moment)? - place(shifts[row]));
+                }
+            }
+            None => parts.extend(self.shared.iter().map(|shifts| place(shifts[row]))),
+        }
+        Some(sizes(&parts))
+    }
+
+    /// What each error that only the start has does to the model.
+    fn of_start(&self, from: &Source, moment: usize) -> Option<Vec<Point>> {
+        let own = self.analysis.own_error(&self.analysis.rows[from.row]);
+        let own = apiece(own).into_iter();
+        own.map(|only| from.moved(only, moment)).collect()
+    }
+
+    /// How far the whole ± of the start moves the end of the model.
+    fn reach(&self, moments: usize) -> Option<f64> {
+        let from = self.from.as_ref()?;
+        let end = moments.checked_sub(1)?;
+        let mut parts = self.of_start(from, end)?;
+        for shifts in &self.shared {
+            parts.push(from.moved(shifts[from.row], end)?);
+        }
+        let [x, y] = sizes(&parts);
+        Some(HALF * x.hypot(y)).filter(|reach| *reach > 0.0)
+    }
+}
+
+/// Errors that have nothing to do with each other, one by one.
+fn apiece(errors: Shift) -> [Shift; 4] {
+    std::array::from_fn(|k| {
+        let mut only = Shift::default();
+        only.0[k] = errors.0[k];
+        only
+    })
+}
+
+/// How large separate errors are together, across and up.
+fn sizes(parts: &[Point]) -> [f64; 2] {
+    let along = |of: fn(&Point) -> f64| parts.iter().map(|p| of(p).powi(2)).sum::<f64>().sqrt();
+    [along(|p| p.x), along(|p| p.y)]
 }

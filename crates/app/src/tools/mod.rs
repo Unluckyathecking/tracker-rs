@@ -89,7 +89,7 @@ mod statistics;
 mod table;
 mod tape;
 
-pub use crate::ui::{Canvas, GraphCanvas, GraphLine, Grip, Plugin, Touch};
+pub use crate::ui::{Canvas, GraphCanvas, GraphLine, Grip, Plugin, Touch, dashed};
 
 /// Every tool, new for each clip. The window sorts them by name.
 pub fn all() -> Vec<Box<dyn Plugin>> {

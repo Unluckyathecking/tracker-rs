@@ -44,7 +44,77 @@ pub struct Made {
     /// Along x and along y.
     pub formulas: [String; 2],
     pub numbers: Vec<Number>,
+    pub begin: Begin,
+    /// As last worked out, or as typed.
     pub start: Start,
+    /// What the numbers count from.
+    pub axes: Axes,
+}
+
+/// Where the start comes from.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Begin {
+    /// The first point that has a speed.
+    First,
+    /// The point in this frame.
+    Frame(usize),
+    Typed,
+}
+
+/// How places in the picture became the numbers that somebody saw while typing.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Axes {
+    /// Seconds of the file.
+    zero_time: f64,
+    /// Real seconds for each of the file.
+    time_scale: f64,
+    /// In pixels.
+    zero: Point,
+    /// Where the pixels to the right of it, above it and both are in the unit of length.
+    beside: [Point; 3],
+}
+
+impl Axes {
+    /// Far enough to see the scale and the angle, and near enough to be in any picture.
+    const APART: f64 = 100.0;
+
+    fn of(session: &Session) -> Self {
+        let project = session.project();
+        let zero = project.zero();
+        let beside = [(1.0, 0.0), (0.0, -1.0), (1.0, -1.0)].map(|(x, y)| {
+            let pixel = zero.place + Point::new(x, y) * Self::APART;
+            let place = project
+                .mapping()
+                .ok()
+                .map(|mapping| mapping.to_world(pixel));
+            // Nothing else can be kept in a project.
+            place.filter(|at| at.is_finite()).unwrap_or_default()
+        });
+        Self {
+            zero_time: zero.time,
+            time_scale: project.time_scale(),
+            zero: zero.place,
+            beside,
+        }
+    }
+
+    fn values(&self) -> impl Iterator<Item = f64> {
+        let places = [self.zero].into_iter().chain(self.beside);
+        let places = places.flat_map(|at| [at.x, at.y]);
+        places.chain([self.zero_time, self.time_scale])
+    }
+
+    fn is_like(&self, other: &Self) -> bool {
+        let size = self.beside[2].length();
+        let is_near = |a: Point, b: Point| a.distance(b) <= 1e-9 * size;
+        let beside = self.beside.iter().zip(other.beside);
+        (self.zero_time - other.zero_time).abs() < 1e-9
+            && (self.time_scale / other.time_scale - 1.0).abs() < 1e-9
+            && self.zero.distance(other.zero) < 1e-6
+            && beside.into_iter().all(|(a, b)| is_near(*a, b))
+    }
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -62,6 +132,40 @@ impl Made {
             && self.lengths_in.chars().nth(LONGEST_LENGTHS_IN).is_none()
             && self.numbers.len() <= tracker_core::predict::MOST_NUMBERS
             && numbers.chain(self.start.values()).all(is_right)
+            && self.axes.values().all(|value| value.is_finite())
+    }
+
+    /// Whether the formulas are ones that this tool wrote.
+    fn is_offered(&self) -> bool {
+        self.ready().is_some() || given(self.law) == self.texts()
+    }
+
+    /// Formulas of ours that are only right with y straight up.
+    pub fn needs_y_up(&self) -> bool {
+        self.is_offered() && self.value(GRAVITY).is_some()
+    }
+
+    /// The point that it starts from, if it does and that is still there.
+    pub fn source<'a>(&self, rows: &'a [Row]) -> Option<&'a Row> {
+        let has_speed = |row: &&Row| start_at(row).is_some();
+        let mut rows = rows.iter().filter(has_speed);
+        match self.begin {
+            Begin::First => rows.next(),
+            Begin::Frame(frame) => rows.find(|row| row.frame == frame),
+            Begin::Typed => None,
+        }
+    }
+
+    /// Whether numbers in it were typed or chosen while places or times counted otherwise,
+    /// so that they now mean something else.
+    pub fn is_stale(&self, session: &Session) -> bool {
+        let is_anywhere = |number: &Number| {
+            [GRAVITY, tracker_core::predict::MASS].contains(&number.name.as_str())
+        };
+        let follows = self.source(&session.analysis().rows).is_some()
+            && self.is_offered()
+            && self.numbers.iter().all(is_anywhere);
+        !follows && !self.axes.is_like(&Axes::of(session))
     }
 
     pub fn texts(&self) -> [&str; 2] {
@@ -145,11 +249,18 @@ impl Models {
     }
 }
 
-/// The model of the chosen object.
+/// The model of the chosen object. A start at a point is where that point is now.
 pub fn made(session: &Session) -> Option<Made> {
     let object = session.chosen_object().number;
     let models = Models::of(session).ok()?;
-    models.all.into_iter().find(|made| made.object == object)
+    let mut made = models.all.into_iter().find(|made| made.object == object)?;
+    // In another unit it isn't drawn, and its numbers should all stay in the old one.
+    if other_unit(session, &made).is_none()
+        && let Some(start) = made.source(&session.analysis().rows).and_then(start_at)
+    {
+        made.start = start;
+    }
+    Some(made)
 }
 
 /// Metres in the project's unit of length, or why there can be no model.
@@ -190,10 +301,17 @@ pub fn other_unit(session: &Session, made: &Made) -> Option<String> {
 /// Change the model of the chosen object. Nothing instead of one takes it away.
 fn change(
     session: &mut Session,
-    made: Option<Made>,
+    mut made: Option<Made>,
     save: fn(&mut Session, &Models) -> Result<(), String>,
 ) -> Result<(), String> {
     let mut models = Models::of(session)?;
+    let was_stale = self::made(session).is_some_and(|old| old.is_stale(session));
+    if let Some(made) = &mut made
+        // Changing one number doesn't make the others right.
+        && !(was_stale && made.is_stale(session))
+    {
+        made.axes = Axes::of(session);
+    }
     let object = session.chosen_object().number;
     let place = models.all.iter().position(|made| made.object == object);
     match (place, made) {
@@ -257,7 +375,25 @@ pub fn set_start(session: &mut Session, frame: Option<usize>) -> Result<(), Stri
         return Ok(());
     };
     let start = start_from(session, frame)?;
-    set(session, Some(Made { start, ..made }))
+    let begin = frame.map_or(Begin::First, Begin::Frame);
+    set(
+        session,
+        Some(Made {
+            begin,
+            start,
+            ..made
+        }),
+    )
+}
+
+/// The user says that the numbers are right as they are, wherever places now count from.
+pub fn keep_numbers(session: &mut Session) -> Result<(), String> {
+    let axes = Axes::of(session);
+    let mut models = Models::of(session)?;
+    let object = session.chosen_object().number;
+    let of_object = models.all.iter_mut().filter(|made| made.object == object);
+    of_object.for_each(|made| made.axes = axes);
+    session.set_part(KEY, LABEL, &models)
 }
 
 /// The corners of the box round all points.
@@ -279,9 +415,9 @@ pub fn choose(session: &mut Session, ready: &Ready) -> Result<(), String> {
     let metres = metres(session)?;
     // Its numbers would mean something else in another unit.
     let old = made(session).filter(|made| other_unit(session, made).is_none());
-    let start = match &old {
-        Some(old) => old.start,
-        None => start_from(session, None)?,
+    let (begin, start) = match &old {
+        Some(old) => (old.begin, old.start),
+        None => (Begin::First, start_from(session, None)?),
     };
     let (low, high) = corners(&session.analysis().rows).ok_or("There are no points yet.")?;
     let given = Given {
@@ -308,19 +444,25 @@ pub fn choose(session: &mut Session, ready: &Ready) -> Result<(), String> {
         law: ready.law,
         formulas: ready.formulas.map(str::to_owned),
         numbers: numbers.collect(),
+        begin,
         start,
+        // A typed start stays as old as it was.
+        axes: old.map_or_else(|| Axes::of(session), |old| old.axes),
     };
     set(session, Some(made))
 }
 
 /// The same throw to begin with, in formulas for something else.
 pub fn give(session: &mut Session, law: Law) -> Result<(), String> {
-    let formulas = match law {
+    write(session, law, given(law)).map_err(|wrong| wrong.why)
+}
+
+fn given(law: Law) -> [&'static str; 2] {
+    match law {
         Law::Place => READY[2].formulas,
         Law::Acceleration => ["0", "-g"],
         Law::Force => ["0", "-m*g"],
-    };
-    write(session, law, formulas).map_err(|wrong| wrong.why)
+    }
 }
 
 /// Take these formulas for the chosen object.

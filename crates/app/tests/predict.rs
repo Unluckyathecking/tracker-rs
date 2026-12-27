@@ -14,7 +14,7 @@ use tracker_core::geom::Point;
 
 const SIZES: [Vec2; 3] = [SMALLEST, LAPTOP_AT_200, LAPTOP];
 const FITS: &str = "That does not prove the model";
-const MISSES: &str = "That is more than the ± can explain";
+const MISSES: &str = "which is more than the ± can explain";
 
 fn take_model(person: &mut Person<'_>) {
     person.press_with(Modifiers::COMMAND, Key::T);
@@ -125,7 +125,10 @@ fn a_throw_is_drawn_beside_the_points_and_stays() {
         assert_eq!(dashes(&person), [0, 0]);
         person.click("Throw");
         assert!(
-            says(&person, "The model is within the ± of the points: x at "),
+            says(
+                &person,
+                "The model is within the ± of the points and the start: x at "
+            ),
             "{size}"
         );
         assert!(says(&person, FITS), "{size}");
@@ -285,4 +288,40 @@ fn it_waits_for_a_graph_and_a_length() {
     person.click("Tools");
     person.type_text("predict");
     assert!(says(&person, "Go to the graph first."));
+}
+
+/// Points move with the axes, and numbers that somebody typed don't.
+#[test]
+fn it_says_when_the_axes_have_moved_under_typed_numbers() {
+    const OLD: &str = "The points have moved and those numbers have not";
+    for size in SIZES {
+        let mut person = Person::at(size);
+        graph_the_sample(&mut person);
+        take_model(&mut person);
+        person.click("Throw");
+        let turn = |person: &mut Person<'_>, angle: f64| {
+            let desk = &mut person.window.state_mut().desk;
+            let session = desk.session_mut().unwrap();
+            session.turn_axes(angle);
+            session.settle();
+            person.look();
+        };
+        const TURNED: &str = "These formulas take y as straight up";
+        assert!(!says(&person, TURNED));
+        turn(&mut person, 0.2);
+        assert!(says(&person, TURNED) && !says(&person, OLD), "{size}");
+        turn(&mut person, 0.0);
+        assert!(says(&person, FITS), "{size}");
+        person.tab_to("vx0 =");
+        person.press_with(Modifiers::COMMAND, Key::A);
+        person.type_text("1.5");
+        person.press(Key::Enter);
+        assert!(!says(&person, OLD), "{size}");
+        turn(&mut person, 0.2);
+        assert!(says(&person, OLD), "{size}");
+        assert_nothing_is_cut_off(&person, size);
+        person.tab_to("The numbers are right");
+        person.press(Key::Enter);
+        assert!(!says(&person, OLD), "{size}");
+    }
 }

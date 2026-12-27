@@ -1,6 +1,7 @@
 //! When there are too few marks to judge how well someone clicks.
 
 use tracker_core::analysis::{Analysis, Quantity, Row};
+use tracker_core::calibration::Scale;
 use tracker_core::geom::{Cov2, Measured, Point};
 use tracker_core::project::{Clip, ClipRange, Mark, Project, TrackedObject};
 use tracker_core::synth::Noise;
@@ -323,4 +324,49 @@ fn the_two_notes_about_marks_agree() {
         "{speed}"
     );
     assert!(notes.iter().any(|note| note == NOTE), "{notes:?}");
+}
+
+/// The separate errors have to make up the ± that is shown.
+fn assert_errors_add_up(project: &Project) {
+    let analysis = analyse(project);
+    let shared = analysis.shared_errors().unwrap();
+    for (k, row) in analysis.rows.iter().enumerate() {
+        let own = analysis.own_error(row);
+        for (axis, quantity) in [Quantity::X, Quantity::Y, Quantity::Vx, Quantity::Vy]
+            .into_iter()
+            .enumerate()
+        {
+            let all = shared.iter().map(|shifts| shifts[k]).chain([own]);
+            let sum = all.map(|shift| shift.0[axis].powi(2)).sum::<f64>().sqrt();
+            let shown = analysis.value(row, quantity).unwrap().sigma;
+            assert!(
+                (sum - shown).abs() <= 1e-9 * shown,
+                "{quantity:?} in frame {}: {sum} and {shown}",
+                row.frame
+            );
+        }
+    }
+}
+
+#[test]
+fn separate_errors_make_up_the_whole() {
+    let mut rng = Noise::new(35);
+    let mut marks = followed(3..20, 1, &mut rng);
+    marks.extend(followed(20..40, 2, &mut rng));
+    marks.extend(clicked(&[45, 50, 55, 60, 65], CLICK, &mut rng));
+    let mut project = project(marks);
+    project.calibration.scale = Some(Scale::Line {
+        a: Point::new(20.0, 100.0),
+        b: Point::new(20.0, 300.0),
+        length: 2.0,
+    });
+    assert_errors_add_up(&project);
+    // From a point that the user chose, and from a mark that is left out.
+    let mut chosen = project.clone();
+    chosen.calibration.origin = Some(Point::new(5.0, 9.0));
+    assert_errors_add_up(&chosen);
+    project.objects[0].left_out = [3].into();
+    assert_errors_add_up(&project);
+    let by_hand = self::project(clicked(&[0, 8, 16, 24, 32], CLICK, &mut rng));
+    assert_errors_add_up(&by_hand);
 }

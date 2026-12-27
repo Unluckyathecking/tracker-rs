@@ -1,6 +1,7 @@
 //! How uncertain a scale from marks along a ruler leaves a motion.
 
-use super::{Analysis, runs};
+use super::shared::Shift;
+use super::{Analysis, Row, runs};
 use crate::calibration::{CalibrationError, Mapping};
 use crate::measure::Ruler;
 use crate::project::{Project, TrackedObject};
@@ -50,6 +51,21 @@ impl Marked {
     /// pair.
     pub fn errors(&self, moved: &[[f64; 2]]) -> impl Iterator<Item = f64> {
         moved.iter().map(|[a, b]| (a - b) * self.share)
+    }
+
+    /// How far one standard error of each thing moves every row. Nothing if a place is lost
+    /// when the marks move, as it could then be anywhere.
+    pub fn shifts(&self, rows: &[Row]) -> Option<Vec<Vec<Shift>>> {
+        let shifts = |[a, b]: &[Analysis; 2]| {
+            let is_whole = |moved: &Analysis| {
+                let frames = moved.rows.iter().map(|row| row.frame);
+                frames.eq(rows.iter().map(|row| row.frame))
+            };
+            let pairs = a.rows.iter().zip(&b.rows);
+            let by = |(a, b): (&Row, &Row)| Shift::of(a).less(Shift::of(b)).times(self.share);
+            (is_whole(a) && is_whole(b)).then(|| pairs.map(by).collect())
+        };
+        self.pairs.iter().map(shifts).collect()
     }
 
     /// The standard error of such a value.

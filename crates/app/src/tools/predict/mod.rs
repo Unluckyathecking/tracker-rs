@@ -5,11 +5,12 @@ mod panel;
 mod words;
 mod work;
 
-use super::{Canvas, GraphLine, Plugin};
+use super::{Canvas, GraphLine, Plugin, dashed};
 use crate::model::Session;
-use eframe::egui::{Color32, Pos2, Rect, Shape, Stroke, StrokeKind, Vec2};
+use eframe::egui::{Color32, Pos2, Rect, Stroke, StrokeKind, Vec2};
 use panel::Typed;
 use std::cell::{Ref, RefCell};
+use tracker_core::calibration::Mapping;
 use tracker_core::geom::Point;
 use work::Work;
 
@@ -48,13 +49,13 @@ impl Predict {
 
 /// Where the places of the model are in the picture, in parts without a break. A place
 /// behind the camera has none.
-fn trail(canvas: &Canvas<'_>, session: &Session, places: impl Iterator<Item = Point>) -> Trail {
+fn trail(canvas: &Canvas<'_>, mapping: &Mapping, places: impl Iterator<Item = Point>) -> Trail {
     let mut parts: Trail = vec![Vec::new()];
     let picture = canvas.painter().clip_rect();
     // A part of a line that ends far away would have dashes without end.
     let near = picture.expand2(picture.size());
     for place in places {
-        match seen(canvas, session, place).filter(|at| near.contains(*at)) {
+        match seen(canvas, mapping, place).filter(|at| near.contains(*at)) {
             Some(at) => parts.last_mut().into_iter().for_each(|part| part.push(at)),
             None => parts.push(Vec::new()),
         }
@@ -64,12 +65,11 @@ fn trail(canvas: &Canvas<'_>, session: &Session, places: impl Iterator<Item = Po
 
 type Trail = Vec<Vec<Pos2>>;
 
-fn seen(canvas: &Canvas<'_>, session: &Session, place: Point) -> Option<Pos2> {
-    Some(canvas.to_screen(pixel(session, place)?))
+fn seen(canvas: &Canvas<'_>, mapping: &Mapping, place: Point) -> Option<Pos2> {
+    Some(canvas.to_screen(pixel(mapping, place)?))
 }
 
-fn pixel(session: &Session, place: Point) -> Option<Point> {
-    let mapping = session.project().mapping().ok()?;
+fn pixel(mapping: &Mapping, place: Point) -> Option<Point> {
     let pixel = mapping.to_pixel(place);
     // Beyond the horizon of a surface seen at an angle, it comes back as another place.
     let back = mapping.to_world(pixel);
@@ -123,15 +123,17 @@ impl Plugin for Predict {
         let Some(Ok(work)) = &*looked else {
             return;
         };
+        let Ok(mapping) = session.project().mapping() else {
+            return;
+        };
         let width = if canvas.is_active { 2.0 } else { 1.3 };
         let painter = canvas.painter();
         let places = work.motion.moments.iter().map(|moment| moment.place);
         let edge = Color32::from_black_alpha(170);
-        for part in trail(canvas, session, places) {
-            for (width, colour) in [(width + 2.0, edge), (width, Color32::WHITE)] {
-                let stroke = Stroke::new(width, colour);
-                painter.extend(Shape::dashed_line(&part, stroke, 7.0, 6.0));
-            }
+        let parts = trail(canvas, &mapping, places);
+        // All of the edge first, or it would lie over the dashes of the next part.
+        for (width, colour) in [(width + 2.0, edge), (width, Color32::WHITE)] {
+            painter.extend(dashed(&parts, Stroke::new(width, colour), 7.0, 6.0));
         }
         let time = canvas.frame.map(|frame| {
             let project = session.project();
@@ -140,11 +142,11 @@ impl Plugin for Predict {
         let place = time.and_then(|time| work.at(time));
         let picture = painter.clip_rect();
         let is_seen = |pixel: &Point| picture.contains(canvas.to_screen(*pixel));
-        let now = place.and_then(|place| pixel(session, place));
+        let now = place.and_then(|place| pixel(&mapping, place));
         // The name of something out of the picture would seem to be that of the object.
         let Some(pixel) = now.filter(is_seen) else {
             let places = work.motion.moments.iter().rev();
-            let mut pixels = places.filter_map(|moment| pixel(session, moment.place));
+            let mut pixels = places.filter_map(|moment| pixel(&mapping, moment.place));
             if let Some(end) = pixels.find(is_seen) {
                 canvas.label(end, NAME);
             }
@@ -183,3 +185,5 @@ impl Plugin for Predict {
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod trials;
