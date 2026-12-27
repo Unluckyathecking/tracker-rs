@@ -1,7 +1,7 @@
 //! Writes projects and tables, but not over what somebody else has saved.
 
-use super::unpacked::Unpacked;
-use crate::model::{News, TableToSave, Version};
+use super::unpacked::{Is, Unpacked};
+use crate::model::{News, Placed, TableToSave, Version};
 use std::collections::HashMap;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -61,21 +61,26 @@ pub fn save(
         Ok(false) => return News::ChangedElsewhere { to, version },
         Err(why) => return not_written(&why),
     }
-    let beside = match video.map(|(video, stop)| video.beside(&to, stop)) {
-        Some(Ok(beside)) => beside,
-        Some(Err(why)) => {
+    let beside = match video
+        .map(|(video, stop)| video.beside(&to, stop))
+        .transpose()
+    {
+        Ok(beside) => beside,
+        Err(why) => {
             return News::Failed(format!(
                 "The project was not saved, because its video could not be put beside it. There \
                  may not be enough room there. Try again in another place. ({why})"
             ));
         }
-        None => None,
     };
+    let placed = beside.as_ref().map(|beside| Placed {
+        name: file_name(&beside.path),
+        is_there: beside.is != Is::Missing,
+    });
     // It may have another name there.
-    let name = beside.as_ref().and_then(|beside| beside.path.file_name());
-    let renamed = name.map(|name| Project {
+    let renamed = placed.as_ref().map(|video| Project {
         clip: Clip {
-            name: name.to_string_lossy().into_owned(),
+            name: video.name.clone(),
             ..project.clip.clone()
         },
         ..project.clone()
@@ -84,7 +89,7 @@ pub fn save(
         Ok(bytes) => bytes,
         Err(news) => {
             // A video without its project is no use to anybody.
-            if let Some(new) = beside.filter(|beside| beside.is_new) {
+            if let Some(new) = beside.filter(|beside| beside.is == Is::New) {
                 let _ = std::fs::remove_file(new.path);
             }
             return news;
@@ -94,7 +99,16 @@ pub fn save(
     if let Ok(project) = Project::from_bytes(&bytes) {
         seen.set(to.clone(), project);
     }
-    News::Saved { to, version }
+    News::Saved {
+        to,
+        version,
+        video: placed,
+    }
+}
+
+fn file_name(path: &Path) -> String {
+    let name = path.file_name().unwrap_or_default();
+    name.to_string_lossy().into_owned()
 }
 
 fn write(project: &Project, to: &Path) -> Result<Vec<u8>, News> {

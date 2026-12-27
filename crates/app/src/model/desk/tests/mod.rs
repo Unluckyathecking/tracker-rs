@@ -1,6 +1,6 @@
 use super::*;
 use crate::model::testing::{circle, opened, place, step, tracked};
-use crate::model::{Aim, Opened, Picture, Tool};
+use crate::model::{Aim, Opened, Picture, Placed, Tool};
 use std::collections::VecDeque;
 use tracker_core::geom::Point;
 use tracker_core::image::Yuv;
@@ -49,7 +49,11 @@ fn save_done(engine: &mut Fake) {
         _ => None,
     });
     let (to, version) = saves.unwrap();
-    engine.news.push_back(News::Saved { to, version });
+    engine.news.push_back(News::Saved {
+        to,
+        version,
+        video: None,
+    });
 }
 
 /// Changed since.
