@@ -41,7 +41,39 @@ fn told_in(scale: Scale, from: Unit, into: Unit) -> Option<Scale> {
     })
 }
 
+/// What there was when another line was begun, to go back to if it comes to nothing.
+#[derive(Clone, Copy, Debug)]
+pub struct LineBefore {
+    draft: Option<(Point, Point)>,
+    waits: bool,
+    asked: Distance,
+}
+
+impl LineBefore {
+    /// Whether a line was waiting for its length.
+    pub fn waits(&self) -> bool {
+        self.draft.is_some()
+    }
+}
+
 impl Session {
+    /// To remember before another line is begun.
+    pub fn line_before(&self) -> LineBefore {
+        LineBefore {
+            draft: self.draft,
+            waits: self.draft_waits,
+            asked: self.asked,
+        }
+    }
+
+    /// Let go of a line that was only begun. The one from before waits for its length
+    /// again, or the one in use stays, or there is none.
+    pub fn go_back_to(&mut self, before: LineBefore) {
+        self.draft = before.draft;
+        self.draft_waits = before.waits;
+        self.asked = before.asked;
+    }
+
     /// The line as it should be drawn: the one just drawn, or the one in use.
     pub fn line(&self) -> Option<(Point, Point)> {
         self.draft.or(match self.project().calibration.scale {

@@ -29,6 +29,7 @@ pub fn show(ui: &mut Ui, session: &mut Session, screen: &mut Screen, tools: &mut
     if screen.aim.replace(aim) != Some(aim) {
         // The middle of a circle is not the end of a line.
         screen.first_end = None;
+        screen.line_before = None;
     }
     let in_hand = aim == Aim::InHand;
     let takes_clicks = match aim {
@@ -193,9 +194,6 @@ fn point(
                 return target;
             }
             session.set_length();
-        } else if is_next {
-            // It may have been meant for the object, before the length was typed.
-            screen.line_before = session.line();
         }
         // No circle was on show before the length was set, so this only asks about one.
         click(session, screen, session.aim(), at);
@@ -252,12 +250,11 @@ pub fn move_cross(ui: &Ui, response: &Response, session: &Session, screen: &mut 
     }
 }
 
-/// The line that another one was begun instead of.
+/// No other line was drawn, so what there was before the first click counts again.
 fn bring_back(session: &mut Session, screen: &mut Screen) {
-    if let Some((a, b)) = screen.line_before.take() {
-        session.draw_line(a, b);
-        session.finish_line();
-        screen.wants_length = true;
+    if let Some(before) = screen.line_before.take() {
+        session.go_back_to(before);
+        screen.wants_length = session.is_drafting();
     }
 }
 
@@ -275,14 +272,19 @@ fn click(session: &mut Session, screen: &mut Screen, aim: Aim, at: Point) {
     }
     // Two clicks draw a line as well as a drag does.
     match screen.first_end.take() {
-        None => screen.first_end = Some(at),
+        None => {
+            screen.line_before = Some(session.line_before());
+            screen.first_end = Some(at);
+        }
         Some(first) => {
+            // Two clicks at one place draw none. The first may have been meant for the
+            // object, before the length was typed.
+            let can_be_object = session.takes_length_by_click();
             session.draw_line(first, at);
             session.finish_line();
-            // Two clicks at one place draw none.
-            if session.is_drafting() {
+            if session.is_drafting() || !can_be_object {
                 screen.line_before = None;
-                screen.wants_length = true;
+                screen.wants_length = session.is_drafting();
             } else {
                 bring_back(session, screen);
             }
