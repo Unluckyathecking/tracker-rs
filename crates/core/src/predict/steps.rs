@@ -121,7 +121,7 @@ impl<'a> Walk<'a> {
                     suits.min(longest).min(left)
                 };
                 if self.work > MOST_WORK / 2 {
-                    return self.stopped(moments, Stopped::TooLong(now));
+                    return self.stopped(moments, Stopped::TooQuick(now));
                 }
                 let least = (1e-12 * self.span).max(4.0 * f64::EPSILON * now.abs());
                 let tried = self.step(now, state, step, precision);

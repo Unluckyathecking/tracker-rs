@@ -119,7 +119,7 @@ pub enum Stopped {
     NoValue(f64),
     /// It changes so quickly that the steps would hardly get on.
     TooQuick(f64),
-    /// There is too much to work out, for formulas this long and changes this quick.
+    /// There are too many times to work out for formulas this long.
     TooLong(f64),
 }
 
