@@ -4,7 +4,7 @@
 mod person;
 
 use eframe::egui::{
-    Event, Key, Modifiers, MouseWheelSource, MouseWheelUnit, Pos2, Rect, ThemePreference,
+    Event, Key, Modifiers, MouseWheelSource, MouseWheelUnit, Pos2, Rect, Shape, ThemePreference,
     TouchPhase, Vec2, vec2,
 };
 use egui_kittest::kittest::{NodeT, Queryable};
@@ -307,6 +307,39 @@ fn tools_work_on_the_chosen_graph() {
         assert!(chosen.unwrap().1.contains(handle.center()), "{tool}");
         assert_eq!(person.session().chosen_graph(), 1);
     }
+}
+
+/// Your own curve is of the chosen graph, and drawn on no other.
+#[test]
+fn your_own_curve_is_on_the_chosen_graph() {
+    for size in SIZES {
+        let mut person = three(size);
+        session(&mut person).choose_graph(1);
+        person.look();
+        use_tool(&mut person, "own curve");
+        person.tab_to("vy =");
+        person.type_text("u - g*t");
+        person.press(Key::Enter);
+        person.wait("the fit", |p| !p.session().is_working("own_curve"));
+        person.press(Key::Escape);
+        let name = format!("Graph of {}", NAMES[1]);
+        for (graph, rect) in drawn(&person) {
+            let dashes = dashes(&person, rect);
+            assert_eq!(dashes > 5, graph.starts_with(&name), "{graph}: {dashes}");
+        }
+        assert_eq!(person.session().chosen_graph(), 1);
+    }
+}
+
+fn dashes(person: &Person<'_>, rect: Rect) -> usize {
+    let shapes = person.window.output().shapes.iter();
+    let is_dash = |shape: &Shape| match shape {
+        Shape::LineSegment { points: [a, b], .. } => {
+            rect.contains(*a) && rect.contains(*b) && a.distance(*b) < 12.0
+        }
+        _ => false,
+    };
+    shapes.filter(|shape| is_dash(&shape.shape)).count()
 }
 
 /// The curve of the position, and its slope on the velocity once that is chosen.
