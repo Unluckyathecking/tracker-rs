@@ -20,7 +20,7 @@ The numbers give the order, not dates. "1" means version 1. Some parts of later 
 | --- | --- |
 | 1 | Clip to graph in a few steps, several objects in one clip, tape measure, table, fits, exports |
 | 1.1 | Guided modes for school practicals |
-| 1.2 | The rest of the small, common tools, such as your own curves and graphs of any quantity against any other. Several are there already |
+| 1.2 | The rest of the small, common tools, such as your own curves. Several are there already |
 | 1.3 | Motion models drawn on the video |
 | 1.4 | Centre of mass, then vectors and sums |
 | 1.5 | Moving cameras and known points |
@@ -116,7 +116,8 @@ The numbers give the order, not dates. "1" means version 1. Some parts of later 
 | Momentum | 1 | Yes | For two objects, before and after they collide. ± is given only if all the points were marked by hand. Otherwise it says that ± is not known |
 | Kinetic energy, path length and angular motion | 1.2 | Partly | Kinetic and potential energy from a mass that you type, and the kinetic energy of a collision. No path length or angular motion yet |
 | Comparing objects | 1 | Yes | All are drawn on the same graph |
-| Any quantity against any other, stacked graphs | 1.2 | No | One graph until you add more |
+| Any quantity against any other, with a line of best fit | 1.2 | Yes | The tool "Any graph". The ± along both axes counts |
+| Stacked graphs | 1.2 | No | One graph until you add more |
 | Zooming, moving and setting the limits of a graph | 1.2 | No | Same idea |
 | Picking points on the graph to find them in the video | 1.2 | Yes | Click a point on the graph or a row of the table |
 | Choosing, sorting and formatting columns | 1.2 | Partly | Columns can be chosen and sorted. Their number formats cannot be changed yet |
@@ -134,7 +135,7 @@ The numbers give the order, not dates. "1" means version 1. Some parts of later 
 | Curves you define, saved for next time | 1.2 | No | Type the equation |
 | Statistics for all or some points | 1.2 | Yes | Smallest, largest, mean, spread, standard error and count |
 | Typing or pasting in other data to plot and fit | 1.3 | No | Shares the reader used for outside models |
-| Fourier spectrum | 1.8 | No | Will say when uneven times make it unreliable |
+| Fourier spectrum | 1.8 | Yes | The tool "Frequencies", for one object at a time. Fits waves at the real times, so points may be missing. Says when the clip is too short, the pictures too far apart or the points uneven |
 
 ## Modelling and combining motion
 
