@@ -10,6 +10,7 @@ mod by_hand;
 mod distance;
 mod exports;
 mod following;
+mod limits;
 mod line;
 mod objects;
 mod range;

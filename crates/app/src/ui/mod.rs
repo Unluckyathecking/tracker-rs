@@ -16,6 +16,7 @@ mod header;
 mod keys;
 mod length_line;
 mod lens;
+pub mod limits;
 mod lines;
 mod looks;
 mod objects;
@@ -46,7 +47,7 @@ mod welcome;
 mod widgets;
 mod zoom;
 
-// What a tool is, and all that tools may use from here besides `theme`. Keep it small.
+// What a tool is, and all that tools may use from here besides `theme` and `limits`. Keep it small.
 pub use canvas::{Canvas, Grip};
 pub use chart::{is_clear_of_ends, number as number_on_axis, steps};
 pub use dots::points;

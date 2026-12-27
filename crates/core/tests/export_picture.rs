@@ -617,3 +617,57 @@ fn a_line_that_runs_away_is_still_drawn_and_one_out_of_sight_is_not_named() {
     picture.lines[2].points = vec![[0.0, 0.0], [0.01, 0.01], [0.4, f64::NAN], [0.5, 1e15]];
     assert_ne!(png(&picture), with);
 }
+
+#[test]
+fn a_picture_with_limits_has_only_what_is_between_them() {
+    let project = thrown(&["Ball"], 40, 1.5);
+    let whole = fitted(&project, Quantity::Y);
+    let analysis = analyses(&project).pop().unwrap();
+    let (fit, notes) = analysis.fit_with_notes(PARABOLA).unwrap();
+    let mut near = picture(&project, Quantity::Y);
+    near.limits = [Some([0.1, 0.3]), Some([0.5, 1.4])];
+    let near = near.with_curve((&analysis, PARABOLA, Quantity::Y), &fit, &notes);
+    let (whole, near) = (svg(&whole), svg(&near.unwrap()));
+    assert!(!words(&whole).contains("in view"));
+
+    let table = analysis.rows.iter();
+    let inside = table.filter(|row| {
+        let y = row.state.position.y.value;
+        (0.1..=0.3).contains(&row.state.time) && (0.5..=1.4).contains(&y)
+    });
+    let told = format!("{} of 40 points are in view", inside.count());
+    assert!(words(&near).contains(&told), "{told}: {}", words(&near));
+    let marks = |svg: &str| svg.matches("<circle").count();
+    assert!(marks(&near) < marks(&whole));
+}
+
+#[test]
+fn a_picture_can_be_made_with_any_limits() {
+    let project = thrown(&["Ball", "Cork"], 40, 1.5);
+    for x in [
+        None,
+        Some([5.0, 6.0]),
+        Some([0.1, 0.100_001]),
+        Some([-1e15, 1e15]),
+    ] {
+        for y in [
+            None,
+            Some([-9.0, -8.0]),
+            Some([1.0, 1.000_001]),
+            Some([-1e15, 1e15]),
+        ] {
+            let mut picture = picture(&project, Quantity::Y);
+            picture.limits = [x, y];
+            let drawn = svg(&picture);
+            assert!(
+                !drawn.contains("NaN") && !drawn.contains("inf"),
+                "{x:?} {y:?}"
+            );
+            Document::parse(&drawn).unwrap();
+        }
+    }
+    let mut picture = picture(&project, Quantity::Y);
+    picture.limits = [Some([1.0, 0.0]), None];
+    let format = PictureFormat::of(Path::new("a.svg")).unwrap();
+    assert!((format.write)(&picture).is_err());
+}

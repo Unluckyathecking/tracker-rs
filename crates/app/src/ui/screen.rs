@@ -1,6 +1,7 @@
 //! The picture on show.
 
 use super::asking::{Pointing, SEEN, is_covered};
+use super::limits::Zoom as GraphZoom;
 use super::playing::Playing;
 use super::remarks::Headline;
 use super::shown::Shown;
@@ -95,6 +96,8 @@ pub struct Screen {
     pub zoom: Zoom,
     /// What the box beside the tape is about to do.
     pub playing: Playing,
+    /// What is going on with the limits of the graph.
+    pub graph_zoom: GraphZoom,
 }
 
 impl Screen {

@@ -3,7 +3,7 @@
 use super::brought;
 use super::theme::palette;
 use super::toolbox::Toolbox;
-use super::widgets::main_button;
+use super::widgets::{command, main_button};
 use crate::NAME;
 use crate::model::{Desk, Leaving, LeftBehind, Request};
 use eframe::egui::{
@@ -321,11 +321,7 @@ fn about(ui: &mut Ui) {
 }
 
 fn keys(ui: &mut Ui) {
-    let command = if ui.ctx().os().is_mac() {
-        "Cmd"
-    } else {
-        "Ctrl"
-    };
+    let command = command(ui);
     let keys = [
         ("Space".to_owned(), "Play or pause"),
         ("← →".into(), "One step back or on, usually one frame"),
@@ -347,6 +343,11 @@ fn keys(ui: &mut Ui) {
         ("0".into(), "Over the video: the whole picture"),
         ("Alt ← → ↑ ↓".into(), "Move the enlarged picture"),
         (format!("{command} G"), "Go to a frame or a time"),
+        (
+            "+ − 0".into(),
+            "Over the graph: closer, further, all points",
+        ),
+        (format!("{command} arrows"), "Move the graph"),
         (format!("{command} T"), "Find a tool"),
         (format!("{command} O"), "Open"),
         (format!("{command} S"), "Save the project"),

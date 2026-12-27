@@ -11,6 +11,7 @@ mod estimated;
 mod following;
 mod kept;
 mod length;
+mod limits;
 mod line;
 mod objects;
 mod picture;
@@ -48,6 +49,7 @@ pub use estimated::{Estimated, Estimates};
 pub use following::Trouble;
 pub use kept::LOOKS;
 pub use length::{End, LineBefore};
+pub use limits::{Limits, Range, moved, read_end, zoomed};
 pub use objects::Listed;
 use stepping::Lag;
 pub use stepping::Pace;
@@ -148,6 +150,7 @@ pub struct Session {
     /// The quantity chosen to draw. Until then the clearest one is drawn.
     chosen: Option<(Kind, Way)>,
     worked: worked::Worked,
+    limits: limits::Read,
     /// Why the last change to the objects was not made.
     refused: Option<String>,
     tools: tools::Tools,
@@ -219,6 +222,7 @@ impl Session {
             length_unit: Unit::default(),
             chosen,
             worked: worked::Worked::default(),
+            limits: limits::Read::default(),
             refused: None,
             tools: tools::Tools::default(),
             effects: effects::Effects::default(),

@@ -1,7 +1,7 @@
 //! Several objects in one clip: adding, choosing, naming, hiding and removing them.
 
 use super::kept::{Kept, LOOKS};
-use super::{Session, Step};
+use super::{Session, Step, limits};
 use std::collections::{BTreeMap, BTreeSet};
 use tracker_core::analysis::Analysis;
 use tracker_core::geom::Point;
@@ -319,7 +319,8 @@ impl Session {
         change(&mut after.objects, &mut kept);
         self.refused = kept.save(&mut after).err();
         if self.refused.is_none() {
-            self.history.edit(label, |project| *project = after);
+            self.history
+                .edit(label, limits::keeping_up(|project| *project = after));
         }
         self.refused.is_none()
     }
