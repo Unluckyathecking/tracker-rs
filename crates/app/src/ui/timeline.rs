@@ -3,16 +3,18 @@
 
 use super::given::{self, Told};
 use super::looks;
+use super::playing::{clock, clock_width};
 use super::screen::Screen;
 use super::signs::Sign;
 use super::speed;
 use super::theme::{is_short, palette};
+use super::times;
 use super::trim;
 use super::widgets::{arrows, keep_arrows, sign_button};
 use crate::model::{Session, Step};
 use eframe::egui::{
-    Align, Color32, CursorIcon, Frame, Id, Label, Layout, Margin, Painter, Panel, Rect, RichText,
-    Sense, Stroke, StrokeKind, TextStyle, Ui, WidgetInfo, pos2, vec2,
+    Align, Color32, CursorIcon, Frame, Id, Layout, Margin, Painter, Panel, Rect, Sense, Stroke,
+    StrokeKind, Ui, WidgetInfo, pos2, vec2,
 };
 
 /// With less than this, the tape is hard to drag along.
@@ -68,12 +70,16 @@ pub fn show(ui: &mut Ui, session: &mut Session, screen: &mut Screen) {
 
 fn buttons(ui: &mut Ui, session: &mut Session) {
     let settled = session.is_settled();
+    let by = match session.step_size() {
+        1 => "one frame".to_owned(),
+        frames => format!("{frames} frames"),
+    };
     if sign_button(
         ui,
         settled,
         Sign::Back,
-        "Back one frame",
-        "Back one frame (left arrow)",
+        &format!("Back {by}"),
+        &format!("Back {by} (left arrow)"),
     )
     .clicked()
     {
@@ -96,37 +102,13 @@ fn buttons(ui: &mut Ui, session: &mut Session) {
         ui,
         settled,
         Sign::On,
-        "On one frame",
-        "On one frame (right arrow)",
+        &format!("On {by}"),
+        &format!("On {by} (right arrow)"),
     )
     .clicked()
     {
         session.step_by(1);
     }
-}
-
-/// Always the same, or the tape would move under the hand that drags an end, as time
-/// zero moves with it.
-fn clock_width(ui: &Ui, session: &Session) -> f32 {
-    let font = TextStyle::Monospace.resolve(ui.style());
-    let longest = session.longest_clock();
-    let line = ui
-        .painter()
-        .layout_no_wrap(longest, font, Color32::PLACEHOLDER);
-    line.size().x.ceil()
-}
-
-fn clock(ui: &mut Ui, session: &Session, screen: &Screen) {
-    let frame = screen.shown().unwrap_or(0);
-    let text = RichText::new(session.clock(frame)).monospace();
-    // Tables and warnings count from 0 too.
-    let hint = format!(
-        "Frame {frame}. The first is 0 and the last {}.",
-        session.clip.last()
-    );
-    let width = clock_width(ui, session);
-    ui.add_sized(vec2(width, 20.0), Label::new(text).extend())
-        .on_hover_text(hint);
 }
 
 fn tape(ui: &mut Ui, session: &mut Session, screen: &Screen) {
@@ -144,8 +126,7 @@ fn tape(ui: &mut Ui, session: &mut Session, screen: &Screen) {
     };
     if enabled {
         if let Some(at) = response.interact_pointer_pos() {
-            session.pause();
-            session.show(strip.frame(at.x));
+            session.show_near(strip.frame(at.x));
         }
         if response.has_focus() {
             keep_arrows(ui, response.id);
@@ -238,7 +219,10 @@ fn speeds(ui: &mut Ui, session: &mut Session, screen: &mut Screen) -> Option<boo
 /// The speed of filming and the length, in fewer words where the tape needs the room.
 /// Returns whether there is room for the button of the ends.
 fn given(ui: &mut Ui, session: &mut Session, screen: &mut Screen) -> bool {
-    // The speed is asked for once, before anything rests on it.
+    // The speed is asked for once, before anything rests on it. Pictures have none.
+    if session.has_pictures() {
+        return times::beside_tape(ui, session, screen, clock_width(ui, session) + LEAST_TAPE);
+    }
     if session.step() == Step::Length
         && let Some(has_room) = speeds(ui, session, screen)
     {

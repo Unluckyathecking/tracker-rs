@@ -13,7 +13,7 @@ The goal is at most 6 user actions from opening a clip to a correct graph, and t
 - Open MP4, MOV, MKV, WebM, AVI, MPEG, WMV, FLV, Ogg and GIF files, by drop or by file dialog. Playlists are refused, because they can point ffmpeg at other files. Real frame timestamps, never `frame / fps`. A "filmed at" setting for slow-motion clips.
 - Scale from one drag. Movable, rotatable axes.
 - Optional camera correction: a known rectangle for a tilted camera, and points along a straight edge for a bulging lens.
-- Play and step through frames. Click to track, with the object size found automatically and adjustable. Follows in-plane turning and gradual change of size.
+- Play and step through frames. Play slower or faster and over and over, go to a frame or a time, and step by more than one frame. The picture can be enlarged. Click to track, with the object size found automatically and adjustable. Follows in-plane turning and gradual change of size.
 - Stops and asks when it is unsure. Click to carry on, or place points by hand.
 - Several objects in one clip, with the momentum of two of them before and after a collision.
 - Position, speed and acceleration, each with an uncertainty. One smoothing control. A data table beside the graph.
@@ -43,7 +43,7 @@ Checked on 27 December 2026. "Done" means that a test covers it and it was seen 
 | Apps for Windows and macOS | Partly | Packed and started by automatic tests. Not signed, not tried by a person |
 | Command line, and use from Rust | Done | |
 
-Also there already, some of it planned for later releases: the protractor, statistics, energy, calculated columns, gaps, a video with the track, averages of repeated runs, a guide through four school practicals, motion models, a circle through points or a track, the motion of one object as seen from another, your own curves, a graph of any quantity against any other, the frequencies in a motion, brightness along a line and in a region, filters for the picture on show, arrows on the video, force diagrams, centre of mass, turning about a point, the distance along the path, and opening Tracker's files, in the window or with `opt-track import`.
+Also there already, some of it planned for later releases: the protractor, statistics, energy, calculated columns, gaps, a video with the track, averages of repeated runs, a guide through four school practicals, motion models, a circle through points or a track, the motion of one object as seen from another, your own curves, a graph of any quantity against any other, the frequencies in a motion, brightness along a line and in a region, trails and labels, filters for the picture on show, arrows on the video, force diagrams, centre of mass, turning about a point, the distance along the path, and opening Tracker's files, in the window or with `opt-track import`.
 
 ### Before a release
 
@@ -67,7 +67,7 @@ The aim is to do everything Tracker can. [FEATURES.md](FEATURES.md) lists each p
 2. The rest of the small, common tools: more choices for exports, a packaged Linux app.
 3. The rest of motion models.
 4. Moving cameras, then many objects at once.
-5. Tracking through video filters, then image sequences and webcam.
+5. Tracking through video filters, then webcam. Numbered pictures can be opened.
 6. Spectroscopy.
 7. The library, lesson pages and languages.
 
@@ -134,6 +134,7 @@ Speed is measured against the current version, stage by stage, on the same clips
 
 - With ffmpeg 4.4, clips stored as mirrored show the wrong way round. The version the installers bring must not have this fault.
 - One camera sees one plane. Something nearer the camera than the scale by a fraction `d` of the camera distance reads about `d` too large.
+- Numbered pictures carry no times, so every time and speed is as right as the number that was typed for them. A missing number is taken for a missing picture.
 - Rolling shutters time each row of the sensor differently. Fast motion along the readout direction is slightly stretched or squeezed.
 - Error bars cover image noise and tracking, not a wrong scale length.
 - Several marks along one ruler can correct a bulging lens and allow for a camera tilted along the ruler. They cannot show a camera turned sideways, a ruler that is nearer or further than the motion, a ruler that leaned towards or away from the camera, filmed from far away with 3 times zoom or more, or a first or last mark that is a few pixels out of place. The ± assumes that the camera was square on sideways to within 3 degrees, as one standard error. That is an assumption, not a measurement.

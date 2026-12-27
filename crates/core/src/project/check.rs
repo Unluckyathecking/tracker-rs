@@ -79,6 +79,10 @@ pub(super) fn check(project: &Project) -> Result<(), String> {
         "The frame rate of its video is impossible.",
     )?;
     need(
+        (project.pictures.as_ref()).is_none_or(|pictures| pictures.count() == Some(clip.frames)),
+        "The numbers of its pictures are impossible.",
+    )?;
+    need(
         project.filmed_at.is_none_or(|rate| RATES.contains(&rate)),
         "The rate it was filmed at is impossible.",
     )?;

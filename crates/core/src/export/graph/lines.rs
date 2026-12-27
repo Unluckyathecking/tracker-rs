@@ -9,8 +9,17 @@ pub(super) type Parts = Vec<Vec<[f64; 2]>>;
 /// A line may leave the graph and come back. What is outside is cut off here and not only
 /// hidden, as dashes a long way outside would take for ever, or there would be none at all.
 pub(super) fn seen(line: &NamedLine, x: &Axis, y: &Axis) -> Parts {
+    on_graph(line.pieces(), x, y)
+}
+
+/// The same for pieces that have no name.
+pub(super) fn on_graph<'a>(
+    pieces: impl Iterator<Item = &'a [[f64; 2]]>,
+    x: &Axis,
+    y: &Axis,
+) -> Parts {
     let mut parts = Parts::new();
-    for piece in line.pieces() {
+    for piece in pieces {
         let mut is_joined = false;
         for pair in piece.windows(2) {
             let at = |[across, up]: [f64; 2]| [x.along(across), y.along(up)];

@@ -82,6 +82,12 @@ impl Unit {
         let turned = format!("{length}e{}", into.places() - self.places());
         turned.parse().ok().filter(|length| SAVED.contains(length))
     }
+
+    /// The same for a place on an axis, which can also be zero or less.
+    pub fn turn_any(self, place: f64, into: Self) -> Option<f64> {
+        let turned = format!("{place}e{}", into.places() - self.places());
+        turned.parse().ok()
+    }
 }
 
 /// The number in a length as it was typed.

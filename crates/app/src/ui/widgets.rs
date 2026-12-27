@@ -2,6 +2,7 @@
 
 use super::signs::{self, Sign};
 use super::theme::{BIG_BUTTON, palette};
+use super::zoom::look_at;
 use eframe::egui::{
     Button, Color32, Context, CursorIcon, Event, EventFilter, FontId, Id, Key, Modifiers, Pos2,
     Rect, Response, RichText, Role, Sense, Stroke, StrokeKind, Ui, Vec2, WidgetInfo, vec2,
@@ -145,6 +146,9 @@ pub fn handle(ui: &Ui, at: Pos2, name: &str, nudge: f32) -> Handle {
     } else if response.has_focus() {
         keep_arrows(ui, id);
         moved = arrows(ui).map(|by| by * nudge);
+        if moved.is_some() || response.gained_focus() {
+            look_at(ui, at);
+        }
     }
     let response = response.on_hover_and_drag_cursor(CursorIcon::Grab);
     Handle {
@@ -152,6 +156,15 @@ pub fn handle(ui: &Ui, at: Pos2, name: &str, nudge: f32) -> Handle {
         moved,
         by_pointer,
     }
+}
+
+/// Where a handle is inside this frame, if it is. One that is being moved stays at the edge.
+pub fn within(ui: &Ui, name: &str, at: Pos2, frame: Rect) -> Option<Pos2> {
+    let (id, ctx) = (Id::unique(name), ui.ctx());
+    let is_moved = ctx.is_being_dragged(id)
+        || ctx.drag_stopped_id() == Some(id)
+        || ctx.memory(|memory| memory.has_focus(id));
+    (is_moved || frame.x_range().contains(at.x)).then(|| frame.clamp(at))
 }
 
 impl Handle {
@@ -226,4 +239,13 @@ pub fn mark_typing(ui: &Ui) {
     let ring = Stroke::new(2.0, palette(ui).accent);
     let painter = ctx.layer_painter(field.layer_id).with_clip_rect(seen);
     painter.rect_stroke(field.rect, 5.0, ring, StrokeKind::Outside);
+}
+
+/// What the key for commands is called on this computer.
+pub fn command(ui: &Ui) -> &'static str {
+    if ui.ctx().os().is_mac() {
+        "Cmd"
+    } else {
+        "Ctrl"
+    }
 }

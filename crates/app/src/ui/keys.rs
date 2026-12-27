@@ -4,7 +4,7 @@ use super::dialogs::Dialog;
 use super::edition;
 use super::screen::Screen;
 use super::toolbox::Toolbox;
-use crate::model::{Aim, Desk, Request, Session, Step, Tool};
+use crate::model::{Aim, Desk, End, Request, Session, Step, Tool};
 use eframe::egui::{Context, Event, Key, KeyboardShortcut, Modifiers};
 use tracker_core::geom::Point;
 
@@ -12,6 +12,7 @@ const OPEN: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::O)
 const SAVE: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::S);
 const QUIT: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::Q);
 const TOOLS: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::T);
+pub const GO: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::G);
 const UNDO: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::Z);
 const REDO: KeyboardShortcut =
     KeyboardShortcut::new(Modifiers::COMMAND.plus(Modifiers::SHIFT), Key::Z);
@@ -54,7 +55,7 @@ pub fn act(
     desk: &mut Desk,
     dialog: &mut Option<Dialog>,
     tools: &mut Toolbox,
-    screen: &Screen,
+    screen: &mut Screen,
     is_covered: bool,
 ) {
     let pressed = |keys: KeyboardShortcut| ctx.input_mut(|i| i.consume_shortcut(&keys));
@@ -67,6 +68,10 @@ pub fn act(
     if pressed(TOOLS) && desk.session_mut().is_some() {
         tools.open();
         *dialog = Some(Dialog::Tools);
+    }
+    if pressed(GO) && !is_covered && desk.session().is_some_and(Session::is_settled) {
+        screen.playing.ask();
+        ctx.request_repaint();
     }
     if let Some(session) = desk.session_mut()
         && session.in_hand().is_some()
@@ -141,11 +146,10 @@ fn travel(ctx: &Context, session: &mut Session) {
     let one = count(Modifiers::NONE, Key::ArrowRight) - count(Modifiers::NONE, Key::ArrowLeft)
         + count(Modifiers::NONE, Key::PageDown)
         - count(Modifiers::NONE, Key::PageUp);
-    let (start, last) = session.used_part();
     let end = if count(Modifiers::NONE, Key::Home) > 0 {
-        Some(start)
+        Some(End::First)
     } else if count(Modifiers::NONE, Key::End) > 0 {
-        Some(last)
+        Some(End::Second)
     } else {
         None
     };
@@ -159,8 +163,7 @@ fn travel(ctx: &Context, session: &mut Session) {
         session.step_by(10 * ten + one);
     }
     if let Some(end) = end {
-        session.pause();
-        session.show(end);
+        session.show_end(end);
     }
     // Whoever has a tool in hand means something of that tool.
     if delete && session.in_hand().is_none() {

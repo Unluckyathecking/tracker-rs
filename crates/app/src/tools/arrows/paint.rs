@@ -204,6 +204,10 @@ pub fn now(canvas: &Canvas<'_>, here: &Here) {
             true => edge(canvas, what, *aside),
             false => Vec::new(),
         };
+        if !canvas.is_in_sight(tip) {
+            dashes(&painter, edge, colour(kind));
+            continue;
+        }
         // The letter keeps clear of that, unless it goes on for ever.
         let beyond = edge.iter().map(|p| (*p - tip).dot(ahead));
         let at = tip + ahead * (14.0 + beyond.fold(0.0, f32::max).min(60.0));
@@ -214,7 +218,11 @@ pub fn now(canvas: &Canvas<'_>, here: &Here) {
     for what in here.arrows.iter().filter(|a| a.drawn == Drawn::Unknown) {
         let (kind, text) = (what.kind, format!("{} ?", what.kind.letter()));
         dashes(&painter, edge(canvas, what, Vec2::ZERO), colour(kind));
-        let at = canvas.to_screen(here.tail) + vec2(0.0, 24.0);
+        let tail = canvas.to_screen(here.tail);
+        if !canvas.is_in_sight(tail) {
+            continue;
+        }
+        let at = tail + vec2(0.0, 24.0);
         taken.push(letter(&painter, at, &text, colour(kind), &taken));
     }
 }

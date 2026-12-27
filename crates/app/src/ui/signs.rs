@@ -18,6 +18,8 @@ pub enum Sign {
     Ends,
     /// An arrow down onto a tray.
     Save,
+    /// A magnifying glass.
+    Zoom,
 }
 
 /// Half the height of a sign, in points.
@@ -59,6 +61,12 @@ pub fn paint(painter: &Painter, sign: Sign, at: Pos2, colour: Color32) {
                 vec2(6.5, 2.5),
             ];
             painter.line(tray.map(|c| at + c).to_vec(), line);
+        }
+        Sign::Zoom => {
+            let middle = at + vec2(-1.5, -1.5);
+            painter.circle_stroke(middle, 4.6, line);
+            let grip = [middle + vec2(3.4, 3.4), at + vec2(6.5, 6.5)];
+            painter.line_segment(grip, Stroke::new(2.4, colour));
         }
         Sign::Tick => {
             let corners = [vec2(-4.5, 0.5), vec2(-1.5, 3.5), vec2(4.5, -3.5)];

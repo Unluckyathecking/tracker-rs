@@ -355,6 +355,12 @@ fn a_typed_position_goes_to_the_frame_that_its_form_names() {
             assert_eq!(person.session().frame(), 4, "{key:?} at {size}");
             assert!(!person.session().is_playing(), "{key:?} at {size}");
         }
+        // Nor does the menu that goes to a frame open behind it.
+        person.press_with(Modifiers::COMMAND, Key::G);
+        assert!(
+            !eframe::egui::Popup::is_any_open(&person.window.ctx),
+            "at {size}"
+        );
         retype(&mut person, "x in m", "0.2");
         person.press(Key::Enter);
         let after = &person.session().object().marks;

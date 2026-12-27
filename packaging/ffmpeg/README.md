@@ -18,6 +18,7 @@ It is built for 64-bit Windows, macOS 11 or later, and x86-64 Linux with glibc 2
 
 - AV1. FFmpeg's own decoder [works only through a graphics chip](https://github.com/FFmpeg/FFmpeg/blob/n9.0.3/libavcodec/av1dec.c), and decoding without one needs another library, such as dav1d.
 - QuickTime files with compressed headers and Matroska files with zlib-compressed tracks, because zlib is left out.
+- TIFF pictures compressed with Deflate, because zlib is left out. LZW and none are read.
 - Less common codecs, such as Cinepak, Sorenson Video 1 and 3, Indeo, DNxHD, CineForm, HuffYUV and screen recordings in FLV or WMV.
 
 ## Shipping it

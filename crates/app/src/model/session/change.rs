@@ -1,7 +1,7 @@
 //! Changing the project, and undoing it.
 
 use super::camera::SET_RECTANGLE;
-use super::{Session, Step, Tool};
+use super::{Session, Step, Tool, limits};
 use std::collections::BTreeMap;
 use tracker_core::project::{Mark, Project};
 
@@ -27,12 +27,12 @@ fn sets_scale(change: &str) -> bool {
 
 impl Session {
     pub(super) fn edit(&mut self, label: &'static str, change: impl FnOnce(&mut Project)) {
-        self.history.edit(label, change);
+        self.history.edit(label, limits::keeping_up(change));
         self.work();
     }
 
     pub(super) fn adjust(&mut self, label: &'static str, change: impl FnOnce(&mut Project)) {
-        self.history.adjust(label, change);
+        self.history.adjust(label, limits::keeping_up(change));
         self.work();
     }
 
@@ -102,8 +102,13 @@ impl Session {
         self.work();
         // A tool changes nothing that the steps depend on, and no look or note does. A length
         // is set together with what was said about its distance.
+        let (is_only_limits, is_other_tool) = limits::differences(&before, self.project());
+        if is_only_limits {
+            self.turn_to_limits(&before);
+            return;
+        }
         let now = self.project();
-        let is_told = before.tools != now.tools || before.notes != now.notes;
+        let is_told = is_other_tool || before.notes != now.notes;
         let is_look = is_told && before.objects == now.objects;
         if !turned && is_look && change != SET_LENGTH {
             return;
