@@ -2,6 +2,7 @@
 
 mod check;
 mod file;
+mod moving;
 mod parts;
 mod recovery;
 mod room;
@@ -13,6 +14,7 @@ pub(crate) use check::cleaned;
 pub use check::{LONGEST, quoted};
 pub use file::ProjectError;
 pub(crate) use file::plain_name;
+pub use moving::{CameraMoves, FixedPoint};
 pub use recovery::{LeftBehind, Recoverable, WorkingCopy, recoverable};
 pub use room::Parts;
 pub use same::has_same;
@@ -54,6 +56,9 @@ pub struct Project {
     pub window: usize,
     #[serde(deserialize_with = "check::objects")]
     pub objects: Vec<TrackedObject>,
+    /// How to take the motion of the camera out, if the user said that it moved.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub camera: Option<CameraMoves>,
     /// What each tool keeps, by its key.
     #[serde(default, with = "room", skip_serializing_if = "Parts::is_empty")]
     pub tools: Parts,
@@ -270,6 +275,7 @@ impl Project {
             time_origin: None,
             window: DEFAULT_WINDOW,
             objects: Vec::new(),
+            camera: None,
             tools: BTreeMap::new(),
         }
     }
@@ -313,8 +319,12 @@ impl Project {
         })
     }
 
-    /// From pixels to real units, counting from [`Project::zero`].
+    /// From pixels to real units, counting from [`Project::zero`]. If the camera moved, no one
+    /// mapping is right for all frames; [`Project::analyse`] takes that out.
     pub fn mapping(&self) -> Result<Mapping, CalibrationError> {
+        if self.moving_camera().is_some() {
+            return Err(CalibrationError::CameraMoves);
+        }
         let origin = self.calibration.origin;
         if origin.is_some_and(|origin| !self.calibration.can_count_from(origin)) {
             // A rectangle that is wrong in itself is the first thing to tell.

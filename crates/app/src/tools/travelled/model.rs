@@ -187,7 +187,9 @@ pub fn about(session: &Session, work: &Work) -> Vec<String> {
         false => "",
     };
     let camera = match session.analysis().coverage().tilt {
-        Tilt::NotCorrected => "a tilted camera, movement towards the camera or away from it",
+        Tilt::NotCorrected | Tilt::Steadied { .. } => {
+            "a tilted camera, movement towards the camera or away from it"
+        }
         Tilt::Corrected => "movement out of the plane of the rectangle",
         Tilt::AlongRuler => "a camera turned to one side of the ruler, movement far from the ruler",
     };

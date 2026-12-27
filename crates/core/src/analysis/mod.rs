@@ -1,5 +1,6 @@
 //! From marks in a video to motion in real units.
 
+mod camera;
 mod circle;
 mod distance;
 mod doubt;
@@ -156,6 +157,11 @@ pub struct Analysis {
 impl Project {
     /// The motion of one of the project's objects.
     pub fn analyse(&self, object: &TrackedObject) -> Result<Analysis, CalibrationError> {
+        // This is the one place that knows of a moving camera. All else is worked out as if it
+        // had stood still.
+        if let Some(camera) = self.moving_camera() {
+            return camera::analyse(self, camera, object);
+        }
         let mapping = self.mapping()?;
         let used = runs::used(self, object, &mapping);
         let rows = runs::rows(self, object, &used.points, &mapping);

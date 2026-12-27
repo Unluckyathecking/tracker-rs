@@ -95,6 +95,9 @@ pub(super) fn check(project: &Project) -> Result<(), String> {
         is_sound_calibration(&project.calibration, clip),
         "Its scale or axes are impossible.",
     )?;
+    if let Some(camera) = &project.camera {
+        super::moving::check(camera, clip)?;
+    }
     room::check(&project.tools)?;
     need(project.objects.len() <= MOST_OBJECTS, TOO_MANY)?;
     project
@@ -249,7 +252,7 @@ fn is_sound_block(block: &Block, clip: &Clip) -> bool {
         && [x, y].iter().all(|half| (0.0..=across).contains(half))
 }
 
-fn is_sound(mark: &Mark, clip: &Clip) -> bool {
+pub(super) fn is_sound(mark: &Mark, clip: &Clip) -> bool {
     // An uncertainty as large as the picture says nothing.
     let across = (clip.width as f64).hypot(clip.height as f64);
     let variances = 0.0..=across * across;

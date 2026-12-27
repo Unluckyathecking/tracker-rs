@@ -103,6 +103,39 @@ pub enum CalibrationError {
     TooManyMarks,
     #[error("The marks along the ruler do not go with the scale that is set. Set the scale again.")]
     LooseMarks,
+    #[error(
+        "The camera moved in this clip, and this cannot take that into account yet. The graph and \
+         the table do."
+    )]
+    CameraMoves,
+    #[error(
+        "The camera moved in this clip. Mark at least two things in the background that stand \
+         still, so that its motion can be taken out."
+    )]
+    FewFixedPoints,
+    #[error(
+        "Every place is taken back to frame {0}, where the length was drawn, so two fixed points \
+         well apart are needed in it. Mark them there, or draw the length again in a frame that \
+         shows two."
+    )]
+    FixedPointsUnseen(usize),
+    #[error(
+        "The axes were set in frame {0}, so two fixed points are needed in it. Mark them there, or \
+         set the axes again in a frame that shows two."
+    )]
+    AxesUnseen(usize),
+    #[error(
+        "No motion of a camera fits the fixed points. Check that each one stays on the same thing \
+         in every frame."
+    )]
+    NoCameraMotion,
+    #[error("The fixed points were clicked again too often. Remove one, and follow it afresh.")]
+    ManyFixedClicks,
+    #[error(
+        "A moving camera does not go together with a straight edge or with marks along the ruler \
+         yet. Set the length again without them."
+    )]
+    CameraAndLens,
 }
 
 impl Lens {

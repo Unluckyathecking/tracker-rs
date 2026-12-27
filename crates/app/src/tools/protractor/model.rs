@@ -132,7 +132,7 @@ pub fn reading(session: &Session, angle: &Angle) -> String {
 /// Whether this is the angle of the real thing, or only of its picture.
 pub fn about_camera(session: &Session) -> &'static str {
     match session.analysis().coverage().tilt {
-        Tilt::NotCorrected => {
+        Tilt::NotCorrected | Tilt::Steadied { .. } => {
             "These are the real angles only if the camera faced the arms squarely. This tool \
              cannot tell if it did."
         }
@@ -161,7 +161,7 @@ pub fn about_uncertainty(session: &Session) -> String {
 
 fn about_tilt(session: &Session) -> &'static str {
     match session.analysis().coverage().tilt {
-        Tilt::NotCorrected => {
+        Tilt::NotCorrected | Tilt::Steadied { .. } => {
             "± allows for small errors in placing the corner and the ends. It does not cover a \
              tilted camera, an arm that points towards the camera or away from it, or a lens \
              that bends the picture."

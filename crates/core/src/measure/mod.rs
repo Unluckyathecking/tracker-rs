@@ -145,6 +145,9 @@ pub struct Ruler {
 impl Ruler {
     /// Where zero is does not matter to a length, an angle or a radius.
     pub fn new(project: &Project) -> Result<Self, CalibrationError> {
+        if project.moving_camera().is_some() {
+            return Err(CalibrationError::CameraMoves);
+        }
         let (calibration, origin) = (&project.calibration, project.zero().place);
         if let Some(found) = calibration.correction()? {
             let moved = |doubts: &_| calibration.corrected(&found, doubts, origin);

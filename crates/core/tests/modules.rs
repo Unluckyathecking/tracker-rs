@@ -34,6 +34,7 @@ const CORE: Rules = Rules {
         "track",
         "calibration",
         "kinematics",
+        "steady",
         "gaps",
         "bodies",
         "stats",
