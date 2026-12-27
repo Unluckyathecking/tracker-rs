@@ -550,3 +550,40 @@ fn its_button_leaves_room_for_the_graph_in_a_narrow_window() {
         assert!(below - graph > 60.0, "{graph} to {below} at {size}");
     }
 }
+
+/// The panel was left scrolled down to where the button was, below the result.
+#[test]
+fn the_result_comes_into_sight_and_the_next_clip_is_right_below_it() {
+    let folder = tempdir().unwrap();
+    let clip = swings::fall(folder.path(), "fall.mp4");
+    for size in [SMALLEST, LAPTOP_AT_200, LAPTOP] {
+        let mut person = Person::at(size);
+        open(&mut person, &clip);
+        set_length(&mut person);
+        follow(&mut person, swings::ball(0.0));
+        cut_the_wait(&mut person);
+        take_guide(&mut person, "g by free fall");
+        press(&mut person, "Fit “Parabola”");
+        let shows_result = |person: &Person<'_>| {
+            let is_it = |text: String| text.starts_with("g = 9");
+            let result = person
+                .window
+                .get_by(|node| node.role() == Role::Label && node.value().is_some_and(is_it))
+                .rect();
+            let play = person.window.get_by_label("Play").rect();
+            let hint = person.window.get_by_label("Done").rect();
+            assert!(result.top() > hint.bottom(), "{result:?} at {size}");
+            assert!(result.bottom() < play.top(), "{result:?} at {size}");
+        };
+        shows_result(&person);
+        let at = |name: &str| person.window.get_by_label(name).rect().top();
+        assert!(at("Do it again") < at("How it was worked out"), "at {size}");
+
+        // The same when the guide is opened again after its end was read.
+        press(&mut person, "Leave the guide");
+        person.press_with(Modifiers::COMMAND, Key::T);
+        person.type_text("practical");
+        person.press(Key::Enter);
+        shows_result(&person);
+    }
+}

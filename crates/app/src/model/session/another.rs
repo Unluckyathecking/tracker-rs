@@ -188,7 +188,7 @@ impl Next {
         if self.is_instead {
             "If you open the next clip now, what you did on this clip is lost. The runs before it are kept."
         } else {
-            "If you open the next clip now, the points of this run are lost. Its numbers stay in the list of runs."
+            "If you open the next clip now, the points of this clip are lost. Its numbers stay in the list."
         }
     }
 
