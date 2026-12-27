@@ -174,7 +174,7 @@ impl Dialogs {
 }
 
 /// Single pictures that open as a clip of one frame, such as one of a spectrum.
-const PICTURES_TO_OPEN: [&str; 7] = ["png", "jpg", "jpeg", "bmp", "webp", "tif", "tiff"];
+const PICTURES_TO_OPEN: [&str; 3] = ["png", "jpg", "jpeg"];
 
 /// Which files to offer.
 fn to_open(request: Request) -> (&'static str, Vec<&'static str>) {

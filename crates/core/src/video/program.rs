@@ -47,36 +47,34 @@ fn folders(path: &OsStr) -> impl Iterator<Item = PathBuf> {
 /// addresses, and it recognises them by content whatever the file is called.
 const FORMATS: &str = "mov,mp4,matroska,webm,avi,mpegts,mpeg,asf,flv,ogg,gif";
 
-/// Endings of single pictures, with ffmpeg's name for a reader that takes no other file.
-/// Its usual one is not used, as it goes by the name: `a%d.png` would open `a1.png`.
-const STILLS: [(&str, &str); 7] = [
-    ("png", "png_pipe"),
-    ("jpg", "jpeg_pipe"),
-    ("jpeg", "jpeg_pipe"),
-    ("bmp", "bmp_pipe"),
-    ("webp", "webp_pipe"),
-    ("tif", "tiff_pipe"),
-    ("tiff", "tiff_pipe"),
-];
+/// ffmpeg's reader for one JPEG, which takes no other file. The usual one is not used, as
+/// it goes by the name: `a%d.jpg` would open `a1.jpg`.
+const JPEG: &str = "jpeg_pipe";
 
-/// The reader for a file that is one picture, going by its ending.
-pub fn still(path: &Path) -> Option<&'static str> {
-    let ending = path.extension()?.to_str()?;
-    let mut stills = STILLS.iter();
-    Some(stills.find(|(e, _)| e.eq_ignore_ascii_case(ending))?.1)
+/// Whether the file ends in one of these, in small letters or large.
+pub fn ends_in(path: &Path, endings: &[&str]) -> bool {
+    let ending = path.extension().and_then(OsStr::to_str);
+    ending.is_some_and(|ending| endings.iter().any(|e| e.eq_ignore_ascii_case(ending)))
+}
+
+/// Whether the file is one picture, and not a video.
+pub fn is_jpeg(path: &Path) -> bool {
+    ends_in(path, &["jpg", "jpeg"])
 }
 
 /// Name the file to read. Everything that opens a user's file goes through here.
 pub fn read_from(command: &mut Command, path: &Path) -> std::io::Result<()> {
-    let still = still(path);
-    if let Some(still) = still {
-        command.args(["-f", still]);
-    }
+    let formats = if is_jpeg(path) {
+        command.args(["-f", JPEG]);
+        JPEG
+    } else {
+        FORMATS
+    };
     command
         .args(["-protocol_whitelist", "file"])
         // Refused before ffmpeg makes room for them.
         .args(["-max_pixels", &MAX_PIXELS.to_string()])
-        .args(["-format_whitelist", still.unwrap_or(FORMATS), "-i"])
+        .args(["-format_whitelist", formats, "-i"])
         // A bare name such as `-y.mp4` or `a:b.mp4` would be read as something else.
         .arg(std::path::absolute(path)?);
     Ok(())

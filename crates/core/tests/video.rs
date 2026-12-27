@@ -2,7 +2,9 @@
 
 use std::path::PathBuf;
 use std::process::Command;
+use tracker_core::geom::Point;
 use tracker_core::image::Yuv;
+use tracker_core::light::{Encoding, Line, profile_in_pixels};
 use tracker_core::video::{Codec, Picture, Video, VideoError, encode, find_ffmpeg};
 
 struct Clip(PathBuf);
@@ -127,67 +129,102 @@ fn a_playlist_dressed_as_a_video_is_refused() {
     }
 }
 
-/// One picture, as ffmpeg writes it in the format that the name asks for.
-fn still(name: &str, width: usize, height: usize) -> Clip {
-    let (clip, file) = (clip(&format!("{name}.mkv")), self::clip(name));
-    encode(
-        &clip.0,
-        25.0,
-        Codec::Lossless,
-        None,
-        numbered(1, width, height),
-    )
-    .unwrap();
-    let done = Command::new(find_ffmpeg().unwrap())
-        .args(["-loglevel", "error", "-y", "-i"])
-        .arg(&clip.0)
-        .args(["-frames:v", "1", "-update", "1"])
-        .arg(&file.0)
-        .status()
-        .unwrap();
-    assert!(done.success(), "{name}");
+/// Red, green and blue in three stripes, which JPEG and half the colour points leave whole
+/// in the middle.
+const STRIPES: [[u8; 3]; 3] = [[200, 40, 40], [40, 180, 60], [30, 60, 210]];
+
+/// Checked in, as the small ffmpeg that the program ships with writes no JPEG: 96 x 48,
+/// then 960 x 768, and a file in which 48 x 24 follows the first.
+const SMALL: &[u8] = include_bytes!("data/stripes.jpg");
+const LARGE: &[u8] = include_bytes!("data/stripes_large.jpg");
+const TWO: &[u8] = include_bytes!("data/stripes_two.jpg");
+
+fn png(width: usize, height: usize) -> Vec<u8> {
+    let mut file = Vec::new();
+    let mut encoder = png::Encoder::new(&mut file, width as u32, height as u32);
+    encoder.set_color(png::ColorType::Rgb);
+    let pixels = (0..width * height).flat_map(|k| STRIPES[3 * (k % width) / width]);
+    let pixels: Vec<u8> = pixels.collect();
+    let mut writer = encoder.write_header().unwrap();
+    writer.write_image_data(&pixels).unwrap();
+    writer.finish().unwrap();
     file
 }
 
-fn only_picture(file: &Clip) -> (usize, usize) {
-    let video = Video::open(&file.0).unwrap();
+/// Its size, if it has one frame with the stripes in it, read as tools read them and as the
+/// window shows them.
+fn stripes(name: &str, file: &[u8]) -> (usize, usize) {
+    let clip = clip(name);
+    std::fs::write(&clip.0, file).unwrap();
+    let video = Video::open(&clip.0).unwrap();
     assert_eq!((video.frame_count(), video.time(0)), (1, 0.0));
-    let frames: Vec<_> = video.frames(0, Picture::Yuv).unwrap().collect();
-    assert_eq!(frames.len(), 1);
-    let frame = frames.into_iter().next().unwrap().unwrap();
-    let there = frame.data[10 * video.width + 10];
-    assert!(there.abs_diff(number_as_grey(0)) <= 2, "{there}");
-    (video.width, video.height)
+    let only = |picture| {
+        let mut frames = video.frames(0, picture).unwrap();
+        let frame = frames.next().unwrap().unwrap();
+        assert!(frames.next().is_none() && frames.missing() == 0, "{name}");
+        frame
+    };
+    let (width, height) = (video.width, video.height);
+    let read = only(Picture::Yuv).into_yuv().unwrap();
+    let shown = only(Picture::Rgba { max_width: 48 });
+    assert_eq!((shown.width, shown.height), (48, 48 * height / width));
+    let encoding = Encoding::usual(width, height);
+    for (k, colour) in STRIPES.into_iter().enumerate() {
+        let x = ((2 * k + 1) * width / 6) as f64;
+        let line = Line {
+            from: Point::new(x, 0.3 * height as f64),
+            to: Point::new(x, 0.7 * height as f64),
+            width: 3.0,
+        };
+        let light = profile_in_pixels(&read, encoding, &line).unwrap();
+        let light = light.points[light.points.len() / 2].light;
+        let there = 4 * ((shown.height / 2) * 48 + 8 + 16 * k);
+        for (c, read) in [light.red, light.green, light.blue].into_iter().enumerate() {
+            let is_near = |value: f64| (value - f64::from(colour[c])).abs() < 5.0;
+            assert!(is_near(read), "{name}: {light:?} for {colour:?}");
+            let shown = &shown.data[there..there + 3];
+            assert!(is_near(shown[c].into()), "{name}: {shown:?} for {colour:?}");
+        }
+    }
+    (width, height)
 }
 
+/// From 720 lines on, videos store colours another way, and photos do not.
 #[test]
-fn a_single_picture_is_a_clip_of_one_frame() {
-    for name in ["one.png", "one.JPG", "one.bmp", "one.tif"] {
-        assert_eq!(only_picture(&still(name, 64, 48)), (64, 48), "{name}");
-    }
+fn a_single_picture_is_a_clip_of_one_frame_in_its_colours() {
+    assert_eq!(stripes("small.png", &png(96, 48)), (96, 48));
+    assert_eq!(stripes("odd.PNG", &png(97, 49)), (97, 49));
+    assert_eq!(stripes("large.png", &png(960, 768)), (960, 768));
+    assert_eq!(stripes("small.jpg", SMALL), (96, 48));
+    assert_eq!(stripes("large.JPEG", LARGE), (960, 768));
 }
 
 /// Phones put a small one after the one that is shown.
 #[test]
 fn only_the_first_picture_in_a_file_counts() {
-    let (large, small) = (still("large.jpg", 64, 48), still("small.jpg", 32, 24));
-    let both = [&large, &small].map(|file| std::fs::read(&file.0).unwrap());
-    std::fs::write(&large.0, both.concat()).unwrap();
-    assert_eq!(only_picture(&large), (64, 48));
+    assert_eq!(stripes("two.jpg", TWO), (96, 48));
 }
 
-/// ffmpeg would take the name for that of a row of pictures, and open another file.
+/// ffmpeg would take such a name for that of a row of pictures, and open another file.
 #[test]
-fn a_picture_opens_no_other_file() {
-    let first = still("row1.png", 64, 48);
-    let name = first.0.to_str().unwrap().replace("row1", "row%d");
-    let row = Clip(name.into());
-    std::fs::write(&row.0, "no picture").unwrap();
-    let opened = Video::open(&row.0);
-    assert!(
-        matches!(opened, Err(VideoError::Unreadable(_))),
-        "{opened:?}"
-    );
+fn damaged_pictures_are_refused_and_open_no_other_file() {
+    let good = png(96, 48);
+    let mut huge = good.clone();
+    huge[16..24].fill(0x7f);
+    let row = clip("row1.jpg");
+    std::fs::write(&row.0, SMALL).unwrap();
+    for (name, file) in [
+        ("row%d.jpg", &b"no picture"[..]),
+        ("empty.png", b""),
+        ("half.png", &good[..good.len() / 2]),
+        ("huge.png", &huge),
+        ("words.png", b"these are only words, and not a picture"),
+    ] {
+        let clip = clip(name);
+        std::fs::write(&clip.0, file).unwrap();
+        let opened = Video::open(&clip.0);
+        assert!(opened.is_err(), "{name}: {opened:?}");
+    }
 }
 
 /// A clip whose file claims this pixel shape.

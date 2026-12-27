@@ -151,11 +151,18 @@ fn filters(picture: Picture, video: &Video, stretched: bool) -> String {
     } else {
         String::new()
     };
+    let matrix = colour_matrix(video.width, video.height);
+    // A photo is stored with other colours than a video of its size, and with no black at 16.
+    let is_photo = program::is_jpeg(&video.path);
+    let stored = if is_photo { "smpte170m" } else { matrix };
     let format = match picture {
+        Picture::Yuv if is_photo => format!(
+            "scale=in_color_matrix={stored}:out_color_matrix={matrix}:out_range=tv:flags={EXACT},\
+             format=yuv420p"
+        ),
         Picture::Yuv => "format=yuv420p".into(),
         Picture::Rgba { .. } => {
-            let matrix = colour_matrix(video.width, video.height);
-            format!("scale=in_color_matrix={matrix}:flags={EXACT},format=rgba")
+            format!("scale=in_color_matrix={stored}:flags={EXACT},format=rgba")
         }
     };
     format!("{scale}showinfo=checksum=0,{format}")
@@ -234,7 +241,7 @@ impl Reader {
         }
         program::read_from(&mut command, &video.path)?;
         program::every_frame_once(&mut command, &Stop::default())?;
-        if program::still(&video.path).is_some() {
+        if program::is_jpeg(&video.path) {
             command.args(["-frames:v", "1"]);
         }
         let mut child = command

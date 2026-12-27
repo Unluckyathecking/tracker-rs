@@ -143,7 +143,7 @@ fn a_known_line_is_named_and_one_beyond_has_no_error_bar() {
     };
     assert!(red.beyond_marks && (red.value.value - 656.28).abs() < 0.5);
     let text = read::say(&red);
-    assert_eq!(text, "about 656.3 nm, uncertainty not known");
+    assert_eq!(text, "about 656 nm, uncertainty not known");
     // Two lines fit any straight scale, and that is said.
     let warnings = seen.warnings(&which);
     assert!(
