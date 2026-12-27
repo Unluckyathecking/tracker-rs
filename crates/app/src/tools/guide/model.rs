@@ -1,5 +1,6 @@
 //! What the guide saves, which steps are done, and the result of all clips.
 
+use super::momentum;
 use crate::model::{Session, Step, Unit};
 use serde::{Deserialize, Serialize};
 use std::ops::RangeInclusive;
@@ -18,7 +19,7 @@ const MOST: usize = 50;
 const LONGEST: usize = 255;
 
 /// Lengths, masses and results that make sense, in metres, kilograms and the like.
-const SENSIBLE: RangeInclusive<f64> = 1e-9..=1e9;
+pub(super) const SENSIBLE: RangeInclusive<f64> = 1e-9..=1e9;
 
 /// How many standard uncertainties a ± stands for.
 pub const HALF: f64 = 1.96;
@@ -66,6 +67,9 @@ pub struct Own {
 pub struct Guide {
     pub chosen: Option<String>,
     pub own: Vec<Own>,
+    /// Older versions can read a project that has none of it.
+    #[serde(default, skip_serializing_if = "momentum::Own::is_empty")]
+    pub momentum: momentum::Own,
 }
 
 impl Kept {
@@ -98,7 +102,10 @@ impl Own {
 impl Guide {
     pub fn of(session: &Session) -> Result<Self, String> {
         let guide: Self = session.part(KEY)?;
-        if guide.own.len() <= MOST && guide.own.iter().all(Own::is_sound) {
+        let is_sound = guide.own.len() <= MOST
+            && guide.own.iter().all(Own::is_sound)
+            && guide.momentum.is_sound(session.clip.last());
+        if is_sound {
             Ok(guide)
         } else {
             Err("What the guide saved in this project is damaged, so it cannot go on.".into())
@@ -155,6 +162,8 @@ impl Guide {
         for own in &mut self.own {
             own.this_left_out = false;
         }
+        // The next clip has other objects, which may be clicked in another order.
+        self.momentum = momentum::Own::default();
         self
     }
 

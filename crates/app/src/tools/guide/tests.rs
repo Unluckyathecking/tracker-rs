@@ -86,6 +86,7 @@ fn numbers_that_make_no_sense_are_refused() {
     let own = |own: Own| Guide {
         chosen: Some("spring".into()),
         own: vec![own],
+        ..Guide::default()
     };
     let right = Own {
         practical: "spring".into(),

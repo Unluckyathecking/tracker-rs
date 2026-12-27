@@ -9,7 +9,6 @@ use tracker_core::table::{Decimal, Value};
 const ENOUGH: usize = 6;
 
 pub const NEEDS_ONE: &str = "Which practical do you want to do?";
-pub const COLLISION: &str = "For momentum there is a tool of its own: Collision.";
 pub const EARLIER: &str = "Earlier clips are as they were when you went on.";
 pub const MISSES: &str = "The curve misses the points, so the ± is not known. Something else \
     may be in the clip, or another curve may fit better.";

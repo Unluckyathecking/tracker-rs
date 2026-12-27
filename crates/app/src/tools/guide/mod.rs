@@ -1,10 +1,11 @@
 //! Guided practicals: one step after another, from the clip to a result with its ±.
 //!
 //! The practicals themselves are in the core, one file each, in `practicals/`. Nothing here
-//! knows any of them by name. Every step is done in its usual place, and the guide only looks
-//! at the project to see how far it is.
+//! knows any of them by name but [`momentum`], which has two objects and no curve. Every step
+//! is done in its usual place, and the guide only looks at the project to see how far it is.
 
 mod model;
+mod momentum;
 mod words;
 
 use super::Plugin;
@@ -13,6 +14,7 @@ use crate::ui::theme::{is_short, palette};
 use crate::ui::{CallBack, main_button};
 use eframe::egui::{Align, CollapsingHeader, RichText, TextEdit, Ui};
 use model::{Guide, Kept, Now, Stage, Whole, is_doubtful, read, read_known, small_doubts, whole};
+use tracker_core::practicals::momentum as collision;
 use tracker_core::practicals::{ALL, FILM, Practical};
 
 /// A box to type in.
@@ -41,6 +43,7 @@ pub struct Guided {
     wants_top: bool,
     /// Why the last change was not made.
     problem: Option<String>,
+    momentum: momentum::Colliding,
 }
 
 impl Typed {
@@ -94,6 +97,9 @@ impl Typed {
 impl Guided {
     /// Everything typed so far, with the value before its ±.
     fn take_all(&mut self, session: &mut Session) {
+        if momentum::is_chosen(session) {
+            self.momentum.take_all(session);
+        }
         let guide = Guide::of(session).unwrap_or_default();
         let Some(practical) = guide.practical() else {
             return self.typed.clear();
@@ -167,15 +173,15 @@ impl Guided {
 
     fn choose(&mut self, ui: &mut Ui, session: &mut Session) {
         ui.label(RichText::new(words::NEEDS_ONE).strong());
-        for practical in ALL {
+        let all = ALL.iter().map(|one| (one.key, one.name, one.about));
+        let last = (collision::KEY, collision::NAME, collision::ABOUT);
+        for (key, name, about) in all.chain([last]) {
             ui.add_space(4.0);
-            if ui.button(practical.name).clicked() {
-                self.problem = Guide::choose(session, Some(practical.key)).err();
+            if ui.button(name).clicked() {
+                self.problem = Guide::choose(session, Some(key)).err();
             }
-            small(ui, practical.about);
+            small(ui, about);
         }
-        ui.add_space(8.0);
-        small(ui, words::COLLISION);
     }
 
     /// Every step in a line, and what to do now in full.
@@ -401,6 +407,23 @@ impl Guided {
             }
         }
     }
+
+    fn ways_out(&mut self, ui: &mut Ui, session: &mut Session) {
+        ui.separator();
+        ui.horizontal_wrapped(|ui| {
+            if ui.button("Other practicals").clicked() {
+                self.take_all(session);
+                self.typed.clear();
+                self.problem = Guide::choose(session, None).err();
+            }
+            let button = ui.button("Leave the guide");
+            let hint = "Everything stays as it is. Find the guide again under Tools.";
+            if button.on_hover_text(hint).clicked() {
+                self.is_left = true;
+                session.put_away();
+            }
+        });
+    }
 }
 
 fn unit(kind: tracker_core::practicals::Kind) -> &'static str {
@@ -434,11 +457,12 @@ impl Plugin for Guided {
     }
 
     fn about(&self) -> &'static str {
-        "Be led step by step through g by free fall, a pendulum or a mass on a spring."
+        "Be led step by step: free fall, a pendulum, a mass on a spring or momentum."
     }
 
     fn search(&self) -> &'static str {
-        "experiment gravity lab help oscillation bounce drop constant start"
+        "experiment gravity lab help oscillation bounce drop constant start \
+         trolley momentum conservation"
     }
 
     fn why_not(&self, session: &Session) -> Option<String> {
@@ -448,6 +472,7 @@ impl Plugin for Guided {
     fn enter(&mut self, _session: &mut Session) {
         self.is_left = false;
         self.sent = None;
+        self.momentum.enter();
         self.wants_top = true;
     }
 
@@ -456,6 +481,9 @@ impl Plugin for Guided {
         self.take_all(session);
         self.typed.clear();
         self.problem = None;
+        if momentum::is_chosen(session) {
+            return self.momentum.leave(session);
+        }
         // Who closes it to do the step in hand is on the way as well.
         self.sent = self
             .sent
@@ -467,6 +495,9 @@ impl Plugin for Guided {
     }
 
     fn hint(&self, session: &Session) -> String {
+        if momentum::is_chosen(session) {
+            return self.momentum.hint(session);
+        }
         match Now::of(session) {
             None => "Choose one. You can leave the guide at any time and lose nothing.".into(),
             Some(now) => match now.next().first() {
@@ -482,6 +513,9 @@ impl Plugin for Guided {
     }
 
     fn calls_back(&self, session: &Session) -> Option<CallBack> {
+        if momentum::is_chosen(session) {
+            return (!self.is_left).then(|| self.momentum.calls_back(session));
+        }
         let now = Now::of(session).filter(|_| !self.is_left)?;
         let is_done = self.sent.is_some_and(|stage| now.is_done(stage));
         // The object comes right after the length, and the strip above the video says how it
@@ -506,6 +540,10 @@ impl Plugin for Guided {
         if let Some(why) = &self.problem {
             ui.label(RichText::new(why).color(palette(ui).on_alert));
         }
+        if momentum::is_chosen(session) {
+            self.momentum.panel(ui, session);
+            return self.ways_out(ui, session);
+        }
         let Some(now) = Now::of(session) else {
             return self.choose(ui, session);
         };
@@ -517,20 +555,7 @@ impl Plugin for Guided {
         }
         self.clips(ui, session, &now);
         self.how(ui, session, &now);
-        ui.separator();
-        ui.horizontal_wrapped(|ui| {
-            if ui.button("Other practicals").clicked() {
-                self.take_all(session);
-                self.typed.clear();
-                self.problem = Guide::choose(session, None).err();
-            }
-            let button = ui.button("Leave the guide");
-            let hint = "Everything stays as it is. Find the guide again under Tools.";
-            if button.on_hover_text(hint).clicked() {
-                self.is_left = true;
-                session.put_away();
-            }
-        });
+        self.ways_out(ui, session);
     }
 }
 
