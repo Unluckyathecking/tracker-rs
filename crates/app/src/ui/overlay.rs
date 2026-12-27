@@ -89,6 +89,7 @@ fn points(ui: &Ui, session: &Session, screen: &mut Screen, view: View, takes_cli
     for (object, marks) in session.marks() {
         let fill = looks::colour(ui, object.look).gamma_multiply(strength);
         let to_check = session.project().to_check(object.place);
+        let left_out = &session.project().objects[object.place].left_out;
         let trail = session.trail(object);
         let frames = trail.reach.frames(marks, now);
         // Whatever was chosen, the place on show has to be seen to be judged.
@@ -104,7 +105,6 @@ fn points(ui: &Ui, session: &Session, screen: &mut Screen, view: View, takes_cli
                 (fill, takes_clicks),
             );
         }
-        let left_out = &session.project().objects[object.place].left_out;
         for (frame, mark) in frames.into_iter().flat_map(|frames| marks.range(frames)) {
             let at = view.to_screen(mark.pixel);
             // None of these is outside the part used.

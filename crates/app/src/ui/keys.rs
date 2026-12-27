@@ -69,7 +69,7 @@ pub fn act(
         tools.open();
         *dialog = Some(Dialog::Tools);
     }
-    if pressed(GO) && desk.session().is_some_and(Session::is_settled) {
+    if pressed(GO) && !is_covered && desk.session().is_some_and(Session::is_settled) {
         screen.playing.ask();
         ctx.request_repaint();
     }
