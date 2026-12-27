@@ -170,14 +170,16 @@ fn is_near(a: u8, b: u8) -> bool {
 fn a_run_is_put_in_order_of_its_numbers_whatever_the_names() {
     // Percent signs and other marks that mean something to ffmpeg.
     let folder = Folder::new("übung %03d ' 落下 [a]");
+    // Windows has no colon in names.
+    let mark = if cfg!(windows) { ';' } else { ':' };
     for n in [10_u8, 2, 1, 3] {
-        folder.put(&format!("мяч 100%d:{n}.png"), &png(20 * n, SIZE));
+        folder.put(&format!("мяч 100%d{mark}{n}.png"), &png(20 * n, SIZE));
     }
     folder.put("notes.txt", b"not a picture");
-    let one = folder.0.join("мяч 100%d:3.png");
+    let one = folder.0.join(format!("мяч 100%d{mark}3.png"));
     let offer = offer(std::slice::from_ref(&one));
     let run = &offer.runs[0];
-    let wanted = [1, 2, 3, 10].map(|n| format!("мяч 100%d:{n}.png"));
+    let wanted = [1, 2, 3, 10].map(|n| format!("мяч 100%d{mark}{n}.png"));
     assert_eq!(names(&run.files), wanted);
     assert_eq!(
         run.notes[0],

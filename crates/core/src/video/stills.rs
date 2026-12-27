@@ -7,6 +7,7 @@
 use super::decode::{EXACT, Stream, colour_matrix, fed};
 use super::head::{Head, Kind};
 use super::program::command_for_pictures;
+use super::run::Stop;
 use super::timed::{Bare, before, beginning};
 use super::{Frame, Frames, Picture, Ratio, Source, Times, Video, VideoError};
 use resvg::tiny_skia::Pixmap;
@@ -31,6 +32,14 @@ const CLOCK: Ratio = Ratio {
     top: 1,
     bottom: 1000,
 };
+
+impl Stills {
+    /// Whether ffmpeg is given any picture. Also true if the student no longer waits.
+    pub fn has_any(&self, stop: &Stop) -> bool {
+        let is_there = |file: &PathBuf| stop.is_stopped() || contents(file, self.head).is_some();
+        self.files.iter().any(is_there)
+    }
+}
 
 impl Source for Stills {
     fn frames(&self, video: &Video, start: usize, picture: Picture) -> Result<Frames, VideoError> {

@@ -449,16 +449,19 @@ impl Video {
             let times = Times::new(base, steps.collect())
                 .ok_or_else(|| refused("There are no pictures."))?;
             let path = files[0].clone();
-            let source = Stills {
+            let source = Arc::new(Stills {
                 files: files.into(),
                 head,
-            };
-            let video = Self::new(path, head.shown(), times, Arc::new(source));
+            });
+            let video = Self::new(path, head.shown(), times, source.clone());
             let video = video.with_numbers(sequence.numbered());
             // The heads may be all that is left of them.
-            match video.frames(0, Picture::Yuv)?.next() {
-                Some(first) => first.map(|_| video),
-                None => Err(refused(match head.kind {
+            let first = video.frames(0, Picture::Yuv)?.next();
+            // Some builds of ffmpeg call it an error if they are given no picture at all.
+            match first {
+                Some(Ok(_)) => Ok(video),
+                Some(Err(why)) if source.has_any(&to_stop) => Err(why),
+                _ => Err(refused(match head.kind {
                     Kind::Tiff => "None of these pictures can be decoded. TIFF files come in many kinds. Save them as PNG first.",
                     _ => "None of these pictures can be decoded. They may be damaged. Save them as PNG first.",
                 })),
