@@ -920,3 +920,55 @@ fn a_changed_picture_stays_enlarged_and_takes_clicks_where_they_are() {
         assert!(is_changed(&person));
     }
 }
+
+fn drawn(person: &Person<'_>) -> serde_json::Value {
+    person.session().project().tools["drawings"]["all"].clone()
+}
+
+fn is_there(value: &serde_json::Value, to: Point) {
+    let at = |axis: &str| value[axis].as_f64().unwrap();
+    let off = Point::new(at("x"), at("y")).distance(to);
+    assert!(off < 1.0, "{value} is {off} from {to:?}");
+}
+
+/// With the mouse and with the keyboard, at each size of the window.
+#[test]
+fn drawings_are_made_and_changed_on_the_enlarged_picture() {
+    for size in [person::SMALLEST, LAPTOP_AT_200, LAPTOP] {
+        let mut person = Person::at(size);
+        open_sample(&mut person);
+        take(&mut person, "annotation");
+        let about = Point::new(440.0, 330.0);
+        enlarge(&mut person, about, 4.0);
+        let by = |x: f64, y: f64| Point::new(440.0 + x, 330.0 + y);
+        let drag = |person: &mut Person<'_>, from: Point, to: Point| {
+            let (from, to) = (place(person, from), place(person, to));
+            person.drag(from, to);
+        };
+        drag(&mut person, by(-20.0, -10.0), by(15.0, 12.0));
+        let ends = |person: &Person<'_>| drawn(person)[0]["figure"]["arrow"]["ends"].clone();
+        is_there(&ends(&person)[0], by(-20.0, -10.0));
+        is_there(&ends(&person)[1], by(15.0, 12.0));
+        person.window.get_by_label("Move").scroll_to_me();
+        person.look();
+        person.click("Move");
+        drag(&mut person, by(15.0, 12.0), by(18.0, -8.0));
+        is_there(&ends(&person)[1], by(18.0, -8.0));
+        // By keys, and the picture comes along.
+        person.tab_to("Arrow 1, end");
+        for _ in 0..12 {
+            person.press_with(Modifiers::SHIFT, Key::ArrowRight);
+        }
+        is_there(&ends(&person)[1], by(138.0, -8.0));
+        let at = place(&person, by(138.0, -8.0));
+        assert!(video(&person).contains(at), "{size}: {at:?}");
+        person.tab_to("Text");
+        person.press(Key::Enter);
+        person.tab_to("Video. ");
+        person.press(Key::Enter);
+        person.type_text("ramp, 20°");
+        person.press(Key::Enter);
+        assert_eq!(drawn(&person)[1]["figure"]["text"]["words"], "ramp, 20°");
+        assert_eq!(written(&person, "ramp, 20°").len(), 1, "{size}");
+    }
+}

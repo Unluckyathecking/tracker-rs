@@ -18,7 +18,9 @@ use std::thread::sleep;
 use std::time::{Duration, Instant};
 use tempfile::{TempDir, tempdir};
 use tracker_core::demo;
+use tracker_core::drawing::{Colour, Drawing, Figure, When};
 use tracker_core::film::{Film, Shape};
+use tracker_core::geom::Point;
 use tracker_core::project::{Clip, ClipRange, Mark, Project, TrackedObject};
 use tracker_core::synth::Scene;
 use tracker_core::trail::{Reach, Trail};
@@ -100,6 +102,7 @@ impl Files {
             ring: [255; 3],
             axes: false,
             words: false,
+            drawings: Vec::new(),
         }
     }
 
@@ -439,6 +442,19 @@ fn it_draws_what_the_window_shows() {
         opened.project.objects.push(TrackedObject::new(name));
     }
     assert!(model::why_not(&Session::new(opened.clone())).is_some());
+    // A clip that is only explained can be saved as well.
+    let mut explained = Session::new(opened.clone());
+    let ends = [Point::new(1.0, 2.0), Point::new(30.0, 40.0)];
+    let drawing = Drawing {
+        number: 1,
+        figure: Figure::Arrow { ends },
+        colour: Colour::Pink,
+        when: When::WholeClip,
+    };
+    explained.set_drawings(vec![drawing.clone()]);
+    assert_eq!(model::why_not(&explained), None);
+    let film = model::film(&explained, Choices::default(), |_| [0; 3], [9; 3]);
+    assert_eq!((film.tracks.len(), film.drawings), (0, vec![drawing]));
     for object in &mut opened.project.objects[..2] {
         object.marks.insert(0, mark);
     }
