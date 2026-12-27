@@ -3,7 +3,7 @@
 use crate::geom::{Cov2, Point};
 use crate::image::Yuv;
 use crate::project::{Mark, Project};
-use crate::track::{Guess, Hold, Miss, Object, Tracker};
+use crate::track::{Block, Both, Guess, Hold, Miss, Object};
 use crate::video::{Frame, Frames, Picture, Video, VideoError};
 use thiserror::Error;
 
@@ -67,7 +67,9 @@ fn unclear(choices: &[Object]) -> &'static str {
 /// Follows one click through pictures given to it one at a time, whoever decodes
 /// them. [`Run`] does the same for a whole video.
 pub struct Follower {
-    tracker: Tracker,
+    tracker: Both,
+    /// The rectangle followed, where it was last found, unless it is the circle.
+    block: Option<Block>,
     /// Size when clicked.
     radius: f64,
     run: u32,
@@ -100,7 +102,9 @@ impl Follower {
         Self::start_on(image, time, circle, run)
     }
 
-    /// As [`start`](Self::start), but judge nothing: the first mark is the circle itself.
+    /// As [`start`](Self::start), but do not judge what was meant: the first mark is the
+    /// circle itself. A circle that was drawn on a block is only the way to say which block,
+    /// so then [`Self::block`] is what is followed.
     pub fn start_on(
         image: &Yuv,
         time: f64,
@@ -117,7 +121,12 @@ impl Follower {
             }
             Circle::Drawn { .. } => return Err(FollowError::Radius),
         };
-        let tracker = Tracker::new(image, object, time).ok_or(FollowError::Nothing)?;
+        // One that was found lies on a round outline already.
+        let block = match circle {
+            Circle::Found(_) => None,
+            Circle::Drawn { .. } => Block::around(image, &object),
+        };
+        let tracker = Both::new(image, object, block, time).ok_or(FollowError::Nothing)?;
         let mark = Mark {
             time,
             pixel: object.centre,
@@ -128,6 +137,7 @@ impl Follower {
         };
         let follower = Self {
             tracker,
+            block,
             radius: object.radius,
             run,
             found: false,
@@ -139,6 +149,10 @@ impl Follower {
     pub fn step(&mut self, image: Yuv, time: f64) -> Result<Mark, Miss> {
         let fix = self.tracker.step(image, time)?;
         self.found = true;
+        self.block = self
+            .tracker
+            .block()
+            .map(|block| block.posed(fix.angle, fix.size));
         Ok(Mark {
             time,
             pixel: fix.centre,
@@ -146,6 +160,11 @@ impl Follower {
             radius: self.radius * fix.size,
             run: Some(self.run),
         })
+    }
+
+    /// The rectangle that was followed instead of the circle, where it was last found.
+    pub fn block(&self) -> Option<Block> {
+        self.block
     }
 
     /// Whether the circle is still on the part that was clicked, as of the last picture.
@@ -181,6 +200,8 @@ pub struct Step {
     /// The first frame where the circle can have begun to slide along the object, in the one
     /// step that finds out that it may have.
     pub slid: Option<usize>,
+    /// The rectangle that was followed instead of the circle.
+    pub block: Option<Block>,
 }
 
 /// Following under way. The first item is the frame that was clicked, and each
@@ -248,6 +269,7 @@ impl Run {
             end,
             picture,
             slid: None,
+            block: follower.block(),
         };
         Ok(Self {
             follower,
@@ -288,6 +310,7 @@ impl Run {
             end: self.end,
             picture,
             slid: self.unsure.filter(|_| hold == Hold::Slid),
+            block: self.follower.block(),
         })
     }
 }
@@ -375,6 +398,7 @@ impl Project {
         match step.found {
             Ok(mark) if mark.is_click() => {
                 self.put(object, step.frame, mark);
+                self.objects[object].outline(step.frame, step.block);
                 let object = &mut self.objects[object];
                 let ahead = |frame: usize| frame > step.frame && frame <= step.end;
                 object.marks.retain(|f, m| !ahead(*f) || by_hand(m));
@@ -388,6 +412,7 @@ impl Project {
             Ok(_) if is_corrected => {}
             Ok(mark) => {
                 self.put(object, step.frame, mark);
+                self.objects[object].outline(step.frame, step.block);
                 self.objects[object].doubt_if_fast(step.frame);
                 self.objects[object].doubt_after_miss(step.frame);
             }
