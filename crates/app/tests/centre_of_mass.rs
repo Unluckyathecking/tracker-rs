@@ -5,12 +5,14 @@ mod balls;
 mod person;
 
 use eframe::egui::{
-    Event, Key, Modifiers, MouseWheelSource, MouseWheelUnit, Role, TouchPhase, Vec2, vec2,
+    Event, Key, Modifiers, MouseWheelSource, MouseWheelUnit, Rect, Role, Shape, TouchPhase, Vec2,
+    vec2,
 };
 use egui_kittest::kittest::{NodeT, Queryable};
 use person::{LAPTOP, LAPTOP_AT_200, Person, SMALLEST};
 use std::path::{Path, PathBuf};
 use tempfile::tempdir;
+use tracker_app::model::{Aim, Tool};
 use tracker_core::geom::{Cov2, Point};
 use tracker_core::project::Project;
 
@@ -109,8 +111,6 @@ fn number(text: &str) -> f64 {
 /// Turn the wheel over the panel until all of this can be seen.
 fn reach(person: &mut Person<'_>, name: &str) {
     let panel = person.window.ctx.content_rect();
-    let over = panel.right_center() - vec2(40.0, 0.0);
-    person.window.event(Event::PointerMoved(over));
     for _ in 0..80 {
         let rect = person.window.get_by_label(name).rect();
         let lowest = panel.bottom() - 90.0;
@@ -123,7 +123,10 @@ fn reach(person: &mut Person<'_>, name: &str) {
     panic!("{name} cannot be reached");
 }
 
+/// With the pointer over the panel.
 fn turn_wheel(person: &mut Person<'_>, down: f32) {
+    let over = person.window.ctx.content_rect().right_center() - vec2(40.0, 0.0);
+    person.window.event(Event::PointerMoved(over));
     person.window.event(Event::MouseWheel {
         unit: MouseWheelUnit::Point,
         delta: vec2(0.0, down),
@@ -329,4 +332,75 @@ fn with_one_object_it_says_what_to_do() {
     person.click("Tools");
     person.type_text("centre of");
     assert!(person.sees("needs two objects with points"));
+}
+
+#[test]
+fn it_can_be_taken_away_in_one_step() {
+    let folder = tempdir().unwrap();
+    let file = project(folder.path(), |_| {});
+    for size in [SMALLEST, LAPTOP_AT_200, LAPTOP] {
+        let mut person = open(size, &file);
+        take_up(&mut person);
+        // The words above it are long.
+        (0..20).for_each(|_| turn_wheel(&mut person, -400.0));
+        person.click("Remove centre of mass");
+        assert_eq!(columns(&person), 0, "at {size}");
+        assert!(person.sees("Type the mass of each object"));
+        assert!(!person.sees("Remove centre of mass"));
+        person.press(Key::Escape);
+        assert_eq!(names_on_video(&person), 0, "at {size}");
+        person.press_with(Modifiers::COMMAND, Key::Z);
+        assert_eq!(columns(&person), 6, "at {size}");
+        assert_eq!(names_on_video(&person), 1, "at {size}");
+    }
+}
+
+/// How often its name stands on the video.
+fn names_on_video(person: &Person<'_>) -> usize {
+    let video = Rect::from_two_pos(
+        person.on_screen(Point::default()),
+        person.on_screen(Point::new(640.0, 480.0)),
+    );
+    let shapes = person.window.output().shapes.iter();
+    let is_name = |shape: &Shape| match shape {
+        Shape::Text(text) => {
+            text.galley.text().starts_with("Centre of mass") && video.contains(text.pos)
+        }
+        _ => false,
+    };
+    shapes.filter(|clipped| is_name(&clipped.shape)).count()
+}
+
+/// The next click means a place, which may be just there.
+#[test]
+fn its_mark_makes_way_while_a_place_is_to_be_clicked() {
+    let folder = tempdir().unwrap();
+    let file = project(folder.path(), |_| {});
+    let mut person = open(LAPTOP, &file);
+    person.press(Key::Home);
+    assert_eq!(person.session().aim(), Aim::Nothing);
+    assert_eq!(names_on_video(&person), 1);
+    person.click("Step: Length, done");
+    assert_eq!(person.session().aim(), Aim::Length);
+    assert_eq!(names_on_video(&person), 0);
+    person.click("Step: Graph");
+    assert_eq!(names_on_video(&person), 1);
+    person.click("Add another object");
+    assert_eq!(person.session().aim(), Aim::Object(Tool::Follow));
+    assert_eq!(names_on_video(&person), 0);
+    person.click_on_video(places(0.0)[0]);
+    person.wait("the outline", |p| p.session().aim() == Aim::Outline);
+    assert_eq!(names_on_video(&person), 0);
+}
+
+/// What people type to find the free fall in the guide.
+#[test]
+fn gravity_does_not_lead_here() {
+    let folder = tempdir().unwrap();
+    let file = project(folder.path(), |_| {});
+    let mut person = open(LAPTOP, &file);
+    person.click("Tools");
+    person.type_text("gravity");
+    person.press(Key::Enter);
+    assert_eq!(person.session().in_hand(), Some("guide"));
 }

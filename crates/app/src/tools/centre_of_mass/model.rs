@@ -75,6 +75,11 @@ pub fn keep(session: &mut Session) -> Result<(), String> {
     change(session, |_| {})
 }
 
+/// Take the centre of mass away, with all that was typed for it here.
+pub fn remove(session: &mut Session) -> Result<(), String> {
+    session.set_part(KEY, "removing the centre of mass", &Choice::default())
+}
+
 fn change(session: &mut Session, change: impl FnOnce(&mut BTreeSet<u32>)) -> Result<(), String> {
     let mut choice = Choice::of(session)?;
     let mut numbers = choice.numbers(session);

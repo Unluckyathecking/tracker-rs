@@ -117,6 +117,7 @@ impl CentreOfMass {
         let done = match asked {
             Asked::Include(number, is_in) => model::include(session, number, is_in),
             Asked::Keep => model::keep(session),
+            Asked::Remove => model::remove(session),
         };
         self.problem = done.err();
     }
@@ -137,7 +138,7 @@ impl Plugin for CentreOfMass {
     }
 
     fn search(&self) -> &'static str {
-        "center gravity barycentre barycenter com cog system balance point"
+        "center barycentre barycenter com cog system balance"
     }
 
     fn why_not(&self, session: &Session) -> Option<String> {
@@ -205,6 +206,12 @@ impl Plugin for CentreOfMass {
                 }
             }
         }
+        let asked = panel::remove(ui, &choice);
+        if asked.is_some() {
+            session.settle();
+            self.typed.clear();
+        }
+        self.act(session, asked);
         if session.revision() != before {
             ui.ctx().request_repaint();
         }

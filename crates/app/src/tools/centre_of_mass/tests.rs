@@ -313,6 +313,90 @@ fn what_is_saved_has_the_centre_of_mass_with_its_breaks() {
     assert!(lines[0].points.iter().all(|[time, _]| time.is_finite()));
 }
 
+/// Such as a few places put right by hand in a clip that was followed. A curve through
+/// three of them would go across 60 frames, and through more it would miss them.
+#[test]
+fn places_far_apart_give_no_speed_and_stay_where_they_are() {
+    const FAR: [usize; 4] = [10, 25, 40, 55];
+    let mut project = followed(project(2, 19));
+    for object in &mut project.objects {
+        for frame in FAR {
+            object.marks.get_mut(&frame).unwrap().run = None;
+        }
+    }
+    let session = weighed(project);
+    let found = found(&session);
+    assert_eq!(found.places.len(), FRAMES);
+    for place in &found.places {
+        let is_far = FAR.contains(&place.frame);
+        assert_eq!(place.state.velocity.is_none(), is_far, "{}", place.frame);
+        assert_eq!(place.state.acceleration.is_none(), is_far);
+        let right = centre(2, place.frame as f64 / RATE);
+        let x = found.measured(place, Quantity::X).unwrap().value;
+        assert!((x - right.x).abs() < 0.01, "{x} {right:?}");
+    }
+    let columns = all_columns(&session);
+    let speed = &columns[2];
+    assert!(speed.value(25).is_none() && speed.value(26).is_some());
+}
+
+/// Points by hand on both sides of a long gap still have a speed, with a ± that holds.
+#[test]
+fn the_uncertainties_hold_beside_a_long_gap_too() {
+    let (mut held, mut all) = ([0; 6], 0);
+    for seed in 100..160 {
+        let mut project = project(2, seed);
+        project.objects[1]
+            .marks
+            .retain(|f, _| !(20..35).contains(f));
+        let found = found(&weighed(project));
+        for frame in [19, 35] {
+            let time = frame as f64 / RATE;
+            let step = 1e-3;
+            let [before, at, after] = [-step, 0.0, step].map(|by| centre(2, time + by));
+            let speed = (after - before) * (0.5 / step);
+            let gain = (after + before - at * 2.0) * (1.0 / (step * step));
+            let right = [at.x, at.y, speed.x, speed.y, gain.x, gain.y];
+            let place = found.at(frame).unwrap();
+            for (k, (quantity, right)) in work::SHOWN.into_iter().zip(right).enumerate() {
+                let Measured { value, sigma } = found.measured(place, quantity).unwrap();
+                held[k] += usize::from((value - right).abs() < 1.96 * sigma);
+            }
+            all += 1;
+        }
+    }
+    println!("{held:?} of {all}");
+    for held in held {
+        assert!(held as f64 > 0.88 * all as f64, "{held} of {all}");
+    }
+}
+
+/// Otherwise its path, its columns and its line would stay for good.
+#[test]
+fn it_can_be_removed_and_brought_back() {
+    let mut session = weighed(project(2, 20));
+    let before = session.project().clone();
+    model::remove(&mut session).unwrap();
+    assert!(all_columns(&session).is_empty());
+    assert!(CentreOfMass::default().graph_lines(&session).is_empty());
+    assert!(lacking(&session).words.contains("Type the mass of each"));
+    session.undo();
+    assert_eq!(session.project(), &before);
+    found(&session);
+
+    // Masses that came with the project are not lost with it.
+    let mut project = project(2, 20);
+    for (object, mass) in project.objects.iter_mut().zip(MASSES) {
+        object.mass = Some(Measured::new(mass, 0.0));
+    }
+    let mut session = open(project.clone());
+    model::keep(&mut session).unwrap();
+    found(&session);
+    model::remove(&mut session).unwrap();
+    assert_eq!(session.project(), &project);
+    assert_eq!(lacking(&session).way_out, Some(WayOut::Show));
+}
+
 /// Every other frame is how somebody marked it, and no gap.
 #[test]
 fn a_line_goes_through_places_marked_every_few_frames() {

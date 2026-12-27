@@ -33,6 +33,9 @@ const CORRECTED: &str = "The uncertainty is not known with marks along a ruler o
 const SCALE: &str = "The numbers are wrong too if the known length is nearer to the camera or \
                      further away than the objects, or if the lens bends the picture.";
 
+/// How many times the usual step apart two places may be for one curve to go through both.
+const FAR: usize = 3;
+
 /// In seconds. The core takes places closer than half of this for the same frame.
 const TOO_CLOSE: f64 = 2e-6;
 
@@ -348,13 +351,20 @@ fn places(
     rows: &[Vec<&Row>],
     window: usize,
 ) -> Result<Vec<Place>, Lacking> {
-    // A new click makes a small step, which must not become a speed.
-    let mut parts: BTreeMap<Vec<Option<u32>>, Vec<&Vec<&Row>>> = BTreeMap::new();
+    let usual = usual_step(rows);
+    // A new click makes a small step, which must not become a speed. Nor does anything show
+    // how it moved between places that are far apart, such as a few put right by hand.
+    let mut parts: BTreeMap<Vec<Option<u32>>, Vec<Vec<&Vec<&Row>>>> = BTreeMap::new();
     for row in rows {
-        parts.entry(clicks(row)).or_default().push(row);
+        let parts = parts.entry(clicks(row)).or_default();
+        let is_near = |last: &&Vec<&Row>| row[0].frame - last[0].frame <= FAR * usual;
+        match parts.last_mut() {
+            Some(part) if part.last().is_some_and(is_near) => part.push(row),
+            _ => parts.push(vec![row]),
+        }
     }
     let mut states: BTreeMap<u64, State> = BTreeMap::new();
-    for part in parts.values() {
+    for part in parts.values().flatten() {
         let body = |(k, (object, mass)): (usize, &(Listed, Measured))| {
             let track = part.iter().map(|row| sample(&row[k].state)).collect();
             Body::new(object.name.as_str(), *mass, track)
@@ -364,7 +374,6 @@ fn places(
         let found = motion.states.into_iter();
         states.extend(found.map(|state| (state.time.to_bits(), state)));
     }
-    let usual = usual_step(rows);
     let mut before: Option<&Vec<&Row>> = None;
     let mut places = Vec::with_capacity(rows.len());
     for row in rows {
