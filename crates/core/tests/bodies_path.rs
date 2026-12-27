@@ -1,7 +1,9 @@
 //! Distance along a path, and momentum and energy frame by frame.
 
 use std::f64::consts::TAU;
-use tracker_core::bodies::{Body, BodyError, PathLength, moments, path_length};
+use tracker_core::bodies::{
+    Body, BodyError, PathLength, moments, path_length, path_length_followed,
+};
 use tracker_core::geom::{Cov2, Measured, Point};
 use tracker_core::kinematics::Sample;
 use tracker_core::synth::Noise;
@@ -259,6 +261,65 @@ fn a_still_object_is_not_said_to_wander() {
     }
     println!("PASSMARK still objects said to wander: {noted} of 300");
     assert!(noted <= 9, "{noted}");
+}
+
+/// As [`film`], but each error is mostly that of the picture before, as when following.
+fn followed(noise: f64, link: f64, rng: &mut Noise, place: Place) -> Body {
+    let mut error = Point::new(rng.gaussian(), rng.gaussian());
+    let own = (1.0 - link * link).sqrt();
+    let sample = |i| {
+        let time = f64::from(i) / RATE;
+        error = error * link + Point::new(rng.gaussian(), rng.gaussian()) * own;
+        Sample {
+            time,
+            position: place(time) + error * noise,
+            cov: Cov2::round(noise),
+        }
+    };
+    ball((0..61).map(sample).collect())
+}
+
+/// How often the 95 % interval holds the true length after two seconds, and how far out the
+/// length is on average.
+fn held(place: Place, link: f64, find: fn(&Body, usize, f64) -> LengthFound) -> (f64, f64) {
+    const TRIALS: u32 = 200;
+    let mut rng = Noise::new(3);
+    let truth = truth(place, 2.0);
+    let (mut held, mut off) = (0, 0.0);
+    for _ in 0..TRIALS {
+        let length = end(&find(&followed(0.002, link, &mut rng, place), WINDOW, 0.0).unwrap());
+        held += u32::from((length.value - truth).abs() <= 1.96 * length.sigma);
+        off += (length.value - truth) / f64::from(TRIALS);
+    }
+    (f64::from(held) / f64::from(TRIALS), off)
+}
+
+type LengthFound = Result<PathLength, BodyError>;
+
+#[test]
+fn followed_places_do_not_make_a_path_surer_than_it_is() {
+    for (name, place) in PATHS {
+        for link in [0.0, 0.5, 0.85] {
+            let (part, off) = held(place, link, path_length_followed);
+            // At the strongest link that is allowed for, a little under 95 % is as close as
+            // one factor for all speeds gets.
+            assert!(part >= 0.85, "{name} with a link of {link}: {part}");
+            assert!(off.abs() < 0.01, "{name} with a link of {link}: {off} m");
+        }
+    }
+    // The other way of working it out does not know of the link.
+    let (part, _) = held(circle, 0.85, path_length);
+    assert!(part < 0.7, "{part}");
+}
+
+/// Marks that wander together look like slow movement.
+#[test]
+fn a_followed_object_at_rest_gains_little() {
+    let still: Place = |_| Point::new(0.2, 0.7);
+    let (_, plain) = held(still, 0.85, path_length);
+    let (part, off) = held(still, 0.85, path_length_followed);
+    assert!(off < 0.3 * plain && off < 0.01, "{off} m, and {plain} m");
+    assert!(part > 0.6, "{part}");
 }
 
 #[test]

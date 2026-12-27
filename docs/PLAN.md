@@ -43,7 +43,7 @@ Checked on 27 December 2026. "Done" means that a test covers it and it was seen 
 | Apps for Windows and macOS | Partly | Packed and started by automatic tests. Not signed, not tried by a person |
 | Command line, and use from Rust | Done | |
 
-Also there already, some of it planned for later releases: the protractor, statistics, energy, calculated columns, gaps, a video with the track, averages of repeated runs, a guide through three school practicals, motion models, and opening Tracker's files, in the window or with `opt-track import`.
+Also there already, some of it planned for later releases: the protractor, statistics, energy, calculated columns, gaps, a video with the track, averages of repeated runs, a guide through three school practicals, motion models, a graph of any quantity against any other, the frequencies in a motion, arrows on the video, centre of mass, turning about a point, the distance along the path, and opening Tracker's files, in the window or with `opt-track import`.
 
 ### Before a release
 
@@ -64,11 +64,11 @@ Also there already, some of it planned for later releases: the protractor, stati
 The aim is to do everything Tracker can. [FEATURES.md](FEATURES.md) lists each part and its release.
 
 1. School practicals (1.1): the guide through `g` by free fall, a pendulum and a mass on a spring is there. A guide for conservation of momentum is not.
-2. The rest of the small, common tools: your own curves, graphs of any quantity against any other, more choices for exports, a packaged Linux app.
-3. The rest of motion models, then centre of mass, then vectors and sums.
+2. The rest of the small, common tools: your own curves, more choices for exports, a packaged Linux app.
+3. The rest of motion models, then sums of vectors.
 4. Moving cameras, then many objects at once.
 5. Video filters, then image sequences and webcam.
-6. Spectrum and line profiles, then spectroscopy.
+6. Line profiles, then spectroscopy.
 7. The library, lesson pages and languages.
 
 A browser version is planned too. It comes after the desktop release, and has no number yet. It will not open to students until marking by hand works there.
@@ -99,6 +99,7 @@ Coordinates: a pixel covers `[i, i+1)`, so the centre of the first pixel is `(0.
 2. Predict the next position from recent motion. Search around it, coarse to fine, by normalised cross-correlation.
 3. Refine by least squares over position, rotation, size, brightness and contrast (Lucas and Kanade 1981; Baker and Matthews 2004). A parabola through the correlation peak alone leans towards whole pixels.
    Rotation and size are damped, because a plain ball shows no rotation and a free fit would wander. The last steps give less say to pixels that disagree with the rest (Holland and Welsch 1977), and a sudden change of size is refused. A steady change, as when a ball falls away from the camera, is expected to go on, so it may be faster than a sudden one. Once the size is under half or over twice that at the click, the places from there on are to be checked, because the circle can have settled on a part of the object.
+A find is also refused if the inside of the circle or rectangle has another brightness than in the last picture, unless it is where the movement was taking it or has only just come to its place. What is behind the object can still match once the object has gone. A change of light looks the same, so it is read from the scenery beside the object and taken out first. This does not catch every case: scenery about as bright as the object can still hold the outline.
 A find away from where the object was expected is refused if a look-alike was already near there in the last good picture. Once the object has been lost it is only accepted back close to where it should be by then; anywhere else could be another object that arrived meanwhile, so the program asks.
 4. Measure against the anchor whenever it still matches, so errors do not build up. Fall back to a recent view when it does not, and carry that view's own uncertainty forward. A recent view is only taken from a confident match that still resembles the anchor, so an object passing in front is not learnt.
 5. The position uncertainty comes from the image residuals and gradients, allowing for neighbouring residuals being correlated, as they are after compression. It is widened by what trials on made-up clips showed to be missing, by brightness and in a colour plane apart.
@@ -139,6 +140,7 @@ Speed is measured against the current version, stage by stage, on the same clips
 - Error bars cover image noise and tracking, not a wrong scale length.
 - Several marks along one ruler can correct a bulging lens and allow for a camera tilted along the ruler. They cannot show a camera turned sideways, a ruler that is nearer or further than the motion, a ruler that leaned towards or away from the camera, filmed from far away with 3 times zoom or more, or a first or last mark that is a few pixels out of place. The ± assumes that the camera was square on sideways to within 3 degrees, as one standard error. That is an assumption, not a measurement.
 - A rectangle corrects a tilted camera, but only for motion in its own plane. In a made-up clip seen from 30 degrees aside and 20 above, `g` came out 6 % too large without it and right to 0.1 % with it. With the ball 0.3 m in front of the rectangle and the camera 3 m away, it was 14 % too large with it as well, and the ± does not show that. The ± allows for the error of placing the corners, not for wrong sides. Which side is the width is a guess from the picture: right for an upright rectangle and a camera held level, up to 60 degrees aside and above, but not for a rectangle on its tip or a camera on its side. So the window shows it and can turn it, and the command line keeps the order given and says it.
+- The distance along a path is least sure where a followed object rests or creeps. Marks that wander there look like slow movement and can add more than the ± says.
 - One straight edge corrects a lens that bends the picture evenly all round. It takes at least 4 points, because 3 always fit some bend and hide a bad click. Nothing can tell whether the edge is really straight. Averaging runs, estimates for gaps and collisions do not work with either correction yet, and say so.
 - Positions are relative to the place clicked. If that is off the centre of something that spins, the point circles with it. A plain ball is held upright, so that its blur does not make the point circle, but one that is small, fast or in front of busy scenery can still do so a little. So click near the middle. Scenery in the clicked view can also shift the whole track by a few hundredths of a pixel. Speeds, accelerations and distances moved are not affected by a shift.
 - A plain, unmarked object can be a few tenths of a pixel out as it crosses a sharp edge in the background. A mark on it helps.

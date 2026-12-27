@@ -104,7 +104,7 @@ pub fn differentiate_runs<R: AsRef<[Sample]>>(runs: &[R], window: usize) -> Vec<
 /// This does not cover a spot on a ball that turns slowly, if it lies further from the
 /// middle than the scatter, such as half a pixel. It moves as smoothly as the ball does, so
 /// nothing in the places shows it. Intervals then held as little as 15 % of the time.
-pub(crate) const FOLLOWED_LINK: f64 = 0.85;
+pub const FOLLOWED_LINK: f64 = 0.85;
 
 /// As [`differentiate_runs`], for places that were followed from picture to picture. The
 /// uncertainties of speed and acceleration allow for [`FOLLOWED_LINK`]. Those of places are
@@ -118,7 +118,7 @@ pub(crate) fn differentiate_followed<R: AsRef<[Sample]>>(
 
 /// How much further off a followed place may be than its scatter shows, because its
 /// neighbours are off with it.
-pub(crate) fn place_widening() -> f64 {
+pub fn place_widening() -> f64 {
     hidden_by(FOLLOWED_LINK)
 }
 
