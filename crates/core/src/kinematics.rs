@@ -118,7 +118,7 @@ pub(crate) fn differentiate_followed<R: AsRef<[Sample]>>(
 
 /// How much further off a followed place may be than its scatter shows, because its
 /// neighbours are off with it.
-pub(crate) fn place_widening() -> f64 {
+pub fn place_widening() -> f64 {
     hidden_by(FOLLOWED_LINK)
 }
 
