@@ -13,7 +13,7 @@ The goal is at most 6 user actions from opening a clip to a correct graph, and t
 - Open MP4, MOV, MKV, WebM, AVI, MPEG, WMV, FLV, Ogg and GIF files, by drop or by file dialog. Playlists are refused, because they can point ffmpeg at other files. Real frame timestamps, never `frame / fps`. A "filmed at" setting for slow-motion clips.
 - Scale from one drag. Movable, rotatable axes.
 - Optional camera correction: a known rectangle for a tilted camera, and points along a straight edge for a bulging lens.
-- Play and step through frames. Click to track, with the object size found automatically and adjustable. Follows in-plane turning and gradual change of size.
+- Play and step through frames. Play slower or faster and over and over, go to a frame or a time, and step by more than one frame. The picture can be enlarged. Click to track, with the object size found automatically and adjustable. Follows in-plane turning and gradual change of size.
 - Stops and asks when it is unsure. Click to carry on, or place points by hand.
 - Several objects in one clip, with the momentum of two of them before and after a collision.
 - Position, speed and acceleration, each with an uncertainty. One smoothing control. A data table beside the graph.
@@ -43,7 +43,7 @@ Checked on 27 December 2026. "Done" means that a test covers it and it was seen 
 | Apps for Windows and macOS | Partly | Packed and started by automatic tests. Not signed, not tried by a person |
 | Command line, and use from Rust | Done | |
 
-Also there already, some of it planned for later releases: the protractor, statistics, energy, calculated columns, gaps, a video with the track, averages of repeated runs, a guide through four school practicals, motion models, a circle through points or a track, your own curves, a graph of any quantity against any other, the frequencies in a motion, brightness along a line and in a region, filters for the picture on show, arrows on the video, centre of mass, turning about a point, the distance along the path, and opening Tracker's files, in the window or with `opt-track import`.
+Also there already, some of it planned for later releases: the protractor, statistics, energy, calculated columns, gaps, a video with the track, averages of repeated runs, a guide through four school practicals, motion models, a circle through points or a track, your own curves, a graph of any quantity against any other, the frequencies in a motion, brightness along a line and in a region, trails and labels, filters for the picture on show, arrows on the video, centre of mass, turning about a point, the distance along the path, and opening Tracker's files, in the window or with `opt-track import`.
 
 ### Before a release
 

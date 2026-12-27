@@ -42,6 +42,7 @@ Each module may use those above it in this table, and none below it.
 | `light` | How bright parts of a picture are, and spectra |
 | `project` | Everything set and measured for one video, and its file |
 | `import` | Project files of other programs. `import::open` is the only way in, for the command line and the window |
+| `trail` | Which points of a track to draw, where its line breaks, and room for labels |
 | `film` | A clip as a video with the track drawn on it. Not for a browser |
 | `measure` | Lengths, angles and circles on a calibrated picture |
 | `follow` | Follows an object through a video and records it in the project |
@@ -62,12 +63,14 @@ The core must also build for a browser, which has no threads, files or other pro
 | --- | --- | --- |
 | `model` | What the window knows, and how each action changes it. It does not draw, read files, start threads or decode | the core |
 | `ui` | Draws the model and passes on what the user does. It never waits | `model` |
-| `tools` | The tools behind the "Tools" button, each in a folder of its own | `model`, and what `ui/mod.rs` hands out for tools: `Plugin`, `CallBack` and `Touch`, `Canvas`, `Grip`, `GraphCanvas` and `GraphLine`, `theme`, `main_button`, `main_button_if` and `unit_menu`, and `Headline`, `say`, `unbroken` and `fits` for text, `dashed` for lines, and `points`, `object_colour`, `steps`, `number_on_axis` and `is_clear_of_ends` for graphs |
+| `tools` | The tools behind the "Tools" button, each in a folder of its own | `model`, and what `ui/mod.rs` hands out for tools: `Plugin`, `CallBack` and `Touch`, `Canvas`, `Grip`, `GraphCanvas` and `GraphLine`, `theme`, `limits`, `main_button`, `main_button_if` and `unit_menu`, and `Headline`, `say`, `unbroken` and `fits` for text, `dashed` for lines, and `points`, `object_colour`, `steps`, `number_on_axis` and `is_clear_of_ends` for graphs |
 | `native` | Files, threads and ffmpeg | all of them |
 
 - `Desk` holds what is open and what is being saved. `Session` is the open clip and its project.
 - The model asks for slow work with a `Job`. `native` does it through the `Engine` trait and sends back `News`.
 - A tool implements `Plugin` in `ui/plugin.rs`. `ui` knows tools only through that trait. `native` gives the list `tools::all` to `Window::with_tools`. Nothing outside `tools/` may name a tool, and `tools/mod.rs` may not hand out a part of one.
+- A tool can say with `Plugin::trails` how tracks are drawn. The window and the saved video follow it.
+- `ui/zoom.rs` decides which part of the picture is seen. Everything drawn on the video goes through `View`, so a click means the pixel under it at any size. A change of size takes effect after the frame is drawn, never between drawing and a click.
 - A tool that changes how the video looks gives an `Effect` with `Plugin::effect`. `native/painter.rs` makes the pictures, the `Session` holds them apart from the originals, and `ui/edition.rs` says which is on show. Tracking, saved videos and tools that measure the picture never see them.
 - A tool that sends the user elsewhere, as the guide does, can ask with `Plugin::calls_back` for a button in the strip above the video that leads back.
 
