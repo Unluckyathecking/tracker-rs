@@ -6,7 +6,7 @@ use super::save::{CHOICE, Target};
 use crate::model::{Session, Work, testing};
 use crate::native::Native;
 use crate::ui::{Window, theme};
-use eframe::egui::{Key, UiBuilder, Vec2, vec2};
+use eframe::egui::{Event, Key, Modifiers, PointerButton, UiBuilder, Vec2, vec2};
 use egui_kittest::Harness;
 use egui_kittest::kittest::{NodeT, Queryable};
 use std::fs;
@@ -213,6 +213,47 @@ fn the_part_in_use_or_all_of_it_is_saved() {
         fs::remove_file(files.at("all.mp4")).unwrap();
         fs::remove_file(files.at("part.mp4")).unwrap();
     }
+}
+
+/// Other tools read the clip too, and only one can have it.
+#[test]
+fn drawing_a_region_to_be_read_does_not_throw_away_half_a_video() {
+    let files = Files::long();
+    let mut person = Person::new(&files, LAPTOP_AT_200);
+    person.save_to(files.at("new.mp4"));
+    person.is_under_way();
+    person.session_mut().pick_up("brightness");
+    person.0.run_steps(2);
+    person.click("Rectangle");
+    let video = person.0.get_by_label_contains("Video. ").rect().center();
+    let button = |pos, pressed| Event::PointerButton {
+        pos,
+        button: PointerButton::Primary,
+        pressed,
+        modifiers: Modifiers::NONE,
+    };
+    let to = video + vec2(40.0, 40.0);
+    for event in [
+        Event::PointerMoved(video),
+        button(video, true),
+        Event::PointerMoved(video + vec2(20.0, 20.0)),
+        Event::PointerMoved(to),
+        button(to, false),
+    ] {
+        person.0.event(event);
+        person.0.step();
+    }
+    person.0.run_steps(8);
+    assert!(person.is_saving(), "it was over too soon to tell, or lost");
+    assert!(person.sees("Reading waits, as another tool is still working on the clip."));
+    person.wait("the reading", |p| p.session().is_working("brightness"));
+    assert_eq!(files.others(), ["new.mp4"]);
+    assert_eq!(
+        Video::open(&files.at("new.mp4")).unwrap().frame_count(),
+        1200
+    );
+    person.wait("all of it", |p| !p.session().has_work());
+    assert!(!person.sees("Read every frame") && !person.sees("another tool"));
 }
 
 #[test]

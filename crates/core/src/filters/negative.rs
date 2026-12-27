@@ -9,6 +9,7 @@ use serde::{Deserialize, Serialize};
 /// Tracking: does not move an object. After a filter that brightened the picture, it
 /// can cut off the lightest parts, and then gives a caution.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Negative {}
 
 impl Describe for Negative {

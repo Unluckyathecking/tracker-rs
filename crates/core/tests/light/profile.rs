@@ -47,6 +47,8 @@ fn full_strength_colours_match_the_standards() {
     assert!(sd.light([173.0, 42.0, 26.0]).green > 290.0);
     assert_eq!(Encoding::usual(1920, 1080), hd);
     assert_eq!(Encoding::usual(640, 480), sd);
+    // Wide but low: the window shows this one with the older colours.
+    assert_eq!(Encoding::usual(1280, 544), sd);
 }
 
 #[test]
@@ -157,6 +159,26 @@ fn overexposed_red_is_noticed_though_it_looks_dim_overall() {
     assert_eq!(at(10.5).clipped, 0.0);
     assert!(found.notes.iter().any(|n| n.contains("overexposed")));
     assert!(found.notes[0].contains("BT.601 colour, limited range"));
+}
+
+#[test]
+fn black_parts_are_noticed_but_not_a_colour_that_is_missing() {
+    let image = draw(60, 20, |x, _| {
+        if x < 20.0 {
+            grey(0.0)
+        } else {
+            // Red alone: green and blue are at the bottom of their scales.
+            [81.0, 90.0, 240.0]
+        }
+    });
+    let mapping = in_pixels(60, 20);
+    let found = profile(&image, SD, &line((2.5, 10.0), (57.5, 10.0), 4.0), &mapping).unwrap();
+    let black = |x: f64| {
+        let near = |p: &&tracker_core::light::ProfilePoint| (p.pixel.x - x).abs() < 0.5;
+        found.points.iter().find(near).unwrap().black
+    };
+    assert_eq!((black(10.5), black(40.5)), (1.0, 0.0));
+    assert!(found.notes.iter().any(|n| n.contains("black pixels")));
 }
 
 #[test]

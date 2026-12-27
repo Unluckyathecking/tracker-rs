@@ -24,13 +24,16 @@ pub struct ProfilePoint {
     /// Share of the brightness, 0 to 1, that comes from overexposed pixels. The
     /// true brightness is then higher than shown.
     pub clipped: f64,
+    /// Share of the brightness, 0 to 1, that comes from black pixels. Light too faint for
+    /// the camera is missing there.
+    pub black: f64,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Profile {
     /// About one pixel apart.
     pub points: Vec<ProfilePoint>,
-    /// Things to know before trusting the numbers.
+    /// Things to know before trusting the numbers. The first says what brightness is.
     pub notes: Vec<String>,
 }
 
@@ -71,12 +74,13 @@ pub fn profile(
         for across in 0..samples.across {
             missed |= !add(&mut mean, image, encoding, samples.at(step, across));
         }
-        let (light, clipped) = mean.finish(encoding).ok_or(LineError::Outside)?;
+        let (light, clipped, black) = mean.finish(encoding).ok_or(LineError::Outside)?;
         points.push(ProfilePoint {
             distance,
             pixel,
             light,
             clipped,
+            black,
         });
     }
     let notes = notes(&points, encoding, missed);
@@ -170,6 +174,13 @@ fn notes(points: &[ProfilePoint], encoding: Encoding, missed: bool) -> Vec<Strin
         notes.push(format!(
             "{clipped} of {} points include overexposed pixels, so they were really brighter \
              than shown. Film again with less exposure.",
+            points.len()
+        ));
+    }
+    let black = points.iter().filter(|p| p.black > 0.0).count();
+    if black > 0 {
+        notes.push(format!(
+            "{black} of {} points include black pixels, where faint light does not show.",
             points.len()
         ));
     }

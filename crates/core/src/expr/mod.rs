@@ -17,10 +17,12 @@
 
 mod lex;
 mod parse;
+mod powers;
 mod steps;
 mod unknown;
 
 use lex::{Token, lex};
+pub use powers::Powers;
 use steps::Op;
 use thiserror::Error;
 pub use unknown::unknown_names;
@@ -91,6 +93,20 @@ impl Expr {
     /// Steps in working it out once.
     pub(crate) fn length(&self) -> usize {
         self.steps.len()
+    }
+
+    /// The same formula with this number in the place of a name. The names after it move up
+    /// by one.
+    pub(crate) fn with_number(&self, name: usize, value: f64) -> Self {
+        let step = |op: &Op| match *op {
+            Op::Name(k) if k == name => Op::Number(value),
+            Op::Name(k) if k > name => Op::Name(k - 1),
+            other => other,
+        };
+        Self {
+            steps: self.steps.iter().map(step).collect(),
+            names: self.names - 1,
+        }
     }
 
     /// Whether the formula mentions the name with this index.

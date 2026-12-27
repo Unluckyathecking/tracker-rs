@@ -109,7 +109,7 @@ impl Reader {
                 continue;
             }
             next = index + 1;
-            if let Some(image) = frame.into_yuv() {
+            if let Some(image) = frame.into_yuv().map(Arc::new) {
                 let frame = index;
                 self.tell.tell(News::Picture(Picture { frame, image }));
             }
@@ -152,7 +152,7 @@ impl Reader {
             };
             tell.picture_if_wanted(Picture {
                 frame: step.frame,
-                image: std::mem::replace(&mut step.picture, nothing),
+                image: Arc::new(std::mem::replace(&mut step.picture, nothing)),
             });
             if !tell.tell(News::Step(Box::new(step))) {
                 break;

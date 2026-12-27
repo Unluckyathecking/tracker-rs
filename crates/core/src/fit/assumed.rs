@@ -50,6 +50,15 @@ impl Assumed {
         Some(assumed)
     }
 
+    /// Take the errors to be no smaller than was stated for each point.
+    pub fn at_least_stated(self) -> Self {
+        let smallest = self.variances.iter().copied().fold(f64::INFINITY, f64::min);
+        Self {
+            level: self.level.max(smallest.sqrt().recip()),
+            ..self
+        }
+    }
+
     /// Find the level from how far the points lie from the curve.
     fn judge(&mut self, runs: &[&[Datum]], meeting: &Meeting, cov: &DMatrix<f64>) -> Option<()> {
         let (left, square) = self.left(runs, &(&meeting.slopes * cov.clone().cholesky()?.l()));

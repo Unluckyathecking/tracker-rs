@@ -51,7 +51,7 @@ impl Engine for Gap {
             let (width, height) = SIZE;
             for frame in (from..=to).filter(|frame| *frame != MISSING) {
                 let data = vec![128; Yuv::byte_len(width, height)];
-                let image = Yuv::new(width, height, data).unwrap();
+                let image = Yuv::new(width, height, data).unwrap().into();
                 self.0.push_back(News::Picture(Picture { frame, image }));
             }
             self.0.push_back(News::Shown { request });
