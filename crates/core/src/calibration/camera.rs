@@ -8,6 +8,10 @@
 use super::{Calibration, CalibrationError, Lens, Mapping, Replaced, Scale};
 use crate::geom::Point;
 
+/// The fewest places along an edge. Three always fit some bulge, so a slip of the hand would
+/// be taken for the lens without a word.
+pub const FEWEST_ON_EDGE: usize = 4;
+
 /// The most places along an edge. More would only hide it.
 pub(crate) const MOST: usize = 50;
 
@@ -24,22 +28,42 @@ const REPLACES_MARKS: &str = "The rectangle takes the place of the length that w
      marks along the ruler.";
 
 /// Four corners in any order as [`Scale::Rectangle`] has them: bottom left, bottom right, top
-/// right, top left. The lowest side is the bottom one.
+/// right, top left.
+///
+/// Which side is the bottom is a guess, so show it or say it. Of the two lines between the
+/// middles of opposite sides, the more level one is taken to run along the width. That is
+/// right for an upright rectangle and a camera that is held level, however far aside and
+/// above it stands. No picture can tell for a rectangle that stands on its tip, or for a
+/// camera on its side.
 pub fn in_order(corners: [Point; 4]) -> [Point; 4] {
     let middle = corners.iter().fold(Point::default(), |sum, c| sum + *c) * 0.25;
     let turn = |c: &Point| (middle.y - c.y).atan2(c.x - middle.x);
     let mut around = corners;
     around.sort_by(|a, b| turn(a).total_cmp(&turn(b)));
-    let height = |i: &usize| around[*i].y + around[(i + 1) % 4].y;
-    let bottom = (0..4).max_by(|a, b| height(a).total_cmp(&height(b)));
-    around.rotate_left(bottom.unwrap_or(0));
+    let [a, b, c, d] = around;
+    let slope = |way: Point| way.y.abs() / way.length();
+    let first = usize::from(slope(b + c - a - d) > slope(c + d - a - b));
+    let height = |side: usize| around[side].y + around[(side + 1) % 4].y;
+    let is_lower = height(first) >= height(first + 2);
+    around.rotate_left(if is_lower { first } else { first + 2 });
     around
 }
 
+/// Whether four corners go round anticlockwise as they are seen, as [`in_order`] gives them.
+pub fn go_round(corners: [Point; 4]) -> bool {
+    (0..4).all(|k| {
+        let [a, b, c] = [0, 1, 2].map(|step| corners[(k + step) % 4]);
+        let (on, next) = (b - a, c - b);
+        on.x * next.y - on.y * next.x < 0.0
+    })
+}
+
 impl Calibration {
-    /// Set the scale from a rectangle of known size that lies in the plane of the motion. Its
-    /// corners can come in any order; see [`in_order`]. It replaces a line of known length
-    /// and any marks along it, as only one scale can count. A straight edge stays.
+    /// Set the scale from a rectangle of known size that lies in the plane of the motion. The
+    /// width is from the first corner to the second, and the others go on round
+    /// anticlockwise. They are never put in another order here, as the user has been told
+    /// which side is which; see [`in_order`]. It replaces a line of known length and any marks
+    /// along it, as only one scale can count. A straight edge stays.
     ///
     /// The axes count from the bottom of the rectangle, and before from the edge of the
     /// picture. So they turn to run along it, unless a rectangle was in use already.
@@ -48,7 +72,6 @@ impl Calibration {
         corners: [Point; 4],
         (width, height): (f64, f64),
     ) -> Result<Replaced, CalibrationError> {
-        let corners = in_order(corners);
         let calibration = Self {
             scale: Some(Scale::Rectangle {
                 corners,
@@ -80,7 +103,7 @@ impl Calibration {
     /// [`Lens::from_straight_edge`] does. This replaces marks along a ruler, because
     /// they correct the lens too.
     pub fn with_straight_edge(&self, points: &[Point]) -> Option<Replaced> {
-        if points.len() > MOST {
+        if !(FEWEST_ON_EDGE..=MOST).contains(&points.len()) {
             return None;
         }
         let lens = self.lens.from_straight_edge(points)?;
@@ -146,6 +169,42 @@ impl Calibration {
             ..self.clone()
         }
     }
+}
+
+/// How many standard errors of a click a place keeps clear of the horizon. So near to it a
+/// distance could be anything.
+pub(crate) const OFF_HORIZON: f64 = 5.0;
+
+impl Calibration {
+    /// Whether the picture shows a place on the measured plane here. Past the horizon of a
+    /// tilted one there is none.
+    pub(crate) fn shows(&self, pixel: Point) -> bool {
+        // Any origin will do to tell.
+        !self.has_rectangle()
+            || (self.mapping(pixel)).is_ok_and(|mapping| is_in_view(&mapping, pixel))
+    }
+
+    /// The same for one that everything is measured from, with room for the error of a click.
+    pub(crate) fn can_count_from(&self, pixel: Point) -> bool {
+        let far = OFF_HORIZON * self.click_error();
+        let around = [(far, far), (far, -far), (-far, far), (-far, -far)];
+        around
+            .iter()
+            .all(|(x, y)| self.shows(pixel + Point::new(*x, *y)))
+    }
+}
+
+/// Whether a pixel shows a part of the plane in front of the camera.
+///
+/// Past the horizon of a tilted plane the mapping still gives numbers, but for
+/// places behind the camera, and it turns the plane over there. Everywhere else
+/// a step right and a step down in the picture make a clockwise turn in the
+/// world too. A lens bent so far that it folds the picture shows in the same way.
+pub fn is_in_view(mapping: &Mapping, pixel: Point) -> bool {
+    const STEP: f64 = 0.01;
+    let change = |by: Point| mapping.to_world(pixel + by) - mapping.to_world(pixel - by);
+    let (right, down) = (change(Point::new(STEP, 0.0)), change(Point::new(0.0, STEP)));
+    right.x * down.y - right.y * down.x < 0.0
 }
 
 impl Mapping {
@@ -239,6 +298,9 @@ mod tests {
             at(500.0, 90.0),
             at(100.0, 620.0),
         ];
+        // It puts nothing in order by itself, as that could swap the sides without a word.
+        assert!(line.with_rectangle(corners, (1.0, 1.2)).is_err());
+        let corners = in_order(corners);
         let found = line.with_rectangle(corners, (1.0, 1.2)).unwrap();
         assert_eq!(found.note, Some(REPLACES_LINE));
         assert!(found.calibration.has_rectangle());

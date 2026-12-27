@@ -138,3 +138,32 @@ fn the_axes_turn_with_the_tilted_view() {
     s.point_axes_at(CORNERS[1] + Point::new(0.0, -6.0), true);
     assert_eq!(s.project().calibration.angle, 0.0);
 }
+
+/// The graph says why there are no numbers, and the point can be dragged back.
+#[test]
+fn a_zero_dragged_past_the_horizon_leaves_no_numbers() {
+    let mut s = session();
+    let floor = |x: f64, far: f64| Point::new(320.0 + 300.0 * x / far, 120.0 + 400.0 / far);
+    let corners = [(-1.0, 2.0), (1.0, 2.0), (1.0, 4.0), (-1.0, 4.0)];
+    let corners = corners.map(|(x, far)| floor(x, far));
+    s.set_rectangle(corners, (2.0, 2.0), Unit::Metres).unwrap();
+    s.move_zero(floor(0.0, 3.0));
+    assert_eq!(s.problem(), None);
+    s.move_zero(Point::new(320.0, 60.0));
+    assert!(s.problem().unwrap().contains("Move the zero point"));
+    assert!(s.analysis().rows.is_empty());
+    s.move_zero(floor(0.0, 3.0));
+    assert_eq!(s.problem(), None);
+}
+
+/// Only the user knows which side was measured.
+#[test]
+fn the_sides_stay_as_they_were_told() {
+    let mut s = session();
+    let turned = [CORNERS[1], CORNERS[2], CORNERS[3], CORNERS[0]];
+    s.set_rectangle(turned, (0.9, 1.0), Unit::Metres).unwrap();
+    let Some(Scale::Rectangle { corners, .. }) = s.project().calibration.scale else {
+        panic!("no rectangle")
+    };
+    assert_eq!(corners, turned);
+}

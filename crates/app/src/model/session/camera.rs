@@ -2,7 +2,7 @@
 
 use super::{Session, Step};
 use crate::model::Unit;
-use tracker_core::calibration::{Calibration, Mapping, Replaced, Scale};
+use tracker_core::calibration::{Calibration, CalibrationError, Mapping, Replaced, Scale};
 use tracker_core::geom::Point;
 use tracker_core::measure::Ruler;
 use tracker_core::project::Project;
@@ -11,9 +11,6 @@ use tracker_core::project::Project;
 pub(super) const SET_RECTANGLE: &str = "rectangle";
 
 const WAIT: &str = "Wait until tracking has finished, or stop it first.";
-const ZERO_UNSEEN: &str = "The zero point of the axes is not on the flat surface that this \
-     rectangle shows, so nothing could be measured from it. Check the corners, or move the \
-     zero point first.";
 const SAYS_LITTLE: &str = "This edge says too little about the lens. Choose a long one near a \
      side of the picture, not through its middle, and click along all of it.";
 
@@ -155,7 +152,7 @@ impl Session {
             .any(|object| !object.marks.is_empty());
         let has_zero = has_marks || calibration.origin.is_some();
         if has_zero && calibration.has_rectangle() && ruler.scale_error_at(zero).is_none() {
-            return Err(ZERO_UNSEEN.into());
+            return Err(CalibrationError::ZeroUnseen.to_string());
         }
         Ok(ruler)
     }

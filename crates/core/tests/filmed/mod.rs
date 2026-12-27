@@ -13,7 +13,8 @@ pub const FRAMES: usize = 60;
 pub const RATE: f64 = 60.0;
 /// Metres a second to the right.
 pub const ACROSS: f64 = 2.0;
-/// Of the board on the wall, in metres. The ball moves in its plane, or in front of it.
+/// The usual size of the board on the wall, in metres. The ball moves in its plane, or in
+/// front of it.
 pub const BOARD: (f64, f64) = (1.2, 0.8);
 
 const SIZE: (usize, usize) = (640, 480);
@@ -43,6 +44,8 @@ pub struct Camera {
     /// How far in front of the board the ball moves, in metres.
     pub before: f64,
     pub lens: Lens,
+    /// Width and height, as [`BOARD`].
+    pub board: (f64, f64),
 }
 
 type Vector = [f64; 3];
@@ -132,7 +135,7 @@ impl Camera {
     fn wall(&self, at: Point) -> f64 {
         let (from, way) = (self.stands(), self.ray(at));
         let [x, y, _] = along(from, way, -from[2] / way[2]);
-        let (side, top) = (x.abs() - BOARD.0 / 2.0, y.abs() - BOARD.1 / 2.0);
+        let (side, top) = (x.abs() - self.board.0 / 2.0, y.abs() - self.board.1 / 2.0);
         let is_frame = side.max(top).abs() < 0.01;
         let grain = 5.0 * ((9.0 * x + 4.0 * y).sin() + (13.0 * y - 5.0 * x).sin());
         // The wall ends above in a straight edge.
@@ -189,7 +192,7 @@ impl Camera {
 
     /// The corners of the board, from the bottom left one round to the right.
     pub fn corners(&self) -> [Point; 4] {
-        let (x, y) = (BOARD.0 / 2.0, BOARD.1 / 2.0);
+        let (x, y) = (self.board.0 / 2.0, self.board.1 / 2.0);
         [(-x, -y), (x, -y), (x, y), (-x, y)].map(|(x, y)| self.see(x, y))
     }
 

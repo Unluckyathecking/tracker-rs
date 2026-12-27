@@ -5,7 +5,7 @@ mod filmed;
 
 use filmed::{ACROSS, BOARD, Camera, FRAMES, G, Lens};
 use std::fs;
-use tracker_core::calibration::{Calibration, Scale};
+use tracker_core::calibration::{Calibration, Scale, go_round, in_order};
 use tracker_core::fit::Model;
 use tracker_core::follow::{Run, Target};
 use tracker_core::geom::{Measured, Point};
@@ -51,7 +51,7 @@ fn marked(camera: Camera, uses: Uses, mut slip: impl FnMut() -> Point) -> Calibr
     calibration.scale = Some(Scale::Line {
         a: corners[0],
         b: corners[1],
-        length: BOARD.0,
+        length: camera.board.0,
     });
     if uses.edge {
         let edge: Vec<Point> = camera.edge().iter().map(|at| *at + slip()).collect();
@@ -59,7 +59,7 @@ fn marked(camera: Camera, uses: Uses, mut slip: impl FnMut() -> Point) -> Calibr
     }
     if uses.rectangle {
         calibration = calibration
-            .with_rectangle(corners, BOARD)
+            .with_rectangle(corners, camera.board)
             .unwrap()
             .calibration;
     }
@@ -157,6 +157,7 @@ fn camera(aside: f64, above: f64, lens: Lens) -> Camera {
         above,
         before: 0.0,
         lens,
+        board: BOARD,
     }
 }
 
@@ -200,6 +201,60 @@ fn a_rectangle_corrects_a_tilted_camera() {
     );
     is_right(&with);
     assert!(without.perfect[1].abs() > 0.1);
+}
+
+/// From aside and above, an upright side of a wide board is the lowest one in the picture.
+/// Taken for the width, it gave no fall at all.
+#[test]
+fn a_wide_board_keeps_its_width_in_any_order_of_the_corners() {
+    let camera = Camera {
+        board: (2.0, 0.2),
+        ..camera(30.0, 15.0, Lens::Straight)
+    };
+    let clip = followed("wide", camera);
+    let [a, b, c, d] = camera.corners();
+    for corners in [[a, b, c, d], [c, a, d, b], [d, c, b, a]] {
+        let ordered = in_order(corners);
+        assert_eq!(ordered, [a, b, c, d]);
+        let calibration = Calibration::pixels(640, 480);
+        let found = calibration.with_rectangle(ordered, camera.board).unwrap();
+        let [fall, across] = results(&Project {
+            calibration: found.calibration,
+            ..clip.clone()
+        });
+        assert!((fall.value / G - 1.0).abs() < 0.01, "{fall:?}");
+        assert!((across.value / ACROSS - 1.0).abs() < 0.01, "{across:?}");
+    }
+}
+
+/// An upright rectangle, and a camera that is held level.
+#[test]
+fn the_width_is_found_from_every_side() {
+    let shapes = [
+        (2.0, 0.2),
+        (2.0, 0.5),
+        (3.0, 1.0),
+        (2.4, 1.2),
+        (1.0, 1.0),
+        (0.8, 2.0),
+        (0.2, 1.8),
+    ];
+    for board in shapes {
+        for aside in (-60..=60).step_by(5) {
+            for above in (-60..=60).step_by(5) {
+                let camera = Camera {
+                    board,
+                    ..camera(aside.into(), above.into(), Lens::Straight)
+                };
+                let [a, b, c, d] = camera.corners();
+                // Nobody films with a part of it beside the camera.
+                if go_round([a, b, c, d]) {
+                    let found = in_order([b, d, a, c]);
+                    assert_eq!(found, [a, b, c, d], "{board:?} {aside} {above}");
+                }
+            }
+        }
+    }
 }
 
 /// The ball looks bigger where the wall is nearer. That is a warning only if nothing allows

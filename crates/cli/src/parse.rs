@@ -1,6 +1,6 @@
 //! Reading numbers, points, scales and fits from the command line.
 
-use tracker_core::calibration::Scale;
+use tracker_core::calibration::{FEWEST_ON_EDGE, Scale};
 use tracker_core::fit::Model;
 use tracker_core::geom::{Measured, Point};
 use tracker_core::kinematics::{MAX_WINDOW, MIN_WINDOW};
@@ -129,9 +129,9 @@ pub fn rectangle(text: &str) -> Result<Rectangle, String> {
 /// `x1,y1,x2,y2,x3,y3` and so on, along an edge.
 pub fn edge(text: &str) -> Result<Vec<Point>, String> {
     let parts: Vec<f64> = text.split(',').map(number).collect::<Result<_, _>>()?;
-    if !parts.len().is_multiple_of(2) || parts.len() < 6 {
+    if !parts.len().is_multiple_of(2) || parts.len() < 2 * FEWEST_ON_EDGE {
         return Err(format!(
-            "needs two numbers for each of at least 3 points, not {} numbers",
+            "needs two numbers for each of at least {FEWEST_ON_EDGE} points, not {} numbers",
             parts.len()
         ));
     }
@@ -225,10 +225,10 @@ mod tests {
     }
 
     #[test]
-    fn an_edge_has_three_points_or_more() {
+    fn an_edge_has_four_points_or_more() {
         assert_eq!(edge("1,2,3,4,5,6,7,8").unwrap().len(), 4);
-        for wrong in ["1,2,3,4", "1,2,3,4,5,6,7"] {
-            assert!(edge(wrong).unwrap_err().contains("at least 3 points"));
+        for wrong in ["1,2,3,4,5,6", "1,2,3,4,5,6,7,8,9"] {
+            assert!(edge(wrong).unwrap_err().contains("at least 4 points"));
         }
         assert!(edge("1,2,3,4,5,b").unwrap_err().contains("`b`"));
     }

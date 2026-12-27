@@ -4,11 +4,9 @@ use super::{Canvas, grid, handles, is_waiting, percent};
 use crate::model::{Corrected, Session};
 use crate::ui::{main_button_if, say};
 use eframe::egui::Ui;
-use tracker_core::calibration::Scale;
+use tracker_core::calibration::{FEWEST_ON_EDGE as FEWEST, Scale};
 use tracker_core::geom::Point;
 
-/// Fewer say nothing about a bend.
-const FEWEST: usize = 3;
 /// More would only hide the edge.
 const MOST: usize = 20;
 
@@ -35,7 +33,7 @@ impl Edge {
         }
         match self.points.len() {
             0 => "Click along something really straight, near a side.",
-            n if n < FEWEST => "Click more points along the same edge.",
+            n if n < FEWEST => "Click on along the same edge, at least 4 points.",
             _ if self.takes_more() => "Click more points along the edge, or drag one to move it.",
             _ => "That is as many points as it takes. Drag one to move it.",
         }

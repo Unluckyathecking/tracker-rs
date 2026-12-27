@@ -1,7 +1,7 @@
 //! A scale from the corners of a rectangle, seen by a tilted camera.
 
 use tracker_core::analysis::{Analysis, Quantity};
-use tracker_core::calibration::{Calibration, Scale};
+use tracker_core::calibration::{Calibration, CalibrationError, Scale};
 use tracker_core::fit::Model;
 use tracker_core::geom::{Measured, Point};
 use tracker_core::measure::Ruler;
@@ -194,4 +194,65 @@ fn what_is_past_the_horizon_has_no_place() {
     assert!(analysis.notes.iter().any(|note| note.contains(said)));
     let ruler = Ruler::new(&project).unwrap();
     assert_eq!(ruler.scale_error_at(Point::new(640.0, 100.0)), None);
+}
+
+/// The ground, seen with its horizon a quarter of the way down the picture.
+fn ground(x: f64, far: f64) -> Point {
+    Point::new(320.0 + 300.0 * x / far, 120.0 + 400.0 / far)
+}
+
+fn on_ground() -> Project {
+    let corners = [(-1.0, 2.0), (1.0, 2.0), (1.0, 4.0), (-1.0, 4.0)];
+    let corners = corners.map(|(x, far)| ground(x, far));
+    let mut project = Project::new(Clip {
+        name: "a.mp4".into(),
+        width: 640,
+        height: 480,
+        frames: 10,
+        rate: 30.0,
+    });
+    let found = project.calibration.with_rectangle(corners, (2.0, 2.0));
+    project.calibration = found.unwrap().calibration;
+    project
+}
+
+/// A place past the horizon has numbers, but they are of nowhere.
+#[test]
+fn nothing_is_measured_from_past_the_horizon() {
+    let mut project = on_ground();
+    project.calibration.origin = Some(ground(0.0, 2.0));
+    assert!(project.mapping().is_ok());
+    for y in [60.0, 119.0, 121.0] {
+        project.calibration.origin = Some(Point::new(320.0, y));
+        assert_eq!(project.mapping().unwrap_err(), CalibrationError::ZeroUnseen);
+        assert!(project.analyse(&TrackedObject::new("Ball")).is_err());
+        // It can still be saved and put right later.
+        let bytes = project.to_bytes().unwrap();
+        assert_eq!(Project::from_bytes(&bytes).unwrap(), project);
+    }
+}
+
+#[test]
+fn a_first_mark_past_the_horizon_is_not_the_zero() {
+    let mut project = on_ground();
+    let mut ball = TrackedObject::new("Ball");
+    let mark = |frame: usize, pixel| Mark::by_hand(frame as f64 / 30.0, pixel, 9.0);
+    ball.marks.insert(0, mark(0, Point::new(320.0, 60.0)));
+    for frame in 1..5 {
+        let at = ground(0.5 * (frame - 1) as f64, 2.0);
+        ball.marks.insert(frame, mark(frame, at));
+    }
+    project.objects = vec![ball];
+    assert_eq!(project.zero().place, ground(0.0, 2.0));
+    let analysis = project.analyse(&project.objects[0]).unwrap();
+    let last = analysis.rows.last().unwrap().state.position.x.value;
+    assert!((last - 1.5).abs() < 1e-6, "{last}");
+    assert!(
+        analysis
+            .notes
+            .iter()
+            .any(|note| note.contains("could not be placed on the axes")),
+        "{:?}",
+        analysis.notes
+    );
 }

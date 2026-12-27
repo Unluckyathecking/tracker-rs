@@ -140,6 +140,79 @@ fn a_rectangle_can_be_placed_and_moved_with_the_keyboard() {
     assert_eq!(person.session().project(), &before);
 }
 
+/// A wide, low board as it is seen from aside and above. Its right side is the lowest.
+const BOARD: [Point; 4] = [
+    Point::new(100.0, 300.0),
+    Point::new(400.0, 360.0),
+    Point::new(400.0, 310.0),
+    Point::new(100.0, 260.0),
+];
+
+fn set_corners(person: &Person<'_>) -> [Point; 4] {
+    let scale = person.session().project().calibration.scale;
+    let Some(Scale::Rectangle { corners, .. }) = scale else {
+        panic!("{scale:?}")
+    };
+    corners
+}
+
+#[test]
+fn the_width_is_shown_and_can_be_changed() {
+    for size in [SMALLEST, LAPTOP] {
+        let mut person = Person::at(size);
+        open_sample(&mut person);
+        take(&mut person, "tilted");
+        for k in [2, 0, 3, 1] {
+            person.click_on_video(BOARD[k]);
+        }
+        person.type_text("2");
+        person.press(Key::Enter);
+        person.type_text("0.2");
+        person.press(Key::Enter);
+        let near = |found: [Point; 4], real: [usize; 4]| {
+            let real = real.map(|k| BOARD[k]);
+            let is_near = found.iter().zip(real).all(|(a, b)| a.distance(b) < 2.0);
+            assert!(is_near, "{found:?} at {size}");
+        };
+        near(set_corners(&person), [0, 1, 2, 3]);
+
+        take(&mut person, "tilted");
+        person
+            .window
+            .get_by_label("Turn width and height")
+            .scroll_to_me();
+        person.look();
+        person.look();
+        person.click("Turn width and height");
+        assert!(person.sees("Nothing changes before you press"));
+        near(set_corners(&person), [0, 1, 2, 3]);
+        person
+            .window
+            .get_by_label("Use this rectangle")
+            .scroll_to_me();
+        person.look();
+        person.look();
+        person.click("Use this rectangle");
+        near(set_corners(&person), [1, 2, 3, 0]);
+        // It opens as it was left.
+        take(&mut person, "tilted");
+        assert!(!person.sees("Nothing changes before you press"));
+    }
+}
+
+#[test]
+fn three_points_are_too_few_for_an_edge() {
+    let mut person = Person::at(LAPTOP);
+    open_sample(&mut person);
+    take(&mut person, "bent");
+    person.click("Bent edges");
+    for (x, y) in [(60.0, 430.0), (330.0, 420.0), (600.0, 430.0)] {
+        person.click_on_video(Point::new(x, y));
+    }
+    assert!(person.sees("at least 4 points"));
+    assert!(person.window.query_by_label("Use this edge").is_none());
+}
+
 #[test]
 fn a_line_replaces_the_rectangle_and_the_strip_says_so() {
     let mut person = Person::at(LAPTOP);

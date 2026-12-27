@@ -229,6 +229,15 @@ const KEPT_LENS: &str = "The lens correction is from the last clip. Check it wit
      correction under Tools, and the axes on the graph step.";
 const LOST_LENS: &str = "It is another size. Correct the lens again too.";
 const LOST_RECTANGLE: &str = "Place the rectangle again with the camera correction under Tools.";
+const LOST_RECTANGLE_KEPT_ZERO: &str = "Place the rectangle again with the camera correction \
+     under Tools. The zero point is from the last clip. Check it on the graph step.";
+const LOST_RECTANGLE_AND_ZERO: &str = "Place the rectangle again with the camera correction \
+     under Tools, and the zero point on the graph step.";
+const LOST_RECTANGLE_KEPT_LENS: &str = "Place the rectangle again with the camera correction \
+     under Tools. The lens correction is from the last clip. Check it there, and the axes on \
+     the graph step.";
+const LOST_BOTH: &str = "It is another size. Place the rectangle and correct the lens again, both \
+     with the camera correction under Tools.";
 
 /// What came along, and what could not.
 struct Taken {
@@ -253,7 +262,11 @@ impl Taken {
         } else {
             self.of_the_rest()?
         };
+        // With a line drawn after it, the rectangle is of no more use.
+        let has_lost = self.has_rectangle && !self.has_line;
         let hint = match (self.has_lens, self.same_size) {
+            (true, true) if has_lost => LOST_RECTANGLE_KEPT_LENS,
+            (true, false) if has_lost => LOST_BOTH,
             (true, true) => KEPT_LENS,
             (true, false) => LOST_LENS,
             (false, _) => hint,
@@ -304,7 +317,12 @@ impl Taken {
             None => "Draw the line again for this clip.".into(),
         };
         if self.has_rectangle {
-            return (title, LOST_RECTANGLE);
+            let hint = match (self.moved_axes, self.same_size) {
+                (true, true) => LOST_RECTANGLE_KEPT_ZERO,
+                (true, false) => LOST_RECTANGLE_AND_ZERO,
+                (false, _) => LOST_RECTANGLE,
+            };
+            return (title, hint);
         }
         let hint = match (self.same_size, self.moved_axes) {
             (true, true) => KEPT_AXES,

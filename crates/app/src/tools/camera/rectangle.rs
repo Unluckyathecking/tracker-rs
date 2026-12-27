@@ -11,6 +11,9 @@ use tracker_core::geom::Point;
 const PLANE: &str = "Only motion flat against the rectangle comes out right. Anything nearer to \
      the camera or further away stays wrong, and no ± shows it.";
 
+/// On the side that the width is typed for. The axes count upwards from it.
+const BOTTOM: &str = "Width (bottom)";
+
 /// Width and height.
 type Size = (f64, f64);
 
@@ -19,7 +22,8 @@ const SLIP: f64 = 3.0;
 
 #[derive(Default)]
 pub struct Rectangle {
-    /// As clicked, until the fourth puts them in order.
+    /// As clicked, until the fourth puts them in order. After that only the user changes
+    /// which side is the width.
     corners: Vec<Point>,
     width: String,
     height: String,
@@ -121,7 +125,7 @@ impl Rectangle {
         if let Some(corners) = self.four() {
             outline(canvas, &corners);
             let middle = |a: usize, b: usize| (corners[a] + corners[b]) * 0.5;
-            canvas.label(middle(0, 1), "Width");
+            canvas.label(middle(0, 1), BOTTOM);
             canvas.label(middle(0, 3), "Height");
         } else {
             // No handles yet. In a small window they would take clicks meant for a corner
@@ -169,6 +173,11 @@ impl Rectangle {
                 entered = enter && (width.lost_focus() || height.lost_focus());
             }
             unit_menu(ui, "Unit of the rectangle", 48.0, &mut self.unit);
+            let button = ui.button("Turn width and height");
+            let hint = "For when the wrong side in the picture says “Width (bottom)”.";
+            if button.on_hover_text(hint).clicked() {
+                self.corners.rotate_left(1);
+            }
         });
         entered
     }

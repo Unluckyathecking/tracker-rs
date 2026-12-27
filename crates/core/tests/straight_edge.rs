@@ -176,3 +176,21 @@ fn an_edge_is_saved_and_an_older_project_has_none() {
     let nobody = vec![json!({"x": 1.0, "y": 1.0}); 100_000];
     assert!(read(&|c| c["edge"] = json!(nobody)).is_err());
 }
+
+/// Three points always fit some bulge, so nothing could tell that one of them is wrong.
+#[test]
+fn a_bad_click_along_a_straight_edge_does_not_pass_for_a_lens() {
+    let bare = Calibration::pixels(PICTURE.0, PICTURE.1);
+    let along = |x: f64, off: f64| Point::new(x, 60.0 + off);
+    let three = [along(100.0, 0.0), along(640.0, 20.0), along(1180.0, 0.0)];
+    assert!(bare.with_straight_edge(&three).is_none());
+    for wrong in 1..3 {
+        let four = [0, 1, 2, 3].map(|k| {
+            let off = if k == wrong { 20.0 } else { 0.0 };
+            along(100.0 + 360.0 * k as f64, off)
+        });
+        let found = bare.with_straight_edge(&four).unwrap().calibration;
+        let told = found.about_edge().unwrap();
+        assert!(told.contains("do not lie on it"), "{told}");
+    }
+}

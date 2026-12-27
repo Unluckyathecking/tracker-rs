@@ -14,7 +14,8 @@ mod lines;
 pub use circle::Circle;
 pub use lines::Tape;
 
-use crate::calibration::{Calibration, CalibrationError, Correction, Mapping, Scale};
+pub use crate::calibration::is_in_view;
+use crate::calibration::{Calibration, CalibrationError, Correction, Mapping, OFF_HORIZON, Scale};
 use crate::geom::{Cov2, Measured, Point};
 use crate::project::Project;
 use nalgebra::{SMatrix, SVector};
@@ -254,25 +255,13 @@ fn shifted(scale: Scale, corner: usize, by: Point) -> Scale {
     }
 }
 
-/// Whether a pixel shows a part of the plane in front of the camera.
-///
-/// Past the horizon of a tilted plane the mapping still gives numbers, but for
-/// places behind the camera, and it turns the plane over there. Everywhere else
-/// a step right and a step down in the picture make a clockwise turn in the
-/// world too. A lens bent so far that it folds the picture shows in the same way.
-pub fn is_in_view(mapping: &Mapping, pixel: Point) -> bool {
-    const STEP: f64 = 0.01;
-    let change = |by: Point| mapping.to_world(pixel + by) - mapping.to_world(pixel - by);
-    let (right, down) = (change(Point::new(STEP, 0.0)), change(Point::new(0.0, STEP)));
-    right.x * down.y - right.y * down.x < 0.0
-}
-
 /// A place carried into world units.
 fn in_world(mapping: &Mapping, place: Place) -> Result<(Point, Cov2), MeasureError> {
-    // So near the horizon that a slip could cross it, a distance could be
-    // anything. This many standard uncertainties keep clear of that.
-    const MARGIN: f64 = 5.0;
-    let (x, y) = (MARGIN * place.cov.sigma_x(), MARGIN * place.cov.sigma_y());
+    // So near the horizon that a slip could cross it, a distance could be anything.
+    let (x, y) = (
+        OFF_HORIZON * place.cov.sigma_x(),
+        OFF_HORIZON * place.cov.sigma_y(),
+    );
     let around = [(x, y), (x, -y), (-x, y), (-x, -y)];
     if !around
         .iter()

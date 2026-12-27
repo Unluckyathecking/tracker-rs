@@ -285,13 +285,21 @@ impl Project {
         let is_used = |frame: usize| self.range.is_none_or(|range| range.uses(frame));
         self.objects.iter().find_map(|object| {
             let mut marks = object.marks.iter();
-            let (frame, mark) = marks.find(|(frame, _)| is_used(**frame))?;
+            // Past the horizon of a tilted plane a mark is no place to count from.
+            let is_seen = |mark: &Mark| self.calibration.shows(mark.pixel);
+            let (frame, mark) = marks.find(|(frame, mark)| is_used(**frame) && is_seen(mark))?;
             Some((object, *frame, mark))
         })
     }
 
     /// From pixels to real units, counting from [`Project::zero`].
     pub fn mapping(&self) -> Result<Mapping, CalibrationError> {
+        let origin = self.calibration.origin;
+        if origin.is_some_and(|origin| !self.calibration.can_count_from(origin)) {
+            // A rectangle that is wrong in itself is the first thing to tell.
+            self.calibration.mapping(Point::default())?;
+            return Err(CalibrationError::ZeroUnseen);
+        }
         self.calibration.mapping(self.zero().place)
     }
 

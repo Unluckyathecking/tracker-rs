@@ -9,7 +9,8 @@ mod camera;
 mod marks;
 
 pub(crate) use camera::MOST as MOST_ON_EDGE;
-pub use camera::in_order;
+pub(crate) use camera::OFF_HORIZON;
+pub use camera::{FEWEST_ON_EDGE, go_round, in_order, is_in_view};
 pub(crate) use marks::{Correction, MOST as MOST_MARKS};
 pub use marks::{MARKS_ADVICE, Replaced};
 
@@ -86,6 +87,11 @@ pub enum CalibrationError {
         "Those four corners do not make a rectangle seen at an angle. Place them in order around it."
     )]
     BadRectangle,
+    #[error(
+        "The zero point of the axes is not on the flat surface that the rectangle shows, so \
+         nothing can be measured from it. Move the zero point, or check the corners."
+    )]
+    ZeroUnseen,
     #[error(
         "The gaps between the marks on the ruler differ too much. One may be missing, or out of \
          order. Place a mark at every step from one end to the other."
