@@ -8,8 +8,7 @@
 //! lost for that, a recent view goes on alone until the object is found again.
 
 use super::shape::Block;
-use super::{Fix, Hold, Miss, Object, Tracker};
-use crate::follow::GIVE_UP;
+use super::{Fix, GIVE_UP, Hold, Miss, Object, Tracker};
 use crate::image::Yuv;
 
 /// Follows the object in the shape that turns out to fit it.

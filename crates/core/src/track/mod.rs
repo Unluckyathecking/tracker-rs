@@ -30,6 +30,9 @@ use std::fmt;
 use std::sync::Arc;
 use view::Pose;
 
+/// Stop after this many frames in a row without the object.
+pub const GIVE_UP: usize = 10;
+
 /// Where the object was found.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Fix {

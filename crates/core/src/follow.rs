@@ -7,8 +7,7 @@ use crate::track::{Block, Both, Guess, Hold, Miss, Object};
 use crate::video::{Frame, Frames, Picture, Video, VideoError};
 use thiserror::Error;
 
-/// Stop after this many frames in a row without the object.
-pub const GIVE_UP: usize = 10;
+pub use crate::track::GIVE_UP;
 
 /// What was clicked. Without a radius the size is judged from the picture.
 #[derive(Clone, Copy, Debug, PartialEq)]
