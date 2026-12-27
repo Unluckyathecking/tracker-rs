@@ -145,3 +145,46 @@ impl View {
         self.pattern.fit(crops.get(self.fine)?, from)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::super::shape::Block;
+    use super::*;
+
+    /// A picture of a ruler. Searching for all of its length in full detail took a quarter of
+    /// a second.
+    #[test]
+    fn a_long_thin_block_is_looked_for_in_coarse_pictures_first() {
+        let (width, height) = (400, 400);
+        let centre = Point::new(200.0, 200.0);
+        let grey = |x: usize, y: usize| match (x.abs_diff(200), y.abs_diff(200)) {
+            (0..120, 0..7) => 60,
+            _ => 180,
+        };
+        let mut data: Vec<u8> = (0..height)
+            .flat_map(|y| (0..width).map(move |x| grey(x, y)))
+            .collect();
+        data.resize(Yuv::byte_len(width, height), 128);
+        let image = Yuv::new(width, height, data).unwrap();
+        let block = Block {
+            middle: Point::default(),
+            half: Point::new(120.0, 7.0),
+            angle: 0.0,
+        };
+        let view = View::new(&image, 0, centre, Shape::Block(block)).unwrap();
+        assert!(view.level_count() >= 3, "{}", view.level_count());
+        // And it is still found from there.
+        let away = Pose::at(centre + Point::new(9.0, -6.0));
+        let crops = Crop::pyramid(
+            &image,
+            0,
+            Region {
+                centre,
+                half: 180.0,
+            },
+            view.level_count(),
+        );
+        let found = view.search(&crops, away, 40.0)[0].centre;
+        assert!(found.distance(view.middle()) < 2.0, "{found:?}");
+    }
+}

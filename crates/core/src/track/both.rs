@@ -14,6 +14,7 @@ pub struct Both {
     block: Option<Block>,
     /// The circle, while the rectangle can still be something behind the object.
     circle: Option<Circle>,
+    hold: Hold,
 }
 
 struct Circle {
@@ -40,6 +41,7 @@ impl Both {
             tracker: Tracker::shaped(image, object, block, time)?,
             block,
             circle: block.and_then(beside),
+            hold: Hold::Firm,
         })
     }
 
@@ -48,8 +50,9 @@ impl Both {
         self.block
     }
 
+    /// Whether it is still on the same part, and the rectangle not drawn to a plate.
     pub fn hold(&self) -> Hold {
-        self.tracker.hold()
+        self.hold
     }
 
     pub fn misses(&self) -> usize {
@@ -58,23 +61,29 @@ impl Both {
 
     pub fn step(&mut self, image: Yuv, time: f64) -> Result<Fix, Miss> {
         let Some(mut circle) = self.circle.take() else {
-            return self.tracker.step(image, time);
+            let found = self.tracker.step(image, time);
+            self.hold = self.tracker.hold();
+            return found;
         };
         let beside = circle.tracker.step(image.clone(), time);
         circle.has_slid |= circle.tracker.hold() == Hold::Slid;
         let found = self.tracker.step(image.clone(), time);
+        self.hold = self.tracker.hold();
         match circle.compare(&image, &found, &beside) {
             Meant::Rectangle => found,
             Meant::Unknown => {
+                if self.hold == Hold::Firm && circle.has_parted(&found, &beside) {
+                    self.hold = Hold::Unsure;
+                }
                 self.circle = Some(circle);
                 found
             }
             Meant::Circle => {
+                // The places since the two parted are between the object and the plate.
+                circle.tracker.has_slid = true;
                 self.tracker = circle.tracker;
                 self.block = None;
-                if circle.has_slid {
-                    self.tracker.hold = Hold::Slid;
-                }
+                self.hold = Hold::Slid;
                 beside
             }
         }
@@ -87,16 +96,28 @@ enum Meant {
     Unknown,
 }
 
+/// Movement that is no longer noise, in pixels.
+const LEAST: f64 = 1.0;
+
 impl Circle {
+    /// Whether the two are at different places. It is too early to say which is right.
+    fn has_parted(&self, rectangle: &Result<Fix, Miss>, circle: &Result<Fix, Miss>) -> bool {
+        const PARTED: f64 = 0.05;
+        let (Ok(rectangle), Ok(circle)) = (rectangle, circle) else {
+            return false;
+        };
+        let apart = rectangle.centre.distance(circle.centre);
+        !self.has_slid && apart > (PARTED * self.object.radius).max(LEAST)
+    }
+
     fn compare(
         &self,
         image: &Yuv,
         rectangle: &Result<Fix, Miss>,
         circle: &Result<Fix, Miss>,
     ) -> Meant {
-        /// Movement that is no longer noise, in radii of the circle and in pixels.
+        /// The same in radii of the circle.
         const MOVED: f64 = 0.1;
-        const LEAST: f64 = 1.0;
         /// The plate can be drawn along a little by what leaves it.
         const STAYED: f64 = 0.5;
         let moved = |fix: &Fix| fix.centre.distance(self.object.centre);
