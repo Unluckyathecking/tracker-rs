@@ -1,5 +1,6 @@
 //! From marks in a video to motion in real units.
 
+mod circle;
 mod distance;
 mod doubt;
 mod left_over;
@@ -56,6 +57,8 @@ pub struct Row {
     pub run: Option<u32>,
     /// That error. None for places that share it with no other.
     click: Vector,
+    /// The error of its own that its mark was given, before the scatter was looked at.
+    given: Vector,
     smear: Smear,
 }
 
