@@ -1,7 +1,7 @@
 //! Rows and cells: what parts them, and which decimal sign the numbers have.
 
-use super::number::{Hint, SIZES, has_groups, hint};
-use super::{Fault, MOST_COLUMNS, MOST_ROWS, Note, Separator, SheetError, number};
+use super::number::{Hint, SIZES, has_groups, hint, shows_groups};
+use super::{Fault, MOST_COLUMNS, MOST_ROWS, Note, Separator, SheetError, heading, number};
 use crate::table::Decimal;
 
 /// A longer piece in quotation marks is a mark that nobody closed.
@@ -66,10 +66,44 @@ fn has_digit(cell: &str) -> bool {
     cell.contains(|c: char| c.is_ascii_digit())
 }
 
-/// As a number does, with whatever comes after it: `0.2 m` is no name of a column.
-fn begins_with_digit(cell: &str) -> bool {
-    let cell = cell.trim_start_matches(|c: char| !c.is_alphanumeric() && c != '(' && c != '[');
-    cell.starts_with(|c: char| c.is_ascii_digit())
+/// Whether it is a number, with no more than a unit, a ± or signs after it. `0.2 m` and
+/// `10:15` are, and `1/T`, `2θ` and `1. Trial` are names.
+fn is_data(cell: &str) -> bool {
+    let cell = cell.trim_start_matches(|c: char| !c.is_alphanumeric() && !"([/%°".contains(c));
+    let is_inside = |c: char| {
+        c.is_ascii_digit() || c == '.' || c == ',' || (!c.is_ascii() && c.is_whitespace())
+    };
+    let end = cell.find(|c| !is_inside(c)).unwrap_or(cell.len());
+    let (digits, rest) = cell.split_at(end);
+    if !has_digit(digits) {
+        return false;
+    }
+    let power = rest.strip_prefix(['e', 'E']).map(|power| {
+        let power = power.trim_start_matches(['+', '-', '−', '–']);
+        let end = power.find(|c: char| !c.is_ascii_digit());
+        power.split_at(end.unwrap_or(power.len()))
+    });
+    let rest = match power {
+        Some((power, rest)) if !power.is_empty() => rest,
+        _ => rest,
+    };
+    let rest = rest.trim();
+    let inside = rest.trim_matches(['(', ')', '[', ']']);
+    !rest.contains(char::is_alphabetic)
+        || rest.starts_with(['±', '+', '"'])
+        || (!rest.starts_with('/') && heading::is_any_unit(inside))
+}
+
+/// What people and programs write where a value is missing.
+fn is_missing(cell: &str) -> bool {
+    let cell = cell.trim_start_matches('#').to_lowercase();
+    ["n/a", "na", "nan", "null", "none"].contains(&&*cell)
+}
+
+/// The text line by line, with any kind of line end.
+fn lines(text: &str) -> impl Iterator<Item = &str> {
+    let all = text.split(['\n', '\r']);
+    all.filter(|line| !line.trim().is_empty())
 }
 
 /// The text in cells.
@@ -124,12 +158,18 @@ pub fn may_be_thousands(record: &Record) -> bool {
 /// none of its cells can be read: taken for names, it would be gone without a word.
 fn start(records: &[Record], separator: Separator) -> Option<usize> {
     let first = records.iter().position(|r| r.is_numbers(separator))?;
-    let usual = records[first].cells.len();
+    let is_word = |cell: &String| {
+        let is_other = is_data(cell) || is_missing(cell) || heading::is_any_unit(cell);
+        cell.contains(char::is_alphabetic) && !is_other
+    };
     let is_data = |record: &Record| {
-        let has = record.filled().any(begins_with_digit);
-        let is_first = record.filled().next().is_some_and(begins_with_digit);
-        // `Trial 1 Trial 2` are two names, and no four cells.
-        has && (separator != Separator::Spaces || is_first || record.cells.len() <= usual)
+        let cells = &record.cells;
+        let has = |k: usize| {
+            // `Trial 1` and `1. Trial` are names, though each piece is a cell at first.
+            let beside = [k.wrapping_sub(1), k + 1].map(|k| cells.get(k).is_some_and(is_word));
+            is_data(&cells[k]) && (separator != Separator::Spaces || beside == [false; 2])
+        };
+        (0..cells.len()).any(has) || record.filled().all(is_missing)
     };
     let is_name = |c: char| c.is_alphabetic() || matches!(c, '°' | '%' | '±');
     let is_heading =
@@ -145,7 +185,7 @@ fn start(records: &[Record], separator: Separator) -> Option<usize> {
 /// Find out what parts the cells and what the decimal sign is, from all of the text.
 pub fn separate(text: &str, decimal: Option<Decimal>) -> Result<Cut, SheetError> {
     // Excel writes such a line, and reads it.
-    let first = text.lines().next().unwrap_or_default();
+    let first = text.split(['\n', '\r']).next().unwrap_or_default();
     let said = first.strip_prefix("sep=").and_then(|rest| match rest {
         "\t" => Some(Separator::Tab),
         ";" => Some(Separator::Semicolon),
@@ -156,23 +196,52 @@ pub fn separate(text: &str, decimal: Option<Decimal>) -> Result<Cut, SheetError>
     if let Some(separator) = said {
         return cut(separator);
     }
-    let lines = || text.lines().filter(|line| !line.trim().is_empty());
     // Whatever stands above the table says nothing about it.
-    let has_rows = lines().any(is_row);
-    let rows = || lines().filter(|line| !has_rows || is_row(line));
+    let has_rows = lines(text).any(is_row);
+    let rows = || lines(text).filter(|line| !has_rows || is_row(line));
     let count = rows().count();
+    // Where people filled in the first column only, just the names have it.
+    let (mut above, mut last) = (None, None);
+    for line in lines(text) {
+        match is_row(line) {
+            true => above = last,
+            // A row of units has no names in it.
+            false if last.is_some() && is_of_units(line) => {}
+            false => last = Some(line),
+        }
+    }
+    let has_comma = rows().any(has_open_comma);
+    let is_single = rows().all(|line| !line.trim().contains([' ', '\t']));
+    let is_named = |sign: char| is_single && above.is_some_and(|line: &str| line.contains(sign));
+    let is_whole = !has_comma || decimal == Some(Decimal::Comma);
     // Neither stands in a number or a name, so a table that has them is parted by them.
     for (sign, separator) in [('\t', Separator::Tab), (';', Separator::Semicolon)] {
-        if 2 * rows().filter(|line| line.contains(sign)).count() >= count {
+        // A row that lacks its first cell begins with one.
+        let has_gap = rows().any(|line| line.starts_with(sign));
+        if has_gap
+            || (is_whole && is_named(sign))
+            || 2 * rows().filter(|line| line.contains(sign)).count() >= count
+        {
             return cut(separator);
         }
     }
     let by_spaces = cut(Separator::Spaces);
     // Quotation marks are there to keep a decimal comma apart from the others.
-    if !text.contains(',') || (decimal == Some(Decimal::Comma) && !text.contains('"')) {
+    let has_quote = rows().any(|line| line.contains('"'));
+    let is_said = has_comma && decimal == Some(Decimal::Comma) && !has_quote;
+    let is_parted = has_comma || above.is_some_and(|line| line.contains(','));
+    if is_said || !is_parted {
         return by_spaces;
     }
-    let by_commas = cut(Separator::Comma);
+    let mut by_commas = cut(Separator::Comma);
+    // `Force, average` is one name where the rows have no space after a comma.
+    let is_loose = |line: &str| open_commas(line).any(|rest| rest.starts_with(' '));
+    if let Ok(commas) = &mut by_commas
+        && above.is_some_and(is_loose)
+        && !rows().any(is_loose)
+    {
+        commas.notes.push(Note::CommaInName);
+    }
     match (by_commas, by_spaces) {
         (Ok(commas), Ok(spaces)) if sense(&commas) >= sense(&spaces) => Ok(commas),
         (Ok(commas), Err(_)) => Ok(commas),
@@ -180,11 +249,30 @@ pub fn separate(text: &str, decimal: Option<Decimal>) -> Result<Cut, SheetError>
     }
 }
 
+/// What comes after each comma that is not in quotation marks.
+fn open_commas(line: &str) -> impl Iterator<Item = &str> {
+    let mut is_quoted = false;
+    line.char_indices().filter_map(move |(at, letter)| {
+        is_quoted ^= letter == '"';
+        (letter == ',' && !is_quoted).then(|| &line[at + 1..])
+    })
+}
+
+fn has_open_comma(line: &str) -> bool {
+    open_commas(line).next().is_some()
+}
+
+/// Whether the first thing in a line is a unit in brackets.
+fn is_of_units(line: &str) -> bool {
+    let first = line.trim_start_matches([',', ';', '\t', ' ']);
+    first.starts_with(['(', '['])
+}
+
 /// Whether a line is mostly numbers, whatever parts them.
 fn is_row(line: &str) -> bool {
     let pieces = line.split(|c: char| c.is_whitespace() || matches!(c, ',' | ';'));
     let pieces = pieces.filter(|piece| !piece.is_empty());
-    let numbers = pieces.clone().filter(|piece| begins_with_digit(piece));
+    let numbers = pieces.clone().filter(|piece| is_data(piece));
     2 * numbers.count() > pieces.count()
 }
 
@@ -210,17 +298,15 @@ fn cut(
         records.retain(|record| record.row > 1);
     }
     let mut counts = [0_usize; 2];
-    let mut either = None;
+    let mut either = [None; 2];
     let start = start(&records, separator);
-    for cell in records[start.unwrap_or(0)..]
-        .iter()
-        .flat_map(Record::filled)
-    {
+    let used = records[start.unwrap_or(0)..].iter();
+    for cell in used.flat_map(Record::filled) {
         match hint(cell) {
             Hint::Only(Decimal::Point) => counts[0] += 1,
             Hint::Only(Decimal::Comma) => counts[1] += 1,
             Hint::Either(sign) => {
-                either.get_or_insert((sign, cell));
+                either[usize::from(sign == Decimal::Comma)].get_or_insert(cell);
             }
             Hint::None => {}
         }
@@ -230,15 +316,33 @@ fn cut(
     if is_mixed {
         notes.push(Note::BothSigns);
     }
-    let decimal = decimal.unwrap_or_else(|| match (counts, either) {
-        // A balance gives three digits after each point, and `1.250` may be over a thousand.
-        ([0, 0], Some((sign, cell))) => {
-            notes.push(Note::Thousands(cell.into()));
-            sign
-        }
-        ([point, comma], _) if comma > point => Decimal::Comma,
+    let is_said = decimal.is_some();
+    let is_open = counts == [0, 0];
+    let decimal = decimal.unwrap_or(match either {
+        [None, Some(_)] if is_open => Decimal::Comma,
+        _ if counts[1] > counts[0] => Decimal::Comma,
         _ => Decimal::Point,
     });
+    // A balance gives three digits after each point, and `1.250` may be over a thousand.
+    let [as_decimal, as_thousands] = match decimal {
+        Decimal::Point => either,
+        Decimal::Comma => [either[1], either[0]],
+    };
+    if let (Some(cell), true, false) = (as_decimal, is_open, is_said) {
+        notes.push(Note::Thousands(cell.into()));
+    }
+    // One column may come from a program with the other sign. Only a cell in it with both
+    // signs, or with one of them twice, shows what the sign is there for.
+    if as_thousands.is_some() && !(is_open && is_said) && !is_mixed {
+        let records = &records[start.unwrap_or(0)..];
+        let grouped = (0..MOST_COLUMNS).find_map(|place| {
+            let mut cells = records.iter().map(|record| record.cell(place));
+            let is_shown = cells.clone().any(|cell| shows_groups(cell, decimal));
+            let is_open = |cell: &&str| has_groups(cell, decimal) && hint(cell) != Hint::None;
+            cells.find(is_open).filter(|_| !is_shown)
+        });
+        notes.extend(grouped.map(|cell| Note::Grouped(cell.into())));
+    }
     Ok(Cut {
         separator,
         decimal,

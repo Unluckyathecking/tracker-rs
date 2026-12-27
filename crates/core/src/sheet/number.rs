@@ -111,3 +111,9 @@ pub fn hint(cell: &str) -> Hint {
 pub fn has_groups(cell: &str, decimal: Decimal) -> bool {
     cell.contains(signs(decimal).1)
 }
+
+/// Whether it can only be read with that sign between its thousands: it has the decimal sign
+/// too, or the other one twice.
+pub fn shows_groups(cell: &str, decimal: Decimal) -> bool {
+    has_groups(cell, decimal) && hint(cell) == Hint::Only(decimal)
+}

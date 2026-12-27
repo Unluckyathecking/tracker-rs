@@ -36,9 +36,17 @@ const UNITS: [&str; 34] = [
     "°", "%",
 ];
 
+/// Others that are known behind a number. As names of a quantity or above a stroke, as in
+/// `x/L`, they would be taken wrongly.
+const OTHER_UNITS: [&str; 25] = [
+    "Ω", "kΩ", "MΩ", "ohm", "mol", "T", "mT", "L", "l", "ml", "mL", "F", "µF", "nF", "pF", "eV",
+    "bar", "mbar", "hPa", "dB", "lx", "cd", "H", "Wb", "MHz",
+];
+
 impl Heading {
     pub fn read(cell: &str) -> Self {
         let cell = cell.trim().trim_start_matches('\'');
+        let cell = cell.trim_end_matches([',', ';']);
         let (name, unit) = with_unit(cell);
         let lower = name.to_lowercase();
         let mut words = lower.split(|c: char| c.is_whitespace() || "()[],:".contains(c));
@@ -95,10 +103,20 @@ fn with_unit(cell: &str) -> (String, String) {
 
 /// Whether it is made of well-known units only, such as `m/s^2`.
 fn is_unit(text: &str) -> bool {
+    is_made_of(text, |piece| UNITS.contains(&piece))
+}
+
+pub fn is_any_unit(text: &str) -> bool {
+    is_made_of(text, |piece| {
+        UNITS.contains(&piece) || OTHER_UNITS.contains(&piece)
+    })
+}
+
+fn is_made_of(text: &str, is_known: impl Fn(&str) -> bool) -> bool {
     let pieces = text.split(['/', ' ', '·', '*']);
     let is_known = |piece: &str| {
         let end = piece.find(|c: char| "^-⁻⁰¹²³⁴⁵⁶⁷⁸⁹0123456789".contains(c));
-        UNITS.contains(&&piece[..end.unwrap_or(piece.len())])
+        is_known(&piece[..end.unwrap_or(piece.len())])
     };
     !text.trim().is_empty() && pieces.filter(|piece| !piece.is_empty()).all(is_known)
 }
@@ -121,16 +139,13 @@ pub fn of(
         // Every gap makes a row shorter.
         let most = records.iter().filter(|record| record.is_all_numbers());
         let most = most.map(|r| r.cells.len()).max().unwrap_or(usual);
-        let names = above
-            .last()
-            .map(|names| [names.cells.len(), join(&names.cells, 0).len()]);
-        let mut fitting = names.into_iter().flatten();
-        let width = fitting.find(|names| *names == most || *names == usual);
-        let width = width.unwrap_or(most);
-        let headings = headings(above, width, separator, notes);
+        let names = above.last().map(|names| join(&names.cells).len());
+        let names = names.filter(|names| *names == most || *names == usual);
+        let width = names.unwrap_or(most);
+        let headings = headings(above, records, width, separator, notes);
         return Fit { headings, width };
     }
-    let headings = headings(above, usual, separator, notes);
+    let headings = headings(above, records, usual, separator, notes);
     // Programs write as many separators in each row as there are columns.
     let wide = match (above.last(), headings.is_empty()) {
         (Some(names), false) => names.wide,
@@ -153,6 +168,7 @@ fn usual(all: impl Iterator<Item = usize>) -> usize {
 /// The names for so many columns.
 fn headings(
     above: &[Record],
+    records: &[Record],
     width: usize,
     separator: Separator,
     notes: &mut Vec<Note>,
@@ -160,47 +176,89 @@ fn headings(
     let Some((last, before)) = above.split_last() else {
         return Vec::new();
     };
-    let joined = |record: &Record| match separator {
-        Separator::Spaces => join(&record.cells, width),
-        _ => record.cells.clone(),
+    let is_spaces = separator == Separator::Spaces;
+    let joined = |record: &Record| match is_spaces {
+        true => join(&record.cells),
+        false => record.cells.clone(),
     };
-    let cells = joined(last);
     // Loggers write the units in a row of their own, under the names.
-    let units = cells
-        .iter()
-        .map(|cell| cell.trim_matches(['(', ')', '[', ']']));
-    let units: Vec<&str> = units.collect();
-    let is_units = units.iter().any(|unit| !unit.is_empty())
-        && units.iter().all(|unit| unit.is_empty() || is_unit(unit));
-    let (cells, units, before) = match before.split_last() {
-        Some((names, before)) if is_units => (joined(names), units, before),
-        _ => (cells.clone(), Vec::new(), before),
+    let strip = |cell: &String| {
+        cell.trim_end_matches(',')
+            .trim_matches(['(', ')', '[', ']'])
+            .to_owned()
     };
-    let row = above[before.len()].row;
+    let is_bracketed = |cell: &str| {
+        let inside = cell.trim_end_matches(',').strip_prefix(['(', '[']);
+        inside.is_some_and(|inside| {
+            inside
+                .find([')', ']'])
+                .is_some_and(|at| at + 1 == inside.len())
+        })
+    };
+    let filled = || last.cells.iter().filter(|cell| !cell.is_empty());
+    let is_sure = filled().all(|cell| is_bracketed(cell));
+    // Between spaces the row above could as well be a title, as in `Ohm's law`.
+    let is_like_units = is_sure || (!is_spaces && filled().all(|cell| is_unit(cell)));
+    let (mut names, mut units, mut before) = (last, Vec::new(), before);
+    if let Some((other, others)) = before.split_last().filter(|_| is_like_units) {
+        let is_even = match is_spaces {
+            true => joined(other).len() == last.cells.len() && last.cells.len() == width,
+            false => other.wide == last.wide || (is_sure && other.wide > last.wide),
+        };
+        if is_even {
+            units = last.cells.iter().map(strip).collect();
+            // `V` and `A` may be names under a title too.
+            if !is_sure {
+                notes.push(Note::Units(last.row));
+            }
+        } else if is_sure {
+            notes.push(Note::NoUnits(last.row));
+        }
+        if is_even || is_sure {
+            (names, before) = (other, others);
+        }
+    }
+    let (row, wide, cells) = (names.row, names.wide, joined(names));
     notes.extend(before.iter().map(|record| Note::Above(record.row)));
+    let has = if is_spaces { cells.len() } else { wide };
     // One name for many columns is a title, and names for more are not of this table.
-    let is_title = cells.len() == 1 && width > 1;
-    let has = match separator {
-        Separator::Spaces => cells.len(),
-        // The last name may be missing where there is a place for it.
-        _ => above[above.len() - 1].wide,
-    };
-    let is_other = has < width || has > width && separator == Separator::Spaces;
-    if is_title || is_other {
-        notes.push(match is_title {
-            true => Note::Above(row),
-            false => Note::Names {
-                row,
-                columns: width,
-            },
+    let is_title = has == 1 && width > 1;
+    if is_title && !is_spaces {
+        notes.push(Note::NotNames(row));
+        return Vec::new();
+    }
+    if has < width || has > width && is_spaces {
+        notes.push(Note::Names {
+            row,
+            columns: width,
         });
         return Vec::new();
+    }
+    // The other names are missing, or it is a title and no name.
+    if cells.len() == 1 && width > 1 {
+        notes.push(Note::OneName(row));
+    }
+    // One of them may have a comma in it that was taken to part two.
+    let most = records.iter().map(|record| record.wide).max().unwrap_or(0);
+    if cells.len() > most || (separator == Separator::Comma && wide > most) {
+        notes.push(Note::MoreNames(row));
+    }
+    let is_inside = |cell: &String| cell.trim_end_matches([',', ';']).contains([',', ';', '\t']);
+    if is_spaces && cells.iter().any(is_inside) {
+        notes.push(Note::CommaInName);
+    }
+    // `Falling ball` over two columns could be a title.
+    let is_plain = |cell: &String| Heading::read(cell).unit.is_empty() && cell.chars().count() > 2;
+    let ends_so = |cell: &String| cell.ends_with(',');
+    let is_loose = records.iter().any(|r| r.cells.iter().any(ends_so));
+    if is_spaces && width > 1 && (is_loose || cells.iter().any(is_plain)) {
+        notes.push(Note::FromTitle(row));
     }
     let with_unit = |(place, cell): (usize, &String)| {
         let heading = Heading::read(cell);
         match units.get(place) {
             Some(unit) if heading.unit.is_empty() => Heading {
-                unit: (*unit).to_owned(),
+                unit: unit.clone(),
                 ..heading
             },
             _ => heading,
@@ -209,24 +267,29 @@ fn headings(
     cells.iter().enumerate().map(with_unit).collect()
 }
 
-/// Spaces stand in names too: `Length (m)` is one name for one column. Units go to the name
-/// before them, and `±` to the one after.
-fn join(cells: &[String], width: usize) -> Vec<String> {
-    if cells.len() <= width {
+/// Spaces stand in names too: `Length (m)` is one name for one column. Units and numbers go to
+/// the name before them, and `±` to the one after.
+fn join(cells: &[String]) -> Vec<String> {
+    // A row of units has no names that they could go to.
+    if cells.iter().all(|cell| cell.starts_with(['(', '['])) {
         return cells.to_vec();
     }
     let mut all: Vec<String> = Vec::new();
     let mut is_open = false;
     for cell in cells {
-        let is_unit = cell.starts_with(['(', '[', '/']);
+        let is_number = cell.chars().all(|c| c.is_ascii_digit());
+        let is_more = is_number || cell.starts_with(['(', '[', '/']);
         match all.last_mut() {
-            Some(name) if is_unit || is_open => {
+            Some(name) if is_more || is_open => {
                 name.push(' ');
                 name.push_str(cell);
             }
             _ => all.push(cell.clone()),
         }
         is_open = matches!(cell.as_str(), "±" | "/" | "+/-")
+            || cell.ends_with(',')
+            // `1. Trial`
+            || (cell.ends_with('.') && cell.starts_with(|c: char| c.is_ascii_digit()))
             || cell.starts_with(['(', '[']) && !cell.ends_with([')', ']']);
     }
     all

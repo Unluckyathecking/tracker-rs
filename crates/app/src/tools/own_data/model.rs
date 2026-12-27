@@ -278,7 +278,14 @@ impl View {
         }
         let mut notes: Vec<(String, bool)> = notes.into_iter().map(|note| (note, true)).collect();
         notes.extend(sheet.notes.iter().map(|note| {
-            let is_warning = !matches!(note, Note::NoNumbers(_) | Note::Above(_));
+            let is_warning = !matches!(
+                note,
+                Note::NoNumbers(_)
+                    | Note::Above(_)
+                    | Note::Units(_)
+                    | Note::FromTitle(_)
+                    | Note::NotNames(_)
+            );
             (note.to_string(), is_warning)
         }));
         notes.sort_by_key(|(_, is_warning)| !is_warning);

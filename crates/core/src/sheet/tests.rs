@@ -621,3 +621,106 @@ fn no_table_is_read_wrongly_without_a_word() {
     println!("{exact} exact, {said} with a word, {refused} refused");
     assert!(exact > 20_000, "{exact} {said} {refused}");
 }
+
+#[test]
+fn names_that_begin_with_a_digit_are_names() {
+    for (text, expected) in [
+        ("1/T (1/s)\tl (m)\n1.1\t0.2", ["1/T", "l"]),
+        ("1/u,1/v\n0.1,0.2", ["1/u", "1/v"]),
+        ("2θ (°);n\n20.5;1", ["2θ", "n"]),
+        ("1. Trial;2. Trial\n0.5;0.6", ["1. Trial", "2. Trial"]),
+        ("1. Trial 2. Trial\n0.5 0.6", ["1. Trial", "2. Trial"]),
+        ("Trial 1 Trial 2\n0.5 0.6", ["Trial 1", "Trial 2"]),
+    ] {
+        let found = sheet(text);
+        assert_eq!(names(&found), expected, "{text:?}");
+        assert_eq!((found.rows.len(), told(&found).len()), (1, 0), "{text:?}");
+    }
+    // A number with a unit or a time of day is none, nor is a value that is missing.
+    for first in ["0.2 m\t0.9 s", "0.2 mol\t1", "10:15\t1", "n/a\tn/a"] {
+        let found = sheet(&format!("L\tT\n{first}\n1\t2"));
+        assert_eq!(names(&found), ["L", "T"], "{first}");
+        assert_eq!(found.rows, [2, 3], "{first}");
+    }
+}
+
+#[test]
+fn a_chosen_decimal_comma_is_used_beside_a_quoted_name() {
+    let text = "\"Length (m)\"\n1,5\n2,5";
+    let found = read(text, Some(Comma)).unwrap();
+    assert_eq!(numbers(&found), full(&[&[1.5, 2.5]]));
+    // The other choice does not say what stands between thousands.
+    let found = read("5,286\n6,120", Some(Point)).unwrap();
+    assert_eq!(found.notes, [Note::CommaBetween]);
+}
+
+#[test]
+fn a_column_with_the_other_sign_is_said() {
+    let found = sheet("L (m)\tT (s)\n0,45\t1.250\n0,50\t1.310");
+    assert_eq!(found.notes, [Note::Grouped("1.250".into())]);
+    let found = sheet("L (m)\tT (s)\n0.45\t1,250\n0.50\t1,310");
+    assert_eq!(found.notes, [Note::Grouped("1,250".into())]);
+    // One cell shows what the point is there for.
+    let found = sheet("L (m)\tF (N)\n0,45\t1.250\n0,50\t1.310,5");
+    assert_eq!(numbers(&found), full(&[&[0.45, 0.5], &[1250.0, 1310.5]]));
+    assert!(found.notes.is_empty());
+}
+
+#[test]
+fn a_row_of_units_is_told_from_names_that_look_like_units() {
+    let headings = |text: &str| -> Vec<(String, String)> {
+        let columns = sheet(text).columns.into_iter();
+        columns.map(|c| (c.heading.name, c.heading.unit)).collect()
+    };
+    let pair = |a: &str, b: &str| (a.to_owned(), b.to_owned());
+    let found = sheet("Ohm's law\nV A\n1.5 0.2");
+    assert_eq!(
+        (names(&found), &found.notes[..]),
+        (vec!["V", "A"], &[Note::Above(1)][..])
+    );
+    // Without brackets it is said.
+    let found = sheet("Length\tPeriod\nm\ts\n0.2\t0.9");
+    assert_eq!(names(&found), ["Length", "Period"]);
+    assert_eq!(found.notes, [Note::Units(2)]);
+    let expected = [pair("R", "Ω"), pair("n", "mol")];
+    assert_eq!(headings("R\tn\n(Ω)\t(mol)\n1\t2"), expected);
+    assert_eq!(headings("R n\n(Ω) (mol)\n1 2"), expected);
+    // Nobody knows which of them has the unit.
+    let found = sheet("R n\n(Ω)\n1 2");
+    assert_eq!(
+        (names(&found), &found.notes[..]),
+        (vec!["R", "n"], &[Note::NoUnits(2)][..])
+    );
+}
+
+#[test]
+fn a_unit_between_spaces_is_never_a_name() {
+    let found = sheet("Length (m) T1 T2\n0.2 0.9 0.8 0.7");
+    assert_eq!(found.columns.len(), 4);
+    assert_eq!(found.notes, [Note::Names { row: 1, columns: 4 }]);
+    let found = sheet("Falling ball\n1 2");
+    assert_eq!(found.notes, [Note::FromTitle(1)]);
+}
+
+#[test]
+fn names_without_numbers_and_numbers_without_names_are_said() {
+    for text in ["Length;Period\n0.2\n0.4", "Length\tPeriod\n0.2\n0.4"] {
+        let found = sheet(text);
+        assert_eq!(names(&found), ["Length", "Period"], "{text:?}");
+        assert!(found.notes.contains(&Note::MoreNames(1)), "{text:?}");
+    }
+    let found = sheet("Length;\n0.2;0.9");
+    assert_eq!(names(&found), ["Length", "Column 2"]);
+    assert_eq!(found.notes, [Note::OneName(1)]);
+    assert_eq!(sheet("Pendulum\n0.2;0.9").notes, [Note::NotNames(1)]);
+}
+
+#[test]
+fn any_line_end_will_do() {
+    for text in ["By Ann; Ben\nL,T\n9.5,1\n8.5,2", "L;T\n0,2;0,9\n0,4;1,3"] {
+        let mut other = sheet(&text.replace('\n', "\r"));
+        assert_eq!(other, sheet(text));
+        other = sheet(&text.replace('\n', "\r\n"));
+        assert_eq!(other, sheet(text));
+    }
+}

@@ -82,6 +82,12 @@ pub enum Note {
     )]
     Thousands(String),
     #[error(
+        "{} was read as a number of thousands, as other cells have the other decimal sign. If it is \
+         a decimal number, write all of them with one sign.",
+        quoted(.0)
+    )]
+    Grouped(String),
+    #[error(
         "The comma was taken to stand between two columns. If it is your decimal sign, choose \
          that. If it stands between thousands, take it out."
     )]
@@ -92,6 +98,20 @@ pub enum Note {
     Names { row: usize, columns: usize },
     #[error("Row {0} is above the names of the columns and is not used.")]
     Above(usize),
+    #[error("Row {0} was taken for the units of the names above it.")]
+    Units(usize),
+    #[error("Row {0} does not have one unit for each column, so its units are not used.")]
+    NoUnits(usize),
+    #[error("Row {0} was taken for names, but it has only one.")]
+    OneName(usize),
+    #[error("Row {0} has only one cell, so it was not taken for the names of the columns.")]
+    NotNames(usize),
+    #[error("Row {0} has more names than there are columns. See that each is over its numbers.")]
+    MoreNames(usize),
+    #[error("A name seems to have a comma in it. See that each name is over its numbers.")]
+    CommaInName,
+    #[error("Row {0} was taken for the names of the columns.")]
+    FromTitle(usize),
     #[error("The column {} has no numbers in it.", quoted(.0))]
     NoNumbers(String),
 }
@@ -210,18 +230,21 @@ pub fn read(text: &str, decimal: Option<Decimal>) -> Result<Sheet, SheetError> {
         return Err(SheetError::Together(record.row));
     }
     let fit = heading::of(above, records, cut.separator, &mut notes);
-    if cut.separator == Separator::Comma && decimal.is_none() {
+    if cut.separator == Separator::Comma && decimal != Some(Decimal::Comma) {
         // The names say how many cells there should be.
         let is_odd = |note: &Note| matches!(note, Note::Names { .. });
         let names = above.last().map(|names| names.wide);
         let names = names.filter(|_| !fit.headings.is_empty() || notes.iter().any(is_odd));
-        let is_open = cut.is_open();
-        let is_doubted = is_open || records.iter().any(may_be_thousands);
+        // Whoever says that the point is the sign has settled the other question.
+        let is_open = cut.is_open() && decimal.is_none();
+        let is_even = records.iter().all(|r| r.wide == records[0].wide);
+        // Beside `9,4317` a row with one cell may be a number of the same column.
+        let is_uneven = !is_even && (names.is_none() || records.iter().any(|r| r.wide == 1));
+        let is_doubted = is_open || is_uneven || records.iter().any(may_be_thousands);
         if is_doubted && names.is_some_and(|names| records.iter().any(|r| r.wide > names)) {
             return Err(SheetError::CommaBoth);
         }
         // A title with a comma can look like names that fit, but not beside rows like these.
-        let is_even = records.iter().all(|r| r.wide == records[0].wide);
         let is_clear = names.is_some() && is_even && !records.iter().all(may_be_thousands);
         if is_open || (is_doubted && !is_clear) {
             notes.push(Note::CommaBetween);
