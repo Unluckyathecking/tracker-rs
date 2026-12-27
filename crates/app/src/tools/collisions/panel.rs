@@ -16,11 +16,13 @@ const ENERGY: &str = "J";
 /// Writes a value with its unit, and its uncertainty if that is known.
 type Told = fn(Measured, &str) -> String;
 
-/// As [`told`], for a value whose uncertainty would be too small.
+/// As [`told`], for a value whose uncertainty would be too small. [`FOLLOWED`] has said why,
+/// so here it is short enough to stay on one line.
 fn told_without(value: Measured, unit: &str) -> String {
     let value = Value::measured(value).map(Value::not_known);
     let text = value.map(|value| value.with_unit(Decimal::Point, unit));
     let text = text.unwrap_or_else(|| "not known".into());
+    let text = text.replace(", uncertainty not known", " (±\u{a0}unknown)");
     // A true minus sign, as in all other numbers here.
     match text.strip_prefix('-') {
         Some(rest) => format!("−{rest}"),

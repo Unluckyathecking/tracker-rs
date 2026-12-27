@@ -4,7 +4,7 @@
 mod person;
 mod swings;
 
-use eframe::egui::{Key, Modifiers, Role, Vec2};
+use eframe::egui::{Key, Modifiers, Role, Vec2, vec2};
 use egui_kittest::kittest::{AccessKitNode, NodeT, Queryable};
 use person::sample::graph_the_sample;
 use person::{LAPTOP, LAPTOP_AT_200, Person, SMALLEST};
@@ -522,4 +522,32 @@ fn a_saved_project_goes_on_where_it_was() {
         "{text}"
     );
     assert!(told.starts_with("g = 9"), "{told}");
+}
+
+/// In a narrow window that is not low, the words beside four buttons had two letters to a
+/// line, and pushed the graph out of sight.
+#[test]
+fn its_button_leaves_room_for_the_graph_in_a_narrow_window() {
+    let folder = tempdir().unwrap();
+    let clip = swings::fall(folder.path(), "fall.mp4");
+    for size in [vec2(480.0, 700.0), vec2(540.0, 640.0), vec2(600.0, 700.0)] {
+        let mut person = Person::at(size);
+        open(&mut person, &clip);
+        set_length(&mut person);
+        follow(&mut person, swings::ball(0.0));
+        take_guide(&mut person, "g by free fall");
+        press(&mut person, "Go and choose it");
+        person.find("Guide");
+        let title = person.window.get_by_label("Here is your graph.").rect();
+        assert!(title.height() < 30.0, "{title:?} at {size}");
+        let button = person.window.get_by_label("It went wrong here").rect();
+        assert!(!button.intersects(title), "{title:?} at {size}");
+        let is_graph = |node: &AccessKitNode<'_>| {
+            let label = node.label();
+            label.is_some_and(|label| label.starts_with("Graph of"))
+        };
+        let graph = person.window.get_by(is_graph).rect().top();
+        let below = person.window.get_by_label("Parabola").rect().top();
+        assert!(below - graph > 60.0, "{graph} to {below} at {size}");
+    }
 }

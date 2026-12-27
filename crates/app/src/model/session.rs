@@ -42,7 +42,7 @@ pub use camera::Corrected;
 pub use estimated::{Estimated, Estimates};
 pub use following::Trouble;
 pub use kept::LOOKS;
-pub use length::End;
+pub use length::{End, LineBefore};
 pub use objects::Listed;
 
 /// The steps after opening a video, in order.

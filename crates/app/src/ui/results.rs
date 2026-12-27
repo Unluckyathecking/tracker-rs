@@ -1,9 +1,11 @@
 //! Under the graph: the best-fit curve, its numbers, and what to be wary of.
 
+use super::is_marking;
 use super::objects;
 use super::remarks::{Headline, say};
 use super::screen::Screen;
-use super::theme::{is_short, palette};
+use super::theme::{is_short, is_small, palette};
+use super::to_check;
 use super::widgets::{fits, whole_number};
 use crate::model::{
     Kind, Remark, Session, curve_hint, curve_name, equation, main_parameter, parameters,
@@ -32,6 +34,10 @@ const NAMED: f32 = 440.0;
 /// With this much width the buttons for the curves have a label before them.
 const LABELLED: f32 = 290.0;
 
+/// As long as what [`Session::left_out`] mostly says.
+const LEFT_OUT: &str = "The uncertainty does not cover a scale nearer to the camera or further \
+                        away than the object, or a lens that bends the picture.";
+
 const MORE_DETAIL: &str = "More detail";
 
 /// There is `room` for the graph and this. The `names` of several objects have taken some
@@ -40,7 +46,12 @@ pub fn show(ui: &mut Ui, session: &mut Session, screen: &mut Screen, room: f32, 
     let room = room + names;
     let top = ui.cursor().top();
     curves(ui, session);
-    let remarks = session.remarks();
+    // The graph has its place before the first point is marked, with nothing to remark on.
+    let is_early = is_marking(session) && session.analysis().rows.is_empty();
+    let remarks = match is_early {
+        true => Vec::new(),
+        false => session.remarks(),
+    };
     let open = screen.detail.unwrap_or(room > ROOMY);
     // The names of several objects leave no room for all of it. The button gives the rest.
     let in_brief = session.has_several() && screen.detail.is_none();
@@ -48,11 +59,13 @@ pub fn show(ui: &mut Ui, session: &mut Session, screen: &mut Screen, room: f32, 
     // Unless the strip above the video has room for it.
     let here = match &screen.headline {
         Some(_) => None,
+        None if is_small(ui) && !is_marking(session) => None,
         None => Headline::new(ui, &remarks, open),
     };
     let headline = screen.headline.as_ref().or(here.as_ref());
     let cut = headline.is_some_and(|headline| headline.is_cut);
-    let mut has_button = has_detail(session, &remarks, cut);
+    let mut has_button =
+        has_detail(session, &remarks, cut) || (is_small(ui) && session.left_out().is_some());
     let is_told = |remark: &Remark| headline.is_some_and(|headline| headline.tells(remark));
     let rest = remarks.iter().filter(|remark| cut || !is_told(remark));
     let rest: Vec<&Remark> = rest.collect();
@@ -118,11 +131,39 @@ fn room_for_detail(ui: &Ui, room: f32, above: f32, is_asked_for: bool) -> f32 {
     most.max(30.0)
 }
 
+/// Under the video of a small window: what to be most wary of, or else what no uncertainty
+/// covers, which is among the details as well.
+pub fn beside_graph(ui: &mut Ui, session: &Session, screen: &Screen) {
+    let remarks = match &screen.headline {
+        None if !is_marking(session) => session.remarks(),
+        _ => Vec::new(),
+    };
+    let headline = Headline::new(ui, &remarks, screen.detail == Some(true));
+    let to_check = to_check::words_beside_graph(ui, session, screen);
+    // While marking, a remark that comes with a new point would move the video from under the
+    // next click. It is told under the graph instead.
+    if headline.is_none() && to_check.is_none() {
+        left_out(ui, session);
+    }
+    if let Some(headline) = headline {
+        headline.show(ui);
+    }
+    if let Some(words) = to_check {
+        say(ui, &words, !session.is_check_advice());
+    }
+}
+
 /// What no uncertainty here covers. In a short window there is only room for it under
 /// the video.
 pub fn left_out(ui: &mut Ui, session: &Session) {
     if let Some(told) = session.left_out() {
         say(ui, told, false);
+    } else if is_marking(session) {
+        // It comes with the first point and may not move the video then.
+        ui.scope(|ui| {
+            ui.set_invisible();
+            say(ui, LEFT_OUT, false);
+        });
     }
 }
 
@@ -154,6 +195,9 @@ fn detail(ui: &mut Ui, session: &mut Session, remarks: &[&Remark], height: f32, 
             if !about.is_empty() {
                 say(ui, &about, false);
             }
+            if is_small(ui) {
+                left_out(ui, session);
+            }
             if let Some(from) = session.measured_from() {
                 say(ui, from, false);
             }
@@ -169,10 +213,15 @@ fn detail(ui: &mut Ui, session: &mut Session, remarks: &[&Remark], height: f32, 
 fn curves(ui: &mut Ui, session: &mut Session) {
     let chosen = session.curve_chosen().map(|f| f.model);
     let can = session.way().axis().is_some() && session.is_settled();
-    let is_narrow = objects::is_narrow(ui);
+    let is_tight = objects::is_tight(ui);
+    let is_beside = objects::is_narrow(ui) && !is_tight;
     // Wrapped, as the name of a chosen curve can be long.
     let has_room = ui.horizontal_wrapped(|ui| {
         ui.spacing_mut().item_spacing.x = 5.0;
+        if is_tight {
+            // Or the last button would break its word in two.
+            ui.spacing_mut().button_padding.x = 5.0;
+        }
         if ui.available_width() > LABELLED {
             ui.label("Best fit");
         }
@@ -198,12 +247,12 @@ fn curves(ui: &mut Ui, session: &mut Session) {
         });
         // A row that is wider than its place would push what is under it out of sight.
         let has_room = ui.available_size_before_wrap().x >= ui.spacing().interact_size.x;
-        if is_narrow && has_room {
+        if is_beside && has_room {
             objects::add_to_one(ui, session, false);
         }
         has_room
     });
-    if is_narrow && !has_room.inner {
+    if is_beside && !has_room.inner {
         objects::add_to_one(ui, session, false);
     }
 }
