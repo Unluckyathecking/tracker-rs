@@ -1,7 +1,7 @@
 //! The known length.
 
 use super::change::SET_LENGTH;
-use super::{Session, Step, line};
+use super::{Session, Step, limits, line};
 use crate::model::Unit;
 use crate::model::length::without_unit;
 use tracker_core::analysis::Distance;
@@ -273,6 +273,7 @@ impl Session {
             self.edit("unit of length", |p| {
                 p.calibration.scale = Some(scale);
                 p.calibration.unit = into.symbol().into();
+                limits::change_unit(p, from, into);
             });
             self.prefill_length();
         }

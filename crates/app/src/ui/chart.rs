@@ -1,7 +1,9 @@
 //! The graph, and what to draw on it.
 
 use super::dots::{Others, band, nearest_other, points};
+use super::limits;
 use super::lines;
+use super::on_graph::is_pointing;
 use super::results;
 use super::save_graph::{self, Wish};
 use super::screen::Screen;
@@ -10,16 +12,16 @@ use super::theme::{is_short, palette};
 use super::to_check;
 use super::toolbox::Toolbox;
 use super::units;
-use super::widgets::{Handle, arrows, fits, handle, keep_arrows, paint_sign};
+use super::widgets::{Handle, arrows, fits, handle, keep_arrows, paint_sign, within};
 use super::{looks, objects};
-use crate::model::{Aim, Dot, End, Graph, Kind, Session, told};
+use crate::model::{Aim, Dot, End, Graph, Kind, Limits, Session, told};
 use eframe::egui::{
     Button, CentralPanel, Color32, ComboBox, FontId, Frame, Label, Margin, Panel, Rangef, RichText,
     Role, Shape, Stroke, Ui, WidgetInfo, containers::menu::MenuButton, pos2, vec2,
 };
 use egui_plot::{
-    AxisHints, Line, Plot, PlotPoint, PlotResponse, PlotTransform, PlotUi, Points, VLine,
-    uniform_grid_spacer,
+    AxisHints, GridInput, Line, Plot, PlotPoint, PlotResponse, PlotTransform, PlotUi, Points,
+    VLine, uniform_grid_spacer,
 };
 use std::ops::{Range, RangeInclusive};
 use tracker_core::geom::Measured;
@@ -63,6 +65,8 @@ pub fn show(
             objects::add_to_one(ui, session, false);
         }
         wish = save(ui, session);
+        let (name, axes) = (session.graph_name(), ["Time (s)", &graph.label]);
+        limits::button(ui, session, &mut screen.zoom, name, axes);
         readout(ui, session, &graph, now);
     });
     let short = is_short(ui);
@@ -96,18 +100,22 @@ pub fn show(
         let all: Vec<Dot> = graph.dots.iter().chain(all).copied().collect();
         let lines = tools.graph_lines(session);
         let room = lines::room(&all, &lines);
-        let plot = plot(ui, &graph, &others, look, now, &room);
+        let limits = session.limits();
+        let plot = plot(ui, &graph, &others, look, now, (&room, limits));
         lines::draw(ui, &plot.transform, &lines);
         let key = to_check::key(ui, &all, &plot.transform, session.has_several());
         if let Some(key) = key {
             to_check::on_key(ui, key, session, screen);
         }
         point(ui, session, &graph, &others, &plot);
+        let places = limits::Places::of(&all, &room);
+        limits::act(ui, session, &mut screen.zoom, &plot, &places);
         if is_taken {
             tools.on_graph(ui, session, &graph, &plot, &mut screen.graph_press);
         } else {
             stretch(ui, session, &plot.transform);
         }
+        limits::note(ui, session, &mut screen.zoom, &plot.transform, &places, key);
         // It would be cut off beside a low one, where the axis still says the unit.
         if !is_low {
             units::beside_axes(ui, session, *plot.transform.frame());
@@ -203,7 +211,7 @@ fn plot(
     others: &[Others],
     look: usize,
     now: Option<Dot>,
-    room_for: &[f64],
+    (room_for, limits): (&[f64], Limits),
 ) -> PlotResponse<()> {
     let p = palette(ui);
     let colours = looks::colours(ui);
@@ -246,7 +254,7 @@ fn plot(
         .x_grid_spacer(uniform_grid_spacer(move |grid| {
             // With their unit the numbers are longer.
             let apart = if is_low { 7.0 } else { 4.5 };
-            steps(apart * grid.base_step_size)
+            wide_steps(apart * grid.base_step_size, &grid)
         }))
         .y_grid_spacer(uniform_grid_spacer(|grid| steps(2.5 * grid.base_step_size)))
         .grid_color(p.line)
@@ -264,6 +272,7 @@ fn plot(
         .label_formatter(|_| None);
     let plot = room_for.iter().fold(plot, |plot, y| plot.include_y(*y));
     plot.show(ui, |plot| {
+        limits::apply(plot, limits);
         for other in others {
             band(plot, &other.dots, colours[other.look]);
             points(plot, &other.dots, other.look, colours[other.look]);
@@ -281,6 +290,20 @@ fn steps(least: f64) -> [f64; 3] {
     let step = round.into_iter().find(|step| *step >= least);
     let step = step.unwrap_or(10.0 * ten);
     [step, 10.0 * step, 100.0 * step]
+}
+
+/// The same, further apart where long numbers need it, as they do from close by.
+fn wide_steps(least: f64, grid: &GridInput) -> [f64; 3] {
+    let wider = |[step, ..]: &[f64; 3]| {
+        let (low, high) = grid.bounds;
+        let ends = [low, high].map(|end| number((end / step).round() * step, *step));
+        let longest = ends.iter().map(|text| text.chars().count()).max();
+        // Four of them fit as it is. Each line of the grid is eight points from the last.
+        let more = longest.unwrap_or(0).saturating_sub(4) as f64;
+        least + more * 7.4 / 8.0 * grid.base_step_size
+    };
+    let first = steps(least);
+    steps(wider(&first))
 }
 
 /// A number for a line, with as many decimals as the step between lines needs.
@@ -363,11 +386,19 @@ fn point(
         graph.label,
         graph.dots.len()
     );
+    let name = match session.limits() {
+        limits if limits.is_none() => name,
+        limits => {
+            let dots = graph.dots.iter();
+            let seen = dots.filter(|dot| limits.hold([dot.time, dot.value]));
+            format!("{name}, {} in view", seen.count())
+        }
+    };
     response.widget_info(|| WidgetInfo::labeled(Role::Canvas, true, &name));
     if !session.is_settled() {
         return;
     }
-    if let Some(at) = response.interact_pointer_pos() {
+    if let Some(at) = response.interact_pointer_pos().filter(|_| is_pointing(ui)) {
         if response.clicked()
             && session.aim() == Aim::Nothing
             && let Some(place) = nearest_other(graph, others, &plot.transform, at)
@@ -401,6 +432,9 @@ fn stretch(ui: &Ui, session: &mut Session, transform: &PlotTransform) {
     ] {
         // At the top, clear of the numbers on the axis.
         let at = pos2(x(t), frame.top() + 10.0);
+        let Some(at) = within(ui, name, at, frame) else {
+            continue;
+        };
         let line = [pos2(at.x, frame.top()), pos2(at.x, frame.bottom())];
         let stroke = Stroke::new(1.0, colour);
         ui.painter()

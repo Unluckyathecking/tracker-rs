@@ -1,6 +1,7 @@
 //! The picture on show.
 
 use super::asking::{Pointing, SEEN, is_covered};
+use super::limits::Zoom;
 use super::remarks::Headline;
 use super::shown::Shown;
 use super::speed::Other;
@@ -70,6 +71,8 @@ pub struct Screen {
     pub headline: Option<Headline>,
     /// Where on the screen the button went down on the graph, for a tool that has it.
     pub graph_press: Option<Pos2>,
+    /// What is going on with the limits of the graph.
+    pub zoom: Zoom,
 }
 
 impl Screen {

@@ -3,7 +3,7 @@
 use super::brought;
 use super::theme::palette;
 use super::toolbox::Toolbox;
-use super::widgets::main_button;
+use super::widgets::{command, main_button};
 use crate::NAME;
 use crate::model::{Desk, Leaving, LeftBehind, Request};
 use eframe::egui::{
@@ -321,11 +321,7 @@ fn about(ui: &mut Ui) {
 }
 
 fn keys(ui: &mut Ui) {
-    let command = if ui.ctx().os().is_mac() {
-        "Cmd"
-    } else {
-        "Ctrl"
-    };
+    let command = command(ui);
     let keys = [
         ("Space".to_owned(), "Play or pause"),
         ("← →".into(), "One frame back or on"),
@@ -342,6 +338,8 @@ fn keys(ui: &mut Ui) {
         ("Enter".into(), "Marking by hand: skip this frame"),
         ("Delete".into(), "Delete the point in this frame"),
         ("Esc".into(), "Stop tracking, or put a tool away"),
+        ("+ − 0".into(), "Graph closer, further, or all points"),
+        (format!("{command} arrows"), "Move the graph"),
         (format!("{command} T"), "Find a tool"),
         (format!("{command} O"), "Open"),
         (format!("{command} S"), "Save the project"),

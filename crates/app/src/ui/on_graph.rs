@@ -1,7 +1,7 @@
 //! What a tool that takes over the graph draws with there, and the drags that it hears.
 
 use super::theme::palette;
-use super::widgets::handle;
+use super::widgets::{handle, within};
 use crate::model::Graph;
 use eframe::egui::{Color32, Painter, Pos2, Response, Ui, pos2};
 use egui_plot::{PlotPoint, PlotResponse, PlotTransform};
@@ -37,8 +37,9 @@ impl GraphCanvas<'_> {
     pub fn handle(&self, name: &str, hint: &str, frame: usize) -> Option<usize> {
         let time = self.graph.time_of(frame)?;
         // At the top, clear of the numbers on the axis.
-        let top = self.transform.frame().top() + 10.0;
-        let at = pos2(self.to_screen(time, 0.0).x, top);
+        let bounds = *self.transform.frame();
+        let at = pos2(self.to_screen(time, 0.0).x, bounds.top() + 10.0);
+        let at = within(self.ui, name, at, bounds)?;
         let handle = handle(self.ui, at, name, 1.0);
         handle.paint(self.ui, at, self.colour());
         let to = match handle.moved {
@@ -74,9 +75,21 @@ pub fn dragged(
     from.zip(to).filter(|(from, to)| from != to)
 }
 
+/// Whether the pointer means a point or a time. The other buttons and two fingers move the
+/// graph.
+pub fn is_pointing(ui: &Ui) -> bool {
+    ui.input(|i| {
+        let is_main = i.pointer.primary_down() || i.pointer.primary_released();
+        is_main && i.multi_touch().is_none()
+    })
+}
+
 /// From where to where the pointer has been dragged, unless it was only a click.
 fn pointer(ui: &Ui, pressed: &mut Option<Pos2>, graph: &Response) -> Option<(Pos2, Pos2)> {
     const SLIP: f32 = 6.0;
+    if !is_pointing(ui) {
+        return None;
+    }
     if graph.is_pointer_button_down_on() {
         // It is no longer known once the button is let go.
         *pressed = ui.input(|i| i.pointer.press_origin());

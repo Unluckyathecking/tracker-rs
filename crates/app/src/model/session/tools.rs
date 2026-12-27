@@ -9,7 +9,7 @@ use tracker_core::export;
 use tracker_core::table::{Cells, Column, Decimal, Table};
 
 /// Said if a tool tries to change something while points are arriving.
-const WAIT: &str = "Wait until tracking has finished, or stop it first.";
+pub(super) const WAIT: &str = "Wait until tracking has finished, or stop it first.";
 
 /// What the tools have going, apart from what the project keeps.
 #[derive(Clone, Debug, Default)]
@@ -48,9 +48,10 @@ impl Session {
         self.tools.in_hand = None;
     }
 
-    /// Changes whenever the project does.
+    /// Changes whenever the project does, apart from the limits of the graphs, which change
+    /// no number.
     pub fn revision(&self) -> u64 {
-        self.history.revision()
+        self.history.content()
     }
 
     /// What a tool has saved in the project, or its default. It comes from a file, so

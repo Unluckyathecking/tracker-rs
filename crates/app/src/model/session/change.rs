@@ -100,6 +100,7 @@ impl Session {
         let marks = &before.objects[self.object].marks;
         let turned = self.turn_to_changed(&before);
         self.work();
+        self.turn_to_limits(&before);
         // A tool changes nothing that the steps depend on, and no look does. A length is set
         // together with what was said about its distance.
         let now = self.project();
