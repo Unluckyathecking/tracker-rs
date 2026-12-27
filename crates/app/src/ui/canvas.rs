@@ -95,6 +95,12 @@ impl Canvas<'_> {
         plate(&self.painter(), self.view.rect, above, text);
     }
 
+    /// How many labels stand beside the points of the object with this number, and how many
+    /// would if there were room for all. Nothing while there are to be none.
+    pub fn labels_beside(&self, number: u32) -> Option<(usize, usize)> {
+        self.screen.beside.count(number)
+    }
+
     /// Something to drag, or to move with the arrow keys. It takes the click from the
     /// video under it. Only a tool in use has any. No two may have the same name.
     pub fn handle(&self, name: &str, at: Point) -> Grip {

@@ -5,8 +5,10 @@ use super::{Estimates, Session};
 use crate::model::{Answer, Job, Work};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
+use std::collections::BTreeMap;
 use tracker_core::export;
 use tracker_core::table::{Cells, Column, Decimal, Table};
+use tracker_core::trail::Trail;
 
 /// Said if a tool tries to change something while points are arriving.
 const WAIT: &str = "Wait until tracking has finished, or stop it first.";
@@ -21,6 +23,8 @@ pub(super) struct Tools {
     frames: Vec<usize>,
     /// What the tools worked out where nothing was measured.
     pub(super) estimates: Vec<Estimates>,
+    /// How to draw the objects with these numbers.
+    pub(super) trails: BTreeMap<u32, Trail>,
     /// Whose work is being done in the background.
     working: Option<&'static str>,
     answers: Vec<(&'static str, Result<Answer, String>)>,

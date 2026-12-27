@@ -175,10 +175,11 @@ impl Session {
         }
     }
 
-    /// Choose the object with a point near this place on the video.
+    /// Choose the object with a point near this place on the video, if that can be seen.
     pub fn choose_object_at(&mut self, at: Point, within: f64) {
         let away = self.marks().filter_map(|(object, marks)| {
-            let away = marks.values().map(|mark| mark.pixel.distance(at));
+            let seen = self.seen(object, marks, self.frame);
+            let away = seen.map(|mark| mark.pixel.distance(at));
             Some((object.place, away.min_by(f64::total_cmp)?))
         });
         let nearest = away.min_by(|a, b| a.1.total_cmp(&b.1));

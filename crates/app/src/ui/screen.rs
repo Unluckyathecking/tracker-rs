@@ -5,6 +5,7 @@ use super::remarks::Headline;
 use super::shown::Shown;
 use super::speed::Other;
 use super::touch::Drag;
+use super::trail::Beside;
 use crate::model::{Aim, Edition, LineBefore, Painted, Pictures, Session, for_screen};
 use eframe::egui::{
     ColorImage, Context, Event, Key, Pos2, Rect, TextureHandle, TextureId, TextureOptions, Vec2,
@@ -84,6 +85,8 @@ pub struct Screen {
     pub headline: Option<Headline>,
     /// Where on the screen the button went down on the graph, for a tool that has it.
     pub graph_press: Option<Pos2>,
+    /// The labels beside the points.
+    pub beside: Beside,
 }
 
 impl Screen {

@@ -6,6 +6,7 @@ use super::looks;
 use super::screen::Screen;
 use super::theme::palette;
 use super::to_check::sign;
+use super::trail;
 use super::view::View;
 use super::widgets::handle;
 use crate::model::{Aim, Session, Step, Tool};
@@ -13,10 +14,12 @@ use eframe::egui::{
     Align2, Color32, FontId, Painter, Pos2, Rect, Shape, Stroke, StrokeKind, Ui, Vec2, pos2, vec2,
 };
 use tracker_core::geom::Point;
+use tracker_core::trail::Reach;
 
-pub fn show(ui: &Ui, session: &mut Session, screen: &mut Screen, view: View) {
+/// `takes_clicks` says whether a click on the picture means something.
+pub fn show(ui: &Ui, session: &mut Session, screen: &mut Screen, view: View, takes_clicks: bool) {
     length_line::show(ui, session, screen, view);
-    points(ui, session, screen, view);
+    points(ui, session, screen, view, takes_clicks);
     if session.step() == Step::Graph {
         axes(ui, session, screen, view);
     }
@@ -75,17 +78,33 @@ pub fn plate(painter: &Painter, inside: Rect, at: Pos2, text: &str) -> Rect {
     plate
 }
 
-fn points(ui: &Ui, session: &Session, screen: &Screen, view: View) {
+fn points(ui: &Ui, session: &Session, screen: &mut Screen, view: View, takes_clicks: bool) {
     let p = palette(ui);
     let painter = ui.painter().with_clip_rect(view.rect);
     let marking = session.aim() == Aim::Object(Tool::Mark);
     // Fainter while marking, or they would hide what to click.
     let (edge, strength) = if marking { (70, 0.5) } else { (200, 1.0) };
     let edge = Color32::from_white_alpha(edge);
+    let now = screen.shown().unwrap_or(session.frame());
     for (object, marks) in session.marks() {
         let fill = looks::colour(ui, object.look).gamma_multiply(strength);
         let to_check = session.project().to_check(object.place);
-        for (frame, mark) in marks {
+        let trail = session.trail(object);
+        let frames = trail.reach.frames(marks, now);
+        // Whatever was chosen, the place on show has to be seen to be judged.
+        let is_to_check = || to_check.binary_search(&now).is_ok();
+        let frames = frames.or_else(|| is_to_check().then_some(now..=now));
+        if let Some(frames) = frames.clone().filter(|_| trail.is_joined) {
+            trail::line(
+                &painter,
+                session,
+                object,
+                frames,
+                view,
+                (fill, takes_clicks),
+            );
+        }
+        for (frame, mark) in frames.into_iter().flat_map(|frames| marks.range(frames)) {
             let at = view.to_screen(mark.pixel);
             // None of these is outside the part used.
             if to_check.binary_search(frame).is_ok() {
@@ -103,9 +122,19 @@ fn points(ui: &Ui, session: &Session, screen: &Screen, view: View) {
             looks::paint(&painter, object.look, at, middle, inner);
         }
     }
-    let object = session.object();
+    // They would cover what to click.
+    if takes_clicks || !session.is_settled() {
+        screen.beside.clear();
+    } else {
+        screen.beside.show(ui, &painter, session, view, now);
+    }
+    trail::out_of_sight(ui, &painter, session, view, now, takes_clicks);
+    let (object, listed) = (session.object(), session.chosen_object());
+    let is_hidden = session.trail(listed).reach == Reach::Nothing;
+    let is_seen = |frame: &usize| !is_hidden || session.is_to_check(listed, *frame);
     let shown = screen
         .shown()
+        .filter(is_seen)
         .and_then(|frame| Some((frame, object.marks.get(&frame)?)));
     let Some((frame, mark)) = shown else {
         return;

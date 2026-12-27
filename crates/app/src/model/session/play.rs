@@ -49,20 +49,13 @@ impl Session {
 
     /// The same in words, with decimals enough to tell a frame from the next.
     pub fn clock(&self, frame: usize) -> String {
-        self.told(self.time(frame))
+        self.project().time_in_words(self.time(frame))
     }
 
     /// No time on the clock takes more room than this, wherever it counts from.
     pub fn longest_clock(&self) -> String {
-        self.told(self.time(0) - self.time(self.clip.last()))
-    }
-
-    fn told(&self, time: f64) -> String {
-        let project = self.project();
-        let step = project.time_scale() / project.clip.rate;
-        let digits = (1.0 - step.log10().floor()).clamp(3.0, 6.0) as usize;
-        let text = format!("{time:.digits$} s");
-        text.replace('-', "−")
+        let longest = self.time(0) - self.time(self.clip.last());
+        self.project().time_in_words(longest)
     }
 
     pub fn is_playing(&self) -> bool {

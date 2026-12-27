@@ -282,6 +282,20 @@ impl Project {
         }
     }
 
+    /// This many seconds of real time in words, with decimals enough to tell a frame from
+    /// the next.
+    pub fn time_in_words(&self, time: f64) -> String {
+        let step = self.time_scale() / self.clip.rate;
+        let digits = (1.0 - step.log10().floor()).clamp(3.0, 6.0) as usize;
+        let text = format!("{time:.digits$} s");
+        match text.strip_prefix('-') {
+            // Nought has no sign.
+            Some(rest) if !rest.contains(|c| matches!(c, '1'..='9')) => rest.into(),
+            Some(rest) => format!("−{rest}"),
+            None => text,
+        }
+    }
+
     /// The zero in use. That is the earliest mark of the first object that has any in
     /// the part of the video that is used, so that a throw starts from nothing, except
     /// for what the user has placed. It is worked out each time, so it cannot depend on
@@ -375,6 +389,20 @@ mod tests {
             objects: vec![TrackedObject::new("A"), TrackedObject::new("B")],
             ..Project::new(clip)
         }
+    }
+
+    #[test]
+    fn a_time_in_words_tells_a_frame_from_the_next() {
+        let mut project = project();
+        let mut told = |rate: f64, time: f64| {
+            project.clip.rate = rate;
+            project.time_in_words(time)
+        };
+        assert_eq!(told(30.0, 1.25), "1.250 s");
+        assert_eq!(told(30.0, -0.0001), "0.000 s");
+        assert_eq!(told(30.0, -0.0006), "−0.001 s");
+        assert_eq!(told(240.0, 1.0 / 240.0), "0.0042 s");
+        assert_eq!(told(0.0, 1.0), "1.000 s");
     }
 
     #[test]
