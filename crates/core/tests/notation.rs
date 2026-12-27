@@ -250,7 +250,7 @@ fn a_picture_with_limits_shows_the_same_part_in_other_units() {
     let note = "10 of 25 points are in view";
     assert!(usual.contains(note) && turned.contains(note), "{turned}");
     assert!(
-        usual.contains(">0.3<") && turned.contains(">300<"),
+        usual.contains(">0.30<") && turned.contains(">300<"),
         "{turned}"
     );
 }
