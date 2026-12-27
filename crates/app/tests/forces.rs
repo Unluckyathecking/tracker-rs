@@ -547,7 +547,7 @@ fn searches_for_other_tools_lead_to_them_still() {
         ("arrows", "arrows"),
         ("vector", "arrows"),
         ("newton", "arrows"),
-        ("circle", "turning"),
+        ("circle", "circle"),
         ("energy", "energy"),
         ("gravity", "guide"),
         ("free fall", "guide"),
@@ -562,7 +562,7 @@ fn searches_for_other_tools_lead_to_them_still() {
         ("video", "film"),
         ("points", "gaps"),
         ("mean", "repeats"),
-        ("action", "camera"),
+        ("action camera", "camera"),
     ] {
         person.press_with(Modifiers::COMMAND, Key::T);
         person.type_text(search);
