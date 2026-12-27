@@ -32,6 +32,9 @@ pub const HINT: f32 = 13.0;
 /// The width of all that belongs to the box for the length.
 const LENGTH_BOX: f32 = 386.0;
 
+/// The words go above the box where they would have less than this beside it.
+const LEAST_WORDS: f32 = 150.0;
+
 pub fn show(ui: &mut Ui, desk: &mut Desk, screen: &mut Screen, tools: &Toolbox) {
     let p = palette(ui);
     let of_tool = desk.session().and_then(|session| tools.words(session));
@@ -81,7 +84,15 @@ pub fn show(ui: &mut Ui, desk: &mut Desk, screen: &mut Screen, tools: &Toolbox) 
             && session.line().is_some()
             && screen.first_end.is_none()
         {
+            // Beside the box the words would have less than the width of a hand.
+            let is_beside = ui.available_width() > LENGTH_BOX + LEAST_WORDS;
+            if !is_beside {
+                say_small(ui, words(session, screen), p.ink, p.weak);
+            }
             let done = ui.horizontal(|ui| {
+                if !is_beside {
+                    return length(ui, session, screen);
+                }
                 ui.vertical(|ui| {
                     ui.set_max_width(ui.available_width() - LENGTH_BOX);
                     say(ui, words(session, screen), p.ink, p.weak);

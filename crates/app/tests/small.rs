@@ -7,9 +7,11 @@ mod person;
 
 use eframe::egui::{Key, Rect};
 use egui_kittest::kittest::{AccessKitNode, Queryable};
-use person::sample::graph_the_sample;
+use person::sample::{graph_the_sample, open_sample};
 use person::{Person, SMALLEST};
+use tracker_app::native::RULE;
 use tracker_core::demo;
+use tracker_core::geom::Point;
 
 /// Every button with one of these names that is on show.
 fn buttons(person: &Person<'_>, names: &[&str]) -> Vec<(String, Rect)> {
@@ -114,4 +116,23 @@ fn no_step_is_covered_by_the_buttons_beside_them() {
     assert_apart(&all);
     let window = person.window.ctx.content_rect();
     assert!(all.iter().all(|(_, rect)| window.contains_rect(*rect)));
+}
+
+/// The words were beside the box, one or two to a line, and took a third of the window.
+#[test]
+fn the_question_for_the_length_leaves_the_video_large() {
+    let mut person = Person::at(SMALLEST);
+    open_sample(&mut person);
+    let height = |person: &Person<'_>| {
+        let ends = [0.0, 480.0].map(|y| person.on_screen(Point::new(0.0, y)).y);
+        ends[1] - ends[0]
+    };
+    let before = height(&person);
+    person.drag_on_video(RULE.0, RULE.1);
+    let asked = height(&person);
+    person::tell(&format!("VIDEO {before}, then {asked} with the question"));
+    assert!(person.sees("How long is it really?"));
+    person.type_text("1");
+    person.find("Set length");
+    assert!(asked > 0.8 * before, "{asked} of {before}");
 }
