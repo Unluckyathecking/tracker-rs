@@ -8,7 +8,9 @@ use super::view::View;
 use super::widgets::handle;
 use eframe::egui::{Color32, Painter, Pos2, Ui};
 use std::cell::Cell;
+use std::sync::Arc;
 use tracker_core::geom::Point;
+use tracker_core::image::Yuv;
 
 pub struct Canvas<'a> {
     pub(super) ui: &'a Ui,
@@ -45,6 +47,12 @@ impl Canvas<'_> {
     /// Points on the screen for each pixel of the video.
     pub fn scale(&self) -> f32 {
         self.view.scale
+    }
+
+    /// The picture of [`Self::frame`] as it was decoded, for a tool that reads its colours.
+    /// Not if that frame has none.
+    pub fn picture(&self) -> Option<Arc<Yuv>> {
+        self.screen.image()
     }
 
     /// For anything that the rest does not do. It works in points on the screen and

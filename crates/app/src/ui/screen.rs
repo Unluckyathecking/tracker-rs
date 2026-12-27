@@ -10,11 +10,15 @@ use eframe::egui::{
     ColorImage, Context, Event, Key, Pos2, Rect, TextureHandle, TextureId, TextureOptions, Vec2,
     vec2,
 };
+use std::sync::Arc;
 use tracker_core::geom::Point;
+use tracker_core::image::Yuv;
 
 #[derive(Default)]
 pub struct Screen {
     texture: Option<TextureHandle>,
+    /// The picture that the texture was made from.
+    image: Option<Arc<Yuv>>,
     /// The part of the video that the texture shows, in the video's pixels.
     covers: Vec2,
     shown: Option<usize>,
@@ -105,6 +109,11 @@ impl Screen {
         Some((texture.id(), self.covers))
     }
 
+    /// The same as it was decoded, at full size.
+    pub fn image(&self) -> Option<Arc<Yuv>> {
+        self.image.clone().filter(|_| !self.blank)
+    }
+
     /// Whether a press can be about the place to check in this frame, and not about the one
     /// before it.
     pub fn takes_answers(&self, frame: usize) -> bool {
@@ -158,6 +167,7 @@ impl Screen {
                 }
             }
             self.covers = vec2(shown.covers.0 as f32, shown.covers.1 as f32);
+            self.image = Some(Arc::new(picture.image.clone()));
             self.shown = Some(picture.frame);
             self.place = Shown::default();
             self.blank = false;
