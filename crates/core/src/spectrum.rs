@@ -84,12 +84,23 @@ pub enum SpectrumError {
     NoTime,
     #[error("The points do not allow a fit. Track more frames.")]
     Undetermined,
+    #[error("The search for frequencies was stopped.")]
+    Stopped,
 }
 
 /// Find the frequencies in a quantity measured over time. The stated
 /// uncertainties set the weight of each point; the noise level itself comes from
 /// the scatter that the sines leave.
 pub fn spectrum(data: &[Datum]) -> Result<Spectrum, SpectrumError> {
+    spectrum_while(data, &|| true)
+}
+
+/// The same, given up with [`SpectrumError::Stopped`] soon after `is_wanted` says no. With
+/// thousands of points the search can take a minute.
+pub fn spectrum_while(
+    data: &[Datum],
+    is_wanted: &dyn Fn() -> bool,
+) -> Result<Spectrum, SpectrumError> {
     let clip = Clip::new(data)?;
     let flat = Model {
         degree: 1,
@@ -104,7 +115,7 @@ pub fn spectrum(data: &[Datum]) -> Result<Spectrum, SpectrumError> {
             amplitude: level.amplitude,
         })
         .collect();
-    let search = search(&clip, flat);
+    let search = search(&clip, flat, is_wanted).ok_or(SpectrumError::Stopped)?;
     let limits = Limits {
         finest: 1.0 / clip.length,
         fastest: clip.hertz(clip.frame_turn) / 2.0,
