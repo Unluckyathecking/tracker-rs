@@ -100,6 +100,7 @@ impl Session {
         let marks = &before.objects[self.object].marks;
         let turned = self.turn_to_changed(&before);
         self.work();
+        self.turn_to_the_one_left(&before, travel == Travel::Forward);
         // A tool changes nothing that the steps depend on, and no look does. A length is set
         // together with what was said about its distance.
         let (is_only_limits, is_other_tool) = limits::differences(&before, self.project());
@@ -113,6 +114,7 @@ impl Session {
         }
         if let (Some(fit), Some(axis)) = (self.object().fit, self.way().axis())
             && fit.axis != axis
+            && !self.has_stack()
         {
             self.chosen = Some((self.kind(), fit.axis.into()));
         }

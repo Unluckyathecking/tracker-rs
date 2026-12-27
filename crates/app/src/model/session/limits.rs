@@ -137,12 +137,12 @@ pub fn read_end(text: &str) -> Result<f64, String> {
 }
 
 /// The name that a graph of the main window has its limits under.
-fn name(kind: Kind, way: Way) -> &'static str {
+pub(super) fn name(kind: Kind, way: Way) -> &'static str {
     quantity(kind, way).symbol()
 }
 
 /// Every graph of the main window.
-fn graphs() -> impl Iterator<Item = (Kind, Way)> {
+pub(super) fn graphs() -> impl Iterator<Item = (Kind, Way)> {
     let kinds = Kind::ALL.into_iter();
     kinds.flat_map(|kind| kind.ways().iter().map(move |way| (kind, *way)))
 }
@@ -242,6 +242,31 @@ pub(super) fn keeping_up(change: impl FnOnce(&mut Project)) -> impl FnOnce(&mut 
     }
 }
 
+/// Give all these graphs the same times.
+pub(super) fn share_times(project: &mut Project, graphs: &[&str], x: Option<Range>) {
+    // Those of a newer version stay as they are, and nothing is limited then.
+    let Ok(mut kept) = project.part::<Kept>(KEY) else {
+        return;
+    };
+    share(&mut kept, graphs, x);
+    // There was room for as much before, or the graphs show all points.
+    let _ = project.set_part(KEY, &kept);
+}
+
+fn share(kept: &mut Kept, graphs: &[&str], x: Option<Range>) {
+    for graph in graphs {
+        let limits = Limits {
+            x,
+            ..kept.get(*graph).copied().unwrap_or_default()
+        };
+        if limits.is_none() {
+            kept.remove(*graph);
+        } else {
+            kept.insert((*graph).into(), limits);
+        }
+    }
+}
+
 /// Whether two projects differ in nothing but the limits, and whether other tools keep
 /// something else.
 pub(super) fn differences(before: &Project, now: &Project) -> (bool, bool) {
@@ -285,8 +310,16 @@ impl Session {
             return Limits::default();
         }
         let kept = self.limits.kept.as_ref().ok();
-        let limits = kept.and_then(|kept| kept.get(graph));
-        limits.copied().unwrap_or_default()
+        let of = |graph: &str| {
+            let limits = kept.and_then(|kept| kept.get(graph));
+            limits.copied().unwrap_or_default()
+        };
+        // Those under one another have the same times, whatever a file says.
+        let first = self.beside(graph).first().copied();
+        Limits {
+            x: of(first.unwrap_or(graph)).x,
+            y: of(graph).y,
+        }
     }
 
     /// The name of the graph on show, for its limits.
@@ -328,6 +361,7 @@ impl Session {
         } else {
             kept.insert(graph.into(), limits);
         }
+        share(&mut kept, &self.beside(graph), limits.x);
         let mut done = Ok(());
         self.history
             .adjust_look(LABEL, |project| done = project.set_part(KEY, &kept));
@@ -337,6 +371,10 @@ impl Session {
 
     /// Show the graph whose limits undo or redo has changed. Nobody would see it otherwise.
     pub(super) fn turn_to_limits(&mut self, before: &Project) {
+        if self.has_stack() {
+            // It was one of these.
+            return;
+        }
         let (Ok(old), Ok(new)) = (before.part::<Kept>(KEY), self.project().part::<Kept>(KEY))
         else {
             return;

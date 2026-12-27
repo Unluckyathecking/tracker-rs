@@ -49,6 +49,7 @@ impl Session {
     /// Work out the graph again if anything changed.
     pub(super) fn work(&mut self) {
         self.read_limits();
+        self.read_stack();
         let of = Some((self.history.content(), self.object));
         if self.worked.of == of {
             return;

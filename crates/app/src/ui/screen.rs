@@ -9,7 +9,7 @@ use super::speed::Other;
 use super::touch::Drag;
 use super::trail::Beside;
 use super::zoom::Zoom;
-use crate::model::{Aim, Edition, LineBefore, Painted, Pictures, Session, for_screen};
+use crate::model::{Aim, Edition, LineBefore, MOST_GRAPHS, Painted, Pictures, Session, for_screen};
 use eframe::egui::{
     ColorImage, Context, Event, Key, Pos2, Rect, TextureHandle, TextureId, TextureOptions, Vec2,
     vec2,
@@ -96,8 +96,10 @@ pub struct Screen {
     pub zoom: Zoom,
     /// What the box beside the tape is about to do.
     pub playing: Playing,
-    /// What is going on with the limits of the graph.
-    pub graph_zoom: GraphZoom,
+    /// What is going on with the limits of each graph, from the top.
+    pub graph_zooms: [GraphZoom; MOST_GRAPHS],
+    /// How wide the numbers and words up the side were when several graphs were last drawn.
+    pub graph_side: f32,
 }
 
 impl Screen {

@@ -51,6 +51,10 @@ pub struct Zoom {
     must_say: bool,
     /// The sign with the menu.
     sign: Option<Id>,
+    /// Among several graphs under one another, this is not the chosen one.
+    pub is_beside: bool,
+    /// The keys are for another graph.
+    pub is_passed_over: bool,
 }
 
 /// What a graph shows, as far as its axes go.
@@ -482,7 +486,7 @@ fn drags(ui: &Ui, session: &mut Session, zoom: &mut Zoom, plot: &PlotResponse<()
 /// or the keyboard `is_here`, as the video can be made larger too.
 fn keys(ui: &Ui, session: &mut Session, zoom: &mut Zoom, is_here: bool) {
     let ctx = ui.ctx();
-    if ctx.text_edit_focused() || is_covered(ctx) {
+    if zoom.is_passed_over || ctx.text_edit_focused() || is_covered(ctx) {
         return;
     }
     let count = |held, key| ctx.input_mut(|i| i.count_and_consume_key(held, key)) as f64;
@@ -515,7 +519,8 @@ pub fn note(
     taken: Option<Rect>,
 ) {
     let limits = session.limits_of(&zoom.graph);
-    if limits.is_none() {
+    // The chosen graph says it of the times, which are the same for all.
+    if limits.is_none() || (zoom.is_beside && limits.y.is_none()) {
         return;
     }
     let seen = places.points.iter().filter(|at| limits.hold(**at));
@@ -597,7 +602,10 @@ pub fn note(
         let all = Button::new(RichText::new(*name).font(font)).min_size(button.size());
         let all = ui.put(button, all);
         let is_clicked = all.clicked();
-        all.accessible_name("Show all points");
+        all.accessible_name(match zoom.is_beside {
+            true => format!("Show all points of {}", zoom.graph),
+            false => "Show all points".into(),
+        });
         if is_clicked {
             zoom.show_all(ui, session);
         }

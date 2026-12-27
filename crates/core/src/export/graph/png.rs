@@ -78,6 +78,9 @@ fn encoded(pixels: &Pixmap) -> Result<Vec<u8>, GraphError> {
 fn shown(picture: &Picture) -> Result<Pixmap, GraphError> {
     let mut lacking = lacking(&drawing(picture)?.svg)?;
     let mut noted = picture.clone();
+    for graph in &mut noted.under {
+        graph.about.warnings.push(LACKING.into());
+    }
     noted.about.warnings.push(LACKING.into());
     loop {
         let mut drawing = match lacking.is_empty() {

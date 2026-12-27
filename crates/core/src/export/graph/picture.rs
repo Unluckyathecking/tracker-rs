@@ -21,6 +21,8 @@ pub struct Picture {
     /// show everything. Set them before a curve is added, which is then drawn as finely as
     /// it needs. The picture says how many points are left out.
     pub limits: [Option<[f64; 2]>; 2],
+    /// Others below this one, from the top, against the same times.
+    pub(super) under: Vec<Self>,
     pub(super) across: Side,
     pub(super) up: Side,
     /// Drawn in this order, so the last is on top.
@@ -124,6 +126,7 @@ impl Picture {
             title: graph.title.clone(),
             lines: Vec::new(),
             part: None,
+            under: Vec::new(),
             limits: [None; 2],
             across: Side::of(columns[0]),
             up: Side::of(columns[1]),
@@ -148,6 +151,20 @@ impl Picture {
 }
 
 impl Picture {
+    /// Several graphs of the same motion as one picture, one under the other. The first is at
+    /// the top. All have the same times along the bottom, those of the first if it has limits.
+    /// `None` if there are none.
+    pub fn under_one_another(graphs: impl IntoIterator<Item = Self>) -> Option<Self> {
+        let mut graphs = graphs.into_iter();
+        let mut first = graphs.next()?;
+        let across = first.limits[0];
+        first.under.extend(graphs.map(|mut graph| {
+            graph.limits[0] = across;
+            graph
+        }));
+        Some(first)
+    }
+
     /// The same with only the points between the ends of the axes, and with a note on how
     /// many those are.
     pub(super) fn in_view(&self, x: &Axis, y: &Axis) -> Self {
@@ -279,6 +296,12 @@ impl Side {
             label: column.label().into(),
             unit: column.unit.clone(),
         }
+    }
+
+    /// Without its unit.
+    pub fn name(&self) -> String {
+        let (Self::Column { label, .. } | Self::Words { label, .. }) = self;
+        label.clone()
     }
 
     /// The numbers along the axis are to be multiplied by ten to this power.

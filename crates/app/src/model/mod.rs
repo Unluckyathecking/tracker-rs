@@ -38,8 +38,8 @@ pub use length::Unit;
 pub use pictures::Pictures;
 pub use report::{Report, in_short};
 pub use session::{
-    Aim, Corrected, End, Estimated, Estimates, LOOKS, Limits, LineBefore, Listed, Pace, Painted,
-    Range, Remark, Session, Step, Tool, Trouble, moved, read_end, zoomed,
+    Aim, Corrected, End, Estimated, Estimates, LOOKS, Limits, LineBefore, Listed, MOST_GRAPHS,
+    Pace, Painted, Range, Remark, Session, Step, Tool, Trouble, moved, read_end, zoomed,
 };
 pub use words::{
     advice, curve_hint, curve_name, equation, main_parameter, parameters, tidy_unit, told,
