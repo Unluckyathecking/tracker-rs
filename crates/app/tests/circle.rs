@@ -14,6 +14,7 @@ use tracker_app::native::Native;
 use tracker_app::tools;
 use tracker_app::ui::{Plugin, Window};
 use tracker_core::calibration::Scale;
+use tracker_core::demo;
 use tracker_core::geom::Point;
 use tracker_core::project::Project;
 
@@ -287,9 +288,10 @@ fn it_is_saved_with_the_project_and_a_damaged_one_is_refused_in_words() {
     person.wait("the clip to open", |p| p.shows_video());
     person.press_with(Modifiers::COMMAND, Key::T);
     person.type_text("circle");
-    person.press(Key::Enter);
-    assert_eq!(person.session().in_hand(), None);
     assert!(person.sees("The circle in this project makes no sense, so it is not shown."));
+    // Enter passes it over, for another tool that has to do with circles.
+    person.press(Key::Enter);
+    assert_ne!(person.session().in_hand(), Some("circle"));
     // Whatever it was, it is not thrown away.
     assert_eq!(person.session().project().tools["circle"], damaged);
 }
@@ -317,9 +319,7 @@ fn led_to(person: &mut Person<'_>, words: &str) -> Option<&'static str> {
 fn its_words_lead_to_it_and_every_other_word_leads_where_it_did() {
     let mut person = Person::at(LAPTOP);
     graph_the_sample(&mut person);
-    for word in [
-        "circle", "radius", "centre", "center", "arc", "wheel", "diameter",
-    ] {
+    for word in ["circle", "radius", "centre", "center", "diameter"] {
         assert_eq!(led_to(&mut person, word), Some("circle"), "for {word}");
     }
     let engine = Box::new(Native::new(Arc::new(|| {})));
@@ -335,6 +335,21 @@ fn its_words_lead_to_it_and_every_other_word_leads_where_it_did() {
     assert!(words.len() > 50);
     for word in words {
         let (now, then) = (led_to(&mut person, word), led_to(&mut before, word));
-        assert_eq!(now, then, "for {word}");
+        // Words that it shares with a tool that cannot be used yet are its own until then.
+        let shared = ["center", "diameter"].contains(&word);
+        let is_free = shared && then.is_none() && now == Some("circle");
+        // A tool's whole name comes before the words of others.
+        let is_name = word == "circle" && now == Some("circle");
+        assert!(
+            now == then || is_free || is_name,
+            "{now:?}, not {then:?}, for {word}"
+        );
+    }
+    // Once there are two objects, they have a centre of mass.
+    for person in [&mut person, &mut before] {
+        person.click("Add another object");
+        person.click_the_circle_at(demo::pixel(0.0));
+        person.wait("tracking to end", |p| p.is_tracked());
+        assert_eq!(led_to(person, "center"), Some("centre_of_mass"));
     }
 }

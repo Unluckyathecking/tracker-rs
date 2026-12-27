@@ -288,7 +288,7 @@ impl Plugin for FitCircle {
     }
 
     fn search(&self) -> &'static str {
-        "center arc wheel diameter circular"
+        "center diameter circular"
     }
 
     fn why_not(&self, session: &Session) -> Option<String> {

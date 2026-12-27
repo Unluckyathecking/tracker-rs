@@ -80,8 +80,8 @@
 mod any_graph;
 mod arrows;
 mod camera;
-mod circle;
 mod centre_of_mass;
+mod circle;
 mod collisions;
 mod column;
 mod energy;
