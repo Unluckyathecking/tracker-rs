@@ -27,7 +27,7 @@ impl Sample {
             return Ok(path);
         }
         // Nothing may wait for this, as ffmpeg can take for ever.
-        let new = private_folder()?;
+        let new = private_folder("sample-")?;
         demo::film(&new.path().join(NAME), scene::picture, stop)?;
         let mut folder = self.folder();
         // One made meanwhile may be open by now, so it stays.
@@ -53,9 +53,9 @@ fn there(folder: Option<&TempDir>) -> Option<PathBuf> {
 /// The folder for temporary files can be shared with others, who could put a file
 /// or a link where one is about to be written. So use a new folder with a name that
 /// nobody can guess, and keep others out of it.
-fn private_folder() -> io::Result<TempDir> {
+pub fn private_folder(prefix: &str) -> io::Result<TempDir> {
     let mut folder = tempfile::Builder::new();
-    folder.prefix("sample-");
+    folder.prefix(prefix);
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;

@@ -1,5 +1,6 @@
 //! Questions and notes that take over the window for a moment.
 
+use super::brought;
 use super::theme::palette;
 use super::toolbox::Toolbox;
 use super::widgets::main_button;
@@ -15,6 +16,10 @@ pub enum Dialog {
     About,
     Keys,
     Tools,
+    /// What came from a file of another program.
+    Brought {
+        details: bool,
+    },
 }
 
 pub fn show(ctx: &Context, desk: &mut Desk, dialog: &mut Option<Dialog>, tools: &mut Toolbox) {
@@ -26,14 +31,24 @@ pub fn show(ctx: &Context, desk: &mut Desk, dialog: &mut Option<Dialog>, tools: 
         leaving(ctx, desk);
     } else if desk.missing().is_some() {
         missing(ctx, desk);
+    } else if desk.wanted().is_some() {
+        wanted(ctx, desk);
     } else if !desk.offered().is_empty() {
         left_behind(ctx, desk);
+    } else if let Some(Dialog::Brought { details }) = dialog {
+        let report = desk.report().cloned();
+        let response = report.map(|report| modal(ctx, |ui| brought::show(ui, &report, details)));
+        // Another clip may have been opened over it.
+        if response.is_none_or(|response| response.inner || response.should_close()) {
+            *dialog = None;
+        }
     } else if let Some(shown) = *dialog {
         let response = modal(ctx, |ui| {
             let mut is_done = false;
             match shown {
                 Dialog::About => about(ui),
                 Dialog::Keys => keys(ui),
+                Dialog::Brought { .. } => {}
                 Dialog::Tools => {
                     let session = desk.session_mut();
                     is_done = session.is_none_or(|session| tools.choose(ui, session));
@@ -159,8 +174,15 @@ fn missing(ctx: &Context, desk: &mut Desk) {
     let name = waiting.project.clip.name.clone();
     let why = waiting.why.clone();
     let (found, kept) = match waiting.file {
-        Some(_) => ("which is not beside it", "Nothing else is lost."),
-        None => ("and only its name was kept", "Your points are still there."),
+        Some(_) => ("which is not beside it", "Nothing else is lost.".into()),
+        None => (
+            "and only its name was kept",
+            format!(
+                "Your points are still there. If the video was inside a project from {}, choose \
+                 that project.",
+                brought::programs()
+            ),
+        ),
     };
     let response = modal(ctx, |ui| {
         ui.heading("Where is the video?");
@@ -170,6 +192,31 @@ fn missing(ctx: &Context, desk: &mut Desk) {
         ui.label(format!(
             "This project uses “{name}”, {found}. Find it to carry on. {kept}"
         ));
+        ui.add_space(8.0);
+        ui.horizontal(|ui| {
+            if main_button(ui, "Find the video").clicked() {
+                desk.request(Request::AskForVideo);
+            }
+            ui.button("Cancel").clicked()
+        })
+        .inner
+    });
+    if response.inner || response.should_close() {
+        desk.forget_missing();
+    }
+}
+
+/// The same for a file of another program.
+fn wanted(ctx: &Context, desk: &mut Desk) {
+    let Some(waiting) = desk.wanted().cloned() else {
+        return;
+    };
+    let response = modal(ctx, |ui| {
+        ui.heading("Where is the video?");
+        if let Some(why) = &waiting.why {
+            ui.label(RichText::new(why).color(palette(ui).on_alert));
+        }
+        ui.label(&waiting.which);
         ui.add_space(8.0);
         ui.horizontal(|ui| {
             if main_button(ui, "Find the video").clicked() {

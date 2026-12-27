@@ -7,11 +7,13 @@ mod tests;
 
 use super::session::Next;
 use super::{
-    Decision, Engine, Job, LeftBehind, News, NoVideo, Pictures, Session, Version, is_project,
+    Decision, Engine, Job, LeftBehind, News, NoVideo, Opened, Pictures, Report, Session, Version,
+    Wanted, is_project, name,
 };
 use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
 use tracker_core::export::Format;
+use tracker_core::import::is_foreign;
 use tracker_core::project::Project;
 
 /// Something the user has to wait for.
@@ -62,6 +64,14 @@ impl Request {
     }
 }
 
+/// What waits for a video that the user has to find.
+#[derive(Clone, Debug)]
+enum Missing {
+    Of(Box<NoVideo>),
+    /// It is in a file of another program.
+    OfForeign(Box<Wanted>),
+}
+
 /// A project that was handed over to be saved.
 #[derive(Debug)]
 struct Saving {
@@ -87,7 +97,9 @@ pub struct Desk {
     pub notice: Option<String>,
     /// A project whose video the user has to find. Kept until it is open, so that a
     /// wrong guess does not lose it.
-    missing: Option<Box<NoVideo>>,
+    missing: Option<Missing>,
+    /// What became of the file of another program that the open clip is from.
+    report: Option<Box<Report>>,
     leaving: Option<Leaving>,
     /// Do what was asked once the project has been saved.
     leave_after_saving: bool,
@@ -141,7 +153,23 @@ impl Desk {
     }
 
     pub fn missing(&self) -> Option<&NoVideo> {
-        self.missing.as_deref()
+        match &self.missing {
+            Some(Missing::Of(waiting)) => Some(waiting),
+            _ => None,
+        }
+    }
+
+    /// The same, if it is in a file of another program.
+    pub fn wanted(&self) -> Option<&Wanted> {
+        match &self.missing {
+            Some(Missing::OfForeign(waiting)) => Some(waiting),
+            _ => None,
+        }
+    }
+
+    /// What became of the file of another program that the open clip is from.
+    pub fn report(&self) -> Option<&Report> {
+        self.report.as_deref()
     }
 
     /// Give up on a project whose video is missing.
@@ -219,7 +247,7 @@ impl Desk {
 
     /// Open the video chosen as the next clip of the same experiment.
     pub fn open_another(&mut self, path: PathBuf) {
-        if is_project(&path) {
+        if is_project(&path) || is_foreign(&path) {
             self.problem = Some("That is a project. Choose the video of the next run.".into());
         } else if self.another.is_some() {
             // Or it would be taken for the video of that project.
@@ -261,10 +289,10 @@ impl Desk {
                     pictures.add(picture, shown);
                 }
                 News::Shown { request } => pictures.done(request),
-                News::Opened(opened) => {
+                news @ (News::Opened(_) | News::Imported(..)) => {
                     // Any kept are of the clip before.
                     *pictures = Pictures::default();
-                    self.hear(News::Opened(opened));
+                    self.hear(news);
                 }
                 news => self.hear(news),
             }
@@ -298,48 +326,15 @@ impl Desk {
             _ => None,
         };
         match news {
-            News::Opened(opened) => {
-                self.busy = None;
-                self.missing = None;
-                // An answer would now save the new clip over the project before it.
-                if let Some(file) = self.changed.take() {
-                    self.stay();
-                    self.problem = Some(not_saved(&file));
-                }
-                // Nor is there anything left to ask about the clip before, unless it is
-                // being saved right now.
-                if !self.is_waiting_to_leave() {
-                    self.stay();
-                }
-                // The dialog would ask where to save the new clip instead.
-                let asked = self.requests.len();
-                self.requests.retain(|request| !request.is_to_save());
-                if self.requests.len() < asked {
-                    self.stay();
-                    self.problem = Some(if self.asks_where && self.has_unsaved_work() {
-                        self.and_later(TOO_LATE)
-                    } else {
-                        TOO_LATE.into()
-                    });
-                }
-                self.let_go();
-                self.let_go_unnamed();
-                self.opened += 1;
-                if let Some(id) = opened.recovered {
-                    self.left_behind.clear();
-                    self.decisions.push(Decision::Recovered(id));
-                }
-                self.open = Some(match self.another.take() {
-                    // A project has settings of its own.
-                    Some(next) if opened.file.is_none() && opened.recovered.is_none() => {
-                        next.begin(*opened)
-                    }
-                    _ => Session::new(*opened),
-                });
-            }
+            News::Opened(opened) => self.opened_now(*opened, None),
+            News::Imported(opened, report) => self.opened_now(*opened, Some(report)),
             News::VideoMissing(waiting) => {
                 self.busy = None;
-                self.missing = Some(waiting);
+                self.missing = Some(Missing::Of(waiting));
+            }
+            News::VideoWanted(waiting) => {
+                self.busy = None;
+                self.missing = Some(Missing::OfForeign(waiting));
             }
             News::NotOpened(why) => {
                 self.busy = None;
@@ -388,6 +383,47 @@ impl Desk {
         }
     }
 
+    fn opened_now(&mut self, opened: Opened, report: Option<Box<Report>>) {
+        // A project has settings of its own.
+        let has_settings = opened.file.is_some() || opened.recovered.is_some() || report.is_some();
+        self.busy = None;
+        self.missing = None;
+        // An answer would now save the new clip over the project before it.
+        if let Some(file) = self.changed.take() {
+            self.stay();
+            self.problem = Some(not_saved(&file));
+        }
+        // Nor is there anything left to ask about the clip before, unless it is
+        // being saved right now.
+        if !self.is_waiting_to_leave() {
+            self.stay();
+        }
+        // The dialog would ask where to save the new clip instead.
+        let asked = self.requests.len();
+        self.requests.retain(|request| !request.is_to_save());
+        if self.requests.len() < asked {
+            self.stay();
+            self.problem = Some(if self.asks_where && self.has_unsaved_work() {
+                self.and_later(TOO_LATE)
+            } else {
+                TOO_LATE.into()
+            });
+        }
+        self.let_go();
+        self.let_go_unnamed();
+        self.opened += 1;
+        if let Some(id) = opened.recovered {
+            self.left_behind.clear();
+            self.decisions.push(Decision::Recovered(id));
+        }
+        self.open = Some(match self.another.take() {
+            Some(next) if !has_settings => next.begin(opened),
+            _ if report.is_some() => Session::unsaved(opened),
+            _ => Session::new(opened),
+        });
+        self.report = report;
+    }
+
     fn with_session(&mut self, act: impl FnOnce(&mut Session)) {
         if let Some(session) = &mut self.open {
             act(session);
@@ -398,9 +434,4 @@ impl Desk {
 fn not_saved(file: &Path) -> String {
     let name = name(file);
     format!("{name} was not saved, because something else has changed it since.")
-}
-
-fn name(file: &Path) -> String {
-    let name = file.file_name().unwrap_or(file.as_os_str());
-    name.to_string_lossy().into_owned()
 }

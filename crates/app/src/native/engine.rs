@@ -6,11 +6,12 @@ use super::orders::{Follow, Orders, Show};
 use super::reader::Reader;
 use super::saving::{LastSeen, save, save_table};
 use super::tell::{Message, Teller, Ticket, Turn, Wake, What};
+use super::unpacked::Unpacked;
 use super::{BROKEN, NO_ROOM, Start, guarded, start_thread};
 use crate::model::{Engine, Job, News, Work};
 use std::io;
 use std::sync::Arc;
-use std::sync::mpsc::{Receiver, Sender, channel};
+use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 use std::time::Duration;
 use tracker_core::geom::Point;
 use tracker_core::image::Yuv;
@@ -53,6 +54,10 @@ pub struct Native {
     writer: Option<Writer>,
     /// By the open clip.
     seen: LastSeen,
+    /// Where the open clip is if it was inside a file of another program.
+    unpacked: Option<Unpacked>,
+    /// For copies of videos that are put beside projects.
+    copying: Stop,
 }
 
 /// The thread that writes files.
@@ -87,6 +92,8 @@ impl Native {
             decoding: channel(),
             writer: None,
             seen: LastSeen::default(),
+            unpacked: None,
+            copying: Stop::default(),
         }
     }
 
@@ -137,11 +144,14 @@ impl Native {
 
     /// Read this clip from now on, and leave the one before. If that cannot be, the
     /// one before stays.
-    fn use_video(&mut self, video: Video) -> io::Result<()> {
+    fn use_video(&mut self, video: Video, unpacked: Option<Unpacked>) -> io::Result<()> {
         let (reader, take) = channel::<Reader>();
         let decoding = self.decoding.0.clone();
+        let uses = unpacked.clone();
         (self.start)(Box::new(move || {
             let _decoding = decoding;
+            // Let go of first, as the last one to do so clears the video away.
+            let _uses = uses;
             if let Ok(reader) = take.recv() {
                 reader.run();
             }
@@ -151,6 +161,7 @@ impl Native {
         self.work_turn.next();
         self.look_turn.next();
         self.video = Some(video.clone());
+        self.unpacked = unpacked;
         if let Some(before) = self.orders.take() {
             before.close();
         }
@@ -180,8 +191,10 @@ impl Native {
         };
         let refused = teller.clone();
         let (files, decoding) = (self.opener.files.clone(), self.decoding.0.clone());
+        let uses = self.unpacked.clone();
         let started = (self.start)(Box::new(move || {
             let _decoding = decoding;
+            let _uses = uses;
             let answer = {
                 let _using = files.now(&video.path);
                 guarded(|| work.run(&video, &|| teller.is_current()))
@@ -251,6 +264,13 @@ impl Engine for Native {
                     opener.attach(*waiting, &video, stop)
                 });
             }
+            Job::Import {
+                ref file,
+                ref video,
+            } => {
+                let (file, video) = (file.clone(), video.clone());
+                self.open(job, move |opener, stop| opener.import(&file, &video, stop));
+            }
             Job::Recover(ref waiting) => {
                 let waiting = waiting.clone();
                 self.open(job, move |opener, stop| opener.find(*waiting, stop));
@@ -294,7 +314,11 @@ impl Engine for Native {
                 replace,
             } => {
                 let seen = self.seen.clone();
-                self.write(move || save(&project, to, version, replace, &seen));
+                let (video, stop) = (self.unpacked.clone(), self.copying.clone());
+                self.write(move || {
+                    let video = video.as_ref().map(|video| (video, &stop));
+                    save(&project, to, version, replace, &seen, video)
+                });
             }
             Job::SaveTable { table, to } => self.write(move || save_table(&table, to)),
             Job::Work(work) => self.work(work),
@@ -318,8 +342,10 @@ impl Engine for Native {
                         video,
                         opened,
                         in_file,
+                        report,
+                        unpacked,
                     } = *found;
-                    match self.use_video(video) {
+                    match self.use_video(video, unpacked) {
                         Ok(()) => {
                             // A save of the clip before may still be on its way, and
                             // this one has not seen what it holds.
@@ -327,7 +353,11 @@ impl Engine for Native {
                             if let (Some(file), Some(project)) = (&opened.file, in_file) {
                                 self.seen.set(file.clone(), project);
                             }
-                            News::Opened(Box::new(opened))
+                            let opened = Box::new(opened);
+                            match report {
+                                Some(report) => News::Imported(opened, Box::new(report)),
+                                None => News::Opened(opened),
+                            }
                         }
                         Err(_) => News::NotOpened(NO_ROOM.into()),
                     }
@@ -335,7 +365,11 @@ impl Engine for Native {
             };
             if matches!(
                 news,
-                News::Opened(_) | News::NotOpened(_) | News::VideoMissing(_)
+                News::Opened(_)
+                    | News::Imported(..)
+                    | News::NotOpened(_)
+                    | News::VideoMissing(_)
+                    | News::VideoWanted(_)
             ) {
                 self.opening = None;
             }
@@ -350,7 +384,11 @@ impl Engine for Native {
         self.look_turn.next();
         if let Some(Writer { work, written }) = self.writer.take() {
             drop(work);
-            let _ = written.recv_timeout(PATIENCE);
+            if written.recv_timeout(PATIENCE) == Err(RecvTimeoutError::Timeout) {
+                // Half a video is no use, so a copy that is not done goes again.
+                self.copying.stop();
+                let _ = written.recv_timeout(STOPPING);
+            }
         }
     }
 }
@@ -505,6 +543,23 @@ mod tests {
             to: 0,
         });
         assert!(matches!(next(&mut native), News::Picture(_)));
+    }
+
+    /// The program ends then, and a drive can be so slow that a copy takes minutes.
+    #[test]
+    fn a_copy_that_takes_too_long_is_stopped_when_the_program_ends() {
+        let mut native = native();
+        let stop = native.copying.clone();
+        let (tell, told) = channel();
+        native.write(move || {
+            while !stop.is_stopped() {
+                thread::sleep(Duration::from_millis(1));
+            }
+            let _ = tell.send(());
+            News::Failed("It was stopped.".into())
+        });
+        drop(native);
+        assert!(told.try_recv().is_ok());
     }
 
     /// On a slow drive a project can be opened again while it is still being saved. The

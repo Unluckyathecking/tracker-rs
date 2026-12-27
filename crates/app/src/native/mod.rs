@@ -16,6 +16,7 @@ mod saving;
 mod scene;
 mod shell;
 mod tell;
+mod unpacked;
 
 pub use engine::Native;
 pub use files::Question;
