@@ -72,6 +72,11 @@ impl Toolbox {
                 tool.enter(session);
             }
         }
+        for tool in &mut self.tools {
+            if tool.has_new_columns() {
+                self.columns_of = None;
+            }
+        }
         let now = Some((session.revision(), session.chosen_object().number));
         if self.columns_of != now {
             let columns = self.tools.iter().flat_map(|tool| tool.columns(session));
@@ -80,6 +85,9 @@ impl Toolbox {
             let estimates = self.tools.iter().filter_map(|tool| tool.estimates(session));
             let estimates = estimates.collect();
             session.set_estimates(estimates);
+            let effects = self.tools.iter().filter_map(|tool| tool.effect(session));
+            let effects = effects.collect();
+            session.set_effects(effects);
             self.columns_of = now;
         }
     }

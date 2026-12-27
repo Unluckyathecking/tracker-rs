@@ -1,4 +1,5 @@
 use crate::tools::{clip_of, filtered, from, grain, player};
+use std::sync::Arc;
 use tracker_core::filters::{Chain, Clip, Filter, FilterError, Levels, Negative};
 use tracker_core::image::Yuv;
 
@@ -154,4 +155,36 @@ fn small_steps_in_brightness_warn_like_one_large_one() {
     assert_eq!(count(std::slice::from_ref(&down)), 1);
     // Less contrast makes room.
     assert_eq!(count(&[levels(0.0, 0.5), down.clone(), down]), 0);
+}
+
+/// A setting that this version does not know could mean anything.
+#[test]
+fn a_filter_from_a_later_version_is_not_half_understood() {
+    let clip = clip_of(&[grain(8, 8, 1)]);
+    for filter in Filter::examples(clip) {
+        let mut saved = serde_json::to_value(&filter).unwrap();
+        let settings = saved.as_object_mut().unwrap().values_mut().next().unwrap();
+        settings["later"] = 1.into();
+        let read = serde_json::from_value::<Filter>(saved);
+        assert!(read.is_err(), "{filter:?}");
+    }
+}
+
+#[test]
+fn each_filter_has_its_own_caution() {
+    let clip = clip_of(&[grain(8, 8, 1)]);
+    let filters = [levels(60.0, 1.0), levels(0.0, 1.0), levels(-60.0, 1.0)];
+    let chain = Chain::new(&filters, clip).unwrap();
+    let each: Vec<bool> = chain.caution_of_each().map(|c| c.is_some()).collect();
+    // Only the first cuts anything off. The others work on what it leaves.
+    assert_eq!(each, [true, false, false]);
+    assert_eq!(chain.cautions().len(), 1);
+}
+
+#[test]
+fn a_picture_that_is_held_elsewhere_is_not_copied() {
+    let pictures = [grain(8, 8, 1)].map(Arc::new);
+    let mut player = player(&[], &[grain(8, 8, 1)]);
+    let same = player.picture(0, |i| Ok::<_, FilterError>(pictures[i].clone()));
+    assert!(Arc::ptr_eq(&same.unwrap(), &pictures[0]));
 }

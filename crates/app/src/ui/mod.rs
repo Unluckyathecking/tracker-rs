@@ -10,6 +10,7 @@ mod chart;
 mod dialogs;
 mod distance;
 mod dots;
+mod edition;
 mod given;
 mod header;
 mod keys;
@@ -57,7 +58,7 @@ pub use results::unbroken;
 pub use units::menu as unit_menu;
 pub use widgets::{fits, is_meant, main_button, main_button_if};
 
-use crate::model::{Aim, Desk, Engine, Pictures, Session, Step, Tool};
+use crate::model::{Aim, Desk, Engine, Painted, Pictures, Session, Step, Tool};
 use dialogs::Dialog;
 use eframe::egui::{CentralPanel, Color32, Context, Frame, Panel, Ui};
 use screen::Screen;
@@ -132,9 +133,15 @@ impl Window {
         {
             self.engine.start(job);
         }
-        if let Some(session) = self.desk.session() {
+        if let Some(session) = self.desk.session_mut() {
             self.screen.update(ctx, session, &self.pictures);
-            if let Some(job) = self.pictures.next(session) {
+            if let Some(job) = session.next_painting(ctx.input(|i| i.time)) {
+                self.engine.start(job);
+            }
+            // Two at once would keep the one that is waited for back.
+            if !matches!(session.painting(session.frame()), Painted::Awaited)
+                && let Some(job) = self.pictures.next(session)
+            {
                 self.engine.start(job);
             }
             if let Some(due) = session.next_due() {
@@ -257,6 +264,7 @@ impl Window {
                     .show(ui, |ui| results::left_out(ui, session));
             }
         }
+        edition::bar(ui, session, &self.screen);
         let surround = Color32::from_rgb(0x0B, 0x10, 0x12);
         CentralPanel::default()
             .frame(Frame::new().fill(surround).inner_margin(6))

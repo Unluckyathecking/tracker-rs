@@ -3332,6 +3332,7 @@ dependencies = [
  "egui_plot",
  "rfd",
  "serde",
+ "serde_json",
  "tempfile",
  "tracker-core",
  "tracker-quit",

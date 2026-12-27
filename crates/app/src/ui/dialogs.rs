@@ -346,6 +346,7 @@ fn keys(ui: &mut Ui) {
         ("0".into(), "Over the video: the whole picture"),
         ("Alt ← → ↑ ↓".into(), "Move the enlarged picture"),
         (format!("{command} G"), "Go to a frame or a time"),
+        ("O".into(), "See the original of a changed picture"),
         (format!("{command} T"), "Find a tool"),
         (format!("{command} O"), "Open"),
         (format!("{command} S"), "Save the project"),

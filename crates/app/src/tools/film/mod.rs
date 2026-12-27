@@ -260,7 +260,15 @@ impl Plugin for SaveFilm {
         ui.add_space(4.0);
         let of_places = model::to_check(session);
         let kind = "The video is an MP4 that most web browsers cannot play. VLC can.";
-        for note in of_places.as_deref().into_iter().chain([kind]) {
+        let is_changed = !session.effects().is_empty();
+        let original = "The video shows the original picture, and not the changed one.";
+        let original = is_changed.then_some(original);
+        for note in of_places
+            .as_deref()
+            .into_iter()
+            .chain(original)
+            .chain([kind])
+        {
             ui.label(RichText::new(note).size(13.0));
         }
     }

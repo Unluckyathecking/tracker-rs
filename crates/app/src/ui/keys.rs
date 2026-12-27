@@ -1,6 +1,7 @@
 //! Keys that work wherever the keyboard is, except in a text box.
 
 use super::dialogs::Dialog;
+use super::edition;
 use super::screen::Screen;
 use super::toolbox::Toolbox;
 use crate::model::{Aim, Desk, End, Request, Session, Step, Tool};
@@ -92,6 +93,7 @@ pub fn act(
     if pressed(UNDO) {
         session.undo();
     }
+    edition::on_key(ctx, session);
     if ctx.input(|i| i.key_pressed(Key::Escape)) {
         session.stop();
         session.use_tool(None);

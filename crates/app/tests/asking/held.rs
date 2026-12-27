@@ -123,7 +123,7 @@ impl Engine for Held {
                 let (width, height) = SIZE;
                 for frame in from..=to {
                     let data = vec![128; Yuv::byte_len(width, height)];
-                    let image = Yuv::new(width, height, data).unwrap();
+                    let image = Yuv::new(width, height, data).unwrap().into();
                     self.tell(News::Picture(Picture { frame, image }));
                 }
                 self.tell(News::Shown { request });
