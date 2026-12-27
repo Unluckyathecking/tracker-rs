@@ -24,6 +24,8 @@ pub(super) struct Tools {
     /// Whose work is being done in the background.
     working: Option<&'static str>,
     answers: Vec<(&'static str, Result<Answer, String>)>,
+    /// Who wants a table that is in a file.
+    wants_table: Option<&'static str>,
 }
 
 impl Session {
@@ -128,6 +130,17 @@ impl Session {
     pub fn table_text(&self) -> String {
         // Units and names come from the project. This stops them from running as formulas.
         export::csv(&self.table_to_save(), Decimal::Point)
+    }
+
+    /// Let the user choose a file with a table in it. What is in it comes to
+    /// [`crate::tools::Plugin::hear`] as a [`TableFile`](crate::model::TableFile), in the
+    /// same way as work does. Nothing comes if no file is chosen.
+    pub fn ask_for_table(&mut self, key: &'static str) {
+        self.tools.wants_table = Some(key);
+    }
+
+    pub(in crate::model) fn take_wanted_table(&mut self) -> Option<&'static str> {
+        self.tools.wants_table.take()
     }
 
     /// Do slow work in the background. It takes the place of any that is still going.

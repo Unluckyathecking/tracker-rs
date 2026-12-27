@@ -20,14 +20,29 @@ pub fn fits(ui: &Ui, text: &str, font: FontId, width: f32) -> bool {
 /// number would cut it, and what is left could be another number.
 const LONGEST_PASTE: usize = 1000;
 
-/// Call this before any box takes the text.
-pub fn drop_long_pastes(ui: &Ui) {
-    let is_long = |event: &Event| match event {
+pub fn is_short_paste(text: &str) -> bool {
+    text.len() <= LONGEST_PASTE
+}
+
+/// Drop what is pasted unless this says yes. Call it before any box takes the text.
+pub fn keep_pastes(ui: &Ui, mut keeps: impl FnMut(&str) -> bool) {
+    // Not while the input is locked, as `keeps` may ask it something.
+    let events = ui.input_mut(|input| std::mem::take(&mut input.events));
+    let is_kept = |event: &Event| match event {
         // On Linux the middle button pastes too.
-        Event::Paste(text) | Event::MiddleClickPaste { text, .. } => text.len() > LONGEST_PASTE,
-        _ => false,
+        Event::Paste(text) | Event::MiddleClickPaste { text, .. } => keeps(text),
+        _ => true,
     };
-    ui.input_mut(|input| input.events.retain(|event| !is_long(event)));
+    let events: Vec<Event> = events.into_iter().filter(is_kept).collect();
+    ui.input_mut(|input| input.events = events);
+}
+
+/// Bring what the keyboard comes to into sight, as not all of a panel fits in a small window.
+pub fn seen(response: Response) -> Response {
+    if response.gained_focus() {
+        response.scroll_to_me(None);
+    }
+    response
 }
 
 /// For a box that takes one whole number. By itself such a box would leave out the space
