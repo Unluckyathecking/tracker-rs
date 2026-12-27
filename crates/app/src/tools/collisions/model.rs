@@ -227,8 +227,8 @@ pub fn why_not(session: &Session) -> Option<String> {
         return Some(what.into());
     }
     if calibration.scale_uncertainty().is_none() {
-        let what = "This does not work with marks along a ruler yet. Set a known length \
-                    with two ends first.";
+        let what = "This does not work yet with marks along a ruler or a camera correction. \
+                    Set a known length with two ends, or remove the lens correction.";
         return Some(what.into());
     }
     None

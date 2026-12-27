@@ -86,11 +86,11 @@ fn curve(session: &Session) -> Result<(FitChoice, &Fit), String> {
     if !session.is_settled() {
         return Err("Wait until the object has been followed to the end.".into());
     }
-    // Such marks correct the lens, and their error goes into times as well. Runs share it,
+    // What corrects the picture has an error that goes into times as well. Runs share it,
     // and nothing tells it apart from the rest.
     if session.analysis().scale_error.is_infinite() {
         return Err(
-            "The length was set with marks along a ruler. Such runs cannot be averaged yet.".into(),
+            "The picture is corrected with a rectangle, a straight edge or marks along a ruler. Such runs cannot be averaged yet.".into(),
         );
     }
     match (session.curve_chosen(), session.fit()) {

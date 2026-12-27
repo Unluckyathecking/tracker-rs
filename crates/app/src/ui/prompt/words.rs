@@ -55,6 +55,10 @@ fn plain_words(session: &Session, screen: &Screen) -> (String, String) {
             "How long is it really?",
             "The marks on the old line go with it. They no longer correct the picture.",
         ),
+        (Aim::Length, _) if session.drops_rectangle() => own(
+            "How long is it really?",
+            "This line replaces your rectangle. A tilted camera is no longer corrected, and the axes are level again.",
+        ),
         (Aim::Length, _) if session.takes_length_by_click() => own(
             "How long is it really?",
             "Type the length, then click the object.",
@@ -76,6 +80,10 @@ fn plain_words(session: &Session, screen: &Screen) -> (String, String) {
                 "To draw a new line, start away from this one.",
             ),
         },
+        (Aim::Length, _) if session.project().calibration.has_rectangle() => own(
+            "Lengths come from your rectangle.",
+            "To use a line instead, drag along something. A tilted camera is then no longer corrected.",
+        ),
         (Aim::Length, _) if session.clip.sample => own(
             "Drag along the 1 m rule, from one end to the other.",
             "In your own clip, use anything whose length you know.",

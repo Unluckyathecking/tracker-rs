@@ -127,10 +127,7 @@ const ARROW: f32 = 58.0;
 fn axes(ui: &Ui, session: &mut Session, screen: &mut Screen, view: View) {
     let project = session.project();
     let origin = view.to_screen(project.zero().place);
-    let angle = project.calibration.angle as f32;
-    // Angles go anticlockwise and the screen's y goes down.
-    let along = vec2(angle.cos(), -angle.sin());
-    let up = vec2(-angle.sin(), -angle.cos());
+    let [along, up] = project.axes().map(|way| vec2(way.x as f32, way.y as f32));
     let painter = ui.painter().with_clip_rect(view.rect.expand(14.0));
     for (way, name) in [(along, "x"), (up, "y")] {
         arrow(&painter, origin, way * ARROW);
@@ -141,7 +138,7 @@ fn axes(ui: &Ui, session: &mut Session, screen: &mut Screen, view: View) {
     }
     // Moving them would get in the way of a click that means something else.
     if session.is_settled() && session.aim() == Aim::Nothing {
-        turn(ui, session, screen, origin, along);
+        turn(ui, session, screen, view, along);
         zero(ui, session, screen, view, origin);
     }
 }
@@ -171,7 +168,9 @@ fn zero(ui: &Ui, session: &mut Session, screen: &mut Screen, view: View, at: Pos
         .on_hover_text("Zero. Drag it to measure from somewhere else.");
 }
 
-fn turn(ui: &Ui, session: &mut Session, screen: &mut Screen, origin: Pos2, along: Vec2) {
+fn turn(ui: &Ui, session: &mut Session, screen: &mut Screen, view: View, along: Vec2) {
+    let zero = session.project().zero().place;
+    let origin = view.to_screen(zero);
     let at = origin + along * ARROW;
     let name = "Direction of the axes";
     let handle = handle(ui, at, name, 1.0);
@@ -180,14 +179,13 @@ fn turn(ui: &Ui, session: &mut Session, screen: &mut Screen, origin: Pos2, along
         handle.paint(ui, at, palette(ui).accent);
     }
     if let Some(by) = handle.moved {
-        let to = if handle.by_pointer {
-            let pointer = handle.response.interact_pointer_pos();
-            snap(pointer.unwrap_or(at) - origin)
-        } else {
-            at + by - origin
-        };
+        let pointer = handle.response.interact_pointer_pos();
+        let to = pointer.filter(|_| handle.by_pointer).unwrap_or(at + by) - origin;
         if to.length() > 1.0 {
-            session.turn_axes(f64::from(-to.y).atan2(f64::from(to.x)));
+            // It may be outside the picture.
+            let way = Point::new(f64::from(to.x), f64::from(to.y));
+            let to = zero + way * (1.0 / f64::from(view.scale));
+            session.point_axes_at(to, handle.by_pointer);
         }
     }
     if handle.is_let_go() {
@@ -196,15 +194,6 @@ fn turn(ui: &Ui, session: &mut Session, screen: &mut Screen, origin: Pos2, along
     handle
         .response
         .on_hover_text("Drag to tilt the axes, for a slope or a tilted camera.");
-}
-
-/// Level and upright are what is meant when the arrow is nearly there.
-fn snap(to: Vec2) -> Vec2 {
-    let near = 0.04 * to.length();
-    vec2(
-        if to.x.abs() < near { 0.0 } else { to.x },
-        if to.y.abs() < near { 0.0 } else { to.y },
-    )
 }
 
 /// What is looked at enlarged.

@@ -127,6 +127,12 @@ impl Session {
         self.is_drafting() && !self.project().calibration.marks_between.is_empty()
     }
 
+    /// Whether setting a length for the line just drawn takes a rectangle away, which corrects
+    /// a tilted camera.
+    pub fn drops_rectangle(&self) -> bool {
+        self.is_drafting() && self.project().calibration.has_rectangle()
+    }
+
     /// Both during a drag, which moves the marks between the ends `by` so much. Call
     /// [`Session::settle`] after it.
     fn put_line(&mut self, label: &'static str, a: Point, b: Point, by: Point) {
@@ -192,6 +198,10 @@ impl Session {
         };
         let asked = self.draft.map(|_| self.asked);
         self.edit(SET_LENGTH, |p| {
+            if p.calibration.has_rectangle() {
+                // It counted from the bottom of the rectangle.
+                p.calibration.angle = 0.0;
+            }
             p.calibration.scale = Some(Scale::Line { a, b, length });
             p.calibration.unit = unit.symbol().into();
             if let Some(asked) = asked {
@@ -242,7 +252,7 @@ impl Session {
         self.leave_length();
     }
 
-    fn leave_length(&mut self) {
+    pub(super) fn leave_length(&mut self) {
         self.carried = None;
         self.step = if self.is_done(Step::Object) {
             Step::Graph

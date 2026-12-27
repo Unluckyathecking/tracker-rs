@@ -182,6 +182,12 @@ impl Next {
                 scale: None,
                 // They mean nothing without the line that they were on.
                 marks_between: Vec::new(),
+                // Nor does this without the rectangle that it counts from.
+                angle: if setup.calibration.has_rectangle() {
+                    0.0
+                } else {
+                    setup.calibration.angle
+                },
                 ..setup.calibration.clone()
             };
         }
@@ -197,7 +203,9 @@ impl Next {
             had_scale: old.scale.is_some() || setup.line.is_some(),
             has_line: same_size && setup.line.is_some(),
             same_size,
-            moved_axes: old.origin.is_some() || old.angle != 0.0,
+            moved_axes: old.origin.is_some() || (old.angle != 0.0 && !old.has_rectangle()),
+            has_rectangle: old.has_rectangle(),
+            has_lens: old.lens.bulge != 0.0,
             filmed_at: project.filmed_at,
             lost_speed: setup.filmed_at.is_some() && !same_rate,
         };
@@ -216,12 +224,21 @@ impl Next {
 /// Axes tilted for one camera would turn a level clip, and its curve would still fit.
 const KEPT_AXES: &str = "The axes are from the last clip. Check them on the graph step.";
 
+/// Another phone, or another zoom, bends the picture in another way.
+const KEPT_LENS: &str = "The lens correction is from the last clip. Check it with the camera \
+     correction under Tools, and the axes on the graph step.";
+const LOST_LENS: &str = "It is another size. Correct the lens again too.";
+const LOST_RECTANGLE: &str = "Place the rectangle again with the camera correction under Tools.";
+
 /// What came along, and what could not.
 struct Taken {
     had_scale: bool,
     has_line: bool,
     same_size: bool,
     moved_axes: bool,
+    has_rectangle: bool,
+    /// Whether the lens was corrected.
+    has_lens: bool,
     filmed_at: Option<f64>,
     lost_speed: bool,
 }
@@ -236,6 +253,11 @@ impl Taken {
         } else {
             self.of_the_rest()?
         };
+        let hint = match (self.has_lens, self.same_size) {
+            (true, true) => KEPT_LENS,
+            (true, false) => LOST_LENS,
+            (false, _) => hint,
+        };
         Some(Carried {
             title,
             hint,
@@ -245,6 +267,9 @@ impl Taken {
     }
 
     fn others(&self) -> Option<&'static str> {
+        if self.has_lens && self.same_size {
+            return Some(KEPT_LENS);
+        }
         match (self.same_size && self.moved_axes, self.filmed_at.is_some()) {
             (true, true) => Some("The axes and filming speed are from the last clip. Check both."),
             (true, false) => Some(KEPT_AXES),
@@ -275,8 +300,12 @@ impl Taken {
                 format!("Draw the line again. Was this filmed at {rate} frames a second too?")
             }
             None if self.lost_speed => "Draw the line and set slow motion again.".into(),
+            None if self.has_rectangle => "Set the scale again for this clip.".into(),
             None => "Draw the line again for this clip.".into(),
         };
+        if self.has_rectangle {
+            return (title, LOST_RECTANGLE);
+        }
         let hint = match (self.same_size, self.moved_axes) {
             (true, true) => KEPT_AXES,
             (true, false) => "The scale of the last clip cannot be copied.",
@@ -297,6 +326,7 @@ impl Taken {
         let title = match self.filmed_at {
             Some(rate) => format!("Was this filmed at {rate} frames a second too?"),
             None if self.lost_speed => "Set slow motion again for this clip.".into(),
+            None if !self.moved_axes && self.has_lens => "Is this the same camera?".into(),
             None if !self.moved_axes => return None,
             None if self.same_size => "Do the axes still fit?".into(),
             None => "Place the axes again for this clip.".into(),
