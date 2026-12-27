@@ -465,7 +465,9 @@ fn it_can_be_stopped() {
 /// What a word leads to is what Enter takes, so none may lead elsewhere than before.
 #[test]
 fn no_word_is_taken_from_another_tool() {
-    let tools = tracker_app::tools::all();
+    // As the window has them.
+    let mut tools = tracker_app::tools::all();
+    tools.sort_by_key(|tool| tool.name());
     let texts = |name: bool| {
         let text = move |tool: &dyn Plugin| {
             let more = format!("{} {} {}", tool.name(), tool.search(), tool.about());
@@ -482,10 +484,10 @@ fn no_word_is_taken_from_another_tool() {
         first.map(|(key, _)| *key)
     };
     let (_, own) = all.iter().find(|(key, _)| *key == KEY).unwrap();
-    // Nobody looks for "that", which is in the name.
+    // Nobody looks for "the", which is in the name.
     for word in own
         .split(|c: char| !c.is_alphabetic())
-        .filter(|w| w.len() > 2 && *w != "that")
+        .filter(|w| w.len() > 2 && *w != "the")
     {
         let before = leads(word, KEY);
         assert_eq!(leads(word, ""), before.or(Some(KEY)), "{word}");

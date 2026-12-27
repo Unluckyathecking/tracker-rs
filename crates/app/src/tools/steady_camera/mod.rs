@@ -157,7 +157,7 @@ impl Plugin for SteadyCamera {
     }
 
     fn name(&self) -> &'static str {
-        "Camera that moved"
+        "The camera moved"
     }
 
     fn about(&self) -> &'static str {
@@ -165,7 +165,7 @@ impl Plugin for SteadyCamera {
     }
 
     fn search(&self) -> &'static str {
-        // "Relative motion" comes first for some of these. It stands before this one in the list.
+        // "Relative motion" comes first for some of these, as the list goes by name.
         "handheld shake shaking shaky wobble pan tripod steady stabilise stabilize moving \
          background fixed points"
     }
