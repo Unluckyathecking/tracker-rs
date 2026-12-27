@@ -80,6 +80,7 @@ impl Engine for Stuck {
                 end,
                 picture: Yuv::new(2, 2, vec![0; 6]).unwrap(),
                 slid: None,
+                block: None,
             }))
         };
         // The last to come is the first in the list.

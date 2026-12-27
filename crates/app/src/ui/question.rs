@@ -7,7 +7,7 @@ use eframe::egui::{Color32, FontId, TextStyle, Ui, Vec2};
 use tracker_core::follow::TAKEN_BACK;
 
 /// What can be done once the object was lost at once.
-const AFTER_LOSS: &str = "\"Mark by hand\" puts it back. If the circle is wrong, click the \
+const AFTER_LOSS: &str = "\"Mark by hand\" puts it back. If the outline is wrong, click the \
      object, or draw a circle round it to track that.";
 
 const WHICH: &str = "Which circle is the object?";

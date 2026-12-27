@@ -77,6 +77,7 @@ pub fn step(frame: usize, found: Result<Mark, Miss>) -> follow::Step {
         end: FRAMES - 1,
         picture: Yuv::new(2, 2, vec![0; 6]).unwrap(),
         slid: None,
+        block: None,
     }
 }
 

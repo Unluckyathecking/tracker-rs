@@ -38,6 +38,7 @@ fn follow(project: &mut Project, start: usize, places: &[Option<Point>]) {
             end: FRAMES - 1,
             picture: Yuv::new(2, 2, vec![0; 6]).unwrap(),
             slid: None,
+            block: None,
         };
         project.record(0, &step);
     }
