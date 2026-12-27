@@ -28,12 +28,19 @@ use words::words;
 /// Sizes of the words.
 pub const TITLE: f32 = 16.5;
 pub const HINT: f32 = 13.0;
+const SMALL_TITLE: f32 = 14.5;
 
 /// The width of all that belongs to the box for the length.
 const LENGTH_BOX: f32 = 386.0;
 
 /// The words go above the box where they would have less than this beside it.
 const LEAST_WORDS: f32 = 150.0;
+
+/// The most width that the buttons take while an object is marked by hand.
+const MARKING: f32 = 370.0;
+
+/// Beside those the words need this much, or they go below.
+const MARKING_WORDS: f32 = 200.0;
 
 pub fn show(ui: &mut Ui, desk: &mut Desk, screen: &mut Screen, tools: &Toolbox) {
     let p = palette(ui);
@@ -77,6 +84,18 @@ pub fn show(ui: &mut Ui, desk: &mut Desk, screen: &mut Screen, tools: &Toolbox) 
         let least = next.map_or(0.0, |session| question::height(ui, session, screen));
         let keeps_still = asks.is_none_or(question::keeps_still);
         let is_stacked = asks.is_some() && question::is_narrow(ui);
+        // The video may not move from under the next click, whatever the words are then.
+        let marks = has_no_problem && !stopped && desk.session().is_some_and(is_marking);
+        let beside = ui.available_width() - MARKING;
+        let marks_below = marks && (is_small(ui) || beside < MARKING_WORDS);
+        let height = match marks && !marks_below {
+            true => height.max(marking_height(ui, beside, TITLE)),
+            false => height,
+        };
+        let least = match marks_below {
+            true => BIG_BUTTON.y + 1.0 + marking_height(ui, ui.available_width(), SMALL_TITLE),
+            false => least,
+        };
         ui.set_min_height(height.max(least));
         if desk.problem.is_none()
             && let Some(session) = desk.session_mut()
@@ -109,16 +128,15 @@ pub fn show(ui: &mut Ui, desk: &mut Desk, screen: &mut Screen, tools: &Toolbox) 
         // Not all the height there is, or the strip would stay as high as it ever was.
         let mut room = vec2(ui.available_width(), height);
         // Beside the buttons the words would be broken into many lines.
-        let says_below = is_small(ui)
-            && (stopped || !is_stacked)
-            && desk.problem.is_none()
-            && desk
-                .session()
-                .is_some_and(|s| matches!(s.aim(), Aim::Object(_)));
+        let says_below = marks_below
+            || is_small(ui)
+                && (stopped || !is_stacked)
+                && desk.problem.is_none()
+                && desk
+                    .session()
+                    .is_some_and(|s| matches!(s.aim(), Aim::Object(_)));
         if is_stacked || says_below {
-            // "Done" is higher than the others and comes with the first point. The video must
-            // not move from under the next click.
-            let marks = desk.session().is_some_and(is_marking);
+            // "Done" is higher than the others and comes with the first point.
             room.y = match marks {
                 true => BIG_BUTTON.y,
                 false => ui.spacing().interact_size.y,
@@ -209,10 +227,22 @@ fn say(ui: &mut Ui, (title, hint): (String, String), ink: Color32, weak: Color32
     title
 }
 
+/// The height of the longest of the words while an object is marked, on this much width.
+fn marking_height(ui: &Ui, width: f32, title: f32) -> f32 {
+    let high = |text: String, size: f32| {
+        let font = FontId::proportional(size);
+        let text = ui.painter().layout(text, font, Color32::PLACEHOLDER, width);
+        text.size().y.ceil()
+    };
+    let all = words::while_marking().into_iter();
+    all.map(|(first, hint)| high(first, title) + 1.0 + high(hint, HINT))
+        .fold(0.0, f32::max)
+}
+
 /// Over the whole width of a small window.
 fn say_small(ui: &mut Ui, (title, hint): (String, String), ink: Color32, weak: Color32) {
     ui.spacing_mut().item_spacing.y = 1.0;
-    ui.label(RichText::new(title).size(14.5).color(ink));
+    ui.label(RichText::new(title).size(SMALL_TITLE).color(ink));
     if !hint.is_empty() {
         ui.label(RichText::new(hint).size(HINT).color(weak));
     }

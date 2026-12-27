@@ -3,7 +3,7 @@
 #[allow(dead_code, reason = "not every test needs all that a person can do")]
 mod person;
 
-use eframe::egui::Key;
+use eframe::egui::{Key, vec2};
 use person::sample::open_sample;
 use person::{LAPTOP, LAPTOP_AT_200, Person, SMALLEST};
 use tracker_app::native::RULE;
@@ -15,7 +15,8 @@ use tracker_core::geom::Point;
 #[test]
 fn the_video_stays_where_it_is_from_the_first_click_on() {
     let corners = [Point::new(0.0, 0.0), Point::new(640.0, 480.0)];
-    for size in [SMALLEST, LAPTOP_AT_200, LAPTOP] {
+    let others = [vec2(480.0, 700.0), vec2(600.0, 400.0), vec2(800.0, 600.0)];
+    for size in [SMALLEST, LAPTOP_AT_200, LAPTOP].into_iter().chain(others) {
         let mut person = Person::at(size);
         open_sample(&mut person);
         person.drag_on_video(RULE.0, RULE.1);
@@ -32,5 +33,10 @@ fn the_video_stays_where_it_is_from_the_first_click_on() {
             assert_eq!(place(&person), before, "after picture {n} at {size}");
         }
         assert_eq!(person.session().object().marks.len(), 5);
+        // Other words are there in a frame with its point.
+        person.click("Back one frame");
+        person.wait("the picture before", |p| p.window.state().is_up_to_date());
+        assert!(person.sees("Arrow keys move") || person.sees("This frame has its point"));
+        assert_eq!(place(&person), before, "in a frame before at {size}");
     }
 }
