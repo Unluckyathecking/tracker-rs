@@ -2,6 +2,7 @@
 
 mod again;
 mod assumed;
+mod both;
 mod damped_sine;
 mod equations;
 mod exponential;
@@ -18,6 +19,7 @@ mod solve;
 use crate::geom::Measured;
 pub(crate) use again::Curve;
 use assumed::Assumed;
+pub use both::{Common, Neighbours, Pair, Straight, StraightDoubt, StraightError, straight};
 pub(crate) use equations::take_means_out;
 use equations::{Meeting, inverse};
 use nalgebra::{DMatrix, DVector};
