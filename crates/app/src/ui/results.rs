@@ -1,5 +1,6 @@
 //! Under the graph: the best-fit curve, its numbers, and what to be wary of.
 
+use super::is_marking;
 use super::objects;
 use super::remarks::{Headline, say};
 use super::screen::Screen;
@@ -49,7 +50,7 @@ pub fn show(ui: &mut Ui, session: &mut Session, screen: &mut Screen, room: f32, 
     // Unless the strip above the video has room for it.
     let here = match &screen.headline {
         Some(_) => None,
-        None if is_small(ui) => None,
+        None if is_small(ui) && !is_marking(session) => None,
         None => Headline::new(ui, &remarks, open),
     };
     let headline = screen.headline.as_ref().or(here.as_ref());
@@ -125,12 +126,14 @@ fn room_for_detail(ui: &Ui, room: f32, above: f32, is_asked_for: bool) -> f32 {
 /// covers, which is among the details as well.
 pub fn beside_graph(ui: &mut Ui, session: &Session, screen: &Screen) {
     let remarks = match &screen.headline {
-        Some(_) => Vec::new(),
-        None => session.remarks(),
+        None if !is_marking(session) => session.remarks(),
+        _ => Vec::new(),
     };
     let headline = Headline::new(ui, &remarks, screen.detail == Some(true));
     let to_check = to_check::words_beside_graph(ui, session, screen);
-    if headline.is_none() && to_check.is_none() {
+    // While marking, what comes with a new point would move the video from under the next
+    // click. It is told under the graph instead, or after the last click.
+    if headline.is_none() && to_check.is_none() && !is_marking(session) {
         left_out(ui, session);
     }
     if let Some(headline) = headline {

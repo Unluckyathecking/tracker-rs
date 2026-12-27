@@ -9,10 +9,11 @@ pub use length::select_all;
 pub use words::{in_one, named};
 
 use super::asking::is_about;
+use super::is_marking;
 use super::question;
 use super::remarks::Headline;
 use super::screen::Screen;
-use super::theme::{is_short, is_small, palette};
+use super::theme::{BIG_BUTTON, is_short, is_small, palette};
 use super::toolbox::Toolbox;
 use super::widgets::{fits, main_button};
 use crate::model::{Aim, Desk, Session};
@@ -104,7 +105,13 @@ pub fn show(ui: &mut Ui, desk: &mut Desk, screen: &mut Screen, tools: &Toolbox) 
                 .session()
                 .is_some_and(|s| matches!(s.aim(), Aim::Object(_)));
         if is_stacked || says_below {
-            room.y = ui.spacing().interact_size.y;
+            // "Done" is higher than the others and comes with the first point. The video must
+            // not move from under the next click.
+            let marks = desk.session().is_some_and(is_marking);
+            room.y = match marks {
+                true => BIG_BUTTON.y,
+                false => ui.spacing().interact_size.y,
+            };
             ui.spacing_mut().item_spacing.y = 1.0;
         }
         let open = screen.detail == Some(true);
