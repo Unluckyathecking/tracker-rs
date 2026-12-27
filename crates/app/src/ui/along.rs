@@ -7,7 +7,7 @@ use super::chart;
 use crate::model::tidy_unit;
 use egui_plot::{AxisHints, GridInput, GridMark, Plot};
 use std::ops::RangeInclusive;
-use tracker_core::notation::{self, Decimal, Turn};
+use tracker_core::notation::{self, Decimal, Turn, written};
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Along {
@@ -48,14 +48,16 @@ impl Along {
         format!("{name} ({})", self.unit())
     }
 
-    fn shown(&self, value: f64) -> f64 {
+    /// This value in the unit on show.
+    pub fn shown(&self, value: f64) -> f64 {
         match self.tens {
             0 => self.turn.value(value),
             tens => self.turn.value(value) / 10f64.powi(tens),
         }
     }
 
-    fn back(&self, shown: f64) -> f64 {
+    /// What a number in the unit on show stands for.
+    pub fn back(&self, shown: f64) -> f64 {
         match self.tens {
             0 => self.turn.back(shown),
             tens => self.turn.back(shown * 10f64.powi(tens)),
@@ -80,21 +82,40 @@ impl Along {
         chart::steps(self.shown(least)).map(|step| self.back(step))
     }
 
+    /// What is seen of an axis, in the unit on show.
+    pub fn seen(&self, seen: GridInput) -> GridInput {
+        GridInput {
+            bounds: (self.shown(seen.bounds.0), self.shown(seen.bounds.1)),
+            base_step_size: self.shown(seen.base_step_size),
+        }
+    }
+
     /// The lines that `marks` finds, as if the graph were drawn in the unit on show.
     pub fn marks(
         &self,
         seen: GridInput,
         marks: impl FnOnce(GridInput) -> Vec<GridMark>,
     ) -> Vec<GridMark> {
-        let marks = marks(GridInput {
-            bounds: (self.shown(seen.bounds.0), self.shown(seen.bounds.1)),
-            base_step_size: self.shown(seen.base_step_size),
-        });
+        let marks = marks(self.seen(seen));
         let back = |mark: GridMark| GridMark {
             value: self.back(mark.value),
             step_size: self.back(mark.step_size),
         };
         marks.into_iter().map(back).collect()
+    }
+
+    /// The end of an axis for a box to type in, with as many decimals, or with all that it has.
+    pub fn end(&self, end: f64, places: Option<usize>) -> String {
+        let shown = self.shown(end);
+        written(&match places {
+            Some(places) => format!("{shown:.places$}"),
+            None if self.turn.is_none() => end.to_string(),
+            // Without what is left over from turning it.
+            None => {
+                let short: f64 = format!("{shown:.11e}").parse().unwrap_or(shown);
+                short.to_string()
+            }
+        })
     }
 
     /// Whether the usual numbers of a graph are right as they are.

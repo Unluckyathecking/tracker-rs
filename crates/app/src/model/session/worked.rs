@@ -57,7 +57,8 @@ impl Session {
     /// Work out the graph again if anything changed.
     pub(super) fn work(&mut self) {
         notation::set_units(self.project().units());
-        let of = Some((self.history.revision(), self.object, notation::now()));
+        self.read_limits();
+        let of = Some((self.history.content(), self.object, notation::now()));
         if self.worked.of == of {
             return;
         }

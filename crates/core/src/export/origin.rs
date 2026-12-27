@@ -67,6 +67,10 @@ fn scale(project: &Project) -> String {
 fn frame_rate(project: &Project) -> String {
     let rate = written(&((100.0 * project.clip.rate).round() / 100.0).to_string());
     match project.filmed_at {
+        Some(taken) if project.pictures.is_some() => {
+            let between = rounded(1.0 / taken);
+            format!("{taken} pictures a second, or one every {between} s, as typed by the user")
+        }
         _ if project.clip.rate <= 0.0 => String::new(),
         Some(filmed) => {
             let filmed = written(&filmed.to_string());
@@ -74,6 +78,11 @@ fn frame_rate(project: &Project) -> String {
         }
         None => format!("{rate} frames a second"),
     }
+}
+
+/// To six digits, wherever they begin.
+fn rounded(value: f64) -> f64 {
+    format!("{value:.5e}").parse().unwrap_or(value)
 }
 
 #[cfg(test)]

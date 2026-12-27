@@ -222,8 +222,21 @@ impl Session {
         let (Some((_, Ok(fit))), Some((from, to))) = (self.fit(), self.fitted_stretch()) else {
             return Vec::new();
         };
-        (0..=PIECES)
-            .map(|i| from + (to - from) * i as f64 / PIECES as f64)
+        let pieces = |from: f64, to: f64| {
+            (0..=PIECES).map(move |i| from + (to - from) * i as f64 / PIECES as f64)
+        };
+        let mut times: Vec<f64> = pieces(from, to).collect();
+        if let Some([low, high]) = self.limits().x {
+            // Or it would have corners from close by.
+            let seen = (low.max(from), high.min(to));
+            if seen.0 < seen.1 {
+                times.extend(pieces(seen.0, seen.1));
+                times.sort_by(f64::total_cmp);
+                times.dedup();
+            }
+        }
+        let times = times.into_iter();
+        times
             .map(|t| [t, derivative(fit, self.kind(), t, 1e-3 * (to - from))])
             .collect()
     }

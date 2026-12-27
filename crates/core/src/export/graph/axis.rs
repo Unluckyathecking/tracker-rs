@@ -41,6 +41,22 @@ impl Axis {
         axes.find(|axis| axis.ticks.len() <= 3 || fit(&axis.ticks))
     }
 
+    /// An axis that ends exactly here, with numbers only between its ends.
+    pub fn between(
+        [low, high]: [f64; 2],
+        style: Style,
+        fit: impl Fn(&[Tick]) -> bool,
+    ) -> Option<Self> {
+        if !(low < high && low.is_finite() && high.is_finite()) {
+            return None;
+        }
+        let mut axis = Self::new(low, high, style, fit)?;
+        let slack = 1e-9 * (high - low);
+        axis.ticks
+            .retain(|tick| (low - slack..=high + slack).contains(&tick.at));
+        Some(Self { low, high, ..axis })
+    }
+
     fn with_steps(low: f64, high: f64, most: i64, style: Style) -> Self {
         let mut place = ((high - low) / most as f64).log10().floor() as i32;
         let mut digit = 1;
@@ -185,6 +201,35 @@ mod tests {
         );
         let never = Axis::new(0.0, 10.0, Style::default(), |_| false).unwrap();
         assert!(never.ticks.len() <= 3);
+    }
+
+    #[test]
+    fn an_axis_with_limits_ends_there_and_has_numbers_inside() {
+        for ends in [
+            [0.03, 0.97],
+            [-2.5, 2.5],
+            [9.81, 9.812],
+            [0.0, 1.0],
+            [-7e6, -1e6],
+        ] {
+            let axis = Axis::between(ends, Style::default(), |_| true).unwrap();
+            assert_eq!([axis.low, axis.high], ends);
+            assert!((2..=10).contains(&axis.ticks.len()), "{ends:?}");
+            let along = axis.ticks.iter().map(|tick| axis.along(tick.at));
+            assert!(
+                along
+                    .into_iter()
+                    .all(|at| (-1e-8..=1.0 + 1e-8).contains(&at))
+            );
+        }
+        for ends in [
+            [1.0, 1.0],
+            [2.0, 1.0],
+            [f64::NAN, 1.0],
+            [0.0, f64::INFINITY],
+        ] {
+            assert!(Axis::between(ends, Style::default(), |_| true).is_none());
+        }
     }
 
     #[test]

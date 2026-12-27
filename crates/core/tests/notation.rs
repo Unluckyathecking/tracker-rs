@@ -224,3 +224,33 @@ fn units_are_kept_with_the_project_and_damage_does_no_harm() {
         project = self::project();
     }
 }
+
+/// The ends of the axes are kept in seconds, like all the rest, and turned to be drawn.
+#[test]
+fn a_picture_with_limits_shows_the_same_part_in_other_units() {
+    let project = project();
+    let analysis = project.analyse(&project.objects[0]).unwrap();
+    let subject = Subject {
+        name: "ball",
+        analysis: &analysis,
+        look: 0,
+    };
+    let drawn = || {
+        let style = notation::now().style;
+        let mut picture = Picture::of_motion(&[(0, subject)], Quantity::Y, style.decimal).unwrap();
+        picture.limits = [Some([0.1, 0.5]), None];
+        String::from_utf8((PICTURES[1].write)(&picture).unwrap()).unwrap()
+    };
+    let usual = drawn();
+    let chosen = Notation {
+        units: units(Time::Milliseconds),
+        ..Notation::default()
+    };
+    let turned = notation::within(chosen, drawn);
+    let note = "10 of 25 points are in view";
+    assert!(usual.contains(note) && turned.contains(note), "{turned}");
+    assert!(
+        usual.contains(">0.3<") && turned.contains(">300<"),
+        "{turned}"
+    );
+}

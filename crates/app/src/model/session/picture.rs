@@ -17,6 +17,7 @@ impl Session {
     }
 
     /// The graph with the objects that are not hidden, and with the curve or without it.
+    /// It has the limits of the graph on show, as people save what they see.
     pub fn picture(&self, with_curve: bool) -> Result<Picture, String> {
         if !self.has_graph() {
             return Err(self.too_few_points().into());
@@ -39,7 +40,12 @@ impl Session {
         });
         let subjects: Vec<_> = subjects.collect();
         let quantity = quantity(self.kind(), self.way());
+        let limits = self.limits();
         let drawn = Picture::of_motion(&subjects, quantity, notation::now().style.decimal);
+        let drawn = drawn.map(|mut picture| {
+            picture.limits = [limits.x, limits.y];
+            picture
+        });
         let drawn = match (self.curve_chosen(), self.fit()) {
             (Some(choice), Some((_, Ok(fit)))) if with_curve => drawn.and_then(|picture| {
                 let of = (self.analysis(), choice, quantity);

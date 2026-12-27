@@ -396,3 +396,63 @@ fn a_slider_takes_a_comma_and_says_what_it_cannot_read() {
         assert!(person.sees("Type a number"), "at {size}");
     }
 }
+
+/// Going to a time and the ends of an axis are typed as they are shown, and kept as they were
+/// before anybody chose anything.
+#[test]
+fn the_clock_and_the_ends_of_an_axis_are_typed_as_they_are_shown() {
+    let _usual = AsUsual;
+    for size in SIZES {
+        notation::set(Notation::default());
+        let mut person = Person::at(size);
+        graph_the_sample(&mut person);
+        person.press(Key::Home);
+        let clock = person.session().clock(30);
+        assert!(clock.ends_with(" s") && clock.contains('.'), "{clock}");
+        open(&mut person);
+        choose(&mut person, "Times in", "ms");
+        choose(&mut person, "Decimals with", "comma: 9,81");
+        person.press(Key::Escape);
+        assert!(person.session().clock(30).ends_with(" ms"));
+
+        person.click("Playing, steps and picture size");
+        let time = person.session().clock(30).replace(" ms", "");
+        fill(&mut person, "Time to go to, in ms", &time);
+        assert_eq!(person.session().frame(), 30, "{time} at {size}");
+
+        person.click("Zoom and limits of the axes");
+        assert!(person.sees("Time (ms)"), "at {size}");
+        fill(&mut person, "Time from", "100,5");
+        fill(&mut person, "Time to", "300");
+        let x = person.session().limits().x.unwrap();
+        let is_near = (x[0] - 0.1005).abs() < 1e-12 && (x[1] - 0.3).abs() < 1e-12;
+        assert!(is_near, "{x:?} at {size}");
+        assert_eq!(value(&person, "Time from"), "100,5");
+        assert_eq!(value(&person, "Time to"), "300");
+        fill(&mut person, "Time to", "1.234");
+        assert!(person.sees("1.234 could mean 1234 or 1,234"), "at {size}");
+        assert_eq!(person.session().limits().x, Some(x));
+        fill(&mut person, "Time to", "300");
+
+        // In seconds again, the same part of the graph is on show.
+        person.press(Key::Escape);
+        open(&mut person);
+        choose(&mut person, "Times in", "s");
+        person.press(Key::Escape);
+        assert_eq!(person.session().limits().x, Some(x));
+        person.click("Zoom and limits of the axes");
+        assert_eq!(value(&person, "Time from"), "0,1005");
+    }
+}
+
+fn fill(person: &mut Person<'_>, name: &str, text: &str) {
+    person.click(name);
+    person.press_with(Modifiers::COMMAND, Key::A);
+    person.type_text(text);
+    person.press(Key::Enter);
+}
+
+fn value(person: &Person<'_>, name: &str) -> String {
+    let node = person.window.get_by_label(name);
+    node.accesskit_node().value().unwrap_or_default()
+}

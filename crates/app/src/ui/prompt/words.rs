@@ -4,6 +4,7 @@ use crate::model::{Aim, Session, Step, Tool, Trouble, advice};
 use crate::ui::objects::short_name;
 use crate::ui::question;
 use crate::ui::screen::Screen;
+use tracker_core::calibration::CalibrationError;
 
 /// What to do now, naming the object if there are several.
 pub fn words(session: &Session, screen: &Screen) -> (String, String) {
@@ -40,10 +41,12 @@ fn plain_words(session: &Session, screen: &Screen) -> (String, String) {
     let own = |title: &str, hint: &str| (title.to_owned(), hint.to_owned());
     if session.is_following() {
         let points = so_far(session.points_used());
-        return (
-            "Tracking".into(),
-            format!("{points} The graph grows as they come in."),
-        );
+        let hint = match session.step_size() {
+            1 => format!("{points} The graph grows as they come in."),
+            // It has to look at the others, or it could lose the object between two steps.
+            n => format!("{points} Every frame is looked at, and one in {n} counts."),
+        };
+        return ("Tracking".into(), hint);
     }
     if session.aim() == Aim::Length
         && screen.first_end.is_none()
@@ -110,10 +113,22 @@ fn plain_words(session: &Session, screen: &Screen) -> (String, String) {
             "This frame is outside the part you use.",
             "Click to go to the nearest frame in it, or move its ends on the tape.",
         ),
+        (Aim::Object(Tool::Mark), _) if !session.would_count(session.frame()) => own(
+            "This frame is between two steps.",
+            "Click to go to the nearest frame that counts, or make the step size smaller.",
+        ),
         (Aim::Object(_), _) if screen.is_blank() => own(
             "This frame has no picture.",
             "Go on to the next one. The graph does not need every frame.",
         ),
+        (Aim::Object(_), _)
+            if session.project().has_times() == Err(CalibrationError::OnePicture) =>
+        {
+            own(
+                "Measure lengths and angles with Tools.",
+                "One picture shows no motion, so there is nothing to track.",
+            )
+        }
         (Aim::Outline | Aim::Circle, _) => question::words(session, screen),
         (Aim::Object(Tool::Follow), _) if session.is_looking() => {
             own("Looking at what you clicked.", "")
@@ -123,6 +138,10 @@ fn plain_words(session: &Session, screen: &Screen) -> (String, String) {
         (Aim::Object(Tool::Follow), _) if session.is_stuck() => {
             own("Click the object to track it.", STUCK)
         }
+        (Aim::Object(Tool::Follow), _) if !session.would_count(session.frame()) => own(
+            "Click the object to track it from this frame on.",
+            "This frame is between two steps, so the graph goes on at the next one that counts.",
+        ),
         (Aim::Object(Tool::Follow), _) if session.is_done(Step::Object) => own(
             "Click the object to track it from this frame on.",
             "Points before this frame are kept.",
@@ -131,6 +150,18 @@ fn plain_words(session: &Session, screen: &Screen) -> (String, String) {
             "Click the object to track it.",
             "Wrong circle? Drag from the object's middle to its edge.",
         ),
+        (Aim::Nothing | Aim::InHand, _) if session.project().has_times().is_err() => {
+            match session.clip.last() {
+                0 => own(
+                    "One picture shows no motion.",
+                    "Measure lengths and angles with Tools.",
+                ),
+                _ => own(
+                    "Set the times of the pictures.",
+                    "There is no graph and no speed until then.",
+                ),
+            }
+        }
         (Aim::Nothing | Aim::InHand, _) => {
             own("Here is your graph.", "Click a point to see that moment.")
         }

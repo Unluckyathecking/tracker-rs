@@ -84,6 +84,12 @@ impl Unit {
         let turned = format!("{length}e{}", into.places() - self.places());
         turned.parse().ok().filter(|length| SAVED.contains(length))
     }
+
+    /// The same for a place on an axis, which can also be zero or less.
+    pub fn turn_any(self, place: f64, into: Self) -> Option<f64> {
+        let turned = format!("{place}e{}", into.places() - self.places());
+        turned.parse().ok()
+    }
 }
 
 /// The number in a length as it was typed.
@@ -94,7 +100,7 @@ pub fn without_unit(text: &str) -> &str {
 const EXAMPLE: &str = "Type a length above zero, such as 30 cm.";
 
 /// Whether the comma could mark thousands or decimals, as in `1,000`.
-fn is_ambiguous(number: &str) -> bool {
+pub(super) fn is_ambiguous(number: &str) -> bool {
     number.split_once(',').is_some_and(|(whole, rest)| {
         whole != "0" && rest.len() == 3 && rest.chars().all(|c| c.is_ascii_digit())
     })

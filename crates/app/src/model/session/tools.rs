@@ -5,12 +5,14 @@ use super::{Estimates, Session};
 use crate::model::{Answer, Job, Work};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
+use std::collections::BTreeMap;
 use tracker_core::export;
 use tracker_core::notation;
 use tracker_core::table::{Cells, Column, Table};
+use tracker_core::trail::Trail;
 
 /// Said if a tool tries to change something while points are arriving.
-const WAIT: &str = "Wait until tracking has finished, or stop it first.";
+pub(super) const WAIT: &str = "Wait until tracking has finished, or stop it first.";
 
 /// What the tools have going, apart from what the project keeps.
 #[derive(Clone, Debug, Default)]
@@ -22,6 +24,8 @@ pub(super) struct Tools {
     frames: Vec<usize>,
     /// What the tools worked out where nothing was measured.
     pub(super) estimates: Vec<Estimates>,
+    /// How to draw the objects with these numbers.
+    pub(super) trails: BTreeMap<u32, Trail>,
     /// Whose work is being done in the background.
     working: Option<&'static str>,
     answers: Vec<(&'static str, Result<Answer, String>)>,
@@ -49,10 +53,11 @@ impl Session {
         self.tools.in_hand = None;
     }
 
-    /// Changes whenever the project does, or the way in which numbers are written.
+    /// Changes whenever the project does, or the way in which numbers are written. The limits
+    /// of the graphs change no number.
     pub fn revision(&self) -> u64 {
         // No project is changed so often that the two could meet.
-        self.history.revision() ^ (notation::now().style.number() << 56)
+        self.history.content() ^ (notation::now().style.number() << 56)
     }
 
     /// What a tool has saved in the project, or its default. It comes from a file, so

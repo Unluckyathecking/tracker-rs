@@ -1,5 +1,6 @@
 //! All that one picture of a graph shows, whatever kind of file it becomes.
 
+use super::axis::Axis;
 use super::fitted::turn_all;
 use super::marks::Shape;
 use super::{FitValue, Graph, GraphError, Point, curve, points, unchecked};
@@ -19,6 +20,10 @@ pub struct Picture {
     pub lines: Vec<NamedLine>,
     /// A part of the graph that something was read from.
     pub part: Option<Part>,
+    /// Where the axis along the bottom and the one up the side end, for those that do not
+    /// show everything. Set them before a curve is added, which is then drawn as finely as
+    /// it needs. The picture says how many points are left out.
+    pub limits: [Option<[f64; 2]>; 2],
     pub(super) across: Side,
     pub(super) up: Side,
     /// Drawn in this order, so the last is on top.
@@ -124,6 +129,7 @@ impl Picture {
             title: graph.title.clone(),
             lines: Vec::new(),
             part: None,
+            limits: [None; 2],
             across: Side::of(columns[0]),
             up: Side::of(columns[1]),
             sets: vec![set],
@@ -178,7 +184,35 @@ impl Picture {
             let values = curve.values.drain(..);
             curve.values = values.map(|value| value.in_units(units)).collect();
         }
+        for (ends, turn) in shown.limits.iter_mut().zip([&x, &y]) {
+            *ends = ends.map(|ends| ends.map(|end| turn.value(end)));
+        }
         Cow::Owned(shown)
+    }
+
+    /// The same with only the points between the ends of the axes, and with a note on how
+    /// many those are.
+    pub(super) fn in_view(&self, x: &Axis, y: &Axis) -> Self {
+        let mut seen = self.clone();
+        let is_in = |axis: &Axis, at: f64| (0.0..=1.0).contains(&axis.along(at));
+        for set in &mut seen.sets {
+            set.points
+                .retain(|p| is_in(x, p.x.value()) && is_in(y, p.y.value()));
+        }
+        let count = |sets: &[Set]| sets.iter().map(|set| set.points.len()).sum::<usize>();
+        let (left, all) = (count(&seen.sets), count(&self.sets));
+        if seen.sets.len() > 1 {
+            // The key would name something that is nowhere to be seen.
+            seen.sets.retain(|set| !set.points.is_empty());
+        }
+        if left < all {
+            let note = format!(
+                "Note: {left} of {all} points are in view. The others are beyond the ends of \
+                 the axes."
+            );
+            seen.about.warnings.insert(0, note);
+        }
+        seen
     }
 }
 

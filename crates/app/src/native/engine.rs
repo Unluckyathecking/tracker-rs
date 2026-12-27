@@ -299,6 +299,14 @@ impl Engine for Native {
                 let path = path.clone();
                 self.open(job, move |opener, stop| opener.file(&path, stop));
             }
+            Job::OpenSeveral(ref paths) => {
+                let paths = paths.clone();
+                self.open(job, move |opener, stop| opener.look_at(&paths, stop));
+            }
+            Job::OpenPictures(ref files) => {
+                let files = files.clone();
+                self.open(job, move |opener, stop| opener.new_pictures(&files, stop));
+            }
             Job::Attach {
                 ref waiting,
                 ref video,
@@ -307,6 +315,10 @@ impl Engine for Native {
                 self.open(job, move |opener, stop| {
                     opener.attach(*waiting, &video, stop)
                 });
+            }
+            Job::AttachSome(ref waiting) => {
+                let waiting = waiting.clone();
+                self.open(job, move |opener, stop| opener.attach_some(*waiting, stop));
             }
             Job::Import {
                 ref file,
@@ -440,6 +452,7 @@ impl Engine for Native {
                     | News::NotOpened(_)
                     | News::VideoMissing(_)
                     | News::VideoWanted(_)
+                    | News::Offered(_)
             ) {
                 self.opening = None;
             }
