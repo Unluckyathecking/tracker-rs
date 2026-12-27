@@ -14,7 +14,7 @@ mod write;
 pub use bounce::{Bounce, MOST_BOUNCES};
 pub(crate) use bounce::{is_inside, part_of};
 pub(crate) use check::cleaned;
-pub use check::{LONGEST, quoted};
+pub use check::{LONGEST, is_unseen, quoted};
 pub use file::ProjectError;
 pub(crate) use file::plain_name;
 pub use noted::Note;

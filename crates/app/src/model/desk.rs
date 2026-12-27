@@ -8,7 +8,7 @@ mod tests;
 use super::session::Next;
 use super::{
     Decision, Engine, Job, LeftBehind, News, NoVideo, Opened, Pictures, Report, Session, Version,
-    Wanted, is_project, name,
+    Wanted, Work, is_project, name,
 };
 use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
@@ -47,6 +47,8 @@ pub enum Request {
     AskForVideo,
     /// Let the user choose the next clip of the same experiment.
     AskForAnother,
+    /// Let the user choose a file with a table for the tool with this key.
+    AskForTable(&'static str),
     AskWhereToSave,
     /// The same, for a copy beside the project's own file.
     AskWhereToSaveCopy,
@@ -68,6 +70,7 @@ impl Request {
             | Self::AskForFolder
             | Self::AskForVideo
             | Self::AskForAnother
+            | Self::AskForTable(_)
             | Self::Quit => false,
         }
     }
@@ -338,6 +341,11 @@ impl Desk {
         }
     }
 
+    /// Do work that somebody outside has for a tool of the open clip.
+    pub fn work_for_tool(&mut self, work: Work) {
+        self.with_session(|session| session.start_work(work));
+    }
+
     pub fn open_sample(&mut self) {
         self.another = None;
         self.leave(Leaving::Sample);
@@ -389,6 +397,8 @@ impl Desk {
                 self.another = Some(next);
                 self.requests.push(Request::AskForAnother);
             }
+            let table = session.take_wanted_table();
+            self.requests.extend(table.map(Request::AskForTable));
         }
         for job in self.jobs.drain(..) {
             engine.start(job);

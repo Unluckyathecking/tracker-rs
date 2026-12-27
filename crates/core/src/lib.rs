@@ -30,6 +30,7 @@ pub mod practicals;
 pub mod predict;
 pub mod project;
 pub mod sequence;
+pub mod sheet;
 pub mod spectrum;
 pub mod stats;
 pub mod synth;

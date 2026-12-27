@@ -10,6 +10,7 @@
 //! None of that holds for the points of a followed object, whose errors go together. Fit
 //! those with [`fit_points`], which also looks for starting values.
 
+mod pairs;
 mod points;
 mod search;
 mod start;
@@ -19,6 +20,7 @@ use crate::expr::{Expr, ExprError, Powers, unknown_names};
 use crate::fit::Datum;
 use crate::geom::{Measured, small_sample_widening};
 use nalgebra::{DMatrix, DVector};
+pub use pairs::{PairsDoubt, PairsError, PairsFit, Sought, fit_pairs};
 pub use points::{Points, PointsFit, fit_points};
 use search::{Place, settle_with_care};
 use thiserror::Error;

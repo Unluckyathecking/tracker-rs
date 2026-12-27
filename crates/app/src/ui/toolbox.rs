@@ -2,7 +2,7 @@
 
 use super::canvas::Canvas;
 use super::on_graph::{GraphCanvas, dragged};
-use super::plugin::{CallBack, GraphLine, Plugin, Touch};
+use super::plugin::{CallBack, GraphLine, Pasted, Plugin, Touch};
 use super::screen::Screen;
 use super::theme::{is_short, palette};
 use super::view::View;
@@ -129,6 +129,15 @@ impl Toolbox {
         let key = session.in_hand();
         for tool in self.tools.iter_mut().filter(|t| key == Some(t.key())) {
             tool.touch(session, touch);
+        }
+    }
+
+    pub fn paste(&mut self, session: &mut Session, text: &str, is_typing: bool) -> Pasted {
+        let key = session.in_hand();
+        let tool = self.tools.iter_mut().find(|tool| key == Some(tool.key()));
+        match tool.filter(|tool| tool.why_not(session).is_none()) {
+            Some(tool) => tool.paste(session, text, is_typing),
+            None => Pasted::Usual,
         }
     }
 
@@ -446,6 +455,36 @@ mod tests {
             assert!(found(search), "{search}");
         }
         assert!(!found("tape xyzzy"));
+    }
+
+    /// Whoever looks for another tool by one of its words must still get that one.
+    #[test]
+    fn the_tool_for_other_data_takes_no_word_that_led_elsewhere() {
+        const NAME: &str = "Your own data";
+        let toolbox = Toolbox::new(crate::tools::all);
+        let first = |search: &str| found(&toolbox.tools, search)[0].name();
+        let before = |search: &str| {
+            let mut found = found(&toolbox.tools, search).into_iter();
+            found
+                .find(|tool| tool.name() != NAME)
+                .map(|tool| tool.name())
+        };
+        let others = toolbox.tools.iter().filter(|tool| tool.name() != NAME);
+        let words = others.map(|tool| format!("{} {}", tool.name(), tool.search()));
+        let words = words.collect::<Vec<_>>().join(" ").to_lowercase();
+        let mut count = 0;
+        for word in words.split_whitespace() {
+            assert_eq!(Some(first(word)), before(word), "{word}");
+            count += 1;
+        }
+        assert!(count > 200, "{count}");
+        for word in [
+            "csv", "excel", "import", "sensor", "logger", "paste", "own data",
+        ] {
+            assert_eq!(first(word), NAME, "{word}");
+        }
+        // Enter takes the next one if the first cannot be used.
+        assert_eq!(found(&toolbox.tools, "own curve").len(), 1);
     }
 
     #[test]

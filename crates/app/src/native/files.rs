@@ -1,10 +1,12 @@
 //! File dialogs, without holding up the window.
 
-use crate::model::{Desk, Request};
+use crate::model::{Desk, Request, TableFile, Work};
 use crate::{NAME, PROJECT_ENDING};
 use eframe::egui::Context;
 use rfd::{AsyncFileDialog, FileHandle};
-use std::path::PathBuf;
+use std::fs::File;
+use std::io::Read;
+use std::path::{Path, PathBuf};
 use std::pin::pin;
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, Sender, channel};
@@ -12,6 +14,7 @@ use std::task::{Poll, Wake};
 use std::thread::{self, Thread};
 use tracker_core::export::{Format, PictureFormat};
 use tracker_core::import;
+use tracker_core::sheet::MOST_BYTES;
 use tracker_core::video::PICTURES;
 
 /// Videos that the core reads.
@@ -19,6 +22,9 @@ const VIDEOS: [&str; 14] = [
     "mp4", "mov", "m4v", "mkv", "webm", "avi", "mpg", "mpeg", "mts", "wmv", "flv", "ogv", "gif",
     "3gp",
 ];
+
+/// Text with columns, as spreadsheets and loggers write it.
+const TABLES: [&str; 5] = ["csv", "tsv", "txt", "dat", "tab"];
 
 /// Something asked in a dialog of the system.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -48,6 +54,11 @@ impl Question {
             Request::AskWhatToOpen | Request::AskForFolder => desk.open_files(paths),
             Request::AskForVideo => desk.open_file(path),
             Request::AskForAnother => desk.open_others(paths),
+            // The tool that asked went with its clip.
+            Request::AskForTable(_) if self.clip != desk.opened() => {}
+            Request::AskForTable(tool) => {
+                desk.work_for_tool(Work::new(tool, move |_, _| Ok(table_in(&path))));
+            }
             Request::AskWhereToSave | Request::AskWhereToSaveCopy => {
                 save(desk, path, PROJECT_ENDING, Desk::save_to)
             }
@@ -118,6 +129,10 @@ impl Dialogs {
             Request::AskForFolder => {
                 self.wait(question, dialog.pick_folder(), ctx);
             }
+            Request::AskForTable(_) => {
+                let dialog = dialog.add_filter("Tables (.csv, .tsv, .txt)", &TABLES);
+                self.wait(question, dialog.pick_file(), ctx);
+            }
             Request::AskWhereToSave | Request::AskWhereToSaveCopy => {
                 let dialog = dialog
                     .add_filter(format!("{NAME} project"), &[PROJECT_ENDING])
@@ -179,6 +194,18 @@ impl Dialogs {
             question.answer(desk, paths);
         }
     }
+}
+
+fn table_in(path: &Path) -> TableFile {
+    // One byte more shows that it is too long, however long it is.
+    let most = MOST_BYTES as u64 + 1;
+    let mut bytes = Vec::new();
+    let read = File::open(path).and_then(|file| file.take(most).read_to_end(&mut bytes));
+    let name = path.file_name().unwrap_or_default().to_string_lossy();
+    TableFile(match read {
+        Ok(_) => Ok(bytes),
+        Err(why) => Err(format!("{name} could not be read: {why}.")),
+    })
 }
 
 /// Which files to offer.

@@ -161,7 +161,7 @@ pub(crate) fn cleaned(text: &str) -> String {
 /// Some that cannot be seen are part of how people write, and stay. Persian, Hindi
 /// and emoji need joiners, brackets in Arabic and Hebrew need a mark beside them,
 /// and the flag of Scotland is spelled in invisible letters.
-fn is_unseen(c: char) -> bool {
+pub fn is_unseen(c: char) -> bool {
     c.is_control()
         || matches!(
             c,

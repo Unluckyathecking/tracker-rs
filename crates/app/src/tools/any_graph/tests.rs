@@ -1,9 +1,9 @@
 //! Which points and numbers are on show, without a window.
 
-use super::model::{Point, unit_of_gradient};
+use super::model::Point;
 use super::*;
 use crate::model::testing::{opened, tracked};
-use crate::model::{Estimated, Estimates};
+use crate::model::{Estimated, Estimates, unit_of_powers};
 use tracker_core::analysis::Quantity;
 use tracker_core::calibration::Scale;
 use tracker_core::geom::{Measured, Point as Place};
@@ -256,7 +256,11 @@ fn the_unit_of_a_gradient_is_one_over_the_other() {
         ("", "J/kg", "1/(J/kg)"),
         ("m⁹⁹⁹⁹⁹⁹⁹⁹⁹⁹⁹", "s", "(m⁹⁹⁹⁹⁹⁹⁹⁹⁹⁹⁹)/(s)"),
     ] {
-        assert_eq!(unit_of_gradient(up, across), unit, "{up} over {across}");
+        assert_eq!(
+            unit_of_powers(up, across, [1, -1]),
+            unit,
+            "{up} over {across}"
+        );
     }
 }
 

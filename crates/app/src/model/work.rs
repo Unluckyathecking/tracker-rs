@@ -9,6 +9,12 @@ use tracker_core::video::Video;
 /// `answer.downcast_ref::<Found>()`.
 pub type Answer = Arc<dyn Any + Send + Sync>;
 
+/// The bytes of a file that [`Session::ask_for_table`](super::Session::ask_for_table) asked
+/// for, or why it could not be read. No more of a large one than its reader has to see to
+/// refuse it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TableFile(pub Result<Vec<u8>, String>);
+
 type Run = dyn Fn(&Video, &dyn Fn() -> bool) -> Result<Answer, String> + Send + Sync;
 
 /// Something to do with the open clip, away from the thread that draws.
