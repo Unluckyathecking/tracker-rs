@@ -12,6 +12,8 @@ pub struct Place {
     pub frame: usize,
     /// The error is the point's own, without that of the scale.
     pub sample: Sample,
+    /// How far off a click can be here, in metres.
+    pub click: f64,
     pub is_followed: bool,
     /// Places with the same number share the error of one click.
     pub run: Option<u32>,
@@ -46,6 +48,7 @@ pub fn places(
                     yy: cov.yy * square,
                 },
             },
+            click: mapping.covariance(mark.pixel, click).sigma_max() * metres,
             is_followed: mark.run.is_some(),
             run: row.run,
         })

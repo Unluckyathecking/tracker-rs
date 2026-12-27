@@ -8,6 +8,12 @@ pub const MOMENTUM: &str = "kg m s⁻¹";
 pub const ENERGY: &str = "J";
 pub const CROWDED: &str =
     "This clip has more than two objects. The first two with points are used.";
+pub const REFUSED: &str = "A mass that you typed cannot be read, so there is no result yet. Put it \
+    right here.";
+pub const SIGN: &str = "A minus sign means the other way along the axis. The difference is after \
+    minus before.";
+pub const OTHER_TOOL: &str = "The tool \"Collision\" keeps masses, objects and frames of its own, \
+    so it can show other numbers for this clip.";
 pub const EXACT: &str = "A mass without a ± is taken as exact, so the ± here leaves out how well \
     you weighed it.";
 pub const HAND: &str = "Mark it by hand";

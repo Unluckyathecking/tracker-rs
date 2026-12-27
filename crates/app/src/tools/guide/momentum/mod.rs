@@ -13,7 +13,7 @@ use std::cell::RefCell;
 use std::rc::Rc;
 use tracker_core::geom::Measured;
 use tracker_core::practicals::momentum::{
-    Answer, EQUATION, FILM, HOW, Meeting, NAME, Outcome, REASONS, Sides,
+    Answer, EQUATION, FILM, HOW, Meeting, Moment, NAME, Outcome, REASONS, Sides,
 };
 use tracker_core::practicals::{FILM as ALWAYS, Kind};
 
@@ -63,7 +63,13 @@ impl Typed {
         let own = super::model::Guide::of(session)?.momentum;
         let before = mass(session, &own, &object);
         let text = self.text.trim();
-        let read = |example| super::model::read(Kind::Mass, text, example);
+        let read = |example| {
+            // Without it 200 could be grams for one and kilograms for the other.
+            if text.ends_with(|c: char| c.is_ascii_digit()) {
+                return Err(format!("Type the unit too, such as {example}."));
+            }
+            super::model::read(Kind::Mass, text, example)
+        };
         let after = match (self.is_half, before) {
             (false, _) if text.is_empty() => None,
             (false, before) => {
@@ -137,9 +143,15 @@ impl Colliding {
         self.sent = self.sent.or_else(|| self.now(session).next());
     }
 
+    /// Whether a mass that was typed cannot be read. The one before it is not the right one.
+    fn is_refused(&self) -> bool {
+        self.typed.iter().any(|typed| typed.refused.is_some())
+    }
+
     pub fn hint(&self, session: &Session) -> String {
         let now = self.now(session);
-        let Some(stage) = now.next() else {
+        let refused = self.is_refused().then_some(Stage::Masses);
+        let Some(stage) = now.next().or(refused) else {
             return "All steps are done. Read what stands beside the result too.".into();
         };
         let place = now.steps.iter().position(|(s, _)| *s == stage);
@@ -171,7 +183,11 @@ impl Colliding {
             small(ui, words::CROWDED);
         }
         let is_whole = now.next().is_none();
-        if is_whole {
+        let is_refused = self.is_refused();
+        if is_whole && is_refused {
+            ui.label(RichText::new(words::REFUSED).color(palette(ui).on_alert));
+            self.masses(ui, session, &now);
+        } else if is_whole {
             result(ui, session, &now);
         }
         self.steps(ui, session, &now);
@@ -180,7 +196,9 @@ impl Colliding {
         }
         if is_whole {
             self.moment(ui, session, &now);
-            self.masses(ui, session, &now);
+            if !is_refused {
+                self.masses(ui, session, &now);
+            }
             how(ui, session, &now);
         }
         if session.revision() != before {
@@ -240,12 +258,19 @@ impl Colliding {
                 }
                 ui.label(words::task(stage));
                 self.moment(ui, session, now);
-                ui.label("If there are too few points, mark more.");
                 for (object, _) in &now.pair {
-                    let name = format!("Mark more of {}", object.name);
-                    if ui.button(name).clicked() {
+                    let Some(frame) = now.to_mark(session, object.place) else {
+                        continue;
+                    };
+                    let button = ui.button(format!("Mark more of {}", object.name));
+                    let hint = "Goes to where points are missing. Click its middle in each frame \
+                                that comes up.";
+                    if button.on_hover_text(hint).clicked() {
                         self.sent = Some(stage);
-                        mark_on(session, object.place);
+                        session.choose_object(object.place);
+                        session.go_to(Step::Object);
+                        session.show(frame);
+                        session.use_tool(Some(Tool::Mark));
                     }
                 }
             }
@@ -373,35 +398,41 @@ impl Colliding {
             if ui.button("Show the collision").clicked() {
                 let [last, first] = sides.gap();
                 session.pause();
-                session.show(now.own.touch.unwrap_or(last.midpoint(first)));
+                session.show(now.moment.touch.unwrap_or(last.midpoint(first)));
             }
         }
         let frame = session.frame();
         let hint = "Use this if the moment that was found is wrong.";
         if ui.button(words::TOUCH).on_hover_text(hint).clicked() {
-            self.change(session, |own| {
-                own.touch = Some(frame);
-                own.apart = 0;
-            });
+            let touch = Some(frame);
+            self.change(session, now, Moment { touch, apart: 0 });
         }
         if meeting.sides.is_ok() {
             let button = ui.add_enabled(meeting.has_more, Button::new(words::APART));
             let hint = "Use this if they still touch in a frame that is used.";
             if button.on_hover_text(hint).clicked() {
-                self.change(session, |own| own.apart += 1);
+                let apart = now.moment.apart + 1;
+                self.change(
+                    session,
+                    now,
+                    Moment {
+                        apart,
+                        ..now.moment
+                    },
+                );
             }
         }
-        let is_own = now.own.touch.is_some() || now.own.apart > 0;
+        let is_own = now.moment != Moment::default();
         if is_own && ui.button(words::FIND).clicked() {
-            self.change(session, |own| {
-                own.touch = None;
-                own.apart = 0;
-            });
+            self.change(session, now, Moment::default());
         }
     }
 
-    fn change(&mut self, session: &mut Session, change: impl FnOnce(&mut Own)) {
-        self.problem = Own::change(session, "moment of the collision", change).err();
+    fn change(&mut self, session: &mut Session, now: &Now, to: Moment) {
+        if let Some(pair) = now.numbers() {
+            let change = |own: &mut Own| own.set_moment(pair, to);
+            self.problem = Own::change(session, "moment of the collision", change).err();
+        }
     }
 }
 
@@ -412,8 +443,12 @@ fn frames(count: usize) -> String {
 }
 
 fn between(session: &Session, sides: &Sides) -> String {
-    let [last, first] = sides.gap().map(|frame| session.clock(frame));
-    format!("They touch between {last} and {first}. Nothing between is used.")
+    let [from, last] = sides.before.map(|frame| session.clock(frame));
+    let [first, to] = sides.after.map(|frame| session.clock(frame));
+    format!(
+        "They touch between {last} and {first}. Used are the points from {from} to {last}, and \
+         from {first} to {to}."
+    )
 }
 
 /// Go on by hand after the last point of an object.
@@ -460,6 +495,9 @@ fn result(ui: &mut Ui, session: &mut Session, now: &Now) {
         ui.label(RichText::new(doubt).color(alert));
     }
     numbers(ui, outcome);
+    for note in &meeting.notes {
+        small(ui, note);
+    }
     small(ui, outcome.both_ways().unwrap_or_default());
     small(ui, session.left_out().unwrap_or_default());
     let is_exact = |(object, _): &(Listed, usize)| {
@@ -508,6 +546,7 @@ fn numbers(ui: &mut Ui, outcome: &Outcome) {
     let collision = &outcome.collision;
     let (before, after) = (&collision.before.total, &collision.after.total);
     let change = &collision.momentum_change;
+    small(ui, words::SIGN);
     let along = [
         ("x", before.momentum.x, after.momentum.x, change.x),
         ("y", before.momentum.y, after.momentum.y, change.y),
@@ -547,6 +586,7 @@ fn how(ui: &mut Ui, session: &Session, now: &Now) {
         .show(ui, |ui| {
             ui.label(RichText::new(EQUATION).strong());
             small(ui, HOW);
+            small(ui, words::OTHER_TOOL);
             if !is_followed {
                 small(ui, &session.analysis().beyond_uncertainties());
             }

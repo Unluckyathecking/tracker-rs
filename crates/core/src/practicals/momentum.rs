@@ -4,14 +4,16 @@
 //! [`crate::bodies`]. Here is what to say and do, which frames to use, and what may be said
 //! of the result.
 
+mod knock;
 mod points;
 
 use super::HALF;
 use crate::analysis::Analysis;
-use crate::bodies::{Body, BodyError, Collision, Span, Verdict, collide, find_contact};
+use crate::bodies::{Body, BodyError, Collision, Contact, Span, Verdict, collide, find_contact};
 use crate::geom::Measured;
-use crate::kinematics::Vector;
+use crate::kinematics::{Sample, Vector};
 use crate::project::Project;
+use knock::before_a_knock;
 use points::{Place, places};
 
 /// Names it in a project file, so it can never change.
@@ -104,6 +106,9 @@ pub struct Meeting {
     pub shared: Vec<usize>,
     /// The frames to measure from, or why there are none.
     pub sides: Result<Sides, String>,
+    /// How many more frames with a point of each are needed before and after the one in which
+    /// somebody said that they touch.
+    pub lacking: [usize; 2],
     /// Whether another frame can be left out on each side.
     pub has_more: bool,
     /// Whether any place was followed, so that no ± is known.
@@ -114,6 +119,16 @@ pub struct Meeting {
     pub doubts: Vec<String>,
     /// What else to know. It stretches both sides alike.
     pub warnings: Vec<String>,
+    /// How the frames were chosen, and what the comparison takes for granted.
+    pub notes: Vec<String>,
+}
+
+/// The frames in which nothing but the collision happens.
+struct Nearby {
+    sides: Sides,
+    is_shorter: bool,
+    /// So close to the collision that there are too few frames without it.
+    is_knocked_at_once: bool,
 }
 
 impl Sides {
@@ -129,15 +144,82 @@ impl Sides {
     }
 
     /// The frames on either side of the one in which they touch. They may touch in the ones
-    /// next to it too, so those are left out as well.
-    fn around(touch: usize, shared: &[usize]) -> Option<Self> {
+    /// next to it too, so those are left out as well. Or else how many each side lacks.
+    fn around(touch: usize, shared: &[usize]) -> Result<Self, [usize; 2]> {
         let (before, from) = shared.split_at(shared.partition_point(|frame| *frame < touch));
         let after = &from[from.partition_point(|frame| *frame == touch)..];
-        let (before, after) = (before.split_last()?.1, after.split_first()?.1);
-        Some(Self {
-            before: [*before.first()?, *before.last()?],
-            after: [*after.first()?, *after.last()?],
+        let before = &before[..before.len().saturating_sub(1)];
+        let after = after.get(1..).unwrap_or_default();
+        let lacking = [before, after].map(|side| EACH_SIDE.saturating_sub(side.len()));
+        if lacking != [0, 0] {
+            return Err(lacking);
+        }
+        let ends = |side: &[usize]| [side[0], side[side.len() - 1]];
+        Ok(Self {
+            before: ends(before),
+            after: ends(after),
         })
+    }
+
+    /// Without the frames further out in which something else happened, such as a knock at
+    /// the end of the track. `is_uneven` looks at the motion on each side.
+    fn nearby(self, places: &[Vec<Place>; 2], is_uneven: impl Fn(Self) -> [bool; 2]) -> Nearby {
+        /// In fewer frames than this, noise looks uneven too often.
+        const START: usize = 10;
+        let used = |[from, to]: [usize; 2]| {
+            let inside = |place: &&Place| (from..=to).contains(&place.frame);
+            [0, 1].map(|k| {
+                let track = places[k].iter().filter(inside);
+                track.copied().collect::<Vec<Place>>()
+            })
+        };
+        // Counted from the collision.
+        let mut early = used(self.before);
+        early.iter_mut().for_each(|track| track.reverse());
+        let tracks = [early, used(self.after)];
+        let with = |counts: [usize; 2]| {
+            let frame = |side: usize, place: usize| tracks[side][0][place].frame;
+            Self {
+                before: [frame(0, counts[0] - 1), frame(0, 0)],
+                after: [frame(1, 0), frame(1, counts[1] - 1)],
+            }
+        };
+        let (mut kept, mut is_shorter, mut is_knocked_at_once) = ([EACH_SIDE; 2], false, false);
+        for (k, tracks) in tracks.iter().enumerate() {
+            let mut all = tracks[0].len();
+            // An earlier one can hide behind the clearest.
+            while let Some(before) = tracks
+                .iter()
+                .filter_map(|track| before_a_knock(&track[..all]))
+                .min_by_key(|before| before.surely)
+            {
+                is_shorter = true;
+                is_knocked_at_once |= before.likely < EACH_SIDE;
+                all = before.surely.clamp(EACH_SIDE, all);
+                if all == EACH_SIDE {
+                    break;
+                }
+            }
+            let mut count = START.min(all);
+            kept[k] = loop {
+                let mut counts = [EACH_SIDE; 2];
+                counts[k] = count;
+                // It shows only once it has done some harm, and half of that length is safe.
+                if is_uneven(with(counts))[k] {
+                    is_shorter = true;
+                    break (count / 2).max(EACH_SIDE);
+                }
+                if count == all {
+                    break all;
+                }
+                count = (count + count.div_ceil(4)).min(all);
+            };
+        }
+        Nearby {
+            sides: with(kept),
+            is_shorter,
+            is_knocked_at_once,
+        }
     }
 
     /// With this many frames fewer on each side, next to the collision. As many as each side
@@ -189,26 +271,77 @@ pub fn look(
             Body::new(objects[k].name, masses[k], track)
         })
     };
-    // It looks at how they move, whatever their masses are.
-    let contact = find_contact(&bodies([Measured::new(1.0, 0.0); 2]));
+    // How they move is the same whatever their masses are.
+    let alike = bodies([Measured::new(1.0, 0.0); 2]);
+    let is_uneven = |sides: Sides| {
+        let [before, after] = [sides.before, sides.after].map(|side| span(&places[0], side));
+        let found = collide(&alike, "m", before, after, scale);
+        found.map_or([false; 2], |found| {
+            [found.before, found.after].map(|side| !side.notes.is_empty())
+        })
+    };
+    let first = find_contact(&alike);
+    let nearest = |contact: &Contact| {
+        let [frame, _] = frames(
+            &places[0],
+            Span {
+                from: contact.time,
+                to: contact.time,
+            },
+        );
+        frame
+    };
+    // A knock later on can hide the collision, or be taken for a part of it. So it is looked
+    // for again without that.
+    let touch = moment.touch.or(first.as_ref().ok().map(nearest));
+    let around = touch.map(|touch| Sides::around(touch, &shared));
+    let again = around.and_then(Result::ok).and_then(|sides| {
+        let Sides { before, after } = sides.nearby(&places, is_uneven).sides;
+        let Span { from, to } = span(&places[0], [before[0], after[1]]);
+        let mut near = alike.clone();
+        for body in &mut near {
+            let is_near = |sample: &Sample| (from..=to).contains(&sample.time);
+            body.track.retain(is_near);
+        }
+        find_contact(&near).ok()
+    });
+    let contact = again.map_or(first, Ok);
     let seen = contact.as_ref().ok().map(|contact| Sides {
         before: frames(&places[0], contact.before),
         after: frames(&places[0], contact.after),
     });
+    let mut lacking = [0, 0];
     let sides = match moment.touch {
-        Some(touch) => Sides::around(touch, &shared).ok_or_else(|| {
-            "There are too few points on one side of the frame in which they touch.".to_owned()
+        Some(touch) => Sides::around(touch, &shared).map_err(|lack| {
+            lacking = lack;
+            too_few(lack)
         }),
-        None => seen.ok_or_else(|| match contact {
-            Err(why) if why != BodyError::NoContact => why.to_string(),
+        None => seen.ok_or_else(|| match &contact {
+            Err(why) if *why != BodyError::NoContact => why.to_string(),
             _ => NOT_FOUND.into(),
         }),
     };
     let mut has_more = false;
+    let (mut notes, mut is_knocked_at_once) = (Vec::new(), false);
     let sides = sides.map(|sides| {
         let (sides, more) = sides.apart(moment.apart, &shared);
         has_more = more;
-        sides
+        if moment.touch.is_none() {
+            notes.extend(contact.iter().flat_map(|contact| contact.notes.clone()));
+        }
+        let nearby = sides.nearby(&places, is_uneven);
+        let is_shorter = match moment.touch {
+            Some(_) => nearby.is_shorter,
+            None => {
+                let ends = [shared[0], shared[shared.len() - 1]];
+                [nearby.sides.before[0], nearby.sides.after[1]] != ends
+            }
+        };
+        if notes.is_empty() {
+            notes.extend(is_shorter.then(|| SHORTER.to_owned()));
+        }
+        is_knocked_at_once = nearby.is_knocked_at_once;
+        nearby.sides
     });
 
     let is_followed = places.iter().flatten().any(|place| place.is_followed);
@@ -216,6 +349,7 @@ pub fn look(
     let mut outcome = None;
     if let Ok(sides) = sides {
         doubts = doubts_about(project, &objects, &places, sides, seen);
+        doubts.extend(is_knocked_at_once.then(|| AT_ONCE.to_owned()));
         if let [Some(one), Some(other)] = objects.map(|object| object.mass) {
             let [before, after] = [sides.before, sides.after].map(|side| span(&places[0], side));
             let found = collide(&bodies([one, other]), "m", before, after, scale);
@@ -232,6 +366,7 @@ pub fn look(
             // Such as that one of them did not move evenly.
             let uneven = collision.before.notes.iter().chain(&collision.after.notes);
             doubts.extend(uneven.cloned());
+            notes.extend(collision.notes.iter().cloned());
             let answer = answer(&collision, is_followed, !doubts.is_empty());
             Outcome { collision, answer }
         })
@@ -245,12 +380,26 @@ pub fn look(
     Ok(Meeting {
         shared,
         sides,
+        lacking,
         has_more,
         is_followed,
         outcome,
         doubts,
         warnings,
+        notes,
     })
+}
+
+fn too_few(lacking: [usize; 2]) -> String {
+    let side = match lacking {
+        [_, 0] => "before",
+        [0, _] => "after",
+        _ => "before and after",
+    };
+    format!(
+        "There are too few points {side} the frame in which they touch. Each side needs \
+         {EACH_SIDE} frames with a point of both, and the frame right beside it does not count."
+    )
 }
 
 /// Why a known length may not do for this practical.
@@ -258,6 +407,10 @@ pub const NO_SCALE: &str = "This does not work yet with marks along a ruler or a
     picture. Set a known length with two ends instead.";
 const NOT_FOUND: &str = "The points do not show clearly when the objects collide. Go to a frame \
     in which they touch, and say so here.";
+const SHORTER: &str = "Further from the collision they do not move evenly, such as when one hits \
+    the end of the track. Only the nearer frames are used.";
+const AT_ONCE: &str = "One of them suddenly changes its speed right beside the collision, so too \
+    few frames are left without that. Check the moment of the collision and the points near it.";
 const UNSEEN: &str = "The points do not show clearly when they touch, so nobody can check the \
     frame you chose. Look at the frames beside it yourself.";
 
@@ -367,8 +520,7 @@ impl Outcome {
             }
             Answer::Beyond => {
                 "The difference is larger than its ±, so momentum did not come out the same \
-                 before and after. Look for the reason below. Chance alone does this about once \
-                 in 20 clips."
+                 before and after. Look for the reason below."
             }
         }
     }

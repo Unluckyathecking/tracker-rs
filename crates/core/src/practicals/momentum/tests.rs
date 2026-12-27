@@ -133,10 +133,32 @@ fn a_bounce_comes_out_as_worked_out_by_hand() {
     }
 }
 
-/// The ± must hold the truth in about 95 % of the clips, with masses, speeds, friction and
-/// the moment of the collision drawn anew for each.
+/// One of them hits the end of the track in this frame, and comes back a bit slower.
+fn knock(project: &mut Project, object: usize, stop: usize) {
+    let marks = &mut project.objects[object].marks;
+    let Some(at) = marks.get(&stop).map(|mark| mark.pixel.x) else {
+        return;
+    };
+    for (_, mark) in marks.range_mut(stop + 1..) {
+        mark.pixel.x = at - 0.7 * (mark.pixel.x - at);
+    }
+}
+
 #[test]
 fn the_uncertainty_holds_the_truth_as_often_as_it_says() {
+    holds_the_truth(false);
+}
+
+/// The frame nearest to the collision, as somebody would choose it who looks at the clip. In
+/// half of the clips one of them hits the end of the track later.
+#[test]
+fn the_uncertainty_holds_for_a_moment_chosen_by_hand_too() {
+    holds_the_truth(true);
+}
+
+/// The ± must hold the truth in about 95 % of the clips, with masses, speeds, friction and
+/// the moment of the collision drawn anew for each.
+fn holds_the_truth(is_chosen: bool) {
     const CLIPS: u64 = 600;
     let (mut held, mut has_result, mut beyond, mut within) = ([0u32; 4], 0u32, 0u32, 0u32);
     for seed in 5000..5000 + CLIPS {
@@ -156,13 +178,20 @@ fn the_uncertainty_holds_the_truth_as_often_as_it_says() {
             contact: 29.5 + between(-0.49, 0.49),
             errors: 1.0,
         };
-        let project = case.project(&mut noise, "m", 1.0);
+        let mut project = case.project(&mut noise, "m", 1.0);
         // Read from a balance that is good to ± 1 %.
         let read = masses.map(|mass| {
             let read = mass * (1.0 + 0.01 / HALF * noise.gaussian());
             Some(Measured::new(read, 0.01 / HALF * read))
         });
-        let meeting = weighed(&project, read, Moment::default()).unwrap();
+        let mut moment = Moment::default();
+        if is_chosen {
+            moment.touch = Some(case.contact.round() as usize);
+            if seed % 2 == 0 {
+                knock(&mut project, (seed / 2 % 2) as usize, 42);
+            }
+        }
+        let meeting = weighed(&project, read, moment).unwrap();
         let Some(Ok(outcome)) = &meeting.outcome else {
             continue;
         };
@@ -192,6 +221,71 @@ fn the_uncertainty_holds_the_truth_as_often_as_it_says() {
     assert!(held.iter().all(|held| part(*held) > 0.92), "{held:?}");
     assert!(part(beyond) < 0.07, "{beyond}");
     assert!(part(within) > 0.9, "{within}");
+}
+
+#[test]
+fn a_later_knock_does_not_spoil_a_moment_chosen_by_hand() {
+    let case = Case { each: 30, ..BOUNCE };
+    for object in [0, 1] {
+        let mut project = case.project(&mut Noise::new(12), "m", 1.0);
+        knock(&mut project, object, 44);
+        let moment = Moment {
+            touch: Some(30),
+            apart: 0,
+        };
+        let meeting = meet(&project, case.masses, moment).unwrap();
+        let sides = meeting.sides.clone().unwrap();
+        assert!(sides.after[1] <= 46, "{sides:?}");
+        assert_eq!(sides.before, [0, 28]);
+        assert_eq!(found(&meeting).answer, Answer::Within, "{meeting:?}");
+        assert!(meeting.notes[0].contains("Only the nearer frames"));
+        // Nothing is left out, and nothing said, where they move evenly.
+        let project = case.project(&mut Noise::new(12), "m", 1.0);
+        let meeting = meet(&project, case.masses, moment).unwrap();
+        assert_eq!(meeting.sides.clone().unwrap().after, [32, 59]);
+        assert!(
+            !meeting
+                .notes
+                .iter()
+                .any(|note| note.contains("nearer frames"))
+        );
+    }
+}
+
+#[test]
+fn each_side_needs_enough_frames_with_both() {
+    let project = BOUNCE.project(&mut Noise::new(13), "m", 1.0);
+    let at = |touch| {
+        let moment = Moment {
+            touch: Some(touch),
+            apart: 0,
+        };
+        meet(&project, BOUNCE.masses, moment).unwrap()
+    };
+    // The last point is in frame 49.
+    let late = at(46);
+    assert_eq!(late.lacking, [0, 3]);
+    assert!(late.sides.unwrap_err().contains("too few points after"));
+    let early = at(12);
+    assert_eq!(early.lacking, [4, 0]);
+    assert!(early.sides.unwrap_err().contains("too few points before"));
+    assert_eq!(at(43).lacking, [0, 0]);
+    assert!(at(43).sides.is_ok() && at(44).sides.is_err());
+}
+
+/// What the physics says of its own limits is passed on.
+#[test]
+fn no_note_is_lost() {
+    let project = BOUNCE.project(&mut Noise::new(14), "m", 1.0);
+    let meeting = meet(&project, [0.2, 0.5], Moment::default()).unwrap();
+    let notes = &found(&meeting).collision.notes;
+    assert!(!notes.is_empty() && notes.iter().all(|note| meeting.notes.contains(note)));
+
+    let case = Case { each: 30, ..BOUNCE };
+    let mut project = case.project(&mut Noise::new(12), "m", 1.0);
+    knock(&mut project, 0, 44);
+    let meeting = meet(&project, case.masses, Moment::default()).unwrap();
+    assert!(meeting.notes[0].contains("Only the nearer frames are"));
 }
 
 #[test]
@@ -336,4 +430,45 @@ fn only_frames_with_both_are_used() {
     assert_eq!(meeting.shared.len(), 36);
     assert!(meeting.doubts.is_empty(), "{:?}", meeting.doubts);
     found(&meeting);
+}
+
+/// The program finds the collision itself in these, and must not take the knock for a part
+/// of it.
+#[test]
+fn a_later_knock_does_not_look_like_lost_momentum() {
+    let case = Case { each: 30, ..BOUNCE };
+    let mut wrong = 0;
+    for seed in 0..60 {
+        let mut project = case.project(&mut Noise::new(seed), "m", 1.0);
+        knock(&mut project, (seed % 2) as usize, 46);
+        let meeting = meet(&project, case.masses, Moment::default()).unwrap();
+        let answer = meeting.outcome.map(|outcome| outcome.unwrap().answer);
+        wrong += u32::from(answer == Some(Answer::Beyond));
+    }
+    // Chance alone gives 3.
+    assert!(wrong <= 8, "{wrong} of 60");
+}
+
+/// The program's own points drift a little, all together, and have a tiny scatter.
+#[test]
+fn the_drift_of_followed_points_is_no_knock() {
+    let case = Case {
+        errors: 0.0,
+        each: 30,
+        ..BOUNCE
+    };
+    let mut project = case.project(&mut Noise::new(1), "m", 1.0);
+    let mut noise = Noise::new(15);
+    for object in &mut project.objects {
+        for (frame, mark) in &mut object.marks {
+            let drift = 0.05 * (*frame as f64 / 7.0).sin();
+            mark.pixel.x += drift + 0.005 * noise.gaussian();
+            mark.run = Some(1);
+            mark.cov = Cov2::round(if *frame == 0 { 0.0 } else { 0.005 });
+        }
+    }
+    let meeting = meet(&project, case.masses, Moment::default()).unwrap();
+    assert!(meeting.has_more, "{:?}", meeting.sides);
+    let doubts = meeting.doubts.join(" ");
+    assert!(!doubts.contains("suddenly changes"), "{doubts}");
 }

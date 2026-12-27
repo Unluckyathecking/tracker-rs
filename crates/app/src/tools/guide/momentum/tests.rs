@@ -6,7 +6,7 @@ use crate::model::testing::{FRAMES, RATE, opened};
 use crate::model::{Opened, Session};
 use tracker_core::calibration::Scale;
 use tracker_core::geom::{Measured, Point};
-use tracker_core::practicals::momentum::{Answer, KEY};
+use tracker_core::practicals::momentum::{Answer, KEY, Moment};
 use tracker_core::project::{Mark, Project, TrackedObject};
 
 /// These meet between frames 29 and 30, with 0.2 kg and 0.3 kg.
@@ -204,4 +204,62 @@ fn a_number_says_whether_its_uncertainty_is_known() {
     let parts = [Measured::new(0.08, 0.001); 2];
     let value = |change| difference(Measured::new(change, 0.002), parts).value;
     assert_eq!([value(-7e-15), value(1e-5)], [0.0, 1e-5]);
+}
+
+/// The points end soon after the frame that somebody chose, or begin soon before it.
+#[test]
+fn a_chosen_moment_with_too_few_points_is_not_done_and_leads_to_the_missing_ones() {
+    let mut project = project();
+    for object in &mut project.objects {
+        object.marks.retain(|frame, _| (10..50).contains(frame));
+    }
+    for (touch, is_missing) in [(46, 50..FRAMES), (12, 0..10)] {
+        let mut session = open(project.clone());
+        weigh(&mut session, [0.2, 0.3]);
+        assert_eq!(Now::of(&session).next(), None);
+        let numbers = Now::of(&session).numbers().unwrap();
+        let moment = Moment {
+            touch: Some(touch),
+            apart: 0,
+        };
+        Own::change(&mut session, "moment", |own| {
+            own.set_moment(numbers, moment)
+        })
+        .unwrap();
+        // As often as the program says where to go, and somebody clicks in every frame shown.
+        let mut clicks = 0;
+        while Now::of(&session).next() == Some(Stage::Moment) {
+            let now = Now::of(&session);
+            let mut places = [0, 1].into_iter();
+            let to = places.find_map(|place| Some((place, now.to_mark(&session, place)?)));
+            let (place_of, frame) = to.expect("a frame to go to");
+            assert!(is_missing.contains(&frame), "{frame} for {touch}");
+            let mut project = session.project().clone();
+            let mark = Mark::by_hand(frame as f64 / RATE, place(place_of, frame), 14.0);
+            project.objects[place_of].marks.insert(frame, mark);
+            session = Session::new(Opened {
+                project,
+                ..opened()
+            });
+            clicks += 1;
+            assert!(clicks < 20, "it never gets there");
+        }
+        assert_eq!(Now::of(&session).next(), None);
+        let now = Now::of(&session);
+        assert_eq!([0, 1].map(|place| now.to_mark(&session, place)), [None; 2]);
+    }
+}
+
+#[test]
+fn a_moment_is_only_for_the_two_objects_it_was_said_of() {
+    let mut own = Own::default();
+    let moment = Moment {
+        touch: Some(20),
+        apart: 2,
+    };
+    own.set_moment([1, 2], moment);
+    assert_eq!(own.moment([1, 2]), moment);
+    assert_eq!(own.moment([1, 3]), Moment::default());
+    own.set_moment([1, 2], Moment::default());
+    assert!(own.is_empty());
 }

@@ -370,10 +370,61 @@ fn a_slip_in_a_mass_says_what_to_type() {
     assert!(person.sees("such as 200 g"));
     fill(&mut person, "Mass of Object A", "200 g");
     assert_eq!(mass(&person), [Some(0.2), Some(0.001)]);
+    // Without a unit nobody knows whether it is in grams.
+    fill(&mut person, "Mass of Object A", "200");
+    assert!(person.sees("Type the unit too, such as 200 g."));
+    assert_eq!(mass(&person), [Some(0.2), Some(0.001)]);
+    fill(&mut person, "Mass of Object A", "200 g");
+    fill(&mut person, "± on the mass of Object A", "1");
+    assert!(person.sees("Type the unit too, such as 1 g."));
     fill(&mut person, "± on the mass of Object A", "300 g");
     assert!(person.sees("has to be smaller than the mass"));
     fill(&mut person, "± on the mass of Object A", "");
     assert_eq!(mass(&person), [Some(0.2), Some(0.0)]);
+}
+
+/// The result of the mass before must not look like that of what stands in the box.
+#[test]
+fn there_is_no_result_beside_a_mass_that_cannot_be_read() {
+    let folder = tempdir().unwrap();
+    let [_, file] = projects(&folder);
+    for size in SIZES {
+        let mut person = done(&file, size);
+        assert!(person.sees("agrees with conservation"), "at {size}");
+        assert!(person.sees("A minus sign means the other way"), "at {size}");
+        assert!(person.sees("Used are the points from 0.000 s"), "at {size}");
+        fill(&mut person, "Mass of Object A", "1,200 g");
+        assert!(!person.sees("agrees with conservation"), "at {size}");
+        assert!(!person.sees("Momentum of both"), "at {size}");
+        assert!(person.sees("so there is no result yet"), "at {size}");
+        assert!(person.sees("Step 5 of 6: Type both masses."), "at {size}");
+        fill(&mut person, "Mass of Object A", "200 g");
+        assert!(person.sees("agrees with conservation"), "at {size}");
+    }
+}
+
+/// A frame near the end leaves too few points after it.
+#[test]
+fn a_moment_near_the_end_is_not_the_last_step() {
+    let folder = tempdir().unwrap();
+    let [_, file] = projects(&folder);
+    for size in SIZES {
+        let mut person = done(&file, size);
+        person
+            .window
+            .state_mut()
+            .desk
+            .session_mut()
+            .unwrap()
+            .show(56);
+        person.look();
+        press(&mut person, "They touch in the frame on show");
+        assert!(person.sees("Step 6 of 6: Find the moment"), "at {size}");
+        assert!(person.sees("too few points after"), "at {size}");
+        assert!(!person.sees("Momentum of both"), "at {size}");
+        press(&mut person, "Find the moment from the points");
+        assert!(person.sees("agrees with conservation"), "at {size}");
+    }
 }
 
 /// A file can hold any number. None may stop the program or make a result.
