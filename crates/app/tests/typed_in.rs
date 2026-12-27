@@ -36,8 +36,8 @@ fn is_ringed(person: &Person<'_>, field: Rect) -> bool {
     let near: Vec<_> = boxes
         .filter(|shape| field.expand(4.0).contains_rect(shape.rect))
         .collect();
-    let fill = near.iter().map(|shape| shape.fill);
-    let fill = fill.filter(|fill| fill.a() == 255).last();
+    let mut fills = near.iter().map(|shape| shape.fill);
+    let fill = fills.rfind(|fill| fill.a() == 255);
     let fill = fill.expect("the box has a colour");
     near.iter()
         .any(|shape| shape.stroke.width >= 2.0 && contrast(shape.stroke.color, fill) >= 3.0)
