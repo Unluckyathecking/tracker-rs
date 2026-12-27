@@ -43,6 +43,7 @@ Each module may use those above it in this table, and none below it.
 | `project` | Everything set and measured for one video, and its file |
 | `import` | Project files of other programs. `import::open` is the only way in, for the command line and the window |
 | `trail` | Which points of a track to draw, where its line breaks, and room for labels |
+| `drawing` | What a person draws on a clip to explain it: places, colours and frames, for the window and for `film` |
 | `film` | A clip as a video with the track drawn on it. Not for a browser |
 | `measure` | Lengths, angles and circles on a calibrated picture |
 | `follow` | Follows an object through a video and records it in the project |

@@ -107,7 +107,7 @@ The numbers give the order, not dates. "1" means version 1. Some parts of later 
 | Protractor, and measuring tools attached to tracked objects | 1.2 | Partly | The protractor is there, with readings in the table. Measuring tools cannot be attached to tracked objects yet |
 | Rulers drawn along the measuring tools | 1.2 | No | Same idea |
 | Circle fitter | 1.4 | Yes | From marked points or a track. Its centre can set the origin and its radius the scale. It says when the points cover too short an arc or are not on a circle |
-| Drawings and labels on the video | 1.4 | No | Lines, arrows, ellipses and text, for chosen frames |
+| Drawings and labels on the video | 1.4 | Yes | Lines, arrows, ellipses, rectangles and text, for the whole clip or for chosen frames, also in a saved video. No choice of size or thickness yet |
 
 ## Reading graphs and tables
 
