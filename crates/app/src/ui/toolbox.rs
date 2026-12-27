@@ -294,7 +294,7 @@ fn why_not(tool: &dyn Plugin, session: &Session) -> Option<String> {
 
 /// The tools that every word looked for fits. Those with all of them in their names come
 /// first, so that "energy" does not lead to another tool that has to do with it. A name that
-/// only has them inside its words does not, if they are words that another tool is to be
+/// only has them inside its words comes last, if they are words that another tool is to be
 /// found by: "lab" is not "label".
 fn found<'a>(tools: &'a [Box<dyn Plugin>], search: &str) -> Vec<&'a dyn Plugin> {
     let search = search.to_lowercase();
@@ -312,7 +312,12 @@ fn found<'a>(tools: &'a [Box<dyn Plugin>], search: &str) -> Vec<&'a dyn Plugin> 
     let (mut found, others): (Vec<_>, Vec<_>) =
         tools.partition(|tool| fits(tool.name().into()) && (!is_meant || is_whole(tool.name())));
     let about = |tool: &&dyn Plugin| format!("{} {} {}", tool.name(), tool.search(), tool.about());
-    found.extend(others.into_iter().filter(|tool| fits(about(tool))));
+    let mut others: Vec<_> = others
+        .into_iter()
+        .filter(|tool| fits(about(tool)))
+        .collect();
+    others.sort_by_key(|tool| fits(tool.name().into()));
+    found.extend(others);
     found
 }
 
@@ -416,6 +421,7 @@ mod tests {
             ("formula", "Calculated column"),
             ("table", "Data table"),
             ("grad", "Gradient and area"),
+            ("rows", "Data table"),
         ] {
             let names: Vec<_> = found(&toolbox.tools, search)
                 .iter()
