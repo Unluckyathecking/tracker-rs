@@ -234,6 +234,36 @@ fn a_followed_object_leaves_no_uncertainty() {
     }
 }
 
+/// How sure such a scale is changes from place to place, and the tool has one for all.
+#[test]
+fn a_camera_correction_leaves_no_uncertainty() {
+    let mut project = project(2, 18);
+    let corners = [
+        (100.0, 440.0),
+        (400.0, 440.0),
+        (400.0, 140.0),
+        (100.0, 140.0),
+    ];
+    project.calibration.scale = Some(Scale::Rectangle {
+        corners: corners.map(|(x, y)| Point::new(x, y)),
+        width: 1.0,
+        height: 1.0,
+    });
+    let found = found(&weighed(project));
+    assert!(found.unknown.is_some());
+    assert!(
+        found.about.contains("a camera correction"),
+        "{}",
+        found.about
+    );
+    let place = found.at(30).unwrap();
+    let value = found.value(place, Quantity::X).unwrap();
+    // The rectangle is seen squarely, so the place itself is as it was.
+    let right = centre(2, 30.0 / RATE).x;
+    assert!((value.value() - right).abs() < 0.01, "{value:?} {right}");
+    assert!(value.is_not_known() && value.half().is_none());
+}
+
 /// Nothing is made up for a frame in which one of them was not seen.
 #[test]
 fn a_frame_without_all_of_them_has_none() {

@@ -137,7 +137,7 @@ impl Plugin for CentreOfMass {
     }
 
     fn search(&self) -> &'static str {
-        "center gravity barycentre barycenter com cog system average several objects"
+        "center gravity barycentre barycenter com cog system balance point"
     }
 
     fn why_not(&self, session: &Session) -> Option<String> {
