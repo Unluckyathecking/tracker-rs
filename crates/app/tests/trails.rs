@@ -457,7 +457,8 @@ fn damaged_numbers_leave_the_usual_look() {
     let mut person = open_with(LAPTOP, &person, |project| *project = broken);
     assert_eq!(seen(&person, 0), marked(&person));
     person.click("Tools");
-    person.type_text("trail");
+    // Only this tool has all of it, or Enter would take the next one that can be used.
+    person.type_text("trails and labels");
     assert!(person.sees("makes no sense, so they look as usual."));
     person.press(Key::Enter);
     assert_eq!(person.session().in_hand(), None);
