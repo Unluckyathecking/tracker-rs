@@ -18,8 +18,10 @@ mod solve;
 use crate::geom::Measured;
 pub(crate) use again::Curve;
 use assumed::Assumed;
+pub(crate) use equations::take_means_out;
 use equations::{Meeting, inverse};
-use related::{Scatter, Spread};
+use nalgebra::{DMatrix, DVector};
+pub(crate) use related::{Scatter, Spread};
 use serde::{Deserialize, Serialize};
 use shape::Shape;
 pub use shape::{Sample, Words};
@@ -157,7 +159,7 @@ impl Fit {
 }
 
 /// What the errors of the points in a run have in common, whether or not it shows.
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub(crate) struct Together {
     /// How much of a point's error the next one is taken to keep.
     pub link: f64,
@@ -165,6 +167,10 @@ pub(crate) struct Together {
     /// in order of time. Empty if nothing does. The curve can take it for motion, so the
     /// scatter does not show it.
     pub drift: Vec<f64>,
+    /// Whether the points are as uncertain as stated, even if they lie nearer to the curve.
+    /// So it is with speeds: neighbours are worked out from the same places, and scatter
+    /// less than they are off.
+    pub is_stated: bool,
 }
 
 /// Weighted least squares. The points may be in any order.
@@ -256,6 +262,36 @@ pub(crate) fn fit_runs_from<R: AsRef<[Datum]>>(
     Ok((fit, curve))
 }
 
+/// Ask how uncertain a curve is that was found elsewhere, by the same rules as here.
+///
+/// `directions` holds all that the curve can take up, in columns of length one and at right
+/// angles, and `misses` how far each point lies from it. Both are in units of the points'
+/// uncertainties and without the means of all runs but the first, as [`take_means_out`]
+/// leaves them. In each run the points are in order of time.
+pub(crate) fn with_scatter<T>(
+    runs: &[&[Datum]],
+    together: &[&Together],
+    directions: DMatrix<f64>,
+    misses: DVector<f64>,
+    ask: impl FnOnce(&Scatter) -> T,
+) -> T {
+    let count = directions.ncols();
+    let freedom = misses.len() - (count + runs.len() - 1);
+    let meeting = Meeting {
+        slopes: directions,
+        misses,
+    };
+    let cov = DMatrix::identity(count, count);
+    let links: Vec<f64> = together.iter().map(|run| run.link).collect();
+    let mut assumed = Assumed::new(runs, &links, &meeting, &cov);
+    if together.iter().any(|run| run.is_stated) {
+        assumed = assumed.map(Assumed::at_least_stated);
+    }
+    ask(&Scatter::new(
+        runs, &meeting, &cov, freedom, assumed, together,
+    ))
+}
+
 /// The run that the curve goes through.
 fn reference(all: &[Vec<Datum>]) -> usize {
     all.iter().position(|run| !run.is_empty()).unwrap_or(0)
@@ -285,7 +321,7 @@ fn median_step(runs: &[&[Datum]]) -> f64 {
     middle.max(f64::MIN_POSITIVE)
 }
 
-fn doubts(scatter: &Scatter, spreads: &[Spread]) -> Vec<Doubt> {
+pub(crate) fn doubts(scatter: &Scatter, spreads: &[Spread]) -> Vec<Doubt> {
     let linked = spreads.iter().any(|s| scatter.is_too_short_for(s));
     let all = [
         (scatter.misses_by_far(), Doubt::Misses),

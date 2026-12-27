@@ -5,7 +5,7 @@
 //! same answer on a slow computer as on a fast one.
 
 use super::Curve;
-use crate::fit::Datum;
+use crate::fit::{Datum, take_means_out};
 use nalgebra::{DMatrix, DVector};
 
 /// In steps of a formula at one point. A few seconds at most.
@@ -14,15 +14,30 @@ const MOST: u64 = 1_000_000_000;
 pub struct Job<'a> {
     pub curve: &'a Curve,
     pub data: &'a [Datum],
+    /// The same points in runs. Every one but the first may lie a little off the curve.
+    runs: Vec<&'a [Datum]>,
+    is_wanted: &'a dyn Fn() -> bool,
     most: u64,
     done: u64,
 }
 
 impl<'a> Job<'a> {
-    pub const fn new(curve: &'a Curve, data: &'a [Datum]) -> Self {
+    pub fn new(curve: &'a Curve, data: &'a [Datum]) -> Self {
+        Self::in_runs(curve, data, vec![data], &|| true)
+    }
+
+    /// `runs` are the same points as `data`. Gives up once it is no longer wanted.
+    pub fn in_runs(
+        curve: &'a Curve,
+        data: &'a [Datum],
+        runs: Vec<&'a [Datum]>,
+        is_wanted: &'a dyn Fn() -> bool,
+    ) -> Self {
         Self {
             curve,
             data,
+            runs,
+            is_wanted,
             most: MOST,
             done: 0,
         }
@@ -47,8 +62,13 @@ impl<'a> Job<'a> {
         self.of_values() + self.of_slopes() <= self.most / STEPS
     }
 
-    pub const fn may_go_on(&self) -> bool {
-        self.done < self.most
+    pub fn may_go_on(&self) -> bool {
+        self.done < self.most && (self.is_wanted)()
+    }
+
+    /// The part of the work allowed that is done, from 0 to 1.
+    pub fn part_done(&self) -> f64 {
+        self.done as f64 / self.most as f64
     }
 
     /// Point minus curve, in units of each point's uncertainty.
@@ -56,7 +76,9 @@ impl<'a> Job<'a> {
         self.done += self.of_values();
         let curve = |d: &Datum| self.curve.at(parameters.as_slice(), d.time);
         let miss = |d: &Datum| (d.value - curve(d)) / d.sigma;
-        DVector::from_iterator(self.data.len(), self.data.iter().map(miss))
+        let mut misses = DVector::from_iterator(self.data.len(), self.data.iter().map(miss));
+        take_means_out(&self.runs, &mut misses);
+        misses
     }
 
     /// Slopes of the curve along each parameter at each point, in the same units.
@@ -69,6 +91,7 @@ impl<'a> Job<'a> {
                 slopes[(i, k)] = slope / d.sigma;
             }
         }
+        take_means_out(&self.runs, &mut slopes);
         slopes
     }
 }
