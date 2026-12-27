@@ -33,13 +33,24 @@ pub fn draw(ui: &Ui, transform: &PlotTransform, lines: &[GraphLine]) {
         let at = |p: &[f64; 2]| transform.position_from_point(&PlotPoint::new(p[0], p[1]));
         let points: Vec<Pos2> = line.points.iter().map(at).collect();
         let parts = inside(&points, frame.expand(4.0));
-        for part in &parts {
-            painter.extend(Shape::dashed_line(part, Stroke::new(1.8, ink), 7.0, 4.0));
-        }
+        painter.extend(dashed(&parts, Stroke::new(1.8, ink), 7.0, 4.0));
         if let Some(end) = parts.last().and_then(|part| part.last()) {
             name(&painter, frame, *end, &line.name, ui);
         }
     }
+}
+
+/// More than any line has that somebody can still follow with their eyes.
+const MOST_DASHES: f32 = 3000.0;
+
+/// Dashes along the parts of a line, with gaps between them. They are longer on a line that
+/// goes to and fro so often that it would take a long time to draw.
+pub fn dashed(parts: &[Vec<Pos2>], stroke: Stroke, dash: f32, gap: f32) -> Vec<Shape> {
+    let pieces = parts.iter().flat_map(|part| part.windows(2));
+    let length: f32 = pieces.map(|pair| pair[0].distance(pair[1])).sum();
+    let longer = (length / (dash + gap) / MOST_DASHES).max(1.0);
+    let part = |part| Shape::dashed_line(part, stroke, dash * longer, gap * longer);
+    parts.iter().flat_map(|points| part(points)).collect()
 }
 
 /// The parts of a line that can be seen, as dashes a long way outside would take for ever.
@@ -134,6 +145,25 @@ mod tests {
         assert_eq!(room(&dots, &[line(&[-1e9, f64::NAN])]), [-1.0, -1.0]);
         assert!(room(&dots, &[]).is_empty());
         assert!(room(&[], &[line(&[1.0])]).is_empty());
+    }
+
+    #[test]
+    fn a_line_to_and_fro_has_no_dashes_without_end() {
+        let stroke = Stroke::new(1.0, eframe::egui::Color32::WHITE);
+        let zigzag = |points: usize| {
+            let at = |k: usize| pos2(0.1 * k as f32, 400.0 * (k % 2) as f32);
+            vec![(0..points).map(at).collect::<Vec<_>>()]
+        };
+        let begun = std::time::Instant::now();
+        let many = dashed(&zigzag(9000), stroke, 7.0, 4.0).len();
+        println!("PASSMARK {many} dashes in {:?}", begun.elapsed());
+        // A dash across a corner is in two pieces.
+        assert!(many < 9000 + 2 * 3000, "{many}");
+        // Others stay as they are.
+        assert_eq!(
+            dashed(&zigzag(5), stroke, 7.0, 4.0),
+            Shape::dashed_line(&zigzag(5)[0], stroke, 7.0, 4.0)
+        );
     }
 
     #[test]

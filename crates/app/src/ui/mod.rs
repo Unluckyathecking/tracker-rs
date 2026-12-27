@@ -42,6 +42,7 @@ mod widgets;
 
 // What a tool is, and all that tools may use from here besides `theme`. Keep it small.
 pub use canvas::{Canvas, Grip};
+pub use lines::dashed;
 pub use on_graph::GraphCanvas;
 pub use plugin::{GraphLine, Plugin, Touch};
 pub use remarks::{Headline, say};

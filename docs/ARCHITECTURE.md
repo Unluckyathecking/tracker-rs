@@ -61,7 +61,7 @@ The core must also build for a browser, which has no threads, files or other pro
 | --- | --- | --- |
 | `model` | What the window knows, and how each action changes it. It does not draw, read files, start threads or decode | the core |
 | `ui` | Draws the model and passes on what the user does. It never waits | `model` |
-| `tools` | The tools behind the "Tools" button, each in a folder of its own | `model`, and what `ui/mod.rs` hands out for tools: `Plugin` and `Touch`, `Canvas`, `Grip`, `GraphCanvas` and `GraphLine`, `theme`, and `Headline`, `say`, `unbroken` and `fits` for text |
+| `tools` | The tools behind the "Tools" button, each in a folder of its own | `model`, and what `ui/mod.rs` hands out for tools: `Plugin` and `Touch`, `Canvas`, `Grip`, `GraphCanvas` and `GraphLine`, `theme`, and `Headline`, `say`, `unbroken` and `fits` for text, and `dashed` for lines |
 | `native` | Files, threads and ffmpeg | all of them |
 
 - `Desk` holds what is open and what is being saved. `Session` is the open clip and its project.
