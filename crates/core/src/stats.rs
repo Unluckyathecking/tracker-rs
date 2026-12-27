@@ -1,4 +1,4 @@
-//! Statistics, gradients, areas and calculated columns, with uncertainties.
+//! Statistics, gradients, areas, calculated columns and averages of runs, with uncertainties.
 //!
 //! Numbers in a table often share errors. One bad point moves several speeds,
 //! and a wrong scale moves every length. So a [`Reading`] carries a list of
@@ -24,9 +24,11 @@
 //! [`Analysis::readings`](crate::analysis::Analysis::readings) gives the points of a table
 //! with all of this already right.
 
+mod average;
 mod column;
 mod graph;
 
+pub use average::{Average, average};
 pub use column::calculate;
 pub use graph::{area, gradient};
 

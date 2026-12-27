@@ -9,6 +9,7 @@ pub use length::select_all;
 pub use words::{in_one, named};
 
 use super::asking::is_about;
+use super::plugin::CallBack;
 use super::question;
 use super::remarks::Headline;
 use super::screen::Screen;
@@ -18,7 +19,7 @@ use super::widgets::{fits, main_button};
 use crate::model::{Aim, Desk, Session};
 use controls::controls;
 use eframe::egui::{
-    Align, Color32, FontId, Frame, Layout, Margin, Panel, Response, RichText, Stroke, Ui,
+    Align, Button, Color32, FontId, Frame, Layout, Margin, Panel, Response, RichText, Stroke, Ui,
     accesskit::Live, vec2,
 };
 use length::length;
@@ -31,9 +32,13 @@ pub const HINT: f32 = 13.0;
 /// The width of all that belongs to the box for the length.
 const LENGTH_BOX: f32 = 386.0;
 
+/// With less room beside the buttons than this, words are no use there.
+const LEAST_WORDS: f32 = 150.0;
+
 pub fn show(ui: &mut Ui, desk: &mut Desk, screen: &mut Screen, tools: &Toolbox) {
     let p = palette(ui);
     let of_tool = desk.session().and_then(|session| tools.words(session));
+    let call_back = desk.session().and_then(|session| tools.calls_back(session));
     let short = is_short(ui);
     let waits = desk.session().is_some_and(|s| s.aim() == Aim::Nothing);
     // Nothing has to be done now, so the words can stand back.
@@ -101,6 +106,9 @@ pub fn show(ui: &mut Ui, desk: &mut Desk, screen: &mut Screen, tools: &Toolbox) 
             ui.spacing_mut().item_spacing.y = 1.0;
         }
         let mut below = String::new();
+        let mut is_crowded = false;
+        let has_call = call_back.is_some();
+        let open = screen.detail == Some(true);
         ui.allocate_ui_with_layout(room, Layout::right_to_left(Align::Center), |ui| {
             let mut aloud = None;
             let mut words = if let Some(problem) = &desk.problem {
@@ -116,7 +124,11 @@ pub fn show(ui: &mut Ui, desk: &mut Desk, screen: &mut Screen, tools: &Toolbox) 
                 }
                 (problem, String::new())
             } else if let Some(session) = desk.session_mut() {
+                if let Some((key, button)) = call_back {
+                    back_to(ui, session, key, button, in_a_line);
+                }
                 controls(ui, session);
+                is_crowded = in_a_line && has_call && ui.available_width() < LEAST_WORDS;
                 let words = of_tool.unwrap_or_else(|| words(session, screen));
                 let is_question = matches!(session.aim(), Aim::Outline | Aim::Circle);
                 aloud = is_question.then(|| question::aloud(session, &words));
@@ -127,7 +139,9 @@ pub fn show(ui: &mut Ui, desk: &mut Desk, screen: &mut Screen, tools: &Toolbox) 
             if is_stacked {
                 below = std::mem::take(&mut words.1);
             }
-            let open = screen.detail == Some(true);
+            if is_crowded {
+                return;
+            }
             if let Some(headline) = Headline::new(ui, &remarks, open) {
                 // It would take room from the graph anywhere else.
                 let side = Layout::left_to_right(Align::Center);
@@ -144,6 +158,11 @@ pub fn show(ui: &mut Ui, desk: &mut Desk, screen: &mut Screen, tools: &Toolbox) 
                 }
             }
         });
+        // What warns gets a line of its own then, and "Here is your graph" can go.
+        if is_crowded && let Some(headline) = Headline::new(ui, &remarks, open) {
+            headline.show(ui);
+            screen.headline = Some(headline);
+        }
         if !below.is_empty() {
             ui.label(RichText::new(below).size(HINT).color(weak));
         }
@@ -151,6 +170,22 @@ pub fn show(ui: &mut Ui, desk: &mut Desk, screen: &mut Screen, tools: &Toolbox) 
             screen.strip = ui.min_rect().height();
         }
     });
+}
+
+/// A tool that waits comes first, as it is what the user set out to do.
+fn back_to(ui: &mut Ui, session: &mut Session, key: &'static str, back: CallBack, low: bool) {
+    let button = if back.is_next && low {
+        let p = palette(ui);
+        let name = RichText::new(back.name).color(p.on_accent);
+        ui.add(Button::new(name).fill(p.accent))
+    } else if back.is_next {
+        main_button(ui, back.name)
+    } else {
+        ui.button(back.name)
+    };
+    if button.on_hover_text(back.hint).clicked() {
+        session.pick_up(key);
+    }
 }
 
 /// Returns the title.

@@ -42,10 +42,10 @@ mod widgets;
 // What a tool is, and all that tools may use from here besides `theme`. Keep it small.
 pub use canvas::{Canvas, Grip};
 pub use on_graph::GraphCanvas;
-pub use plugin::{Plugin, Touch};
+pub use plugin::{CallBack, Plugin, Touch};
 pub use remarks::{Headline, say};
 pub use results::unbroken;
-pub use widgets::fits;
+pub use widgets::{fits, main_button};
 
 use crate::model::{Desk, Engine, Pictures, Session, Step};
 use dialogs::Dialog;
