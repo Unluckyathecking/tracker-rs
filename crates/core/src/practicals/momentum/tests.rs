@@ -2,7 +2,7 @@ use super::*;
 use crate::analysis::{AboutLine, Distance};
 use crate::calibration::Scale;
 use crate::geom::{Cov2, Point};
-use crate::project::{Clip, Mark, TrackedObject};
+use crate::project::{Bounce, Clip, Mark, TrackedObject};
 use crate::synth::Noise;
 
 const RATE: f64 = 60.0;
@@ -471,4 +471,64 @@ fn the_drift_of_followed_points_is_no_knock() {
     assert!(meeting.has_more, "{:?}", meeting.sides);
     let doubts = meeting.doubts.join(" ");
     assert!(!doubts.contains("suddenly changes"), "{doubts}");
+}
+
+/// Red is touched again without anybody seeing it in the numbers, once on each side.
+fn touched() -> Project {
+    let still = Case {
+        errors: 0.2,
+        ..BOUNCE
+    };
+    let mut project = still.project(&mut Noise::new(3), "m", 1.0);
+    for (frame, mark) in &mut project.objects[0].marks {
+        let after = frame.saturating_sub(41) as f64 / RATE;
+        let before = 18_usize.saturating_sub(*frame) as f64 / RATE;
+        mark.pixel.x += 0.03 * PIXELS_PER_METRE * (after - before);
+    }
+    project
+}
+
+#[test]
+fn no_line_is_fitted_across_a_marked_bounce() {
+    let unmarked = touched();
+    let mut marked = unmarked.clone();
+    // The collision itself is marked too, and on one object only.
+    marked.objects[0].bounces = vec![
+        Bounce::after(18),
+        Bounce::after(29),
+        Bounce {
+            before: 39,
+            after: 42,
+        },
+    ];
+    for touch in [None, Some(29)] {
+        let moment = Moment { touch, apart: 0 };
+        let sides = |project: &Project| {
+            let meeting = meet(project, BOUNCE.masses, moment).unwrap();
+            (meeting.sides.clone().unwrap(), meeting)
+        };
+        let (whole, _) = sides(&unmarked);
+        assert!(whole.before[0] < 19 && whole.after[1] > 41, "{whole:?}");
+        let (cut, meeting) = sides(&marked);
+        assert_eq!((cut.before[0], cut.after[1]), (19, 39), "{touch:?}");
+        assert!(meeting.notes.contains(&MARKED.to_owned()));
+        let found = &found(&meeting).collision;
+        for (side, speeds) in [&found.before, &found.after].iter().zip(BOUNCE.speeds) {
+            let speed = side.objects[0].velocity.x;
+            assert!((speed.value - speeds[0]).abs() < 0.02, "{speed:?}");
+        }
+    }
+}
+
+#[test]
+fn a_mark_that_leaves_too_few_frames_is_told() {
+    for (touch, frame) in [(None, 33), (Some(29), 33), (None, 24), (Some(29), 25)] {
+        let mut project = touched();
+        project.objects[1].bounces = vec![Bounce::after(frame)];
+        let moment = Moment { touch, apart: 0 };
+        let meeting = meet(&project, BOUNCE.masses, moment).unwrap();
+        let why = meeting.sides.unwrap_err();
+        assert!(why.contains("marked bounce"), "{why}");
+        assert_eq!(meeting.outcome, None);
+    }
 }

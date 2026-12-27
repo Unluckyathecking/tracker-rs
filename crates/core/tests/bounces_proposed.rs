@@ -5,6 +5,7 @@ mod bounced;
 use bounced::{Flight, G, clicked, followed, project, times};
 use std::f64::consts::TAU;
 use tracker_core::analysis::Proposal;
+use tracker_core::calibration::Scale;
 use tracker_core::geom::{Cov2, Point};
 use tracker_core::project::{Bounce, Mark, Project};
 use tracker_core::synth::Noise;
@@ -227,4 +228,43 @@ fn a_long_clip_does_not_take_long() {
         start.elapsed()
     );
     assert!(found > 180, "{found}");
+}
+
+/// Two clicks a known length apart leave the change of velocity as uncertain as any length.
+#[test]
+fn the_error_of_the_scale_is_in_the_change_of_velocity() {
+    let mut rng = Noise::new(9);
+    let flight = Flight::drop(1.2, 0.8);
+    let times = times(110, 60.0, 0.0, &mut rng);
+    let mut project = project(60.0, followed(&flight, &times, 0..110, 0, 0.0, &mut rng));
+    let without = proposed(&project);
+    project.calibration.scale = Some(Scale::Line {
+        a: Point::new(10.0, 10.0),
+        b: Point::new(10.0, 30.0),
+        length: 20.0 / bounced::METRE,
+    });
+    let part = project.calibration.scale_uncertainty().unwrap();
+    let found = proposed(&project);
+    assert_eq!(found.len(), without.len());
+    for proposal in &found {
+        let least = part * proposal.jump.value;
+        assert!(proposal.jump.sigma >= least, "{proposal:?} {least}");
+    }
+    // Corners of a rectangle move some places more than others.
+    let corner = |x: f64, y: f64| bounced::pixel(Point::new(x, y));
+    project.calibration.scale = Some(Scale::Rectangle {
+        corners: [
+            corner(0.0, 0.0),
+            corner(0.1, 0.0),
+            corner(0.1, 0.1),
+            corner(0.0, 0.1),
+        ],
+        width: 0.1,
+        height: 0.1,
+    });
+    let sheet = proposed(&project);
+    assert_eq!(sheet.len(), without.len());
+    for (sheet, line) in sheet.iter().zip(&without) {
+        assert!(sheet.jump.sigma > 2.0 * line.jump.sigma, "{sheet:?}");
+    }
 }

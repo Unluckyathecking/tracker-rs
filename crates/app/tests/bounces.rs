@@ -137,7 +137,7 @@ fn accept_undo_and_leave(size: Vec2) {
     for words in [
         "Speed just before: 4.",
         "Speed just after: 3.",
-        "speed before = 0.",
+        "Vertical speed after ÷ before = 0.",
     ] {
         reach(&mut person, words);
         let line = person.window.get_by_label_contains(words);

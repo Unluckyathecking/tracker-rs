@@ -1,5 +1,6 @@
 use super::*;
 use crate::model::testing::{FRAMES, opened, tracked};
+use tracker_core::calibration::Scale;
 use tracker_core::geom::Point;
 use tracker_core::project::{Mark, TrackedObject};
 
@@ -155,4 +156,61 @@ fn a_side_that_is_too_far_away_says_so() {
     session.mark_bounce(Bounce::after(1), None).unwrap();
     let lines = model::lines(&session, &session.analysis().bounces()[0]);
     assert!(lines[0].contains("fewer than 3 points"), "{lines:?}");
+}
+
+/// Comes down and goes up again at 45°, with a known length so short that hardly anything but
+/// its error counts.
+fn slanted() -> (Session, f64) {
+    let mut opened = opened();
+    let ground = 29.0 + 1.0 / 3.0;
+    let mark = |frame: usize| {
+        let late = frame as f64 - ground;
+        let pixel = Point::new(200.0 + 2.0 * late, 400.0 - 2.0 * late.abs());
+        let mark = Mark {
+            pixel,
+            ..tracked(frame, 0, 0)
+        };
+        (frame, mark)
+    };
+    opened.project.objects.push(TrackedObject {
+        marks: (0..FRAMES).map(mark).collect(),
+        ..TrackedObject::new("Ball")
+    });
+    opened.project.calibration.scale = Some(Scale::Line {
+        a: Point::new(100.0, 100.0),
+        b: Point::new(110.0, 100.0),
+        length: 0.1,
+    });
+    let part = opened.project.calibration.scale_uncertainty().unwrap();
+    let mut session = Session::new(opened);
+    session.mark_bounce(Bounce::after(29), None).unwrap();
+    (session, part)
+}
+
+#[test]
+fn the_error_of_the_scale_is_in_a_speed_as_a_whole() {
+    let (session, part) = slanted();
+    let known = model::Known::of(&session);
+    for line in &model::lines(&session, &known.marked[0])[..2] {
+        let numbers = line.split(['\u{a0}', ' ']);
+        let numbers: Vec<f64> = numbers.filter_map(|word| word.parse().ok()).collect();
+        let [speed, error] = numbers[..] else {
+            panic!("{line}")
+        };
+        let real = 1.96 * part * speed;
+        assert!((error / real - 1.0).abs() < 0.1, "{line}, not ± {real}");
+    }
+}
+
+#[test]
+fn the_ratio_is_named_as_that_of_the_vertical_speeds() {
+    let mut session = bounced(0..FRAMES);
+    session.mark_bounce(Bounce::after(29), None).unwrap();
+    let known = model::Known::of(&session);
+    let lines = model::lines(&session, &known.marked[0]);
+    assert!(
+        lines[2].starts_with("Vertical speed after ÷ before = 0.6"),
+        "{}",
+        lines[2]
+    );
 }

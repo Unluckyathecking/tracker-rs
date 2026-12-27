@@ -4,6 +4,7 @@ use super::model::{Choice, Frames, Sides, mass, metres};
 use super::seen::{Seen, analysis, seen};
 use crate::model::{Listed, Session};
 use std::collections::BTreeSet;
+use tracker_core::analysis::beside_contact;
 use tracker_core::bodies::{Body, BodyError, Collision, Span, collide, find_contact};
 use tracker_core::geom::{Cov2, Measured};
 use tracker_core::kinematics::Sample;
@@ -22,6 +23,9 @@ const SCALE: &str = "They are wrong too if the known length is nearer to the cam
 /// Said when somebody chose the frames and the points show no clear contact to compare with.
 const UNSEEN: &str = "The points do not show clearly when the objects touch. Look at the frames \
                       on each side yourself, and leave out any in which they touch already.";
+
+/// Said when a marked bounce lies among the frames of a side.
+const MARKED: &str = "A marked bounce lies among the frames";
 
 /// What no video can show.
 pub const PHYSICS: &str = "Momentum is only kept if nothing else pushes the objects along, so \
@@ -76,12 +80,22 @@ pub fn read(session: &Session) -> Result<Reading, String> {
             .into(),
         why => why.to_string(),
     });
+    let whole = sides.as_ref().ok().copied();
+    let sides = sides.and_then(|sides| beside(session, &objects, sides, &shared));
+    let is_cut = sides.as_ref().is_ok_and(|sides| Some(*sides) != whole);
+    let cut = format!(
+        "{MARKED}. Nothing is fitted across it, so only the frames between it and the contact \
+         are used."
+    );
     let collision = match (&sides, masses) {
         (Ok(sides), [Some(one), Some(other)]) => {
-            Some(work_out(session, &bodies([one, other]), &seen[0], *sides))
+            let found = work_out(session, &bodies([one, other]), &seen[0], *sides);
+            // Whoever is told that there are too few has to know why.
+            Some(found.map_err(|why| if is_cut { format!("{why} {cut}") } else { why }))
         }
         _ => None,
     };
+    notes.extend(is_cut.then_some(cut));
     let mut warnings = match &sides {
         Ok(sides) => warnings(session, &objects, &seen, *sides, clear.ok()),
         Err(_) => Vec::new(),
@@ -102,6 +116,46 @@ pub fn read(session: &Session) -> Result<Reading, String> {
         sides,
         collision,
         notes,
+    })
+}
+
+/// The frames of both sides that no marked bounce of either object parts from the contact.
+fn beside(
+    session: &Session,
+    objects: &[Listed; 2],
+    sides: Sides,
+    shared: &[usize],
+) -> Result<Sides, String> {
+    let [Some(one), Some(other)] = [0, 1].map(|k| analysis(session, &objects[k])) else {
+        return Ok(sides);
+    };
+    let of = |frames: Frames| {
+        let from = shared.partition_point(|frame| *frame < frames.from);
+        let to = shared.partition_point(|frame| *frame <= frames.to);
+        &shared[from..to]
+    };
+    let all = [of(sides.before), of(sides.after)];
+    let near = beside_contact([one, other], all);
+    let cut = |side: usize, whole: Frames| match near[side] {
+        // Chosen frames may have no points at all, which is told elsewhere.
+        frames if frames.len() == all[side].len() => Ok(whole),
+        [] => Err(format!(
+            "{MARKED} {} the contact, and none beside it are left. Choose others below, or \
+             change the marked bounce.",
+            ["before", "after"][side]
+        )),
+        [one] => Ok(Frames {
+            from: *one,
+            to: *one,
+        }),
+        [first, .., last] => Ok(Frames {
+            from: *first,
+            to: *last,
+        }),
+    };
+    Ok(Sides {
+        before: cut(0, sides.before)?,
+        after: cut(1, sides.after)?,
     })
 }
 

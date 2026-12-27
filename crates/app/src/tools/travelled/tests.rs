@@ -4,6 +4,7 @@ use super::model::KEY;
 use super::*;
 use crate::model::testing::{followed, opened, place, session as empty};
 use std::f64::consts::TAU;
+use tracker_core::calibration::Scale;
 use tracker_core::geom::{Cov2, Measured, Point};
 use tracker_core::project::{Bounce, Mark, TrackedObject};
 use tracker_core::synth::Noise;
@@ -278,4 +279,36 @@ fn a_mark_with_many_points_inside_is_crossed_in_straight_steps() {
             .iter()
             .any(|note| note.contains("taken as straight"))
     );
+}
+
+/// The error of the scale stretches the whole way alike, so it is no larger a part of the way
+/// past a bounce than of any other.
+#[test]
+fn the_error_of_the_scale_is_counted_once_at_a_bounce() {
+    let mut opened = opened();
+    let mut object = TrackedObject::new("Ball");
+    for (frame, time) in opened.clip.times.iter().enumerate() {
+        let late = frame as f64 - 5.5;
+        let pixel = Point::new(300.0, 400.0 - 4.0 * late.abs());
+        let mark = Mark {
+            cov: Cov2::round(0.001),
+            run: Some(1),
+            ..Mark::by_hand(*time, pixel, 12.0)
+        };
+        object.marks.insert(frame, mark);
+    }
+    // The fewest that show a speed on that side.
+    object.marks.retain(|frame, _| *frame >= 3);
+    object.bounces = vec![Bounce::after(5)];
+    opened.project.objects.push(object);
+    opened.project.calibration.scale = Some(Scale::Line {
+        a: Point::new(100.0, 100.0),
+        b: Point::new(110.0, 100.0),
+        length: 0.1,
+    });
+    let part = opened.project.calibration.scale_uncertainty().unwrap();
+    let session = Session::new(opened);
+    let way = Work::of(&session).unwrap().rows[3];
+    let found = way.sigma / way.value;
+    assert!((found / part - 1.0).abs() < 0.01, "{found} {part}");
 }

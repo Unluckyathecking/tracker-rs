@@ -199,8 +199,10 @@ fn pairs(
     let part = |which: &TrackedObject, frame| part_of(&which.bounces, frame);
     let parts = |frame| [part(object, frame), part(other, frame)];
     let [object, other] = [object, other].map(|which| used(project, which, mapping).points);
-    // If all runs of an object are short, `used` has made its errors larger already.
-    let [object_judged, other_judged] = [&object, &other].map(|points| has_long_run(points));
+    // If all pieces of an object are short, `used` has made its errors larger already.
+    let judged = [(&object, 0), (&other, 1)]
+        .map(|(points, which)| has_long_piece(points, |frame| parts(frame)[which]));
+    let [object_judged, other_judged] = judged;
     let pair = |a: &Point| {
         let at = other.binary_search_by_key(&a.frame, |b| b.frame).ok()?;
         let b = &other[at];
@@ -233,10 +235,14 @@ fn pairs(
     object.iter().filter_map(pair).collect()
 }
 
-fn has_long_run(points: &[Point]) -> bool {
-    let mut sizes: BTreeMap<u32, usize> = BTreeMap::new();
-    for run in points.iter().filter_map(|point| point.run) {
-        *sizes.entry(run).or_default() += 1;
+/// Counted as [`used`] does, by the run and the side of a marked bounce.
+fn has_long_piece(points: &[Point], part: impl Fn(usize) -> usize) -> bool {
+    let mut sizes: BTreeMap<(u32, usize), usize> = BTreeMap::new();
+    for point in points {
+        let part = part(point.frame);
+        if let Some(run) = point.run.filter(|_| !is_inside(part)) {
+            *sizes.entry((run, part)).or_default() += 1;
+        }
     }
     sizes.values().any(|size| *size >= ENOUGH)
 }

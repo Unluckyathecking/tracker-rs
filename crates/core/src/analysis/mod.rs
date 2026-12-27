@@ -21,7 +21,7 @@ mod table;
 mod typed;
 mod zero;
 
-pub use bounces::{AtBounce, NoRatio, NoSpeed};
+pub use bounces::{AtBounce, NoRatio, NoSpeed, beside_contact};
 pub use distance::{AboutLine, Distance, FARTHEST};
 pub use left_over::LeftOver;
 pub(crate) use notes::Weight;

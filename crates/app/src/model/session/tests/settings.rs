@@ -1,6 +1,6 @@
 use super::*;
 use std::num::NonZeroUsize;
-use tracker_core::project::ClipRange;
+use tracker_core::project::{Bounce, ClipRange};
 
 #[test]
 fn free_fall_is_measured_and_told() {
@@ -184,4 +184,36 @@ fn an_unlikely_filming_speed_is_told_with_the_results() {
             assert!(told.text.starts_with(&format!("Note: {start}")));
         }
     }
+}
+
+/// The side with fewer points could not be had, as the curve takes the one with the most.
+#[test]
+fn an_end_moved_across_a_marked_bounce_takes_the_side_it_lands_on() {
+    let mut s = finished();
+    s.set_curve(Some(Model::Line));
+    let time = |s: &Session, frame: usize| s.analysis().rows[frame].state.time;
+    let last = FRAMES - 1;
+    s.mark_bounce(Bounce::after(9), None).unwrap();
+    let (small, large) = ((time(&s, 0), time(&s, 9)), (time(&s, 10), time(&s, last)));
+    let ends = |s: &Session| s.fitted_stretch().unwrap();
+    assert_eq!(ends(&s), large);
+    let to = time(&s, 4);
+    s.move_stretch(End::First, to);
+    assert_eq!(ends(&s), small);
+    // Still held by the pointer.
+    s.move_stretch(End::First, to);
+    assert_eq!(ends(&s), (to, small.1));
+    s.move_stretch(End::Second, 99.0);
+    assert_eq!(ends(&s), large);
+    // With keys, over the points inside a mark as well.
+    let wide = Bounce {
+        before: 9,
+        after: 13,
+    };
+    s.mark_bounce(wide, Some(Bounce::after(9))).unwrap();
+    s.set_stretch(None);
+    s.step_stretch(End::First, -1);
+    assert_eq!(ends(&s), small);
+    s.step_stretch(End::Second, 1);
+    assert_eq!(ends(&s), (time(&s, 13), time(&s, last)));
 }

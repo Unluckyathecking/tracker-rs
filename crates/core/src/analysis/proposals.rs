@@ -9,6 +9,7 @@ use super::bounces;
 use super::runs::{Point, used};
 use crate::calibration::CalibrationError;
 use crate::geom::Measured;
+use crate::measure::Ruler;
 use crate::project::{Bounce, MOST_BOUNCES, Project, TrackedObject, part_of};
 use std::ops::Range;
 
@@ -40,7 +41,7 @@ const MUCH: f64 = 3.0;
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Proposal {
     pub bounce: Bounce,
-    /// How much the velocity changes there, without the error of the scale.
+    /// How much the velocity changes there.
     pub jump: Measured,
     /// The mark that is a little off, if this is where it should be.
     pub instead_of: Option<Bounce>,
@@ -81,7 +82,7 @@ impl Project {
             }
         }
         trial.bounces.sort_unstable();
-        let found = bounces::of(self, &trial)?;
+        let found = bounces::of(self, &trial, &mapping);
         let proposal = |(bounce, found): (&Bounce, bounces::Found)| {
             let jump = found.jump()?;
             let is_large = jump.value - found.gradual() > MUCH * 1.96 * jump.sigma;
@@ -94,7 +95,46 @@ impl Project {
             })
         };
         let all = trial.bounces.iter().zip(found);
-        Ok(all.filter_map(proposal).collect())
+        let mut proposals: Vec<Proposal> = all.filter_map(proposal).collect();
+        self.widen_by_scale(&mut proposals, &trial)?;
+        Ok(proposals)
+    }
+}
+
+impl Project {
+    /// Add the error of the scale. It says nothing about whether there was a bounce, so this
+    /// comes after that is decided.
+    fn widen_by_scale(
+        &self,
+        proposals: &mut [Proposal],
+        trial: &TrackedObject,
+    ) -> Result<(), CalibrationError> {
+        if proposals.is_empty() {
+            return Ok(());
+        }
+        if let Some(part) = self.calibration.scale_uncertainty() {
+            for Proposal { jump, .. } in proposals {
+                jump.sigma = jump.sigma.hypot(part * jump.value);
+            }
+            return Ok(());
+        }
+        let ruler = Ruler::new(self)?;
+        let (nudged, share) = ruler.doubts();
+        for pair in nudged {
+            let [up, down] = pair
+                .each_ref()
+                .map(|mapping| bounces::of(self, trial, mapping));
+            for Proposal { bounce, jump, .. } in &mut *proposals {
+                let Some(k) = trial.bounces.iter().position(|mark| mark == bounce) else {
+                    continue;
+                };
+                // Without a jump when the marks move, it could be anything.
+                let moved = up[k].jump().zip(down[k].jump());
+                let by = moved.map_or(jump.value, |(a, b)| (a.value - b.value) * share);
+                jump.sigma = jump.sigma.hypot(by);
+            }
+        }
+        Ok(())
     }
 }
 
