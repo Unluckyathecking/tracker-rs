@@ -204,6 +204,7 @@ impl Back<'_> {
             }
         }
         Ok(Project {
+            pictures: self.project.pictures.clone(),
             clip: self.project.clip.clone(),
             filmed_at: self.project.filmed_at,
             range: self.project.range,

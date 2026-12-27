@@ -102,6 +102,10 @@ impl Project {
     /// the same, for every time and all that comes from one.
     pub fn speed_doubt(&self) -> Option<&'static str> {
         let speed = self.filmed_at?;
+        // A time between pictures can be anything.
+        if self.pictures.is_some() {
+            return None;
+        }
         if speed < SAME * self.clip.rate {
             Some(SLOWER)
         } else {
@@ -139,7 +143,8 @@ fn unscaled(project: &Project) -> Option<String> {
 }
 
 fn unknown_rate(project: &Project) -> Option<String> {
-    let ignored = project.filmed_at.is_some() && project.clip.rate <= 0.0;
+    let ignored =
+        project.filmed_at.is_some() && project.clip.rate <= 0.0 && project.pictures.is_none();
     ignored.then(|| {
         "This video does not say how fast it plays, so the rate it was filmed at was not used."
             .into()

@@ -71,7 +71,10 @@ pub fn nearest_other(
     const NEAR: f32 = 10.0;
     let away = |dots: &[Dot]| {
         let places = dots.iter().map(|d| PlotPoint::new(d.time, d.value));
-        let away = places.map(|p| transform.position_from_point(&p).distance(at));
+        let places = places.map(|p| transform.position_from_point(&p));
+        // Nobody clicks what is out of view.
+        let seen = places.filter(|place| transform.frame().contains(*place));
+        let away = seen.map(|place| place.distance(at));
         away.fold(f32::INFINITY, f32::min)
     };
     let others = others.iter().map(|other| (other.place, away(&other.dots)));

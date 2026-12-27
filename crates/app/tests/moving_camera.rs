@@ -3,7 +3,8 @@
 #[allow(dead_code, reason = "not every test needs all that a person can do")]
 mod person;
 
-use eframe::egui::{Key, Modifiers, Vec2};
+use eframe::egui::epaint::ClippedShape;
+use eframe::egui::{Key, Modifiers, Pos2, Shape, Vec2};
 use person::sample::go_to;
 use person::{LAPTOP, LAPTOP_AT_200, Person, SMALLEST};
 use std::path::{Path, PathBuf};
@@ -15,6 +16,7 @@ use tracker_core::analysis::Quantity;
 use tracker_core::geom::Point;
 use tracker_core::image::Yuv;
 use tracker_core::synth::Noise;
+use tracker_core::trail::{Label, Labels, Reach, Trail};
 use tracker_core::video::{Codec, encode};
 
 const KEY: &str = "steady_camera";
@@ -350,6 +352,69 @@ fn what_was_drawn_in_one_frame_goes_along() {
     // Nobody set the axes, so level is that of the same frame.
     let (after, within) = speeds_from(session, 30);
     assert!(after < 0.03 && within >= 0.93, "{before} {after} {within}");
+}
+
+/// A line through the whole track goes through where its places are in the picture on show, and
+/// the labels stay beside them.
+#[test]
+fn the_track_goes_along_with_the_picture() {
+    let folder = Folder::new("track");
+    let mut person = person_with_a_graph(&folder, LAPTOP);
+    take_tool(&mut person);
+    for sign in SIGNS {
+        person.click_on_video(sign);
+    }
+    follow(&mut person);
+    person.press(Key::Escape);
+    // There are no labels while a click would mean something.
+    person.click("Finish here");
+    let session = person.window.state_mut().desk.session_mut().unwrap();
+    let trail = Trail {
+        reach: Reach::Whole,
+        is_joined: true,
+        labels: Some(Labels {
+            what: Label::Frame,
+            every: 10,
+        }),
+    };
+    session.set_trails(vec![(session.chosen_object().number, trail)]);
+    for frame in [5, 40] {
+        let session = person.window.state_mut().desk.session_mut().unwrap();
+        session.show(frame);
+        person.wait("the picture", |p| p.window.state().is_up_to_date());
+        person.look();
+        let marks = person.session().object().marks.iter();
+        let here = Look::new(frame);
+        let places = marks.map(|(frame, mark)| {
+            let on_wall = Look::new(*frame).back(mark.pixel);
+            (*frame, person.on_screen(here.there(on_wall)))
+        });
+        let places: Vec<(usize, Pos2)> = places.collect();
+        let is_near = |at: &Pos2| places.iter().any(|(_, place)| place.distance(*at) < 2.0);
+        let shapes = &person.window.output().shapes;
+        let is_track = |shape: &ClippedShape| match &shape.shape {
+            Shape::Path(path) if !path.closed && path.points.len() == places.len() => {
+                path.points.iter().all(is_near)
+            }
+            _ => false,
+        };
+        assert!(shapes.iter().any(is_track), "no line in {frame}");
+        let mut labels = 0;
+        for shape in shapes {
+            let Shape::Text(text) = &shape.shape else {
+                continue;
+            };
+            let is_label = text.galley.job.sections[0].format.font_id.size == 12.0;
+            let of = text.galley.text().parse::<usize>().ok();
+            let of = of.filter(|_| is_label);
+            if let Some((_, at)) = places.iter().find(|(frame, _)| Some(*frame) == of) {
+                labels += 1;
+                let off = text.visual_bounding_rect().distance_to_pos(*at);
+                assert!(off < 30.0, "{of:?} is {off} away in {frame}");
+            }
+        }
+        assert!(labels >= 3, "{labels} labels in {frame}");
+    }
 }
 
 /// Their numbers could be wrong in a clip where the picture moves, so there are none.

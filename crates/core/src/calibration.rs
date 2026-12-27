@@ -136,6 +136,16 @@ pub enum CalibrationError {
          yet. Set the length again without them."
     )]
     CameraAndLens,
+    #[error(
+        "Pictures do not say when they were taken. Type the time between them, or how many were \
+         taken a second."
+    )]
+    NoTimes,
+    #[error(
+        "One picture alone shows no motion, so there is no time, speed or graph. Lengths and \
+         angles can be measured in it."
+    )]
+    OnePicture,
 }
 
 impl Lens {

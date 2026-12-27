@@ -2,7 +2,7 @@
 
 use super::camera::SET_RECTANGLE;
 use super::moving::noting_frames;
-use super::{Session, Step, Tool};
+use super::{Session, Step, Tool, limits};
 use std::collections::BTreeMap;
 use tracker_core::project::{Mark, Project};
 
@@ -29,15 +29,15 @@ fn sets_scale(change: &str) -> bool {
 impl Session {
     pub(super) fn edit(&mut self, label: &'static str, change: impl FnOnce(&mut Project)) {
         let frames = self.set_in();
-        self.history
-            .edit(label, |project| noting_frames(project, frames, change));
+        let change = |project: &mut Project| noting_frames(project, frames, change);
+        self.history.edit(label, limits::keeping_up(change));
         self.work();
     }
 
     pub(super) fn adjust(&mut self, label: &'static str, change: impl FnOnce(&mut Project)) {
         let frames = self.set_in();
-        self.history
-            .adjust(label, |project| noting_frames(project, frames, change));
+        let change = |project: &mut Project| noting_frames(project, frames, change);
+        self.history.adjust(label, limits::keeping_up(change));
         self.work();
     }
 
@@ -117,8 +117,12 @@ impl Session {
         self.work();
         // A tool changes nothing that the steps depend on, and no look does. A length is set
         // together with what was said about its distance.
-        let now = self.project();
-        let is_look = before.tools != now.tools && before.objects == now.objects;
+        let (is_only_limits, is_other_tool) = limits::differences(&before, self.project());
+        if is_only_limits {
+            self.turn_to_limits(&before);
+            return;
+        }
+        let is_look = is_other_tool && before.objects == self.project().objects;
         if !turned && is_look && change != SET_LENGTH {
             return;
         }

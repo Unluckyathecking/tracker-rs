@@ -21,7 +21,7 @@ const SHORTEST: f64 = 3.0;
 const ENDS: &str = "ends of the line";
 
 /// The same scale in another unit, unless its numbers could not be saved.
-fn told_in(scale: Scale, from: Unit, into: Unit) -> Option<Scale> {
+pub(super) fn told_in(scale: Scale, from: Unit, into: Unit) -> Option<Scale> {
     let turn = |length| from.turn(length, into);
     Some(match scale {
         Scale::Line { a, b, length } => Scale::Line {

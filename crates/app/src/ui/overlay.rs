@@ -6,6 +6,7 @@ use super::looks;
 use super::screen::Screen;
 use super::theme::palette;
 use super::to_check::sign;
+use super::trail;
 use super::view::View;
 use super::widgets::handle;
 use crate::model::{Aim, Session, Step, Tool};
@@ -13,10 +14,12 @@ use eframe::egui::{
     Align2, Color32, FontId, Painter, Pos2, Rect, Shape, Stroke, StrokeKind, Ui, Vec2, pos2, vec2,
 };
 use tracker_core::geom::Point;
+use tracker_core::trail::Reach;
 
-pub fn show(ui: &Ui, session: &mut Session, screen: &mut Screen, view: View) {
+/// `takes_clicks` says whether a click on the picture means something.
+pub fn show(ui: &Ui, session: &mut Session, screen: &mut Screen, view: View, takes_clicks: bool) {
     length_line::show(ui, session, screen, view);
-    points(ui, session, screen, view);
+    points(ui, session, screen, view, takes_clicks);
     if session.step() == Step::Graph {
         axes(ui, session, screen, view);
     }
@@ -75,9 +78,9 @@ pub fn plate(painter: &Painter, inside: Rect, at: Pos2, text: &str) -> Rect {
     plate
 }
 
-fn points(ui: &Ui, session: &Session, screen: &Screen, view: View) {
+fn points(ui: &Ui, session: &Session, screen: &mut Screen, view: View, takes_clicks: bool) {
     let p = palette(ui);
-    let painter = ui.painter().with_clip_rect(view.rect);
+    let painter = ui.painter().with_clip_rect(view.seen);
     let marking = session.aim() == Aim::Object(Tool::Mark);
     // Fainter while marking, or they would hide what to click.
     let (edge, strength) = if marking { (70, 0.5) } else { (200, 1.0) };
@@ -86,7 +89,22 @@ fn points(ui: &Ui, session: &Session, screen: &Screen, view: View) {
     for (object, marks) in session.marks() {
         let fill = looks::colour(ui, object.look).gamma_multiply(strength);
         let to_check = session.project().to_check(object.place);
-        for (frame, mark) in marks {
+        let trail = session.trail(object);
+        let frames = trail.reach.frames(marks, now);
+        // Whatever was chosen, the place on show has to be seen to be judged.
+        let is_to_check = || to_check.binary_search(&now).is_ok();
+        let frames = frames.or_else(|| is_to_check().then_some(now..=now));
+        if let Some(frames) = frames.clone().filter(|_| trail.is_joined) {
+            trail::line(
+                &painter,
+                session,
+                object,
+                frames,
+                (view, now),
+                (fill, takes_clicks),
+            );
+        }
+        for (frame, mark) in frames.into_iter().flat_map(|frames| marks.range(frames)) {
             // Where that place is now, if the camera moved.
             let Some(place) = session.seen_in(mark.pixel, *frame, now) else {
                 continue;
@@ -108,9 +126,19 @@ fn points(ui: &Ui, session: &Session, screen: &Screen, view: View) {
             looks::paint(&painter, object.look, at, middle, inner);
         }
     }
-    let object = session.object();
+    // They would cover what to click.
+    if takes_clicks || !session.is_settled() {
+        screen.beside.clear();
+    } else {
+        screen.beside.show(ui, &painter, session, view, now);
+    }
+    trail::out_of_sight(ui, &painter, session, view, now, takes_clicks);
+    let (object, listed) = (session.object(), session.chosen_object());
+    let is_hidden = session.trail(listed).reach == Reach::Nothing;
+    let is_seen = |frame: &usize| !is_hidden || session.is_to_check(listed, *frame);
     let shown = screen
         .shown()
+        .filter(is_seen)
         .and_then(|frame| Some((frame, object.marks.get(&frame)?)));
     let Some((frame, mark)) = shown else {
         return;
@@ -151,7 +179,7 @@ fn axes(ui: &Ui, session: &mut Session, screen: &mut Screen, view: View) {
     };
     let origin = view.to_screen(zero_at);
     let [along, up] = ways.map(|way| vec2(way.x as f32, way.y as f32));
-    let painter = ui.painter().with_clip_rect(view.rect.expand(14.0));
+    let painter = ui.painter().with_clip_rect(view.seen.expand(14.0));
     for (way, name) in [(along, "x"), (up, "y")] {
         arrow(&painter, origin, way * ARROW);
         let at = origin + way * (ARROW + 13.0);
@@ -254,6 +282,15 @@ pub fn loupe(ui: &Ui, screen: &Screen, view: View, target: Point, what: Closer) 
     let y = beside(at.y, room.bottom()).max(room.top());
     let rect = Rect::from_min_size(pos2(x, y), Vec2::splat(size));
     let usual = size / (view.scale * ENLARGE).max(3.0);
+    let usual = if view.is_enlarged() {
+        usual.max(COARSEST)
+    } else {
+        usual
+    };
+    if matches!(what, Closer::Place) && view.is_enlarged() && size / usual < 1.5 * view.scale {
+        // The picture itself shows the place about as large.
+        return None;
+    }
     // With some of what is around the circle.
     let (across, radius) = match what {
         Closer::Place => (usual, None),

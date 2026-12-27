@@ -88,6 +88,9 @@ impl Toolbox {
             let effects = self.tools.iter().filter_map(|tool| tool.effect(session));
             let effects = effects.collect();
             session.set_effects(effects);
+            let trails = self.tools.iter().flat_map(|tool| tool.trails(session));
+            let trails = trails.collect();
+            session.set_trails(trails);
             self.columns_of = now;
         }
     }
@@ -297,19 +300,50 @@ fn why_not(tool: &dyn Plugin, session: &Session) -> Option<String> {
     }
 }
 
-/// The tools that every word looked for fits. Those with all of them in their names come
-/// first, so that "energy" does not lead to another tool that has to do with it.
+/// The tools that every word looked for fits, with the one that is meant first, as Enter
+/// takes that.
 fn found<'a>(tools: &'a [Box<dyn Plugin>], search: &str) -> Vec<&'a dyn Plugin> {
     let search = search.to_lowercase();
-    let fits = |text: String| {
-        let text = text.to_lowercase();
-        search.split_whitespace().all(|word| text.contains(word))
-    };
-    let tools = tools.iter().map(|tool| &**tool);
-    let (mut found, others): (Vec<_>, Vec<_>) = tools.partition(|tool| fits(tool.name().into()));
-    let about = |tool: &&dyn Plugin| format!("{} {} {}", tool.name(), tool.search(), tool.about());
-    found.extend(others.into_iter().filter(|tool| fits(about(tool))));
-    found
+    let words = search.split_whitespace();
+    let words: Vec<_> = words
+        .map(|word| (word, tools.iter().any(|tool| has(tool.search(), word))))
+        .collect();
+    let ranks = tools.iter().filter_map(|tool| {
+        let ranks = words
+            .iter()
+            .map(|(word, is_meant)| rank(&**tool, word, *is_meant));
+        let ranks = ranks.collect::<Option<Vec<_>>>()?;
+        Some((ranks.into_iter().max(), &**tool))
+    });
+    let mut ranks: Vec<_> = ranks.collect();
+    // Those of the same rank stay in the order of the list.
+    ranks.sort_by_key(|(rank, _)| *rank);
+    ranks.into_iter().map(|(_, tool)| tool).collect()
+}
+
+/// Whether this is one of the words.
+fn has(text: &str, word: &str) -> bool {
+    let text = text.to_lowercase();
+    text.split_whitespace().any(|own| own == word)
+}
+
+/// How far down a tool comes when this word is looked for, if it has it at all. `is_meant`
+/// says that some tool is to be found by just this word.
+fn rank(tool: &dyn Plugin, word: &str, is_meant: bool) -> Option<usize> {
+    let name = tool.name().to_lowercase();
+    if name.starts_with(word) || has(&name, word) {
+        // "turn" is Turning, though the protractor is to be found by it.
+        Some(0)
+    } else if name.contains(word) {
+        // "lab" is not "labels", nor "rows" "Arrows".
+        Some(if is_meant { 3 } else { 1 })
+    } else {
+        let others = format!("{} {}", tool.search(), tool.about()).to_lowercase();
+        let begins = others.split_whitespace().any(|own| own.starts_with(word));
+        // Nor is "action" "diffraction".
+        let rank = if is_meant && !begins { 3 } else { 2 };
+        others.contains(word).then_some(rank)
+    }
 }
 
 /// A button, with what it is for or why it is greyed out beside it.
@@ -411,12 +445,39 @@ mod tests {
             ("momentum", "Collision"),
             ("formula", "Calculated column"),
             ("table", "Data table"),
+            ("grad", "Gradient and area"),
+            ("rows", "Data table"),
+            ("turn", "Turning"),
+            ("lab", "Guided practical"),
+            ("average", "Repeat runs"),
+            ("action", "Camera correction"),
+            ("label", "Trails and labels"),
         ] {
             let names: Vec<_> = found(&toolbox.tools, search)
                 .iter()
                 .map(|t| t.name())
                 .collect();
             assert_eq!(names.first(), Some(&first), "{search}: {names:?}");
+        }
+    }
+
+    /// Enter takes the first, so a new tool must not come before the one that is meant.
+    #[test]
+    fn a_word_to_find_a_tool_by_leads_to_one_that_has_it() {
+        let toolbox = Toolbox::new(crate::tools::all);
+        let words = |tool: &dyn Plugin| -> Vec<String> {
+            let words = format!("{} {}", tool.name(), tool.search()).to_lowercase();
+            // Shorter ones are in the middle of many others.
+            let words = words.split_whitespace().filter(|word| word.len() > 2);
+            words.map(Into::into).collect()
+        };
+        for word in toolbox.tools.iter().flat_map(|tool| words(&**tool)) {
+            let first = found(&toolbox.tools, &word)[0];
+            let about = first.about().to_lowercase();
+            // "corner" may lead to "corners".
+            let begins = words(first).iter().any(|own| own.starts_with(&word));
+            let has_it = begins || about.contains(&word);
+            assert!(has_it, "{word}: {}", first.name());
         }
     }
 }

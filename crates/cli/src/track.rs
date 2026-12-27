@@ -4,24 +4,26 @@ use crate::output::{check_new, name, note, pasted, print, shown, write_new};
 use crate::parse::Rectangle;
 use crate::picture_file::{PictureFile, PictureOptions, need_two_names};
 use crate::table_file::{TableFile, TableOptions};
-use crate::{open, parse, report};
+use crate::{open_any, parse, report};
 use anyhow::{Context, Result, anyhow, ensure};
 use clap::Args;
 use std::num::NonZeroUsize;
 use std::path::{Path, PathBuf, absolute};
 use std::time::Instant;
-use tracker_core::calibration::{Scale, go_round, in_order};
+use tracker_core::calibration::{CalibrationError, Scale, go_round, in_order};
 use tracker_core::export::Origin;
 use tracker_core::follow::{FollowError, Run, TAKEN_BACK, Target, if_blurred_at_once};
 use tracker_core::geom::{Measured, Point};
 use tracker_core::kinematics::DEFAULT_WINDOW;
-use tracker_core::project::{Clip, ClipRange, FitChoice, Project, ProjectError, TrackedObject};
+use tracker_core::project::{ClipRange, FitChoice, Project, ProjectError, TrackedObject};
 use tracker_core::track::Object;
 use tracker_core::video::Video;
 
 #[derive(Args)]
 pub struct Options {
-    video: PathBuf,
+    /// A video, or numbered pictures: one of them, several, or their folder
+    #[arg(required = true)]
+    pub video: Vec<PathBuf>,
     /// Where the object is in the first frame used, in pixels from the top left
     #[arg(long, value_name = "X,Y", value_parser = parse::point, allow_hyphen_values = true)]
     at: Point,
@@ -73,6 +75,10 @@ pub struct Options {
     /// Frames a second when filmed, for a clip that plays in slow motion
     #[arg(long, value_name = "RATE", value_parser = parse::positive, allow_hyphen_values = true)]
     filmed_at: Option<f64>,
+    /// For numbered pictures: the time from one picture to the next, where none is
+    /// missing. They do not say it themselves. Pictures a second, with --filmed-at, do as well
+    #[arg(long, value_name = "SECONDS", value_parser = parse::positive, allow_hyphen_values = true, conflicts_with = "filmed_at")]
+    every: Option<f64>,
     /// Mass of the object in kilograms, to keep in the project, such as 0.200+-0.001.
     /// It should be within the second number 95 % of the time
     #[arg(long, value_name = "KG", value_parser = parse::mass, allow_hyphen_values = true, requires = "project")]
@@ -107,7 +113,7 @@ struct Edge(Vec<Point>);
 pub fn run(options: &Options) -> Result<()> {
     let (file, picture) = check_outputs(options)?;
     let began = Instant::now();
-    let video = open(&options.video)?;
+    let video = open_any(&options.video)?;
     let mut project = set_up(&video, options)?;
     let opened = Instant::now();
     // From here on a problem must not lose what has been measured.
@@ -121,11 +127,15 @@ pub fn run(options: &Options) -> Result<()> {
             Ok(()) => {
                 note(&format!("Saved {}", name(path)));
                 saved = Some(pasted(path, "PROJECT"));
-                if project.video_beside(path).is_none() {
-                    note(
-                        "Note: Put a copy of the video in the same folder as the project, \
-                         so that they can be opened together.",
-                    );
+                let (what, is_beside) = match project.pictures {
+                    Some(_) => ("the pictures", project.pictures_beside(path).is_ok()),
+                    None => ("the video", project.video_beside(path).is_some()),
+                };
+                if !is_beside {
+                    note(&format!(
+                        "Note: Put a copy of {what} in the same folder as the project, \
+                         so that they can be opened together."
+                    ));
                 }
             }
             Err(why) => problems.push(format!("{why:#}")),
@@ -237,13 +247,22 @@ fn set_up(video: &Video, options: &Options) -> Result<Project> {
         "The last frame to use, {end}, comes before the first, {start}."
     );
     let part = (start, end) != (0, last);
-    let mut project = Project::new(Clip::of(video));
+    let mut project = Project::of(video);
     project.range = part.then_some(ClipRange {
         start,
         end,
         step: NonZeroUsize::MIN,
     });
-    project.filmed_at = options.filmed_at;
+    ensure!(
+        options.every.is_none() || project.pictures.is_some(),
+        "--every is for numbered pictures. For a video that plays in slow motion, use --filmed-at."
+    );
+    project.filmed_at = options.every.map(|every| 1.0 / every).or(options.filmed_at);
+    // Before any time is spent, as nothing could be worked out.
+    project.has_times().map_err(|why| match why {
+        CalibrationError::NoTimes => anyhow!("{}", crate::TIMES),
+        why => why.into(),
+    })?;
     project.window = options.smooth;
     project.objects = vec![TrackedObject {
         mass: options.mass,
@@ -291,7 +310,7 @@ fn set_up(video: &Video, options: &Options) -> Result<Project> {
         ProjectError::Unsound(why) => anyhow!(
             "These settings do not make a sound project. {why}\n\
              Check the numbers in --scale, --rectangle, --straight-edge, --origin, --angle, \
-             --filmed-at and --mass."
+             --filmed-at, --every and --mass."
         ),
         why => why.into(),
     })?;

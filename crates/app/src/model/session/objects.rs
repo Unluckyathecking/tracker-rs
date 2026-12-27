@@ -1,7 +1,7 @@
 //! Several objects in one clip: adding, choosing, naming, hiding and removing them.
 
 use super::kept::{Kept, LOOKS};
-use super::{Session, Step};
+use super::{Session, Step, limits};
 use std::collections::{BTreeMap, BTreeSet};
 use tracker_core::analysis::Analysis;
 use tracker_core::geom::Point;
@@ -175,10 +175,11 @@ impl Session {
         }
     }
 
-    /// Choose the object with a point near this place on the video.
+    /// Choose the object with a point near this place on the video, if that can be seen.
     pub fn choose_object_at(&mut self, at: Point, within: f64) {
         let away = self.marks().filter_map(|(object, marks)| {
-            let away = marks.values().map(|mark| mark.pixel.distance(at));
+            let seen = self.seen(object, marks, self.frame);
+            let away = seen.map(|mark| mark.pixel.distance(at));
             Some((object.place, away.min_by(f64::total_cmp)?))
         });
         let nearest = away.min_by(|a, b| a.1.total_cmp(&b.1));
@@ -318,7 +319,8 @@ impl Session {
         change(&mut after.objects, &mut kept);
         self.refused = kept.save(&mut after).err();
         if self.refused.is_none() {
-            self.history.edit(label, |project| *project = after);
+            self.history
+                .edit(label, limits::keeping_up(|project| *project = after));
         }
         self.refused.is_none()
     }

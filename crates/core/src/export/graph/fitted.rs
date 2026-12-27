@@ -162,7 +162,7 @@ fn with_time(equation: &str, time: &str) -> String {
 }
 
 /// Points along the line, enough of them to follow every swing.
-fn curve(fit: &Fit, low: f64, high: f64) -> Vec<(f64, f64)> {
+pub(super) fn curve(fit: &Fit, low: f64, high: f64) -> Vec<(f64, f64)> {
     let names = fit.model.parameters().iter().zip(&fit.parameters);
     let period = names.filter(|(p, _)| p.0 == "T").map(|(_, m)| m.value);
     let turns: f64 = period.map(|period| (high - low) / period.abs()).sum();

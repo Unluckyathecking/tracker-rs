@@ -363,9 +363,8 @@ impl Plugin for Brightness {
         self.go_on(canvas, session, &marks);
         if let Some((read, all)) = self.readings.progress().filter(|_| !canvas.is_active) {
             // The panel is not there to say it.
-            let top = Point::new(session.clip.width as f64 / 2.0, 0.0);
             let percent = 100 * read / all.max(1);
-            canvas.label(top, &format!("Reading brightness: {percent} %"));
+            canvas.note(&format!("Reading brightness: {percent} %"));
         }
     }
 

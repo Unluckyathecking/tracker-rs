@@ -4,6 +4,7 @@ mod blurred;
 mod camera;
 mod from_tracker;
 mod lost;
+mod numbered;
 mod pictures;
 mod same;
 mod still;

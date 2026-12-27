@@ -320,9 +320,16 @@ impl Person<'_> {
     }
 
     pub fn drop_file(&mut self, path: &Path) {
-        self.did.push("drop a file".into());
-        let file = Arc::new(Dropped(path.to_owned()));
-        self.window.input_mut().dropped_files.push(file);
+        self.drop_files(&[path.to_owned()]);
+    }
+
+    /// Several at once.
+    pub fn drop_files(&mut self, paths: &[PathBuf]) {
+        self.did.push("drop files".into());
+        for path in paths {
+            let file = Arc::new(Dropped(path.clone()));
+            self.window.input_mut().dropped_files.push(file);
+        }
         self.look();
     }
 

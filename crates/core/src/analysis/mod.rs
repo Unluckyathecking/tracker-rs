@@ -157,8 +157,9 @@ pub struct Analysis {
 }
 
 impl Project {
-    /// The motion of one of the project's objects.
+    /// The motion of one of the project's objects. An error too if nothing tells its times.
     pub fn analyse(&self, object: &TrackedObject) -> Result<Analysis, CalibrationError> {
+        self.has_times()?;
         // This is the one place that knows of a moving camera. All else is worked out as if it
         // had stood still.
         if let Some(camera) = self.moving_camera() {

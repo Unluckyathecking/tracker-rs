@@ -27,7 +27,7 @@ pub fn show(ui: &Ui, session: &mut Session, screen: &mut Screen, view: View) {
         return;
     };
     let ends = [view.to_screen(a), view.to_screen(b)];
-    let painter = ui.painter().with_clip_rect(view.rect.expand(2.0));
+    let painter = ui.painter().with_clip_rect(view.seen.expand(2.0));
     draw(ui, &painter, ends, active);
     if active && is_own_frame && screen.first_end.is_none() && is_pointed_at(ui, view, ends) {
         ui.ctx().set_cursor_icon(CursorIcon::Grab);
@@ -41,7 +41,7 @@ pub fn show(ui: &Ui, session: &mut Session, screen: &mut Screen, view: View) {
     };
     if let Some(length) = known_length(session) {
         let plate = number(&painter, view, ends, &length);
-        if can_change && is_clicked(ui, plate, &length) {
+        if can_change && plate.is_some_and(|plate| is_clicked(ui, plate, &length)) {
             session.go_to(Step::Length);
             screen.wants_length = true;
         }
@@ -57,7 +57,7 @@ pub fn show(ui: &Ui, session: &mut Session, screen: &mut Screen, view: View) {
 
 fn is_pointed_at(ui: &Ui, view: View, ends: [Pos2; 2]) -> bool {
     let at = ui.ctx().pointer_hover_pos();
-    ui.rect_contains_pointer(view.rect) && at.is_some_and(|at| is_close(ends, at))
+    ui.rect_contains_pointer(view.seen) && at.is_some_and(|at| is_close(ends, at))
 }
 
 fn is_close([a, b]: [Pos2; 2], at: Pos2) -> bool {
@@ -122,11 +122,13 @@ fn known_length(session: &Session) -> Option<String> {
     }
 }
 
-/// Past the upper end, away from the axes and what moves beside the line.
-fn number(painter: &Painter, view: View, [a, b]: [Pos2; 2], length: &str) -> Rect {
+/// Past the upper end, away from the axes and what moves beside the line. If that end is
+/// out of sight there is none.
+fn number(painter: &Painter, view: View, [a, b]: [Pos2; 2], length: &str) -> Option<Rect> {
     let (low, high) = if a.y > b.y { (a, b) } else { (b, a) };
     let at = high + (high - low).normalized() * 20.0;
-    plate(painter, view.rect, at, length)
+    let is_seen = view.is_in_sight(high);
+    is_seen.then(|| plate(painter, view.seen, at, length))
 }
 
 fn is_clicked(ui: &Ui, plate: Rect, length: &str) -> bool {
