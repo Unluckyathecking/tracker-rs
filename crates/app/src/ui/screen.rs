@@ -10,8 +10,10 @@ use eframe::egui::{
     ColorImage, Context, Event, Key, Pos2, Rect, TextureHandle, TextureId, TextureOptions, Vec2,
     vec2,
 };
+use std::sync::Arc;
 use std::time::Duration;
 use tracker_core::geom::Point;
+use tracker_core::image::Yuv;
 
 /// Seconds to wait for a changed picture before that is said.
 const SLOW: f64 = 0.4;
@@ -19,6 +21,9 @@ const SLOW: f64 = 0.4;
 #[derive(Default)]
 pub struct Screen {
     texture: Option<TextureHandle>,
+    /// The picture of that frame as it was decoded, whatever the texture shows of it. Tools
+    /// measure in this one.
+    image: Option<Arc<Yuv>>,
     /// The part of the video that the texture shows, in the video's pixels.
     covers: Vec2,
     shown: Option<usize>,
@@ -124,6 +129,11 @@ impl Screen {
         Some((texture.id(), self.covers))
     }
 
+    /// The picture on show as it was decoded, at full size. None until it is there.
+    pub fn image(&self) -> Option<Arc<Yuv>> {
+        self.image.clone().filter(|_| !self.blank)
+    }
+
     /// Whether a press can be about the place to check in this frame, and not about the one
     /// before it.
     pub fn takes_answers(&self, frame: usize) -> bool {
@@ -157,6 +167,10 @@ impl Screen {
 
     /// Show the picture asked for if it is here.
     pub fn update(&mut self, ctx: &Context, session: &Session, pictures: &Pictures) {
+        // Before anything that can leave this early.
+        if self.image.is_none() {
+            self.keep_original(pictures);
+        }
         let frame = session.frame();
         let painting = session.painting(frame);
         let awaited = matches!(painting, Painted::Awaited);
@@ -201,10 +215,12 @@ impl Screen {
             if self.shown.replace(picture.frame) != Some(picture.frame) || self.blank {
                 self.place = Shown::default();
             }
+            self.keep_original(pictures);
             self.blank = false;
             self.edition = edition;
         } else if pictures.has_none(frame) {
             self.shown = Some(frame);
+            self.image = None;
             self.place = Shown::default();
             self.blank = true;
             self.edition = edition;
@@ -226,6 +242,13 @@ impl Screen {
             };
             ctx.request_repaint_after(Duration::from_secs_f64(next));
         }
+    }
+
+    /// From the store, and not from what the texture is made of, as that may be changed for
+    /// the eye.
+    fn keep_original(&mut self, pictures: &Pictures) {
+        let picture = self.shown.and_then(|frame| pictures.get(frame));
+        self.image = picture.map(|picture| picture.image.clone());
     }
 }
 

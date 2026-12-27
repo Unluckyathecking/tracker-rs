@@ -194,7 +194,7 @@ mod tests {
     fn picture(frame: usize, clip: &Clip) -> Picture {
         let (width, height) = (clip.width, clip.height);
         let data = vec![0; Yuv::byte_len(width, height)];
-        let image = Yuv::new(width, height, data).unwrap();
+        let image = Yuv::new(width, height, data).unwrap().into();
         Picture { frame, image }
     }
 

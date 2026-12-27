@@ -2,6 +2,7 @@
 
 use super::{Answer, Effect, Report, Work};
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use tracker_core::export::{Format, Origin, Picture as GraphPicture, PictureFormat};
 use tracker_core::follow::{Circle, Step};
 use tracker_core::geom::Point;
@@ -50,7 +51,7 @@ pub enum Job {
     /// answer to each, [`News::Looked`].
     Look {
         request: u64,
-        picture: Yuv,
+        picture: Arc<Yuv>,
         at: Point,
     },
     /// Follow what the circle holds from frame `start` to frame `end`. Its marks get the
@@ -246,7 +247,8 @@ impl Clip {
 #[derive(Clone, Debug, PartialEq)]
 pub struct Picture {
     pub frame: usize,
-    pub image: Yuv,
+    /// Shared, as a copy of a large one takes a while.
+    pub image: Arc<Yuv>,
 }
 
 /// Endings of project files. The command line lets people choose, and the files

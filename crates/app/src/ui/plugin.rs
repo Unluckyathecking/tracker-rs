@@ -168,6 +168,12 @@ pub trait Plugin {
         Vec::new()
     }
 
+    /// Whether [`Self::columns`] has something new for another reason than those. Asked
+    /// before every frame, and true only once for each.
+    fn has_new_columns(&mut self) -> bool {
+        false
+    }
+
     /// Places of the chosen object that were worked out for frames without a point. The
     /// saved table has them in rows and columns of their own that say so. Nothing else
     /// sees them. Asked for when the columns are.
