@@ -82,7 +82,7 @@ impl View {
         let (x, y) = base.inside(centre);
         let nearest = |v: f32, size: usize| (v.round().max(0.0) as usize).min(size - 1);
         let (i, j) = (nearest(x, base.width), nearest(y, base.height));
-        let pattern = Pattern::new(base, i, j, shape)?;
+        let pattern = Pattern::new(base, (i, j), shape, plane > 0)?;
         Some(Self {
             middle: base.centre_of(i, j),
             shape,
@@ -94,6 +94,11 @@ impl View {
 
     pub fn middle(&self) -> Point {
         self.middle
+    }
+
+    /// The part of the view that a wrong turn does not move, if that is known. From the middle.
+    pub fn pivot(&self) -> Option<Point> {
+        self.pattern.pivot()
     }
 
     pub fn radius(&self) -> f64 {

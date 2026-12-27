@@ -167,6 +167,22 @@ impl Shape {
             }
         }
     }
+
+    /// Places spread evenly over it, from its middle, as far as so many narrow radii.
+    pub fn spots(&self, reach: f64) -> Vec<Point> {
+        /// From the middle to the outline.
+        const FINE: i32 = 8;
+        let (half, angle) = match self {
+            Self::Disc(radius) => (Point::new(*radius, *radius), 0.0),
+            Self::Block(block) => (block.half, block.angle),
+        };
+        let line =
+            |half: f64| (-2 * FINE..=2 * FINE).map(move |k| half * f64::from(k) / f64::from(FINE));
+        line(half.y)
+            .flat_map(|y| line(half.x).map(move |x| Point::new(x, y).rotated(angle)))
+            .filter(|place| self.share(*place, Pose::at(Point::default())) <= reach)
+            .collect()
+    }
 }
 
 /// Longest half side, in radii of the circle drawn. Longer things are not told from a ramp.
