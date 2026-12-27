@@ -69,7 +69,7 @@ A practical leads a student from the clip to one result, such as `g` from a pend
 - New: `crates/core/src/practicals/<name>.rs`, with one `PRACTICAL`. `spring.rs` is the shortest to copy, and `Practical` in `practicals.rs` explains each part.
 - Change: `crates/core/src/practicals.rs`, with a `mod` line and a name in `ALL`. The `key` goes into saved projects, so it can never change.
 
-The file holds the words for each step, the curves that fit, the number to read from the curve, one value to type if one is needed, and the formula. The fit and every ± are worked out for you. What the formula leaves out goes into `check`: say how far off the result can be, and "agrees" is not said when that could change the answer. Use your own words, not those of an exam board.
+The file holds the words for each step, the curves that fit, the number to read from the curve, one value to type if one is needed, and the formula. The fit and every ± are worked out for you. What the formula leaves out goes into `check`: say how far off the result can be, and "agrees" is not said when that could change the answer. If nobody can tell how far, set `is_unsure`, and nothing is compared. Use your own words, not those of an exam board.
 
 The tests in `crates/core/src/practicals/tests.rs` go through the list. Add a made-up clip with a known answer to `crates/core/tests/practicals.rs`.
 

@@ -115,7 +115,10 @@ pub struct Check {
     /// The most that the right result can be larger than what the formula gives, as a
     /// fraction of it.
     pub short: f64,
-    /// What causes that, to be said if it matters beside the ±: "The swing is wide."
+    /// Whether something else may make the result wrong, and nobody can tell by how much. No
+    /// comparison is fair then. One of `remarks` has to say what it is.
+    pub is_unsure: bool,
+    /// What causes `short`, to be said if it matters beside the ±: "The swing is wide."
     pub cause: &'static str,
     /// What to say in any case.
     pub remarks: Vec<String>,
@@ -135,6 +138,7 @@ pub struct Found {
     pub misses: bool,
     /// As in [`Check`].
     pub short: f64,
+    pub is_unsure: bool,
     pub remarks: Vec<String>,
 }
 
@@ -205,12 +209,10 @@ impl Practical {
             (_, typed) => typed.unwrap_or_default(),
         };
 
-        // The error of the scale is in the number already, unless it holds for no one
-        // fraction.
-        let scale = match lengths {
-            0 => Some(0.0),
-            _ => Some(analysis.scale_error * f64::from(lengths)).filter(|part| part.is_finite()),
-        };
+        // The error of the scale is in the number already. That of marks along a ruler holds
+        // for no one fraction. They correct the lens too, so it is in times as well.
+        let scale = Some(analysis.scale_error).filter(|error| error.is_finite());
+        let scale = scale.map(|error| error * f64::from(lengths));
         let from_scale = (read.value * scale.unwrap_or(0.0)).abs();
         let alone = (read.sigma.powi(2) - from_scale.powi(2)).max(0.0).sqrt();
         let whole = self.calculate(
@@ -236,6 +238,7 @@ impl Practical {
         };
         let Check {
             short,
+            is_unsure,
             cause,
             mut remarks,
         } = (self.check)(&seen);
@@ -249,12 +252,14 @@ impl Practical {
                 ),
             );
         }
+        let apart = scale.map_or(0.0, |_| shared.sigma);
         Ok(Found {
             value,
-            own: (whole.sigma.powi(2) - shared.sigma.powi(2)).max(0.0).sqrt(),
+            own: (whole.sigma.powi(2) - apart.powi(2)).max(0.0).sqrt(),
             shared: scale.map(|_| shared.sigma / value),
             misses: fit.value(read).is_none_or(Value::is_not_known),
             short,
+            is_unsure,
             remarks,
         })
     }
@@ -289,6 +294,11 @@ impl Practical {
 }
 
 impl Found {
+    /// For [`compare`].
+    pub fn limit(&self) -> Option<f64> {
+        (!self.is_unsure).then_some(self.short)
+    }
+
     /// With the whole uncertainty.
     pub fn measured(&self) -> Measured {
         let shared = self.shared.unwrap_or(0.0) * self.value;
@@ -297,8 +307,11 @@ impl Found {
 }
 
 /// Compare a result with a value from elsewhere, which is taken as exact. The right result
-/// may be larger by the fraction `short` at most.
-pub fn compare(result: Measured, short: f64, known: f64) -> Verdict {
+/// may be larger by the fraction `short` at most, or by nobody knows how much without one.
+pub fn compare(result: Measured, short: Option<f64>, known: f64) -> Verdict {
+    let Some(short) = short else {
+        return Verdict::CannotTell;
+    };
     let half = HALF * result.sigma;
     let most = result.value * (1.0 + short);
     let is_near = |value: f64| (value - known).abs() <= half;

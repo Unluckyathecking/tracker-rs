@@ -61,6 +61,7 @@ fn check(seen: &Seen<'_>) -> Check {
     let fades = fading(seen.fit);
     let alone = |remark: String| Check {
         short: fades,
+        is_unsure: true,
         cause: "The swing dies away fast.",
         remarks: vec![remark],
     };
@@ -83,6 +84,7 @@ fn check(seen: &Seen<'_>) -> Check {
     let is_wide = degrees > WIDE;
     Check {
         short: (1.0 + short(angle)) * (1.0 + fades) - 1.0,
+        is_unsure: false,
         cause: "The formula is for very small swings that do not die away.",
         remarks: is_wide
             .then(|| {

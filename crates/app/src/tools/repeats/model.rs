@@ -310,6 +310,18 @@ impl Runs {
         Ok(next)
     }
 
+    /// The same if another tool goes on. This clip was in the list too, if there was one, but
+    /// need not be a run yet.
+    pub fn go_along(session: &mut Session, is_instead: bool) {
+        let Ok(runs) = Self::of(session) else {
+            return;
+        };
+        let with_this = (!is_instead && !runs.earlier.is_empty())
+            .then(|| runs.and_this(session).ok())
+            .flatten();
+        session.take_along(KEY, &with_this.unwrap_or_else(|| runs.without_this()));
+    }
+
     /// Take a run out of the average, or put it back.
     pub fn leave_out(session: &mut Session, place: usize, out: bool) -> Result<(), String> {
         let mut runs = Self::of(session)?;

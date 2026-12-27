@@ -44,6 +44,6 @@ fn check(seen: &Seen<'_>) -> Check {
     Check {
         short: fading(seen.fit),
         cause: "The bounces die away fast.",
-        remarks: Vec::new(),
+        ..Check::default()
     }
 }

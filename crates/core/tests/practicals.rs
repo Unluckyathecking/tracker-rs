@@ -226,7 +226,7 @@ fn check(what: &str, truth: f64, within: f64, clips: Vec<Found>) {
         );
         // A ± that is far too wide would always hold.
         assert!(half < 2.0 * within * truth, "{what}: {told:?}");
-        inside += usize::from(compare(told, found.short, truth) == Verdict::Agrees);
+        inside += usize::from(compare(told, found.limit(), truth) == Verdict::Agrees);
     }
     assert!(
         inside + 1 >= count,
@@ -292,7 +292,7 @@ fn a_wide_swing_is_said_to_be_too_wide() {
     assert!(found.remarks[1].contains("out to 32°"), "{found:?}");
     // Put right, it is g again.
     assert!((told.value * (1.0 + found.short) / G - 1.0).abs() < 0.01);
-    assert_ne!(compare(told, found.short, G), Verdict::Agrees);
+    assert_ne!(compare(told, found.limit(), G), Verdict::Agrees);
 }
 
 /// The ball rests before it is let go. With that in the curve, it misses the points.
