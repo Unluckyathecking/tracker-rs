@@ -1,0 +1,244 @@
+//! What the model tool says.
+
+use super::work::{HALF, Work};
+use crate::model::Session;
+use tracker_core::predict::{Law, Stopped};
+
+pub const NOT_MEASURED: &str = "The dashed line and the hollow square are the model. Nothing \
+     measured is in them, and no curve, average or saved table uses them.";
+
+pub const EXACT: &str = "The model takes its start as exact.";
+
+pub const TURNED: &str = "The axes are turned. The ready-made models take y as straight up.";
+
+pub const KEPT: &str = "The last formulas that worked are still drawn.";
+
+pub const NOT_A_NUMBER: &str = "That is not a number, so the old one is still there. Type one such \
+     as 9.81.";
+
+/// A number with these digits that matter, and no zeros to fill it up.
+fn digits(value: f64, count: i32) -> String {
+    if value == 0.0 {
+        return "0".into();
+    }
+    let size = value.abs().log10().floor() as i32;
+    let text = if (-5..7).contains(&size) {
+        let places = (count - 1 - size).max(0) as usize;
+        format!("{value:.places$}")
+    } else {
+        let text = format!("{value:.*e}", (count - 1) as usize);
+        let (number, power) = text.split_once('e').unwrap_or((&text, "0"));
+        return format!("{}e{power}", trimmed(number));
+    };
+    trimmed(&text).into()
+}
+
+fn trimmed(number: &str) -> &str {
+    if number.contains('.') {
+        number.trim_end_matches('0').trim_end_matches('.')
+    } else {
+        number
+    }
+}
+
+/// For a box, where it can be typed again.
+pub fn typed(value: f64) -> String {
+    digits(value, 5)
+}
+
+/// For a sentence.
+fn told(value: f64) -> String {
+    digits(value, 2).replace('-', "−")
+}
+
+/// The number typed, with a comma for a point if that is how it was meant.
+pub fn read(text: &str) -> Option<f64> {
+    let text = text.trim().replace('−', "-");
+    if let Some((whole, rest)) = text.split_once(',') {
+        // `1,000` could be either.
+        let is_whole = !matches!(whole, "" | "0" | "-0" | "-");
+        if rest.len() == 3 && is_whole {
+            return None;
+        }
+    }
+    let value: f64 = text.replace(',', ".").parse().ok()?;
+    super::model::is_right(value).then_some(value)
+}
+
+pub fn law(law: Law) -> &'static str {
+    match law {
+        Law::Place => "Formulas for the position",
+        Law::Acceleration => "Formulas for the acceleration",
+        Law::Force => "Formulas for the force",
+    }
+}
+
+pub fn left_side(law: Law) -> [&'static str; 2] {
+    match law {
+        Law::Place => ["x =", "y ="],
+        Law::Acceleration => ["ax =", "ay ="],
+        Law::Force => ["Fx =", "Fy ="],
+    }
+}
+
+pub fn names(law: Law, length: &str) -> String {
+    let start = "t0, x0, y0, vx0 and vy0 for the start";
+    let own = "Any other name becomes a number that you can change. Multiply with * and write \
+               powers with ^. Angles are in radians.";
+    match law {
+        Law::Place => {
+            format!("Use t for the time and {start}. {own} Lengths are in {length} and times in s.")
+        }
+        Law::Acceleration => format!(
+            "Use t for the time, x and y for the place, vx and vy for the velocity, v for the \
+             speed, and {start}. {own} Lengths are in {length} and times in s."
+        ),
+        Law::Force => format!(
+            "Give the whole force in N. Use t for the time, x and y for the place, vx and vy for \
+             the velocity, v for the speed, m for the mass in kg, and {start}. A \
+             weight is m*g, with g in N/kg. {own} Lengths are \
+             in {length} and times in s. Nothing checks that your units fit."
+        ),
+    }
+}
+
+/// How often it is inside the ± of the points, and what that means.
+pub fn verdict(work: &Work) -> Vec<(String, bool)> {
+    let Some(apart) = &work.apart else {
+        let why = "The model has no point to be compared with. Start it at an earlier time.";
+        return vec![(why.into(), true)];
+    };
+    let along = apart.along.iter().zip(["x", "y"]);
+    let along = along.filter(|(along, _)| along.judged > 0);
+    let along: Vec<String> = along
+        .map(|(a, name)| format!("{name} at {} of {}", a.within, a.judged))
+        .collect();
+    if along.is_empty() {
+        return vec![("No point has a ± to compare the model with.".into(), false)];
+    }
+    let counted = format!(
+        "The model is within the ± of the points: {}.",
+        along.join(", ")
+    );
+    if apart.is_explained() {
+        let fits = "The ± can explain the rest. That does not prove the model: others may fit as \
+                    well.";
+        return vec![(format!("{counted} {fits}"), false)];
+    }
+    let start = work.reach.filter(|reach| *reach >= 0.5 * apart.largest);
+    let hint = match start {
+        Some(_) => {
+            "That is more than the ± can explain, but the start could be to blame. Change its \
+             numbers a little."
+        }
+        None => {
+            "That is more than the ± can explain. Change a number, the start or the \
+                 formulas, or check the length that you set."
+        }
+    };
+    vec![(counted, false), (hint.into(), true)]
+}
+
+/// Such as `Model less point at 0.500 s: x +0.012 m (±0.004), …`.
+pub fn here(session: &Session, work: &Work) -> Option<String> {
+    let unit = &session.analysis().unit;
+    let frame = session.frame();
+    let (.., pair) = work.pairs.iter().find(|(at, ..)| *at == frame)?;
+    let off = pair.off();
+    let [x, y] = [(off.x, pair.point[0]), (off.y, pair.point[1])].map(|(off, point)| {
+        let sign = if off > 0.0 { "+" } else { "" };
+        let half = HALF * point.sigma;
+        let sure = match half > 0.0 {
+            true => format!(" (point ±{})", told(half)),
+            false => " (point is the zero)".into(),
+        };
+        format!("{sign}{}\u{a0}{unit}{sure}", told(off))
+    });
+    let time = session.clock(frame);
+    Some(format!("Model less point at {time}: x {x}, y {y}."))
+}
+
+pub fn distances(session: &Session, work: &Work) -> Option<String> {
+    let apart = work.apart.as_ref()?;
+    let unit = &session.analysis().unit;
+    let (frame, ..) = work.pairs[apart.farthest];
+    Some(format!(
+        "It is typically {}\u{a0}{unit} away from them, and at most {}\u{a0}{unit}, at {}.",
+        told(apart.typical),
+        told(apart.largest),
+        session.clock(frame)
+    ))
+}
+
+/// What to know about how it was worked out. Warnings have a `true`.
+pub fn notes(session: &Session, work: &Work) -> Vec<(String, bool)> {
+    let unit = &session.analysis().unit;
+    let mut notes = Vec::new();
+    if let Some(stopped) = work.motion.stopped {
+        notes.push((why_stopped(stopped, work.made.law), true));
+    }
+    let points = |n: usize| match n {
+        1 => "1 point".to_owned(),
+        n => format!("{n} points"),
+    };
+    if work.before > 0 {
+        let points = points(work.before);
+        notes.push((format!("{points} before the start not compared."), false));
+    }
+    if work.after > 0 {
+        let points = points(work.after);
+        notes.push((format!("{points} after its end not compared."), false));
+    }
+    if let Some(error) = work.motion.error {
+        let error = match error < 1e-6 {
+            true => format!("less than 0.000001 {unit}"),
+            false => format!("about {} {unit}", told(error)),
+        };
+        notes.push(match work.is_rough() {
+            true => (
+                format!(
+                    "The model is not worked out well: it can be out by {error}, \
+                     which is not small beside the ± of the points."
+                ),
+                true,
+            ),
+            false => (
+                format!(
+                    "It is worked out in small steps, which put it out by {error}. A push shorter than a 300th of the time can be missed."
+                ),
+                false,
+            ),
+        });
+    }
+    notes.push(match work.reach {
+        Some(reach) => (
+            format!(
+                "{EXACT} But the point that it starts from has a ± too, which alone can move the \
+                 end of the model by about {} {unit}.",
+                told(reach)
+            ),
+            false,
+        ),
+        None => (EXACT.into(), false),
+    });
+    notes
+}
+
+fn why_stopped(stopped: Stopped, law: Law) -> String {
+    match stopped {
+        Stopped::NoValue(at) => format!(
+            "The model stops at {at:.3} s. The formulas have no value there, as when dividing by \
+             zero, or it is too large."
+        ),
+        Stopped::TooQuick(at) | Stopped::TooLong(at) => {
+            let rest = match law {
+                Law::Place => "",
+                _ => " If there is friction in it, it may have come to rest.",
+            };
+            format!(
+                "The model stops at {at:.3} s. It changes too quickly there, or there is too much \
+                 to work out.{rest}"
+            )
+        }
+    }
+}

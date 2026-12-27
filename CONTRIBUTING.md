@@ -57,7 +57,7 @@ By contributing you agree that your work is under the [MIT licence](LICENSE).
 
 ### A tool
 
-A tool is something behind the "Tools" button, such as the tape measure. It can draw on the video, show a panel and add columns to the table. It can also have the graph while it is in use.
+A tool is something behind the "Tools" button, such as the tape measure. It can draw on the video, add a dashed line to the graph, show a panel and add columns to the table. It can also have the graph while it is in use.
 
 - New: `crates/app/src/tools/<name>/mod.rs` and `model.rs`, and `crates/app/tests/<name>.rs`.
 - Change: `crates/app/src/tools/mod.rs`, with one `mod` line and one line in `all`. The top of that file explains each step.

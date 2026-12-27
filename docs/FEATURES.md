@@ -134,9 +134,9 @@ The numbers give the order, not dates. "1" means version 1.
 
 | Tracker feature | Release | How ours will do it |
 | --- | --- | --- |
-| Models from position equations or from forces, in x and y or polar form | 1.3 | Type the equations and see the motion on the video |
+| Models from position equations or from forces, in x and y or polar form | 1.3 | Type the equations, or begin with a ready-made model, and see the motion on the video and the graph, with how far it is from the points. In x and y first, polar form later |
 | Adjusting a model by dragging its numbers | 1.3 | The video and graph follow |
-| Models that start from a tracked object, run for part of a clip, or hand over to another | 1.3 | Same idea |
+| Models that start from a tracked object, run for part of a clip, or hand over to another | 1.3 | Start at any tracked point first. The rest later |
 | Two bodies with forces between them | 1.3 | After models of one object |
 | Models from a spreadsheet or simulation, updating as they change | 1.3 | From a file or the clipboard. A direct link to simulations comes last |
 | Turning a model into an ordinary track | 1.3 | Same idea |
