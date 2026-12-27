@@ -1,6 +1,7 @@
 //! The graph, and what to draw on it.
 
 use super::dots::{Others, band, nearest_other, points};
+use super::lines;
 use super::results;
 use super::save_graph::{self, Wish};
 use super::screen::Screen;
@@ -85,9 +86,12 @@ pub fn show(
             return;
         }
         let look = session.chosen_object().look;
-        let plot = plot(ui, &graph, &others, look, now);
         let all = others.iter().flat_map(|other| &other.dots);
         let all: Vec<Dot> = graph.dots.iter().chain(all).copied().collect();
+        let lines = tools.graph_lines(session);
+        let room = lines::room(&all, &lines);
+        let plot = plot(ui, &graph, &others, look, now, &room);
+        lines::draw(ui, &plot.transform, &lines);
         let key = to_check::key(ui, &all, &plot.transform, session.has_several());
         if let Some(key) = key {
             to_check::on_key(ui, key, session, screen);
@@ -179,6 +183,7 @@ fn plot(
     others: &[Others],
     look: usize,
     now: Option<Dot>,
+    room_for: &[f64],
 ) -> PlotResponse<()> {
     let p = palette(ui);
     let colours = looks::colours(ui);
@@ -210,7 +215,7 @@ fn plot(
             }
         })
         .label_spacing(Rangef::new(16.0, 22.0));
-    Plot::new("graph")
+    let plot = Plot::new("graph")
         .custom_x_axes(vec![time])
         .custom_y_axes(vec![value])
         .x_grid_spacer(uniform_grid_spacer(|grid| steps(4.5 * grid.base_step_size)))
@@ -225,14 +230,15 @@ fn plot(
         .allow_axis_zoom_drag(false)
         .show_crosshair(false)
         .set_margin_fraction(vec2(0.04, 0.09))
-        .label_formatter(|_| None)
-        .show(ui, |plot| {
-            for other in others {
-                band(plot, &other.dots, colours[other.look]);
-                points(plot, &other.dots, other.look, colours[other.look]);
-            }
-            draw(plot, graph, now, look, [colours[look], p.fit, p.now]);
-        })
+        .label_formatter(|_| None);
+    let plot = room_for.iter().fold(plot, |plot, y| plot.include_y(*y));
+    plot.show(ui, |plot| {
+        for other in others {
+            band(plot, &other.dots, colours[other.look]);
+            points(plot, &other.dots, other.look, colours[other.look]);
+        }
+        draw(plot, graph, now, look, [colours[look], p.fit, p.now]);
+    })
 }
 
 /// Round steps between the lines, at least this far apart, so that each has room

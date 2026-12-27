@@ -1,9 +1,9 @@
 //! What is said beside the average.
 
-use super::average::Average;
 use super::model::{Listed, counted, is_known, name};
 use std::collections::BTreeMap;
 use tracker_core::fit::Doubt;
+use tracker_core::stats::Average;
 use tracker_core::table::{Decimal, Value};
 
 /// With fewer runs than this, their spread says little.

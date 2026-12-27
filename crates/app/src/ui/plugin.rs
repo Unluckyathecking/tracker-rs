@@ -30,6 +30,25 @@ pub enum Touch {
     },
 }
 
+/// A line on the graph for something that nobody measured, such as what a person expects.
+/// The graph draws it dashed, in the colour of its text and with its name beside it, so that
+/// it cannot be taken for points or for the best-fit curve.
+#[derive(Clone, Debug, PartialEq)]
+pub struct GraphLine {
+    pub name: String,
+    /// Times and values, in the units of the graph.
+    pub points: Vec<[f64; 2]>,
+}
+
+/// A button beside what to do next that takes a tool up again.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct CallBack {
+    pub name: &'static str,
+    pub hint: &'static str,
+    /// Whether it is the obvious next thing to press.
+    pub is_next: bool,
+}
+
 /// A tool. It is made anew for each clip, so its own fields are for what may be
 /// forgotten, such as half a line. What has to be saved and undone goes into the
 /// project with [`Session::set_part`].
@@ -61,6 +80,18 @@ pub trait Plugin {
 
     /// Something else has the clicks now. Forget anything half done.
     fn leave(&mut self, _session: &mut Session) {}
+
+    /// Another tool goes on to the next clip of the same experiment. That starts with nothing
+    /// that a tool keeps, except what is given to [`Session::take_along`] here. Do that with
+    /// all that belongs to more than this clip, such as a list of runs. `is_instead` says
+    /// that this clip is no use and counts for nothing.
+    fn go_along(&self, _session: &mut Session, _is_instead: bool) {}
+
+    /// For a tool that sends the user elsewhere to do something, and waits for them to come
+    /// back. Asked while no tool is in use.
+    fn calls_back(&self, _session: &Session) -> Option<CallBack> {
+        None
+    }
 
     /// What to do next, shown above the video while it is in use.
     fn hint(&self, _session: &Session) -> String {
@@ -101,6 +132,13 @@ pub trait Plugin {
 
     /// Draw on the graph, over its points. Not asked while there are fewer than two.
     fn paint_graph(&mut self, _canvas: &GraphCanvas<'_>, _session: &mut Session) {}
+
+    /// Lines for what is on the graph now. Every tool is asked for them at every look, in use
+    /// or not, so keep what takes long. The graph makes room for them up to as far again as
+    /// the points reach, and what is outside of that is cut off.
+    fn graph_lines(&self, _session: &Session) -> Vec<GraphLine> {
+        Vec::new()
+    }
 
     /// What it reads from the graph. It stands under the graph, or under the video if the
     /// window is short. It scrolls if it is long.
