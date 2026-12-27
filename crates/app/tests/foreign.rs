@@ -8,10 +8,15 @@ use eframe::egui::Vec2;
 use egui_kittest::kittest::Queryable;
 use old::{trk, trz, write_trk, write_trz};
 use person::{LAPTOP, LAPTOP_AT_200, Person, SMALLEST};
+use std::cell::Cell;
 use std::fs;
 use std::path::Path;
+use std::rc::Rc;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use tempfile::TempDir;
-use tracker_app::model::Request;
+use tracker_app::model::{Engine, Job, News, Request};
+use tracker_app::native::Native;
 use tracker_core::demo;
 use tracker_core::project::Project;
 use tracker_core::video::{Codec, encode};
@@ -239,25 +244,119 @@ fn a_file_that_cannot_be_opened_leaves_the_open_project() {
     person.wait("the answer", |p| p.window.state().desk.problem.is_some());
 }
 
+/// Holds back all news until it is let through, as when a file takes long to open.
+struct Held {
+    engine: Native,
+    is_through: Rc<Cell<bool>>,
+}
+
+impl Engine for Held {
+    fn start(&mut self, job: Job) {
+        self.engine.start(job);
+    }
+
+    fn news(&mut self) -> Option<News> {
+        self.is_through.get().then(|| self.engine.news()).flatten()
+    }
+
+    fn finish(&mut self) {
+        self.engine.finish();
+    }
+}
+
+/// A window whose news can be held back, and how often there has been any.
+fn held() -> (Person<'static>, Rc<Cell<bool>>, Arc<AtomicUsize>) {
+    let told = Arc::new(AtomicUsize::new(0));
+    let is_through = Rc::new(Cell::new(true));
+    let tell = told.clone();
+    let engine = Held {
+        engine: Native::new(Arc::new(move || {
+            tell.fetch_add(1, Ordering::SeqCst);
+        })),
+        is_through: is_through.clone(),
+    };
+    (Person::with(LAPTOP, Box::new(engine)), is_through, told)
+}
+
+/// Drop a file and click on Cancel once it has been opened, but before the window has
+/// heard of that.
+fn drop_and_cancel(
+    person: &mut Person<'_>,
+    file: &Path,
+    is_through: &Cell<bool>,
+    told: &AtomicUsize,
+) {
+    is_through.set(false);
+    let before = told.load(Ordering::SeqCst);
+    person.drop_file(file);
+    person.wait("the file", |_| told.load(Ordering::SeqCst) > before);
+    assert!(person.window.state().desk.busy().is_some());
+    // The question covers the bar, which has one as well.
+    let at = match person.sees(WHERE) {
+        true => {
+            let beside = person.find("Find the video").y;
+            let all = person.window.get_all_by_label("Cancel");
+            let at = all.map(|node| node.rect().center());
+            at.min_by_key(|at| (at.y - beside).abs() as i32).unwrap()
+        }
+        false => person.find("Cancel"),
+    };
+    person.click_at(at);
+    is_through.set(true);
+    person.look();
+}
+
 /// The user would not find the way out of a wait that has none.
 #[test]
 fn opening_can_be_stopped() {
     let folder = tempfile::tempdir().unwrap();
     let file = write_trz(folder.path());
-    let mut person = Person::at(LAPTOP);
-    let desk = &mut person.window.state_mut().desk;
-    desk.open_file(file.clone());
-    person.window.step();
-    person.window.step();
-    person.window.get_by_label("Cancel").click();
-    person.window.step();
-    std::thread::sleep(std::time::Duration::from_secs(1));
-    person.look();
+    let (mut person, is_through, told) = held();
+    drop_and_cancel(&mut person, &file, &is_through, &told);
     assert!(person.window.state().desk.session().is_none());
     assert!(person.window.state().desk.problem.is_none());
     // It can be opened after that.
     person.drop_file(&file);
     person.wait("the project", |p| p.sees(REPORT));
+}
+
+#[test]
+fn cancel_in_the_question_for_the_video_also_stops_the_one_that_was_dropped() {
+    let folder = tempfile::tempdir().unwrap();
+    let file = write_trk(folder.path());
+    let film = folder.path().join("found.mp4");
+    demo::write(&film).unwrap();
+    let (mut person, is_through, told) = held();
+    person.drop_file(&file);
+    person.wait("the question", |p| p.sees(WHERE));
+    drop_and_cancel(&mut person, &film, &is_through, &told);
+    assert!(!person.sees(WHERE));
+    let desk = &person.window.state().desk;
+    assert!(desk.session().is_none() && desk.busy().is_none());
+}
+
+/// Some systems clear away what lies in the folder for temporary files.
+#[test]
+fn a_project_never_gets_the_name_of_another_video() {
+    let (folder, mut person) = with_trz(LAPTOP);
+    person.click("Close");
+    let mine = folder.path().join("throw.mp4");
+    fs::write(&mine, "mine").unwrap();
+    let to = folder.path().join("new.motion");
+    save(&mut person, &to);
+    assert_eq!(person.session().clip.name, "throw 2.mp4");
+    let desk = &mut person.window.state_mut().desk;
+    desk.session_mut().unwrap().skip_length();
+    desk.save_to(to.clone());
+    person.look();
+    person.wait("saving", |p| !p.window.state().desk.is_saving_work());
+    let project = Project::open(&to).unwrap();
+    assert_eq!(project.clip.name, "throw 2.mp4");
+    assert_eq!(
+        project.video_beside(&to),
+        Some(folder.path().join("throw 2.mp4"))
+    );
+    assert_eq!(fs::read(mine).unwrap(), b"mine");
 }
 
 #[test]

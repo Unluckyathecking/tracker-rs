@@ -359,6 +359,19 @@ impl Session {
         self.file = Some(file);
     }
 
+    /// The video has this name from now on, whatever is undone. If `counts`, work that is
+    /// not saved becomes other work by that, so that the copy kept of it has the name too.
+    pub fn video_is_called(&mut self, name: &str, counts: bool) {
+        if self.history.now().clip.name == name {
+            return;
+        }
+        name.clone_into(&mut self.clip.name);
+        self.history.rename_clip(name);
+        if counts && self.is_unsaved() {
+            self.history.extend(|_| {});
+        }
+    }
+
     pub fn analysis(&self) -> &Analysis {
         &self.worked.analysis
     }

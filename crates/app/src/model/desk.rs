@@ -172,9 +172,10 @@ impl Desk {
         self.report.as_deref()
     }
 
-    /// Give up on a project whose video is missing.
+    /// Give up on a project whose video is missing, also if one is just being tried.
     pub fn forget_missing(&mut self) {
         self.missing = None;
+        self.stop_opening();
     }
 
     /// Work was left behind by a crash.
@@ -344,7 +345,7 @@ impl Desk {
                 self.stay();
                 self.problem = Some(self.failed(written, why));
             }
-            News::Saved { to, version } => self.saved(to, version),
+            News::Saved { to, version, video } => self.saved(to, version, video),
             News::ChangedElsewhere { to, version } => {
                 let why = self.failed(Some(version), not_saved(&to));
                 if version.clip == self.opened {

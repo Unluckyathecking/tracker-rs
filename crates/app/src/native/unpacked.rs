@@ -6,13 +6,13 @@
 
 use super::sample::private_folder;
 use std::fs::{self, File};
-use std::io::{self, BufReader, Read, Write};
+use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::SystemTime;
 use tempfile::TempDir;
 use tracker_core::import::{self, Foreign, ImportError};
-use tracker_core::project::flush;
+use tracker_core::project::{flush, has_same};
 use tracker_core::video::Stop;
 
 /// How many names to try beside a project.
@@ -33,15 +33,28 @@ struct Inner {
 type Looks = (u64, Option<SystemTime>);
 
 fn looks(file: &Path) -> io::Result<Looks> {
-    let about = fs::metadata(file)?;
+    // Of a link itself, as a project follows none to its video.
+    let about = fs::symlink_metadata(file)?;
+    if !about.is_file() {
+        return Err(io::Error::other("It is no file."));
+    }
     Ok((about.len(), about.modified().ok()))
 }
 
 /// The video beside a project.
 pub struct Beside {
     pub path: PathBuf,
-    /// Whether it was put there just now.
-    pub is_new: bool,
+    pub is: Is,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Is {
+    /// Put there just now.
+    New,
+    There,
+    /// There is no video left to put there. Nothing else has the name, or the project
+    /// would open with that.
+    Missing,
 }
 
 impl Unpacked {
@@ -65,53 +78,69 @@ impl Unpacked {
     }
 
     /// See that the video is beside this project, under a name that no other file has.
-    /// Nothing that is there already is changed. Gives `None` if the video itself has
-    /// been cleared away, as the project can still be saved.
-    pub fn beside(&self, project: &Path, stop: &Stop) -> io::Result<Option<Beside>> {
-        let from = &self.0.video;
-        let Ok((length, _)) = looks(from) else {
-            return Ok(None);
-        };
-        let old = |path| Beside {
-            path,
-            is_new: false,
-        };
+    /// Nothing that is there already is changed. The project can still be saved if the
+    /// video has been cleared away.
+    pub fn beside(&self, project: &Path, stop: &Stop) -> io::Result<Beside> {
         let folder = project.parent().unwrap_or(Path::new(""));
-        if let Some(path) = self.copy_in(folder) {
-            return Ok(Some(old(path)));
+        if let Some(path) = self.copy(|path| path.parent() == Some(folder)) {
+            return Ok(Beside {
+                path,
+                is: Is::There,
+            });
         }
-        for number in 1..=MOST_NAMES {
-            let path = folder.join(numbered(from, number));
-            let is_new = match copy_new(from, &path, stop) {
-                Ok(()) => true,
+        let names = (1..=MOST_NAMES).map(|number| folder.join(numbered(&self.0.video, number)));
+        let Some(from) = self.source() else {
+            let is_free = |path: &PathBuf| fs::symlink_metadata(path).is_err();
+            let path = names.into_iter().find(is_free).ok_or_else(too_many)?;
+            return Ok(Beside {
+                path,
+                is: Is::Missing,
+            });
+        };
+        for path in names {
+            let is = match copy_new(&from, &path, stop) {
+                Ok(()) => Is::New,
                 Err(why) if why.kind() == io::ErrorKind::AlreadyExists => {
-                    if !is_same(from, length, &path, stop)? {
+                    if !has_same(&from, &path, &|| !stop.is_stopped())? {
                         continue;
                     }
-                    false
+                    Is::There
                 }
                 Err(why) => return Err(why),
             };
             if let Ok(looks) = looks(&path) {
                 self.copies().push((path.clone(), looks));
             }
-            return Ok(Some(Beside { path, is_new }));
+            return Ok(Beside { path, is });
         }
-        Err(io::Error::other("Too many files there have its name."))
+        Err(too_many())
+    }
+
+    /// Where the video can be copied from: a copy does if it was cleared away here.
+    fn source(&self) -> Option<PathBuf> {
+        let video = &self.0.video;
+        let is_here = looks(video).is_ok();
+        is_here
+            .then(|| video.clone())
+            .or_else(|| self.copy(|_| true))
     }
 
     fn copies(&self) -> MutexGuard<'_, Vec<(PathBuf, Looks)>> {
         self.0.copies.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// A copy put in this folder before, if it is still as it was.
-    fn copy_in(&self, folder: &Path) -> Option<PathBuf> {
+    /// A copy made before that is still as it was, at a place that will do.
+    fn copy(&self, will_do: impl Fn(&Path) -> bool) -> Option<PathBuf> {
         let copies = self.copies();
         let is_there = |(path, left): &&(PathBuf, Looks)| {
-            path.parent() == Some(folder) && looks(path).is_ok_and(|now| now == *left)
+            will_do(path) && looks(path).is_ok_and(|now| now == *left)
         };
         Some(copies.iter().find(is_there)?.0.clone())
     }
+}
+
+fn too_many() -> io::Error {
+    io::Error::other("Too many files there have its name.")
 }
 
 /// The name of a video, unless some system cannot have it. The project may be taken to
@@ -158,45 +187,14 @@ fn copy_new(from: &Path, to: &Path, stop: &Stop) -> io::Result<()> {
 fn copy(from: &mut impl Read, to: &mut impl Write, stop: &Stop) -> io::Result<()> {
     let mut piece = vec![0; 1 << 20];
     loop {
-        go_on(stop)?;
+        if stop.is_stopped() {
+            return Err(io::Error::other("It was stopped."));
+        }
         match from.read(&mut piece)? {
             0 => return Ok(()),
             n => to.write_all(&piece[..n])?,
         }
     }
-}
-
-fn go_on(stop: &Stop) -> io::Result<()> {
-    if stop.is_stopped() {
-        return Err(io::Error::other("It was stopped."));
-    }
-    Ok(())
-}
-
-/// Whether another file has the same in it. One that cannot be read counts as different.
-fn is_same(video: &Path, length: u64, other: &Path, stop: &Stop) -> io::Result<bool> {
-    // Opening something like a pipe could wait for ever.
-    let may_be = fs::metadata(other).is_ok_and(|about| about.is_file() && about.len() == length);
-    if !may_be {
-        return Ok(false);
-    }
-    let mut video = BufReader::new(File::open(video)?);
-    let Ok(other) = File::open(other) else {
-        return Ok(false);
-    };
-    let mut other = BufReader::new(other);
-    let (mut here, mut there) = (vec![0; 1 << 20], vec![0; 1 << 20]);
-    let mut left = length;
-    while left > 0 {
-        go_on(stop)?;
-        let n = usize::try_from(left).map_or(here.len(), |left| left.min(here.len()));
-        video.read_exact(&mut here[..n])?;
-        if other.read_exact(&mut there[..n]).is_err() || here[..n] != there[..n] {
-            return Ok(false);
-        }
-        left -= n as u64;
-    }
-    Ok(true)
 }
 
 #[cfg(test)]
@@ -221,11 +219,11 @@ mod tests {
     use super::testing::unpacked;
     use super::*;
 
-    fn put(video: &Unpacked, project: &Path) -> (String, bool) {
-        let put = video.beside(project, &Stop::default()).unwrap().unwrap();
+    fn put(video: &Unpacked, project: &Path) -> (String, Is) {
+        let put = video.beside(project, &Stop::default()).unwrap();
         let name = put.path.file_name().unwrap().to_string_lossy().into_owned();
         assert_eq!(put.path.parent(), project.parent());
-        (name, put.is_new)
+        (name, put.is)
     }
 
     #[test]
@@ -235,14 +233,14 @@ mod tests {
         fs::write(folder.path().join("throw.mp4"), "mine").unwrap();
         fs::create_dir(folder.path().join("throw 2.mp4")).unwrap();
         let video = unpacked("throw.mp4", b"film");
-        assert_eq!(put(&video, &project), ("throw 3.mp4".into(), true));
-        assert_eq!(put(&video, &project), ("throw 3.mp4".into(), false));
+        assert_eq!(put(&video, &project), ("throw 3.mp4".into(), Is::New));
+        assert_eq!(put(&video, &project), ("throw 3.mp4".into(), Is::There));
         // Also when it does not know that it did so, as after the program was closed.
         let again = unpacked("throw.mp4", b"film");
-        assert_eq!(put(&again, &project), ("throw 3.mp4".into(), false));
+        assert_eq!(put(&again, &project), ("throw 3.mp4".into(), Is::There));
         // Something else changed that one.
         fs::write(folder.path().join("throw 3.mp4"), "other film").unwrap();
-        assert_eq!(put(&video, &project), ("throw 4.mp4".into(), true));
+        assert_eq!(put(&video, &project), ("throw 4.mp4".into(), Is::New));
         let read = |name: &str| fs::read(folder.path().join(name)).unwrap();
         assert_eq!(read("throw.mp4"), b"mine");
         assert_eq!(read("throw 3.mp4"), b"other film");
@@ -273,10 +271,47 @@ mod tests {
     #[test]
     fn a_video_that_was_cleared_away_does_not_keep_the_project_from_being_saved() {
         let folder = tempfile::tempdir().unwrap();
+        let project = folder.path().join("a.motion");
         let video = unpacked("throw.mp4", b"film");
         fs::remove_file(video.video()).unwrap();
-        let put = video.beside(&folder.path().join("a.motion"), &Stop::default());
-        assert!(put.unwrap().is_none());
+        assert_eq!(put(&video, &project), ("throw.mp4".into(), Is::Missing));
+        assert_eq!(fs::read_dir(folder.path()).unwrap().count(), 0);
+        // The project would open with this one.
+        fs::write(folder.path().join("throw.mp4"), "mine").unwrap();
+        assert_eq!(put(&video, &project), ("throw 2.mp4".into(), Is::Missing));
+    }
+
+    #[test]
+    fn a_copy_does_when_the_video_was_cleared_away() {
+        let (folder, other) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+        let project = folder.path().join("a.motion");
+        fs::write(folder.path().join("throw.mp4"), "mine").unwrap();
+        let video = unpacked("throw.mp4", b"film");
+        assert_eq!(put(&video, &project), ("throw 2.mp4".into(), Is::New));
+        fs::remove_file(video.video()).unwrap();
+        assert_eq!(put(&video, &project), ("throw 2.mp4".into(), Is::There));
+        let project = other.path().join("b.motion");
+        assert_eq!(put(&video, &project), ("throw.mp4".into(), Is::New));
+        assert_eq!(fs::read(other.path().join("throw.mp4")).unwrap(), b"film");
+    }
+
+    /// The project would not follow it, and ask for its video.
+    #[cfg(unix)]
+    #[test]
+    fn a_link_is_no_copy() {
+        use std::os::unix::fs::symlink;
+        let (folder, away) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+        let project = folder.path().join("a.motion");
+        let film = away.path().join("film.mp4");
+        fs::write(&film, "film").unwrap();
+        symlink(&film, folder.path().join("throw.mp4")).unwrap();
+        let video = unpacked("throw.mp4", b"film");
+        assert_eq!(put(&video, &project), ("throw 2.mp4".into(), Is::New));
+        // Nor one put in the place of a copy, which can look the same in every way.
+        let copy = folder.path().join("throw 2.mp4");
+        fs::rename(&copy, away.path().join("moved.mp4")).unwrap();
+        symlink(away.path().join("moved.mp4"), &copy).unwrap();
+        assert_eq!(put(&video, &project), ("throw 3.mp4".into(), Is::New));
     }
 
     #[test]

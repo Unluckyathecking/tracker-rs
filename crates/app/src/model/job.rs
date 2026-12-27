@@ -109,6 +109,8 @@ pub enum News {
     Saved {
         to: PathBuf,
         version: Version,
+        /// If the clip came inside a file of another program.
+        video: Option<Placed>,
     },
     /// Not saved, because the file is not as this window last read or wrote it.
     ChangedElsewhere {
@@ -174,6 +176,15 @@ pub struct Opened {
     pub file: Option<PathBuf>,
     /// Which work it is, if a crash left it behind. Then it is not saved yet.
     pub recovered: Option<u64>,
+}
+
+/// The video that belongs beside a project just saved.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Placed {
+    /// Its name there, which may be new.
+    pub name: String,
+    /// Not if the video had been cleared away, so that there was nothing to copy.
+    pub is_there: bool,
 }
 
 /// What the window needs to know about a video.
