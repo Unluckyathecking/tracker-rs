@@ -147,6 +147,7 @@ fn a_save_that_nobody_waits_for_is_remembered_until_it_is_done() {
     let done: fn(Version) -> News = |version| News::Saved {
         to: "mine.motion".into(),
         version,
+        video: None,
     };
     let changed: fn(Version) -> News = |version| News::ChangedElsewhere {
         to: "mine.motion".into(),
@@ -217,6 +218,7 @@ fn a_table_that_fails_says_nothing_of_the_clip_before() {
     engine.news.push_back(News::Saved {
         to: "mine.motion".into(),
         version,
+        video: None,
     });
     desk.exchange(&mut engine, &mut Pictures::default());
     desk.save_table_to("a.csv".into());

@@ -40,7 +40,7 @@ Each module may use those above it in this table, and none below it.
 | `spectrum` | The frequencies in a quantity |
 | `light` | How bright parts of a picture are, and spectra |
 | `project` | Everything set and measured for one video, and its file |
-| `import` | Project files of other programs. `import::open` is the only way in |
+| `import` | Project files of other programs. `import::open` is the only way in, for the command line and the window |
 | `film` | A clip as a video with the track drawn on it. Not for a browser |
 | `measure` | Lengths, angles and circles on a calibrated picture |
 | `follow` | Follows an object through a video and records it in the project |
@@ -50,7 +50,7 @@ Each module may use those above it in this table, and none below it.
 
 [`modules.rs`](../crates/core/tests/modules.rs) checks this order, that of the window's modules, and which crate uses which. It allows no exceptions.
 
-Not all of this can be reached yet. Neither the window nor the command uses `filters`, `bodies`, `custom`, `spectrum`, `light` or `sequence`, and the only exports they offer are those of the table in the list `export::FORMATS`: CSV and .xlsx. The workbook has no graph yet, and the pictures of graphs are not offered.
+Not all of this can be reached yet. Neither the window nor the command uses `filters`, `custom`, `spectrum`, `light` or `sequence`. Of `bodies`, only collisions are used. A project can hold marks along a ruler, but nothing in the window or the command sets them. The only exports they offer are those of the table in the list `export::FORMATS`: CSV and .xlsx. The workbook has no graph yet, and the pictures of graphs are not offered.
 
 The core must also build for a browser, which has no threads, files or other programs. `video` leaves out the parts that need them there, and takes pictures through `video::Feed` instead.
 
