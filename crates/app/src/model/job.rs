@@ -1,6 +1,6 @@
 //! The one interface between the window and whatever decodes, tracks and saves.
 
-use super::{Answer, Work};
+use super::{Answer, Report, Work};
 use std::path::{Path, PathBuf};
 use tracker_core::export::{Format, Origin};
 use tracker_core::follow::{Circle, Step};
@@ -26,6 +26,11 @@ pub enum Job {
     /// Open a project with the video that the user found for it.
     Attach {
         waiting: Box<NoVideo>,
+        video: PathBuf,
+    },
+    /// Open a project of another program with the video that the user found for it.
+    Import {
+        file: PathBuf,
         video: PathBuf,
     },
     /// Open work that a crash left behind, if its video can be found without asking.
@@ -78,8 +83,12 @@ pub enum Job {
 #[derive(Clone, Debug)]
 pub enum News {
     Opened(Box<Opened>),
+    /// The same, from a file of another program. The project is in no file of ours yet.
+    Imported(Box<Opened>, Box<Report>),
     /// The project is sound, but the user has to find its video.
     VideoMissing(Box<NoVideo>),
+    /// The same, for a file of another program.
+    VideoWanted(Box<Wanted>),
     NotOpened(String),
     Picture(Picture),
     /// This request to show pictures is done. Any that did not come cannot be shown.
@@ -143,6 +152,16 @@ pub struct NoVideo {
     pub file: Option<PathBuf>,
     /// Which work it is, if a crash left it behind.
     pub recovered: Option<u64>,
+    /// What was wrong with the video that was tried, if one was.
+    pub why: Option<String>,
+}
+
+/// A file of another program that does not hold its video.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Wanted {
+    pub file: PathBuf,
+    /// Says which video it is, and never where the file says that it was.
+    pub which: String,
     /// What was wrong with the video that was tried, if one was.
     pub why: Option<String>,
 }

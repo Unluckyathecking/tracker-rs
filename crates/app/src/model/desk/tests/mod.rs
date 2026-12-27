@@ -4,6 +4,7 @@ use crate::model::{Aim, Opened, Picture, Tool};
 use std::collections::VecDeque;
 use tracker_core::geom::Point;
 use tracker_core::image::Yuv;
+use tracker_core::import::Imported;
 
 mod following;
 mod leaving;

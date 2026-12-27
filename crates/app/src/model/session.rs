@@ -213,6 +213,14 @@ impl Session {
         session
     }
 
+    /// A project that is in no file of ours, even as it is now.
+    pub fn unsaved(opened: Opened) -> Self {
+        Self {
+            saved: None,
+            ..Self::new(opened)
+        }
+    }
+
     pub fn project(&self) -> &Project {
         self.history.now()
     }
