@@ -158,13 +158,37 @@ impl Ruler {
             Some(Scale::Line { .. }) => 2,
             Some(Scale::Rectangle { .. }) => 4,
         };
-        Self::set_by(calibration.mapping(origin)?, clicks, |click, by| {
+        let mapping = calibration.mapping(origin)?;
+        let mut ruler = Self::set_by(mapping, clicks, |click, by| {
             Calibration {
                 scale: calibration.scale.map(|scale| shifted(scale, click, by)),
                 ..calibration.clone()
             }
             .mapping(origin)
-        })
+        })?;
+        if let Some(error) = calibration.bulge_error() {
+            // As far as all the clicks on the edge together would move it for this nudge.
+            let by = error * NUDGE / calibration.click_error();
+            let bent = |by| calibration.bulged(by).mapping(origin);
+            ruler.nudged.push([bent(by)?, bent(-by)?]);
+        }
+        Ok(ruler)
+    }
+
+    /// How far out a short length here could be, as a fraction, from placing the scale and
+    /// what corrects the camera: one standard error. `None` where nothing can be measured.
+    pub fn scale_error_at(&self, pixel: Point) -> Option<f64> {
+        const STEP: f64 = 4.0;
+        let exact = |pixel| Place {
+            pixel,
+            cov: Cov2::default(),
+        };
+        let along = |by: Point| {
+            let tape = self.tape(exact(pixel - by), exact(pixel + by)).ok()?;
+            Some(tape.length.scale / tape.length.value)
+        };
+        let across = along(Point::new(STEP, 0.0))?;
+        Some(across.max(along(Point::new(0.0, STEP))?))
     }
 
     /// A ruler whose mapping was set by a number of clicks. `moved` gives the
@@ -236,7 +260,7 @@ fn shifted(scale: Scale, corner: usize, by: Point) -> Scale {
 /// places behind the camera, and it turns the plane over there. Everywhere else
 /// a step right and a step down in the picture make a clockwise turn in the
 /// world too. A lens bent so far that it folds the picture shows in the same way.
-fn is_in_view(mapping: &Mapping, pixel: Point) -> bool {
+pub fn is_in_view(mapping: &Mapping, pixel: Point) -> bool {
     const STEP: f64 = 0.01;
     let change = |by: Point| mapping.to_world(pixel + by) - mapping.to_world(pixel - by);
     let (right, down) = (change(Point::new(STEP, 0.0)), change(Point::new(0.0, STEP)));

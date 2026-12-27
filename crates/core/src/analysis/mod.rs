@@ -120,7 +120,8 @@ pub struct Analysis {
     /// them before anything else. They are the first in [`Fit::doubts`] too.
     pub doubts: Vec<Doubt>,
     /// How far out every length may be together, as a fraction, from placing the
-    /// scale. Infinite when marks along a ruler set it, as then no one fraction will do.
+    /// scale. Infinite when marks along a ruler, a rectangle or a straight edge correct the
+    /// picture, as then no one fraction will do.
     pub scale_error: f64,
     /// Used in its place then.
     marked: Marked,

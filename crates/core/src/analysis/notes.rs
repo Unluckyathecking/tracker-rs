@@ -2,6 +2,8 @@
 
 use super::runs::{ENOUGH, Point, Used, in_hundredths, is_wanted};
 use super::{Row, repeats};
+use crate::calibration::Scale;
+use crate::measure::Ruler;
 use crate::project::{Project, TrackedObject, quoted};
 use crate::table::{Decimal, Value};
 use std::collections::{BTreeMap, BTreeSet};
@@ -44,7 +46,9 @@ pub(super) fn notes(
         small(used),
         resized(used),
         loose_scale(project),
+        loose_correction(project, used),
         project.calibration.about_marks(),
+        project.calibration.about_edge().map(Into::into),
         beyond_marks(project, used),
         misplaced(used),
         few_clicks(rows),
@@ -70,6 +74,7 @@ impl Project {
             unknown_rate(self),
             loose_scale(self),
             self.calibration.about_marks(),
+            self.calibration.about_edge().map(Into::into),
         ]
         .into_iter()
         .flatten()
@@ -281,6 +286,35 @@ fn loose_scale(project: &Project) -> Option<String> {
                  {percent:.1} %. Use something longer if you can."
             )
         }
+    })
+}
+
+/// The error of such a correction grows quickly away from what was placed, so what matters is
+/// where the object went.
+fn loose_correction(project: &Project, used: &Used) -> Option<String> {
+    let calibration = &project.calibration;
+    let (by, advice) = match calibration.scale {
+        Some(Scale::Rectangle { .. }) => (
+            "corners of the rectangle",
+            "Use a larger rectangle that reaches around the motion if you can.",
+        ),
+        _ if !calibration.edge.is_empty() => (
+            "scale and the straight edge",
+            "Use a longer scale, and more points along a longer edge, if you can.",
+        ),
+        _ => return None,
+    };
+    let ruler = Ruler::new(project).ok()?;
+    let places = used.points.iter().map(|point| point.mark.pixel);
+    let errors = places.map(|at| ruler.scale_error_at(at).unwrap_or(f64::INFINITY));
+    let error = errors.fold(0.0, f64::max);
+    let far = if error.is_finite() {
+        format!("by {:.1} %", 196.0 * error)
+    } else {
+        "by any amount".into()
+    };
+    (error > LOOSE).then(|| {
+        format!("Lengths could be out {far} in part of the motion, judging by the {by}. {advice}")
     })
 }
 

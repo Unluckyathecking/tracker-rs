@@ -295,6 +295,20 @@ impl Project {
         self.calibration.mapping(self.zero().place)
     }
 
+    /// Which ways the axes point in the picture, from zero, each one pixel long. They run
+    /// along the bottom of a rectangle that corrects a tilted camera.
+    pub fn axes(&self) -> [Point; 2] {
+        // Angles go anticlockwise and the picture's y goes down.
+        let (sin, cos) = self.calibration.angle.sin_cos();
+        let flat = [Point::new(cos, -sin), Point::new(-sin, -cos)];
+        if self.calibration.scale.is_none() && self.calibration.lens.bulge == 0.0 {
+            return flat;
+        }
+        let axes = self.mapping().map(|m| m.axes_at(self.zero().place));
+        let is_finite = |axes: &[Point; 2]| axes.iter().all(|way| way.is_finite());
+        axes.ok().filter(is_finite).unwrap_or(flat)
+    }
+
     /// Mark an object, given by its place in `objects`. That settles any doubt about the
     /// frame.
     pub fn put(&mut self, object: usize, frame: usize, mark: Mark) {
