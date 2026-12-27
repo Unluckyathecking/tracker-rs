@@ -234,6 +234,9 @@ impl Reader {
         }
         program::read_from(&mut command, &video.path)?;
         program::every_frame_once(&mut command, &Stop::default())?;
+        if program::still(&video.path).is_some() {
+            command.args(["-frames:v", "1"]);
+        }
         let mut child = command
             .args(["-map", "0:v:0", "-vf", filters])
             .args(["-f", "rawvideo", "-"])

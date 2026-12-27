@@ -28,10 +28,14 @@ impl Video {
         let size = shown_size(first.width, first.height, first.pixel_shape)?;
         // Times the file does not state are worked out by decoding from the start,
         // and decoding from anywhere else could give others.
-        let (listed, stated) = match stated_times(path, stop)? {
+        let (mut listed, stated) = match stated_times(path, stop)? {
             Some(listed) => (listed, true),
             None => (decoded_times(path, stop)?, false),
         };
+        if program::still(path).is_some() {
+            // Cameras put more pictures after the one that is shown, such as a small one.
+            listed.pts.truncate(1);
+        }
         let times = Times::new(listed.base, listed.pts)
             .ok_or_else(|| VideoError::Unreadable("It holds no frames.".into()))?;
         let source = Ffmpeg {

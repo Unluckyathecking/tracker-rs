@@ -127,6 +127,69 @@ fn a_playlist_dressed_as_a_video_is_refused() {
     }
 }
 
+/// One picture, as ffmpeg writes it in the format that the name asks for.
+fn still(name: &str, width: usize, height: usize) -> Clip {
+    let (clip, file) = (clip(&format!("{name}.mkv")), self::clip(name));
+    encode(
+        &clip.0,
+        25.0,
+        Codec::Lossless,
+        None,
+        numbered(1, width, height),
+    )
+    .unwrap();
+    let done = Command::new(find_ffmpeg().unwrap())
+        .args(["-loglevel", "error", "-y", "-i"])
+        .arg(&clip.0)
+        .args(["-frames:v", "1", "-update", "1"])
+        .arg(&file.0)
+        .status()
+        .unwrap();
+    assert!(done.success(), "{name}");
+    file
+}
+
+fn only_picture(file: &Clip) -> (usize, usize) {
+    let video = Video::open(&file.0).unwrap();
+    assert_eq!((video.frame_count(), video.time(0)), (1, 0.0));
+    let frames: Vec<_> = video.frames(0, Picture::Yuv).unwrap().collect();
+    assert_eq!(frames.len(), 1);
+    let frame = frames.into_iter().next().unwrap().unwrap();
+    let there = frame.data[10 * video.width + 10];
+    assert!(there.abs_diff(number_as_grey(0)) <= 2, "{there}");
+    (video.width, video.height)
+}
+
+#[test]
+fn a_single_picture_is_a_clip_of_one_frame() {
+    for name in ["one.png", "one.JPG", "one.bmp", "one.tif"] {
+        assert_eq!(only_picture(&still(name, 64, 48)), (64, 48), "{name}");
+    }
+}
+
+/// Phones put a small one after the one that is shown.
+#[test]
+fn only_the_first_picture_in_a_file_counts() {
+    let (large, small) = (still("large.jpg", 64, 48), still("small.jpg", 32, 24));
+    let both = [&large, &small].map(|file| std::fs::read(&file.0).unwrap());
+    std::fs::write(&large.0, both.concat()).unwrap();
+    assert_eq!(only_picture(&large), (64, 48));
+}
+
+/// ffmpeg would take the name for that of a row of pictures, and open another file.
+#[test]
+fn a_picture_opens_no_other_file() {
+    let first = still("row1.png", 64, 48);
+    let name = first.0.to_str().unwrap().replace("row1", "row%d");
+    let row = Clip(name.into());
+    std::fs::write(&row.0, "no picture").unwrap();
+    let opened = Video::open(&row.0);
+    assert!(
+        matches!(opened, Err(VideoError::Unreadable(_))),
+        "{opened:?}"
+    );
+}
+
 /// A clip whose file claims this pixel shape.
 fn shaped(name: &str, shape: &str) -> Clip {
     let file = clip(name);
