@@ -52,7 +52,7 @@ Each module may use those above it in this table, and none below it.
 
 [`modules.rs`](../crates/core/tests/modules.rs) checks this order, that of the window's modules, and which crate uses which. It allows no exceptions.
 
-Not all of this can be reached yet. Neither the window nor the command uses `filters`, `custom`, `light` or `sequence`. Only the window uses `spectrum`. Of `bodies`, vectors are not used: the arrows tool takes its numbers from `analysis`, so that their ± is that of the graph, and its tests hold them against `bodies::vectors`. A project can hold marks along a ruler, but nothing in the window or the command sets them. The exports they offer are those in two lists: `export::FORMATS` for the table (CSV and .xlsx) and `export::PICTURES` for the graph (PNG and SVG). The workbook has no graph yet.
+Not all of this can be reached yet. Neither the window nor the command uses `sequence`. Only the window uses `custom`, `filters`, `light` and `spectrum`, and nothing tracks through `filters`. Of `light`, wavelengths and lamps are not used. Of `bodies`, vectors are not used: the arrows tool takes its numbers from `analysis`, so that their ± is that of the graph, and its tests hold them against `bodies::vectors`. A project can hold marks along a ruler, but nothing in the window or the command sets them. The exports they offer are those in two lists: `export::FORMATS` for the table (CSV and .xlsx) and `export::PICTURES` for the graph (PNG and SVG). The workbook has no graph yet.
 
 The core must also build for a browser, which has no threads, files or other programs. `video` leaves out the parts that need them there, and takes pictures through `video::Feed` instead.
 
@@ -68,6 +68,7 @@ The core must also build for a browser, which has no threads, files or other pro
 - `Desk` holds what is open and what is being saved. `Session` is the open clip and its project.
 - The model asks for slow work with a `Job`. `native` does it through the `Engine` trait and sends back `News`.
 - A tool implements `Plugin` in `ui/plugin.rs`. `ui` knows tools only through that trait. `native` gives the list `tools::all` to `Window::with_tools`. Nothing outside `tools/` may name a tool, and `tools/mod.rs` may not hand out a part of one.
+- A tool that changes how the video looks gives an `Effect` with `Plugin::effect`. `native/painter.rs` makes the pictures, the `Session` holds them apart from the originals, and `ui/edition.rs` says which is on show. Tracking, saved videos and tools that measure the picture never see them.
 - A tool that sends the user elsewhere, as the guide does, can ask with `Plugin::calls_back` for a button in the strip above the video that leads back.
 
 ## From clip to graph

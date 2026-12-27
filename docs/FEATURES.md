@@ -20,7 +20,7 @@ The numbers give the order, not dates. "1" means version 1. Some parts of later 
 | --- | --- |
 | 1 | Clip to graph in a few steps, several objects in one clip, tape measure, table, fits, exports |
 | 1.1 | Guided modes for school practicals |
-| 1.2 | The rest of the small, common tools, such as your own curves. Several are there already |
+| 1.2 | The rest of the small, common tools. Several are there already |
 | 1.3 | Motion models drawn on the video |
 | 1.4 | Centre of mass, then vectors and sums |
 | 1.5 | Moving cameras and known points |
@@ -53,11 +53,11 @@ The numbers give the order, not dates. "1" means version 1. Some parts of later 
 | --- | --- | --- | --- |
 | Perspective filter for a tilted camera | 1 | Yes | Mark a rectangle of known size, in the camera correction tool or with `--rectangle` |
 | Radial distortion filter for wide-angle lenses | 1 | Partly | Mark points along an edge that should be straight, in the same tool or with `--straight-edge`. Tracker also offers named lens types |
-| Brightness, contrast, highlights, shadows, greyscale, negative | 1.7 | No | Changes what you see, with the original kept |
-| Rotate, mirror, resize, deinterlace | 1.7 | No | Same idea |
-| Strobe and ghost trails | 1.7 | No | Shows earlier positions in one picture |
-| Subtracting a background picture, and sum or average of frames | 1.7 | No | Mainly for spectra and dim clips |
-| Ordering, pausing and copying filters between clips | 1.7 | No | One list of filters for each clip |
+| Brightness, contrast, highlights, shadows, greyscale, negative | 1.7 | Yes | The tool "Change the picture". Only what is shown. Tracking uses the original |
+| Rotate, mirror, resize, deinterlace | 1.7 | Partly | Deinterlacing, as "Take away stripes". Only what is shown. Tracking uses the original. The others would move the marks |
+| Strobe and ghost trails | 1.7 | Yes | Only what is shown. Tracking uses the original |
+| Subtracting a background picture, and sum or average of frames | 1.7 | Yes | Only what is shown. Tracking uses the original |
+| Ordering, pausing and copying filters between clips | 1.7 | Partly | One list of filters for each clip. It cannot be copied to another clip yet |
 
 ## Setting the scale and axes
 
@@ -131,8 +131,8 @@ The numbers give the order, not dates. "1" means version 1. Some parts of later 
 | Slope and area on a graph | 1 | Yes | Gradient and area under the line |
 | Curve fits with uncertainties | 1 | Yes | Line, parabola, sine, damped sine and exponential |
 | Fitting only some points | 1 | Yes | Drag the two handles on the graph |
-| Setting values in a fit by hand, or holding some fixed | 1.2 | No | Beside each value |
-| Curves you define, saved for next time | 1.2 | No | Type the equation |
+| Setting values in a fit by hand, or holding some fixed | 1.2 | Partly | In "Your own curve": type a number and tick Hold. Not yet for the built-in curves |
+| Curves you define, saved for next time | 1.2 | Partly | Type the equation in "Your own curve". It is kept in the project, not yet for the next one |
 | Statistics for all or some points | 1.2 | Yes | Smallest, largest, mean, spread, standard error and count |
 | Typing or pasting in other data to plot and fit | 1.3 | No | Shares the reader used for outside models |
 | Fourier spectrum | 1.8 | Yes | The tool "Frequencies", for one object at a time. Fits waves at the real times, so points may be missing. Says when the clip is too short, the pictures too far apart or the points uneven |
@@ -155,8 +155,8 @@ The numbers give the order, not dates. "1" means version 1. Some parts of later 
 
 | Tracker feature | Release | Now | How ours does it, or will |
 | --- | --- | --- | --- |
-| Brightness and colour along a line | 1.8 | No | Any angle, averaged over a chosen width |
-| Brightness and colour in a region, over time | 1.8 | No | Ellipse, rectangle or a shape you draw |
+| Brightness and colour along a line | 1.8 | Yes | Any angle, averaged over a chosen width, with peaks and the distance between fringes |
+| Brightness and colour in a region, over time | 1.8 | Partly | Rectangle or ellipse, as a graph and a column of the table. No shape that you draw yet |
 | Spectroscopy | 1.8 | No | Set the scale from known lines, then read wavelengths |
 
 ## Saving, sharing and teaching

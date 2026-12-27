@@ -652,3 +652,42 @@ fn the_last_finger_of_a_pinch_chooses_nothing() {
     person.drag(from, to);
     assert_ne!(kept(&person), before);
 }
+
+/// The tool that draws the most on the graph.
+#[test]
+fn your_own_curve_uses_every_point_of_a_graph_seen_from_close_by() {
+    for size in [LAPTOP_AT_200, LAPTOP] {
+        let mut person = quick(size);
+        draw(&mut person, Kind::Position, Way::Up);
+        person.press_with(Modifiers::COMMAND, Key::T);
+        person.type_text("own curve");
+        person.press(Key::Enter);
+        assert_eq!(person.session().in_hand(), Some("own_curve"));
+        person.tab_to("y =");
+        person.type_text("h + u*t - g*t^2/2");
+        person.press(Key::Enter);
+        person.wait("the fit", |p| !p.session().is_working("own_curve"));
+        let kept = |person: &Person<'_>| person.session().project().tools["own_curve"].clone();
+        let (whole, revision) = (kept(&person), person.session().revision());
+        let ends = ["Start of your curve", "End of your curve"];
+        let count = |person: &Person<'_>, name| person.window.query_all_by_label(name).count();
+        assert_eq!(ends.map(|name| count(&person, name)), [1, 1]);
+
+        let middle = at(&person, 0.5, 0.5);
+        wheel(&mut person, middle, 3, PLAIN);
+        assert_says_how_many(&person);
+        // Its ends are out of view, and nothing is fitted again.
+        assert_eq!(ends.map(|name| count(&person, name)), [0, 0]);
+        assert_eq!(kept(&person), whole);
+        assert_eq!(person.session().revision(), revision);
+        assert!(!person.session().is_working("own_curve"));
+
+        let limits = person.session().limits();
+        let (from, to) = (at(&person, 0.2, 0.5), at(&person, 0.8, 0.5));
+        person.drag(from, to);
+        person.wait("the fit", |p| !p.session().is_working("own_curve"));
+        assert_eq!(person.session().limits(), limits);
+        assert_ne!(kept(&person), whole, "at {size}");
+        assert_eq!(ends.map(|name| count(&person, name)), [1, 1]);
+    }
+}

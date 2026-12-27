@@ -343,6 +343,7 @@ fn keys(ui: &mut Ui) {
             "Over the graph: closer, further, all points",
         ),
         (format!("{command} arrows"), "Move the graph"),
+        ("O".into(), "See the original of a changed picture"),
         (format!("{command} T"), "Find a tool"),
         (format!("{command} O"), "Open"),
         (format!("{command} S"), "Save the project"),

@@ -4,9 +4,11 @@
 //! version for the browser can share it. Work of that kind is asked for with a
 //! [`Job`] and its results come back as [`News`].
 
+mod changed;
 mod colour;
 mod desk;
 mod distance;
+mod effect;
 mod graph;
 mod history;
 mod job;
@@ -20,9 +22,11 @@ pub(crate) mod testing;
 mod words;
 mod work;
 
+pub use changed::Edition;
 pub use colour::{Shown, for_screen};
 pub use desk::{Busy, Desk, Leaving, Request};
 pub use distance::read_distance;
+pub use effect::{Before, Effect, Maker, Makers, NoPicture};
 pub use graph::{Dot, Graph, Kind, Way, quantity};
 pub use history::History;
 pub use job::{
@@ -34,8 +38,8 @@ pub use length::Unit;
 pub use pictures::Pictures;
 pub use report::{Report, in_short};
 pub use session::{
-    Aim, Corrected, End, Estimated, Estimates, LOOKS, Limits, LineBefore, Listed, Range, Remark,
-    Session, Step, Tool, Trouble, moved, read_end, zoomed,
+    Aim, Corrected, End, Estimated, Estimates, LOOKS, Limits, LineBefore, Listed, Painted, Range,
+    Remark, Session, Step, Tool, Trouble, moved, read_end, zoomed,
 };
 pub use words::{
     advice, curve_hint, curve_name, equation, main_parameter, parameters, tidy_unit, told,
