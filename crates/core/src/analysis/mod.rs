@@ -156,8 +156,9 @@ pub struct Analysis {
 }
 
 impl Project {
-    /// The motion of one of the project's objects.
+    /// The motion of one of the project's objects. An error too if nothing tells its times.
     pub fn analyse(&self, object: &TrackedObject) -> Result<Analysis, CalibrationError> {
+        self.has_times()?;
         let mapping = self.mapping()?;
         let used = runs::used(self, object, &mapping);
         let rows = runs::rows(self, object, &used.points, &mapping);

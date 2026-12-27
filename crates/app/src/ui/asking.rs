@@ -477,7 +477,7 @@ pub fn paint(
         }),
         _ => None,
     };
-    let painter = ui.painter().with_clip_rect(view.rect);
+    let painter = ui.painter().with_clip_rect(view.seen);
     let colour = palette(ui).now;
     for (middle, radius) in session.other_outlines().map(round) {
         let circle = (view.to_screen(middle), radius as f32 * view.scale);

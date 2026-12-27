@@ -9,6 +9,9 @@ pub struct View {
     pub rect: Rect,
     /// Points on the screen for each pixel of the video.
     pub scale: f32,
+    /// The part of `rect` that there is room for. The rest of an enlarged picture is out
+    /// of sight.
+    pub seen: Rect,
 }
 
 impl View {
@@ -17,10 +20,40 @@ impl View {
         let size = vec2(clip.width.max(1) as f32, clip.height.max(1) as f32);
         let scale = (space.width() / size.x).min(space.height() / size.y);
         let scale = scale.max(1e-3);
+        let rect = Rect::from_center_size(space.center(), size * scale);
         Self {
-            rect: Rect::from_center_size(space.center(), size * scale),
+            rect,
             scale,
+            seen: rect,
         }
+    }
+
+    /// This many times as large, with a place in the middle of the space. But no gap beside
+    /// the picture gets wider than it was, so what was under the pointer can stay there.
+    pub fn enlarged(self, space: Rect, times: f32, middle: Point) -> Self {
+        let (size, scale) = (self.rect.size() * times, self.scale * times);
+        let min = space.center() - vec2(middle.x as f32, middle.y as f32) * scale;
+        let (first, last) = (self.rect.max - size, self.rect.min);
+        let min = pos2(
+            min.x.max(first.x).min(last.x),
+            min.y.max(first.y).min(last.y),
+        );
+        let rect = Rect::from_min_size(min, size);
+        Self {
+            rect,
+            scale,
+            seen: rect.intersect(space),
+        }
+    }
+
+    pub fn is_enlarged(self) -> bool {
+        self.seen != self.rect
+    }
+
+    /// Whether something at this place can be seen, and so can have a label. While the
+    /// whole picture is on show, everything can.
+    pub fn is_in_sight(self, at: Pos2) -> bool {
+        !self.is_enlarged() || self.seen.expand(2.0).contains(at)
     }
 
     pub fn to_screen(self, p: Point) -> Pos2 {

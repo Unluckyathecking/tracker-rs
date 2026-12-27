@@ -22,6 +22,8 @@ demuxers+=,mpegvideo,m4v,h264,hevc
 decoders=h264,hevc,vp8,vp9,mpeg1video,mpeg2video,mpeg4,mjpeg,prores,dvvideo
 decoders+=,h263,msmpeg4v1,msmpeg4v2,msmpeg4v3,wmv1,wmv2,wmv3,vc1
 decoders+=,flv,vp6,vp6a,vp6f,theora,vp3,gif,ffv1,rawvideo
+# Numbered pictures, with mjpeg above. The program decodes PNG by itself.
+decoders+=,bmp,tiff
 # The audio parsers save ffmpeg from reading far ahead to learn about sound it
 # then ignores.
 parsers=h264,hevc,vp3,vp8,vp9,mpegvideo,mpeg4video,h263,mjpeg,vc1,gif
@@ -34,7 +36,7 @@ encoders=rawvideo,wrapped_avframe,mpeg4,ffv1
 muxers=rawvideo,framecrc,null,mp4,matroska
 
 # Only the tests use these and lavfi below. Together they add under 0.2 MB.
-encoders+=,mpeg2video
+encoders+=,mpeg2video,mjpeg
 muxers+=,avi,mpegts
 decoders+=,wrapped_avframe
 filters+=,color,drawbox

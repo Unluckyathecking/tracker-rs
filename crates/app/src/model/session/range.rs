@@ -24,8 +24,7 @@ impl Session {
         (start..=end).contains(&frame)
     }
 
-    /// Whether a point in this frame counts. Projects from elsewhere can use only every
-    /// nth frame.
+    /// Whether a point in this frame counts. With a step size, only every nth does.
     pub fn uses(&self, frame: usize) -> bool {
         self.project().range.is_none_or(|range| range.uses(frame))
     }
@@ -72,7 +71,7 @@ impl Session {
             End::First => start,
             End::Second => end,
         };
-        let step = self.every_nth().get() as isize;
+        let step = isize::try_from(self.step_size()).unwrap_or(isize::MAX);
         let to = now.saturating_add_signed(frames.saturating_mul(step));
         self.move_part(which, to);
     }
@@ -126,8 +125,7 @@ impl Session {
         self.used_part()
     }
 
-    /// Projects from elsewhere can use only every nth frame.
-    fn every_nth(&self) -> NonZeroUsize {
+    pub(super) fn every_nth(&self) -> NonZeroUsize {
         let range = self.project().range;
         range.map_or(NonZeroUsize::MIN, |range| range.step)
     }

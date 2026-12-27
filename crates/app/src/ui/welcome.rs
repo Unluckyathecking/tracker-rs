@@ -33,7 +33,7 @@ pub fn show(ui: &mut Ui, desk: &mut Desk) {
 fn wait(ui: &mut Ui, desk: &mut Desk, busy: Busy) {
     ui.spinner();
     ui.label(match busy {
-        Busy::Opening => "Opening the video",
+        Busy::Opening => "Opening it",
         Busy::MakingSample => "Making the sample clip",
     });
     if ui.button("Cancel").clicked() {
@@ -65,7 +65,7 @@ fn start(ui: &mut Ui, desk: &mut Desk) {
         }
     });
     ui.label(format!(
-        "You can also drop a video, a saved project or a project from {} here.",
+        "You can also drop a video, numbered pictures or their folder, a saved project or a project from {} here.",
         programs()
     ));
     let tip = "Keep the camera still and side-on, with something of known length in the picture.";

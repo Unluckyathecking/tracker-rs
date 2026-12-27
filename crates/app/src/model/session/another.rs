@@ -230,7 +230,11 @@ impl Next {
             has_rectangle: old.has_rectangle(),
             has_lens: old.lens.bulge != 0.0,
             filmed_at: project.filmed_at,
-            lost_speed: setup.filmed_at.is_some() && !same_rate,
+            // Pictures have no speed that could be copied, and ask for their times anyway.
+            lost_speed: setup.filmed_at.is_some()
+                && !same_rate
+                && setup.clip.rate > 0.0
+                && project.pictures.is_none(),
         };
         let mut next = Session::new(opened);
         // What came along is nowhere else, if the clip before was not saved.
