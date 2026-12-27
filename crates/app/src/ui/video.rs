@@ -8,7 +8,7 @@ use super::widgets::{arrows, keep_arrows};
 use super::{asking, length_line, overlay, touch};
 use crate::model::{Aim, Session, Tool};
 use eframe::egui::{
-    Align2, Color32, CursorIcon, FontId, Id, Rect, Response, Role, Sense, Ui, WidgetInfo, pos2,
+    Align2, Color32, CursorIcon, FontId, Id, Key, Rect, Response, Role, Sense, Ui, WidgetInfo, pos2,
 };
 use tracker_core::geom::Point;
 
@@ -162,6 +162,10 @@ fn point(
         return None;
     }
     if aim == Aim::Length {
+        if screen.first_end.is_some() && ui.input(|i| i.key_pressed(Key::Escape)) {
+            screen.first_end = None;
+            bring_back(session, screen);
+        }
         drag_line(ui, response, session, screen, view);
     } else {
         screen.first_end = None;
@@ -189,6 +193,9 @@ fn point(
                 return target;
             }
             session.set_length();
+        } else if is_next {
+            // It may have been meant for the object, before the length was typed.
+            screen.line_before = session.line();
         }
         // No circle was on show before the length was set, so this only asks about one.
         click(session, screen, session.aim(), at);
@@ -208,6 +215,7 @@ fn drag_line(ui: &Ui, response: &Response, session: &mut Session, screen: &mut S
         && let (Some(from), Some(to)) = ends
     {
         screen.first_end = None;
+        screen.line_before = None;
         session.draw_line(view.to_video(from), view.to_video(to));
     }
     if response.drag_stopped() {
@@ -244,6 +252,15 @@ pub fn move_cross(ui: &Ui, response: &Response, session: &Session, screen: &mut 
     }
 }
 
+/// The line that another one was begun instead of.
+fn bring_back(session: &mut Session, screen: &mut Screen) {
+    if let Some((a, b)) = screen.line_before.take() {
+        session.draw_line(a, b);
+        session.finish_line();
+        screen.wants_length = true;
+    }
+}
+
 fn click(session: &mut Session, screen: &mut Screen, aim: Aim, at: Point) {
     if aim != Aim::Length {
         // Nobody can see where the object is in a frame without a picture.
@@ -262,7 +279,13 @@ fn click(session: &mut Session, screen: &mut Screen, aim: Aim, at: Point) {
         Some(first) => {
             session.draw_line(first, at);
             session.finish_line();
-            screen.wants_length = session.is_drafting();
+            // Two clicks at one place draw none.
+            if session.is_drafting() {
+                screen.line_before = None;
+                screen.wants_length = true;
+            } else {
+                bring_back(session, screen);
+            }
         }
     }
 }

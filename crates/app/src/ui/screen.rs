@@ -30,6 +30,9 @@ pub struct Screen {
     pub aim: Option<Aim>,
     /// The first end of a line, while the second is being chosen.
     pub first_end: Option<Point>,
+    /// The line that waits for its length while a click may be the start of another. It
+    /// comes back if no other is drawn.
+    pub line_before: Option<(Point, Point)>,
     /// The room that the picture had when it was last drawn.
     pub room: Option<Rect>,
     /// Where on the video the line is held, while it is moved as a whole.

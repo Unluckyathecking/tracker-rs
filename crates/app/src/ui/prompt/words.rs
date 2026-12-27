@@ -48,6 +48,10 @@ fn plain_words(session: &Session, screen: &Screen) -> (String, String) {
         return own(title, hint);
     }
     match (session.aim(), session.trouble()) {
+        (Aim::Length, _) if screen.first_end.is_some() && screen.line_before.is_some() => own(
+            "Click the other end of a new line.",
+            "Did you mean the object? Press Escape, and type the length of your line first.",
+        ),
         (Aim::Length, _) if screen.first_end.is_some() => {
             own("Click the other end.", "Or drag from one end to the other.")
         }
