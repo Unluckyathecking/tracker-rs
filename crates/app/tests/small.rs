@@ -1,0 +1,97 @@
+//! In the smallest window there still has to be a graph to read and a picture to click.
+
+#[allow(dead_code, reason = "not every test needs all that a person can do")]
+mod clips;
+#[allow(dead_code, reason = "not every test needs all that a person can do")]
+mod person;
+
+use eframe::egui::{Key, Rect};
+use egui_kittest::kittest::{AccessKitNode, Queryable};
+use person::sample::graph_the_sample;
+use person::{Person, SMALLEST};
+use tracker_core::demo;
+
+/// Every button with one of these names that is on show.
+fn buttons(person: &Person<'_>, names: &[&str]) -> Vec<(String, Rect)> {
+    let of = |name: &&str| {
+        let found = person.window.query_all_by_label(name);
+        found
+            .map(|b| ((*name).to_owned(), b.rect()))
+            .collect::<Vec<_>>()
+    };
+    names.iter().flat_map(of).collect()
+}
+
+/// How much of the graph is in sight, with the times under it. It has a least height, and
+/// goes on under the buttons where there is less room.
+fn seen(person: &Person<'_>) -> f32 {
+    let is_graph = |node: &AccessKitNode<'_>| {
+        let label = node.label();
+        label.is_some_and(|label| label.starts_with("Graph of"))
+    };
+    let graph = person.window.get_by(is_graph).rect();
+    person.window.get_by_label("Parabola").rect().top() - graph.top()
+}
+
+fn assert_apart(all: &[(String, Rect)]) {
+    for (i, (name, rect)) in all.iter().enumerate() {
+        for (other, there) in &all[i + 1..] {
+            let shared = rect.intersect(*there);
+            assert!(
+                !shared.is_positive(),
+                "{name} {rect:?} and {other} {there:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_ball_that_was_lost_leaves_a_graph_to_read() {
+    let folder = std::env::temp_dir().join(format!("tracker-small-{}", std::process::id()));
+    std::fs::create_dir_all(&folder).unwrap();
+    let video = clips::hidden(&folder);
+    let mut person = Person::at(SMALLEST);
+    person.drop_file(&video);
+    person.wait("the clip to open", |p| p.shows_video());
+    person.drag_on_video(demo::ROD.0, demo::ROD.1);
+    person.type_text("1");
+    person.press(Key::Enter);
+    person.click_the_circle_at(demo::pixel(0.0));
+    person.wait("tracking to stop", |p| p.is_tracked());
+    person.session().trouble().expect("the post hides it");
+    let mut heights = vec![("stopped", seen(&person))];
+    person.click("Finish here");
+    heights.push(("finished", seen(&person)));
+    person.click("Next place to check");
+    person.wait("its picture", |p| p.window.state().is_up_to_date());
+    heights.push(("a place on show", seen(&person)));
+    person.click("Parabola");
+    heights.push(("a curve", seen(&person)));
+    person::tell(&format!("GRAPH {heights:?} at {SMALLEST}"));
+    std::fs::remove_dir_all(&folder).unwrap();
+    for (what, height) in &heights {
+        assert!(*height >= 40.0, "{what}: {heights:?}");
+    }
+}
+
+#[test]
+fn no_button_covers_another_once_there_is_a_graph() {
+    let mut person = Person::at(SMALLEST);
+    graph_the_sample(&mut person);
+    let height = seen(&person);
+    person::tell(&format!("GRAPH {height} of the sample at {SMALLEST}"));
+    let mend = ["It went wrong here", "Move point", "Delete point"];
+    let curves = ["Straight line", "Parabola", "More", "More detail"];
+    let all = buttons(
+        &person,
+        &[&mend[..], &curves, &["Add another object"]].concat(),
+    );
+    assert_eq!(all.len(), 8, "{all:?}");
+    assert_apart(&all);
+    // Neither is broken in two, and all are in one line.
+    let rects: Vec<Rect> = all[3..6].iter().map(|(_, rect)| *rect).collect();
+    assert!(rects.iter().all(|r| r.height() < 30.0), "{rects:?}");
+    assert!(rects.iter().all(|r| r.top() == rects[0].top()), "{rects:?}");
+    // The buttons say what can be done. Words that would run into them are left out.
+    assert!(!person.sees("Here is your graph."));
+}

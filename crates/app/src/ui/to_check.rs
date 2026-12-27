@@ -3,7 +3,7 @@
 
 use super::remarks::say;
 use super::screen::Screen;
-use super::theme::{is_short, palette};
+use super::theme::{is_short, is_small, palette};
 use crate::model::{Dot, Session, Tool};
 use eframe::egui::{
     Button, FontId, Frame, Margin, Painter, Panel, Pos2, Rect, Role, ScrollArea, Sense, Shape,
@@ -14,6 +14,8 @@ use egui_plot::{PlotPoint, PlotTransform};
 /// Room for the controls beside the list, and for each place in it.
 const CONTROLS: f32 = 680.0;
 const PLACE: f32 = 84.0;
+/// Beside the last button in a small window, which gives the graph the height of a line.
+const IN_SHORT: &str = "Is the ring on the middle of the object?";
 /// How many buttons the controls are.
 const BUTTONS: usize = 4;
 
@@ -92,6 +94,15 @@ pub fn on_key(ui: &Ui, key: Rect, session: &Session, screen: &mut Screen) {
     }
 }
 
+/// What the bar has no room for in a small window. It is told under the video there.
+pub fn words_beside_graph(ui: &Ui, session: &Session, screen: &Screen) -> Option<String> {
+    let places = session.to_check();
+    let is_on_show = !places.is_empty() && session.can_check();
+    let is_wanted = screen.checks || !is_optional(ui, session);
+    let is_general = !places.contains(&session.frame());
+    (is_on_show && is_wanted && is_general).then(|| session.about_to_check())
+}
+
 /// How many there are, where they are, and what to do with the one on show. The buttons come
 /// before the list, as the keyboard would move to the next button when a place goes.
 pub fn bar(ui: &mut Ui, session: &mut Session, screen: &Screen) {
@@ -119,6 +130,9 @@ pub fn bar(ui: &mut Ui, session: &mut Session, screen: &Screen) {
             if short && !places.contains(&session.frame()) {
                 return brief(ui, session, &places, &words);
             }
+            if is_small(ui) {
+                return two_rows(ui, session, screen, &places);
+            }
             say(ui, &words, warns);
             ui.horizontal_wrapped(|ui| {
                 let spacing = ui.spacing_mut();
@@ -135,6 +149,23 @@ pub fn bar(ui: &mut Ui, session: &mut Session, screen: &Screen) {
         });
 }
 
+fn two_rows(ui: &mut Ui, session: &mut Session, screen: &Screen, places: &[usize]) {
+    // In place of the words above, as in the row without them.
+    ui.skip_ahead_auto_ids(1);
+    ui.spacing_mut().item_spacing.x = 3.0;
+    ui.spacing_mut().button_padding.x = 4.0;
+    ui.horizontal(|ui| {
+        next(ui, session);
+        judge(ui, session, screen, places);
+        list(ui, session, places);
+    });
+    ui.horizontal(|ui| {
+        by_hand(ui, session, screen, places);
+        ui.add_space(4.0);
+        say(ui, IN_SHORT, !session.is_check_advice());
+    });
+}
+
 /// While there is nothing to judge, the graph needs the room more than the other buttons.
 fn brief(ui: &mut Ui, session: &mut Session, places: &[usize], words: &str) {
     // In place of the words above, so that the keyboard stays on the button.
@@ -146,7 +177,9 @@ fn brief(ui: &mut Ui, session: &mut Session, places: &[usize], words: &str) {
         ui.skip_ahead_auto_ids(BUTTONS);
         list(ui, session, places);
         let warns = !session.is_check_advice();
-        ui.vertical(|ui| say(ui, words, warns));
+        if !is_small(ui) {
+            ui.vertical(|ui| say(ui, words, warns));
+        }
     });
 }
 
@@ -206,32 +239,56 @@ fn next(ui: &mut Ui, session: &mut Session) {
 }
 
 fn controls(ui: &mut Ui, session: &mut Session, screen: &Screen, places: &[usize]) {
+    judge(ui, session, screen, places);
+    by_hand(ui, session, screen, places);
+}
+
+/// A button for the place on show. Returns whether it was meant.
+fn button(
+    ui: &mut Ui,
+    session: &Session,
+    screen: &Screen,
+    places: &[usize],
+    (name, does): (&str, &str),
+) -> bool {
     let here = session.frame();
     let has_no_picture = screen.is_ready(here) && screen.is_blank();
     let can_judge = places.contains(&here) && !has_no_picture;
+    let button = ui.add_enabled(can_judge, Button::new(name));
+    let button = button.on_hover_text(does);
+    let button = button.on_disabled_hover_text("First go to a place to check.");
     // Nobody can judge a place before its picture is on show. Two of these go on to the next
     // place, which the same press may not settle as well. A button that is greyed out would
     // lose the keyboard, so they only ignore a press that comes too soon.
-    let is_meant = screen.takes_answers(here);
-    let hint = "First go to a place to check.";
-    let mut button = |name: &str, does: &str| {
-        let button = ui.add_enabled(can_judge, Button::new(name));
-        let button = button.on_hover_text(does).on_disabled_hover_text(hint);
-        button.clicked() && is_meant
-    };
-    if button("This is right", "Keep this place, and go to the next one.") {
+    button.clicked() && screen.takes_answers(here)
+}
+
+fn judge(ui: &mut Ui, session: &mut Session, screen: &Screen, places: &[usize]) {
+    let here = session.frame();
+    let mut button =
+        |session: &Session, name, does| button(ui, session, screen, places, (name, does));
+    if button(
+        session,
+        "This is right",
+        "Keep this place, and go to the next one.",
+    ) {
         session.confirm();
         session.check_after(here);
     }
-    if button("Move", "Then click the middle of the object.") {
+    if button(session, "Move", "Then click the middle of the object.") {
         session.use_tool(Some(Tool::Mark));
     }
-    if button("Remove", "Take this place away, and go to the next one.") {
+    let does = "Take this place away, and go to the next one.";
+    if button(session, "Remove", does) {
         session.remove_point();
         session.check_after(here);
     }
+}
+
+fn by_hand(ui: &mut Ui, session: &mut Session, screen: &Screen, places: &[usize]) {
+    let name = "Remove these and mark by hand";
     let does = "Take away the places to check, from this one on, and click the object in one frame after another.";
-    if button("Remove these and mark by hand", does) {
+    if button(ui, session, screen, places, (name, does)) {
         session.mark_to_check();
     }
 }

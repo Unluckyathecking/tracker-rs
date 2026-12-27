@@ -12,7 +12,7 @@ use super::asking::is_about;
 use super::question;
 use super::remarks::Headline;
 use super::screen::Screen;
-use super::theme::{is_short, palette};
+use super::theme::{is_short, is_small, palette};
 use super::toolbox::Toolbox;
 use super::widgets::{fits, main_button};
 use crate::model::{Aim, Desk, Session};
@@ -96,11 +96,22 @@ pub fn show(ui: &mut Ui, desk: &mut Desk, screen: &mut Screen, tools: &Toolbox) 
         }
         // Not all the height there is, or the strip would stay as high as it ever was.
         let mut room = vec2(ui.available_width(), height);
-        if is_stacked {
+        // Beside the buttons the words would be broken into many lines.
+        let says_below = is_small(ui)
+            && (stopped || !is_stacked)
+            && desk.problem.is_none()
+            && desk
+                .session()
+                .is_some_and(|s| matches!(s.aim(), Aim::Object(_)));
+        if is_stacked || says_below {
             room.y = ui.spacing().interact_size.y;
             ui.spacing_mut().item_spacing.y = 1.0;
         }
+        let open = screen.detail == Some(true);
+        let goes_below = !remarks.is_empty() && is_small(ui);
+        let session_has_tool = of_tool.is_some();
         let mut below = String::new();
+        let mut all_below = None;
         ui.allocate_ui_with_layout(room, Layout::right_to_left(Align::Center), |ui| {
             let mut aloud = None;
             let mut words = if let Some(problem) = &desk.problem {
@@ -124,11 +135,20 @@ pub fn show(ui: &mut Ui, desk: &mut Desk, screen: &mut Screen, tools: &Toolbox) 
             } else {
                 return;
             };
+            if says_below {
+                all_below = Some(words);
+                return;
+            }
             if is_stacked {
                 below = std::mem::take(&mut words.1);
             }
-            let open = screen.detail == Some(true);
-            if let Some(headline) = Headline::new(ui, &remarks, open) {
+            if goes_below {
+                // The words of a tool are what to do with it.
+                if session_has_tool {
+                    let side = Layout::left_to_right(Align::Center);
+                    ui.with_layout(side, |ui| say_in_a_line(ui, words, ink, weak));
+                }
+            } else if let Some(headline) = Headline::new(ui, &remarks, open) {
                 // It would take room from the graph anywhere else.
                 let side = Layout::left_to_right(Align::Center);
                 ui.with_layout(side, |ui| headline.show(ui));
@@ -144,6 +164,14 @@ pub fn show(ui: &mut Ui, desk: &mut Desk, screen: &mut Screen, tools: &Toolbox) 
                 }
             }
         });
+        if let Some(words) = all_below {
+            say_small(ui, words, ink, weak);
+        }
+        if goes_below && let Some(headline) = Headline::new(ui, &remarks, open) {
+            ui.spacing_mut().item_spacing.y = 1.0;
+            headline.show(ui);
+            screen.headline = Some(headline);
+        }
         if !below.is_empty() {
             ui.label(RichText::new(below).size(HINT).color(weak));
         }
@@ -163,6 +191,15 @@ fn say(ui: &mut Ui, (title, hint): (String, String), ink: Color32, weak: Color32
     title
 }
 
+/// Over the whole width of a small window.
+fn say_small(ui: &mut Ui, (title, hint): (String, String), ink: Color32, weak: Color32) {
+    ui.spacing_mut().item_spacing.y = 1.0;
+    ui.label(RichText::new(title).size(14.5).color(ink));
+    if !hint.is_empty() {
+        ui.label(RichText::new(hint).size(HINT).color(weak));
+    }
+}
+
 /// Have a screen reader read this for a title, now and whenever it changes.
 fn read_out(title: &Response, aloud: String) {
     title.ctx.accesskit_node_builder(title.id, |node| {
@@ -172,6 +209,10 @@ fn read_out(title: &Response, aloud: String) {
 }
 
 fn say_in_a_line(ui: &mut Ui, (title, hint): (String, String), ink: Color32, weak: Color32) {
+    // Buttons beside it would be drawn over the rest of it.
+    if !fits(ui, &title, FontId::proportional(15.0), ui.available_width()) {
+        return;
+    }
     ui.label(RichText::new(title).size(15.0).color(ink));
     // Half a sentence would only puzzle, and the graph is clear without it.
     if fits(ui, &hint, FontId::proportional(HINT), ui.available_width()) {

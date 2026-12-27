@@ -212,6 +212,11 @@ impl Window {
                 Panel::bottom("readings")
                     .frame(card)
                     .show(ui, |ui| self.tools.readings(ui, session, height));
+            } else if theme::is_small(ui) {
+                let card = Frame::new().fill(theme::palette(ui).panel).inner_margin(4);
+                Panel::bottom("left out")
+                    .frame(card)
+                    .show(ui, |ui| results::beside_graph(ui, session, &self.screen));
             } else if theme::is_short(ui) && session.left_out().is_some() {
                 let card = Frame::new().fill(theme::palette(ui).panel).inner_margin(4);
                 Panel::bottom("left out")

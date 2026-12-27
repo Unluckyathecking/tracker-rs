@@ -21,6 +21,9 @@ use egui_plot::{
 use std::ops::{Range, RangeInclusive};
 use tracker_core::geom::Measured;
 
+/// A graph with its axes is low below this height.
+const LOW: f32 = 100.0;
+
 pub fn show(ui: &mut Ui, session: &mut Session, screen: &mut Screen, tools: &mut Toolbox) {
     let is_taken = tools.takes_graph(session);
     let graph = match is_taken {
@@ -36,12 +39,14 @@ pub fn show(ui: &mut Ui, session: &mut Session, screen: &mut Screen, tools: &mut
     let whole = ui.available_height();
     objects::row(ui, session);
     let names = whole - ui.available_height();
-    let is_narrow = objects::is_narrow(ui);
+    let (is_narrow, is_tight) = (objects::is_narrow(ui), objects::is_tight(ui));
     // Wrapped, as a reading that sticks out would push the graph out of the window too.
     ui.horizontal_wrapped(|ui| {
         choose(ui, session);
         if !is_narrow {
             objects::add_to_one(ui, session, true);
+        } else if is_tight {
+            objects::add_to_one(ui, session, false);
         }
         readout(ui, session, &graph, now);
     });
@@ -71,6 +76,7 @@ pub fn show(ui: &mut Ui, session: &mut Session, screen: &mut Screen, tools: &mut
             return;
         }
         let look = session.chosen_object().look;
+        let is_low = ui.available_height() < LOW;
         let plot = plot(ui, &graph, &others, look, now);
         let all = others.iter().flat_map(|other| &other.dots);
         let all: Vec<Dot> = graph.dots.iter().chain(all).copied().collect();
@@ -84,7 +90,10 @@ pub fn show(ui: &mut Ui, session: &mut Session, screen: &mut Screen, tools: &mut
         } else {
             stretch(ui, session, &plot.transform);
         }
-        units::beside_axes(ui, session, *plot.transform.frame());
+        // It would be cut off beside a low one, where the axis still says the unit.
+        if !is_low {
+            units::beside_axes(ui, session, *plot.transform.frame());
+        }
     });
 }
 
@@ -159,10 +168,15 @@ fn plot(
         format!("{} ({})", graph.symbol, graph.unit)
     };
     let room = ui.available_size();
+    // So low that a line for the words would take half of it, the numbers have the unit.
+    let is_low = room.y < LOW;
     let time = AxisHints::new_x()
-        .label(words("Time (s)".into()))
+        .label(words(if is_low { "" } else { "Time (s)" }.into()))
         .formatter(move |mark, range| {
-            let text = number(mark.value, mark.step_size);
+            let mut text = number(mark.value, mark.step_size);
+            if is_low {
+                text.push_str("\u{a0}s");
+            }
             let half = 1.0 + 3.7 * text.chars().count() as f32;
             let fits = is_clear_of_ends(mark.value, range, half / room.x);
             if fits { text } else { String::new() }
@@ -193,6 +207,8 @@ fn plot(
         .allow_double_click_reset(false)
         .allow_axis_zoom_drag(false)
         .show_crosshair(false)
+        // Its own least height would push the times out of sight behind the buttons.
+        .min_size(vec2(64.0, 20.0))
         .set_margin_fraction(vec2(0.04, 0.09))
         .label_formatter(|_| None)
         .show(ui, |plot| {
