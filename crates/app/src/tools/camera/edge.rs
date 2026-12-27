@@ -99,8 +99,8 @@ impl Edge {
             }
         } else {
             ui.label(
-                "A door frame or the edge of a wall will do, near a side of the picture. Use at least 5 points, from end to \
-                 end.",
+                "A door frame or the edge of a wall will do, near a side of the picture. Use at least 4 points, \
+                 better more, from end to end.",
             );
         }
         ui.horizontal_wrapped(|ui| {

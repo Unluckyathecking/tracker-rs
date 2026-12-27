@@ -206,6 +206,8 @@ fn three_points_are_too_few_for_an_edge() {
     open_sample(&mut person);
     take(&mut person, "bent");
     person.click("Bent edges");
+    // The same number as the strip and the button go by.
+    assert!(person.sees("Use at least 4 points, better more"));
     for (x, y) in [(60.0, 430.0), (330.0, 420.0), (600.0, 430.0)] {
         person.click_on_video(Point::new(x, y));
     }

@@ -64,12 +64,12 @@ fn is_waiting(session: &Session, found: Option<&Result<Corrected, String>>) -> b
     })
 }
 
-/// `1.2 %` that no line ends within, without a precision that no estimate has.
+/// `1.2 %`, without a precision that no estimate has.
 fn percent(share: f64) -> String {
     match 100.0 * share {
         p if !p.is_finite() || p >= 100.0 => "more than 100 %".into(),
-        p if p >= 10.0 => format!("{p:.0}\u{a0}%"),
-        p if p >= 0.1 => format!("{p:.1}\u{a0}%"),
+        p if p >= 10.0 => format!("{p:.0} %"),
+        p if p >= 0.1 => format!("{p:.1} %"),
         _ => "less than 0.1 %".into(),
     }
 }
