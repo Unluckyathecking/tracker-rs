@@ -105,6 +105,9 @@ pub fn show(
     CentralPanel::no_frame().show(ui, |ui| {
         let graphs = session.graphs();
         if let [(kind, way)] = graphs[..] {
+            let zoom = &mut screen.graph_zooms[0];
+            zoom.is_beside = false;
+            zoom.is_passed_over = false;
             let others = session.other_dots_of(kind, way).into_iter();
             let one = One {
                 others: others.map(Others::from).collect(),
@@ -307,8 +310,9 @@ fn save(ui: &mut Ui, session: &Session) -> Option<Wish> {
     let can_save = save_graph::is_possible(session);
     let button = Button::new("").min_size(vec2(SIGN, ui.spacing().interact_size.y));
     let shown = ui.add_enabled_ui(can_save, |ui| {
-        let (response, chosen) = MenuButton::from_button(button)
-            .ui(ui, |ui| save_graph::choices(ui, session.graphs().len() > 1));
+        let (response, chosen) = MenuButton::from_button(button).ui(ui, |ui| {
+            save_graph::choices(ui, save_graph::there_is(session))
+        });
         paint_sign(ui, &response, Sign::Save);
         response.widget_info(|| WidgetInfo::labeled(Role::Button, can_save, save_graph::SIGN));
         response.on_hover_text(save_graph::SIGN);

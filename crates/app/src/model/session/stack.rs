@@ -9,6 +9,7 @@ use super::limits;
 use super::tools::WAIT;
 use crate::model::graph::{Kind, Way};
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 use tracker_core::project::Project;
 
 /// Where they are in the project.
@@ -17,7 +18,6 @@ const KEY: &str = "graphs";
 // What undo calls each step.
 const ADD: &str = "adding a graph";
 const REMOVE: &str = "removing a graph";
-const CHOOSE: &str = "choosing a graph";
 const SHOW: &str = "what the graph shows";
 
 /// How many there can be.
@@ -46,6 +46,9 @@ pub(super) struct Stack {
 pub(super) struct Read {
     of: Option<u64>,
     kept: Result<Option<Stack>, String>,
+    /// Which graph was left by each step that took the second away, as the project does not
+    /// say what a graph alone shows.
+    left: BTreeMap<u64, (Kind, Way)>,
 }
 
 impl Default for Read {
@@ -53,6 +56,7 @@ impl Default for Read {
         Self {
             of: None,
             kept: Ok(None),
+            left: BTreeMap::new(),
         }
     }
 }
@@ -88,8 +92,7 @@ impl Stack {
         self.graphs[self.chosen]
     }
 
-    /// Keep it, with its times and with the curves on the axis of the chosen graph.
-    fn put(&self, project: &mut Project, times: Option<limits::Range>) -> Result<(), String> {
+    fn put(&self, project: &mut Project) -> Result<(), String> {
         let kept = match self.graphs.len() {
             0 | 1 => Kept::default(),
             _ => Kept {
@@ -97,10 +100,7 @@ impl Stack {
                 chosen: self.chosen,
             },
         };
-        project.set_part(KEY, &kept)?;
-        limits::share_times(project, &names(&self.graphs), times);
-        turn_fits(project, self.on_show().1);
-        Ok(())
+        project.set_part(KEY, &kept)
     }
 }
 
@@ -114,13 +114,29 @@ pub(super) fn turn_fits(project: &mut Project, way: Way) {
     fits.for_each(|fit| fit.axis = axis);
 }
 
+/// Whether two projects differ in which graphs there are, and otherwise only in what goes
+/// along with those: their limits, and the axis of the curves.
+pub(super) fn is_only_graphs(before: &Project, now: &Project) -> bool {
+    if before.tools.get(KEY) == now.tools.get(KEY) {
+        return false;
+    }
+    let rest = |project: &Project| {
+        let mut rest = project.clone();
+        rest.tools.remove(KEY);
+        limits::forget(&mut rest);
+        turn_fits(&mut rest, Way::Up);
+        rest
+    };
+    rest(before) == rest(now)
+}
+
 impl Session {
     /// Call this after every change.
     pub(super) fn read_stack(&mut self) {
         let of = Some(self.history.revision());
         if self.stack.of != of {
-            let kept = read(self.project());
-            self.stack = Read { of, kept };
+            self.stack.kept = read(self.project());
+            self.stack.of = of;
         }
     }
 
@@ -170,9 +186,15 @@ impl Session {
     }
 
     fn restack(&mut self, label: &'static str, stack: &Stack) -> Result<(), String> {
-        let times = self.limits().x;
+        let times = self.kept_times();
         let mut done = Ok(());
-        let change = |project: &mut Project| done = stack.put(project, times);
+        let change = |project: &mut Project| {
+            done = stack.put(project);
+            if done.is_ok() {
+                limits::share_times(project, &names(&stack.graphs), times);
+                turn_fits(project, stack.on_show().1);
+            }
+        };
         if self.is_settled() {
             self.edit(label, change);
         } else {
@@ -221,11 +243,14 @@ impl Session {
         self.restack(REMOVE, &stack)?;
         if !self.has_stack() {
             self.chosen = Some(stack.on_show());
+            let step = self.history.step();
+            self.stack.left.insert(step, stack.on_show());
         }
         Ok(())
     }
 
-    /// Choose the graph that the curves and the tools work on.
+    /// Choose the graph that the curves and the tools work on. That is no step to undo, as
+    /// nothing is changed by looking at it.
     pub fn choose_graph(&mut self, place: usize) {
         let Some(stack) = self.stack() else {
             return;
@@ -235,8 +260,35 @@ impl Session {
                 chosen: place,
                 ..stack.clone()
             };
+            self.turn_to_chosen(&stack);
+            self.work();
+        }
+    }
+
+    /// The best fits are only worked out again if they have to turn to another axis. Whoever
+    /// calls this has to call [`Self::work`].
+    fn turn_to_chosen(&mut self, stack: &Stack) {
+        let axis = stack.on_show().1.axis();
+        let mut fits = self.project().objects.iter().filter_map(|o| o.fit);
+        let has_to_turn = axis.is_some_and(|axis| fits.any(|fit| fit.axis != axis));
+        let change = |project: &mut Project| {
             // There is room for a number that is there already.
-            let _ = self.restack(CHOOSE, &stack);
+            let _ = stack.put(project);
+            turn_fits(project, stack.on_show().1);
+        };
+        match has_to_turn {
+            true => self.history.extend(change),
+            false => self.history.look(change),
+        }
+    }
+
+    /// After undo or redo: the same graphs with the same one chosen, as choosing is no step.
+    pub(super) fn stay_with_chosen(&mut self, before: &Project) {
+        let (Ok(Some(old)), Ok(Some(new))) = (read(before), read(self.project())) else {
+            return;
+        };
+        if old.graphs == new.graphs && old.chosen != new.chosen {
+            self.turn_to_chosen(&old);
         }
     }
 
@@ -267,15 +319,16 @@ impl Session {
         }
     }
 
-    /// After undo or redo: which graph is left where there were two before. Only the chosen
-    /// one is ever removed, and one that is added goes under the other.
+    /// After undo or redo: which graph is left where there were two before. One that is added
+    /// goes under the other.
     pub(super) fn turn_to_the_one_left(&mut self, before: &Project, is_redo: bool) {
         if self.has_stack() {
             return;
         }
         if let Ok(Some(stack)) = read(before) {
-            let left = if is_redo { 1 - stack.chosen.min(1) } else { 0 };
-            self.chosen = Some(stack.graphs[left]);
+            let left = self.stack.left.get(&self.history.step());
+            let left = left.filter(|_| is_redo).copied();
+            self.chosen = Some(left.unwrap_or(stack.graphs[0]));
         }
     }
 }

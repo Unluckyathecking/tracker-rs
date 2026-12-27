@@ -242,6 +242,11 @@ pub(super) fn keeping_up(change: impl FnOnce(&mut Project)) -> impl FnOnce(&mut 
     }
 }
 
+/// Take all limits out of a project.
+pub(super) fn forget(project: &mut Project) {
+    project.tools.remove(KEY);
+}
+
 /// Give all these graphs the same times.
 pub(super) fn share_times(project: &mut Project, graphs: &[&str], x: Option<Range>) {
     // Those of a newer version stay as they are, and nothing is limited then.
@@ -306,9 +311,14 @@ impl Session {
     /// The limits of the graph with this name. While points arrive there are none, so that
     /// every one of them is seen to come.
     pub fn limits_of(&self, graph: &str) -> Limits {
-        if !self.is_settled() {
-            return Limits::default();
+        match self.is_settled() {
+            true => self.kept_of(graph),
+            false => Limits::default(),
         }
+    }
+
+    /// The same, also while they are not used.
+    fn kept_of(&self, graph: &str) -> Limits {
         let kept = self.limits.kept.as_ref().ok();
         let of = |graph: &str| {
             let limits = kept.and_then(|kept| kept.get(graph));
@@ -320,6 +330,11 @@ impl Session {
             x: of(first.unwrap_or(graph)).x,
             y: of(graph).y,
         }
+    }
+
+    /// The times of the graph on show that are kept, also while points arrive.
+    pub(super) fn kept_times(&self) -> Option<Range> {
+        self.kept_of(self.graph_name()).x
     }
 
     /// The name of the graph on show, for its limits.

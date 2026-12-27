@@ -131,8 +131,8 @@ pub fn line(
         .id_salt(("line of a graph", place))
         .max_rect(line)
         .layout(Layout::left_to_right(Align::Center));
-    let mut ui = ui.new_child(builder);
-    let ui = &mut ui;
+    let outside = ui;
+    let ui = &mut outside.new_child(builder);
     ui.spacing_mut().interact_size = vec2(26.0, LINE - 2.0);
     ui.spacing_mut().button_padding = vec2(6.0, 0.0);
     ui.spacing_mut().item_spacing.x = 6.0;
@@ -165,7 +165,15 @@ pub fn line(
     let y = button.rect.bottom() - 0.5;
     ui.painter()
         .hline(button.rect.x_range(), y, Stroke::new(2.0, p.accent));
-    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+    // They are the same buttons for every graph, or the keyboard would be lost with each step.
+    let beside = Rect::from_x_y_ranges(button.rect.right() + 6.0..=line.right(), line.y_range());
+    let spacing = ui.spacing().clone();
+    let builder = UiBuilder::new()
+        .id_salt("line of the chosen graph")
+        .max_rect(beside)
+        .layout(Layout::right_to_left(Align::Center));
+    outside.scope_builder(builder, |ui| {
+        *ui.spacing_mut() = spacing;
         if places.hides_some() {
             pager(ui, session, place, places.count);
         }

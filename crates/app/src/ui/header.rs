@@ -245,11 +245,11 @@ fn graph(ui: &mut Ui, desk: &mut Desk, tools: &mut Toolbox) {
     let can_save = desk
         .session_mut()
         .is_some_and(|session| save_graph::is_possible(session));
-    let has_several = desk
+    let there_is = desk
         .session_mut()
-        .is_some_and(|session| session.graphs().len() > 1);
+        .map(|session| save_graph::there_is(session));
     let shown = ui.add_enabled_ui(can_save, |ui| {
-        let choices = |ui: &mut Ui| save_graph::choices(ui, has_several);
+        let choices = |ui: &mut Ui| save_graph::choices(ui, there_is.unwrap_or_default());
         ui.menu_button(save_graph::NAME, choices).inner
     });
     if let Some(Some(wish)) = shown.inner {

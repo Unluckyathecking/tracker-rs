@@ -70,25 +70,23 @@ fn the_velocity_comes_after_the_position_and_then_the_acceleration() {
 }
 
 #[test]
-fn adding_removing_choosing_and_changing_are_steps_to_undo() {
+fn adding_removing_and_changing_are_steps_to_undo() {
     let mut s = finished();
     s.draw(VX.0, VX.1);
     s.show_here(Y.0, Y.1);
     let mut states = vec![(s.graphs(), s.chosen_graph())];
-    let steps: [fn(&mut Session); 7] = [
+    let steps: [fn(&mut Session); 5] = [
         |s| s.add_graph().unwrap(),
         |s| s.add_graph().unwrap(),
-        |s| s.choose_graph(1),
         |s| s.show_here(Kind::Velocity, Way::Overall),
         |s| s.remove_graph().unwrap(),
-        |s| s.choose_graph(0),
         |s| s.remove_graph().unwrap(),
     ];
     for step in steps {
         step(&mut s);
         states.push((s.graphs(), s.chosen_graph()));
     }
-    assert_eq!(states[7], (vec![AY], 0));
+    assert_eq!(states[5], (vec![Y], 0));
     assert!(!s.project().tools.contains_key("graphs"));
     for _ in 0..2 {
         for state in states.iter().rev().skip(1) {
@@ -100,7 +98,7 @@ fn adding_removing_choosing_and_changing_are_steps_to_undo() {
             assert_eq!((s.graphs(), s.chosen_graph()), *state);
         }
     }
-    let labels: Vec<_> = (0..4)
+    let labels: Vec<_> = (0..5)
         .map(|_| {
             let label = s.can_undo().unwrap();
             s.undo();
@@ -109,11 +107,89 @@ fn adding_removing_choosing_and_changing_are_steps_to_undo() {
         .collect();
     let expected = [
         "removing a graph",
-        "choosing a graph",
         "removing a graph",
         "what the graph shows",
+        "adding a graph",
+        "adding a graph",
     ];
     assert_eq!(labels, expected);
+}
+
+/// It is only looking: no step, nothing worked out again, and what was undone can come back.
+#[test]
+fn choosing_is_no_step() {
+    let mut s = three();
+    s.set_window(9);
+    s.settle();
+    s.set_window(11);
+    s.settle();
+    s.undo();
+    let before = (s.can_undo(), s.can_redo(), s.revision());
+    s.choose_graph(0);
+    assert_eq!((s.can_undo(), s.can_redo(), s.revision()), before);
+    // It is kept with the project, and undo and redo of other things leave it.
+    assert!(s.is_unsaved());
+    s.redo();
+    assert_eq!((s.chosen_graph(), s.project().window), (0, 11));
+    s.undo();
+    s.undo();
+    assert_eq!(s.chosen_graph(), 0);
+    assert_ne!(s.project().window, 9);
+}
+
+#[test]
+fn a_best_fit_turns_along_without_a_step() {
+    let mut s = three();
+    s.choose_graph(0);
+    s.set_curve(Some(Model::Parabola));
+    s.choose_graph(2);
+    s.show_here(X.0, X.1);
+    s.set_window(9);
+    s.settle();
+    s.undo();
+    let steps = (s.can_undo(), s.can_redo());
+    let axis = |s: &Session| s.fit().unwrap().0;
+    s.choose_graph(0);
+    assert_eq!(axis(&s), tracker_core::project::Axis::Y);
+    assert!(!s.graph().curve.is_empty());
+    assert_eq!((s.can_undo(), s.can_redo()), steps);
+    s.redo();
+    assert_eq!(chosen(&s), Y);
+    assert_eq!(axis(&s), tracker_core::project::Axis::Y);
+    s.undo();
+    s.undo();
+    assert_eq!(s.graphs(), [Y, VY, AY]);
+}
+
+/// The object that was on show may be gone by then.
+#[test]
+fn undo_can_take_an_object_away_after_a_graph_was_chosen() {
+    let mut s = three();
+    s.add_object();
+    assert_eq!(s.project().objects.len(), 2);
+    s.choose_graph(0);
+    while s.can_undo().is_some_and(|label| label != "adding a graph") {
+        s.undo();
+        assert_eq!((s.graphs().len(), s.chosen_graph()), (3, 0));
+    }
+    assert_eq!(s.project().objects.len(), 1);
+}
+
+/// Another one may have been chosen between undo and redo.
+#[test]
+fn redo_of_removing_leaves_the_same_graph_as_before() {
+    for removed in [0, 1] {
+        let mut s = finished();
+        s.draw(Y.0, Y.1);
+        s.add_graph().unwrap();
+        s.choose_graph(removed);
+        s.remove_graph().unwrap();
+        let left = s.graphs();
+        s.undo();
+        s.choose_graph(1 - removed);
+        s.redo();
+        assert_eq!(s.graphs(), left);
+    }
 }
 
 /// The lower one can go just as well.
@@ -157,8 +233,6 @@ fn the_curve_goes_along_with_the_chosen_graph() {
     s.choose_graph(0);
     assert_eq!(s.fit().unwrap().0, tracker_core::project::Axis::Y);
     s.undo();
-    assert_eq!((chosen(&s), s.graph().curve.is_empty()), (X, false));
-    s.undo();
     assert_eq!((chosen(&s), s.graph().curve.is_empty()), (VY, false));
 }
 
@@ -200,7 +274,6 @@ fn a_new_graph_starts_with_the_times_on_show_and_the_last_keeps_them() {
     s.choose_graph(0);
     s.remove_graph().unwrap();
     assert_eq!((s.graph_name(), s.limits()), ("vy", only_x));
-    s.undo();
     s.undo();
     s.undo();
     assert_eq!((s.graphs(), s.limits()), (vec![Y], limits));
@@ -324,4 +397,74 @@ fn a_picture_can_have_all_of_them() {
         ..opened()
     });
     assert!(empty.other_pictures().unwrap().is_empty());
+}
+
+/// Every point is seen to come, but the times that were set are there again afterwards.
+#[test]
+fn the_times_outlive_a_change_while_points_arrive() {
+    let x = Some([0.2, 0.6]);
+    let times = |s: &Session| {
+        let kept = s.part::<std::collections::BTreeMap<String, Limits>>("limits");
+        let kept = kept.unwrap();
+        s.graphs()
+            .iter()
+            .map(|(kind, way)| kept.get(crate::model::quantity(*kind, *way).symbol()))
+            .map(|limits| limits.and_then(|limits| limits.x))
+            .collect::<Vec<_>>()
+    };
+    let changes: [fn(&mut Session); 2] = [
+        |s| s.choose_graph(1),
+        |s| s.show_here(Kind::Velocity, Way::Across),
+    ];
+    for change in changes {
+        let mut s = three();
+        s.set_limits("y", Limits { x, y: None }).unwrap();
+        s.go_to(Step::Object);
+        s.track(0, circle(place(0)));
+        let run = started(&mut s);
+        s.follow_step(&step(0, Ok(tracked(0, 0, run))));
+        assert!(!s.is_settled());
+        change(&mut s);
+        assert_eq!(times(&s), [x; 3]);
+    }
+}
+
+/// Two objects, of which only the second has a curve.
+fn with_a_curve_on_the_other() -> Session {
+    let mut project = finished().project().clone();
+    let mut other = project.objects[0].clone();
+    other.name = "Other".into();
+    other.fit = Some(tracker_core::project::FitChoice {
+        axis: tracker_core::project::Axis::Y,
+        model: Model::Parabola,
+        between: None,
+    });
+    project.objects.push(other);
+    let mut s = Session::new(Opened {
+        project,
+        ..opened()
+    });
+    s.choose_object(0);
+    s.draw(Y.0, Y.1);
+    s
+}
+
+#[test]
+fn undo_of_graphs_leaves_the_object_and_the_tool() {
+    let mut s = with_a_curve_on_the_other();
+    s.add_graph().unwrap();
+    s.show_here(VX.0, VX.1);
+    s.remove_graph().unwrap();
+    s.pick_up("gradient");
+    let on = |s: &Session| (s.chosen_object().place, s.in_hand(), s.step());
+    let before = on(&s);
+    for _ in 0..3 {
+        s.undo();
+        assert_eq!(on(&s), before);
+    }
+    assert_eq!(s.graphs(), [Y]);
+    for _ in 0..3 {
+        s.redo();
+        assert_eq!(on(&s), before);
+    }
 }

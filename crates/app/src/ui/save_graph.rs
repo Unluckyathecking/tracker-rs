@@ -3,7 +3,7 @@
 use super::plugin::GraphLine;
 use super::toolbox::Toolbox;
 use crate::model::{Desk, Session, Step};
-use eframe::egui::{ColorImage, Context, Separator, Ui};
+use eframe::egui::{Button, ColorImage, Context, Separator, Ui};
 use tracker_core::export::{NamedLine, PICTURES, Picture, PictureFormat};
 
 /// Of the line in the menu.
@@ -25,7 +25,7 @@ pub struct Wish {
 }
 
 /// What can be done with the graph, or with the chosen one and with all of them.
-pub fn choices(ui: &mut Ui, has_several: bool) -> Option<Wish> {
+pub fn choices(ui: &mut Ui, (has_chosen, has_several): (bool, bool)) -> Option<Wish> {
     let mut wish = None;
     for is_of_all in [false, true] {
         if is_of_all && !has_several {
@@ -34,12 +34,14 @@ pub fn choices(ui: &mut Ui, has_several: bool) -> Option<Wish> {
         if is_of_all {
             ui.add(Separator::default().spacing(4.0));
         }
+        // The others may have points enough when the chosen one has not.
+        let can = is_of_all || has_chosen;
         for format in PICTURES {
             let name = match is_of_all {
                 true => format!("All graphs, {}…", format.name),
                 false => format!("{}…", format.name),
             };
-            if ui.button(name).clicked() {
+            if ui.add_enabled(can, Button::new(name)).clicked() {
                 let what = What::Save(format);
                 wish = Some(Wish { what, is_of_all });
             }
@@ -48,7 +50,7 @@ pub fn choices(ui: &mut Ui, has_several: bool) -> Option<Wish> {
             true => "Copy all graphs",
             false => "Copy graph",
         };
-        if ui.button(name).clicked() {
+        if ui.add_enabled(can, Button::new(name)).clicked() {
             let what = What::Copy;
             wish = Some(Wish { what, is_of_all });
         }
@@ -57,7 +59,13 @@ pub fn choices(ui: &mut Ui, has_several: bool) -> Option<Wish> {
 }
 
 pub fn is_possible(session: &Session) -> bool {
-    session.step() == Step::Graph && session.has_graph()
+    session.step() == Step::Graph && session.has_any_graph()
+}
+
+/// What [`choices`] has to know: whether the chosen graph can be drawn, and whether there are
+/// more.
+pub fn there_is(session: &Session) -> (bool, bool) {
+    (session.has_graph(), session.graphs().len() > 1)
 }
 
 /// Draws the graph as it is now, whatever is changed until the file has a name.

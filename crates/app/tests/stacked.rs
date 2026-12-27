@@ -12,7 +12,7 @@ use person::sample::graph_the_sample;
 use person::{LAPTOP, LAPTOP_AT_200, Person, SMALLEST, tell};
 use std::time::Instant;
 use tempfile::tempdir;
-use tracker_app::model::{Kind, Session, Way};
+use tracker_app::model::{Kind, Limits, Session, Way};
 use tracker_core::fit::Model;
 use tracker_core::project::Project;
 
@@ -473,4 +473,89 @@ fn three_graphs_of_thousands_of_points_are_drawn_quickly() {
         "DRAWING 1, 2 and 3 graphs of {POINTS} points: {took:?}"
     ));
     assert!(took[2].as_millis() < 250, "{took:?}");
+}
+
+/// The one that is left may be one that was beside the chosen one.
+#[test]
+fn the_last_graph_can_be_zoomed_with_keys_and_says_what_it_leaves_out() {
+    for by_undo in [false, true] {
+        let mut person = at(LAPTOP);
+        add(&mut person);
+        if by_undo {
+            person.press_with(Modifiers::COMMAND, Key::Z);
+        } else {
+            person.click(MENU);
+            person.click(REMOVE);
+        }
+        assert_eq!(person.session().graphs(), [Y]);
+        let rect = drawn(&person)[0].1;
+        person.window.event(Event::PointerMoved(rect.center()));
+        person.look();
+        person.press(Key::Plus);
+        assert!(!person.session().limits().is_none(), "undo: {by_undo}");
+        let limits = Limits {
+            x: Some([0.2, 0.6]),
+            y: None,
+        };
+        session(&mut person).set_limits("y", limits).unwrap();
+        person.look();
+        person.find("Show all points");
+    }
+}
+
+/// The acceleration needs more points than the position does.
+#[test]
+fn all_graphs_can_be_saved_when_the_chosen_one_has_too_few_points() {
+    let folder = tempdir().unwrap();
+    let mut person = at(LAPTOP);
+    let mut project = person.session().project().clone();
+    let marks = std::mem::take(&mut project.objects[0].marks);
+    project.objects[0].marks = marks.into_iter().take(2).collect();
+    project.objects[0].to_check.clear();
+    let now = session(&mut person);
+    *now = Session::new(tracker_app::model::Opened {
+        clip: now.clip.clone(),
+        project,
+        file: None,
+        recovered: None,
+    });
+    person.look();
+    add(&mut person);
+    session(&mut person).show_here(AY.0, AY.1);
+    person.look();
+    assert!(!person.session().has_graph());
+    person.click(SAVE);
+    let alone = person.window.get_by_label("SVG drawing…");
+    assert!(alone.accesskit_node().is_disabled());
+    person.click("All graphs, SVG drawing…");
+    let question = person.question();
+    let file = folder.path().join("all.svg");
+    person.answer(question, &file);
+    person.wait("the picture", |_| file.is_file());
+    let words = words(&std::fs::read_to_string(&file).unwrap());
+    assert!(words.contains(NAMES[0]), "{words}");
+}
+
+/// Nobody has to look for a button again that they have just pressed.
+#[test]
+fn the_keyboard_stays_on_the_button_for_the_next_graph() {
+    for size in [SMALLEST, LAPTOP_AT_200] {
+        let mut person = three(size);
+        session(&mut person).choose_graph(0);
+        person.look();
+        person.tab_to("Next graph");
+        person.press(Key::Enter);
+        person.press(Key::Enter);
+        assert_eq!(person.session().chosen_graph(), 2, "at {size}");
+        person.tab_to("Previous graph");
+        person.press(Key::Enter);
+        person.press(Key::Enter);
+        assert_eq!(person.session().chosen_graph(), 0, "at {size}");
+    }
+    let mut person = three(LAPTOP);
+    person.tab_to(NAMES[0]);
+    person.press(Key::Enter);
+    assert_eq!(person.session().chosen_graph(), 0);
+    let name = person.window.get_by_label(NAMES[0]);
+    assert!(name.accesskit_node().is_focused());
 }

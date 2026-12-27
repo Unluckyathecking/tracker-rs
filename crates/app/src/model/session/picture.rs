@@ -14,6 +14,11 @@ impl Session {
         self.has_points_for((self.kind(), self.way()))
     }
 
+    /// Whether there are points enough for any of the graphs under one another.
+    pub fn has_any_graph(&self) -> bool {
+        self.graphs().into_iter().any(|g| self.has_points_for(g))
+    }
+
     fn has_points_for(&self, (kind, way): (Kind, Way)) -> bool {
         let is_enough = |dots: &[Dot]| dots.len() >= FEWEST;
         let mut others = self.other_dots_of(kind, way).into_iter();
