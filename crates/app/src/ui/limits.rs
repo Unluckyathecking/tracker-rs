@@ -2,7 +2,7 @@
 //!
 //! It knows a graph by its name in [`Session::limits_of`] and by its places, and nothing about
 //! what they mean, so that a graph of a tool can use it too. For every graph there is one
-//! [`Zoom`]. Draw its [`button`], then the plot with [`apply`] in it, and then call [`act`]
+//! [`Zoom`]. Call [`Zoom::turn_to`], draw its [`button`], then the plot with [`apply`] in it, and then call [`act`]
 //! and [`note`].
 
 use super::asking::is_covered;
@@ -12,7 +12,8 @@ use super::widgets::{command, sign_button};
 use crate::model::{Dot, Limits, Range, Session, moved, read_end, zoomed};
 use eframe::egui::{
     Align2, Button, CursorIcon, FontId, Id, Key, Label, Modifiers, PointerButton, Popup,
-    PopupCloseBehavior, Pos2, Rect, RichText, Sense, Stroke, TextEdit, Ui, Vec2, pos2, vec2,
+    PopupCloseBehavior, Pos2, Rect, RichText, Sense, Stroke, TextEdit, Ui, UiBuilder, Vec2, pos2,
+    vec2,
 };
 use egui_plot::{PlotPoint, PlotResponse, PlotTransform, PlotUi};
 
@@ -102,6 +103,16 @@ fn with(limits: Limits, axis: usize, ends: Range) -> Limits {
 }
 
 impl Zoom {
+    /// Forget what was going on with another graph.
+    pub fn turn_to(&mut self, graph: &str) {
+        if self.graph != graph {
+            *self = Self {
+                graph: graph.into(),
+                ..Self::default()
+            };
+        }
+    }
+
     /// Change the ends of some axes. `goes_on` is whether it belongs to what was done just
     /// before, so that undo takes both back.
     fn change(
@@ -167,15 +178,9 @@ impl Zoom {
     }
 }
 
-/// The sign above the graph with this name, with a menu for all that can be done. `axes` are
-/// the words along the bottom and up the side.
-pub fn button(ui: &mut Ui, session: &mut Session, zoom: &mut Zoom, graph: &str, axes: [&str; 2]) {
-    if zoom.graph != graph {
-        *zoom = Zoom {
-            graph: graph.into(),
-            ..Zoom::default()
-        };
-    }
+/// A sign with a menu for all that can be done. `axes` are the words along the bottom and up
+/// the side.
+pub fn button(ui: &mut Ui, session: &mut Session, zoom: &mut Zoom, axes: [&str; 2]) {
     let can = session.is_settled() && zoom.ends.is_some();
     let button = sign_button(ui, can, Sign::Zoom, NAME, NAME);
     if std::mem::take(&mut zoom.must_say) {
@@ -187,6 +192,31 @@ pub fn button(ui: &mut Ui, session: &mut Session, zoom: &mut Zoom, graph: &str, 
         zoom.typed = Default::default();
         zoom.wrong = Default::default();
     }
+}
+
+/// The same for a window without room above the graph. It is in a corner under the graph that
+/// the numbers leave free. Call this once the graph is drawn.
+pub fn corner_button(
+    ui: &mut Ui,
+    session: &mut Session,
+    zoom: &mut Zoom,
+    axes: [&str; 2],
+    frame: Rect,
+) {
+    let room = ui.max_rect();
+    let below = room.bottom() - frame.bottom();
+    // With the word for the time there are two lines, and the unit is on the left.
+    let is_beside_word = below > 26.0;
+    let size = vec2(28.0, (below - 1.0).min(18.0));
+    let x = match is_beside_word {
+        true => room.right() - size.x - 1.0,
+        false => room.left(),
+    };
+    let at = Rect::from_min_size(pos2(x, room.bottom() - size.y - 1.0), size);
+    let mut corner = ui.new_child(UiBuilder::new().max_rect(at));
+    corner.spacing_mut().interact_size.y = size.y;
+    corner.spacing_mut().button_padding.y = 0.0;
+    button(&mut corner, session, zoom, axes);
 }
 
 fn menu(ui: &mut Ui, session: &mut Session, zoom: &mut Zoom, names: [&str; 2]) {
@@ -498,17 +528,27 @@ pub fn note(
     let (x, y) = (room.right() - size.x, room.bottom() - size.y);
     // Below the handles of a part of the motion.
     let top = (room.top() + 18.0).min(y);
-    let corners = [(x, top), (room.left(), top), (x, y), (room.left(), y)];
+    let highest = room.top().min(y);
+    let corners = [
+        (x, top),
+        (room.left(), top),
+        (x, y),
+        (room.left(), y),
+        (x, highest),
+        (room.left(), highest),
+    ];
     let corners = corners.map(|(x, y)| Rect::from_min_size(pos2(x, y), size));
     let hides = |(corner, rect): &(usize, &Rect)| {
         let covered = rect.expand(4.0);
         let points = places.points.iter().map(|at| PlotPoint::from(*at));
         let points = points.map(|at| transform.position_from_point(&at));
         let points = points.filter(|at| covered.contains(*at)).count();
-        let is_taken = taken.is_some_and(|taken| taken.intersects(covered));
+        let is_taken = taken.is_some_and(|taken| taken.intersects(rect.expand(1.0)));
         // Nobody can press a button that jumps to and fro.
         let jumps = if *corner == zoom.corner { 0 } else { 2 };
-        (is_taken, points + jumps)
+        // A low graph may have no other place.
+        let is_over_handles = *corner >= 4;
+        (is_taken, is_over_handles, points + jumps)
     };
     let Some((corner, rect)) = corners.iter().enumerate().min_by_key(hides) else {
         return;

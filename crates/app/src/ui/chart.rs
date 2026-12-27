@@ -52,6 +52,8 @@ pub fn show(
     let names = whole - ui.available_height();
     let (is_narrow, is_tight) = (objects::is_narrow(ui), objects::is_tight(ui));
     let mut wish = None;
+    screen.zoom.turn_to(session.graph_name());
+    let axes = ["Time (s)", &graph.label];
     // Wrapped, as a reading that sticks out would push the graph out of the window too.
     ui.horizontal_wrapped(|ui| {
         if is_narrow {
@@ -65,8 +67,9 @@ pub fn show(
             objects::add_to_one(ui, session, false);
         }
         wish = save(ui, session);
-        let (name, axes) = (session.graph_name(), ["Time (s)", &graph.label]);
-        limits::button(ui, session, &mut screen.zoom, name, axes);
+        if !is_narrow {
+            limits::button(ui, session, &mut screen.zoom, axes);
+        }
         readout(ui, session, &graph, now);
     });
     let short = is_short(ui);
@@ -114,6 +117,10 @@ pub fn show(
             tools.on_graph(ui, session, &graph, &plot, &mut screen.graph_press);
         } else {
             stretch(ui, session, &plot.transform);
+        }
+        if is_narrow {
+            let frame = *plot.transform.frame();
+            limits::corner_button(ui, session, &mut screen.zoom, axes, frame);
         }
         limits::note(ui, session, &mut screen.zoom, &plot.transform, &places, key);
         // It would be cut off beside a low one, where the axis still says the unit.
