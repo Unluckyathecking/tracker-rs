@@ -15,6 +15,7 @@ use std::sync::Arc;
 /// background by 80 grey levels, over a pattern of up to 24 either way. If the
 /// object is in the background frame, it leaves a hole there.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Background {
     /// Number of the frame to subtract, counting from 0.
     pub frame: usize,

@@ -88,7 +88,9 @@ pub struct Place {
     /// Slopes = `u * diag(singular) * v'`.
     singular: DVector<f64>,
     v: DMatrix<f64>,
-    /// The misses seen along each column of `u`.
+    /// In columns of length one and at right angles, all that the curve can take up.
+    pub directions: DMatrix<f64>,
+    /// The misses seen along each of them.
     along: DVector<f64>,
 }
 
@@ -117,7 +119,8 @@ impl Place {
             slopes.column_mut(k).unscale_mut(*length);
         }
         let svd = SVD::try_new(slopes, true, true, f64::EPSILON, 1000)?;
-        let along = svd.u?.tr_mul(&misses);
+        let directions = svd.u?;
+        let along = directions.tr_mul(&misses);
         Some(Self {
             parameters,
             chi2,
@@ -126,6 +129,7 @@ impl Place {
             scale,
             singular: svd.singular_values,
             v: svd.v_t?.transpose(),
+            directions,
             along,
         })
     }

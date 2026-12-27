@@ -59,6 +59,8 @@
 //! - The project may have changed since the work began. Note [`Session::revision`] or
 //!   the scale at the start, and compare it in [`Plugin::hear`]. Another object may have
 //!   been chosen too, which changes neither, so note [`Session::chosen_object`] as well.
+//! - A tool that changes how the video looks gives an [`Effect`] with [`Plugin::effect`],
+//!   and draws nothing itself. `filtering/` is the example.
 //! - [`Plugin::columns`] is asked again only after a change to the project, an answer or
 //!   the choice of another object.
 //! - What was worked out for a frame without a point is no measurement. Give it with
@@ -75,21 +77,25 @@
 //! [`Session::revision`]: crate::model::Session::revision
 //! [`Session::step`]: crate::model::Session::step
 //! [`Work`]: crate::model::Work
+//! [`Effect`]: crate::model::Effect
 //! [`Column::with_note`]: tracker_core::table::Column::with_note
 
 mod any_graph;
 mod arrows;
 mod bounces;
+mod brightness;
 mod camera;
 mod centre_of_mass;
 mod collisions;
 mod column;
 mod energy;
 mod film;
+mod filtering;
 mod frequencies;
 mod gaps;
 mod gradient;
 mod guide;
+mod own_curve;
 mod predict;
 mod protractor;
 mod repeats;
@@ -108,18 +114,21 @@ pub fn all() -> Vec<Box<dyn Plugin>> {
         Box::<bounces::Bounces>::default(),
         Box::<any_graph::AnyGraph>::default(),
         Box::<arrows::Arrows>::default(),
+        Box::<brightness::Brightness>::default(),
         Box::<camera::Camera>::default(),
         Box::<centre_of_mass::CentreOfMass>::default(),
         Box::<collisions::Collisions>::default(),
         Box::<column::CalculatedColumn>::default(),
         Box::<energy::Energy>::default(),
         Box::<film::SaveFilm>::default(),
+        Box::<filtering::ChangePicture>::default(),
         Box::<frequencies::Frequencies>::default(),
         Box::<gaps::Gaps>::default(),
         Box::<gradient::Gradient>::default(),
         Box::<travelled::PathTravelled>::default(),
         Box::<predict::Predict>::default(),
         Box::<guide::Guided>::default(),
+        Box::<own_curve::OwnCurve>::default(),
         Box::<protractor::Protractor>::default(),
         Box::<repeats::RepeatRuns>::default(),
         Box::<statistics::Statistics>::default(),

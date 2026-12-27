@@ -26,6 +26,7 @@ pub enum Field {
 /// after the stated time. That is the same for every frame, so it does not affect
 /// speeds. On other video it only loses detail.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Deinterlace {
     pub keep: Field,
 }

@@ -50,7 +50,7 @@ impl Analysis {
 
     /// Each source of error in the scale, and how far it moves a value. Those of marks along a
     /// ruler count from `marks`.
-    fn scale_errors(
+    pub(super) fn scale_errors(
         &self,
         row: &Row,
         quantity: Quantity,
