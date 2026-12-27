@@ -91,7 +91,7 @@ pub fn differentiate(samples: &[Sample], window: usize) -> Vec<State> {
 ///
 /// Gives the states of each run in turn.
 pub fn differentiate_runs<R: AsRef<[Sample]>>(runs: &[R], window: usize) -> Vec<Vec<State>> {
-    states(runs, window, Errors::All)
+    Track::new(runs, &[], window, Errors::All).states()
 }
 
 /// How much of the error of one followed place the next one is taken to keep. Links seen in
@@ -113,7 +113,7 @@ pub(crate) fn differentiate_followed<R: AsRef<[Sample]>>(
     runs: &[R],
     window: usize,
 ) -> Vec<Vec<State>> {
-    states(runs, window, Errors::Followed)
+    Track::new(runs, &[], window, Errors::Followed).states()
 }
 
 /// How much further off a followed place may be than its scatter shows, because its
@@ -126,37 +126,77 @@ pub(crate) fn place_widening() -> f64 {
 /// scatter of the points. What smoothing hides is not random, so it must not be taken for
 /// noise.
 pub(crate) fn differentiate_with_scatter(samples: &[Sample], window: usize) -> Vec<State> {
-    states(&[samples], window, Errors::Scatter).concat()
+    Track::new(&[samples], &[], window, Errors::Scatter)
+        .states()
+        .concat()
 }
 
 /// Which errors the uncertainties of speeds and accelerations are for.
 #[derive(Clone, Copy, PartialEq)]
-enum Errors {
+pub(crate) enum Errors {
     All,
     /// All, with a link that need not show.
     Followed,
     Scatter,
 }
 
-fn states<R: AsRef<[Sample]>>(runs: &[R], window: usize, errors: Errors) -> Vec<Vec<State>> {
-    let window = window.clamp(MIN_WINDOW, MAX_WINDOW);
-    let runs: Vec<Vec<Sample>> = runs
-        .iter()
-        .map(|run| run.as_ref().iter().copied().filter(is_usable).collect())
-        .collect();
-    let xs = along_axis(&runs, window, errors, |s| (s.position.x, s.cov.sigma_x()));
-    let ys = along_axis(&runs, window, errors, |s| (s.position.y, s.cov.sigma_y()));
-    let pair = |x: Option<Measured>, y: Option<Measured>| Some(Vector { x: x?, y: y? });
-    let state = |(s, (x, y)): (&Sample, (&Derivatives, &Derivatives))| State {
-        time: s.time,
-        position: pair(x[0], y[0]).unwrap_or_default(),
-        velocity: pair(x[1], y[1]),
-        acceleration: pair(x[2], y[2]),
-    };
-    runs.iter()
-        .zip(xs.iter().zip(&ys))
-        .map(|(run, (x, y))| run.iter().zip(x.iter().zip(y)).map(state).collect())
-        .collect()
+/// Place, speed and acceleration on a side of a bounce, at any time near it.
+pub(crate) type Moment = [Vector; 3];
+
+/// The runs of one object, ready to give its motion.
+pub(crate) struct Track {
+    runs: Vec<Vec<Sample>>,
+    x: Axis,
+    y: Axis,
+}
+
+impl Track {
+    /// `changed` holds the places of the runs that begin after a known sudden change, such as
+    /// a bounce, so that each side is judged by its own scatter.
+    pub(crate) fn new<R: AsRef<[Sample]>>(
+        runs: &[R],
+        changed: &[usize],
+        window: usize,
+        errors: Errors,
+    ) -> Self {
+        let window = window.clamp(MIN_WINDOW, MAX_WINDOW);
+        let runs: Vec<Vec<Sample>> = runs
+            .iter()
+            .map(|run| run.as_ref().iter().copied().filter(is_usable).collect())
+            .collect();
+        let axis =
+            |value: fn(&Sample) -> (f64, f64)| Axis::new(&runs, changed, window, errors, value);
+        Self {
+            x: axis(|s| (s.position.x, s.cov.sigma_x())),
+            y: axis(|s| (s.position.y, s.cov.sigma_y())),
+            runs,
+        }
+    }
+
+    /// The states of each run in turn.
+    pub(crate) fn states(&self) -> Vec<Vec<State>> {
+        let (xs, ys) = (self.x.derivatives(), self.y.derivatives());
+        let pair = |x: Option<Measured>, y: Option<Measured>| Some(Vector { x: x?, y: y? });
+        let state = |(s, (x, y)): (&Sample, (&Derivatives, &Derivatives))| State {
+            time: s.time,
+            position: pair(x[0], y[0]).unwrap_or_default(),
+            velocity: pair(x[1], y[1]),
+            acceleration: pair(x[2], y[2]),
+        };
+        self.runs
+            .iter()
+            .zip(xs.iter().zip(&ys))
+            .map(|(run, (x, y))| run.iter().zip(x.iter().zip(y)).map(state).collect())
+            .collect()
+    }
+
+    /// The motion of a run just before its first point or just after its last, by the curve
+    /// through the points at that end. All of it is smoothed, the place too. None if the run
+    /// has fewer than three points, or if they last for less time than there is to bridge.
+    pub(crate) fn beyond(&self, run: usize, time: f64) -> Option<Moment> {
+        let (x, y) = (self.x.beyond(run, time)?, self.y.beyond(run, time)?);
+        Some([0, 1, 2].map(|k| Vector { x: x[k], y: y[k] }))
+    }
 }
 
 /// Whether [`differentiate`] keeps a sample.
@@ -188,49 +228,103 @@ struct Quadratic {
 /// Value, slope and second derivative at one point.
 type Derivatives = [Option<Measured>; 3];
 
-fn along_axis(
-    runs: &[Vec<Sample>],
+/// The runs along one axis, with how far their places may be off.
+struct Axis {
+    runs: Vec<Vec<Datum>>,
+    spread: Noise,
+    assumed: Option<Noise>,
     window: usize,
     errors: Errors,
-    value: impl Fn(&Sample) -> (f64, f64),
-) -> Vec<Vec<Derivatives>> {
-    let least = least_sigma(runs.iter().flatten().map(&value));
-    let runs: Vec<Vec<Datum>> = runs
-        .iter()
-        .map(|run| {
-            let datum = |s: &Sample| {
-                let (value, sigma) = value(s);
-                Datum {
-                    time: s.time,
-                    value,
-                    sigma: sigma.max(least),
-                    noise: 1.0,
-                }
-            };
-            run.iter().map(datum).collect()
-        })
-        .collect();
-    let levels = noise::levels(&runs);
-    let runs: Vec<Vec<Datum>> = runs
-        .into_iter()
-        .zip(levels)
-        .map(|(run, levels)| {
-            let with = |(datum, noise)| Datum { noise, ..datum };
-            run.into_iter().zip(levels).map(with).collect()
-        })
-        .collect();
-    let spread = match errors {
-        Errors::All | Errors::Followed => Noise::judge(&runs),
-        // Stretches would take a tight turn for noise.
-        Errors::Scatter => Noise::separate(&runs),
-    };
-    let assumed = (errors == Errors::Followed).then(|| spread.at_least(FOLLOWED_LINK));
-    runs.iter()
-        .map(|points| {
-            let bends = Bends::new(points, window, &spread, assumed.as_ref(), errors);
-            derivatives(points, window, &bends)
-        })
-        .collect()
+}
+
+impl Axis {
+    fn new(
+        runs: &[Vec<Sample>],
+        changed: &[usize],
+        window: usize,
+        errors: Errors,
+        value: impl Fn(&Sample) -> (f64, f64),
+    ) -> Self {
+        let least = least_sigma(runs.iter().flatten().map(&value));
+        let runs: Vec<Vec<Datum>> = runs
+            .iter()
+            .map(|run| {
+                let datum = |s: &Sample| {
+                    let (value, sigma) = value(s);
+                    Datum {
+                        time: s.time,
+                        value,
+                        sigma: sigma.max(least),
+                        noise: 1.0,
+                    }
+                };
+                run.iter().map(datum).collect()
+            })
+            .collect();
+        let levels = noise::levels(&runs, |run| changed.contains(&run));
+        let runs: Vec<Vec<Datum>> = runs
+            .into_iter()
+            .zip(levels)
+            .map(|(run, levels)| {
+                let with = |(datum, noise)| Datum { noise, ..datum };
+                run.into_iter().zip(levels).map(with).collect()
+            })
+            .collect();
+        let spread = match errors {
+            Errors::All | Errors::Followed => Noise::judge(&runs),
+            // Stretches would take a tight turn for noise.
+            Errors::Scatter => Noise::separate(&runs),
+        };
+        let assumed = (errors == Errors::Followed).then(|| spread.at_least(FOLLOWED_LINK));
+        Self {
+            runs,
+            spread,
+            assumed,
+            window,
+            errors,
+        }
+    }
+
+    fn bends<'a>(&'a self, points: &'a [Datum]) -> Bends<'a> {
+        Bends::new(
+            points,
+            self.window,
+            &self.spread,
+            self.assumed.as_ref(),
+            self.errors,
+        )
+    }
+
+    fn derivatives(&self) -> Vec<Vec<Derivatives>> {
+        self.runs
+            .iter()
+            .map(|points| derivatives(points, self.window, &self.bends(points)))
+            .collect()
+    }
+
+    /// See [`Track::beyond`].
+    fn beyond(&self, run: usize, time: f64) -> Option<[Measured; 3]> {
+        let points = &self.runs[run];
+        let (first, last) = (points.first()?, points.last()?);
+        let i = if time <= first.time {
+            0
+        } else {
+            points.len() - 1
+        };
+        let used = nearest(points, i, self.window);
+        let lasts = used[used.len() - 1].time - used[0].time;
+        let away = (first.time - time).max(time - last.time);
+        if away > lasts {
+            return None;
+        }
+        let fit = quadratic(used, time)?;
+        // The bends near the end are enough, and a long run has many.
+        let near = 4 * MAX_WINDOW;
+        let (from, to) = (i.saturating_sub(near), (i + near).min(points.len()));
+        let bends = self.bends(&points[from..to]);
+        let sigmas = bends.sigmas_at(i - from, time, [0, 1, 2])?;
+        Some([0, 1, 2].map(|k| Measured::new(fit.derivatives[k], sigmas[k])))
+    }
 }
 
 /// One point claiming perfection must not outweigh the rest. Lengths may be in any

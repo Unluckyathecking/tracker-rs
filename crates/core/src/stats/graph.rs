@@ -70,6 +70,10 @@ pub fn gradient(
     window: usize,
 ) -> Result<Answer, StatsError> {
     let [at, _] = check(times, readings, [at, at])?;
+    if let Some((times, readings)) = part_at(times, readings, at) {
+        let at = at.clamp(times[0], times[times.len() - 1]);
+        return gradient(&times, &readings, at, window);
+    }
     let count = window.clamp(3, MAX_WINDOW).min(times.len());
     let (lo, hi) = nearest(times, at, count);
     // Near a gap all the points used can lie on one side of `at`.
@@ -112,6 +116,22 @@ pub fn gradient(
         reading: weighted(&[(1.0, &whole), (wider, &own)]).at(given.value),
         note,
     })
+}
+
+/// The points of the part of the motion that a time is in, or nearest to. None if there is only
+/// one part.
+fn part_at(times: &[f64], readings: &[Reading], at: f64) -> Option<(Vec<f64>, Vec<Reading>)> {
+    if readings.windows(2).all(|two| two[0].part == two[1].part) {
+        return None;
+    }
+    let (nearest, _) = nearest(times, at, 1);
+    let points = times.iter().zip(readings);
+    let alike = points.filter(|(_, reading)| reading.part == readings[nearest].part);
+    Some(
+        alike
+            .map(|(time, reading)| (*time, reading.clone()))
+            .unzip(),
+    )
 }
 
 /// The sources of error that move all readings, such as the scale. The one reading that
@@ -181,7 +201,8 @@ fn nearest(times: &[f64], at: f64, count: usize) -> (usize, usize) {
 /// negative below the axis.
 ///
 /// The points are joined by parabolas through their neighbours, since straight
-/// lines always miss the same way on a bend. Gaps are crossed in a straight line.
+/// lines always miss the same way on a bend. Gaps are crossed in a straight line, and so is
+/// the step from one part of a motion to the next.
 pub fn area(times: &[f64], readings: &[Reading], from: f64, to: f64) -> Result<Answer, StatsError> {
     let [from, to] = check(times, readings, [from, to])?;
     let (from, to) = (from.min(to), from.max(to));
@@ -196,8 +217,9 @@ pub fn area(times: &[f64], readings: &[Reading], from: f64, to: f64) -> Result<A
         let bend = (b.powi(3) - a.powi(3)) / 3.0 - first;
         shares[i] += step * (b - a - first);
         shares[i + 1] += step * first;
-        if step <= longest {
-            add_bend(&mut shares, times, i, bend * step.powi(3) / 2.0);
+        if step <= longest && readings[i].part == readings[i + 1].part {
+            let same = |m: usize| readings[m - 1].part == readings[m + 1].part;
+            add_bend(&mut shares, times, i, bend * step.powi(3) / 2.0, same);
         }
     }
     let parts: Vec<(f64, &Reading)> = shares.into_iter().zip(readings).collect();
@@ -208,11 +230,18 @@ pub fn area(times: &[f64], readings: &[Reading], from: f64, to: f64) -> Result<A
 }
 
 /// Add `amount` times the second derivative over step `i`, averaged over the
-/// parabolas through that step and the point before or after it.
-fn add_bend(shares: &mut [f64], times: &[f64], i: usize, amount: f64) {
+/// parabolas through that step and the point before or after it, if `is_one` says that these
+/// can have one about their middle point.
+fn add_bend(
+    shares: &mut [f64],
+    times: &[f64],
+    i: usize,
+    amount: f64,
+    is_one: impl Fn(usize) -> bool,
+) {
     let middles: Vec<usize> = [i, i + 1]
         .into_iter()
-        .filter(|m| *m > 0 && m + 1 < times.len())
+        .filter(|m| *m > 0 && m + 1 < times.len() && is_one(*m))
         .collect();
     for m in &middles {
         let (before, after) = (times[*m] - times[m - 1], times[m + 1] - times[*m]);

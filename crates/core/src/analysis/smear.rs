@@ -32,9 +32,9 @@ pub(super) struct Smear {
 }
 
 /// For each place in a run.
-pub(super) fn smears(run: &[runs::Point], mapping: &Mapping) -> Vec<Smear> {
+pub(super) fn smears(run: &[&runs::Point], mapping: &Mapping) -> Vec<Smear> {
     let smear = |i: usize| {
-        let (before, after) = (&run[i.saturating_sub(1)], &run[(i + 1).min(run.len() - 1)]);
+        let (before, after) = (run[i.saturating_sub(1)], run[(i + 1).min(run.len() - 1)]);
         let pictures = after.frame.abs_diff(before.frame).max(1) as f64;
         let place = run[i].mark.pixel;
         // In radii.

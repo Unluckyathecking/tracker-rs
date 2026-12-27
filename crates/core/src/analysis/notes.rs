@@ -274,10 +274,16 @@ fn without_speed(rows: &[Row]) -> Option<String> {
         .iter()
         .filter(|row| row.state.velocity.is_none())
         .count();
+    let is_parted = rows.iter().any(|row| row.part > 0);
+    let one_side = if is_parted {
+        " on one side of a bounce"
+    } else {
+        ""
+    };
     (n > 0).then(|| {
         format!(
             "{} no speed or acceleration. That takes 3 followed from the same click, or 3 \
-             placed by hand, though it takes {ENOUGH} to judge your clicking.",
+             placed by hand{one_side}, though it takes {ENOUGH} to judge your clicking.",
             if n == 1 {
                 "1 point has".into()
             } else {
@@ -370,6 +376,14 @@ fn beyond_marks(project: &Project, used: &Used) -> Option<String> {
         .calibration
         .beyond_marks(&mut places)
         .map(Into::into)
+}
+
+/// What a curve leaves out if a bounce is marked among its points.
+pub(super) fn one_side(from: usize, to: usize) -> String {
+    format!(
+        "A bounce is marked among these points, and no curve goes across one. This curve uses only \
+         frames {from} to {to}, the part with the most points."
+    )
 }
 
 /// `run` has at least one row, all placed by one click or each by its own.
