@@ -6,10 +6,10 @@
 
 use super::runs::{Motion, Point, motions, used};
 use super::{Analysis, UNLIKELY, click_error};
-use crate::calibration::{CalibrationError, Mapping};
+use crate::calibration::Mapping;
 use crate::geom::Measured;
 use crate::kinematics::Vector;
-use crate::project::{Bounce, Project, TrackedObject, part_of};
+use crate::project::{Bounce, Project, TrackedObject, is_inside, part_of};
 use thiserror::Error;
 
 /// A speed has to be this many standard errors from zero for a ratio with it.
@@ -30,6 +30,11 @@ pub struct AtBounce {
     /// side with too few points near the bounce.
     pub before: Result<Vector, NoSpeed>,
     pub after: Result<Vector, NoSpeed>,
+    /// How fast it was just before and just after. The error of the scale stretches both parts
+    /// of a velocity together, so this has to be asked for and not worked out from them.
+    pub speeds: [Option<Measured>; 2],
+    /// The same without the error of the scale, for a sum that gets it as a whole.
+    pub speeds_without_scale: [Option<Measured>; 2],
     /// The vertical speed after a vertical bounce over that before it. The error of a scale
     /// that is one length cancels in it.
     pub ratio: Result<Measured, NoRatio>,
@@ -181,14 +186,10 @@ pub(super) fn found(
 }
 
 /// As [`found`], for an object of a project as it might be.
-pub(super) fn of(
-    project: &Project,
-    object: &TrackedObject,
-) -> Result<Vec<Found>, CalibrationError> {
-    let mapping = project.mapping()?;
-    let used = used(project, object, &mapping);
+pub(super) fn of(project: &Project, object: &TrackedObject, mapping: &Mapping) -> Vec<Found> {
+    let used = used(project, object, mapping);
     let motions = motions(project, object, &used.points);
-    Ok(found(object, &used.points, &motions, &mapping))
+    found(object, &used.points, &motions, mapping)
 }
 
 fn at(
@@ -322,6 +323,35 @@ fn time_of(points: &[Point], frame: usize) -> Option<f64> {
     Some(a.sample.time + part * (b.sample.time - a.sample.time))
 }
 
+/// Of the frames before a contact and of those after it, the ones next to it that no marked
+/// bounce of either object parts from it. Those inside a mark belong to neither side.
+pub fn beside_contact<'a>(
+    objects: [&Analysis; 2],
+    [before, after]: [&'a [usize]; 2],
+) -> [&'a [usize]; 2] {
+    let parts = |frame: &usize| {
+        objects.map(|object| {
+            let rows = &object.rows;
+            let at = rows.binary_search_by_key(frame, |row| row.frame);
+            at.map_or(0, |at| rows[at].part)
+        })
+    };
+    let is_on_a_side = |frame: &usize| !parts(frame).into_iter().any(is_inside);
+    let last = before.iter().rposition(is_on_a_side);
+    let before = last.map_or(&[][..], |last| {
+        let near = parts(&before[last]);
+        let from = before.partition_point(|frame| parts(frame) < near);
+        &before[from..=last]
+    });
+    let first = after.iter().position(is_on_a_side);
+    let after = first.map_or(&[][..], |first| {
+        let near = parts(&after[first]);
+        let after = &after[first..];
+        &after[..after.partition_point(|frame| parts(frame) == near)]
+    });
+    [before, after]
+}
+
 impl Analysis {
     /// What each marked bounce shows, in order. With no point between the two sides it assumes
     /// that the bounce took no time. It always assumes the object moved smoothly on each side right up to it.
@@ -331,8 +361,9 @@ impl Analysis {
     }
 
     fn at_bounce(&self, k: usize, found: &Found) -> AtBounce {
+        let own = |side: usize, of: fn(Vector) -> Measured| Some(of(found.sides[side]?.whole()));
         let speed = |side: usize, of: fn(Vector) -> Measured| {
-            let own = of(found.sides[side]?.whole());
+            let own = own(side, of)?;
             let moved =
                 |moved: &Analysis| Some(of(moved.bounces.get(k)?.sides[side]?.velocity).value);
             Some(self.with_scale(own, 1, &self.marked.each(moved)?))
@@ -356,6 +387,8 @@ impl Analysis {
             time: found.time,
             before: side(0),
             after: side(1),
+            speeds: [0, 1].map(|side| speed(side, Vector::magnitude)),
+            speeds_without_scale: [0, 1].map(|side| own(side, Vector::magnitude)),
             ratio,
             is_apart: found.is_apart,
             inside: found.inside,

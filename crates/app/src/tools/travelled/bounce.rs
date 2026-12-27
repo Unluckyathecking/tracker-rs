@@ -41,7 +41,10 @@ impl Pass {
         let last = rows.partition_point(|row| row.frame <= at.mark.before);
         let from = &rows[last.checked_sub(1)?];
         let to = rows.get(rows.partition_point(|row| row.frame < at.mark.after))?;
-        let [before, after] = [at.before.ok()?, at.after.ok()?].map(|v| v.magnitude());
+        // The whole way gets the error of the scale at the end.
+        let [Some(before), Some(after)] = at.speeds_without_scale else {
+            return None;
+        };
         // The mean of the speeds at both ends of each leg.
         let mean = |point: &Row, there: Measured| {
             let here = point.state.velocity.map_or(there, |v| v.magnitude());

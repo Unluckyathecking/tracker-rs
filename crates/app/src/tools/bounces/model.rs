@@ -88,17 +88,18 @@ pub fn place(object: &TrackedObject, bounce: Bounce) -> String {
 /// Lines on one marked bounce, the main ones first.
 pub fn lines(session: &Session, bounce: &AtBounce) -> Vec<String> {
     let unit = Quantity::Speed.unit(&session.analysis().unit);
-    let speed = |when: &str, velocity: Result<Vector, NoSpeed>| match velocity {
-        Ok(v) => format!("Speed just {when}: {}", told(v.magnitude(), &unit)),
-        Err(why) => format!("Speed just {when}: {why}"),
+    let speed = |when: &str, side: usize, velocity: Result<Vector, NoSpeed>| {
+        let known = velocity.map(|v| bounce.speeds[side].unwrap_or(v.magnitude()));
+        let said = known.map_or_else(|why| why.to_string(), |speed| told(speed, &unit));
+        format!("Speed just {when}: {said}")
     };
     let ratio = match bounce.ratio {
-        Ok(ratio) => format!("Speed after ÷ speed before = {}", told(ratio, "")),
+        Ok(ratio) => format!("Vertical speed after ÷ before = {}", told(ratio, "")),
         Err(why) => why.to_string(),
     };
     let mut lines = vec![
-        speed("before", bounce.before),
-        speed("after", bounce.after),
+        speed("before", 0, bounce.before),
+        speed("after", 1, bounce.after),
         ratio,
     ];
     let parts = |when: &str, v: Vector| {

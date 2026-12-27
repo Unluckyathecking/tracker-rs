@@ -490,3 +490,26 @@ fn no_speed_is_worked_out_across_a_marked_bounce_of_either() {
         assert!(off(&found) < 1e-6);
     }
 }
+
+/// Eight points with a mark in the middle say no less of either half than four points alone.
+#[test]
+fn short_pieces_beside_a_marked_bounce_are_not_widened_twice() {
+    let mut whole = exact([Some(1), Some(1)]);
+    for object in &mut whole.objects {
+        object.marks.retain(|frame, _| *frame < 8);
+    }
+    let mut half = whole.clone();
+    for object in &mut whole.objects {
+        object.bounces = vec![Bounce::after(3)];
+    }
+    for object in &mut half.objects {
+        object.marks.retain(|frame, _| *frame < 4);
+    }
+    let [whole, half] = [relative(&whole), relative(&half)];
+    for (a, b) in whole.rows.iter().zip(&half.rows) {
+        for quantity in ALL {
+            let [a, b] = [a, b].map(|row| quantity.of(&row.state).unwrap().sigma);
+            assert!((a / b - 1.0).abs() < 0.01, "{quantity:?}: {a} {b}");
+        }
+    }
+}
