@@ -94,6 +94,10 @@ fn a_time_in_milliseconds_and_a_comma_are_everywhere_at_once() {
         let mut person = Person::at(size);
         graph_the_sample(&mut person);
         person.click("Parabola");
+        // The clock shows the time of the picture, which comes a little after the tracking.
+        let is_there = |person: &Person<'_>| person.window.state().is_up_to_date();
+        person.wait("the last picture", is_there);
+        person.look();
         let before = texts(&person);
         let old = table(
             &mut person,
@@ -145,6 +149,7 @@ fn a_time_in_milliseconds_and_a_comma_are_everywhere_at_once() {
         choose(&mut person, "Times in", "s");
         choose(&mut person, "Decimals with", "point: 9.81");
         person.press(Key::Escape);
+        person.wait("the picture", is_there);
         person.look();
         assert_eq!(texts(&person), before, "at {size}");
         let again = table(

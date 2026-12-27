@@ -101,7 +101,8 @@ mod tests {
             assert!(size("1.234").unwrap_err().contains("1234 or 1,234"));
             assert!(size("x").unwrap_err().contains("such as 9,8."));
             assert_eq!(half("0,25", "N"), Ok(Some(0.25)));
-            assert!(half("x", "N").unwrap_err().contains("0,2"));
+            assert!(half("one", "N").unwrap_err().contains("in N"));
+            assert!(half("?", "N").unwrap_err().contains("such as 0,2,"));
             assert_eq!(direction("22,5°"), Ok(22.5));
         });
     }
