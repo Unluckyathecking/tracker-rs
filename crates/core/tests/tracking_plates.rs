@@ -112,6 +112,41 @@ fn what_leaves_a_plate_is_followed_and_not_the_plate() {
     assert!(plates >= 3, "{plates} of 6");
 }
 
+/// The same between two pictures. Its circle also holds some of the plate, which is no longer
+/// there, and nothing is known of the movement yet.
+#[test]
+fn what_leaves_a_plate_at_once_is_followed() {
+    let an_l = |p: Point, size: f64| is_in(p, Point::new(size, size)) && !(p.x > -4.0 && p.y < 4.0);
+    let a_triangle = |p: Point, size: f64| p.y < 0.6 * size && p.y > 1.7 * p.x.abs() - size;
+    let shapes: [&dyn Fn(Point, f64) -> bool; 2] = [&an_l, &a_triangle];
+    let things = [
+        ("triangle", 1, 17.5, Point::new(23.4, 26.6)),
+        ("large triangle", 1, 26.8, Point::new(35.1, 35.1)),
+        ("l", 0, 18.8, Point::new(24.4, 22.1)),
+    ];
+    for (name, shape, size, half) in things {
+        let is_on = shapes[shape];
+        let start = Point::new(110.0, 100.0);
+        let at = |k: f64| start + Point::new(0.88 * size * k, 0.18 * k * k);
+        let pictures = (0..12).map(|k| {
+            draw(k, |p| {
+                if is_on(p - at(k as f64), size) {
+                    60.0
+                } else if is_in(p - start, half) {
+                    110.0
+                } else {
+                    205.0
+                }
+            })
+        });
+        let (places, _) = follow(&format!("at-once-{name}"), pictures, at, 1.03 * size);
+        assert!(places.len() >= 11, "{name}: {}", places.len());
+        for (frame, off, _) in places {
+            assert!(off < 0.25 * size, "{name}: {off:.1} px off in {frame}");
+        }
+    }
+}
+
 /// Both are hidden for a while. The block goes much further behind the hand than before it, so
 /// that where it was expected there is only its twin, a little to the side.
 #[test]
