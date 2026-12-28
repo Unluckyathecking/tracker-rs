@@ -32,6 +32,7 @@ Each module may use those above it in this table, and none below it.
 | `track` | Finds the object under a click and follows it, or says why it cannot |
 | `calibration` | Turns pixels into lengths: lens, then tilt and scale, then axes |
 | `kinematics` | Speed and acceleration from positions at uneven times |
+| `steady` | How the camera moved, from things that stand still |
 | `gaps` | Estimates of where an object was while it was not found |
 | `bodies` | Centre of mass, collisions, turning, the length of a path and vectors |
 | `stats` | Statistics, averages of runs, gradients, areas and calculated columns |
@@ -55,7 +56,7 @@ Each module may use those above it in this table, and none below it.
 
 [`modules.rs`](../crates/core/tests/modules.rs) checks this order, that of the window's modules, and which crate uses which. It allows no exceptions.
 
-Not all of this can be reached yet. Only the window uses `custom`, `filters`, `light` and `spectrum`, and nothing tracks through `filters`. Of `light`, wavelengths and lamps are not used. Of `bodies`, vectors are not used: the arrows tool takes its numbers from `analysis`, so that their ± is that of the graph, and its tests hold them against `bodies::vectors`. A project can hold marks along a ruler, but nothing in the window or the command sets them. The exports they offer are those in two lists: `export::FORMATS` for the table (CSV and .xlsx) and `export::PICTURES` for the graph (PNG and SVG). The workbook has no graph yet.
+Not all of this can be reached yet. Only the window uses `custom`, `filters`, `light` and `spectrum`, and nothing tracks through `filters`. Of `bodies`, vectors are not used: the arrows tool takes its numbers from `analysis`, so that their ± is that of the graph, and its tests hold them against `bodies::vectors`. A project can hold marks along a ruler, but nothing in the window or the command sets them. The exports they offer are those in two lists: `export::FORMATS` for the table (CSV and .xlsx) and `export::PICTURES` for the graph (PNG and SVG). The workbook has no graph yet.
 
 The core must also build for a browser, which has no threads, files or other programs. `video` leaves out the parts that need them there, and takes pictures through `video::Feed` instead.
 
@@ -82,7 +83,7 @@ The core must also build for a browser, which has no threads, files or other pro
 2. `Object::guess` in `track` finds what a click could mean.
 3. `follow::Run` takes the pictures one by one. `Tracker::step` finds the object in each and gives a `Fix`, which is a place with an uncertainty, or a `Miss`, which says why there is none.
 4. Each place becomes a `Mark` in the project, in pixels of the video. So does a place marked by hand. Only marks and settings are saved, so all that follows is worked out afresh.
-5. `Project::analyse` turns the marks into an `Analysis`. `Project::mapping` turns pixels into lengths, and `kinematics` gives speeds and accelerations. Marked bounces divide the points of an object into parts, and `kinematics` never uses points of two parts together.
+5. `Project::analyse` turns the marks into an `Analysis`. If the camera moved, `analysis/camera.rs` first takes every mark back to one frame. `Project::mapping` turns pixels into lengths, and `kinematics` gives speeds and accelerations. Marked bounces divide the points of an object into parts, and `kinematics` never uses points of two parts together.
 6. `Analysis::fit` puts a curve through the points.
 7. `Analysis::table` gives the `Table` that `export` writes. `Project::with_notes` adds what the student wrote. In the window, `model/graph.rs` makes the dots and the line that `ui/chart.rs` draws. `session/stack.rs` keeps which graphs there are and which is chosen, and `ui/stack.rs` says where they go.
 

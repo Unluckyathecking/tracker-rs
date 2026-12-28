@@ -72,7 +72,7 @@ The numbers give the order, not dates. "1" means version 1. Some parts of later 
 | Setting the tilt from a line of known angle, and a grid over the picture | 1.2 | No | Options on the axes |
 | Several calibration sticks | 1.5 | No | Same idea |
 | Calibration points and offset origin | 1.5 | No | One tool: mark a point and type where it is. Two points can set scale and angle |
-| Scale, origin or angle that changes during the clip | 1.5 | No | Follows fixed points in the background |
+| Scale, origin or angle that changes during the clip | 1.5 | Yes | The tool "The camera moved". Takes out the shift, turn and zoom of the camera with fixed points in the background. Not for a camera that is carried along |
 | Reference frames that move with an object | 1.5 | No | Pick the object to measure from |
 | World view, with the axes held still | 1.5 | No | Same idea |
 
@@ -94,7 +94,7 @@ The numbers give the order, not dates. "1" means version 1. Some parts of later 
 | Trails, paths and labels on the video | 1.2 | Yes | The tool "Trails and labels". For each object: nothing, the current point, the last points, all up to now or the whole track, joined or not, with names, frame numbers or times. Places to check are always told. Saved videos follow it |
 | Match settings: extra key frames, shape, drift control, search area, search along a line | 1.6 | No | Automatic first, with the settings there for hard clips |
 | Marking a point beside the object being followed | 1.6 | No | Move the mark away from the match |
-| Autotracking axes, calibration points and picture corners | 1.5 | No | Needed for moving cameras |
+| Autotracking axes, calibration points and picture corners | 1.5 | Partly | The length and the axes go along with the fixed points of a camera that moved. Picture corners do not |
 | Autotracking measuring tools and colour regions | 1.8 | No | Attach them to a tracked object |
 | Copying the match scores | 1.6 | No | Extra columns in the table |
 | Many objects | 1.6 | No | Followed together in one pass |
@@ -160,7 +160,7 @@ The numbers give the order, not dates. "1" means version 1. Some parts of later 
 | --- | --- | --- | --- |
 | Brightness and colour along a line | 1.8 | Yes | Any angle, averaged over a chosen width, with peaks and the distance between fringes |
 | Brightness and colour in a region, over time | 1.8 | Partly | Rectangle or ellipse, as a graph and a column of the table. No shape that you draw yet |
-| Spectroscopy | 1.8 | No | Set the scale from known lines, then read wavelengths |
+| Spectroscopy | 1.8 | Yes | The tool "Spectrum". Set the scale from two or more known lines, then read wavelengths with their ±. A single picture will do |
 
 ## Saving, sharing and teaching
 
