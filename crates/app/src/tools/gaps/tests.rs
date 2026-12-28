@@ -12,7 +12,7 @@ use tracker_core::calibration::Scale;
 use tracker_core::export::{Graph, Origin, clipboard, csv, png, svg, xlsx};
 use tracker_core::fit::Model;
 use tracker_core::geom::Point;
-use tracker_core::project::{ClipRange, Mark, Project, TrackedObject};
+use tracker_core::project::{Bounce, ClipRange, Mark, Project, TrackedObject};
 use tracker_core::synth::Noise;
 use tracker_core::table::{Decimal, Table, Value};
 
@@ -719,4 +719,20 @@ fn only_a_break_in_the_rhythm_of_marking_by_hand_is_a_hole() {
     assert!(holes(&[0, 2, 4, 6, 11, 16]).is_empty());
     assert!(holes(&[0, 5, 10, 12, 14, 16]).is_empty());
     assert_eq!(holes(&[0, 2, 4, 6, 11, 16, 31, 36, 41]), [(17, 30)]);
+}
+
+#[test]
+fn a_gap_with_a_marked_bounce_is_not_filled_across_it() {
+    let missing: Vec<usize> = (30..34).collect();
+    let mut session = without(&missing);
+    let gap = gaps(&session)[0];
+    assert!(estimate(&session, &gap).is_ok());
+    let bounce = |before, after| Bounce { before, after };
+    session.mark_bounce(bounce(29, 34), None).unwrap();
+    let why = estimate(&session, &gap).unwrap_err();
+    assert!(why.starts_with("A bounce is marked in this gap"), "{why}");
+    session.undo();
+    // One beside the gap only takes away the points beyond it.
+    session.mark_bounce(bounce(15, 16), None).unwrap();
+    assert!(estimate(&session, &gap).is_ok());
 }

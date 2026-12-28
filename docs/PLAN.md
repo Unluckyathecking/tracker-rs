@@ -43,7 +43,7 @@ Checked on 27 December 2026. "Done" means that a test covers it and it was seen 
 | Apps for Windows and macOS | Partly | Packed and started by automatic tests. Not signed, not tried by a person |
 | Command line, and use from Rust | Done | |
 
-Also there already, some of it planned for later releases: the protractor, statistics, energy, calculated columns, gaps, a video with the track, averages of repeated runs, a guide through four school practicals, motion models, a circle through points or a track, the motion of one object as seen from another, your own curves, a graph of any quantity against any other, the frequencies in a motion, brightness along a line and in a region, trails and labels, filters for the picture on show, arrows on the video, force diagrams, centre of mass, turning about a point, the distance along the path, and opening Tracker's files, in the window or with `opt-track import`.
+Also there already, some of it planned for later releases: the protractor, statistics, energy, bounces, notes and changes to many points in the data table, calculated columns, gaps, a video with the track, averages of repeated runs, a guide through four school practicals, motion models, a circle through points or a track, the motion of one object as seen from another, your own curves, a graph of any quantity against any other, the frequencies in a motion, brightness along a line and in a region, trails and labels, filters for the picture on show, arrows on the video, force diagrams, centre of mass, turning about a point, the distance along the path, and opening Tracker's files, in the window or with `opt-track import`.
 
 ### Before a release
 
@@ -107,7 +107,7 @@ A find away from where the object was expected is refused if a look-alike was al
 
 ### How it differentiates
 
-A weighted least-squares quadratic through the nearest points, using their real times. It gives position, speed, acceleration and their covariance in one step, and does not assume even spacing. The noise level is checked against the scatter about the fits. The error bars of speeds and accelerations allow for smoothing, where the window is too wide for the motion, and for errors that neighbouring frames share. They are still too small beside a bounce or a knock, during other quick changes such as a catch, and where there are few points. Scale uncertainty is reported on its own because it moves every point together.
+A weighted least-squares quadratic through the nearest points, using their real times. It gives position, speed, acceleration and their covariance in one step, and does not assume even spacing. The noise level is checked against the scatter about the fits. The error bars of speeds and accelerations allow for smoothing, where the window is too wide for the motion, and for errors that neighbouring frames share. Where a bounce or a knock is marked, each side is fitted separately, and the speeds just before and after are those of the two curves where they meet. The error bars are still too small beside one that is not marked, during other quick changes such as a catch, and where there are few points. Scale uncertainty is reported on its own because it moves every point together.
 
 ## Pass marks
 

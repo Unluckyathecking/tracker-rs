@@ -2,6 +2,7 @@
 
 mod another;
 mod asking;
+mod bounces;
 mod by_circle;
 mod by_hand;
 mod camera;
@@ -16,6 +17,7 @@ mod line;
 mod objects;
 mod picture;
 mod play;
+mod points;
 mod range;
 mod settings;
 mod size;
@@ -51,6 +53,7 @@ pub use kept::LOOKS;
 pub use length::{End, LineBefore};
 pub use limits::{Limits, Range, moved, read_end, zoomed};
 pub use objects::Listed;
+pub use points::{Among, Placing};
 use stepping::Lag;
 pub use stepping::Pace;
 

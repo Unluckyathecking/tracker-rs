@@ -72,7 +72,7 @@ impl Session {
         let object = self.object;
         self.edit("removing places to check", |p| {
             for frame in &wrong {
-                p.objects[object].marks.remove(frame);
+                p.objects[object].take_away(*frame);
             }
         });
         self.click_again(Tool::Mark);

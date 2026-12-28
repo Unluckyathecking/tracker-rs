@@ -5,6 +5,7 @@ use crate::model::testing::{opened, place, tracked};
 use eframe::egui::{Key, Modifiers, Role, Vec2, vec2};
 use egui_kittest::Harness;
 use egui_kittest::kittest::{AccessKitNode, NodeT, Queryable};
+use std::collections::BTreeSet;
 use tracker_core::calibration::Scale;
 use tracker_core::geom::Point;
 use tracker_core::project::TrackedObject;
@@ -317,4 +318,136 @@ fn a_clip_without_points_says_what_to_do() {
             .why_not(&throw(&TEN, &["Ball"]))
             .is_none()
     );
+}
+
+#[test]
+fn rows_are_chosen_one_by_one_and_in_ranges() {
+    let mut choices = Choices::default();
+    let rows = |choices: &Choices| -> Vec<usize> {
+        let rows: Vec<usize> = choices.rows().into_iter().collect();
+        let each: Vec<usize> = (0..20).filter(|row| choices.is_chosen(*row)).collect();
+        assert_eq!((&each, choices.count()), (&rows, rows.len()));
+        rows
+    };
+    assert!(rows(&choices).is_empty());
+    choices.choose(2);
+    choices.extend(4);
+    choices.toggle(8);
+    assert_eq!(rows(&choices), [2, 3, 4, 8]);
+    // A range from there on, over some that were chosen before.
+    choices.extend(3);
+    assert_eq!(rows(&choices), [2, 3, 4, 5, 6, 7, 8]);
+    choices.toggle(5);
+    assert_eq!(rows(&choices), [2, 3, 4, 6, 7, 8]);
+    choices.toggle(5);
+    choices.toggle(5);
+    // Only going somewhere changes nothing.
+    choices.go_to(12);
+    choices.go_to(6);
+    assert_eq!(rows(&choices), [2, 3, 4, 6, 7, 8]);
+    assert_eq!(choices.chosen().unwrap().to, 6);
+    choices.choose(1);
+    assert_eq!(rows(&choices), [1]);
+    choices.toggle(1);
+    assert!(rows(&choices).is_empty());
+}
+
+/// Rows are not frames once they are sorted.
+#[test]
+fn the_rows_chosen_are_copied_and_changed_by_their_frames() {
+    let mut session = throw(&TEN, &["Ball"]);
+    let mut choices = Choices::default();
+    choices.turn("Frame");
+    choices.turn("Frame");
+    let view = choices.view(&session);
+    assert_eq!(view.frame(0), Some(9));
+    choices.choose(0);
+    choices.toggle(4);
+    choices.toggle(9);
+    let copied = saved(&choices.copy(&view, None), b'\t');
+    let column: Vec<&str> = copied[1..].iter().map(|row| &row[0][..]).collect();
+    assert_eq!(column, ["9", "5", "0"]);
+    let frames = choices.frames(&view, 3);
+    assert_eq!(frames, BTreeSet::from([0, 5, 9]));
+    session.leave_out(&frames, true);
+    let view = choices.view(&session);
+    assert_eq!(choices.frames(&view, 3), BTreeSet::from([3]));
+    choices.choose_frames(&view, &frames);
+    assert_eq!(choices.frames(&view, 3), frames);
+}
+
+/// Each change is worked out once, and choosing costs little however much is chosen.
+#[test]
+fn ten_thousand_rows_can_be_chosen_and_changed() {
+    let timed = |what: &str, act: &mut dyn FnMut()| {
+        let start = std::time::Instant::now();
+        act();
+        let took = start.elapsed();
+        eprintln!("10000 rows, {what}: {took:?}");
+        // Far more than it takes, so that a busy computer does not fail this.
+        assert!(took.as_secs() < 20, "{what} took {took:?}");
+    };
+    let mut window = window(long(10_000), vec2(500.0, 500.0));
+    window.key_press_modifiers(Modifiers::COMMAND, Key::A);
+    window.run_steps(2);
+    timed("20 drawings with all chosen", &mut || window.run_steps(20));
+    window.get_by_label("Edit").click();
+    window.run_steps(4);
+    window.get_by_label("Delete 10000 points…");
+    timed("20 drawings with the menu", &mut || window.run_steps(20));
+    window.get_by_label("Leave out 10000 points").click();
+    timed("leaving out all", &mut || window.run_steps(4));
+    assert_eq!(window.state().1.object().left_out.len(), 10_000);
+    let every_other: BTreeSet<usize> = (0..10_000).step_by(2).collect();
+    let session = &mut window.state_mut().1;
+    timed("taking back half", &mut || {
+        assert_eq!(session.leave_out(&every_other, false), 5_000);
+    });
+    timed("shifting half", &mut || {
+        session.shift_points(&every_other, ["1", "1"]).unwrap();
+    });
+    timed("a note", &mut || session.write_note(7, "here").unwrap());
+    timed("deleting half", &mut || {
+        assert_eq!(session.delete_points(&every_other), 5_000);
+    });
+    timed("drawing it again", &mut || window.run_steps(1));
+}
+
+/// With several objects the menu and the forms say which is meant, however long its name is.
+#[test]
+fn a_long_name_fits_in_the_menu_and_the_forms() {
+    let size = vec2(300.0, 320.0);
+    let mut window = window(throw(&TEN, &["W".repeat(200).as_str(), "Ball"]), size);
+    let fits = |window: &Harness<'_, _>, start: &str| {
+        let starts = |node: &AccessKitNode<'_>| {
+            let words = node.label().or_else(|| node.value());
+            words.is_some_and(|words| words.starts_with(start))
+        };
+        let rects: Vec<_> = window.query_all_by(starts).map(|n| n.rect()).collect();
+        assert!(!rects.is_empty(), "{start}");
+        for rect in rects {
+            assert!(
+                rect.left() >= 0.0 && rect.right() <= size.x,
+                "{start} {rect:?}"
+            );
+        }
+    };
+    window.key_press_modifiers(Modifiers::COMMAND, Key::A);
+    window.run_steps(2);
+    window.get_by_label("Edit").click();
+    window.run_steps(4);
+    for start in [
+        "Move 10 points of W",
+        "Leave out 9 points of W",
+        "Delete 10 points of W",
+    ] {
+        fits(&window, start);
+    }
+    let is_delete = |node: &AccessKitNode<'_>| {
+        node.role() == Role::Button && node.label().is_some_and(|l| l.starts_with("Delete 10"))
+    };
+    window.get_by(is_delete).click();
+    window.run_steps(4);
+    window.get_by_label("Cancel");
+    fits(&window, "Delete 10 points of W");
 }

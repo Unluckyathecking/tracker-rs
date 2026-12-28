@@ -84,6 +84,7 @@
 
 mod any_graph;
 mod arrows;
+mod bounces;
 mod brightness;
 mod camera;
 mod centre_of_mass;
@@ -116,6 +117,7 @@ pub use crate::ui::{Canvas, GraphCanvas, GraphLine, Grip, Plugin, Touch, dashed}
 pub fn all() -> Vec<Box<dyn Plugin>> {
     vec![
         // One to a line. This comment keeps them so.
+        Box::<bounces::Bounces>::default(),
         Box::<any_graph::AnyGraph>::default(),
         Box::<arrows::Arrows>::default(),
         Box::<brightness::Brightness>::default(),

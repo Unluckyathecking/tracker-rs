@@ -117,3 +117,25 @@ fn a_name_that_does_not_say_what_to_make_is_refused() {
     let same = with(&["--table", "new.xlsx", "--project", "./new.xlsx"]);
     assert!(folder.fails(1, &same).contains("different names"));
 }
+
+/// What a student wrote about a frame is in every kind of table, and starts no formula.
+#[test]
+fn notes_on_frames_are_in_every_table() {
+    let folder = Folder::new("notes");
+    let mut project = made_up(&["Ball"]);
+    let (first, mark) = project.objects[0].marks.first_key_value().unwrap();
+    let (first, time) = (*first, mark.time);
+    project.write_note(first, time, "=1+1, \"off\"").unwrap();
+    folder.save("a", &project);
+    folder.works(&["export", "a", "--table", "a.csv"]);
+    folder.works(&["export", "a", "--table", "a.xlsx"]);
+    let printed = folder.works(&["export", "a"]).results;
+    assert!(printed.contains("My note"), "{printed}");
+    let text = folder.read("a.csv");
+    let lines: Vec<&str> = text.lines().collect();
+    assert!(lines[0].contains("My note"), "{}", lines[0]);
+    assert!(lines[1].contains("\"'=1+1, \"\"off\"\"\""), "{}", lines[1]);
+    let data = sheet(&folder, "a.xlsx", "Data");
+    let column = data[0].iter().position(|cell| *cell == *"My note");
+    assert!(matches!(&data[1][column.unwrap()], Data::String(text) if text.contains("=1+1")));
+}

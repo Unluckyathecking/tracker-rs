@@ -86,8 +86,8 @@ The numbers give the order, not dates. "1" means version 1. Some parts of later 
 | Several objects in one clip | 1 | Yes | Followed or marked one after another. They share one length and one table |
 | Smoothing the motion | 1 | Yes | One control |
 | Choice of smoothing filter, compared with the original | 1.2 | No | Moving average, Butterworth and Savitzky-Golay |
-| Choice of how speed is worked out, including one for bounces | 1.2 | No | Mark a bounce, and each side is worked out separately |
-| Nudging points, typing positions, editing many points together | 1.2 | Partly | A point can be moved, nudged with the arrow keys or deleted. No typing of positions and no editing of many points together yet |
+| Choice of how speed is worked out, including one for bounces | 1.2 | Partly | The tool "Bounces". Mark a bounce or accept a proposal, and each side is worked out separately. There is no choice of method |
+| Nudging points, typing positions, editing many points together | 1.2 | Yes | Nudge with the arrow keys, or type a position with its ±. Rows chosen in the data table can be moved, left out, taken back or deleted together |
 | Finding and filling gaps | 1.2 | Yes | The tool "Gaps between points". Filled points look different, carry a label in exports, and never count as measurements |
 | Names, colours, markers and hiding of tracks | 1 | Yes | A menu on each object |
 | Notes on tracks, locking and copying them | 1.2 | No | In the same menu |
@@ -125,7 +125,7 @@ The numbers give the order, not dates. "1" means version 1. Some parts of later 
 | Picking points on the graph to find them in the video | 1.2 | Yes | Click a point on the graph or a row of the table |
 | Choosing, sorting and formatting columns | 1.2 | Partly | Columns can be chosen and sorted. Their number formats cannot be changed yet |
 | Calculated columns, saved for next time | 1.2 | Partly | Type a formula using other columns. It is kept in the project, not yet for the next one |
-| Typed notes in the table | 1.2 | No | A notes column |
+| Typed notes in the table | 1.2 | Yes | A note at any frame, in the table and in copied and saved ones |
 
 ## Analysing data
 

@@ -390,3 +390,33 @@ fn no_more_than_the_last_few_places_are_asked_for_at_once() {
             .starts_with("Check the last 5 places before this. ")
     );
 }
+
+/// Moving doubtful places together puts none of them right, so following again takes them
+/// away. What the user looked at stays.
+#[test]
+fn following_again_replaces_doubtful_places_that_were_only_moved_together() {
+    let mut project = stopped();
+    let doubtful = project.to_check(0);
+    let (last, confirmed) = (doubtful[doubtful.len() - 1], doubtful[0]);
+    let moved = |frame: usize| {
+        let mut mark = by_hand(frame);
+        mark.pixel = mark.pixel + Point::new(30.0, 0.0);
+        (frame, mark)
+    };
+    let all: Vec<_> = [5].into_iter().chain(doubtful.clone()).map(moved).collect();
+    project.move_together(0, all);
+    assert_eq!(project.to_check(0), doubtful);
+    project.confirm(0, &[confirmed]);
+    // All of them are found again, and nothing is missed.
+    let mut again = project.clone();
+    follow(&mut again, 2, &".".repeat(FRAMES - 3));
+    let marks = &again.objects[0].marks;
+    assert!(marks[&last].run.is_some());
+    assert_eq!(marks[&5], moved(5).1);
+    assert_eq!(marks[&confirmed], moved(confirmed).1);
+    assert!(again.to_check(0).is_empty());
+    // One that is missed now has no place left.
+    let run = project.objects[0].next_run();
+    go_on(&mut project, run, last, "x");
+    assert!(!project.objects[0].marks.contains_key(&last));
+}

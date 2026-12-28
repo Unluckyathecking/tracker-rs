@@ -23,15 +23,15 @@ const LINKED: &str = "Speed and height come from the same points, so their error
     this link cannot make it too small. The errors of the mass and the length move both \
     energies together, and the ± of the sum allows for that.";
 
-const NOT_COVERED: &str = "± does not cover a wrong g, a wrong known length, or an object that \
-    moves towards the camera or away from it. Right after a throw or a bounce, and right before \
-    one, speeds can be further out than ± says. The energy of spinning or stretching is not \
+pub const NOT_COVERED: &str = "± does not cover a wrong g, a wrong known length, or an object that \
+    moves towards the camera or away from it. Right before and after a throw, or a bounce that \
+    is not marked with the tool Bounces, speeds can be further out than ± says. The energy of spinning or stretching is not \
     counted.";
 
 /// Kinetic energy alone needs no word on heights.
-const NOT_COVERED_KINETIC: &str = "± does not cover a wrong known length, or an object that \
-    moves towards the camera or away from it. Right after a throw or a bounce, and right before \
-    one, speeds can be further out than ± says. The energy of spinning is not counted.";
+pub const NOT_COVERED_KINETIC: &str = "± does not cover a wrong known length, or an object that \
+    moves towards the camera or away from it. Right before and after a throw, or a bounce that \
+    is not marked with the tool Bounces, speeds can be further out than ± says. The energy of spinning is not counted.";
 
 const DISTANCE: &str = "The length line was not as far away as the motion, so every energy here \
     is wrong. A length that is 10 % too large makes kinetic energy about 21 % too large, and \

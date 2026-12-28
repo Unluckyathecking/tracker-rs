@@ -4,7 +4,7 @@ use super::runs::{ENOUGH, Point, Used, in_hundredths, is_wanted};
 use super::{Analysis, Quantity, Row, repeats};
 use crate::calibration::Scale;
 use crate::measure::Ruler;
-use crate::project::{Project, TrackedObject, quoted};
+use crate::project::{Bounce, Project, TrackedObject, is_inside, quoted};
 use crate::table::{Decimal, Value};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -18,6 +18,9 @@ const SMALL: f64 = 8.0;
 
 /// Error of the scale that is worth a warning.
 const LOOSE: f64 = 0.01;
+
+/// Bounces to name one by one.
+const TOLD: usize = 5;
 
 pub(super) const NONE_IN_STRETCH: &str =
     "The stretch chosen for the curve has no points in use, so all points in use are fitted.";
@@ -275,14 +278,19 @@ fn few_clicks(rows: &[Row]) -> Option<String> {
 }
 
 fn without_speed(rows: &[Row]) -> Option<String> {
-    let n = rows
-        .iter()
-        .filter(|row| row.state.velocity.is_none())
-        .count();
+    // Those between the sides of a bounce have none however many there are.
+    let sides = rows.iter().filter(|row| !is_inside(row.part));
+    let n = sides.filter(|row| row.state.velocity.is_none()).count();
+    let is_parted = rows.iter().any(|row| row.part > 0);
+    let one_side = if is_parted {
+        " on one side of a bounce"
+    } else {
+        ""
+    };
     (n > 0).then(|| {
         format!(
             "{} no speed or acceleration. That takes 3 followed from the same click, or 3 \
-             placed by hand, though it takes {ENOUGH} to judge your clicking.",
+             placed by hand{one_side}, though it takes {ENOUGH} to judge your clicking.",
             if n == 1 {
                 "1 point has".into()
             } else {
@@ -375,6 +383,34 @@ fn beyond_marks(project: &Project, used: &Used) -> Option<String> {
         .calibration
         .beyond_marks(&mut places)
         .map(Into::into)
+}
+
+/// So that whoever gets a table or a picture knows how its speeds were worked out.
+pub(super) fn bounced(marked: &[Bounce]) -> Option<String> {
+    let bounces: Vec<String> = marked
+        .iter()
+        .take(TOLD)
+        .map(|bounce| format!("{} and {}", bounce.before, bounce.after))
+        .collect();
+    let more = match marked.len().saturating_sub(TOLD) {
+        0 => String::new(),
+        more => format!(" and in {more} more places"),
+    };
+    (!bounces.is_empty()).then(|| {
+        format!(
+            "A bounce or knock is marked between frames {}{more}. Each side of it was worked out \
+             separately.",
+            bounces.join(", ")
+        )
+    })
+}
+
+/// What a curve leaves out if a bounce is marked among its points.
+pub(super) fn one_side(from: usize, to: usize) -> String {
+    format!(
+        "A bounce is marked among these points, and no curve goes across one. This curve uses only \
+         frames {from} to {to}, the part with the most points."
+    )
 }
 
 /// `run` has at least one row, all placed by one click or each by its own.

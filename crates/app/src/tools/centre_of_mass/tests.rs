@@ -10,7 +10,7 @@ use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use tracker_core::analysis::Quantity;
 use tracker_core::calibration::Scale;
 use tracker_core::geom::{Cov2, Measured, Point};
-use tracker_core::project::{Mark, Project, TrackedObject};
+use tracker_core::project::{Bounce, Mark, Project, TrackedObject};
 use tracker_core::synth::Noise;
 
 const PIXELS_PER_METRE: f64 = 300.0;
@@ -603,4 +603,55 @@ fn a_damaged_part_is_refused_and_kept() {
     };
     project.set_part(model::KEY, &choice).unwrap();
     assert_eq!(lacking(&open(project)).way_out, Some(WayOut::Without));
+}
+
+/// Green is knocked to a stop between two frames. Each side of that is worked out by itself.
+#[test]
+fn a_marked_bounce_of_one_object_parts_the_speed_of_the_centre() {
+    const HIT: f64 = 30.5 / RATE;
+    let speed = |time: f64| if time < HIT { 1.0 } else { 0.0 };
+    let mut made = project(2, 3);
+    for (which, object) in made.objects.iter_mut().enumerate() {
+        for mark in object.marks.values_mut() {
+            let gone = if which == 1 { mark.time.min(HIT) } else { 0.0 };
+            mark.pixel = Point::new(
+                200.0 + gone * PIXELS_PER_METRE,
+                100.0 + 100.0 * which as f64,
+            );
+        }
+    }
+    let mut session = weighed(made);
+    let share = MASSES[1] / (MASSES[0] + MASSES[1]);
+    let off = |session: &Session| {
+        let found = Found::of(session).unwrap();
+        let far = found.places.iter().filter_map(|place| {
+            let vx = found.measured(place, Quantity::Vx)?;
+            Some((vx.value - share * speed(place.state.time)).abs())
+        });
+        (far.clone().count(), far.fold(0.0, f64::max))
+    };
+    assert!(off(&session).1 > 0.1);
+    let green = session.objects()[1].number;
+    session.choose_object(1);
+    assert_eq!(session.chosen_object().number, green);
+    session.mark_bounce(Bounce::after(30), None).unwrap();
+    // Also while another object is the chosen one.
+    session.choose_object(0);
+    let (count, far) = off(&session);
+    assert_eq!(count, FRAMES);
+    assert!(far < 1e-6, "{far}");
+    let found = Found::of(&session).unwrap();
+    assert!(
+        found
+            .warnings
+            .iter()
+            .any(|told| told.starts_with("Green has a marked bounce"))
+    );
+    session.choose_object(1);
+    session.undo();
+    session
+        .mark_bounce(Bounce::during(30).unwrap(), None)
+        .unwrap();
+    assert_eq!(off(&session).0, FRAMES - 1);
+    assert_eq!(Found::of(&session).unwrap().places.len(), FRAMES);
 }

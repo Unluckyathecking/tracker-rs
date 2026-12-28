@@ -14,7 +14,7 @@ use tracker_core::analysis::{AboutLine, Distance};
 use tracker_core::bodies::{Collision, Verdict};
 use tracker_core::calibration::Scale;
 use tracker_core::geom::{Cov2, Measured, Point};
-use tracker_core::project::{Mark, Project, TrackedObject};
+use tracker_core::project::{Bounce, Mark, Project, TrackedObject};
 use tracker_core::synth::Noise;
 
 const PIXELS_PER_METRE: f64 = 300.0;

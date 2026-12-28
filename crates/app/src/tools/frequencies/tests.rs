@@ -9,7 +9,7 @@ use crate::model::{Clip, Job, Opened, Session};
 use crate::ui::Plugin;
 use std::f64::consts::TAU;
 use tracker_core::geom::Point;
-use tracker_core::project::{Mark, Project};
+use tracker_core::project::{Bounce, Mark, Project};
 use tracker_core::synth::Noise;
 use tracker_core::track::Miss;
 
@@ -353,4 +353,19 @@ fn the_curve_keeps_every_peak_when_it_is_thinned_out() {
     assert_eq!(drawn, all);
     let end = graph::end(&found, false);
     assert!(end < found.limits.fastest && end > found.waves[0].frequency.value);
+}
+
+#[test]
+fn waves_across_a_marked_bounce_come_with_a_doubt() {
+    let mut session = film(FILM, 1, pendulum);
+    let found = find(&session, Source::X);
+    let is_told = |session: &Session| {
+        let doubts = words::doubts(session, Source::X, &found);
+        doubts
+            .iter()
+            .any(|doubt| doubt.contains("A bounce is marked"))
+    };
+    assert!(!is_told(&session));
+    session.mark_bounce(Bounce::after(90), None).unwrap();
+    assert!(is_told(&session));
 }

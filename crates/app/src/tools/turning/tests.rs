@@ -6,7 +6,7 @@ use super::*;
 use crate::model::testing::{opened, session as empty};
 use std::f64::consts::{PI, TAU};
 use tracker_core::geom::{Cov2, Point};
-use tracker_core::project::{Mark, TrackedObject};
+use tracker_core::project::{Bounce, Mark, TrackedObject};
 
 const PIVOT: Point = Point::new(320.0, 240.0);
 const RADIUS: f64 = 100.0;
@@ -426,4 +426,42 @@ fn a_place_a_hair_outside_the_picture_is_put_on_its_edge() {
     let about = Settings::of(&session).unwrap().about;
     assert_eq!(about, Some(About::Place { at: edge }));
     assert_eq!(mark(&session, 0, 0), None);
+}
+
+/// A wheel that is knocked turns the other way at once.
+#[test]
+fn no_speed_goes_across_a_marked_bounce() {
+    let hit = 30.5 / 60.0;
+    let truth = |t: f64| {
+        0.5 + if t < hit {
+            6.0 * t
+        } else {
+            6.0 * hit - 3.0 * (t - hit)
+        }
+    };
+    let mut session = wheel(truth);
+    let far = |session: &Session| {
+        let work = work(session);
+        let rows = session.analysis().rows.iter().zip(&work.rows);
+        let off = rows.filter_map(|(row, at)| {
+            let want = if row.state.time < hit { 6.0 } else { -3.0 };
+            Some((at.ok()?.velocity?.value - want).abs())
+        });
+        off.fold(0.0, f64::max)
+    };
+    assert!(far(&session) > 1.0);
+    session.mark_bounce(Bounce::after(30), None).unwrap();
+    assert!(far(&session) < 0.01);
+    let count = |session: &Session| {
+        let work = work(session);
+        let known = work.rows.iter().filter(|at| at.unwrap().velocity.is_some());
+        known.count()
+    };
+    assert_eq!(count(&session), 60);
+    // The angle is known inside a mark, and no speed is.
+    session.undo();
+    session
+        .mark_bounce(Bounce::during(30).unwrap(), None)
+        .unwrap();
+    assert_eq!(count(&session), 59);
 }

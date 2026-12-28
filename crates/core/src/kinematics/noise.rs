@@ -49,17 +49,21 @@ struct Piece {
 }
 
 /// The real scatter over the stated uncertainty, for each point of each run. With no
-/// run of [`WINDOW`] points there is nothing to judge by, and it is 1.
-pub(super) fn levels(runs: &[Vec<Datum>]) -> Vec<Vec<f64>> {
+/// run of [`WINDOW`] points there is nothing to judge by, and it is 1. `is_changed` says
+/// whether the motion is known to have changed between the run before and this one.
+pub(super) fn levels(runs: &[Vec<Datum>], is_changed: impl Fn(usize) -> bool) -> Vec<Vec<f64>> {
     let spans = runs
         .iter()
         .filter(|run| run.len() >= WINDOW)
         .flat_map(|run| (0..run.len()).map(|i| span(&run[nearest_range(run, i, WINDOW)])));
     let longest = 2.0 * median(spans.collect());
     let pieces: Vec<Vec<Piece>> = runs.iter().map(|run| cut(run, longest)).collect();
-    // Only a change inside a run starts a new part: a new click changes nothing real.
+    // Only a change starts a new part: a new click changes nothing real.
     let mut parts: Vec<Vec<&Piece>> = vec![Vec::new()];
-    for run in &pieces {
+    for (k, run) in pieces.iter().enumerate() {
+        if is_changed(k) {
+            parts.push(Vec::new());
+        }
         for (i, piece) in run.iter().enumerate() {
             if i > 0 {
                 parts.push(Vec::new());
@@ -76,7 +80,9 @@ pub(super) fn levels(runs: &[Vec<Datum>]) -> Vec<Vec<f64>> {
     let mut part = 0;
     runs.iter()
         .zip(&pieces)
-        .map(|(run, pieces)| {
+        .enumerate()
+        .map(|(k, (run, pieces))| {
+            part += usize::from(is_changed(k));
             let first = part;
             part += pieces.len().saturating_sub(1);
             spread_out(run.len(), pieces, &found[first..=part])
