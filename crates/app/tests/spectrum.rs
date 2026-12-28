@@ -242,7 +242,7 @@ fn a_lamp_is_measured_with_the_keyboard_alone() {
             person.type_text(wavelength);
             person.press(Key::Enter);
             person.wait("the known line", |p| {
-                peak(p, number).is_some_and(|t| t.ends_with("known"))
+                peak(p, number).is_some_and(|t| t.ends_with(" nm, known"))
             });
         }
         is_helium(&peak(&person, 3).unwrap());
