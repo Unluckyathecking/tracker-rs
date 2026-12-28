@@ -43,7 +43,7 @@ Checked on 27 December 2026. "Done" means that a test covers it and it was seen 
 | Apps for Windows and macOS | Partly | Packed and started by automatic tests. Not signed, not tried by a person |
 | Command line, and use from Rust | Done | |
 
-Also there already, some of it planned for later releases: the protractor, statistics, energy, bounces, up to three graphs under one another, notes and changes to many points in the data table, calculated columns, gaps, a video with the track, averages of repeated runs, a guide through four school practicals, motion models, a circle through points or a track, the motion of one object as seen from another, your own curves, a graph of any quantity against any other, the frequencies in a motion, brightness along a line and in a region, trails and labels, filters for the picture on show, arrows on the video, drawings and text on the video, force diagrams, centre of mass, turning about a point, the distance along the path, and opening Tracker's files, in the window or with `opt-track import`.
+Also there already, some of it planned for later releases: the protractor, statistics, energy, bounces, up to three graphs under one another, notes and changes to many points in the data table, calculated columns, gaps, a video with the track, averages of repeated runs, a guide through four school practicals, motion models, a circle through points or a track, the motion of one object as seen from another, your own curves, a graph of any quantity against any other, the frequencies in a motion, brightness along a line and in a region, trails and labels, filters for the picture on show, arrows on the video, drawings and text on the video, a camera that moved, wavelengths in a spectrum, your own data, force diagrams, centre of mass, turning about a point, the distance along the path, and opening Tracker's files, in the window or with `opt-track import`.
 
 ### Before a release
 
@@ -66,10 +66,9 @@ The aim is to do everything Tracker can. [FEATURES.md](FEATURES.md) lists each p
 1. School practicals (1.1): the guide through `g` by free fall, a pendulum, a mass on a spring and conservation of momentum is there.
 2. The rest of the small, common tools: more choices for exports, a packaged Linux app.
 3. The rest of motion models.
-4. Moving cameras, then many objects at once.
+4. Many objects at once. Moving cameras are there.
 5. Tracking through video filters, then webcam. Numbered pictures can be opened.
-6. Spectroscopy.
-7. The library, lesson pages and languages.
+6. The library, lesson pages and languages.
 
 A browser version is planned too. It comes after the desktop release, and has no number yet. It will not open to students until marking by hand works there.
 
@@ -104,6 +103,8 @@ A find away from where the object was expected is refused if a look-alike was al
 4. Measure against the anchor whenever it still matches, so errors do not build up. Fall back to a recent view when it does not, and carry that view's own uncertainty forward. A recent view is only taken from a confident match that still resembles the anchor, so an object passing in front is not learnt.
 5. The position uncertainty comes from the image residuals and gradients, allowing for neighbouring residuals being correlated, as they are after compression. It is widened by what trials on made-up clips showed to be missing, by brightness and in a colour plane apart.
    A plain ball shows no turn, but the streak of a moving one seems to turn with its path, and that swung a point clicked off the middle round. In a colour plane the point now stays beside the middle of a round outline, if a clear one is there. By brightness a ball that shows no mark is held upright, and may turn only where it matches badly otherwise.
+
+If the camera moved, two or more things in the background that stand still are followed too. The shift, turn and change of size they show is taken out of every mark, and its error goes into the ±.
 
 ### How it differentiates
 
@@ -144,6 +145,8 @@ Speed is measured against the current version, stage by stage, on the same clips
 - The distance along a path is least sure where a followed object rests or creeps. Marks that wander there look like slow movement and can add more than the ± says.
 - One straight edge corrects a lens that bends the picture evenly all round. It takes at least 4 points, because 3 always fit some bend and hide a bad click. Nothing can tell whether the edge is really straight. Averaging runs, estimates for gaps and collisions do not work with either correction yet, and say so.
 - Measuring from something at rest takes out shifts of the camera only. A camera that turned or zoomed, or a thing at rest that is nearer or further than the motion, leaves an error that the ± does not cover. It does not work with a rectangle or marks along a ruler, and says so.
+- Fixed points take out a camera that turns or zooms on one spot, not one that is carried along, and not the bending of the picture by a rolling shutter. A frame with fewer than two of them in sight has no result. Checked on made-up clips only.
+- Wavelengths are read off a scale that allows for gratings and prisms. With only two known lines nothing checks it, so no ± is given. Checked on drawn spectra only.
 - Positions are relative to the place clicked. If that is off the centre of something that spins, the point circles with it. A plain ball is held upright, so that its blur does not make the point circle, but one that is small, fast or in front of busy scenery can still do so a little. So click near the middle. Scenery in the clicked view can also shift the whole track by a few hundredths of a pixel. Speeds, accelerations and distances moved are not affected by a shift.
 - A plain, unmarked object can be a few tenths of a pixel out as it crosses a sharp edge in the background. A mark on it helps.
 - In filmed clips, most pendulums are followed, but dropped balls are usually lost part of the way, and sliding objects often. A ball that falls away from the camera is followed further than before, but not to the end as a rule: in 5 films set aside for the test, one start each gave 62 of 145 places, up from 21, and one was followed to the end. In 50 other films, nearly all from one laboratory and most of them slow, one start each gave 835 of 2,375 places. All 8 wrong ones were on the list to check. Falling pens were hardly followed: 3 of 83 places. When a script clicked again wherever tracking stopped, 2 places in 1 film were wrong and not on the list: the circle had stayed on something in the background that the ball had just passed. Until that is repaired, free fall, throws, ramps and collisions may have to be marked by hand, one click a frame. The aim is that the program always stops and says so when it is unsure, but it does not yet. When it had to guess the size of an object in a filmed clip, it has followed the background instead without noticing. That is being repaired too, and version 1 will not be released until it never happens on our test clips.

@@ -3,8 +3,10 @@
 use super::objects::{self, Listed, SHOWN};
 use super::zero::Basis;
 use super::{Aim, Session};
+use std::sync::Arc;
 use tracker_core::analysis::Analysis;
 use tracker_core::fit::Fit;
+use tracker_core::steady::Steady;
 
 #[derive(Clone, Debug, Default)]
 pub(super) struct Worked {
@@ -12,6 +14,8 @@ pub(super) struct Worked {
     of: Option<(u64, usize)>,
     pub analysis: Analysis,
     pub problem: Option<String>,
+    /// How the camera moved, if somebody said that it did.
+    pub steady: Option<Result<Arc<Steady>, String>>,
     pub fit: Option<Result<Fit, String>>,
     /// What to be wary of in that curve.
     pub fit_notes: Vec<String>,
@@ -76,6 +80,7 @@ impl Session {
             of,
             analysis,
             problem,
+            steady: self.work_out_camera(),
             fit,
             fit_notes,
             unchecked,
@@ -100,6 +105,13 @@ impl Session {
         let before = last.before.as_ref().filter(|_| goes_on)?;
         now.moved_since(before)?;
         Some(before.clone().renamed(now))
+    }
+
+    fn work_out_camera(&self) -> Option<Result<Arc<Steady>, String>> {
+        self.project()
+            .steady()
+            .map_err(|why| why.to_string())
+            .transpose()
     }
 
     /// What is wrong with the scale or the axes is wrong for all, and told once.

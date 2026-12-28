@@ -29,6 +29,8 @@ pub struct Scatter<'a> {
     /// What moves the points of a run at once, over the uncertainty of each. Zero where
     /// nothing does.
     drift: DVector<f64>,
+    /// The least that [`Self::separate`] gives.
+    least: f64,
 }
 
 /// An uncertainty, and about how many linked points say as much as a separate one.
@@ -69,13 +71,21 @@ impl<'a> Scatter<'a> {
             waves,
             assumed,
             drift: DVector::from_vec(drift.collect()),
+            least: 0.0,
         }
+    }
+
+    /// For separate points whose uncertainties somebody has stated. If they happen to lie
+    /// nearer to the curve than that, it makes the curve no surer.
+    pub fn at_least_stated(self) -> Self {
+        Self { least: 1.0, ..self }
     }
 
     /// How many times noisier than stated the points are, if their errors are
     /// separate.
     pub fn separate(&self) -> f64 {
-        (self.meeting.chi2() / self.freedom as f64).sqrt() * small_sample_widening(self.freedom)
+        let noise = (self.meeting.chi2() / self.freedom as f64).sqrt();
+        (noise * small_sample_widening(self.freedom)).max(self.least)
     }
 
     /// Whether the points lie six times as far off as stated, and a little more where

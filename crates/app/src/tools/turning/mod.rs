@@ -185,7 +185,9 @@ impl Plugin for Turns {
     }
 
     fn why_not(&self, session: &Session) -> Option<String> {
-        Settings::of(session).err()
+        session
+            .needs_still_camera()
+            .or_else(|| Settings::of(session).err())
     }
 
     fn leave(&mut self, _session: &mut Session) {

@@ -3,7 +3,7 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 use tracker_core::demo;
-use tracker_core::follow::{Circle, FollowError, GIVE_UP, Run, Step, Target};
+use tracker_core::follow::{self, Circle, FollowError, GIVE_UP, Run, Step, Target};
 use tracker_core::geom::{Cov2, Point};
 use tracker_core::image::Yuv;
 use tracker_core::project::{Clip, Mark, Project, TrackedObject};
@@ -494,4 +494,32 @@ fn a_circle_on_show_is_followed_as_it_is() {
     let outside = start(Point::new(-1.0, 5.0), 9.0);
     assert!(matches!(outside, Some(FollowError::Outside)));
     assert!(matches!(start(centre, 0.0), Some(FollowError::Radius)));
+}
+
+/// Several in one pass give the same as each on its own, and one outside the picture gives none.
+#[test]
+fn several_circles_are_followed_together() {
+    let folder = Folder::new("together");
+    let video = folder.rolling(30, 20);
+    let radius = Scene::default().radius;
+    let outside = Point::new(-500.0, 60.0);
+    let from = |at: Point| (at, radius);
+    let all = [from(rolled(3)), from(outside), from(rolled(3))];
+    let marks = follow::together(&video, (3, 29), &all, 0, &|| true).unwrap();
+    assert_eq!(marks.len(), 3);
+    assert_eq!(marks[0], marks[2]);
+    let frames: Vec<usize> = marks[0].keys().copied().collect();
+    assert_eq!(frames, (3..20).collect::<Vec<_>>());
+    for (frame, mark) in &marks[0] {
+        let off = mark.pixel.distance(rolled(*frame as u64));
+        assert!(off < 0.3, "{off} in {frame}");
+    }
+    assert!(marks[1].is_empty(), "{:?}", marks[1]);
+
+    let alone = follow::together(&video, (3, 29), &all[..1], 0, &|| true).unwrap();
+    assert_eq!(alone[0], marks[0]);
+    let ends = follow::together(&video, (3, 9), &all[..1], 0, &|| true).unwrap();
+    assert_eq!(ends[0].keys().next_back(), Some(&9));
+    let far = follow::together(&video, (900, 910), &all, 0, &|| true);
+    assert!(matches!(far, Err(FollowError::NoPicture(900))), "{far:?}");
 }

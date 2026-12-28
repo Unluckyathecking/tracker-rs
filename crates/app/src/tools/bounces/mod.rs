@@ -31,6 +31,8 @@ const CURVES: &str = "Speeds, accelerations and curves now use one side of a bou
 
 const NO_PROPOSAL: &str = "The program sees no other bounce. It can miss a gentle one, and any \
      with fewer than 4 points on a side.";
+const CAMERA_MOVES: &str = "The program proposes no bounce while the motion of the camera is taken \
+     out. Go to each and mark it yourself.";
 
 #[derive(Default)]
 pub struct Bounces {
@@ -180,6 +182,10 @@ impl Plugin for Bounces {
                 continue;
             };
             let at = (before.pixel + after.pixel) * 0.5;
+            // The picture has moved on if the camera moved.
+            let Some(at) = session.seen_in(at, bounce.before, session.frame()) else {
+                continue;
+            };
             let middle = canvas.to_screen(at);
             let width = if canvas.is_active { 2.5 } else { 1.2 };
             let edge = Stroke::new(width + 2.0, Color32::from_black_alpha(170));
@@ -224,7 +230,8 @@ impl Plugin for Bounces {
             ));
         }
         if new.is_empty() {
-            ui.label(NO_PROPOSAL);
+            let moves = session.needs_still_camera().is_some();
+            ui.label(if moves { CAMERA_MOVES } else { NO_PROPOSAL });
         }
         if known.marked.is_empty() {
             return;

@@ -103,7 +103,9 @@ impl Plugin for Protractor {
     }
 
     fn why_not(&self, session: &Session) -> Option<String> {
-        Angles::of(session).err()
+        session
+            .needs_still_camera()
+            .or_else(|| Angles::of(session).err())
     }
 
     fn leave(&mut self, _session: &mut Session) {

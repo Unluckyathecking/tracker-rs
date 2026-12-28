@@ -1,4 +1,4 @@
-use super::model::{colour_name, encoding, widest};
+use super::model::{encoding, widest};
 use super::*;
 use crate::model::testing::session;
 use serde::{Deserialize, Serialize};
@@ -254,7 +254,7 @@ fn without_a_scale_distances_are_in_pixels() {
         encoding(&session),
         tracker_core::light::Encoding::usual(640, 480)
     );
-    assert_eq!(colour_name(marks(&session).colour), "All colours");
+    assert_eq!(marks(&session).colour.name(), "All colours");
 }
 
 /// Two regions being read, in a tool that nobody has to look at.

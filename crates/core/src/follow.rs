@@ -5,6 +5,7 @@ use crate::image::Yuv;
 use crate::project::{Mark, Project};
 use crate::track::{Block, Both, Guess, Hold, Miss, Object};
 use crate::video::{Frame, Frames, Picture, Video, VideoError};
+use std::collections::BTreeMap;
 use thiserror::Error;
 
 /// Stop after this many frames in a row without the object.
@@ -186,6 +187,65 @@ impl Follower {
 fn is_inside(image: &Yuv, place: Point) -> bool {
     let (w, h) = (image.width as f64, image.height as f64);
     (0.0..w).contains(&place.x) && (0.0..h).contains(&place.y)
+}
+
+/// Follow several things at once, each from its circle in frame `start` until it is lost or
+/// leaves the picture. `is_wanted` is asked at each picture, and what there is until then is
+/// given back when it says no. The first mark of each is its circle. One that has nothing to
+/// go by has no marks.
+pub fn together(
+    video: &Video,
+    (start, end): (usize, usize),
+    circles: &[(Point, f64)],
+    run: u32,
+    is_wanted: &dyn Fn() -> bool,
+) -> Result<Vec<BTreeMap<usize, Mark>>, FollowError> {
+    let mut going: Vec<Option<Follower>> = Vec::new();
+    let mut marks = vec![BTreeMap::new(); circles.len()];
+    for picture in video.frames(start, Picture::Yuv)? {
+        let picture = picture?;
+        let (frame, time) = (picture.index, picture.time);
+        if going.is_empty() && frame != start {
+            break;
+        }
+        if frame > end || !is_wanted() {
+            break;
+        }
+        let Some(image) = picture.into_yuv() else {
+            continue;
+        };
+        if going.is_empty() {
+            for ((centre, radius), marks) in circles.iter().zip(&mut marks) {
+                let circle = Circle::Drawn {
+                    centre: *centre,
+                    radius: *radius,
+                };
+                let begun = Follower::start_on(&image, time, circle, run).ok();
+                going.push(begun.map(|(follower, mark)| {
+                    marks.insert(frame, mark);
+                    follower
+                }));
+            }
+            continue;
+        }
+        for (slot, marks) in going.iter_mut().zip(&mut marks) {
+            let Some(follower) = slot else {
+                continue;
+            };
+            if let Ok(mark) = follower.step(image.clone(), time) {
+                marks.insert(frame, mark);
+            } else if follower.gave_up() {
+                *slot = None;
+            }
+        }
+        if going.iter().all(Option::is_none) {
+            break;
+        }
+    }
+    if going.is_empty() && !circles.is_empty() && is_wanted() {
+        return Err(FollowError::NoPicture(start));
+    }
+    Ok(marks)
 }
 
 /// What happened in one frame.

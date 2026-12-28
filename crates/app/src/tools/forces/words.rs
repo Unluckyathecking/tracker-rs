@@ -144,7 +144,7 @@ pub fn scale(session: &Session, view: &View) -> String {
 /// Whether these are the directions of the real forces, or only of a picture of them.
 pub fn about_camera(session: &Session) -> &'static str {
     match session.analysis().coverage().tilt {
-        Tilt::NotCorrected => {
+        Tilt::NotCorrected | Tilt::Steadied { .. } => {
             "The directions are the real ones only if the camera faced the forces squarely. \
              This tool cannot tell if it did."
         }

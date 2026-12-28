@@ -3,6 +3,7 @@
 mod bounce;
 mod check;
 mod file;
+mod moving;
 mod noted;
 mod parts;
 mod recovery;
@@ -14,9 +15,10 @@ mod write;
 pub use bounce::{Bounce, MOST_BOUNCES};
 pub(crate) use bounce::{is_inside, part_of};
 pub(crate) use check::cleaned;
-pub use check::{LONGEST, quoted};
+pub use check::{LONGEST, is_unseen, quoted};
 pub use file::ProjectError;
 pub(crate) use file::plain_name;
+pub use moving::{CameraMoves, FixedPoint};
 pub use noted::Note;
 pub use recovery::{LeftBehind, Recoverable, WorkingCopy, recoverable};
 pub use room::Parts;
@@ -30,6 +32,7 @@ use crate::fit::Model;
 use crate::geom::{Cov2, Measured, Point};
 use crate::kinematics::DEFAULT_WINDOW;
 use crate::sequence::Numbered;
+use crate::steady::Steady;
 use crate::track::Block;
 use crate::video::{PICTURE_RATE, Video};
 use serde::{Deserialize, Serialize};
@@ -69,6 +72,9 @@ pub struct Project {
     /// object, so it stays when a point goes.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub notes: BTreeMap<usize, Note>,
+    /// How to take the motion of the camera out, if the user said that it moved.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub camera: Option<CameraMoves>,
     /// What each tool keeps, by its key.
     #[serde(default, with = "room", skip_serializing_if = "Parts::is_empty")]
     pub tools: Parts,
@@ -296,6 +302,7 @@ impl Project {
             window: DEFAULT_WINDOW,
             objects: Vec::new(),
             notes: BTreeMap::new(),
+            camera: None,
             tools: BTreeMap::new(),
         }
     }
@@ -359,8 +366,15 @@ impl Project {
     /// that is left out still counts, or leaving out one point would change the numbers
     /// of all the others. Without any marks it is the start of the video and the bottom
     /// left corner.
+    /// If the camera moved, places in frames where its motion is not known do not count, as the
+    /// table has none of them.
     pub fn zero(&self) -> Zero {
-        let first = self.first_mark().map(|(_, _, mark)| mark);
+        self.zero_with(self.steady().ok().flatten().as_deref())
+    }
+
+    /// The same for somebody who knows how the camera moved.
+    pub fn zero_with(&self, steady: Option<&Steady>) -> Zero {
+        let first = self.zero_mark(steady).map(|(_, _, mark)| mark);
         let corner = Point::new(0.0, self.clip.height as f64);
         Zero {
             time: (self.time_origin).unwrap_or(first.map_or(0.0, |mark| mark.time)),
@@ -368,20 +382,55 @@ impl Project {
         }
     }
 
-    /// The mark that [`Project::zero`] goes by, with its object and frame.
+    /// The frame of the point that [`Project::zero`] is at, unless the user has placed it.
+    pub fn zero_frame(&self, steady: Option<&Steady>) -> Option<usize> {
+        let first = self
+            .zero_mark(steady)
+            .filter(|_| self.calibration.origin.is_none());
+        first.map(|(_, frame, _)| frame)
+    }
+
+    /// The mark that [`Project::zero`] goes by if the camera stood still, with its object and
+    /// frame.
     pub(crate) fn first_mark(&self) -> Option<(&TrackedObject, usize, &Mark)> {
+        self.zero_mark(None)
+    }
+
+    pub(crate) fn zero_mark(
+        &self,
+        steady: Option<&Steady>,
+    ) -> Option<(&TrackedObject, usize, &Mark)> {
         let is_used = |frame: usize| self.range.is_none_or(|range| range.uses(frame));
         self.objects.iter().find_map(|object| {
             let mut marks = object.marks.iter();
             // Past the horizon of a tilted plane a mark is no place to count from.
-            let is_seen = |mark: &Mark| self.calibration.shows(mark.pixel);
-            let (frame, mark) = marks.find(|(frame, mark)| is_used(**frame) && is_seen(mark))?;
+            let is_seen = |frame: usize, mark: &Mark| {
+                let place = match steady {
+                    Some(steady) => {
+                        let placed = steady.place(frame, mark.pixel, Cov2::default());
+                        placed.map(|placed| placed.pixel)
+                    }
+                    None => Some(mark.pixel),
+                };
+                place.is_some_and(|place| self.calibration.shows(place))
+            };
+            let mut used = marks.by_ref().filter(|(frame, _)| is_used(**frame));
+            let (frame, mark) = used.find(|(frame, mark)| is_seen(**frame, mark))?;
             Some((object, *frame, mark))
         })
     }
 
-    /// From pixels to real units, counting from [`Project::zero`].
+    /// From pixels to real units, counting from [`Project::zero`]. If the camera moved, no one
+    /// mapping is right for all frames; [`Project::analyse`] takes that out.
     pub fn mapping(&self) -> Result<Mapping, CalibrationError> {
+        if self.moving_camera().is_some() {
+            return Err(CalibrationError::CameraMoves);
+        }
+        self.mapping_there()
+    }
+
+    /// The same for the frame that the scale and the axes were set in, however the camera moved.
+    fn mapping_there(&self) -> Result<Mapping, CalibrationError> {
         let origin = self.calibration.origin;
         if origin.is_some_and(|origin| !self.calibration.can_count_from(origin)) {
             // A rectangle that is wrong in itself is the first thing to tell.
@@ -392,7 +441,8 @@ impl Project {
     }
 
     /// Which ways the axes point in the picture, from zero, each one pixel long. They run
-    /// along the bottom of a rectangle that corrects a tilted camera.
+    /// along the bottom of a rectangle that corrects a tilted camera. If the camera moved, that is
+    /// in the frame that they were set in.
     pub fn axes(&self) -> [Point; 2] {
         // Angles go anticlockwise and the picture's y goes down.
         let (sin, cos) = self.calibration.angle.sin_cos();
@@ -400,7 +450,7 @@ impl Project {
         if self.calibration.scale.is_none() && self.calibration.lens.bulge == 0.0 {
             return flat;
         }
-        let axes = self.mapping().map(|m| m.axes_at(self.zero().place));
+        let axes = self.mapping_there().map(|m| m.axes_at(self.zero().place));
         let is_finite = |axes: &[Point; 2]| axes.iter().all(|way| way.is_finite());
         axes.ok().filter(is_finite).unwrap_or(flat)
     }

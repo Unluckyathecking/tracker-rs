@@ -2,7 +2,7 @@
 
 use super::canvas::Canvas;
 use super::on_graph::{GraphCanvas, dragged};
-use super::plugin::{CallBack, GraphLine, Plugin, Touch};
+use super::plugin::{CallBack, GraphLine, Pasted, Plugin, Touch};
 use super::screen::Screen;
 use super::theme::{is_short, palette};
 use super::view::View;
@@ -129,6 +129,15 @@ impl Toolbox {
         let key = session.in_hand();
         for tool in self.tools.iter_mut().filter(|t| key == Some(t.key())) {
             tool.touch(session, touch);
+        }
+    }
+
+    pub fn paste(&mut self, session: &mut Session, text: &str, is_typing: bool) -> Pasted {
+        let key = session.in_hand();
+        let tool = self.tools.iter_mut().find(|tool| key == Some(tool.key()));
+        match tool.filter(|tool| tool.why_not(session).is_none()) {
+            Some(tool) => tool.paste(session, text, is_typing),
+            None => Pasted::Usual,
         }
     }
 
@@ -448,6 +457,36 @@ mod tests {
         assert!(!found("tape xyzzy"));
     }
 
+    /// Whoever looks for another tool by one of its words must still get that one.
+    #[test]
+    fn the_tool_for_other_data_takes_no_word_that_led_elsewhere() {
+        const NAME: &str = "Your own data";
+        let toolbox = Toolbox::new(crate::tools::all);
+        let first = |search: &str| found(&toolbox.tools, search)[0].name();
+        let before = |search: &str| {
+            let mut found = found(&toolbox.tools, search).into_iter();
+            found
+                .find(|tool| tool.name() != NAME)
+                .map(|tool| tool.name())
+        };
+        let others = toolbox.tools.iter().filter(|tool| tool.name() != NAME);
+        let words = others.map(|tool| format!("{} {}", tool.name(), tool.search()));
+        let words = words.collect::<Vec<_>>().join(" ").to_lowercase();
+        let mut count = 0;
+        for word in words.split_whitespace() {
+            assert_eq!(Some(first(word)), before(word), "{word}");
+            count += 1;
+        }
+        assert!(count > 200, "{count}");
+        for word in [
+            "csv", "excel", "import", "sensor", "logger", "paste", "own data",
+        ] {
+            assert_eq!(first(word), NAME, "{word}");
+        }
+        // Enter takes the next one if the first cannot be used.
+        assert_eq!(found(&toolbox.tools, "own curve").len(), 1);
+    }
+
     #[test]
     fn a_tool_with_the_word_in_its_name_comes_first() {
         let toolbox = Toolbox::new(crate::tools::all);
@@ -469,6 +508,44 @@ mod tests {
                 .map(|t| t.name())
                 .collect();
             assert_eq!(names.first(), Some(&first), "{search}: {names:?}");
+        }
+    }
+
+    /// Whoever types a word of another tool is led where they were led before there was
+    /// "Spectrum". Only its own name is its own, and "Frequencies" is still in the list.
+    #[test]
+    fn spectrum_takes_no_word_from_another_tool() {
+        let with = crate::tools::all();
+        let mut without = crate::tools::all();
+        without.retain(|tool| tool.key() != "spectrum");
+        let first = |tools: &[Box<dyn Plugin>], word: &str| {
+            let first = found(tools, word).first().map(|tool| tool.key());
+            first.unwrap_or_else(|| panic!("{word} leads to no tool"))
+        };
+        let mut words = 0;
+        for tool in &without {
+            let text = format!("{} {} {}", tool.name(), tool.search(), tool.about());
+            let text = text.to_lowercase();
+            for word in text.split(|c: char| !c.is_alphanumeric() && c != '-') {
+                if word.is_empty() || word == "spectrum" {
+                    continue;
+                }
+                words += 1;
+                assert_eq!(first(&with, word), first(&without, word), "{word}");
+            }
+        }
+        assert!(words > 200, "{words}");
+        assert_eq!(first(&with, "spectrum"), "spectrum");
+        let all: Vec<_> = found(&with, "spectrum").iter().map(|t| t.key()).collect();
+        assert_eq!(all, ["spectrum", "frequencies"]);
+        for word in [
+            "wavelength",
+            "grating",
+            "spectroscope",
+            "hydrogen",
+            "sodium",
+        ] {
+            assert_eq!(first(&with, word), "spectrum", "{word}");
         }
     }
 

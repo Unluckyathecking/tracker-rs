@@ -86,6 +86,9 @@ fn curve(session: &Session) -> Result<(FitChoice, &Fit), String> {
     if !session.is_settled() {
         return Err("Wait until the object has been followed to the end.".into());
     }
+    if let Some(why) = session.needs_still_camera() {
+        return Err(why);
+    }
     // What corrects the picture has an error that goes into times as well. Runs share it,
     // and nothing tells it apart from the rest.
     if session.analysis().scale_error.is_infinite() {

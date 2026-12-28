@@ -31,9 +31,13 @@ impl Session {
     /// level means level. In a tilted view that is along the bottom of the rectangle.
     pub fn point_axes_at(&mut self, to: Point, snaps: bool) {
         let project = self.project();
-        let zero = project.zero().place;
+        let Some((zero, _, _)) = self.axes_in(self.frame) else {
+            return;
+        };
         let way = to - zero;
-        let Some(mapping) = project.mapping().ok().filter(|_| way.length() > 0.0) else {
+        // A camera that moved does not matter within one frame.
+        let there = self.bare(&project.calibration, zero).mapping().ok();
+        let Some(mapping) = there.filter(|_| way.length() > 0.0) else {
             return;
         };
         let step = zero + way * (1.0 / way.length());

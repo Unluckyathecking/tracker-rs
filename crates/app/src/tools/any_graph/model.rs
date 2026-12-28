@@ -1,13 +1,13 @@
 //! Which columns are along the axes, the points that have a number in both, and the straight
 //! line through them. All of it comes from [`Session::table`].
 
-use crate::model::{Dot, Session, tidy_unit, told};
+use crate::model::{Axis, Dot, Session, in_words, unit_of_powers};
 use serde::{Deserialize, Serialize};
 use std::rc::Rc;
 use tracker_core::analysis::{Analysis, Quantity};
 use tracker_core::fit::{Common, Neighbours, Pair, Straight, StraightDoubt, straight};
 use tracker_core::geom::Measured;
-use tracker_core::table::{Column, Decimal, Table, Value};
+use tracker_core::table::{Column, Table, Value};
 
 pub const KEY: &str = "any_graph";
 
@@ -52,89 +52,6 @@ impl Saved {
             Side::Up => &mut self.up,
         };
         *chosen = Some(name.into());
-    }
-}
-
-/// One of the axes.
-#[derive(Clone, Debug, PartialEq)]
-pub struct Axis {
-    /// In words, as on the main graph if that can have it.
-    name: String,
-    /// The symbol, or the name of a column that has none.
-    pub symbol: String,
-    /// As it is printed.
-    pub unit: String,
-    /// The numbers along the axis are in units of this power of ten, as nobody can read
-    /// `0.0000012`.
-    power: i32,
-}
-
-impl Axis {
-    fn new(place: usize, column: &Column, largest: f64) -> Self {
-        let name = quantity(place).map(Quantity::on_axis);
-        Self {
-            name: name.unwrap_or(&column.name).into(),
-            symbol: column.label().into(),
-            unit: tidy_unit(&column.unit),
-            power: power(largest),
-        }
-    }
-
-    /// Such as `Position up, y (m)`.
-    pub fn label(&self) -> String {
-        with_unit(&self.name, &self.unit_drawn())
-    }
-
-    /// Such as `y (m)`.
-    pub fn short_label(&self) -> String {
-        with_unit(&self.symbol, &self.unit_drawn())
-    }
-
-    /// Such as `10⁻⁶ J`.
-    fn unit_drawn(&self) -> String {
-        match self.power {
-            0 => self.unit.clone(),
-            power => tidy_unit(&format!("10^{power} {}", self.unit)),
-        }
-    }
-
-    /// Where a number is along the axis.
-    fn at(&self, value: f64) -> f64 {
-        value / 10f64.powi(self.power)
-    }
-
-    /// Such as `y = 1.20 ± 0.01 m`.
-    fn told(&self, value: Value) -> String {
-        format!("{} = {}", self.symbol, in_words(value, &self.unit))
-    }
-}
-
-/// None for numbers that are short as they are.
-fn power(largest: f64) -> i32 {
-    if largest == 0.0 || (1e-2..1e5).contains(&largest) {
-        return 0;
-    }
-    let power = 3 * (largest.log10() / 3.0).floor() as i32;
-    // Beyond this the power itself is no number any more.
-    power.clamp(-300, 300)
-}
-
-fn with_unit(name: &str, unit: &str) -> String {
-    match unit {
-        "" => name.into(),
-        unit => format!("{name} ({unit})"),
-    }
-}
-
-/// A number with its ±, with a true minus sign.
-fn in_words(value: Value, unit: &str) -> String {
-    if let Some(half) = value.half() {
-        return told(Measured::new(value.value(), half / 1.96), unit);
-    }
-    let text = value.with_unit(Decimal::Point, unit);
-    match text.strip_prefix('-') {
-        Some(rest) => format!("−{rest}"),
-        None => text,
     }
 }
 
@@ -278,7 +195,8 @@ impl Columns<'_> {
         let axis = |(place, column): (usize, &Column)| {
             let values = (0..table.rows()).filter_map(|row| column.value(row));
             let largest = values.map(|value| value.value().abs()).fold(0.0, f64::max);
-            Axis::new(place, column, largest)
+            let name = quantity(place).map_or(&*column.name, |q| q.on_axis());
+            Axis::new(name, column.label(), &column.unit, largest)
         };
         let (across, up) = (axis(self.across), axis(self.up));
         let points = self.points(table, &across, &up);
@@ -366,7 +284,10 @@ impl Columns<'_> {
         notes.push((about, false));
         Ok(Line {
             ends: ends(&found, points).map(|[x, y]| [across.at(x), up.at(y)]),
-            gradient: told(found.gradient, &unit_of_gradient(&up.unit, &across.unit))?,
+            gradient: told(
+                found.gradient,
+                &unit_of_powers(&up.unit, &across.unit, [1, -1]),
+            )?,
             intercept: told(found.intercept, &up.unit)?,
             notes,
         })
@@ -455,57 +376,4 @@ fn about(points: &[Point], across: &Axis, up: &Axis) -> String {
 
 fn exact(symbol: &str) -> String {
     format!("There is no ± for {symbol}, so the line takes it as exact.")
-}
-
-/// `m s⁻¹` over `s` is `m s⁻²`.
-pub fn unit_of_gradient(up: &str, across: &str) -> String {
-    if across.is_empty() {
-        return up.into();
-    }
-    if up == across {
-        return String::new();
-    }
-    let (Some(above), Some(below)) = (factors(up), factors(across)) else {
-        return match up {
-            "" => format!("1/({across})"),
-            up => format!("({up})/({across})"),
-        };
-    };
-    let mut all: Vec<(&str, i32)> = Vec::new();
-    let below = below.into_iter().map(|(name, power)| (name, -power));
-    for (name, power) in above.into_iter().chain(below) {
-        match all.iter_mut().find(|(other, _)| *other == name) {
-            Some((_, sum)) => *sum += power,
-            None => all.push((name, power)),
-        }
-    }
-    let written = all.iter().filter(|(_, power)| *power != 0);
-    let written: Vec<String> = written.map(|(n, power)| format!("{n}^{power}")).collect();
-    tidy_unit(&written.join(" "))
-}
-
-/// The units in one that is printed as `m s⁻²`, with their powers. None if a person has
-/// typed something else.
-fn factors(unit: &str) -> Option<Vec<(&str, i32)>> {
-    const DIGITS: &str = "⁰¹²³⁴⁵⁶⁷⁸⁹";
-    let factor = |factor| {
-        let factor: &str = factor;
-        let end = factor.find(|c| c == '⁻' || DIGITS.contains(c));
-        let (name, power) = factor.split_at(end.unwrap_or(factor.len()));
-        if name.is_empty() || !name.chars().all(|c| c.is_alphabetic() || "°%".contains(c)) {
-            return None;
-        }
-        if power.is_empty() {
-            return Some((name, 1));
-        }
-        let plain = |c: char| match c {
-            '⁻' => Some('-'),
-            c => char::from_digit(DIGITS.chars().position(|d| d == c)? as u32, 10),
-        };
-        let power: Option<String> = power.chars().map(plain).collect();
-        // No real unit has more, and sums of these cannot be too large.
-        let power: i32 = power?.parse().ok()?;
-        (power.abs() < 100).then_some((name, power))
-    };
-    unit.split_whitespace().map(factor).collect()
 }

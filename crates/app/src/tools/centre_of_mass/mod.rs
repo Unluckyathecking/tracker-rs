@@ -142,7 +142,9 @@ impl Plugin for CentreOfMass {
     }
 
     fn why_not(&self, session: &Session) -> Option<String> {
-        model::why_not(session)
+        session
+            .needs_still_camera()
+            .or_else(|| model::why_not(session))
     }
 
     fn enter(&mut self, _session: &mut Session) {
