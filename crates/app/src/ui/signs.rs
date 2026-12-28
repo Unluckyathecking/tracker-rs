@@ -20,6 +20,9 @@ pub enum Sign {
     Save,
     /// A magnifying glass.
     Zoom,
+    /// To what is above, and to what is below.
+    Above,
+    Below,
 }
 
 /// Half the height of a sign, in points.
@@ -67,6 +70,11 @@ pub fn paint(painter: &Painter, sign: Sign, at: Pos2, colour: Color32) {
             painter.circle_stroke(middle, 4.6, line);
             let grip = [middle + vec2(3.4, 3.4), at + vec2(6.5, 6.5)];
             painter.line_segment(grip, Stroke::new(2.4, colour));
+        }
+        Sign::Above | Sign::Below => {
+            let side = if sign == Sign::Above { -1.0 } else { 1.0 };
+            let corners = [vec2(-5.0, -2.5), vec2(0.0, 2.5), vec2(5.0, -2.5)];
+            painter.line(corners.map(|c| at + side * c).to_vec(), line);
         }
         Sign::Tick => {
             let corners = [vec2(-4.5, 0.5), vec2(-1.5, 3.5), vec2(4.5, -3.5)];

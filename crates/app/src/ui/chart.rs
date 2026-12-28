@@ -14,21 +14,34 @@ use super::to_check;
 use super::toolbox::Toolbox;
 use super::units;
 use super::widgets::{Handle, arrows, fits, handle, keep_arrows, paint_sign, within};
-use super::{looks, objects};
+use super::{looks, objects, stack};
 use crate::model::{Aim, Dot, End, Graph, Kind, Limits, Session, told};
 use eframe::egui::{
-    Button, CentralPanel, Color32, ComboBox, FontId, Frame, Label, Margin, Panel, Rangef, RichText,
-    Role, Shape, Stroke, Ui, WidgetInfo, containers::menu::MenuButton, pos2, vec2,
+    Button, CentralPanel, Color32, ComboBox, FontId, Frame, Label, Margin, Panel, Rangef, Rect,
+    RichText, Role, Shape, Stroke, TextStyle, Ui, UiBuilder, WidgetInfo,
+    containers::menu::MenuButton, pos2, vec2,
 };
 use egui_plot::{
     AxisHints, GridInput, Line, Plot, PlotPoint, PlotResponse, PlotTransform, PlotUi, Points,
     VLine, uniform_grid_spacer,
 };
+use std::cell::{Cell, RefCell};
 use std::ops::{Range, RangeInclusive};
+use std::rc::Rc;
 use tracker_core::geom::Measured;
 
 /// A graph with its axes is low below this height.
 const LOW: f32 = 100.0;
+
+/// The chosen graph. While a tool has it there is no curve, or the numbers of the tool would
+/// seem to be those of the curve.
+fn without_curve_if(is_taken: bool, session: &Session) -> Graph {
+    let mut graph = session.graph();
+    if is_taken {
+        graph.curve.clear();
+    }
+    graph
+}
 
 /// Returns what is to be done with a picture of the graph.
 pub fn show(
@@ -38,14 +51,7 @@ pub fn show(
     tools: &mut Toolbox,
 ) -> Option<Wish> {
     let is_taken = tools.takes_graph(session);
-    let graph = match is_taken {
-        // Or the numbers of the tool would seem to be those of the curve.
-        true => Graph {
-            curve: Vec::new(),
-            ..session.graph()
-        },
-        false => session.graph(),
-    };
+    let graph = without_curve_if(is_taken, session);
     let shown = screen.shown();
     let now = graph.dots.iter().find(|d| Some(d.frame) == shown).copied();
     let whole = ui.available_height();
@@ -54,7 +60,8 @@ pub fn show(
     let (is_narrow, is_tight) = (objects::is_narrow(ui), objects::is_tight(ui));
     let has_times = session.project().has_times().is_ok();
     let mut wish = None;
-    screen.graph_zoom.turn_to(session.graph_name());
+    let chosen = session.chosen_graph();
+    screen.graph_zooms[chosen].turn_to(session.graph_name());
     let axes = ["Time (s)", &graph.label];
     // Wrapped, as a reading that sticks out would push the graph out of the window too.
     ui.horizontal_wrapped(|ui| {
@@ -71,13 +78,15 @@ pub fn show(
         wish = save(ui, session);
         if has_times {
             if !is_narrow {
-                limits::button(ui, session, &mut screen.graph_zoom, axes);
+                limits::button(ui, session, &mut screen.graph_zooms[chosen], axes);
             }
             readout(ui, session, &graph, now);
         }
     });
     let short = is_short(ui);
-    let room = ui.available_height();
+    // More graphs need more of it.
+    let more = stack::MORE * (session.graphs().len() - 1) as f32;
+    let room = ui.available_height() - more;
     Panel::bottom("results")
         .frame(Frame::new().inner_margin(Margin {
             top: if short { 2 } else { 6 },
@@ -90,60 +99,217 @@ pub fn show(
             } else if !is_taken {
                 results::show(ui, session, screen, room, names);
             } else if !short {
-                let height = (room - results::GRAPH).max(0.4 * room);
+                let height = (room - results::GRAPH).max(0.4 * (room + more) - 0.5 * more);
                 tools.readings(ui, session, height);
             }
         });
+    // Another one may have been chosen in the menu just now.
+    let graph = match session.graph_name() == graph.symbol {
+        true => graph,
+        false => without_curve_if(is_taken, session),
+    };
     CentralPanel::no_frame().show(ui, |ui| {
-        let others = session.other_dots();
-        let others: Vec<Others> = others.into_iter().map(Others::from).collect();
+        let graphs = session.graphs();
+        if let [(kind, way)] = graphs[..] {
+            let zoom = &mut screen.graph_zooms[0];
+            zoom.is_beside = false;
+            zoom.is_passed_over = false;
+            let others = session.other_dots_of(kind, way).into_iter();
+            let one = One {
+                others: others.map(Others::from).collect(),
+                graph,
+                place: 0,
+                is_chosen: true,
+                is_lowest: true,
+                now: now.map(|dot| dot.time),
+                together: None,
+            };
+            if let Some(area) = one.show(ui, session, screen, tools) {
+                screen.graph_area = Some(area);
+            }
+        } else {
+            several(ui, session, screen, tools, graph);
+        }
+    });
+    wish
+}
+
+/// The graphs that there is room for, one under the other. The `chosen` one may have lost its
+/// curve to a tool.
+fn several(
+    ui: &mut Ui,
+    session: &mut Session,
+    screen: &mut Screen,
+    tools: &mut Toolbox,
+    chosen: Graph,
+) {
+    let graphs = session.graphs();
+    let at = session.chosen_graph();
+    let is_narrow = objects::is_narrow(ui);
+    let places = stack::Places::of(ui.max_rect(), graphs.len(), at, is_narrow);
+    let keys = places.with_keys(ui, at);
+    let mut chosen = Some(chosen);
+    let drawn = places.shown.clone().map(|place| {
+        let (kind, way) = graphs[place];
+        let graph = match place == at {
+            true => chosen.take(),
+            false => None,
+        };
+        let others = session.other_dots_of(kind, way).into_iter();
+        One {
+            graph: graph.unwrap_or_else(|| session.graph_of(kind, way)),
+            others: others.map(Others::from).collect(),
+            place,
+            is_chosen: place == at,
+            is_lowest: place + 1 == places.shown.end,
+            now: None,
+            together: None,
+        }
+    });
+    let mut drawn: Vec<One> = drawn.collect();
+    // The first and the last point have no velocity, but the graphs begin and end together.
+    let ends = drawn.iter().flat_map(One::ends);
+    let ends = ends.fold([f64::INFINITY, f64::NEG_INFINITY], |[low, high], at| {
+        [low.min(at), high.max(at)]
+    });
+    let now = drawn.iter().find_map(|one| one.time_of(screen.shown()?));
+    let width = Cell::new(0.0);
+    screen.graph_area = Some(ui.max_rect());
+    for (one, (_, area)) in drawn.iter_mut().zip(&places.areas) {
+        one.now = now;
+        one.together = Some(Together {
+            ends,
+            side: screen.graph_side,
+            width: &width,
+        });
+        let zoom = &mut screen.graph_zooms[one.place];
+        zoom.turn_to(one.graph.symbol);
+        zoom.is_beside = !one.is_chosen;
+        zoom.is_passed_over = one.place != keys;
+        let name = one.graph.label.clone();
+        let brief = format!("{} ({})", one.graph.symbol, one.graph.unit);
+        stack::line(
+            ui,
+            session,
+            &places,
+            (one.place, &name, &brief),
+            |ui, session| {
+                limits::button(ui, session, zoom, ["Time (s)", &name]);
+            },
+        );
+        let builder = UiBuilder::new().id_salt(one.graph.symbol).max_rect(*area);
+        let mut ui = ui.new_child(builder);
+        one.show(&mut ui, session, screen, tools);
+    }
+    if screen.graph_side != width.get() {
+        screen.graph_side = width.get();
+        ui.ctx().request_repaint();
+    }
+}
+
+/// What graphs under one another have in common.
+#[derive(Clone, Copy)]
+struct Together<'a> {
+    /// The times that all of them have room for.
+    ends: [f64; 2],
+    /// How wide the numbers and words up the side are to be.
+    side: f32,
+    /// How wide the widest of them have to be.
+    width: &'a Cell<f32>,
+}
+
+/// One graph to draw.
+struct One<'a> {
+    graph: Graph,
+    others: Vec<Others>,
+    /// Among all graphs, from the top.
+    place: usize,
+    /// The curves and the tools are about this one.
+    is_chosen: bool,
+    /// Whether it has the times along the bottom.
+    is_lowest: bool,
+    /// The time on show.
+    now: Option<f64>,
+    together: Option<Together<'a>>,
+}
+
+impl One<'_> {
+    fn dots(&self) -> impl Iterator<Item = &Dot> {
+        let others = self.others.iter().flat_map(|other| &other.dots);
+        self.graph.dots.iter().chain(others)
+    }
+
+    /// When the first and the last point are.
+    fn ends(&self) -> impl Iterator<Item = f64> {
+        let all = [&self.graph.dots].into_iter();
+        let all = all.chain(self.others.iter().map(|other| &other.dots));
+        let ends = all.flat_map(|dots| [dots.first(), dots.last()]);
+        ends.flatten().map(|dot| dot.time)
+    }
+
+    fn time_of(&self, frame: usize) -> Option<f64> {
+        self.graph.time_of(frame)
+    }
+
+    /// Returns where it is with the numbers of its axes, if there are points enough.
+    fn show(
+        &self,
+        ui: &mut Ui,
+        session: &mut Session,
+        screen: &mut Screen,
+        tools: &mut Toolbox,
+    ) -> Option<Rect> {
+        let (graph, others) = (&self.graph, &self.others);
         // One point has no scale to draw it to.
         if graph.dots.len() < 2 && others.iter().all(|other| other.dots.len() < 2) {
             let why = session.problem().unwrap_or(session.too_few_points());
             ui.label(why);
-            times::button(ui, session, screen);
-            return;
+            if self.is_chosen {
+                times::button(ui, session, screen);
+            }
+            return None;
         }
-        screen.graph_area = Some(ui.max_rect());
+        let area = ui.max_rect();
         let look = session.chosen_object().look;
         let is_low = ui.available_height() < LOW;
-        let all = others.iter().flat_map(|other| &other.dots);
-        let all: Vec<Dot> = graph.dots.iter().chain(all).copied().collect();
-        let lines = tools.graph_lines(session);
+        let all: Vec<Dot> = self.dots().copied().collect();
+        let lines = match self.is_chosen {
+            true => tools.graph_lines(session),
+            false => Vec::new(),
+        };
         let room = lines::room(&all, &lines);
-        let limits = session.limits();
-        let plot = plot(ui, &graph, &others, look, now, (&room, limits));
+        let limits = session.limits_of(graph.symbol);
+        let plot = plot(ui, self, look, screen.shown(), (&room, limits));
         lines::draw(ui, &plot.transform, &lines);
-        let key = to_check::key(ui, &all, &plot.transform, session.has_several());
+        // Once is enough for all graphs.
+        let dots = if self.is_chosen { &all[..] } else { &[] };
+        let key = to_check::key(ui, dots, &plot.transform, session.has_several());
         if let Some(key) = key {
             to_check::on_key(ui, key, session, screen);
         }
-        point(ui, session, &graph, &others, &plot);
+        point(ui, session, graph, others, &plot);
         let places = limits::Places::of(&all, &room);
-        limits::act(ui, session, &mut screen.graph_zoom, &plot, &places);
-        if is_taken {
-            tools.on_graph(ui, session, &graph, &plot, &mut screen.graph_press);
-        } else {
-            stretch(ui, session, &plot.transform);
+        let zoom = &mut screen.graph_zooms[self.place];
+        limits::act(ui, session, zoom, &plot, &places);
+        match self.is_chosen {
+            true if tools.takes_graph(session) => {
+                tools.on_graph(ui, session, graph, &plot, &mut screen.graph_press);
+            }
+            true => stretch(ui, session, &plot.transform),
+            false => {}
         }
-        if is_narrow {
-            let frame = *plot.transform.frame();
-            limits::corner_button(ui, session, &mut screen.graph_zoom, axes, frame);
+        let frame = *plot.transform.frame();
+        if self.together.is_none() && objects::is_narrow(ui) {
+            let axes = ["Time (s)", &graph.label];
+            limits::corner_button(ui, session, zoom, axes, frame);
         }
-        limits::note(
-            ui,
-            session,
-            &mut screen.graph_zoom,
-            &plot.transform,
-            &places,
-            key,
-        );
+        limits::note(ui, session, zoom, &plot.transform, &places, key);
         // It would be cut off beside a low one, where the axis still says the unit.
-        if !is_low {
-            units::beside_axes(ui, session, *plot.transform.frame());
+        if !is_low && self.is_lowest {
+            units::beside_axes(ui, session, frame);
         }
-    });
-    wish
+        Some(area)
+    }
 }
 
 /// How wide the button that saves the graph is.
@@ -153,7 +319,9 @@ fn save(ui: &mut Ui, session: &Session) -> Option<Wish> {
     let can_save = save_graph::is_possible(session);
     let button = Button::new("").min_size(vec2(SIGN, ui.spacing().interact_size.y));
     let shown = ui.add_enabled_ui(can_save, |ui| {
-        let (response, chosen) = MenuButton::from_button(button).ui(ui, save_graph::choices);
+        let (response, chosen) = MenuButton::from_button(button).ui(ui, |ui| {
+            save_graph::choices(ui, save_graph::there_is(session))
+        });
         paint_sign(ui, &response, Sign::Save);
         response.widget_info(|| WidgetInfo::labeled(Role::Button, can_save, save_graph::SIGN));
         response.on_hover_text(save_graph::SIGN);
@@ -164,7 +332,8 @@ fn save(ui: &mut Ui, session: &Session) -> Option<Wish> {
 
 /// `is_tight` is whether the buttons and the reading behind them need the room.
 fn choose(ui: &mut Ui, session: &mut Session, is_tight: bool) {
-    let (mut kind, mut way) = (session.kind(), session.way());
+    let before = (session.kind(), session.way());
+    let (mut kind, mut way) = before;
     let chosen = if is_tight {
         kind.short_name()
     } else {
@@ -175,6 +344,7 @@ fn choose(ui: &mut Ui, session: &mut Session, is_tight: bool) {
         for k in Kind::ALL {
             ui.selectable_value(&mut kind, k, k.name());
         }
+        stack::choices(ui, session);
     });
     combo.response.accessible_name("What to draw");
     let chosen = if is_tight {
@@ -189,8 +359,8 @@ fn choose(ui: &mut Ui, session: &mut Session, is_tight: bool) {
         }
     });
     combo.response.accessible_name("Direction");
-    if (kind, way) != (session.kind(), session.way()) {
-        session.draw(kind, way);
+    if (kind, way) != before {
+        session.show_here(kind, way);
     }
 }
 
@@ -229,12 +399,12 @@ fn readout(ui: &mut Ui, session: &Session, graph: &Graph, now: Option<Dot>) {
 
 fn plot(
     ui: &mut Ui,
-    graph: &Graph,
-    others: &[Others],
+    one: &One<'_>,
     look: usize,
-    now: Option<Dot>,
+    shown: Option<usize>,
     (room_for, limits): (&[f64], Limits),
 ) -> PlotResponse<()> {
+    let graph = &one.graph;
     let p = palette(ui);
     let colours = looks::colours(ui);
     let words = |text: String| RichText::new(text).size(13.0).color(p.ink);
@@ -247,6 +417,16 @@ fn plot(
     let room = ui.available_size();
     // So low that a line for the words would take half of it, the numbers have the unit.
     let is_low = room.y < LOW;
+    // To see how wide they are.
+    let numbers = Rc::new(RefCell::new(Vec::new()));
+    let written = numbers.clone();
+    let side = one.together.map_or(0.0, |together| together.side);
+    // A low graph has two numbers at least then, which it cannot be read without. They may
+    // stand out a little, as there is room between the graphs.
+    let (edge, apart_up) = match one.together {
+        Some(_) => (5.0, 1.85),
+        None => (10.0, 2.5),
+    };
     let time = AxisHints::new_x()
         .label(words(if is_low { "" } else { "Time (s)" }.into()))
         .formatter(move |mark, range| {
@@ -262,14 +442,20 @@ fn plot(
     let value = AxisHints::new_y()
         .label(words(across))
         .formatter(move |mark, range| {
-            let fits = is_clear_of_ends(mark.value, range, 10.0 / room.y);
+            let fits = is_clear_of_ends(mark.value, range, edge / room.y);
             if fits {
-                number(mark.value, mark.step_size)
+                let text = number(mark.value, mark.step_size);
+                written.borrow_mut().push(text.clone());
+                text
             } else {
                 String::new()
             }
         })
-        .label_spacing(Rangef::new(16.0, 22.0));
+        .min_thickness(side.max(14.0))
+        .label_spacing(match one.together {
+            Some(_) => Rangef::new(14.0, 20.0),
+            None => Rangef::new(16.0, 22.0),
+        });
     let plot = Plot::new("graph")
         .custom_x_axes(vec![time])
         .custom_y_axes(vec![value])
@@ -278,7 +464,9 @@ fn plot(
             let apart = if is_low { 7.0 } else { 4.5 };
             wide_steps(apart * grid.base_step_size, &grid)
         }))
-        .y_grid_spacer(uniform_grid_spacer(|grid| steps(2.5 * grid.base_step_size)))
+        .y_grid_spacer(uniform_grid_spacer(move |grid| {
+            steps(apart_up * grid.base_step_size)
+        }))
         .grid_color(p.line)
         .grid_fade(0.6)
         .allow_zoom(false)
@@ -291,16 +479,40 @@ fn plot(
         // Its own least height would push the times out of sight behind the buttons.
         .min_size(vec2(64.0, 20.0))
         .set_margin_fraction(vec2(0.04, 0.09))
-        .label_formatter(|_| None);
+        .label_formatter(|_| None)
+        .show_axes([one.is_lowest, true]);
     let plot = room_for.iter().fold(plot, |plot, y| plot.include_y(*y));
-    plot.show(ui, |plot| {
+    let ends = one.together.map(|together| together.ends);
+    let ends = ends.into_iter().flatten();
+    let plot = ends.fold(plot, |plot, x| plot.include_x(x));
+    let done = plot.show(ui, |plot| {
         limits::apply(plot, limits);
-        for other in others {
+        for other in &one.others {
             band(plot, &other.dots, colours[other.look]);
             points(plot, &other.dots, other.look, colours[other.look]);
         }
-        draw(plot, graph, now, look, [colours[look], p.fit, p.now]);
-    })
+        draw(plot, one, shown, look, [colours[look], p.fit, p.now]);
+    });
+    if let Some(together) = one.together {
+        let width = side_width(ui, &numbers.borrow());
+        together.width.set(width.max(together.width.get()));
+    }
+    done
+}
+
+/// How much room these numbers take up the side of a graph, with the words beside them.
+fn side_width(ui: &Ui, numbers: &[String]) -> f32 {
+    let font = TextStyle::Body.resolve(ui.style());
+    let size = |text: &str, font: FontId| {
+        let galley = ui
+            .painter()
+            .layout_no_wrap(text.into(), font, Color32::BLACK);
+        galley.size()
+    };
+    let widths = numbers.iter().map(|text| size(text, font.clone()).x);
+    let words = size("y", FontId::proportional(13.0)).y;
+    // As the plot leaves room around both.
+    widths.fold(0.0, f32::max) + 9.0 + 1.25 * words
 }
 
 /// Round steps between the lines, at least this far apart, so that each has room
@@ -365,14 +577,15 @@ pub fn unbroken(times: &[f64]) -> Vec<Range<usize>> {
 
 fn draw(
     plot: &mut PlotUi<'_>,
-    graph: &Graph,
-    now: Option<Dot>,
+    one: &One<'_>,
+    shown: Option<usize>,
     look: usize,
     [data, fit, current]: [Color32; 3],
 ) {
+    let graph = &one.graph;
     band(plot, &graph.dots, data);
-    if let Some(now) = now {
-        let line = VLine::new("now", now.time).color(current).width(1.5);
+    if let Some(now) = one.now {
+        let line = VLine::new("now", now).color(current).width(1.5);
         plot.vline(line.allow_hover(false));
     }
     if !graph.curve.is_empty() {
@@ -380,6 +593,7 @@ fn draw(
         plot.line(line.color(fit).width(2.0).allow_hover(false));
     }
     points(plot, &graph.dots, look, data);
+    let now = graph.dots.iter().find(|dot| Some(dot.frame) == shown);
     if let Some(now) = now {
         let point = Points::new("now", [now.time, now.value]).radius(6.0);
         plot.points(point.filled(false).color(current).allow_hover(false));
@@ -408,7 +622,7 @@ fn point(
         graph.label,
         graph.dots.len()
     );
-    let name = match session.limits() {
+    let name = match session.limits_of(graph.symbol) {
         limits if limits.is_none() => name,
         limits => {
             let dots = graph.dots.iter();

@@ -43,6 +43,7 @@ Each module may use those above it in this table, and none below it.
 | `project` | Everything set and measured for one video, and its file |
 | `import` | Project files of other programs. `import::open` is the only way in, for the command line and the window |
 | `trail` | Which points of a track to draw, where its line breaks, and room for labels |
+| `drawing` | What a person draws on a clip to explain it: places, colours and frames, for the window and for `film` |
 | `film` | A clip as a video with the track drawn on it. Not for a browser |
 | `measure` | Lengths, angles and circles on a calibrated picture |
 | `follow` | Follows an object through a video and records it in the project |
@@ -82,6 +83,6 @@ The core must also build for a browser, which has no threads, files or other pro
 4. Each place becomes a `Mark` in the project, in pixels of the video. So does a place marked by hand. Only marks and settings are saved, so all that follows is worked out afresh.
 5. `Project::analyse` turns the marks into an `Analysis`. `Project::mapping` turns pixels into lengths, and `kinematics` gives speeds and accelerations. Marked bounces divide the points of an object into parts, and `kinematics` never uses points of two parts together.
 6. `Analysis::fit` puts a curve through the points.
-7. `Analysis::table` gives the `Table` that `export` writes. `Project::with_notes` adds what the student wrote. In the window, `model/graph.rs` makes the dots and the line that `ui/chart.rs` draws.
+7. `Analysis::table` gives the `Table` that `export` writes. `Project::with_notes` adds what the student wrote. In the window, `model/graph.rs` makes the dots and the line that `ui/chart.rs` draws. `session/stack.rs` keeps which graphs there are and which is chosen, and `ui/stack.rs` says where they go.
 
 [`tracking_physics.rs`](../crates/core/tests/tracking_physics.rs) follows a made-up throw from pictures to a value of `g`, with a scale of its own in place of steps 4 and 5.

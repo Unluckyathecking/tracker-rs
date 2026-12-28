@@ -227,6 +227,7 @@ fn the_film_shows_the_rectangle() {
         ring: [0xf2, 0xa9, 0x3b],
         axes: false,
         words: false,
+        drawings: Vec::new(),
     };
     let to = clip("blocks-film-out.mp4");
     film.write(&video, &to.0, &Stop::default(), |_| {}).unwrap();

@@ -1,7 +1,7 @@
 //! Changing the project, and undoing it.
 
 use super::camera::SET_RECTANGLE;
-use super::{Session, Step, Tool, limits};
+use super::{Session, Step, Tool, limits, stack};
 use std::collections::BTreeMap;
 use tracker_core::project::{Mark, Project};
 
@@ -97,6 +97,13 @@ impl Session {
         };
         self.found_nothing = false;
         self.refused = None;
+        self.stay_with_chosen(&before);
+        if stack::is_only_graphs(&before, self.project()) {
+            // All objects share them, so it is about none, and no tool is in the way.
+            self.work();
+            self.turn_to_the_one_left(&before, travel == Travel::Forward);
+            return;
+        }
         let marks = &before.objects[self.object].marks;
         let turned = self.turn_to_changed(&before);
         self.work();
@@ -115,6 +122,7 @@ impl Session {
         }
         if let (Some(fit), Some(axis)) = (self.object().fit, self.way().axis())
             && fit.axis != axis
+            && !self.has_stack()
         {
             self.chosen = Some((self.kind(), fit.axis.into()));
         }

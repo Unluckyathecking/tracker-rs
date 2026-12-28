@@ -147,7 +147,7 @@ pub fn handle(ui: &Ui, at: Pos2, name: &str, nudge: f32) -> Handle {
         keep_arrows(ui, id);
         moved = arrows(ui).map(|by| by * nudge);
         if moved.is_some() || response.gained_focus() {
-            look_at(ui, at);
+            look_at(ui, at + moved.unwrap_or_default());
         }
     }
     let response = response.on_hover_and_drag_cursor(CursorIcon::Grab);

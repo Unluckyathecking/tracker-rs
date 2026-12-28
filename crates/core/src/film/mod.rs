@@ -4,10 +4,12 @@
 //! of the picture as it is shown, after it has been turned and its pixels made square,
 //! and so are the pictures drawn on here.
 
+mod drawings;
 mod letters;
 mod overlay;
 mod shots;
 
+use crate::drawing::Drawing;
 use crate::project::{ClipRange, Project, ProjectError};
 use crate::trail::Trail;
 use crate::video::{Picture, Stop, Video, VideoError, encode_timed};
@@ -64,6 +66,8 @@ pub struct Film {
     pub axes: bool,
     /// The names of the objects, the labels of their points, and the time as in the table.
     pub words: bool,
+    /// What a person has drawn on the clip.
+    pub drawings: Vec<Drawing>,
 }
 
 impl Film {

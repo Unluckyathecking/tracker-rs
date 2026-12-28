@@ -517,6 +517,7 @@ fn a_film_of_pictures_shows_only_times_that_were_typed() {
             ring: [255, 0, 0],
             axes: false,
             words: true,
+            drawings: Vec::new(),
         };
         let path = folder.0.join(name);
         film.write(&video, &path, &Stop::default(), |_| {}).unwrap();

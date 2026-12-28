@@ -102,6 +102,14 @@ impl History {
         self.now.content = self.now.revision;
     }
 
+    /// Look at something else, which is no step and leaves what can be done again. No result
+    /// may depend on it.
+    pub fn look(&mut self, change: impl FnOnce(&mut Project)) {
+        let content = self.content();
+        self.extend(change);
+        self.now.content = content;
+    }
+
     /// Give the clip another name in every state, as that is no change of the user's.
     pub fn rename_clip(&mut self, name: &str) {
         let others = self.past.iter_mut().chain(&mut self.future);

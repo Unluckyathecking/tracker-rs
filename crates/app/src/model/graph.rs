@@ -187,11 +187,19 @@ impl Graph {
 
 impl Session {
     pub fn graph(&self) -> Graph {
-        let quantity = quantity(self.kind(), self.way());
+        Graph {
+            curve: self.curve(),
+            ..self.graph_of(self.kind(), self.way())
+        }
+    }
+
+    /// The points of any graph. A curve is only on the one that was chosen.
+    pub fn graph_of(&self, kind: Kind, way: Way) -> Graph {
+        let quantity = quantity(kind, way);
         let analysis = self.analysis();
         Graph {
             dots: dots(analysis, quantity),
-            curve: self.curve(),
+            curve: Vec::new(),
             symbol: quantity.symbol(),
             unit: tidy_unit(&quantity.unit(&analysis.unit)),
             label: label(quantity, &analysis.unit),
@@ -200,7 +208,11 @@ impl Session {
 
     /// The same quantity of the other objects that are not hidden.
     pub fn other_dots(&self) -> Vec<(&Listed, Vec<Dot>)> {
-        let quantity = quantity(self.kind(), self.way());
+        self.other_dots_of(self.kind(), self.way())
+    }
+
+    pub fn other_dots_of(&self, kind: Kind, way: Way) -> Vec<(&Listed, Vec<Dot>)> {
+        let quantity = quantity(kind, way);
         let others = self
             .other_analyses()
             .filter(|(object, _)| !object.is_hidden);
