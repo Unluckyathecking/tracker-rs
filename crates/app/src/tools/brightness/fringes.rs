@@ -5,12 +5,8 @@ use crate::model::Session;
 use tracker_core::calibration::Mapping;
 use tracker_core::geom::{Cov2, Measured, Point, small_sample_widening};
 use tracker_core::image::Yuv;
-use tracker_core::light::{Channel, Encoding, Peak, Peaks, Profile, peaks, profile};
+use tracker_core::light::{Channel, Encoding, Peak, Profile, peaks_unless_long, profile};
 use tracker_core::measure::{Place, Ruler};
-
-/// Points of a line in which peaks are looked for. The time that takes can grow with the
-/// square of them, and this is the diagonal of a 4K picture.
-const MOST_POINTS: usize = 4500;
 
 /// How far a gap can be from a whole number of the usual gaps, as a part of one, for the
 /// peaks to count as evenly spaced.
@@ -54,14 +50,7 @@ impl Ask {
         let mapping = self.mapping.as_ref().map_err(Clone::clone)?;
         let read = profile(image, self.encoding, &self.which.line.line(), mapping);
         let profile = read.map_err(|why| why.to_string())?;
-        let found = if profile.points.len() <= MOST_POINTS {
-            peaks(&profile, self.which.colour)
-        } else {
-            Peaks {
-                peaks: Vec::new(),
-                notes: vec!["The line is too long to look for peaks. Draw it shorter.".into()],
-            }
-        };
+        let found = peaks_unless_long(&profile, self.which.colour);
         let length = profile.points.last().map_or(0.0, |point| point.distance);
         // Fringes are often fractions of a millimetre apart.
         let (factor, unit) = match self.unit.as_str() {
@@ -135,6 +124,15 @@ impl Seen {
         points.filter_map(|(at, is)| is.then_some(at)).collect()
     }
 
+    /// The same at the peaks.
+    pub fn tops(&self, colour: Channel) -> Vec<[f64; 2]> {
+        let top = |peak: &Peak| {
+            let at = peak.distance.value;
+            Some([at * self.factor, self.profile.light_at(at)?.of(colour)])
+        };
+        self.peaks.iter().filter_map(top).collect()
+    }
+
     /// The places of the peaks from the start of the line.
     pub fn places(&self) -> Vec<Measured> {
         self.peaks.iter().map(|p| self.real(p.distance)).collect()
@@ -162,16 +160,8 @@ impl Seen {
 
     /// Where the peaks are on the picture.
     pub fn pixels(&self) -> Vec<Point> {
-        let points = &self.profile.points;
-        let pixel = |peak: &Peak| {
-            let at = peak.distance.value;
-            let after = points.partition_point(|p| p.distance < at);
-            let after = after.clamp(1, points.len() - 1);
-            let (a, b) = (points[after - 1], points[after]);
-            let part = (at - a.distance) / (b.distance - a.distance);
-            a.pixel + (b.pixel - a.pixel) * part
-        };
-        self.peaks.iter().map(pixel).collect()
+        let places = self.peaks.iter().map(|peak| peak.distance.value);
+        places.filter_map(|at| self.profile.pixel_at(at)).collect()
     }
 
     /// In the unit to show, and with what the scale adds to how far out it may be.

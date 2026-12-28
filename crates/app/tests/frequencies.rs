@@ -253,7 +253,7 @@ fn before_there_are_points_it_says_what_to_do() {
     let mut person = Person::at(LAPTOP_AT_200);
     open_sample(&mut person);
     person.click("Tools");
-    person.type_text("spectrum");
+    person.type_text("fourier");
     assert!(person.sees("Follow the object first."));
     person.press(Key::Enter);
     assert_eq!(person.session().in_hand(), None);

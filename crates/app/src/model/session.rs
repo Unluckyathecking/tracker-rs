@@ -15,6 +15,7 @@ mod kept;
 mod length;
 mod limits;
 mod line;
+mod moving;
 mod objects;
 mod picture;
 mod play;
@@ -147,6 +148,8 @@ pub struct Session {
     resizing: Option<f64>,
     /// A line drawn along something whose length is not yet given.
     draft: Option<(Point, Point)>,
+    /// The frame that it was drawn in.
+    draft_in: usize,
     /// Whether a new line was finished, so that what is typed is for it.
     draft_waits: bool,
     /// How far away that was, if the user has said so.
@@ -223,6 +226,7 @@ impl Session {
             found_nothing: false,
             resizing: None,
             draft: None,
+            draft_in: 0,
             draft_waits: false,
             asked: Distance::default(),
             length_text: String::new(),

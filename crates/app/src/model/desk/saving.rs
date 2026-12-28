@@ -1,7 +1,7 @@
 //! Saving the open clip, its table and its graph, and what may not have been saved.
 
 use super::{Desk, Job, LATER, Request, Saving, TOO_LATE, Version, name};
-use crate::model::Placed;
+use crate::model::{Placed, TableToSave};
 use std::path::PathBuf;
 use tracker_core::export::{FORMATS, Format, PICTURES, Picture, PictureFormat};
 use tracker_core::project::Project;
@@ -113,8 +113,8 @@ impl Desk {
 
     /// Ask where to save this picture of the graph.
     pub fn ask_where_to_put(&mut self, picture: Picture, format: &'static PictureFormat) {
-        self.asked_pictures += 1;
-        let number = self.asked_pictures;
+        self.asked_for += 1;
+        let number = self.asked_for;
         self.pictures.push((number, Box::new(picture)));
         self.request(Request::AskWhereToPutPicture(format, number));
     }
@@ -136,15 +136,40 @@ impl Desk {
         }
     }
 
+    /// Ask where to save a table that a tool made.
+    pub(super) fn ask_where_to_put_table(&mut self, what: &'static str, table: Box<TableToSave>) {
+        self.asked_for += 1;
+        let (number, format) = (self.asked_for, table.format);
+        self.tool_tables.push((number, table));
+        self.request(Request::AskWhereToPutToolTable(format, what, number));
+    }
+
+    /// Save the table with this number as the format that the name ends with, or else as the
+    /// usual one.
+    pub fn save_tool_table_to(&mut self, number: u64, to: PathBuf) {
+        let place = self.tool_tables.iter().position(|(n, _)| *n == number);
+        let table = place.map(|place| self.tool_tables.swap_remove(place).1);
+        self.forget_pictures();
+        if let Some(mut table) = table {
+            table.format = Format::of(&to).unwrap_or(&FORMATS[0]);
+            self.jobs.push(Job::SaveTable { table, to });
+            self.writing.push_back(None);
+        }
+    }
+
     /// There is one dialog at a time. Once it is answered, only those still to be asked
     /// about can get a name.
     fn forget_pictures(&mut self) {
         let requests = &self.requests;
         let is_to_ask = |number| {
-            let is_it = |request: &Request| matches!(request, Request::AskWhereToPutPicture(_, n) if *n == number);
+            let is_it = |request: &Request| {
+                matches!(request, Request::AskWhereToPutPicture(_, n)
+                    | Request::AskWhereToPutToolTable(_, _, n) if *n == number)
+            };
             requests.iter().any(is_it)
         };
         self.pictures.retain(|(number, _)| is_to_ask(*number));
+        self.tool_tables.retain(|(number, _)| is_to_ask(*number));
     }
 
     /// Nothing was written, and this is why. A question about unsaved work stays open.

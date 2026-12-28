@@ -19,9 +19,11 @@ mod length_line;
 mod lens;
 pub mod limits;
 mod lines;
+mod looker;
 mod looks;
 mod objects;
 mod on_graph;
+mod on_show;
 mod overlay;
 mod playing;
 mod plugin;
@@ -30,6 +32,7 @@ mod question;
 mod remarks;
 mod results;
 mod save_graph;
+mod scatter;
 mod screen;
 mod shown;
 mod signs;
@@ -52,20 +55,23 @@ mod widgets;
 mod zoom;
 
 // What a tool is, and all that tools may use from here besides `theme` and `limits`. Keep it small.
-pub use along::{Along, power as power_of};
+pub use along::{at_limits, choose_colour, choose_width, small_graph, small_graph_height};
 pub use asking::is_covered;
 pub use canvas::{Canvas, Grip};
 pub use chart::{is_clear_of_ends, number as number_on_axis, steps};
 pub use dots::points;
 pub use lines::dashed;
+pub use looker::Looker;
 pub use looks::colour as object_colour;
 pub use objects::short_name;
 pub use on_graph::GraphCanvas;
-pub use plugin::{CallBack, GraphLine, Plugin, Touch};
+pub use on_show::Along;
+pub use plugin::{CallBack, GraphLine, Pasted, Plugin, Touch};
 pub use remarks::{Headline, say};
 pub use results::unbroken;
+pub use scatter::{Placed, Scatter};
 pub use units::menu as unit_menu;
-pub use widgets::{fits, is_meant, main_button, main_button_if};
+pub use widgets::{fits, is_meant, main_button, main_button_if, seen};
 
 use crate::model::{Aim, Desk, Engine, Painted, Pictures, Session, Step, Tool};
 use dialogs::Dialog;
@@ -182,8 +188,8 @@ impl Window {
         let was_typing = ui.ctx().text_edit_focused();
         self.screen.watch_press(ui.ctx());
         keys::drop_held(ui.ctx());
+        self.take_pastes(ui);
         zoom::take_keys(ui.ctx(), &mut self.screen);
-        widgets::drop_long_pastes(ui);
         widgets::watch_clicks(ui.ctx());
         if theme::is_short(ui) {
             theme::tighten(ui);
@@ -302,6 +308,26 @@ impl Window {
         if let Some(wish) = wish {
             save_graph::grant(wish, ui.ctx(), &mut self.desk, &mut self.tools);
         }
+    }
+
+    /// Offer what is pasted to the tool in use, before any box takes it.
+    fn take_pastes(&mut self, ui: &Ui) {
+        let (is_typing, is_covered) = (
+            ui.ctx().text_edit_focused(),
+            self.dialog.is_some() || asking::is_covered(ui.ctx()),
+        );
+        let session = self.desk.session_mut().filter(|_| !is_covered);
+        let Some(session) = session.filter(|session| session.in_hand().is_some()) else {
+            widgets::keep_pastes(ui, widgets::is_short_paste);
+            return;
+        };
+        widgets::keep_pastes(ui, |text| {
+            match self.tools.paste(session, text, is_typing) {
+                Pasted::Usual => widgets::is_short_paste(text),
+                Pasted::ToBox => true,
+                Pasted::Taken => false,
+            }
+        });
     }
 
     fn take_files(&mut self, ui: &Ui) {

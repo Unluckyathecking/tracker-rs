@@ -46,6 +46,7 @@ pub(super) fn told_in(scale: Scale, from: Unit, into: Unit) -> Option<Scale> {
 #[derive(Clone, Copy, Debug)]
 pub struct LineBefore {
     draft: Option<(Point, Point)>,
+    drawn_in: usize,
     waits: bool,
     asked: Distance,
 }
@@ -62,6 +63,7 @@ impl Session {
     pub fn line_before(&self) -> LineBefore {
         LineBefore {
             draft: self.draft,
+            drawn_in: self.draft_in,
             waits: self.draft_waits,
             asked: self.asked,
         }
@@ -71,6 +73,7 @@ impl Session {
     /// again, or the one in use stays, or there is none.
     pub fn go_back_to(&mut self, before: LineBefore) {
         self.draft = before.draft;
+        self.draft_in = before.drawn_in;
         self.draft_waits = before.waits;
         self.asked = before.asked;
     }
@@ -93,6 +96,7 @@ impl Session {
         self.asked = Distance::default();
         self.draft_waits &= self.is_drafting();
         self.draft = Some((self.inside(a), self.inside(b)));
+        self.draft_in = self.frame;
         self.drew_own_line();
     }
 

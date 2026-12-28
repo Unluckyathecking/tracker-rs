@@ -1,6 +1,7 @@
 //! From marks in a video to motion in real units.
 
 mod bounces;
+mod camera;
 mod circle;
 mod distance;
 mod doubt;
@@ -176,11 +177,17 @@ impl Project {
     /// The motion of one of the project's objects. An error too if nothing tells its times.
     pub fn analyse(&self, object: &TrackedObject) -> Result<Analysis, CalibrationError> {
         self.has_times()?;
+        // This is the one place that knows of a moving camera. All else is worked out as if it
+        // had stood still.
+        if let Some(camera) = self.moving_camera() {
+            return camera::analyse(self, camera, object);
+        }
         let mapping = self.mapping()?;
         let used = runs::used(self, object, &mapping);
         let motions = runs::motions(self, object, &used.points);
         let rows = runs::rows(object, &used.points, &motions, &mapping);
-        let (weights, notes) = notes::notes(self, object, &used, &rows).into_iter().unzip();
+        let notes = notes::notes(self, object, &used, &rows);
+        let (weights, notes) = camera::left_in(self).into_iter().chain(notes).unzip();
         let is_still = still::hardly_moved(object, self.calibration.click_error());
         Ok(Analysis {
             doubts: is_still.then_some(Doubt::HardlyMoved).into_iter().collect(),

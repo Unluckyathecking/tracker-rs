@@ -292,7 +292,9 @@ impl Plugin for FitCircle {
     }
 
     fn why_not(&self, session: &Session) -> Option<String> {
-        Points::of(session).err()
+        session
+            .needs_still_camera()
+            .or_else(|| Points::of(session).err())
     }
 
     fn enter(&mut self, session: &mut Session) {

@@ -2,12 +2,12 @@
 //! keeps in the project, its columns, and its work in the background.
 
 use super::{Estimates, Session};
-use crate::model::{Answer, Job, Work};
+use crate::model::{Answer, Job, TableToSave, Work};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use std::collections::BTreeMap;
 use tracker_core::drawing::Drawing;
-use tracker_core::export;
+use tracker_core::export::{self, FORMATS, Origin};
 use tracker_core::notation;
 use tracker_core::table::{Cells, Column, Table};
 use tracker_core::trail::Trail;
@@ -32,6 +32,10 @@ pub(super) struct Tools {
     /// Whose work is being done in the background.
     working: Option<&'static str>,
     answers: Vec<(&'static str, Result<Answer, String>)>,
+    /// Who wants a table that is in a file.
+    wants_table: Option<&'static str>,
+    /// A table to ask a name for, and what it is of.
+    to_save: Option<(&'static str, Box<TableToSave>)>,
 }
 
 impl Session {
@@ -96,6 +100,30 @@ impl Session {
         done
     }
 
+    /// Save a table that a tool made, one whose rows are not those of the points. The user is
+    /// asked for a name. `what` goes into the one to begin with, after that of the clip.
+    pub fn save_tool_table(&mut self, what: &'static str, table: Table) {
+        // What a project says of these two is about points.
+        let origin = Origin {
+            scale: "Not used for this table".into(),
+            smoothing: "Not used for this table".into(),
+            ..Origin::of(self.project())
+        };
+        let format = &FORMATS[0];
+        self.tools.to_save = Some((
+            what,
+            Box::new(TableToSave {
+                format,
+                table,
+                origin,
+            }),
+        ));
+    }
+
+    pub(in crate::model) fn take_tool_table(&mut self) -> Option<(&'static str, Box<TableToSave>)> {
+        self.tools.to_save.take()
+    }
+
     /// The columns that the tools add, with an entry for each row of
     /// [`Self::analysis`].
     pub fn tool_columns(&self) -> &[Column] {
@@ -138,6 +166,17 @@ impl Session {
     pub fn table_text(&self) -> String {
         // Units and names come from the project. This stops them from running as formulas.
         export::csv(&self.table_to_save(), notation::now().style.decimal)
+    }
+
+    /// Let the user choose a file with a table in it. What is in it comes to
+    /// [`crate::tools::Plugin::hear`] as a [`TableFile`](crate::model::TableFile), in the
+    /// same way as work does. Nothing comes if no file is chosen.
+    pub fn ask_for_table(&mut self, key: &'static str) {
+        self.tools.wants_table = Some(key);
+    }
+
+    pub(in crate::model) fn take_wanted_table(&mut self) -> Option<&'static str> {
+        self.tools.wants_table.take()
     }
 
     /// Do slow work in the background. It takes the place of any that is still going.

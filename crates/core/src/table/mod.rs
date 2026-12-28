@@ -80,6 +80,9 @@ pub enum Tilt {
     Corrected,
     /// By marks on a ruler, which do not show a tilt to its side.
     AlongRuler,
+    /// The motion of the camera was taken out with fixed points. A rectangle may have
+    /// corrected its tilt too.
+    Steadied { is_level: bool },
 }
 
 /// What ± stands for, wherever it is explained.
@@ -94,6 +97,8 @@ pub(crate) fn beyond_spread(tilt: Tilt) -> String {
         Tilt::NotCorrected => "moved or was tilted",
         Tilt::Corrected => "moved",
         Tilt::AlongRuler => "moved or was turned to one side",
+        Tilt::Steadied { is_level: false } => "was carried along or was tilted",
+        Tilt::Steadied { is_level: true } => "was carried along",
     };
     format!(
         "It does not cover an object followed to the wrong place, a wrong length, or a camera \

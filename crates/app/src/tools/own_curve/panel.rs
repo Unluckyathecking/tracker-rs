@@ -6,9 +6,9 @@ use super::work::Answered;
 use super::{Asked, OwnCurve, words};
 use crate::model::{Graph, Session};
 use crate::ui::theme::is_short;
-use crate::ui::{Headline, fits, is_meant, say, unbroken};
+use crate::ui::{Headline, fits, is_meant, say, seen, unbroken};
 use eframe::egui::text::{CCursor, CCursorRange};
-use eframe::egui::{Button, FontId, Id, Key, Modifiers, Response, RichText, TextEdit, Ui};
+use eframe::egui::{Button, FontId, Id, Key, Modifiers, RichText, TextEdit, Ui};
 use tracker_core::analysis::Quantity;
 use tracker_core::notation;
 
@@ -389,15 +389,6 @@ impl OwnCurve {
         let part = part?.on(graph)?;
         Some(part).filter(|part| Some(*part) != Part::whole(graph))
     }
-}
-
-/// Bring what the keyboard comes to into sight, as not all of the panel fits in a small
-/// window.
-fn seen(response: Response) -> Response {
-    if response.gained_focus() {
-        response.scroll_to_me(None);
-    }
-    response
 }
 
 /// Put the cursor at what is wrong, and the keyboard too if that was in the box.

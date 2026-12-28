@@ -19,6 +19,7 @@ mod solve;
 use crate::geom::Measured;
 pub(crate) use again::Curve;
 use assumed::Assumed;
+pub(crate) use both::believable;
 pub use both::{Common, Neighbours, Pair, Straight, StraightDoubt, StraightError, straight};
 pub(crate) use equations::take_means_out;
 use equations::{Meeting, inverse};
@@ -232,7 +233,11 @@ pub(crate) fn fit_runs_from<R: AsRef<[Datum]>>(
     let cov = inverse(&meeting.normal()).ok_or(FitError::Undetermined)?;
     // The scatter about the curve sets the noise level, as for derivatives.
     let assumed = Assumed::new(&runs, &links, &meeting, &cov);
-    let scatter = Scatter::new(&runs, &meeting, &cov, points - unknown, assumed, &together);
+    let is_stated = assumed.is_none() && together.iter().any(|run| run.is_stated);
+    let mut scatter = Scatter::new(&runs, &meeting, &cov, points - unknown, assumed, &together);
+    if is_stated {
+        scatter = scatter.at_least_stated();
+    }
     let offsets = offset::offsets(model, &all, reference, &best, &scatter);
     let (best, change) = origin::moved(model, &best, first - start);
     let spread = |k| {
@@ -286,12 +291,16 @@ pub(crate) fn with_scatter<T>(
     let cov = DMatrix::identity(count, count);
     let links: Vec<f64> = together.iter().map(|run| run.link).collect();
     let mut assumed = Assumed::new(runs, &links, &meeting, &cov);
-    if together.iter().any(|run| run.is_stated) {
+    let is_stated = together.iter().any(|run| run.is_stated);
+    let is_separate = assumed.is_none();
+    if is_stated {
         assumed = assumed.map(Assumed::at_least_stated);
     }
-    ask(&Scatter::new(
-        runs, &meeting, &cov, freedom, assumed, together,
-    ))
+    let mut scatter = Scatter::new(runs, &meeting, &cov, freedom, assumed, together);
+    if is_stated && is_separate {
+        scatter = scatter.at_least_stated();
+    }
+    ask(&scatter)
 }
 
 /// The run that the curve goes through.

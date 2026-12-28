@@ -120,8 +120,8 @@ impl Plugin for UnitsAndNumbers {
     }
 
     fn search(&self) -> &'static str {
-        "settings kg g gram kilogram second ms minute degree radian mass time angle length format \
-         figures digits decimal comma point scientific notation power rounding metre cm mm"
+        "settings kg gram kilogram second ms minute degree radian mass time angle length format \
+         figures digits decimal comma point scientific power rounding metre cm mm"
     }
 
     fn is_setting(&self) -> bool {

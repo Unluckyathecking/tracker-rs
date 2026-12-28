@@ -99,7 +99,13 @@ fn upright(head: Head, (width, height): (usize, usize)) -> String {
         _ => "",
     };
     let matrix = colour_matrix(width, height);
-    format!("{turn}scale=out_color_matrix={matrix}:out_range=tv:flags={EXACT},format=yuv420p")
+    // By way of every pixel's colour, so that the half that is kept is read where a video has
+    // it. In a photo it is half a pixel further right, and a line of light would be at another
+    // place in each colour.
+    format!(
+        "{turn}scale=out_color_matrix={matrix}:out_range=tv:flags={EXACT},format=yuv444p,\
+         scale=out_h_chr_pos=0:flags={EXACT},format=yuv420p"
+    )
 }
 
 fn write(mut to: impl Write, files: &[PathBuf], start: usize, head: Head) -> io::Result<()> {

@@ -69,7 +69,7 @@ pub fn never_together(object: &str, other: &str) -> String {
 /// Why the movement of the camera cannot be taken out, if it cannot.
 pub fn no_camera(tilt: Tilt) -> Option<&'static str> {
     match tilt {
-        Tilt::NotCorrected => None,
+        Tilt::NotCorrected | Tilt::Steadied { .. } => None,
         Tilt::Corrected => Some(
             "The camera is corrected with a rectangle that was marked in one frame. Once the \
              camera moves, it no longer fits, so the movement cannot be taken out. Use a known \

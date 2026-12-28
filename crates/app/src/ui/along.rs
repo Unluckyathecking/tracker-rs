@@ -1,214 +1,158 @@
-//! How the numbers stand along an axis: in the unit that was chosen, with its decimal sign.
-//!
-//! What is drawn stays in the units that everything is worked out in. Only the numbers and the
-//! places of the lines follow the choice, so a click on a graph needs no turning back.
+//! What stands in the panel of a tool that reads the light along a line: a small graph to
+//! look at, and what can be chosen.
 
-use super::chart;
-use crate::model::tidy_unit;
-use egui_plot::{AxisHints, GridInput, GridMark, Plot};
-use std::ops::RangeInclusive;
-use tracker_core::notation::{self, Decimal, Turn, written};
+use super::Along;
+use super::theme::{is_short, is_small};
+use eframe::egui::{Color32, ComboBox, DragValue, Rangef, Ui, vec2};
+use egui_plot::{AxisHints, GridInput, GridMark, Plot, PlotResponse, PlotUi, Points};
+use std::cell::RefCell;
+use tracker_core::light::Channel;
+use tracker_core::notation::{number, written};
 
-#[derive(Clone, Debug, PartialEq)]
-pub struct Along {
-    turn: Turn,
-    /// The numbers are in units of this power of ten, as nobody can read `0.0000098`.
-    tens: i32,
+/// Numbers at steps of 1, 2 or 5, two to five of them. Steps of ten alone can leave one
+/// number on a graph this narrow.
+fn marks(input: GridInput) -> Vec<GridMark> {
+    let (from, to) = input.bounds;
+    let least = (to - from) / 4.0;
+    if !(least.is_finite() && least > 0.0) {
+        return Vec::new();
+    }
+    let ten = 10.0_f64.powf(least.log10().floor());
+    let round = [1.0, 2.0, 5.0, 10.0].map(|part| part * ten);
+    let step_size = round.into_iter().find(|step| *step >= least);
+    let step_size = step_size.unwrap_or(10.0 * ten);
+    let first = (from / step_size).ceil();
+    let values = (0..=4).map(|k| (first + f64::from(k)) * step_size);
+    let values = values.filter(|value| *value <= to);
+    values.map(|value| GridMark { value, step_size }).collect()
 }
 
-impl Along {
-    /// For an axis in this unit that reaches as far as `largest`.
-    pub fn new(unit: &str, largest: f64) -> Self {
-        let turn = notation::now().units.turn(unit);
-        let tens = match turn.is_none() {
-            true => 0,
-            false => power(turn.value(largest).abs()),
-        };
-        Self { turn, tens }
-    }
+/// `across` and `up` name the axes. The numbers along the bottom are as they were chosen.
+pub fn small_graph(
+    ui: &mut Ui,
+    id: &str,
+    height: f32,
+    ((name, across), up): ((&str, Along), &str),
+    draw: impl FnOnce(&mut PlotUi<'_>),
+) -> PlotResponse<()> {
+    let light = Along::new("", 0.0);
+    Plot::new(id)
+        .height(height)
+        .custom_x_axes(vec![
+            across
+                .clone()
+                .on(AxisHints::new_x())
+                .label(across.label(name))
+                .label_spacing(Rangef::new(16.0, 32.0)),
+        ])
+        .x_grid_spacer(move |seen| across.marks(seen, marks))
+        .custom_y_axes(vec![light.on(AxisHints::new_y()).label(up)])
+        .allow_zoom(false)
+        .allow_drag(false)
+        .allow_scroll(false)
+        .allow_boxed_zoom(false)
+        .allow_double_click_reset(false)
+        .allow_axis_zoom_drag(false)
+        .show_crosshair(false)
+        .set_margin_fraction(vec2(0.03, 0.09))
+        .label_formatter(|_| None)
+        .show(ui, draw)
+}
 
-    /// For an axis of seconds.
-    pub fn time() -> Self {
-        Self {
-            turn: notation::now().units.turn("s"),
-            tens: 0,
-        }
-    }
+/// Where the camera could show no more, or no less.
+pub fn at_limits(plot: &mut PlotUi<'_>, points: Vec<[f64; 2]>, colour: Color32) {
+    plot.points(Points::new("", points).radius(2.5).color(colour));
+}
 
-    /// Such as `m ms⁻¹`, or `10⁻⁶ m ms⁻²`.
-    pub fn unit(&self) -> String {
-        match self.tens {
-            0 => self.turn.unit.clone(),
-            tens => tidy_unit(&format!("10^{tens} {}", self.turn.unit)),
-        }
-    }
-
-    /// Such as `Time (s)`.
-    pub fn label(&self, name: &str) -> String {
-        format!("{name} ({})", self.unit())
-    }
-
-    /// This value in the unit on show.
-    pub fn shown(&self, value: f64) -> f64 {
-        match self.tens {
-            0 => self.turn.value(value),
-            tens => self.turn.value(value) / 10f64.powi(tens),
-        }
-    }
-
-    /// What a number in the unit on show stands for.
-    pub fn back(&self, shown: f64) -> f64 {
-        match self.tens {
-            0 => self.turn.back(shown),
-            tens => self.turn.back(shown * 10f64.powi(tens)),
-        }
-    }
-
-    /// The number for a line, with as many decimals as the step between lines needs.
-    pub fn number(&self, value: f64, step: f64) -> String {
-        chart::number(self.shown(value), self.shown(step))
-    }
-
-    /// The same line in the unit on show, for who writes the number.
-    pub fn mark(&self, mark: GridMark) -> GridMark {
-        GridMark {
-            value: self.shown(mark.value),
-            step_size: self.shown(mark.step_size),
-        }
-    }
-
-    /// Steps between the lines that are round in the unit on show.
-    pub fn steps(&self, least: f64) -> [f64; 3] {
-        chart::steps(self.shown(least)).map(|step| self.back(step))
-    }
-
-    /// What is seen of an axis, in the unit on show.
-    pub fn seen(&self, seen: GridInput) -> GridInput {
-        GridInput {
-            bounds: (self.shown(seen.bounds.0), self.shown(seen.bounds.1)),
-            base_step_size: self.shown(seen.base_step_size),
-        }
-    }
-
-    /// The lines that `marks` finds, as if the graph were drawn in the unit on show.
-    pub fn marks(
-        &self,
-        seen: GridInput,
-        marks: impl FnOnce(GridInput) -> Vec<GridMark>,
-    ) -> Vec<GridMark> {
-        let marks = marks(self.seen(seen));
-        let back = |mark: GridMark| GridMark {
-            value: self.back(mark.value),
-            step_size: self.back(mark.step_size),
-        };
-        marks.into_iter().map(back).collect()
-    }
-
-    /// The end of an axis for a box to type in, with as many decimals, or with all that it has.
-    pub fn end(&self, end: f64, places: Option<usize>) -> String {
-        let shown = self.shown(end);
-        written(&match places {
-            Some(places) => format!("{shown:.places$}"),
-            None if self.turn.is_none() => end.to_string(),
-            // Without what is left over from turning it.
-            None => {
-                let short: f64 = format!("{shown:.11e}").parse().unwrap_or(shown);
-                short.to_string()
-            }
-        })
-    }
-
-    /// Whether the usual numbers of a graph are right as they are.
-    fn is_usual(&self) -> bool {
-        self.turn.is_none() && notation::now().style.decimal == Decimal::Point
-    }
-
-    /// For the axis of a small graph that has the usual numbers.
-    pub fn on<'a>(self, axis: AxisHints<'a>) -> AxisHints<'a> {
-        if self.is_usual() {
-            return axis;
-        }
-        axis.formatter(move |mark: GridMark, _: &RangeInclusive<f64>| {
-            self.number(mark.value, mark.step_size)
-        })
-    }
-
-    /// For a small graph with the usual lines and numbers on both of its axes.
-    pub fn small<'a>(plot: Plot<'a>, across: (&str, Self), up: (&str, Self)) -> Plot<'a> {
-        let plot = plot
-            .x_axis_label(across.1.label(across.0))
-            .y_axis_label(up.1.label(up.0));
-        if across.1.is_usual() && up.1.is_usual() {
-            return plot;
-        }
-        let (on_x, on_y) = (across.1, up.1);
-        let (lines_x, lines_y) = (on_x.clone(), on_y.clone());
-        plot.x_axis_formatter(move |mark, _| on_x.number(mark.value, mark.step_size))
-            .y_axis_formatter(move |mark, _| on_y.number(mark.value, mark.step_size))
-            .x_grid_spacer(egui_plot::uniform_grid_spacer(move |seen| {
-                lines_x.steps(2.5 * seen.base_step_size)
-            }))
-            .y_grid_spacer(egui_plot::uniform_grid_spacer(move |seen| {
-                lines_y.steps(2.5 * seen.base_step_size)
-            }))
+/// How high it may be, for the rest to have room.
+pub fn small_graph_height(ui: &Ui) -> f32 {
+    if is_small(ui) {
+        110.0
+    } else if is_short(ui) {
+        130.0
+    } else {
+        210.0
     }
 }
 
-/// None for numbers that are short as they are.
-pub fn power(largest: f64) -> i32 {
-    if largest == 0.0 || !largest.is_finite() || (1e-2..1e5).contains(&largest) {
-        return 0;
-    }
-    let power = 3 * (largest.log10() / 3.0).floor() as i32;
-    // Beyond this the power itself is no number any more.
-    power.clamp(-300, 300)
+/// Which colour to look at. Returns another, if one was chosen.
+pub fn choose_colour(ui: &mut Ui, id: &str, colour: Channel) -> Option<Channel> {
+    let mut chosen = colour;
+    ui.horizontal(|ui| {
+        ui.label("Look at");
+        let menu = ComboBox::from_id_salt(id)
+            .selected_text(colour.name())
+            .show_ui(ui, |ui| {
+                for colour in Channel::ALL {
+                    ui.selectable_value(&mut chosen, colour, colour.name());
+                }
+            });
+        menu.response.accessible_name("Colour to look at");
+    });
+    (chosen != colour).then_some(chosen)
+}
+
+/// How far to average across a line. Returns another width, or what to say about what was
+/// typed, and whether that is the end of the change: a drag is one step to undo, however long
+/// it is.
+pub fn choose_width(ui: &mut Ui, now: f64, widest: f64) -> (Result<Option<f64>, String>, bool) {
+    let mut width = now;
+    let typed = RefCell::new(None);
+    let field = ui.horizontal(|ui| {
+        let label = ui.label("Average over");
+        let field = DragValue::new(&mut width)
+            .range(1.0..=widest)
+            .speed(0.2)
+            .max_decimals(1)
+            .update_while_editing(false)
+            .custom_formatter(|width, places| {
+                written(&eframe::emath::format_with_decimals_in_range(width, places))
+            })
+            .custom_parser(|text| {
+                let read = number(text);
+                typed.replace(Some(read.clone()));
+                read.ok()
+            })
+            .suffix(" pixels across");
+        ui.add(field).labelled_by(label.id)
+    });
+    let field = field.inner;
+    let is_new = width != now;
+    let is_done = field.drag_stopped() || (is_new && !field.dragged());
+    let width = match typed.take() {
+        Some(Err(why)) => Err(why),
+        // Even if it is as it was, what was said about another one is over.
+        Some(Ok(_)) => Ok(Some(width)),
+        None => Ok(is_new.then_some(width)),
+    };
+    (width, is_done)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use tracker_core::notation::{Notation, Style, Time, Units, within};
-
-    fn with<T>(time: Time, decimal: Decimal, work: impl FnOnce() -> T) -> T {
-        let units = Units {
-            time,
-            ..Units::default()
-        };
-        let style = Style::with(decimal);
-        within(Notation { units, style }, work)
-    }
 
     #[test]
-    fn without_a_choice_an_axis_is_as_it_was() {
-        let time = Along::time();
-        assert_eq!(time.label("Time"), "Time (s)");
-        for least in [0.013, 0.2, 7.0] {
-            assert_eq!(time.steps(least), chart::steps(least));
+    fn a_graph_of_any_width_has_numbers_to_read() {
+        for k in 1..400 {
+            let to = 1e-4 * 1.05_f64.powi(k);
+            let bounds = (-0.03 * to, 1.03 * to);
+            let base_step_size = 1.0;
+            let marks = marks(GridInput {
+                bounds,
+                base_step_size,
+            });
+            assert!((2..=5).contains(&marks.len()), "{} for {to}", marks.len());
+            assert!(marks[0].value.abs() < 1e-12 && marks[1].value <= bounds.1);
         }
-        assert_eq!(Along::new("m s⁻²", 1e-9).unit(), "m s⁻²");
-        assert_eq!(time.number(1.25, 0.05), "1.25");
-    }
-
-    #[test]
-    fn lines_are_round_in_the_unit_on_show() {
-        with(Time::Minutes, Decimal::Comma, || {
-            let time = Along::time();
-            assert_eq!(time.label("Time"), "Time (min)");
-            let [step, ..] = time.steps(5.0);
-            assert!((step - 6.0).abs() < 1e-9, "a tenth of a minute, not {step}");
-            assert_eq!(time.number(90.0, step), "1,5");
-        });
-    }
-
-    #[test]
-    fn tiny_numbers_have_their_power_of_ten_in_the_unit() {
-        with(Time::Milliseconds, Decimal::Point, || {
-            let up = Along::new("m s⁻²", 9.81);
-            assert_eq!(up.unit(), "10⁻⁶ m ms⁻²");
-            assert_eq!(up.number(-7.5, 0.5), "−7.5");
-            let [step, ..] = up.steps(1.2);
-            assert!((step - 2.0).abs() < 1e-9);
-            assert_eq!(Along::time().number(0.25, 0.05), "250");
-        });
+        let bounds = (1.0, 1.0);
+        let base_step_size = 1.0;
+        assert!(
+            marks(GridInput {
+                bounds,
+                base_step_size
+            })
+            .is_empty()
+        );
     }
 }

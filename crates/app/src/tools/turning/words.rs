@@ -115,7 +115,9 @@ pub fn about(session: &Session, about: About, is_followed: bool) -> Vec<String> 
         About::Object { .. } => "finding the other object",
     };
     let camera = match session.analysis().coverage().tilt {
-        Tilt::NotCorrected => "a camera that did not face the turning squarely",
+        Tilt::NotCorrected | Tilt::Steadied { .. } => {
+            "a camera that did not face the turning squarely"
+        }
         Tilt::Corrected => "turning that is not in the plane of the rectangle",
         Tilt::AlongRuler => "a camera turned to one side of the ruler",
     };

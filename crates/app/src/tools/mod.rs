@@ -122,11 +122,14 @@ mod gaps;
 mod gradient;
 mod guide;
 mod own_curve;
+mod own_data;
 mod predict;
 mod protractor;
 mod relative;
 mod repeats;
+mod spectrum;
 mod statistics;
+mod steady_camera;
 mod table;
 mod tape;
 mod trails;
@@ -134,7 +137,7 @@ mod travelled;
 mod turning;
 mod units_and_numbers;
 
-pub use crate::ui::{Canvas, GraphCanvas, GraphLine, Grip, Plugin, Touch, dashed};
+pub use crate::ui::{Canvas, GraphCanvas, GraphLine, Grip, Pasted, Plugin, Touch, dashed};
 
 /// Every tool, new for each clip. The window sorts them by name.
 pub fn all() -> Vec<Box<dyn Plugin>> {
@@ -161,10 +164,13 @@ pub fn all() -> Vec<Box<dyn Plugin>> {
         Box::<predict::Predict>::default(),
         Box::<guide::Guided>::default(),
         Box::<own_curve::OwnCurve>::default(),
+        Box::<own_data::OwnData>::default(),
         Box::<protractor::Protractor>::default(),
         Box::<relative::RelativeMotion>::default(),
         Box::<repeats::RepeatRuns>::default(),
+        Box::<spectrum::SpectrumTool>::default(),
         Box::<statistics::Statistics>::default(),
+        Box::<steady_camera::SteadyCamera>::default(),
         Box::<table::DataTable>::default(),
         Box::<tape::TapeMeasure>::default(),
         Box::<trails::Trails>::default(),

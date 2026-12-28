@@ -42,6 +42,17 @@ pub struct GraphLine {
     pub points: Vec<[f64; 2]>,
 }
 
+/// What becomes of something that is pasted.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Pasted {
+    /// The box that has the keyboard takes it, unless it is too long for most.
+    Usual,
+    /// That box takes it however long it is.
+    ToBox,
+    /// The tool has dealt with it, and no box gets it.
+    Taken,
+}
+
 /// A button beside what to do next that takes a tool up again.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct CallBack {
@@ -112,6 +123,12 @@ pub trait Plugin {
     }
 
     fn touch(&mut self, _session: &mut Session, _touch: Touch) {}
+
+    /// Something is pasted while the tool is in use. `is_typing` says whether any box has the
+    /// keyboard, which may not be one of its own.
+    fn paste(&mut self, _session: &mut Session, _text: &str, _is_typing: bool) -> Pasted {
+        Pasted::Usual
+    }
 
     /// Draw on the video. Every tool is asked to, in use or not; see
     /// [`Canvas::is_active`].

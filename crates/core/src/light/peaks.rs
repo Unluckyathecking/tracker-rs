@@ -25,6 +25,30 @@ pub enum Channel {
     Blue,
 }
 
+impl Channel {
+    pub const ALL: [Self; 4] = [Self::Overall, Self::Red, Self::Green, Self::Blue];
+
+    /// As in a menu.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Overall => "All colours",
+            Self::Red => "Red",
+            Self::Green => "Green",
+            Self::Blue => "Blue",
+        }
+    }
+
+    /// As on the axis of a graph.
+    pub fn quantity(self) -> &'static str {
+        match self {
+            Self::Overall => "Brightness",
+            Self::Red => "Brightness of red",
+            Self::Green => "Brightness of green",
+            Self::Blue => "Brightness of blue",
+        }
+    }
+}
+
 impl Light {
     pub fn of(self, channel: Channel) -> f64 {
         match channel {
@@ -55,6 +79,21 @@ pub struct Peaks {
     pub peaks: Vec<Peak>,
     /// Things to know before trusting the numbers.
     pub notes: Vec<String>,
+}
+
+/// Points of a line in which peaks are looked for. The time that takes can grow with the
+/// square of them, and this is the diagonal of a 4K picture.
+const MOST_POINTS: usize = 4500;
+
+/// As [`peaks`], for somebody who waits for it. Of a very long line it only says that.
+pub fn peaks_unless_long(profile: &Profile, channel: Channel) -> Peaks {
+    if profile.points.len() <= MOST_POINTS {
+        return peaks(profile, channel);
+    }
+    Peaks {
+        peaks: Vec::new(),
+        notes: vec!["The line is too long to look for peaks. Draw it shorter.".into()],
+    }
 }
 
 /// Half the full width at half height, for a bell curve of unit spread.

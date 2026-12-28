@@ -1,5 +1,7 @@
 //! Wavelengths of well-known lamps, for setting a scale.
 
+use crate::geom::Measured;
+
 /// A bright line of a common lamp.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct LampLine {
@@ -50,4 +52,26 @@ pub const LAMP_LINES: [LampLine; 28] = [
     line("Mercury", 546.07),
     line("Mercury", 576.96),
     line("Mercury", 579.07),
+];
+
+/// Two lines of a lamp so close together that a simple spectroscope shows them as one.
+/// Which of them is brighter depends on the lamp, so their middle has an uncertainty: a
+/// third of the way to either covers one being up to twice as bright as the other.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct LampPair {
+    pub element: &'static str,
+    pub wavelength: Measured,
+}
+
+const fn pair(element: &'static str, a: f64, b: f64) -> LampPair {
+    LampPair {
+        element,
+        wavelength: Measured::new((a + b) / 2.0, (b - a) / 6.0),
+    }
+}
+
+/// Made from [`LAMP_LINES`].
+pub const LAMP_PAIRS: [LampPair; 2] = [
+    pair("Sodium", 589.00, 589.59),
+    pair("Mercury", 576.96, 579.07),
 ];

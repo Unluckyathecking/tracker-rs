@@ -1,7 +1,7 @@
 //! What the user should know before trusting the numbers.
 
 use super::runs::{ENOUGH, Point, Used, in_hundredths, is_wanted};
-use super::{Analysis, Quantity, Row, repeats};
+use super::{Analysis, Quantity, Row, camera, repeats};
 use crate::calibration::Scale;
 use crate::measure::Ruler;
 use crate::notation::written;
@@ -130,12 +130,13 @@ impl Project {
         ]
         .into_iter()
         .flatten()
+        .chain(camera::notes_for_all(self))
         .collect()
     }
 }
 
 /// `1 frame` or `2 frames`.
-fn counted(n: usize, thing: &str) -> String {
+pub(super) fn counted(n: usize, thing: &str) -> String {
     let s = if n == 1 { "" } else { "s" };
     format!("{n} {thing}{s}")
 }

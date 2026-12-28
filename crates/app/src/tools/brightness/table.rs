@@ -2,10 +2,10 @@
 
 use super::follow::Readings;
 use super::fringes::Seen;
-use super::model::{EXPOSURE, MEANING, Marks, Patch, time};
+use super::model::{EXPOSURE, Marks, Patch, time};
 use crate::model::Session;
 use std::fmt::Write;
-use tracker_core::light::{Channel, Light, Reading};
+use tracker_core::light::{Channel, Light, MEANING, Reading};
 use tracker_core::notation::{self, written};
 use tracker_core::table::{Column, Value};
 

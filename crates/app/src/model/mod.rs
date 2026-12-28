@@ -4,6 +4,7 @@
 //! version for the browser can share it. Work of that kind is asked for with a
 //! [`Job`] and its results come back as [`News`].
 
+mod axis;
 mod changed;
 mod colour;
 mod desk;
@@ -23,6 +24,7 @@ pub(crate) mod testing;
 mod words;
 mod work;
 
+pub use axis::{Axis, in_words, power_of, unit_of_powers};
 pub use changed::Edition;
 pub use colour::{Shown, for_screen};
 pub use desk::{Busy, Desk, Leaving, Request};
@@ -47,7 +49,7 @@ pub use words::{
     advice, curve_hint, curve_name, equation, main_parameter, parameters, tidy_unit, told,
     told_angle, told_as_typed, told_up,
 };
-pub use work::{Answer, Work};
+pub use work::{Answer, TableFile, Work};
 
 use std::path::Path;
 

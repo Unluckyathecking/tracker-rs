@@ -454,6 +454,9 @@ fn graphs_under_one_another_follow_together() {
         notation::set(Notation::default());
         let mut person = Person::at(size);
         graph_the_sample(&mut person);
+        // The clock shows the time of the picture, which comes a little after the tracking.
+        let is_there = |person: &Person<'_>| person.window.state().is_up_to_date();
+        person.wait("the last picture", is_there);
         person.click("What to draw");
         person.click("Add a graph below");
         let usual = texts(&person);

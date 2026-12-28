@@ -1,17 +1,14 @@
 //! What stands beside the video: what to draw, and what was read.
 
 use super::fringes::{Seen, Spacing};
-use super::model::{
-    COLOURS, EXPOSURE, Item, MEANING, Marks, Patch, Shape, Strip, colour_name, widest,
-};
+use super::model::{EXPOSURE, Item, Marks, Patch, Shape, Strip, widest};
 use super::{Brightness, Draw, graph, must_wait, table};
 use crate::model::{Session, told};
-use crate::ui::theme::{is_short, is_small};
-use crate::ui::{is_meant, main_button, say};
-use eframe::egui::{ComboBox, DragValue, Grid, ProgressBar, RichText, Ui};
-use std::cell::RefCell;
-use tracker_core::light::{Channel, Reading};
-use tracker_core::notation::{number, written};
+use crate::ui::theme::is_small;
+use crate::ui::{choose_colour, choose_width, is_meant, main_button, say, small_graph_height};
+use eframe::egui::{Grid, ProgressBar, RichText, Ui};
+use tracker_core::light::{Channel, MEANING, Reading};
+use tracker_core::notation::written;
 
 /// A line at an angle to the fringes crosses them further apart than they are.
 const ACROSS: &str = "Draw the line straight across the fringes. At an angle, the distance reads \
@@ -27,16 +24,6 @@ const COVERS: &str = "± allows for noise in the picture and for small errors in
 
 const COVERS_PIXELS: &str = "No scale is set, so distances are in pixels. ± allows for noise in \
     the picture. It does not cover a line at an angle or fading fringes.";
-
-fn height(ui: &Ui) -> f32 {
-    if is_small(ui) {
-        110.0
-    } else if is_short(ui) {
-        130.0
-    } else {
-        210.0
-    }
-}
 
 impl Brightness {
     pub(super) fn show(&mut self, ui: &mut Ui, session: &mut Session) {
@@ -116,26 +103,14 @@ impl Brightness {
     }
 
     fn colour(&mut self, ui: &mut Ui, session: &mut Session, colour: Channel) {
-        let mut chosen = colour;
-        ui.horizontal(|ui| {
-            ui.label("Look at");
-            let menu = ComboBox::from_id_salt("colour of brightness")
-                .selected_text(colour_name(colour))
-                .show_ui(ui, |ui| {
-                    for colour in COLOURS {
-                        ui.selectable_value(&mut chosen, colour, colour_name(colour));
-                    }
-                });
-            menu.response.accessible_name("Colour to look at");
-        });
-        if chosen != colour {
+        if let Some(chosen) = choose_colour(ui, "colour of brightness", colour) {
             self.problem = Marks::look_at(session, chosen).err();
         }
     }
 
     fn of_line(&mut self, ui: &mut Ui, session: &mut Session, line: Strip, colour: Channel) {
         let name = line.item().name();
-        match self.looker.of(line.number) {
+        match self.seen(line.number) {
             None if self.is_blank => {
                 let why = "This frame of the video could not be read, so it has no brightness.";
                 say(ui, why, true);
@@ -148,7 +123,7 @@ impl Brightness {
             }
             Some((_, Ok(seen))) => {
                 spacing(ui, seen);
-                graph::along(ui, &name, seen, colour, height(ui));
+                graph::along(ui, &name, seen, colour, small_graph_height(ui));
                 // The first says what brightness is, and stands below.
                 for note in seen.profile.notes.iter().skip(1) {
                     say(ui, note, true);
@@ -163,7 +138,7 @@ impl Brightness {
         }
         self.colour(ui, session, colour);
         self.width(ui, session, line);
-        if let Some((_, Ok(seen))) = self.looker.of(line.number) {
+        if let Some((_, Ok(seen))) = self.seen(line.number) {
             peaks(ui, seen);
             if ui.button("Copy numbers").clicked() {
                 ui.ctx().copy_text(table::copy_line(seen));
@@ -179,37 +154,15 @@ impl Brightness {
     }
 
     fn width(&mut self, ui: &mut Ui, session: &mut Session, line: Strip) {
-        let mut width = line.width;
-        let typed = RefCell::new(None);
-        let field = ui
-            .horizontal(|ui| {
-                let label = ui.label("Average over");
-                let field = DragValue::new(&mut width)
-                    .range(1.0..=widest(session))
-                    .speed(0.2)
-                    .max_decimals(1)
-                    .update_while_editing(false)
-                    .custom_formatter(|width, places| {
-                        written(&eframe::emath::format_with_decimals_in_range(width, places))
-                    })
-                    .custom_parser(|text| {
-                        let read = number(text);
-                        typed.replace(Some(read.clone().err()));
-                        read.ok()
-                    })
-                    .suffix(" pixels across");
-                ui.add(field).labelled_by(label.id)
-            })
-            .inner;
-        if let Some(wrong) = typed.take() {
-            self.problem = wrong;
+        let (width, is_done) = choose_width(ui, line.width, widest(session));
+        match width {
+            Err(why) => self.problem = Some(why),
+            Ok(None) => {}
+            Ok(Some(width)) => {
+                self.problem = Marks::widen(session, line, width).err();
+            }
         }
-        let is_new = width != line.width;
-        if is_new {
-            self.problem = Marks::widen(session, line, width).err();
-        }
-        // A drag is one step to undo, however long it is.
-        if field.drag_stopped() || (is_new && !field.dragged()) {
+        if is_done {
             session.settle();
         }
     }
@@ -228,7 +181,14 @@ impl Brightness {
         self.reading(ui, session, marks);
         if !readings.is_empty() {
             let name = region.item().name();
-            let clicked = graph::over_time(ui, session, &name, &readings, colour, height(ui));
+            let clicked = graph::over_time(
+                ui,
+                session,
+                &name,
+                &readings,
+                colour,
+                small_graph_height(ui),
+            );
             if let Some(frame) = clicked {
                 session.pause();
                 session.show(frame);

@@ -101,6 +101,9 @@ pub(super) fn check(project: &Project) -> Result<(), String> {
         "Its scale or axes are impossible.",
     )?;
     check_notes(&project.notes, clip)?;
+    if let Some(camera) = &project.camera {
+        super::moving::check(camera, clip)?;
+    }
     room::check(&project.tools)?;
     need(project.objects.len() <= MOST_OBJECTS, TOO_MANY)?;
     project
@@ -161,7 +164,7 @@ pub(crate) fn cleaned(text: &str) -> String {
 /// Some that cannot be seen are part of how people write, and stay. Persian, Hindi
 /// and emoji need joiners, brackets in Arabic and Hebrew need a mark beside them,
 /// and the flag of Scotland is spelled in invisible letters.
-fn is_unseen(c: char) -> bool {
+pub fn is_unseen(c: char) -> bool {
     c.is_control()
         || matches!(
             c,
@@ -271,7 +274,7 @@ fn is_sound_block(block: &Block, clip: &Clip) -> bool {
         && [x, y].iter().all(|half| (0.0..=across).contains(half))
 }
 
-fn is_sound(mark: &Mark, clip: &Clip) -> bool {
+pub(super) fn is_sound(mark: &Mark, clip: &Clip) -> bool {
     // An uncertainty as large as the picture says nothing.
     let across = (clip.width as f64).hypot(clip.height as f64);
     let variances = 0.0..=across * across;

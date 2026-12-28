@@ -1,10 +1,10 @@
 //! The graph, and what to draw on it.
 
-use super::along::Along;
 use super::dots::{Others, band, nearest_other, points};
 use super::limits;
 use super::lines;
 use super::on_graph::is_pointing;
+use super::on_show::Along;
 use super::results;
 use super::save_graph::{self, Wish};
 use super::screen::Screen;
