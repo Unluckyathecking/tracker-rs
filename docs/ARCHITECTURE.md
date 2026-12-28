@@ -36,7 +36,7 @@ Each module may use those above it in this table, and none below it.
 | `bodies` | Centre of mass, collisions, turning, the length of a path and vectors |
 | `stats` | Statistics, averages of runs, gradients, areas and calculated columns |
 | `fit` | The standard curves, with an uncertainty on each number, and the straight line for one quantity against another, where both are uncertain |
-| `custom` | Fits a curve that a person types |
+| `custom` | Fits a curve that a person types, also to pairs with a ± along both axes |
 | `predict` | The motion that a person's own formulas give, and how far it is from the points |
 | `spectrum` | The frequencies in a quantity |
 | `light` | How bright parts of a picture are, and spectra |
@@ -48,6 +48,7 @@ Each module may use those above it in this table, and none below it.
 | `measure` | Lengths, angles and circles on a calibrated picture |
 | `follow` | Follows an object through a video and records it in the project |
 | `table` | Columns of results, with units and rounding |
+| `sheet` | Reads a table that was typed, pasted or exported by another program |
 | `analysis` | The motion of one object of a project: its rows, notes, doubts, fits and table |
 | `practicals` | School practicals: what to do at each step, and the result with its uncertainty. `momentum` has two objects and no curve, and uses `bodies` |
 | `export` | A table or graph as text, a workbook or a picture |
