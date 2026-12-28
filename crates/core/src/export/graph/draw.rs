@@ -12,6 +12,8 @@ use std::fmt::Write;
 
 pub(super) const WIDTH: f64 = 800.0;
 const PLOT_HEIGHT: f64 = 440.0;
+/// Of each of several graphs under one another.
+const STACKED: f64 = 270.0;
 const MARGIN: f64 = 18.0;
 const TITLE: f64 = 20.0;
 const HEADING: f64 = 18.0;
@@ -32,91 +34,63 @@ pub(super) struct Drawing {
 }
 
 pub(super) fn drawing(picture: &Picture) -> Result<Drawing, GraphError> {
-    drawn(&picture.shown())
-}
-
-fn drawn(picture: &Picture) -> Result<Drawing, GraphError> {
-    let style = picture.notation.style;
-    let points = || picture.sets.iter().flat_map(|set| &set.points);
-    let curve = picture.curve.as_ref().map_or(&[][..], |c| &c.points);
-    // A tool may have no value for some of the times.
-    let lines = || picture.lines.iter().flat_map(NamedLine::pieces).flatten();
-    let ends = extent(points().map(|p| p.y), curve.iter().map(|c| c.1));
-    let (low, high) = with_room(ends, lines().map(|at| at[1]));
-    let y = match picture.limits[1] {
-        Some(ends) => Axis::between(ends, style, |_| true),
-        None => Axis::new(low, high, style, |_| true),
-    };
-    let y = y.ok_or(GraphError::ImpossibleSize)?;
-    let left = MARGIN + 1.5 * HEADING + widest(&y.ticks) + 12.0;
+    let picture = &*picture.shown();
+    let graphs: Vec<&Picture> = [picture].into_iter().chain(&picture.under).collect();
+    let last = graphs.len() - 1;
+    let ups = graphs.iter().map(|graph| up_the_side(graph));
+    let ups = ups.collect::<Result<Vec<Axis>, _>>()?;
+    let widest = ups.iter().map(|y| widest(&y.ticks)).fold(0.0, f64::max);
+    let left = MARGIN + 1.5 * HEADING + widest + 12.0;
     let right = WIDTH - 2.0 * MARGIN;
-
-    let ends = extent(points().map(|p| p.x), curve.iter().map(|c| c.0));
-    let (low, high) = with_room(ends, lines().map(|at| at[0]));
-    let room = right - left;
-    let fit = |t: &[Tick]| 1.3 * widest(t) * (t.len() - 1) as f64 <= room;
-    let x = match picture.limits[0] {
-        Some(ends) => Axis::between(ends, style, fit),
-        None => Axis::new(low, high, style, fit),
-    };
-    let x = x.ok_or(GraphError::ImpossibleSize)?;
-    let seen_only;
-    let picture = match picture.limits {
-        [None, None] => picture,
-        _ => {
-            seen_only = picture.in_view(&x, &y);
-            &seen_only
-        }
-    };
-    let points = || picture.sets.iter().flat_map(|set| &set.points);
-
-    // One that is nowhere on the graph has no place in the key either.
-    let lines = picture.lines.iter();
-    let lines = lines.map(|line| (line.name.as_str(), seen(line, &x, &y)));
-    let lines: Vec<(&str, Parts)> = lines.filter(|(_, parts)| !parts.is_empty()).collect();
-    let names: Vec<&str> = lines.iter().map(|(name, _)| *name).collect();
+    let x = along_the_bottom(&graphs, right - left)?;
 
     let mut body = String::new();
-    let top = header(&mut body, picture, &names);
-    let frame = Frame {
-        left,
-        right,
-        top,
-        bottom: top + PLOT_HEIGHT,
-        x,
-        y,
-    };
-    if let Some(part) = &picture.part {
-        frame.shade(&mut body, part);
-    }
-    frame.draw_axes(&mut body, picture);
-    let size = frame.mark_size(points().count() / picture.sets.len().max(1));
-    if let Some(part) = &picture.part {
-        frame.draw_ends(&mut body, part);
-    }
-    for set in &picture.sets {
-        frame.draw_points(&mut body, set, size);
-    }
-    if picture.limits == [None; 2] {
-        frame.draw_curve(&mut body, curve, size);
-    } else {
-        let curve: Vec<[f64; 2]> = curve.iter().map(|&(x, y)| [x, y]).collect();
-        for part in on_graph([&curve[..]].into_iter(), &frame.x, &frame.y) {
-            let ends = |axis: &Axis, part: f64| axis.low + part * (axis.high - axis.low);
-            let part = part.iter();
-            let part = part.map(|[x, y]| (ends(&frame.x, *x), ends(&frame.y, *y)));
-            frame.draw_curve(&mut body, &part.collect::<Vec<_>>(), size);
+    let mut told = Vec::new();
+    let mut in_key = Vec::new();
+    let mut below = MARGIN;
+    for (place, (graph, y)) in graphs.iter().zip(ups).enumerate() {
+        let is_whole = graph.limits == [None; 2];
+        let seen_only;
+        let graph = if is_whole {
+            graph
+        } else {
+            seen_only = graph.in_view(&x, &y);
+            &seen_only
+        };
+        // One that is nowhere on the graph has no place in the key either.
+        let lines = graph.lines.iter();
+        let lines = lines.map(|line| (line.name.as_str(), seen(line, &x, &y)));
+        let lines: Vec<(&str, Parts)> = lines.filter(|(_, parts)| !parts.is_empty()).collect();
+        let names: Vec<&str> = lines.iter().map(|(name, _)| *name).collect();
+
+        let top = header(&mut body, graph, &names, (below, &mut in_key));
+        let height = if last == 0 { PLOT_HEIGHT } else { STACKED };
+        let frame = Frame {
+            left,
+            right,
+            top,
+            bottom: top + height,
+            x: x.clone(),
+            y,
+        };
+        frame.draw_all(&mut body, graph, &lines, (is_whole, place == last));
+        below = frame.bottom + 2.0 * SMALL;
+        if place == last {
+            below = frame.bottom + 2.0 * HEADING + SMALL + MARGIN;
         }
+        told.push((graph.up.name(), About::of(graph)));
     }
-    frame.draw_lines(&mut body, &lines);
-    let below = frame.bottom + 2.0 * HEADING + SMALL + MARGIN;
-    let height = footer(&mut body, picture, below);
+    let height = if picture.about.is_below {
+        footer(&mut body, &together(told), below)
+    } else {
+        below
+    };
     let about = match picture.title.trim() {
-        "" => format!(
-            "{} against {}",
-            picture.up.heading(0),
-            picture.across.heading(0)
-        ),
+        "" => {
+            let ups = graphs.iter().map(|graph| graph.up.heading(0));
+            let ups = ups.collect::<Vec<_>>().join("; ");
+            format!("{ups} against {}", picture.across.heading(0))
+        }
         title => title.to_owned(),
     };
     let svg = format!(
@@ -128,6 +102,48 @@ fn drawn(picture: &Picture) -> Result<Drawing, GraphError> {
         escaped(&about)
     );
     Ok(Drawing { svg, height })
+}
+
+/// The points that are up the side or along the bottom, those of the curve, and those of the
+/// lines from tools.
+fn ends(picture: &Picture, axis: usize) -> (f64, f64) {
+    let points = picture.sets.iter().flat_map(|set| &set.points);
+    let curve = picture.curve.as_ref().map_or(&[][..], |c| &c.points);
+    // A tool may have no value for some of the times.
+    let lines = picture.lines.iter().flat_map(NamedLine::pieces).flatten();
+    let ends = extent(
+        points.map(|p| [p.x, p.y][axis]),
+        curve.iter().map(|c| [c.0, c.1][axis]),
+    );
+    with_room(ends, lines.map(|at| at[axis]))
+}
+
+fn up_the_side(picture: &Picture) -> Result<Axis, GraphError> {
+    let style = picture.notation.style;
+    let y = match picture.limits[1] {
+        Some(ends) => Axis::between(ends, style, |_| true),
+        None => {
+            let (low, high) = ends(picture, 1);
+            Axis::new(low, high, style, |_| true)
+        }
+    };
+    y.ok_or(GraphError::ImpossibleSize)
+}
+
+/// One for all graphs, so that the same time is at the same place in each.
+fn along_the_bottom(graphs: &[&Picture], room: f64) -> Result<Axis, GraphError> {
+    let fit = |t: &[Tick]| 1.3 * widest(t) * (t.len() - 1) as f64 <= room;
+    let (limits, style) = (graphs[0].limits[0], graphs[0].notation.style);
+    let x = match limits {
+        Some(ends) => Axis::between(ends, style, fit),
+        None => {
+            let all = graphs.iter().map(|graph| ends(graph, 0));
+            let all = all.reduce(|a, b| (a.0.min(b.0), a.1.max(b.1)));
+            let (low, high) = all.ok_or(GraphError::NoPoints)?;
+            Axis::new(low, high, style, fit)
+        }
+    };
+    x.ok_or(GraphError::ImpossibleSize)
 }
 
 /// Lines from tools may go on past the points, but not so far that nobody can see the
@@ -183,19 +199,30 @@ type Piece = (Sample, String);
 
 /// Title, what each mark means, and the values that were found. Kept above the graph,
 /// where they cannot cover a point. Returns where the graph may start.
-fn header(body: &mut String, picture: &Picture, lines: &[&str]) -> f64 {
+/// It starts at `y`. What the key of a graph above says already is `told`.
+fn header(
+    body: &mut String,
+    picture: &Picture,
+    lines: &[&str],
+    (mut y, told): (f64, &mut Vec<String>),
+) -> f64 {
     let room = WIDTH - 2.0 * MARGIN;
-    let mut y = MARGIN;
     for line in paragraph(&picture.title, TITLE, room) {
         y += 1.3 * TITLE;
         let size = fitted(&line, TITLE, room);
         text(body, &line, size, (WIDTH / 2.0, y - 0.3 * TITLE), MIDDLE);
     }
-    for group in key(picture, lines) {
+    let key = key(picture, lines).into_iter().map(|mut group| {
+        group.retain(|(sample, words)| !(sample.is_mark() && told.contains(words)));
+        group
+    });
+    let key: Vec<Vec<Piece>> = key.collect();
+    told.extend(key.iter().flatten().map(|(_, words)| words.clone()));
+    for group in key {
         y = pieces(body, &group, y);
     }
     if !picture.about.is_below {
-        for line in lines_about(picture) {
+        for line in wrapped_lines(&About::of(picture).in_order()) {
             y += 1.6 * SMALL;
             sentence(body, &line, y);
         }
@@ -288,62 +315,125 @@ fn key(picture: &Picture, lines: &[&str]) -> Vec<Vec<Piece>> {
     vec![marks, values, read.collect()]
 }
 
-/// What to know about the numbers: what may be wrong first, then what the uncertainties
-/// stand for.
-fn lines_about(picture: &Picture) -> Vec<String> {
-    let about = &picture.about;
-    let mut told: Vec<&str> = about.warnings.iter().map(String::as_str).collect();
-    let after_warnings = told.len();
-    told.extend(about.remarks.iter().map(String::as_str));
+/// What to know about the numbers of a graph.
+#[derive(Default)]
+struct About {
+    /// What may be wrong.
+    warnings: Vec<String>,
+    remarks: Vec<String>,
+    has_bars: bool,
+    has_spreads: bool,
+    /// What the uncertainties stand for, and what else there is to explain.
+    notes: Vec<String>,
+}
 
-    let mut points = picture.sets.iter().flat_map(|set| &set.points);
-    let bars = points.any(|p| p.x.half().or(p.y.half()).is_some());
-    let fitted = picture.curve.iter().flat_map(|curve| &curve.values);
-    let read = picture.part.iter().flat_map(|part| &part.readings);
-    let mut read = read.filter(|words| words.contains('±'));
-    let spreads = fitted.map(|v| v.value.half()).any(|half| half.is_some());
-    let spreads = spreads || read.next().is_some();
-    let note = match (bars, spreads) {
-        (true, true) => {
-            "Error bars and ± allow for small errors in placing the object and your marks."
+impl About {
+    fn of(picture: &Picture) -> Self {
+        let about = &picture.about;
+        let mut points = picture.sets.iter().flat_map(|set| &set.points);
+        let has_bars = points.any(|p| p.x.half().or(p.y.half()).is_some());
+        let fitted = picture.curve.iter().flat_map(|curve| &curve.values);
+        let read = picture.part.iter().flat_map(|part| &part.readings);
+        let mut read = read.filter(|words| words.contains('±'));
+        let spreads = fitted.map(|v| v.value.half()).any(|half| half.is_some());
+        let has_spreads = spreads || read.next().is_some();
+        let mut notes = Vec::new();
+        if has_bars || has_spreads {
+            // One may say all that another says, and more.
+            let brief = about.brief.iter().enumerate().filter(|(k, brief)| {
+                let mut others = about.brief.iter().enumerate();
+                !others.any(|(n, other)| {
+                    n != *k && other.contains(*brief) && (other != *brief || n < *k)
+                })
+            });
+            notes.extend(brief.map(|(_, brief)| brief.clone()));
         }
-        (true, false) => "Error bars allow for small errors in placing the object and your marks.",
-        (false, true) => "± allows for small errors in placing the object and your marks.",
-        (false, false) => "",
-    };
-    if bars || spreads {
-        told.push(note);
-        // One may say all that another says, and more.
-        let brief = about.brief.iter().enumerate().filter(|(k, brief)| {
-            let mut others = about.brief.iter().enumerate();
-            !others
-                .any(|(n, other)| n != *k && other.contains(*brief) && (other != *brief || n < *k))
-        });
-        told.extend(brief.map(|(_, brief)| brief.as_str()));
+        notes.extend(about.notes.iter().cloned());
+        let mut warnings = about.warnings.clone();
+        let of_part = picture.part.iter().flat_map(|part| &part.warnings);
+        let is_new = |text: &&String| {
+            let mut told = warnings.iter().chain(&about.remarks).chain(&notes);
+            !told.any(|told| told.contains(text.as_str())) && !about.passed_over.contains(text)
+        };
+        let of_part: Vec<String> = of_part.filter(is_new).cloned().collect();
+        warnings.extend(of_part);
+        Self {
+            warnings,
+            remarks: about.remarks.clone(),
+            has_bars,
+            has_spreads,
+            notes,
+        }
     }
-    told.extend(about.notes.iter().map(String::as_str));
-    let of_part = picture.part.iter().flat_map(|part| &part.warnings);
-    let is_new = |text: &&String| {
-        let mut others = told.iter().copied();
-        !others.any(|told| told.contains(text.as_str())) && !about.passed_over.contains(text)
-    };
-    let of_part: Vec<&str> = of_part.filter(is_new).map(String::as_str).collect();
-    told.splice(after_warnings..after_warnings, of_part);
 
-    let lines = told.into_iter();
+    /// What may be wrong first, then what the uncertainties stand for.
+    fn in_order(&self) -> Vec<&str> {
+        let note = match (self.has_bars, self.has_spreads) {
+            (true, true) => {
+                "Error bars and ± allow for small errors in placing the object and your marks."
+            }
+            (true, false) => {
+                "Error bars allow for small errors in placing the object and your marks."
+            }
+            (false, true) => "± allows for small errors in placing the object and your marks.",
+            (false, false) => "",
+        };
+        let before = self.warnings.iter().chain(&self.remarks);
+        let before = before.map(String::as_str);
+        let note = (!note.is_empty()).then_some(note);
+        let after = self.notes.iter().map(String::as_str);
+        before.chain(note).chain(after).collect()
+    }
+}
+
+/// What there is to know about several graphs, each with its name. What is true of all of
+/// them is told once and without names.
+fn together(mut graphs: Vec<(String, About)>) -> About {
+    if graphs.len() == 1 {
+        return graphs.remove(0).1;
+    }
+    let told = |texts: fn(&About) -> &Vec<String>| {
+        let mut all: Vec<(&String, Vec<&str>)> = Vec::new();
+        for (name, about) in &graphs {
+            for text in texts(about) {
+                match all.iter_mut().find(|(told, _)| *told == text) {
+                    Some((_, names)) if names.contains(&name.as_str()) => {}
+                    Some((_, names)) => names.push(name),
+                    None => all.push((text, vec![name])),
+                }
+            }
+        }
+        let all = all.into_iter().map(|(text, names)| {
+            if names.len() == graphs.len() {
+                text.clone()
+            } else {
+                format!("{}: {text}", names.join(" and "))
+            }
+        });
+        all.collect()
+    };
+    About {
+        warnings: told(|about| &about.warnings),
+        remarks: told(|about| &about.remarks),
+        has_bars: graphs.iter().any(|(_, about)| about.has_bars),
+        has_spreads: graphs.iter().any(|(_, about)| about.has_spreads),
+        notes: told(|about| &about.notes),
+    }
+}
+
+fn wrapped_lines(told: &[&str]) -> Vec<String> {
+    let lines = told.iter();
     lines
         .flat_map(|words| paragraph(words, SMALL, WIDTH - 2.0 * MARGIN))
         .collect()
 }
 
-/// The same under the graph, if it goes there. Returns how high the picture is.
-fn footer(body: &mut String, picture: &Picture, below: f64) -> f64 {
+/// The same under the graphs, if it goes there. Returns how high the picture is.
+fn footer(body: &mut String, about: &About, below: f64) -> f64 {
     let mut y = below;
-    if picture.about.is_below {
-        for line in lines_about(picture) {
-            sentence(body, &line, y + 0.6 * SMALL);
-            y += 1.4 * SMALL;
-        }
+    for line in wrapped_lines(&about.in_order()) {
+        sentence(body, &line, y + 0.6 * SMALL);
+        y += 1.4 * SMALL;
     }
     y
 }
@@ -367,6 +457,10 @@ fn amount(found: &FitValue, style: Style) -> String {
 }
 
 impl Sample {
+    fn is_mark(self) -> bool {
+        matches!(self, Self::Mark(..))
+    }
+
     fn room(self) -> f64 {
         match self {
             Self::Nothing => 0.0,
@@ -428,7 +522,43 @@ impl Frame {
         self.bottom - self.y.along(y) * (self.bottom - self.top)
     }
 
-    fn draw_axes(&self, body: &mut String, picture: &Picture) {
+    /// `is_whole` is whether it has no limits, and `is_last` whether no other is below it.
+    fn draw_all(
+        &self,
+        body: &mut String,
+        picture: &Picture,
+        lines: &[(&str, Parts)],
+        (is_whole, is_last): (bool, bool),
+    ) {
+        if let Some(part) = &picture.part {
+            self.shade(body, part);
+        }
+        self.draw_axes(body, picture, is_last);
+        let count = picture.sets.iter().map(|set| set.points.len());
+        let size = self.mark_size(count.sum::<usize>() / picture.sets.len().max(1));
+        if let Some(part) = &picture.part {
+            self.draw_ends(body, part);
+        }
+        for set in &picture.sets {
+            self.draw_points(body, set, size);
+        }
+        let curve = picture.curve.as_ref().map_or(&[][..], |c| &c.points);
+        if is_whole {
+            self.draw_curve(body, curve, size);
+        } else {
+            let curve: Vec<[f64; 2]> = curve.iter().map(|&(x, y)| [x, y]).collect();
+            for part in on_graph([&curve[..]].into_iter(), &self.x, &self.y) {
+                let ends = |axis: &Axis, part: f64| axis.low + part * (axis.high - axis.low);
+                let part = part.iter();
+                let part = part.map(|[x, y]| (ends(&self.x, *x), ends(&self.y, *y)));
+                self.draw_curve(body, &part.collect::<Vec<_>>(), size);
+            }
+        }
+        self.draw_lines(body, lines);
+    }
+
+    /// Only the lowest graph says what is along the bottom, as it is the same for all.
+    fn draw_axes(&self, body: &mut String, picture: &Picture, is_last: bool) {
         let (left, right, top, bottom) = (self.left, self.right, self.top, self.bottom);
         for tick in &self.x.ticks {
             let x = self.across(tick.at);
@@ -445,10 +575,12 @@ impl Frame {
             body,
             "<path d=\"M{left:.2} {top:.2}V{bottom:.2}H{right:.2}\" stroke=\"#111111\" stroke-width=\"1.5\"/>"
         );
-        let heading = picture.across.heading(self.x.power);
-        let size = fitted(&heading, HEADING, right - left);
-        let at = ((left + right) / 2.0, bottom + 1.5 * SMALL + 1.6 * HEADING);
-        text(body, &heading, size, at, MIDDLE);
+        if is_last {
+            let heading = picture.across.heading(self.x.power);
+            let size = fitted(&heading, HEADING, right - left);
+            let at = ((left + right) / 2.0, bottom + 1.5 * SMALL + 1.6 * HEADING);
+            text(body, &heading, size, at, MIDDLE);
+        }
         let heading = picture.up.heading(self.y.power);
         let size = fitted(&heading, HEADING, bottom - top);
         let (x, y) = (MARGIN + 0.7 * HEADING, (top + bottom) / 2.0);

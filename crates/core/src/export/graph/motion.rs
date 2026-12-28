@@ -58,6 +58,7 @@ impl Picture {
             title: String::new(),
             lines: Vec::new(),
             part: None,
+            under: Vec::new(),
             limits: [None; 2],
             across: Side::Words {
                 label: Analysis::TIME.into(),

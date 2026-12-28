@@ -671,3 +671,74 @@ fn a_picture_can_be_made_with_any_limits() {
     let format = PictureFormat::of(Path::new("a.svg")).unwrap();
     assert!((format.write)(&picture).is_err());
 }
+
+/// Where each graph is: the path of its axes, down the side and along the bottom.
+fn axes(svg: &str) -> Vec<[f64; 4]> {
+    let document = Document::parse(svg).unwrap();
+    let paths = document.descendants().filter(|n| n.has_tag_name("path"));
+    let axes = paths.filter(|n| {
+        n.attribute("stroke") == Some("#111111") && n.attribute("stroke-width") == Some("1.5")
+    });
+    let axes = axes.map(|n| {
+        let path = n.attribute("d").unwrap();
+        let numbers = path.split(['M', ' ', 'V', 'H']).filter(|t| !t.is_empty());
+        let numbers: Vec<f64> = numbers.map(|t| t.parse().unwrap()).collect();
+        numbers.try_into().unwrap()
+    });
+    axes.collect()
+}
+
+#[test]
+fn graphs_under_one_another_share_their_times() {
+    let project = thrown(&[""], 60, 2.0);
+    let of = [Quantity::Y, Quantity::Vy, Quantity::Ay];
+    let graphs = of.map(|quantity| picture(&project, quantity));
+    let alone = svg(&graphs[0]);
+    assert_eq!(axes(&alone).len(), 1);
+    assert_eq!(
+        svg(&Picture::under_one_another([graphs[0].clone()]).unwrap()),
+        alone
+    );
+    assert!(Picture::under_one_another([]).is_none());
+
+    let all = Picture::under_one_another(graphs.clone()).unwrap();
+    let svg = svg(&all);
+    let axes = axes(&svg);
+    assert_eq!(axes.len(), 3);
+    for pair in axes.windows(2) {
+        let ([left, _, bottom, right], [next_left, top, _, next_right]) = (pair[0], pair[1]);
+        assert_eq!((left, right), (next_left, next_right));
+        assert!(top > bottom + 20.0, "{axes:?}");
+    }
+    for words in ["Position up, y (m)", "Velocity up", "Acceleration up"] {
+        assert!(svg.contains(words), "{words}");
+    }
+    // What is the same for all is said once.
+    for words in [
+        "Time (s)</text>",
+        ">Measured</text>",
+        "Error bars allow for",
+    ] {
+        assert_eq!(svg.matches(words).count(), 1, "{words}");
+    }
+    assert!(svg.contains("Velocity up, vy and Acceleration up, ay: "));
+    // Every kind of file can be made of it.
+    for format in PICTURES {
+        assert!(!(format.write)(&all).unwrap().is_empty());
+    }
+    assert!(all.pixels().unwrap().height > graphs[0].pixels().unwrap().height);
+}
+
+#[test]
+fn the_limits_of_the_first_are_the_times_of_all() {
+    let project = thrown(&[""], 60, 2.0);
+    let mut graphs = [Quantity::Y, Quantity::Vy].map(|quantity| picture(&project, quantity));
+    graphs[0].limits[0] = Some([0.2, 0.6]);
+    let svg = svg(&Picture::under_one_another(graphs).unwrap());
+    // Both leave out the same points, so it is said once and of both.
+    assert_eq!(svg.matches("points are in view").count(), 1);
+    assert_eq!(
+        svg.matches(">0.60</text>").count() + svg.matches(">0.6</text>").count(),
+        2
+    );
+}

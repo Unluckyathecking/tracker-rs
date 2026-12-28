@@ -58,6 +58,7 @@ impl Session {
     pub(super) fn work(&mut self) {
         notation::set_units(self.project().units());
         self.read_limits();
+        self.read_stack();
         let of = Some((self.history.content(), self.object, notation::now()));
         if self.worked.of == of {
             return;

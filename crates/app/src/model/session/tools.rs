@@ -6,6 +6,7 @@ use crate::model::{Answer, Job, Work};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use std::collections::BTreeMap;
+use tracker_core::drawing::Drawing;
 use tracker_core::export;
 use tracker_core::notation;
 use tracker_core::table::{Cells, Column, Table};
@@ -24,6 +25,8 @@ pub(super) struct Tools {
     frames: Vec<usize>,
     /// What the tools worked out where nothing was measured.
     pub(super) estimates: Vec<Estimates>,
+    /// What a person has drawn on the clip.
+    pub(super) drawings: Vec<Drawing>,
     /// How to draw the objects with these numbers.
     pub(super) trails: BTreeMap<u32, Trail>,
     /// Whose work is being done in the background.

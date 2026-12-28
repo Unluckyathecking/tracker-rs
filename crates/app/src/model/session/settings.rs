@@ -1,5 +1,6 @@
 //! Axes, speed of filming, and what the graph shows.
 
+use super::stack::turn_fits;
 use super::{End, Session};
 use crate::model::graph::{Kind, Way};
 use tracker_core::fit::Model;
@@ -153,11 +154,23 @@ impl Session {
     }
 
     pub fn kind(&self) -> Kind {
-        self.chosen.map_or(Kind::Position, |c| c.0)
+        self.on_show().map_or(Kind::Position, |c| c.0)
     }
 
     pub fn way(&self) -> Way {
-        self.chosen.map_or_else(|| self.clearest_way(), |c| c.1)
+        self.on_show().map_or_else(|| self.clearest_way(), |c| c.1)
+    }
+
+    fn on_show(&self) -> Option<(Kind, Way)> {
+        self.chosen_in_stack().or(self.chosen)
+    }
+
+    /// The way that means something for this kind.
+    pub(super) fn way_of(&self, kind: Kind, way: Way) -> Way {
+        match (kind, way) {
+            (Kind::Position, Way::Overall) => self.clearest_way(),
+            _ => way,
+        }
     }
 
     /// One for all objects, as they share the graph.
@@ -169,10 +182,11 @@ impl Session {
 
     /// Choose what to draw. Best-fit curves move with it from x to y.
     pub fn draw(&mut self, kind: Kind, way: Way) {
-        let way = match (kind, way) {
-            (Kind::Position, Way::Overall) => self.clearest_way(),
-            _ => way,
-        };
+        let way = self.way_of(kind, way);
+        if self.has_stack() {
+            self.draw_in_stack(kind, way);
+            return;
+        }
         self.chosen = Some((kind, way));
         let Some(axis) = way.axis() else {
             return;
@@ -185,13 +199,7 @@ impl Session {
         if fits.all(|fit| fit.axis == axis) {
             return;
         }
-        let turn = |p: &mut Project| {
-            let fits = p
-                .objects
-                .iter_mut()
-                .filter_map(|object| object.fit.as_mut());
-            fits.for_each(|fit| fit.axis = axis);
-        };
+        let turn = |p: &mut Project| turn_fits(p, way);
         if self.is_settled() {
             self.edit("best fit", turn);
         } else {

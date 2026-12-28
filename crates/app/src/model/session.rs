@@ -7,6 +7,7 @@ mod by_circle;
 mod by_hand;
 mod camera;
 mod change;
+mod drawings;
 mod effects;
 mod estimated;
 mod following;
@@ -21,6 +22,7 @@ mod points;
 mod range;
 mod settings;
 mod size;
+mod stack;
 mod stepping;
 mod table;
 #[cfg(test)]
@@ -54,6 +56,7 @@ pub use length::{End, LineBefore};
 pub use limits::{Limits, Range, moved, read_end, zoomed};
 pub use objects::Listed;
 pub use points::{Among, Placing};
+pub use stack::MOST as MOST_GRAPHS;
 use stepping::Lag;
 pub use stepping::Pace;
 
@@ -154,6 +157,7 @@ pub struct Session {
     chosen: Option<(Kind, Way)>,
     worked: worked::Worked,
     limits: limits::Read,
+    stack: stack::Read,
     /// Why the last change to the objects was not made.
     refused: Option<String>,
     tools: tools::Tools,
@@ -226,6 +230,7 @@ impl Session {
             chosen,
             worked: worked::Worked::default(),
             limits: limits::Read::default(),
+            stack: stack::Read::default(),
             refused: None,
             tools: tools::Tools::default(),
             effects: effects::Effects::default(),

@@ -1,5 +1,6 @@
 //! What is drawn on each picture. Sizes are for one 480 pixels high, and grow with it.
 
+use super::drawings::Drawings;
 use super::letters::Line;
 use super::{Film, Shape, Track};
 use crate::geom::Point;
@@ -37,6 +38,9 @@ pub struct Overlay<'a> {
     /// longer for each picture than a short one.
     paths: Pixmap,
     axes: Option<Axes>,
+    drawings: Drawings<'a>,
+    /// The corner of the picture that the time stands in.
+    time_at: Point,
     /// Labels beside points that stay, once their places are known, and the room they leave.
     lasting: Option<(Vec<Placed>, Room)>,
     /// Every label drawn so far, by what it says. Letters take long to draw.
@@ -102,7 +106,7 @@ impl<'a> Overlay<'a> {
             zero: placed(project.zero().place, scale),
             ways: [(along, line("x")), (up, line("y"))],
         };
-        Some(Self {
+        let mut overlay = Self {
             film,
             size,
             scale,
@@ -110,9 +114,54 @@ impl<'a> Overlay<'a> {
             objects: objects.collect(),
             paths: Pixmap::new(size.0 as u32, size.1 as u32)?,
             axes: film.axes.then_some(axes),
+            drawings: Drawings::new(film, Point::new(width, height), scale),
+            time_at: Point::default(),
             lasting: None,
             labels: HashMap::new(),
-        })
+        };
+        if film.words {
+            overlay.time_at = overlay.free_corner();
+        }
+        Some(overlay)
+    }
+
+    /// The first corner in which the time covers no words of the drawings at any moment, so
+    /// that it never moves. If there is none, the one where it covers the least.
+    fn free_corner(&self) -> Point {
+        let (width, height) = (self.size.0 as f64, self.size.1 as f64);
+        let plates = self.drawings.plates(self.film);
+        if plates.is_empty() {
+            return Point::default();
+        }
+        let clip = &self.film.project.clip;
+        let ends = [0.0, clip.frames as f64 / clip.rate];
+        let sizes = ends.map(|end| {
+            let time = Line::new(&self.clock(end), (LETTER_SIZE * self.unit) as f32);
+            time.map_or((0, 0), |time| (time.pixels.width(), time.pixels.height()))
+        });
+        let [first, last] = sizes;
+        // With a little room, as other digits can be wider.
+        let room = 2.0 * GAP * self.unit;
+        let time = Point::new(
+            f64::from(first.0.max(last.0)) + room,
+            f64::from(first.1.max(last.1)) + room,
+        );
+        let covered = |at: Point| -> f64 {
+            let from = Point::new((at.x - time.x).max(0.0), (at.y - time.y).max(0.0));
+            let along = |from: f64, size: f64, plate: f64, long: f64| {
+                ((from + size).min(plate + long) - from.max(plate)).max(0.0)
+            };
+            let of = plates.iter().map(|plate| {
+                along(from.x, time.x, plate.corner.x, plate.size.x)
+                    * along(from.y, time.y, plate.corner.y, plate.size.y)
+            });
+            of.sum()
+        };
+        let corners = [(0.0, 0.0), (width, 0.0), (0.0, height), (width, height)];
+        let corners = corners.map(|(x, y)| Point::new(x, y));
+        let least = corners.into_iter().map(covered).fold(f64::MAX, f64::min);
+        let best = corners.into_iter().find(|at| covered(*at) <= least);
+        best.unwrap_or_default()
     }
 
     /// What the user should be told about what is drawn.
@@ -129,6 +178,10 @@ impl<'a> Overlay<'a> {
         let has_boxes = |name: &str| Line::new(name, 1.0).is_some_and(|line| line.has_boxes);
         if self.film.words && tracks.any(|track| has_boxes(&shortened(&track.name))) {
             let note = "Some letters in the names are not in the font. Boxes stand for them.";
+            notes.push(note.into());
+        }
+        if self.drawings.have_boxes() {
+            let note = "Some letters in the drawings are not in the font. Boxes stand for them.";
             notes.push(note.into());
         }
         notes
@@ -188,10 +241,11 @@ impl<'a> Overlay<'a> {
         if let Some(axes) = &self.axes {
             pen.axes(axes);
         }
+        self.drawings.draw(&mut pen, index);
         if self.film.words {
             let time = Line::new(&self.clock(in_clip), (LETTER_SIZE * self.unit) as f32);
             if let Some(time) = &time {
-                pen.text(time, Point::new(0.0, 0.0));
+                pen.text(time, self.time_at);
             }
         }
     }
@@ -461,9 +515,9 @@ fn shortened(name: &str) -> String {
     short
 }
 
-struct Pen<'a> {
+pub struct Pen<'a> {
     on: PixmapMut<'a>,
-    unit: f64,
+    pub unit: f64,
 }
 
 impl Pen<'_> {
@@ -557,7 +611,7 @@ impl Pen<'_> {
     }
 
     /// Lines through points, with a dark edge that shows on any picture.
-    fn lines(&mut self, lines: &[&[Point]], width: f64, colour: [u8; 3]) {
+    pub fn lines(&mut self, lines: &[&[Point]], width: f64, colour: [u8; 3]) {
         self.stroke(lines, false, width + 2.0, DARK);
         self.stroke(lines, false, width, solid(colour));
     }
@@ -575,10 +629,17 @@ impl Pen<'_> {
     }
 
     /// Put it down in whole pixels, so that its letters stay as they are.
-    fn put(&mut self, line: &Line, corner: Point) {
+    pub fn put(&mut self, line: &Line, corner: Point) {
         let (x, y) = (corner.x.round() as i32, corner.y.round() as i32);
         let (pixels, as_it_is) = (line.pixels.as_ref(), Transform::identity());
         (self.on).draw_pixmap(x, y, pixels, &PixmapPaint::default(), as_it_is, None);
+    }
+
+    /// Something dark under words.
+    pub fn plate(&mut self, corner: Point, size: Point, strength: u8) {
+        let (x, y) = (Point::new(size.x, 0.0), Point::new(0.0, size.y));
+        let corners = [corner, corner + x, corner + size, corner + y];
+        self.fill(Lines(&[&corners], true).path(), [0, 0, 0, strength]);
     }
 
     fn stroke(&mut self, lines: &[&[Point]], is_closed: bool, width: f64, colour: [u8; 4]) {

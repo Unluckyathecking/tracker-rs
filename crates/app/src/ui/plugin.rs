@@ -3,6 +3,7 @@
 use super::{Canvas, GraphCanvas};
 use crate::model::{Answer, Effect, Estimates, Session};
 use eframe::egui::Ui;
+use tracker_core::drawing::Drawing;
 use tracker_core::export::Part;
 use tracker_core::geom::Point;
 use tracker_core::table::Column;
@@ -186,6 +187,12 @@ pub trait Plugin {
     /// sees them. Asked for when the columns are.
     fn estimates(&self, _session: &Session) -> Option<Estimates> {
         None
+    }
+
+    /// What a person has drawn on the clip, for a video that is saved from it. The tool draws
+    /// it in the window itself, in [`Self::paint`]. Asked for when the columns are.
+    fn drawings(&self, _session: &Session) -> Vec<Drawing> {
+        Vec::new()
     }
 
     /// How to draw the tracks of these objects, by [`Listed::number`]. The video and what is

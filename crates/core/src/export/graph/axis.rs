@@ -3,11 +3,13 @@
 use crate::notation::{Powers, Style};
 use crate::table::scaled;
 
+#[derive(Clone)]
 pub(super) struct Tick {
     pub at: f64,
     pub label: String,
 }
 
+#[derive(Clone)]
 pub(super) struct Axis {
     pub low: f64,
     pub high: f64,

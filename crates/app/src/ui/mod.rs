@@ -34,6 +34,7 @@ mod screen;
 mod shown;
 mod signs;
 mod speed;
+mod stack;
 pub mod theme;
 mod timeline;
 mod times;

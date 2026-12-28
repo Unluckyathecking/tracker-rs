@@ -16,6 +16,7 @@ mod objects;
 mod range;
 mod saved;
 mod settings;
+mod stack;
 mod stepping;
 mod still;
 mod to_check;

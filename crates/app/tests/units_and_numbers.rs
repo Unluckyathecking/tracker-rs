@@ -445,6 +445,60 @@ fn the_clock_and_the_ends_of_an_axis_are_typed_as_they_are_shown() {
     }
 }
 
+/// Each of several graphs has its own unit up the side, and all share the times. Whichever is
+/// chosen, its name, its numbers and the boxes for its ends are in the same unit.
+#[test]
+fn graphs_under_one_another_follow_together() {
+    let _usual = AsUsual;
+    for size in SIZES {
+        notation::set(Notation::default());
+        let mut person = Person::at(size);
+        graph_the_sample(&mut person);
+        person.click("What to draw");
+        person.click("Add a graph below");
+        let usual = texts(&person);
+        open(&mut person);
+        choose(&mut person, "Times in", "ms");
+        choose(&mut person, "Decimals with", "comma: 9,81");
+        person.press(Key::Escape);
+        person.find("Velocity up, vy (10⁻³ m ms⁻¹)");
+        let all = texts(&person);
+        assert!(all.iter().any(|text| text == "Time (ms)"), "{all:?}");
+        for old in ["m s⁻¹", "Time (s)"] {
+            assert!(
+                !all.iter().any(|text| text.contains(old)),
+                "{old} at {size}"
+            );
+        }
+
+        person.click("Zoom and limits of the axes");
+        fill(&mut person, "Time from", "100,5");
+        fill(&mut person, "Time to", "300");
+        fill(&mut person, "Value from", "-2");
+        fill(&mut person, "Value to", "4,5");
+        let limits = person.session().limits();
+        let is_near = |ends: Option<[f64; 2]>, [low, high]: [f64; 2]| {
+            ends.is_some_and(|at| (at[0] - low).abs() < 1e-9 && (at[1] - high).abs() < 1e-9)
+        };
+        assert!(is_near(limits.x, [0.1005, 0.3]), "{limits:?} at {size}");
+        assert!(is_near(limits.y, [-2.0, 4.5]), "{limits:?} at {size}");
+        // The other has the same times, and its own ends up the side.
+        let other = person.session().limits_of("y");
+        assert_eq!((other.x, other.y), (limits.x, None));
+        person.press(Key::Escape);
+        for _ in 0..4 {
+            person.press_with(Modifiers::COMMAND, Key::Z);
+        }
+
+        open(&mut person);
+        choose(&mut person, "Times in", "s");
+        choose(&mut person, "Decimals with", "point: 9.81");
+        person.press(Key::Escape);
+        assert_eq!(person.session().limits(), Default::default());
+        assert_eq!(texts(&person), usual, "at {size}");
+    }
+}
+
 fn fill(person: &mut Person<'_>, name: &str, text: &str) {
     person.click(name);
     person.press_with(Modifiers::COMMAND, Key::A);

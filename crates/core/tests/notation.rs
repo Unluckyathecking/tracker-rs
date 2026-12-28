@@ -254,3 +254,57 @@ fn a_picture_with_limits_shows_the_same_part_in_other_units() {
         "{turned}"
     );
 }
+
+/// Each of several graphs under one another is turned, also those below the first.
+#[test]
+fn every_graph_of_a_stack_is_in_the_units_that_were_chosen() {
+    let project = project();
+    let analysis = project.analyse(&project.objects[0]).unwrap();
+    let subject = Subject {
+        name: "ball",
+        analysis: &analysis,
+        look: 0,
+    };
+    let drawn = || {
+        let style = notation::now().style;
+        let graphs = [Quantity::Y, Quantity::Vy].map(|quantity| {
+            let picture = Picture::of_motion(&[(0, subject)], quantity, style.decimal);
+            let mut picture = picture.unwrap();
+            picture.limits[0] = Some([0.1, 0.5]);
+            picture
+        });
+        let all = Picture::under_one_another(graphs).unwrap();
+        String::from_utf8((PICTURES[1].write)(&all).unwrap()).unwrap()
+    };
+    let usual = drawn();
+    let chosen = Notation {
+        units: units(Time::Milliseconds),
+        style: Style::with(Decimal::Comma),
+    };
+    let turned = notation::within(chosen, drawn);
+    // Ten points on each, and the one in the key.
+    let marks = |svg: &str| svg.matches("fill=\"#00324d\"").count();
+    assert_eq!((marks(&usual), marks(&turned)), (21, 21));
+    assert!(
+        usual.contains("px s⁻¹") && usual.contains("Time (s)"),
+        "{usual}"
+    );
+    // Neither of the two keeps a word of the other unit.
+    assert!(
+        turned.contains("px ms⁻¹") && turned.contains("Time (ms)"),
+        "{turned}"
+    );
+    assert!(
+        !turned.contains("px s⁻¹") && !turned.contains("Time (s)"),
+        "{turned}"
+    );
+    assert!(
+        usual.contains(">0.30<") && turned.contains(">300<"),
+        "{turned}"
+    );
+    // It falls at up to 800 px/s, so less than one in a millisecond.
+    assert!(
+        usual.contains(">−800<") && turned.contains(">−0,8"),
+        "{turned}"
+    );
+}
