@@ -33,6 +33,7 @@ pub mod sequence;
 pub mod sheet;
 pub mod spectrum;
 pub mod stats;
+pub mod steady;
 pub mod synth;
 pub mod table;
 pub mod track;

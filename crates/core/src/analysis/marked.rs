@@ -34,23 +34,46 @@ impl Marked {
             None if is_bent => "points on the straight edge",
             _ => return Ok(Self::default()),
         };
+        Self::with(project, object, placed)
+    }
+
+    /// The same for any scale, even if one fraction would do for it.
+    pub fn with(
+        project: &Project,
+        object: &TrackedObject,
+        placed: &'static str,
+    ) -> Result<Self, CalibrationError> {
         let ruler = Ruler::new(project)?;
         let (pairs, share) = ruler.doubts();
-        let analysis = |mapping: Mapping| {
-            let points = runs::used(project, object, &mapping).points;
-            let motions = runs::motions(project, object, &points);
-            Analysis {
-                rows: runs::rows(object, &points, &motions, &mapping),
-                bounces: bounces::found(object, &points, &motions, &mapping),
-                ..Analysis::default()
-            }
-        };
+        let analysis = |mapping: Mapping| Self::motion(project, object, &mapping);
         let pairs = pairs.iter().map(|pair| pair.map(analysis)).collect();
         Ok(Self {
             pairs,
             share,
             placed,
         })
+    }
+
+    /// Only where the object was and how it moved, as nothing more is needed of a pair.
+    pub fn motion(project: &Project, object: &TrackedObject, mapping: &Mapping) -> Analysis {
+        let points = runs::used(project, object, mapping).points;
+        let motions = runs::motions(project, object, &points);
+        Analysis {
+            rows: runs::rows(object, &points, &motions, mapping),
+            bounces: bounces::found(object, &points, &motions, mapping),
+            ..Analysis::default()
+        }
+    }
+
+    /// How many standard errors out the things in the pairs are.
+    pub fn step(&self) -> f64 {
+        0.5 / self.share
+    }
+
+    /// Something else is uncertain: what the motion would be with it out by
+    /// [`Marked::step`] one way and the other.
+    pub fn add(&mut self, pair: [Analysis; 2]) {
+        self.pairs.push(pair);
     }
 
     pub fn is_empty(&self) -> bool {

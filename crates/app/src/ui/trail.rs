@@ -11,6 +11,7 @@ use eframe::egui::{
 use std::ops::RangeInclusive;
 use std::sync::Arc;
 use tracker_core::geom::Point;
+use tracker_core::project::Mark;
 use tracker_core::trail::{Label, Reach, Room, Trail, Wish, pieces};
 
 const LETTERS: f32 = 12.0;
@@ -20,19 +21,21 @@ const EDGE: Vec2 = vec2(4.0, 1.0);
 const GAP: f64 = 7.0;
 
 /// Join the points of these frames. The colour is that of the object. The line is only a thin
-/// one where a click means something.
+/// one where a click means something. If the camera moved, each point is where that place is in
+/// the frame on show.
 pub fn line(
     painter: &Painter,
     session: &Session,
     object: &Listed,
     frames: RangeInclusive<usize>,
-    view: View,
+    (view, now): (View, usize),
     (colour, takes_clicks): (Color32, bool),
 ) {
     let project = session.project();
     let object = &project.objects[object.place];
     for piece in pieces(object, project.range, frames) {
-        let places = piece.iter().map(|frame| object.marks[frame].pixel);
+        let place = |frame: &usize| session.seen_in(object.marks[frame].pixel, *frame, now);
+        let places = piece.iter().filter_map(place);
         let places: Vec<_> = places.map(|at| view.to_screen(at)).collect();
         if !takes_clicks {
             let edge = Stroke::new(3.0, Color32::from_black_alpha(170));
@@ -204,6 +207,8 @@ pub struct Beside {
 struct MadeFor {
     revision: u64,
     rect: Rect,
+    /// The frame on show, if the camera moved. All places are elsewhere in the next one.
+    now: Option<usize>,
     trails: Vec<(u32, Trail)>,
 }
 
@@ -243,21 +248,20 @@ impl Beside {
         let made_for = MadeFor {
             revision: session.revision(),
             rect: view.rect,
+            now: session.camera_motion().map(|_| now),
             trails: trails.collect(),
         };
         if self.made_for.as_ref() != Some(&made_for) || self.room.is_none() {
-            let mut room = room(painter, session, &labelled, view);
-            self.lasting = place(&mut room, session, &labelled, view, None);
-            self.passing = (
-                now,
-                place(&mut room.clone(), session, &labelled, view, Some(now)),
-            );
+            let mut room = room(painter, session, &labelled, (view, now));
+            self.lasting = place(&mut room, session, &labelled, (view, now), true);
+            let passing = place(&mut room.clone(), session, &labelled, (view, now), false);
+            self.passing = (now, passing);
             self.room = Some(room);
             self.made_for = Some(made_for);
         } else if self.passing.0 != now
             && let Some(room) = &self.room
         {
-            let placed = place(&mut room.clone(), session, &labelled, view, Some(now));
+            let placed = place(&mut room.clone(), session, &labelled, (view, now), false);
             self.passing = (now, placed);
         }
         self.counts = labelled
@@ -325,9 +329,16 @@ fn says(session: &Session, object: &Listed, what: Label, frame: usize) -> String
     }
 }
 
-fn from_corner(view: View, at: Point) -> Point {
+/// Where the place of a mark is, from the corner of the picture. None if the camera moved, and
+/// nobody knows where that place is now.
+fn from_corner(
+    session: &Session,
+    (view, now): (View, usize),
+    (frame, mark): (&usize, &Mark),
+) -> Option<Point> {
+    let at = session.seen_in(mark.pixel, *frame, now)?;
     let at = view.to_screen(at) - view.rect.min;
-    Point::new(f64::from(at.x), f64::from(at.y))
+    Some(Point::new(f64::from(at.x), f64::from(at.y)))
 }
 
 fn point(size: Vec2) -> Point {
@@ -335,7 +346,12 @@ fn point(size: Vec2) -> Point {
 }
 
 /// The picture without labels, and what they should not cover.
-fn room(painter: &Painter, session: &Session, labelled: &[Labelled<'_>], view: View) -> Room {
+fn room(
+    painter: &Painter,
+    session: &Session,
+    labelled: &[Labelled<'_>],
+    (view, now): (View, usize),
+) -> Room {
     let sizes = labelled.iter().map(|one| one.size);
     let largest = sizes.fold(Vec2::ZERO, Vec2::max);
     let mut room = Room::new(point(view.rect.size()), point(largest), GAP);
@@ -347,7 +363,9 @@ fn room(painter: &Painter, session: &Session, labelled: &[Labelled<'_>], view: V
         let is_lasting = session.trail(object).reach.is_lasting();
         let to_check = session.project().to_check(object.place);
         for (frame, mark) in marks {
-            let at = from_corner(view, mark.pixel);
+            let Some(at) = from_corner(session, (view, now), (frame, mark)) else {
+                continue;
+            };
             if to_check.binary_search(frame).is_ok() {
                 room.keep_free(at);
             } else if is_lasting {
@@ -364,34 +382,41 @@ fn place(
     room: &mut Room,
     session: &Session,
     labelled: &[Labelled<'_>],
-    view: View,
-    now: Option<usize>,
+    (view, now): (View, usize),
+    is_lasting: bool,
 ) -> Vec<One> {
-    if let Some(now) = now {
+    if !is_lasting {
         for (object, marks) in session.marks() {
             let reach = session.trail(object).reach;
             let frames = reach.frames(marks, now).filter(|_| !reach.is_lasting());
-            for (_, mark) in frames.into_iter().flat_map(|frames| marks.range(frames)) {
-                room.avoid(from_corner(view, mark.pixel));
+            let marked = frames.into_iter().flat_map(|frames| marks.range(frames));
+            for at in marked.filter_map(|mark| from_corner(session, (view, now), mark)) {
+                room.avoid(at);
             }
-            if let Some(mark) = marks.get(&now) {
+            let own = marks.get(&now).map(|mark| (&now, mark));
+            let at = own.and_then(|own| from_corner(session, (view, now), own));
+            if let Some(((_, mark), at)) = own.zip(at) {
                 let radius = (mark.radius as f32 * view.scale).max(6.0);
-                room.ring(from_corner(view, mark.pixel), f64::from(radius));
+                room.ring(at, f64::from(radius));
             }
         }
     }
     let (mut wishes, mut from) = (Vec::new(), Vec::new());
     for one in labelled {
         let reach = one.trail.reach;
-        if reach.is_lasting() != now.is_none() {
+        if reach.is_lasting() != is_lasting {
             continue;
         }
         let object = &session.project().objects[one.object.place];
-        let frames = reach.frames(&object.marks, now.unwrap_or(usize::MAX));
+        let frames = reach.frames(&object.marks, if is_lasting { usize::MAX } else { now });
         let Some(frames) = frames else { continue };
         for (frame, order) in one.trail.labelled(object, session.project().range, frames) {
+            let mark = (&frame, &object.marks[&frame]);
+            let Some(at) = from_corner(session, (view, now), mark) else {
+                continue;
+            };
             wishes.push(Wish {
-                at: from_corner(view, object.marks[&frame].pixel),
+                at,
                 size: point(one.size),
                 order,
             });

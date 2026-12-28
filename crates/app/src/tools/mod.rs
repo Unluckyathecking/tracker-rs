@@ -108,6 +108,7 @@ mod relative;
 mod repeats;
 mod spectrum;
 mod statistics;
+mod steady_camera;
 mod table;
 mod tape;
 mod trails;
@@ -147,6 +148,7 @@ pub fn all() -> Vec<Box<dyn Plugin>> {
         Box::<repeats::RepeatRuns>::default(),
         Box::<spectrum::SpectrumTool>::default(),
         Box::<statistics::Statistics>::default(),
+        Box::<steady_camera::SteadyCamera>::default(),
         Box::<table::DataTable>::default(),
         Box::<tape::TapeMeasure>::default(),
         Box::<trails::Trails>::default(),

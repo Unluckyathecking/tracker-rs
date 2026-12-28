@@ -63,7 +63,9 @@ impl Plugin for TapeMeasure {
     }
 
     fn why_not(&self, session: &Session) -> Option<String> {
-        Tapes::of(session).err()
+        session
+            .needs_still_camera()
+            .or_else(|| Tapes::of(session).err())
     }
 
     fn leave(&mut self, _session: &mut Session) {

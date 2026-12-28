@@ -101,12 +101,16 @@ fn points(ui: &Ui, session: &Session, screen: &mut Screen, view: View, takes_cli
                 session,
                 object,
                 frames,
-                view,
+                (view, now),
                 (fill, takes_clicks),
             );
         }
         for (frame, mark) in frames.into_iter().flat_map(|frames| marks.range(frames)) {
-            let at = view.to_screen(mark.pixel);
+            // Where that place is now, if the camera moved.
+            let Some(place) = session.seen_in(mark.pixel, *frame, now) else {
+                continue;
+            };
+            let at = view.to_screen(place);
             // None of these is outside the part used.
             if to_check.binary_search(frame).is_ok() {
                 sign(&painter, at, 6.0, Stroke::new(4.0, edge));
@@ -170,9 +174,13 @@ pub fn crosshair(painter: &Painter, at: Pos2, reach: f32) {
 const ARROW: f32 = 58.0;
 
 fn axes(ui: &Ui, session: &mut Session, screen: &mut Screen, view: View) {
-    let project = session.project();
-    let origin = view.to_screen(project.zero().place);
-    let [along, up] = project.axes().map(|way| vec2(way.x as f32, way.y as f32));
+    let frame = screen.shown().unwrap_or(session.frame());
+    // A camera that moved may have lost sight of them.
+    let Some((zero_at, ways, can_move)) = session.axes_in(frame) else {
+        return;
+    };
+    let origin = view.to_screen(zero_at);
+    let [along, up] = ways.map(|way| vec2(way.x as f32, way.y as f32));
     let painter = ui.painter().with_clip_rect(view.seen.expand(14.0));
     for (way, name) in [(along, "x"), (up, "y")] {
         arrow(&painter, origin, way * ARROW);
@@ -182,8 +190,8 @@ fn axes(ui: &Ui, session: &mut Session, screen: &mut Screen, view: View) {
         painter.text(at, Align2::CENTER_CENTER, name, font, Color32::WHITE);
     }
     // Moving them would get in the way of a click that means something else.
-    if session.is_settled() && session.aim() == Aim::Nothing {
-        turn(ui, session, screen, view, along);
+    if can_move && session.is_settled() && session.aim() == Aim::Nothing {
+        turn(ui, session, screen, view, (zero_at, along));
         zero(ui, session, screen, view, origin);
     }
 }
@@ -213,8 +221,13 @@ fn zero(ui: &Ui, session: &mut Session, screen: &mut Screen, view: View, at: Pos
         .on_hover_text("Zero. Drag it to measure from somewhere else.");
 }
 
-fn turn(ui: &Ui, session: &mut Session, screen: &mut Screen, view: View, along: Vec2) {
-    let zero = session.project().zero().place;
+fn turn(
+    ui: &Ui,
+    session: &mut Session,
+    screen: &mut Screen,
+    view: View,
+    (zero, along): (Point, Vec2),
+) {
     let origin = view.to_screen(zero);
     let at = origin + along * ARROW;
     let name = "Direction of the axes";

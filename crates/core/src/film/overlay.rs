@@ -113,7 +113,8 @@ impl<'a> Overlay<'a> {
             unit,
             objects: objects.collect(),
             paths: Pixmap::new(size.0 as u32, size.1 as u32)?,
-            axes: film.axes.then_some(axes),
+            // They were set in one frame, and stand elsewhere in the others.
+            axes: (film.axes && project.moving_camera().is_none()).then_some(axes),
             drawings: Drawings::new(film, Point::new(width, height), scale),
             time_at: Point::default(),
             lasting: None,
@@ -172,6 +173,11 @@ impl<'a> Overlay<'a> {
         let mut notes = Vec::new();
         if self.axes.as_ref().is_some_and(|axes| outside(axes.zero)) {
             let note = "The zero point is outside the picture, so the axes may not be seen.";
+            notes.push(note.into());
+        }
+        if self.film.project.moving_camera().is_some() {
+            let note = "The camera moved. The path is drawn as it went across the picture, and \
+                        the axes are left out.";
             notes.push(note.into());
         }
         let mut tracks = self.objects.iter().map(|drawn| drawn.track);

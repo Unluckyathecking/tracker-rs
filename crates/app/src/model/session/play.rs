@@ -38,7 +38,7 @@ impl Session {
     /// When a frame is, in the seconds of the graph.
     pub(super) fn time(&self, frame: usize) -> f64 {
         let project = self.project();
-        (self.clip.time(frame) - project.zero().time) * project.time_scale()
+        (self.clip.time(frame) - project.zero_with(self.steady()).time) * project.time_scale()
     }
 
     /// Whether the clip is numbered pictures, whose times the user has to give.

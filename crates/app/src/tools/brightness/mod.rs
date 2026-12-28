@@ -269,7 +269,9 @@ impl Plugin for Brightness {
     }
 
     fn why_not(&self, session: &Session) -> Option<String> {
-        Marks::of(session).err()
+        session
+            .needs_still_camera()
+            .or_else(|| Marks::of(session).err())
     }
 
     /// Reading goes on, and what has been read is kept.
