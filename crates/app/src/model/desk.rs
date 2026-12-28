@@ -7,8 +7,8 @@ mod tests;
 
 use super::session::Next;
 use super::{
-    Decision, Engine, Job, LeftBehind, News, NoVideo, Opened, Pictures, Report, Session, Version,
-    Wanted, Work, is_project, name,
+    Decision, Engine, Job, LeftBehind, News, NoVideo, Opened, Pictures, Report, Session,
+    TableToSave, Version, Wanted, Work, is_project, name,
 };
 use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
@@ -55,6 +55,9 @@ pub enum Request {
     AskWhereToPutTable(&'static Format),
     /// For the picture that got this number when it was asked for.
     AskWhereToPutPicture(&'static PictureFormat, u64),
+    /// For a table that a tool made, with its number. The word is what it is of, such as
+    /// "spectrum", and goes into the name to begin with.
+    AskWhereToPutToolTable(&'static Format, &'static str, u64),
     Quit,
 }
 
@@ -65,7 +68,8 @@ impl Request {
             Self::AskWhereToSave
             | Self::AskWhereToSaveCopy
             | Self::AskWhereToPutTable(_)
-            | Self::AskWhereToPutPicture(..) => true,
+            | Self::AskWhereToPutPicture(..)
+            | Self::AskWhereToPutToolTable(..) => true,
             Self::AskWhatToOpen
             | Self::AskForFolder
             | Self::AskForVideo
@@ -78,7 +82,9 @@ impl Request {
     /// Whether it asks where the work goes, and not only a table or a picture.
     pub fn asks_for_work(self) -> bool {
         match self {
-            Self::AskWhereToPutTable(_) | Self::AskWhereToPutPicture(..) => false,
+            Self::AskWhereToPutTable(_)
+            | Self::AskWhereToPutPicture(..)
+            | Self::AskWhereToPutToolTable(..) => false,
             _ => self.is_to_save(),
         }
     }
@@ -131,8 +137,10 @@ pub struct Desk {
     /// Graphs as they were when the user asked to save them, each with its number, until
     /// their files have names.
     pictures: Vec<(u64, Box<Picture>)>,
-    /// How many have been asked for.
-    asked_pictures: u64,
+    /// The same for tables that tools made.
+    tool_tables: Vec<(u64, Box<TableToSave>)>,
+    /// How many of both have been asked for.
+    asked_for: u64,
     /// The last save of the open clip, until it is done.
     last_save: Option<Saving>,
     /// Work whose name was refused, until it gets another or is given up. An older save
@@ -399,6 +407,10 @@ impl Desk {
             }
             let table = session.take_wanted_table();
             self.requests.extend(table.map(Request::AskForTable));
+        }
+        let made = self.open.as_mut().and_then(Session::take_tool_table);
+        if let Some((what, table)) = made {
+            self.ask_where_to_put_table(what, table);
         }
         for job in self.jobs.drain(..) {
             engine.start(job);

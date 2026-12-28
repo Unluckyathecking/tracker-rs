@@ -106,6 +106,7 @@ mod predict;
 mod protractor;
 mod relative;
 mod repeats;
+mod spectrum;
 mod statistics;
 mod table;
 mod tape;
@@ -144,6 +145,7 @@ pub fn all() -> Vec<Box<dyn Plugin>> {
         Box::<protractor::Protractor>::default(),
         Box::<relative::RelativeMotion>::default(),
         Box::<repeats::RepeatRuns>::default(),
+        Box::<spectrum::SpectrumTool>::default(),
         Box::<statistics::Statistics>::default(),
         Box::<table::DataTable>::default(),
         Box::<tape::TapeMeasure>::default(),

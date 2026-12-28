@@ -1,25 +1,20 @@
 //! Brightness: along a line in one picture, and in a region through the clip.
-//!
-//! A spectrum with wavelengths would be a line too, with marks at lamp lines that turn
-//! distances into wavelengths. The core has that in `light::wavelength`. Nothing here uses
-//! it yet.
 
 mod follow;
 mod fringes;
 mod graph;
-mod look;
 mod model;
 mod panel;
 mod table;
 
 use super::{Canvas, Plugin, Touch};
 use crate::model::{Answer, Session};
+use crate::ui::Looker;
 use eframe::egui::epaint::EllipseShape;
-use eframe::egui::{Color32, Pos2, Rect, Shape as Drawing, Stroke, StrokeKind, vec2};
+use eframe::egui::{Color32, Pos2, Rect, Stroke, StrokeKind};
 use eframe::egui::{Painter, Ui};
 use follow::{Ended, Readings};
-use fringes::Which;
-use look::Looker;
+use fringes::{Ask, Seen, Which};
 use model::{Item, KEY, Marks, Patch, Shape, Strip};
 use std::time::Duration;
 use tracker_core::geom::Point;
@@ -50,7 +45,7 @@ pub struct Brightness {
     draft: Option<(Point, Point)>,
     /// Why the last change was not made.
     problem: Option<String>,
-    looker: Looker,
+    looker: Looker<Which, Seen>,
     /// The frame on show could not be read from the clip.
     is_blank: bool,
     readings: Readings,
@@ -68,6 +63,12 @@ impl Brightness {
         let items = marks.items();
         let chosen = self.chosen.filter(|item| items.contains(item));
         chosen.or(items.last().copied())
+    }
+
+    /// The last look at this line, even if a newer one is still going.
+    fn seen(&self, line: u32) -> Option<&(Which, Result<Seen, String>)> {
+        let last = self.looker.last();
+        last.filter(|(which, _)| which.line.number == line)
     }
 
     fn add(&mut self, session: &mut Session, from: Point, to: Point) {
@@ -111,9 +112,9 @@ impl Brightness {
         canvas.line(line.from, line.to);
         let is_chosen = canvas.is_active && self.chosen == Some(line.item());
         if canvas.is_active {
-            band(canvas, line);
+            canvas.band(&line.line());
         }
-        let seen = self.looker.of(line.number);
+        let seen = self.seen(line.number);
         let is_now = |which: &Which| {
             (Some(which.frame), which.line, which.colour) == (canvas.frame, line, colour)
         };
@@ -122,7 +123,7 @@ impl Brightness {
             && is_now(which)
         {
             for peak in seen.pixels() {
-                tick(canvas, line, peak);
+                canvas.tick(&line.line(), peak, Color32::WHITE);
             }
         }
         canvas.label(line.from, &line.item().name());
@@ -176,7 +177,10 @@ impl Brightness {
                 revision: session.revision(),
             };
             let ctx = canvas.painter().ctx().clone();
-            self.looker.want(&ctx, session, which, image);
+            self.looker.want(&ctx, which, |which| {
+                let ask = Ask::new(session, *which);
+                move || ask.look(&image)
+            });
         }
     }
 
@@ -221,38 +225,6 @@ impl Brightness {
 /// Whether another tool has the clip.
 fn must_wait(session: &Session) -> bool {
     session.has_work() && !session.is_working(KEY)
-}
-
-/// The edges of what a line is averaged over, if they stand apart from it.
-fn band(canvas: &Canvas<'_>, line: Strip) {
-    if line.width * f64::from(canvas.scale()) < 6.0 {
-        return;
-    }
-    let along = line.to - line.from;
-    let aside = Point::new(-along.y, along.x) * (0.5 * line.width / along.length());
-    let corners = [
-        line.from + aside,
-        line.to + aside,
-        line.to - aside,
-        line.from - aside,
-    ];
-    let corners = corners.map(|corner| canvas.to_screen(corner)).to_vec();
-    let edge = |width, colour| Drawing::closed_line(corners.clone(), Stroke::new(width, colour));
-    let painter = canvas.painter();
-    painter.add(edge(2.5, Color32::from_black_alpha(120)));
-    painter.add(edge(1.0, canvas.colour()));
-}
-
-/// A mark across a line at a peak.
-fn tick(canvas: &Canvas<'_>, line: Strip, at: Point) {
-    let along = canvas.to_screen(line.to) - canvas.to_screen(line.from);
-    let half = 0.5 * line.width as f32 * canvas.scale() + 5.0;
-    let aside = vec2(-along.y, along.x).normalized() * half;
-    let at = canvas.to_screen(at);
-    let ends = [at - aside, at + aside];
-    let painter = canvas.painter();
-    painter.line_segment(ends, Stroke::new(4.0, Color32::from_black_alpha(170)));
-    painter.line_segment(ends, Stroke::new(2.0, Color32::WHITE));
 }
 
 /// The edge of a region, which shows on any picture.
