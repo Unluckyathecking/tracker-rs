@@ -68,12 +68,12 @@ The numbers give the order, not dates. "1" means version 1. Some parts of later 
 | Calibration stick | 1 | Yes | Drag along something of known length |
 | Movable, tilting axes | 1 | Yes | Same idea |
 | Choice of length unit | 1 | Yes | Typed with the length |
-| Mass, time and angle units, number formats, comma or point for decimals | 1.2 | No | One place for all of them |
+| Mass, time and angle units, number formats, comma or point for decimals | 1.2 | Yes | One place for all of them: "Units and numbers". Units are kept with the project, the rest with the program. The command line has no decimal comma |
 | Setting the tilt from a line of known angle, and a grid over the picture | 1.2 | No | Options on the axes |
 | Several calibration sticks | 1.5 | No | Same idea |
 | Calibration points and offset origin | 1.5 | No | One tool: mark a point and type where it is. Two points can set scale and angle |
 | Scale, origin or angle that changes during the clip | 1.5 | Yes | The tool "The camera moved". Takes out the shift, turn and zoom of the camera with fixed points in the background. Not for a camera that is carried along |
-| Reference frames that move with an object | 1.5 | No | Pick the object to measure from |
+| Reference frames that move with an object | 1.5 | Partly | The tool "Relative motion" shows the motion of one object as seen from another. The main graph and the axes do not follow it |
 | World view, with the axes held still | 1.5 | No | Same idea |
 
 ## Tracking objects
@@ -123,7 +123,7 @@ The numbers give the order, not dates. "1" means version 1. Some parts of later 
 | Stacked graphs | 1.2 | Yes | One graph until you add more, up to three against the same time. Curves and tools use the chosen one. A small window shows one at a time |
 | Zooming, moving and setting the limits of a graph | 1.2 | Yes | With the wheel, a pinch, keys or typed numbers. The graph says how many points are in view |
 | Picking points on the graph to find them in the video | 1.2 | Yes | Click a point on the graph or a row of the table |
-| Choosing, sorting and formatting columns | 1.2 | Partly | Columns can be chosen and sorted. Their number formats cannot be changed yet |
+| Choosing, sorting and formatting columns | 1.2 | Partly | Columns can be chosen and sorted. Their units and decimal sign follow "Units and numbers". They always show the figures that the ± allows |
 | Calculated columns, saved for next time | 1.2 | Partly | Type a formula using other columns. It is kept in the project, not yet for the next one |
 | Typed notes in the table | 1.2 | Yes | A note at any frame, in the table and in copied and saved ones |
 

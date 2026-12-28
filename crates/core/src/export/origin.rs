@@ -69,7 +69,9 @@ fn frame_rate(project: &Project) -> String {
     match project.filmed_at {
         Some(taken) if project.pictures.is_some() => {
             let between = rounded(1.0 / taken);
-            format!("{taken} pictures a second, or one every {between} s, as typed by the user")
+            written(&format!(
+                "{taken} pictures a second, or one every {between} s, as typed by the user"
+            ))
         }
         _ if project.clip.rate <= 0.0 => String::new(),
         Some(filmed) => {
@@ -136,5 +138,26 @@ mod tests {
         assert_eq!(Origin::of(&project).frame_rate, told);
         project.clip.rate = 0.0;
         assert_eq!(Origin::of(&project).frame_rate, "");
+    }
+
+    #[test]
+    fn the_time_between_pictures_has_the_comma_that_was_chosen() {
+        use crate::notation::{Decimal, Notation, Style, within};
+        let mut project = project();
+        project.pictures = serde_json::from_str(r#"{"step":1,"stretches":[[1,9]]}"#).ok();
+        project.filmed_at = Some(12.5);
+        assert!(project.pictures.is_some());
+        let point = Origin::of(&project).frame_rate;
+        assert!(point.starts_with("12.5 pictures a second, or one every 0.08 s,"));
+        let style = Style::with(Decimal::Comma);
+        let notation = Notation {
+            style,
+            ..Notation::default()
+        };
+        let comma = within(notation, || Origin::of(&project).frame_rate);
+        assert!(
+            comma.starts_with("12,5 pictures a second, or one every 0,08 s,"),
+            "{comma}"
+        );
     }
 }
