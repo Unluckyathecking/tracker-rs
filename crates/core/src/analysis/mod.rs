@@ -1,11 +1,13 @@
 //! From marks in a video to motion in real units.
 
+mod bounces;
 mod circle;
 mod distance;
 mod doubt;
 mod left_over;
 mod marked;
 mod notes;
+mod proposals;
 mod readings;
 mod relative;
 mod repeats;
@@ -17,11 +19,14 @@ mod still;
 mod swing;
 mod table;
 mod typed;
+mod written;
 mod zero;
 
+pub use bounces::{AtBounce, NoRatio, NoSpeed, beside_contact};
 pub use distance::{AboutLine, Distance, FARTHEST};
 pub use left_over::LeftOver;
 pub(crate) use notes::Weight;
+pub use proposals::Proposal;
 pub use relative::{Apart, Relative};
 pub use show::{Quantity, unit};
 pub use typed::unit_of;
@@ -30,7 +35,9 @@ use crate::calibration::{CalibrationError, Mapping};
 use crate::fit::{Curve, Datum, Doubt, Fit, FitError, Together, fit_runs_from};
 use crate::geom::{Cov2, Measured, Point};
 use crate::kinematics::{FOLLOWED_LINK, State, Vector, place_widening};
-use crate::project::{Axis, FitChoice, Mark, Project, Reason, TrackedObject, not_checked};
+use crate::project::{
+    Axis, FitChoice, Mark, Project, Reason, TrackedObject, is_inside, not_checked,
+};
 use crate::table::Tilt;
 use marked::Marked;
 pub use shared::Shift;
@@ -59,7 +66,10 @@ pub struct Row {
     pub to_check: bool,
     /// Points with the same number share the error of one click.
     pub run: Option<u32>,
-    /// That error. None for places that share it with no other.
+    /// Points with the same number have no marked bounce between them. The first are in 0.
+    /// Speeds and accelerations are from points of one part alone.
+    pub part: usize,
+    /// The error of the click that `run` shares. None for places that share it with no other.
     click: Vector,
     /// The error of its own that its mark was given, before the scatter was looked at.
     given: Vector,
@@ -76,6 +86,11 @@ impl Row {
             x: wider(self.state.position.x),
             y: wider(self.state.position.y),
         }
+    }
+
+    /// Whether it lies between the two sides of a marked bounce, and so belongs to neither.
+    pub fn is_inside_bounce(&self) -> bool {
+        is_inside(self.part)
     }
 
     fn is_within(&self, (from, to): (f64, f64)) -> bool {
@@ -137,6 +152,8 @@ pub struct Analysis {
     pub scale_error: f64,
     /// Used in its place then.
     marked: Marked,
+    /// What the marked bounces show.
+    bounces: Vec<bounces::Found>,
     zero: ZeroError,
     /// The error of a click, in pixels of the video.
     click_error: f64,
@@ -161,7 +178,8 @@ impl Project {
         self.has_times()?;
         let mapping = self.mapping()?;
         let used = runs::used(self, object, &mapping);
-        let rows = runs::rows(self, object, &used.points, &mapping);
+        let motions = runs::motions(self, object, &used.points);
+        let rows = runs::rows(object, &used.points, &motions, &mapping);
         let (weights, notes) = notes::notes(self, object, &used, &rows).into_iter().unzip();
         let is_still = still::hardly_moved(object, self.calibration.click_error());
         Ok(Analysis {
@@ -170,6 +188,7 @@ impl Project {
             weights,
             zero: ZeroError::new(self, object, &mapping, &rows),
             left_out: runs::left_out(self, object, &mapping),
+            bounces: bounces::found(object, &used.points, &motions, &mapping),
             rows,
             unit: self.calibration.unit().to_owned(),
             scale_error: self
@@ -376,11 +395,30 @@ impl Analysis {
         choice.between.filter(has_points)
     }
 
+    /// The part of the motion that a curve is for, if a marked bounce leaves it several to
+    /// choose from. No one curve is right on both sides, so it takes the part with the most
+    /// points among those chosen, or the first of them.
+    fn part(&self, choice: FitChoice) -> Option<usize> {
+        let between = self.stretch(choice);
+        let is_in = |row: &&Row| between.is_none_or(|times| row.is_within(times));
+        let mut sizes: BTreeMap<usize, usize> = BTreeMap::new();
+        for row in self.rows.iter().filter(is_in) {
+            *sizes.entry(row.part).or_default() += 1;
+        }
+        let sides = sizes.iter().filter(|(part, _)| !is_inside(**part));
+        let largest = sides.rev().max_by_key(|(_, size)| **size);
+        largest.map(|(part, _)| *part).filter(|_| sizes.len() > 1)
+    }
+
     /// The rows that a curve is drawn through, by run. It goes through the first, the
     /// run that says most about where it is.
     fn runs(&self, choice: FitChoice) -> Vec<Vec<Row>> {
-        let between = self.stretch(choice);
-        let is_in = |row: &&Row| between.is_none_or(|times| row.is_within(times));
+        let (between, part) = (self.stretch(choice), self.part(choice));
+        let is_in = |row: &&Row| {
+            between.is_none_or(|times| row.is_within(times))
+                && part.is_none_or(|part| row.part == part)
+                && !is_inside(row.part)
+        };
         let mut sizes: BTreeMap<Option<u32>, usize> = BTreeMap::new();
         for row in self.rows.iter().filter(is_in) {
             *sizes.entry(row.run).or_default() += 1;
@@ -400,9 +438,17 @@ impl Analysis {
         runs
     }
 
+    /// Which side of a marked bounce a curve through these runs is for.
+    fn note_on_side(&self, choice: FitChoice, runs: &[Vec<Row>]) -> Option<String> {
+        self.part(choice)?;
+        let frames = || runs.iter().flatten().map(|row| row.frame);
+        Some(notes::one_side(frames().min()?, frames().max()?))
+    }
+
     fn notes_on_curve(&self, choice: FitChoice, runs: &[Vec<Row>], found: &Fit) -> Vec<String> {
         let is_left = choice.between != self.stretch(choice);
         let left = is_left.then(|| notes::NONE_IN_STRETCH.to_owned());
+        let one_side = self.note_on_side(choice, runs);
         let click = |run: &[Row]| choice.along(run[0].click).sigma;
         let told = |(run, offset): (&Vec<Row>, &Option<Measured>)| {
             let offset = (*offset)?;
@@ -417,7 +463,8 @@ impl Analysis {
         let mut used = used.filter(|(k, run)| *k == 0 || run.len() > 1);
         let is_long = used.any(|(_, run)| run.iter().any(|row| row.smear.is_long));
         let streak = is_long.then(|| notes::STREAK.to_owned());
-        left.into_iter().chain(streak).chain(off).collect()
+        let first = left.into_iter().chain(one_side).chain(streak);
+        first.chain(off).collect()
     }
 }
 

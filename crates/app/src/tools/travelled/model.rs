@@ -1,5 +1,6 @@
 //! What the tool for the distance along the path saves and works out.
 
+use super::bounce::Pass;
 use crate::model::{Session, told};
 use serde::{Deserialize, Serialize};
 use tracker_core::analysis::Row;
@@ -12,6 +13,13 @@ use tracker_core::table::{Column, Tilt, Value};
 pub const KEY: &str = "travelled";
 
 pub const NAME: &str = "Distance along the path";
+
+const PAST_BOUNCE: &str = "At a marked bounce, the way goes on at the speed just before it until the \
+     moment of the bounce, and from there at the speed just after it.";
+
+const ACROSS_BOUNCE: &str = "At a marked bounce where the speeds or the moment are not clear, the way \
+     between the points is taken as straight. It was longer if the object turned round between \
+     them, and ± does not allow for that.";
 
 /// In this many places along the track the error of the scale is looked up. It changes
 /// slowly over the picture.
@@ -60,22 +68,43 @@ impl Work {
             ..Self::default()
         };
         let mut so_far = Measured::default();
-        let mut before = None;
-        // Each click moves the places after it a little, which is no way that was gone.
-        let pieces: Vec<&[Row]> = rows.chunk_by(|a, b| a.run == b.run).collect();
-        for piece in &pieces {
+        let mut before: Option<&Row> = None;
+        let passes = Pass::all(session);
+        let (mut is_passed, mut is_cut) = (false, false);
+        // Each click moves the places after it a little, which is no way that was gone. A curve
+        // across a bounce would cut its corner.
+        for piece in rows.chunk_by(|a, b| a.run == b.run && a.part == b.part) {
+            let first = &piece[0];
+            let is_inside = first.is_inside_bounce();
+            if let Some(pass) = passes.iter().find(|p| is_inside && p.is_around(first)) {
+                let until = |row: &Row| plus(so_far, pass.until(row.state.time));
+                work.rows.extend(piece.iter().map(until));
+                continue;
+            }
             if let Some(last) = before {
-                so_far = plus(so_far, straight(session, last, &piece[0]));
+                let mut ways = passes.iter();
+                let gone = match ways.find(|p| (p.from, p.to) == (last.frame, first.frame)) {
+                    Some(pass) => {
+                        is_passed = true;
+                        pass.whole()
+                    }
+                    None => {
+                        is_cut |= last.part != first.part;
+                        straight(session, last, first)
+                    }
+                };
+                so_far = plus(so_far, gone);
             }
             before = piece.last();
             let track = piece.iter().map(sample).collect();
             let body = Body::new("The object", Measured::new(1.0, 0.0), track);
-            let length = match piece[0].run {
-                Some(_) => path_length_followed(&body, window, 0.0),
-                None => path_length(&body, window, 0.0),
+            let length = match first.run {
+                _ if is_inside => None,
+                Some(_) => path_length_followed(&body, window, 0.0).ok(),
+                None => path_length(&body, window, 0.0).ok(),
             };
-            let Ok(PathLength { points, notes }) = length else {
-                // Too few points to see a direction in.
+            let Some(PathLength { points, notes }) = length else {
+                // Too few points to see a direction in, or the bounce is somewhere among them.
                 work.rows.push(so_far);
                 for pair in piece.windows(2) {
                     so_far = plus(so_far, straight(session, &pair[0], &pair[1]));
@@ -92,7 +121,10 @@ impl Work {
                 }
             }
         }
-        if pieces.len() > 1 {
+        let bounces = [(is_passed, PAST_BOUNCE), (is_cut, ACROSS_BOUNCE)];
+        let told = bounces.into_iter().filter(|(is_so, _)| *is_so);
+        work.notes.extend(told.map(|(_, note)| note.into()));
+        if rows.windows(2).any(|w| w[0].run != w[1].run) {
             work.notes.push(
                 "The object was clicked again on the way. The way from the last place before a \
                  new click to that click is taken as straight."
@@ -116,7 +148,7 @@ fn place(row: &Row) -> Point {
     Point::new(at.x.value, at.y.value)
 }
 
-fn sample(row: &Row) -> Sample {
+pub fn sample(row: &Row) -> Sample {
     let at = &row.state.position;
     Sample {
         time: row.state.time,

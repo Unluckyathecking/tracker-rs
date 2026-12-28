@@ -25,6 +25,9 @@ const NOT_A_PLACE: &str = "The position is the best quantity for this. Speeds an
 const GAPS: &str = "The points are uneven in time, as some are missing. Nothing is filled in: the \
     waves are fitted at the real times. But gaps can let in false frequencies, which are listed \
     under “Could also be”.";
+const BOUNCE: &str = "A bounce is marked among these points, and the waves are fitted through both \
+    sides of it. The sudden change there makes frequencies of its own, so ± can be too small. To \
+    use one side, drag the ends of the timeline.";
 /// What stands above the notes of the core.
 pub const NOTES: &str = "Before you trust these";
 
@@ -104,6 +107,9 @@ pub fn doubts(session: &Session, source: Source, found: &Found) -> Vec<String> {
     let mut doubts = Vec::new();
     if found.is_half_a_swing {
         doubts.push(TWICE.into());
+    }
+    if analysis.rows.windows(2).any(|w| w[0].part != w[1].part) {
+        doubts.push(BOUNCE.into());
     }
     if !source.is_position() {
         doubts.push(NOT_A_PLACE.into());

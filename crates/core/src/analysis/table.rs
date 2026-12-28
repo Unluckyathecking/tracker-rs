@@ -1,6 +1,7 @@
 //! Results as a table, ready to be drawn or saved.
 
-use super::{Analysis, LeftOut, Quantity, Row};
+use super::{Analysis, LeftOut, Quantity, Row, notes};
+use crate::project::Bounce;
 use crate::table::{Column, Table, Value};
 
 /// A line of the table: a point that is used, or one that is only shown.
@@ -74,12 +75,15 @@ impl Analysis {
             Column::numbers("Video time", "", "s", plain(|when| when.1)),
             Column::numbers(Self::TIME, "t", "s", plain(|when| when.2)),
         ];
+        let bounces: Vec<Bounce> = self.bounces.iter().map(|found| found.mark).collect();
+        let bounced = notes::bounced(&bounces).map(|note| format!(" {note}"));
+        let shared = SHARED_MARKS.to_owned() + &bounced.unwrap_or_default();
         columns.extend(Quantity::ALL.map(|q| {
             let values = lines.iter().map(|line| line.value(self, q));
             let column = Column::numbers(q.name(), q.symbol(), &q.unit(&self.unit), values);
             match q {
                 Quantity::X | Quantity::Y => column,
-                _ => column.with_note(SHARED_MARKS),
+                _ => column.with_note(&shared),
             }
         }));
         let by_hand = lines.iter().map(|line| line.by_hand());

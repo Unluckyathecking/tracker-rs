@@ -11,6 +11,7 @@ mod kernel;
 mod look;
 mod outline;
 mod pattern;
+mod same;
 mod shape;
 mod view;
 
@@ -23,6 +24,7 @@ use crate::image::Yuv;
 use apart::Start;
 use crop::{Crop, Region};
 use look::{Look, Sight, TOO_CLOSE};
+use same::Seen;
 use shape::Shape;
 use std::fmt;
 use view::Pose;
@@ -31,9 +33,10 @@ use view::Pose;
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Fix {
     pub centre: Point,
-    /// From how well the two pictures match. It tends to be low by a factor of two
-    /// or three, because scenery behind the rim misleads evenly, so derivatives
-    /// and fits rescale it to the scatter they see. It leaves out errors shared by
+    /// From how well the two pictures match, widened by what trials showed that to
+    /// miss. On made-up clips the error was within it in about 80 % of places and
+    /// within twice it in 95 %, less in heavily coded ones and before scenery, so
+    /// derivatives and fits still go by the scatter they see. It leaves out errors shared by
     /// the whole track, such as scenery in the clicked view (about 0.02 px in
     /// tests) or a click off the centre of something that turns.
     pub cov: Cov2,
@@ -124,8 +127,11 @@ const OTHER_SIZE: f64 = std::f64::consts::LN_2;
 const MOVED_APART: f64 = 1.5;
 const BORNE_OUT: f64 = 1.0;
 
-/// Worst standard uncertainty accepted, in pixels.
-const MAX_SIGMA: f64 = 1.0;
+/// Worst standard uncertainty accepted, in pixels. By brightness it is stated three times as
+/// large as the misfit shows, and a limit of 1 would lose small fast balls that were found
+/// rightly.
+const MAX_SIGMA: f64 = 3.0;
+const MAX_SIGMA_IN_COLOUR: f64 = 1.0;
 
 /// How far a place is from where something may have got to since it was seen at
 /// `from`: anywhere between staying put and moving as the followed object did. An
@@ -182,6 +188,10 @@ impl Tracker {
 
     /// Follow what is in a rectangle around the object, if one is given.
     pub fn shaped(image: &Yuv, object: Object, block: Option<Block>, time: f64) -> Option<Self> {
+        let object = match &block {
+            Some(block) => object.cut_to(image, block),
+            None => object,
+        };
         let fix = Fix {
             centre: object.centre,
             cov: Cov2::default(),
@@ -450,15 +460,40 @@ impl Tracker {
         let foreseen = (expected.size / self.known.pose.size).ln().abs();
         let sudden = foreseen + (RESIZING * pictures).min(0.25);
         let resized = (fix.size / expected.size).ln().abs() > sudden;
+        let vague = if self.object.plane == 0 {
+            MAX_SIGMA
+        } else {
+            MAX_SIGMA_IN_COLOUR
+        };
         if fix.score < needed || resized {
             Err(Miss::Unlike)
         } else if self.at_edge(image, pose) {
             Err(self.edge())
-        } else if fix.cov.sigma_max() > MAX_SIGMA {
+        } else if fix.cov.sigma_max() > vague {
             Err(Miss::Vague)
+        } else if !self.goes_on(expected, pose) && !self.is_same(image, pose) {
+            Err(Miss::Unlike)
         } else {
             Ok(sight)
         }
+    }
+
+    /// Whether it was found where its movement was taking it. Scenery stands still.
+    fn goes_on(&self, expected: Pose, found: Pose) -> bool {
+        const MOVING: f64 = 0.1;
+        let path = expected.centre.distance(self.known.pose.centre);
+        let radius = self.radius * self.known.pose.size;
+        path > MOVING * radius && found.centre.distance(expected.centre) < 0.5 * path
+    }
+
+    /// Whether this is what was followed, and not scenery that it has just left.
+    fn is_same(&self, image: &Yuv, pose: Pose) -> bool {
+        let before = Seen {
+            image: &self.last,
+            pose: self.known.pose,
+        };
+        let now = Seen { image, pose };
+        same::is_same(&self.object, self.block.as_ref(), &before, &now)
     }
 
     /// A better match to the recent view, if it is still the same object. A tie

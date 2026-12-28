@@ -3,7 +3,7 @@
 use tracker_core::analysis::{Quantity, Relative};
 use tracker_core::calibration::Scale;
 use tracker_core::geom::{Cov2, Point};
-use tracker_core::project::{Clip, Mark, Project, TrackedObject};
+use tracker_core::project::{Bounce, Clip, Mark, Project, TrackedObject};
 use tracker_core::synth::Noise;
 
 const RATE: f64 = 60.0;
@@ -381,4 +381,135 @@ fn marks_that_make_no_sense_are_passed_over() {
         }
     }
     assert!(!frames(&relative(&project), |_| true).contains(&4));
+}
+
+/// When the ball is knocked, between two frames, and what that does to its velocity.
+const HIT: f64 = 20.5 / RATE;
+const KNOCK: Point = Point::new(-1.5, 2.5);
+
+fn knocked(t: f64, hit: f64) -> Point {
+    ball(t) + KNOCK * (t - hit).max(0.0)
+}
+
+fn truth_of_knocked(t: f64, hit: f64) -> [f64; 6] {
+    let [x, y, vx, vy, ax, ay] = truth(t);
+    let since = (t - hit).max(0.0);
+    let is_after = if t > hit { 1.0 } else { 0.0 };
+    [
+        x + KNOCK.x * since,
+        y + KNOCK.y * since,
+        vx + KNOCK.x * is_after,
+        vy + KNOCK.y * is_after,
+        ax,
+        ay,
+    ]
+}
+
+/// The knock is on the first of the two, which is the object or the one it is seen from.
+#[test]
+fn the_intervals_hold_the_truth_beside_a_marked_bounce_of_either() {
+    let clips = 500;
+    let mut seed = 80;
+    for ways in [
+        [Followed, Followed],
+        [Followed, ByHand],
+        [ByHand, Followed],
+        [ByHand, ByHand],
+    ] {
+        for is_other in [false, true] {
+            seed += 1;
+            let mut rng = Noise::new(seed);
+            let (mut inside, mut total) = ([0_u32; 6], 0_u32);
+            for _ in 0..clips {
+                let hit = HIT + (rng.uniform() - 0.5) / RATE;
+                let time = |frame: usize| frame as f64 / RATE;
+                let mut slip = || Point::new(rng.gaussian(), rng.gaussian()) * CLICK;
+                let mut project = empty();
+                project.calibration.scale = Some(line([slip(), slip()]));
+                let mut ball = object(ways[0], |f| in_picture(knocked(time(f), hit)), &mut rng);
+                ball.bounces = vec![Bounce::after(20)];
+                let trolley = object(ways[1], |f| in_picture(trolley(time(f))), &mut rng);
+                project.objects = if is_other {
+                    vec![trolley, ball]
+                } else {
+                    vec![ball, trolley]
+                };
+                let way = if is_other { -1.0 } else { 1.0 };
+                let found = relative(&project);
+                assert_eq!(found.rows.len(), FRAMES);
+                // Those beside it, where a curve across it would be the most wrong.
+                for row in found.rows.iter().filter(|r| (18..=23).contains(&r.frame)) {
+                    let truth = truth_of_knocked(row.state.time, hit);
+                    for (k, quantity) in ALL.into_iter().enumerate() {
+                        let value = quantity.of(&row.state).unwrap();
+                        let off = (value.value - way * truth[k]).abs();
+                        inside[k] += u32::from(off <= 1.96 * value.sigma);
+                    }
+                    total += 1;
+                }
+            }
+            let found = inside.map(|inside| f64::from(inside) / f64::from(total));
+            check(&format!("{ways:?} beside a bounce, {is_other}"), found);
+        }
+    }
+}
+
+#[test]
+fn no_speed_is_worked_out_across_a_marked_bounce_of_either() {
+    let mut project = exact([Some(1), Some(1)]);
+    for (frame, mark) in &mut project.objects[0].marks {
+        mark.pixel = in_picture(knocked(*frame as f64 / RATE, HIT));
+    }
+    let unmarked = relative(&project);
+    let off = |found: &Relative| {
+        let rows = found.rows.iter().filter_map(|row| {
+            let vy = row.state.velocity?.y.value;
+            Some((vy - truth_of_knocked(row.state.time, HIT)[3]).abs())
+        });
+        rows.fold(0.0, f64::max)
+    };
+    assert!(off(&unmarked) > 0.5);
+    for which in [0, 1] {
+        let mut marked = project.clone();
+        marked.objects[which].bounces = vec![Bounce::after(20)];
+        let found = relative(&marked);
+        assert!(off(&found) < 1e-6, "{}", off(&found));
+        assert!(found.rows.iter().all(|row| row.state.velocity.is_some()));
+        // Points inside a mark keep their place, and have no speed.
+        let wide = Bounce {
+            before: 18,
+            after: 23,
+        };
+        marked.objects[which].bounces = vec![wide];
+        let found = relative(&marked);
+        assert_eq!(frames(&found, |_| true).len(), FRAMES);
+        let without = frames(&found, |row| row.state.velocity.is_none());
+        assert_eq!(without, [19, 20, 21, 22]);
+        let without = frames(&found, |row| row.state.acceleration.is_none());
+        assert_eq!(without, [19, 20, 21, 22]);
+        assert!(off(&found) < 1e-6);
+    }
+}
+
+/// Eight points with a mark in the middle say no less of either half than four points alone.
+#[test]
+fn short_pieces_beside_a_marked_bounce_are_not_widened_twice() {
+    let mut whole = exact([Some(1), Some(1)]);
+    for object in &mut whole.objects {
+        object.marks.retain(|frame, _| *frame < 8);
+    }
+    let mut half = whole.clone();
+    for object in &mut whole.objects {
+        object.bounces = vec![Bounce::after(3)];
+    }
+    for object in &mut half.objects {
+        object.marks.retain(|frame, _| *frame < 4);
+    }
+    let [whole, half] = [relative(&whole), relative(&half)];
+    for (a, b) in whole.rows.iter().zip(&half.rows) {
+        for quantity in ALL {
+            let [a, b] = [a, b].map(|row| quantity.of(&row.state).unwrap().sigma);
+            assert!((a / b - 1.0).abs() < 0.01, "{quantity:?}: {a} {b}");
+        }
+    }
 }

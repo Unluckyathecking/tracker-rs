@@ -1,7 +1,9 @@
 //! Everything a user has set and measured for one video.
 
+mod bounce;
 mod check;
 mod file;
+mod noted;
 mod parts;
 mod recovery;
 mod room;
@@ -9,10 +11,13 @@ mod same;
 mod to_check;
 mod write;
 
+pub use bounce::{Bounce, MOST_BOUNCES};
+pub(crate) use bounce::{is_inside, part_of};
 pub(crate) use check::cleaned;
 pub use check::{LONGEST, quoted};
 pub use file::ProjectError;
 pub(crate) use file::plain_name;
+pub use noted::Note;
 pub use parts::UNITS;
 pub use recovery::{LeftBehind, Recoverable, WorkingCopy, recoverable};
 pub use room::Parts;
@@ -62,6 +67,10 @@ pub struct Project {
     pub window: usize,
     #[serde(deserialize_with = "check::objects")]
     pub objects: Vec<TrackedObject>,
+    /// What the user wrote about single frames. A note is about the moment and not about an
+    /// object, so it stays when a point goes.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub notes: BTreeMap<usize, Note>,
     /// What each tool keeps, by its key.
     #[serde(default, with = "room", skip_serializing_if = "Parts::is_empty")]
     pub tools: Parts,
@@ -114,6 +123,10 @@ pub struct TrackedObject {
     /// place, or one put by hand, so ask [`Project::to_check`].
     #[serde(default)]
     pub to_check: BTreeSet<usize>,
+    /// Frames whose places were moved by one amount together with others. They count as put
+    /// by hand, but nobody has looked at each, so any that were to check still are.
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub moved_together: BTreeSet<usize>,
     /// It moves fast for its size between frames, so whole runs are to check and not only
     /// the places near where it was lost. See [`TrackedObject::reason`].
     #[serde(default)]
@@ -129,6 +142,9 @@ pub struct TrackedObject {
     /// places that have changed since, so ask [`TrackedObject::block`].
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub blocks: BTreeMap<usize, Block>,
+    /// Where the user said that it bounced or was knocked, in order.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub bounces: Vec<Bounce>,
     pub fit: Option<FitChoice>,
 }
 
@@ -281,6 +297,7 @@ impl Project {
             time_origin: None,
             window: DEFAULT_WINDOW,
             objects: Vec::new(),
+            notes: BTreeMap::new(),
             tools: BTreeMap::new(),
         }
     }
@@ -395,6 +412,7 @@ impl Project {
     pub fn put(&mut self, object: usize, frame: usize, mark: Mark) {
         let object = &mut self.objects[object];
         object.missed.remove(&frame);
+        object.moved_together.remove(&frame);
         // A place put by hand needs no checking, but the rest of a run still has to know
         // that the object was missed there.
         if mark.run.is_some() {

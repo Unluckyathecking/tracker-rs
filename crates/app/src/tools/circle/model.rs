@@ -26,6 +26,9 @@ pub const FEWEST: usize = 3;
 /// Corners of the drawing. A large circle of which little shows has to look round too.
 const CORNERS: usize = 720;
 
+const BOUNCE: &str = "A bounce is marked in this part of the path, and the circle goes through both \
+     sides of it. Choose a part on one side, unless the object stayed on the same circle.";
+
 /// Which points the circle goes through.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -190,6 +193,8 @@ pub struct Found {
     pub is_covered: bool,
     /// How many of these points the user still has to look at.
     pub to_check: usize,
+    /// Whether the path has a marked bounce in it.
+    pub has_bounce: bool,
 }
 
 /// Work out the circle, or say why there is none.
@@ -202,7 +207,7 @@ pub fn look(session: &Session, points: &Points) -> Result<Found, String> {
     let circle = points.fit(project, analysis);
     let circle = circle.map_err(|why| why_none(&why, points))?;
     let mapping = project.mapping().map_err(|why| why.to_string())?;
-    let (mut stretch, mut to_check) = (None, 0);
+    let (mut stretch, mut to_check, mut has_bounce) = (None, 0, false);
     let mut through = points.clicks.clone();
     if points.is_path() {
         let rows = &analysis.rows[points.rows(analysis)];
@@ -210,6 +215,7 @@ pub fn look(session: &Session, points: &Points) -> Result<Found, String> {
         let pixels = rows.iter().filter_map(|row| marks.get(&row.frame));
         through = pixels.map(|mark| mark.pixel).collect();
         let count = rows.len();
+        has_bounce = rows.windows(2).any(|w| w[0].part != w[1].part);
         if let (Some(first), Some(last)) = (rows.first(), rows.last()) {
             let (from, to) = (session.clock(first.frame), session.clock(last.frame));
             stretch = Some(format!("{count} points, from {from} to {to}"));
@@ -229,6 +235,7 @@ pub fn look(session: &Session, points: &Points) -> Result<Found, String> {
         through,
         stretch,
         to_check,
+        has_bounce,
     })
 }
 
@@ -329,6 +336,9 @@ impl Found {
     pub fn remarks(&self, session: &Session) -> Vec<(String, bool)> {
         let unit = session.project().calibration.unit();
         let mut remarks = Vec::new();
+        if self.has_bounce {
+            remarks.push((BOUNCE.to_owned(), true));
+        }
         // Nobody can click so well that less than this would mean anything.
         let least = 0.1 * self.circle.radius.placing;
         let stray = |spread: f64| match spread < least {

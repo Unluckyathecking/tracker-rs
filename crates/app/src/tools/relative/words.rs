@@ -140,7 +140,7 @@ pub fn notes(found: &Relative, rows: &[Option<Apart>], from: &str) -> Vec<String
     if rows.iter().flatten().any(is_without) {
         said.push(
             "Velocity and acceleration take three places close together, with no new click \
-             between them. Some points have none."
+             and no marked bounce between them. Some points have none."
                 .into(),
         );
     }
@@ -181,7 +181,7 @@ pub fn about(session: &Session, settings: Settings) -> Vec<String> {
     said.push(
         "± allows for small errors in the places of both objects, for the way that followed \
          places are off together, and for the scale. It does not cover objects at different \
-         distances from the camera. Right after a throw or a bounce, and right before one, \
+         distances from the camera. Beside a throw, or a bounce that is not marked, \
          velocity and acceleration can be further out than ± says."
             .into(),
     );

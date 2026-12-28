@@ -70,6 +70,7 @@ pub fn run(options: &Options) -> Result<()> {
             (String::new(), analysis.table())
         }
     };
+    let table = project.with_notes(table);
     if let Some(file) = &file {
         file.write(&table, &origin(&project, object))?;
     }

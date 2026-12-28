@@ -49,12 +49,14 @@ pub fn quit(ctx: &Context, desk: &mut Desk) {
     }
 }
 
+/// No key moves through the video, or changes a point, past a menu or a form in front of it.
 pub fn act(
     ctx: &Context,
     desk: &mut Desk,
     dialog: &mut Option<Dialog>,
     tools: &mut Toolbox,
     screen: &mut Screen,
+    is_covered: bool,
 ) {
     let pressed = |keys: KeyboardShortcut| ctx.input_mut(|i| i.consume_shortcut(&keys));
     if pressed(OPEN) {
@@ -67,7 +69,7 @@ pub fn act(
         tools.open();
         *dialog = Some(Dialog::Tools);
     }
-    if pressed(GO) && desk.session().is_some_and(Session::is_settled) {
+    if pressed(GO) && !is_covered && desk.session().is_some_and(Session::is_settled) {
         screen.playing.ask();
         ctx.request_repaint();
     }
@@ -99,7 +101,7 @@ pub fn act(
         session.use_tool(None);
     }
     // These also mean something to whatever has the keyboard.
-    if !ctx.egui_wants_keyboard_input() {
+    if !is_covered && !ctx.egui_wants_keyboard_input() {
         if session.aim() == Aim::Object(Tool::Mark) && session.is_done(Step::Object) {
             mend(ctx, session, screen);
         }

@@ -36,13 +36,14 @@ const MEASURED: [(&str, Source); 12] = [
 ];
 
 /// Other headings of the table, which cannot be used in a formula.
-const HEADINGS: [&str; 6] = [
+const HEADINGS: [&str; 7] = [
     Analysis::TIME,
     "Placed_by_hand",
     "Own_click_error_assumed",
     "Left_out",
     "Check_this_place",
     "Notes",
+    "My_note",
 ];
 
 /// Whether the table has something of this name whatever the project is.

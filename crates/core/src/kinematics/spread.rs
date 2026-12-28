@@ -296,8 +296,19 @@ impl<'a> Bends<'a> {
 
     /// Standard uncertainty of the speed and of the acceleration at a point.
     pub(super) fn sigmas(&self, i: usize) -> Option<[f64; 2]> {
+        self.sigmas_at(i, self.points[i].time, [1, 2])
+    }
+
+    /// Standard uncertainty of these derivatives, 0 for the place, at a time that the points
+    /// about `i` are used for.
+    pub(super) fn sigmas_at<const N: usize>(
+        &self,
+        i: usize,
+        now: f64,
+        of: [usize; N],
+    ) -> Option<[f64; N]> {
         let range = nearest_range(self.points, i, self.window);
-        let (points, now) = (&self.points[range.clone()], self.points[i].time);
+        let points = &self.points[range.clone()];
         let unit = points
             .iter()
             .map(|p| (p.time - now).abs())
@@ -313,7 +324,7 @@ impl<'a> Bends<'a> {
         };
         let bend = holding.map_or([0.0; 2], |first| self.bend_squared(first));
         let off = holding.map_or(0.0, |first| now - self.stretches[first].middle);
-        Some([1, 2].map(|k| {
+        Some(of.map(|k| {
             let to_real = [1.0, 1.0 / unit, 2.0 / (unit * unit)][k];
             let weights = || shares.iter().map(|share| share[k] * to_real);
             let from = |power: i32| -> f64 {

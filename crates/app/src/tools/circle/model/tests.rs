@@ -3,7 +3,7 @@ use crate::model::Step;
 use crate::model::testing::{opened, session};
 use std::f64::consts::PI;
 use tracker_core::calibration::Scale;
-use tracker_core::project::{Mark, TrackedObject};
+use tracker_core::project::{Bounce, Mark, TrackedObject};
 use tracker_core::synth::Noise;
 
 const CENTRE: Point = Point::new(320.0, 240.0);
@@ -658,4 +658,21 @@ fn typed_lengths_keep_their_figures_and_a_limit_is_rounded_up() {
         let shown = number.parse::<f64>().unwrap() * metres;
         assert!(shown >= least * (1.0 - 1e-9), "{said} for {least}");
     });
+}
+
+#[test]
+fn a_circle_across_a_marked_bounce_says_so() {
+    let mut session = swung(100.0, 40);
+    let is_told = |session: &Session| {
+        let remarks = found(session).unwrap().remarks(session);
+        remarks
+            .iter()
+            .any(|(text, _)| text.contains("bounce is marked"))
+    };
+    use_path(&mut session, None);
+    assert!(!is_told(&session));
+    session.mark_bounce(Bounce::after(25), None).unwrap();
+    assert!(is_told(&session));
+    use_path(&mut session, Some([0, 25]));
+    assert!(!is_told(&session));
 }

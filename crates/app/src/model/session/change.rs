@@ -100,14 +100,16 @@ impl Session {
         let marks = &before.objects[self.object].marks;
         let turned = self.turn_to_changed(&before);
         self.work();
-        // A tool changes nothing that the steps depend on, and no look does. A length is set
-        // together with what was said about its distance.
+        // A tool changes nothing that the steps depend on, and no look or note does. A length
+        // is set together with what was said about its distance.
         let (is_only_limits, is_other_tool) = limits::differences(&before, self.project());
         if is_only_limits {
             self.turn_to_limits(&before);
             return;
         }
-        let is_look = is_other_tool && before.objects == self.project().objects;
+        let now = self.project();
+        let is_told = is_other_tool || before.notes != now.notes;
+        let is_look = is_told && before.objects == now.objects;
         if !turned && is_look && change != SET_LENGTH {
             return;
         }

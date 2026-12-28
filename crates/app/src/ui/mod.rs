@@ -52,11 +52,13 @@ mod zoom;
 
 // What a tool is, and all that tools may use from here besides `theme` and `limits`. Keep it small.
 pub use along::{Along, power as power_of};
+pub use asking::is_covered;
 pub use canvas::{Canvas, Grip};
 pub use chart::{is_clear_of_ends, number as number_on_axis, steps};
 pub use dots::points;
 pub use lines::dashed;
 pub use looks::colour as object_colour;
+pub use objects::short_name;
 pub use on_graph::GraphCanvas;
 pub use plugin::{CallBack, GraphLine, Plugin, Touch};
 pub use remarks::{Headline, say};
@@ -216,7 +218,16 @@ impl Window {
                 asking::answer(ui.ctx(), session, &self.screen);
             }
             let (dialog, tools) = (&mut self.dialog, &mut self.tools);
-            keys::act(ui.ctx(), &mut self.desk, dialog, tools, &mut self.screen);
+            // A key that has just closed what was in front was meant for that.
+            let is_covered = has_menu || asking::is_covered(ui.ctx());
+            keys::act(
+                ui.ctx(),
+                &mut self.desk,
+                dialog,
+                tools,
+                &mut self.screen,
+                is_covered,
+            );
         }
         asking::watch_keyboard(ui.ctx(), &mut self.screen, !asking);
         let is_covered = asking || asking::is_covered(ui.ctx());

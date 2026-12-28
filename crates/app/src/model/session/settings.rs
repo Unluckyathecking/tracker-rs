@@ -98,15 +98,41 @@ impl Session {
     }
 
     /// Bring one end of the fitted part to the point nearest a time on the graph, but
-    /// not past the other end.
+    /// not past the other end. Moved outwards over a marked bounce, it takes the whole of the
+    /// side that it lands on, as no curve goes across one.
     pub fn move_stretch(&mut self, end: End, to: f64) {
         let Some((from, until)) = self.fitted_stretch() else {
             return;
         };
+        if let Some(side) = self.side_beyond(end, (from, until), to) {
+            return self.set_stretch(Some(side));
+        }
         self.set_stretch(Some(match end {
             End::First => (to.min(until), until),
             End::Second => (from, to.max(from)),
         }));
+    }
+
+    /// The first and the last time on the other side of a marked bounce, if this end would go
+    /// there. Points inside a mark are on neither side, so it goes on to the next.
+    fn side_beyond(&self, end: End, (from, until): (f64, f64), to: f64) -> Option<(f64, f64)> {
+        let now = self
+            .nearest_row(if end == End::First { from } else { until })?
+            .part;
+        let there = self.nearest_row(to)?;
+        let part = match (end, there.is_inside_bounce()) {
+            (End::First, true) => there.part - 1,
+            (End::Second, true) => there.part + 1,
+            _ => there.part,
+        };
+        let is_beyond = match end {
+            End::First => part < now,
+            End::Second => part > now,
+        };
+        let rows = self.worked.analysis.rows.iter();
+        let mut side = rows.filter(|row| is_beyond && row.part == part);
+        let first = side.next()?.state.time;
+        Some((first, side.next_back().map_or(first, |row| row.state.time)))
     }
 
     /// The same, this many points on or back.

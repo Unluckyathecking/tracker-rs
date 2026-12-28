@@ -80,8 +80,8 @@ The core must also build for a browser, which has no threads, files or other pro
 2. `Object::guess` in `track` finds what a click could mean.
 3. `follow::Run` takes the pictures one by one. `Tracker::step` finds the object in each and gives a `Fix`, which is a place with an uncertainty, or a `Miss`, which says why there is none.
 4. Each place becomes a `Mark` in the project, in pixels of the video. So does a place marked by hand. Only marks and settings are saved, so all that follows is worked out afresh.
-5. `Project::analyse` turns the marks into an `Analysis`. `Project::mapping` turns pixels into lengths, and `kinematics` gives speeds and accelerations.
+5. `Project::analyse` turns the marks into an `Analysis`. `Project::mapping` turns pixels into lengths, and `kinematics` gives speeds and accelerations. Marked bounces divide the points of an object into parts, and `kinematics` never uses points of two parts together.
 6. `Analysis::fit` puts a curve through the points.
-7. `Analysis::table` gives the `Table` that `export` writes. In the window, `model/graph.rs` makes the dots and the line that `ui/chart.rs` draws.
+7. `Analysis::table` gives the `Table` that `export` writes. `Project::with_notes` adds what the student wrote. In the window, `model/graph.rs` makes the dots and the line that `ui/chart.rs` draws.
 
 [`tracking_physics.rs`](../crates/core/tests/tracking_physics.rs) follows a made-up throw from pictures to a value of `g`, with a scale of its own in place of steps 4 and 5.

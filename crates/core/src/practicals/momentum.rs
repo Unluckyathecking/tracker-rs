@@ -8,7 +8,7 @@ mod knock;
 mod points;
 
 use super::HALF;
-use crate::analysis::Analysis;
+use crate::analysis::{Analysis, beside_contact};
 use crate::bodies::{Body, BodyError, Collision, Contact, Span, Verdict, collide, find_contact};
 use crate::geom::Measured;
 use crate::kinematics::{Sample, Vector};
@@ -161,6 +161,40 @@ impl Sides {
         })
     }
 
+    /// Without what a marked bounce of either object parts from the collision, and the first and
+    /// the last frame that could be used then. Or why too little is left.
+    fn beside(
+        self,
+        objects: [&Analysis; 2],
+        shared: &[usize],
+    ) -> Result<(Self, (usize, usize)), String> {
+        let before = &shared[..shared.partition_point(|frame| *frame <= self.before[1])];
+        let after = &shared[shared.partition_point(|frame| *frame < self.after[0])..];
+        let [before, after] = beside_contact(objects, [before, after]);
+        let kept = |side: [usize; 2], frames: &[usize]| -> Vec<usize> {
+            let used = frames.iter().copied();
+            used.filter(|frame| (side[0]..=side[1]).contains(frame))
+                .collect()
+        };
+        let (early, late) = (kept(self.before, before), kept(self.after, after));
+        let counts = [self.before, self.after].map(|side| kept(side, shared).len());
+        let mut lacking = [0, 0];
+        for (k, side) in [&early, &late].into_iter().enumerate() {
+            if side.len() < counts[k] {
+                lacking[k] = EACH_SIDE.saturating_sub(side.len());
+            }
+        }
+        if lacking != [0, 0] {
+            return Err(format!("{} {CUT_SHORT}", too_few(lacking)));
+        }
+        let ends = |side: &[usize]| [side[0], side[side.len() - 1]];
+        let sides = Self {
+            before: ends(&early),
+            after: ends(&late),
+        };
+        Ok((sides, (before[0], after[after.len() - 1])))
+    }
+
     /// Without the frames further out in which something else happened, such as a knock at
     /// the end of the track. `is_uneven` looks at the motion on each side.
     fn nearby(self, places: &[Vec<Place>; 2], is_uneven: impl Fn(Self) -> [bool; 2]) -> Nearby {
@@ -294,7 +328,14 @@ pub fn look(
     // A knock later on can hide the collision, or be taken for a part of it. So it is looked
     // for again without that.
     let touch = moment.touch.or(first.as_ref().ok().map(nearest));
-    let around = touch.map(|touch| Sides::around(touch, &shared));
+    let analyses = objects.map(|object| object.analysis);
+    // Nothing is fitted across another bounce that is marked.
+    let near = |touch: usize| {
+        let (before, from) = shared.split_at(shared.partition_point(|frame| *frame < touch));
+        let after = &from[from.partition_point(|frame| *frame == touch)..];
+        beside_contact(analyses, [before, after]).concat()
+    };
+    let around = touch.map(|touch| Sides::around(touch, &near(touch)));
     let again = around.and_then(Result::ok).and_then(|sides| {
         let Sides { before, after } = sides.nearby(&places, is_uneven).sides;
         let Span { from, to } = span(&places[0], [before[0], after[1]]);
@@ -311,15 +352,32 @@ pub fn look(
         after: frames(&places[0], contact.after),
     });
     let mut lacking = [0, 0];
+    let whole = shared.first().copied().zip(shared.last().copied());
+    // The furthest frames that could be used on both sides.
+    let mut reach = whole;
     let sides = match moment.touch {
-        Some(touch) => Sides::around(touch, &shared).map_err(|lack| {
-            lacking = lack;
-            too_few(lack)
-        }),
-        None => seen.ok_or_else(|| match &contact {
-            Err(why) if *why != BodyError::NoContact => why.to_string(),
-            _ => NOT_FOUND.into(),
-        }),
+        Some(touch) => {
+            let near = near(touch);
+            reach = near.first().copied().zip(near.last().copied());
+            Sides::around(touch, &near).map_err(|lack| {
+                lacking = lack;
+                let too_few = too_few(lack);
+                match Sides::around(touch, &shared) {
+                    Err(whole) if whole == lack => too_few,
+                    _ => format!("{too_few} {CUT_SHORT}"),
+                }
+            })
+        }
+        None => match seen {
+            Some(sides) => sides.beside(analyses, &shared).map(|(near, ends)| {
+                reach = Some(ends);
+                near
+            }),
+            None => Err(match &contact {
+                Err(why) if *why != BodyError::NoContact => why.to_string(),
+                _ => NOT_FOUND.into(),
+            }),
+        },
     };
     let mut has_more = false;
     let (mut notes, mut is_knocked_at_once) = (Vec::new(), false);
@@ -332,13 +390,17 @@ pub fn look(
         let nearby = sides.nearby(&places, is_uneven);
         let is_shorter = match moment.touch {
             Some(_) => nearby.is_shorter,
-            None => {
-                let ends = [shared[0], shared[shared.len() - 1]];
-                [nearby.sides.before[0], nearby.sides.after[1]] != ends
-            }
+            None => Some((nearby.sides.before[0], nearby.sides.after[1])) != reach,
         };
         if notes.is_empty() {
             notes.extend(is_shorter.then(|| SHORTER.to_owned()));
+        }
+        // Only if it is the mark that ends a side.
+        if let (Some(whole), Some(reach)) = (whole, reach)
+            && ((reach.0 != whole.0 && nearby.sides.before[0] == reach.0)
+                || (reach.1 != whole.1 && nearby.sides.after[1] == reach.1))
+        {
+            notes.push(MARKED.to_owned());
         }
         is_knocked_at_once = nearby.is_knocked_at_once;
         nearby.sides
@@ -409,6 +471,9 @@ const NOT_FOUND: &str = "The points do not show clearly when the objects collide
     in which they touch, and say so here.";
 const SHORTER: &str = "Further from the collision they do not move evenly, such as when one hits \
     the end of the track. Only the nearer frames are used.";
+const CUT_SHORT: &str = "Frames past another marked bounce do not count.";
+const MARKED: &str = "Another bounce is marked further from the collision. Nothing is fitted across it, so only the \
+    frames between the two are used.";
 const AT_ONCE: &str = "One of them suddenly changes its speed right beside the collision, so too \
     few frames are left without that. Check the moment of the collision and the points near it.";
 const UNSEEN: &str = "The points do not show clearly when they touch, so nobody can check the \

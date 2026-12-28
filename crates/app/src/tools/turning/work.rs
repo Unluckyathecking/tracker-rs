@@ -69,8 +69,11 @@ struct Pair {
     /// Of the analysis.
     row: usize,
     sample: Sample,
-    /// Which clicks both were followed from. The speed is not worked out across a new click.
-    runs: [Option<u32>; 2],
+    /// Which clicks both were followed from, and which sides of a marked bounce they are on.
+    /// The speed is not worked out across a new click or a bounce.
+    runs: [(Option<u32>, usize); 2],
+    /// Between the two sides of a bounce, where there is no speed.
+    is_inside: bool,
     /// Standard error of the direction from the scale.
     scale: f64,
 }
@@ -126,7 +129,8 @@ impl Work {
                     position,
                     cov,
                 },
-                runs: [at.run, middle.run],
+                runs: [(at.run, at.part), (middle.run, middle.part)],
+                is_inside: at.is_inside_bounce() || middle.is_inside,
                 scale: scale.unwrap_or(0.0),
             });
         }
@@ -206,6 +210,8 @@ struct Middle {
     place: Point,
     cov: Cov2,
     run: Option<u32>,
+    part: usize,
+    is_inside: bool,
     /// Whether its error is that of one click, the same in many frames.
     is_shared: bool,
 }
@@ -245,6 +251,8 @@ impl<'a> Centre<'a> {
                 place: *place,
                 cov: Cov2::default(),
                 run: None,
+                part: 0,
+                is_inside: false,
                 is_shared: true,
             }),
             Self::Moving(rows) => {
@@ -254,6 +262,8 @@ impl<'a> Centre<'a> {
                     place: place(position),
                     cov: scatter(position),
                     run: rows[k].run,
+                    part: rows[k].part,
+                    is_inside: rows[k].is_inside_bounce(),
                     is_shared: rows[k].run.is_some(),
                 })
             }
@@ -278,7 +288,7 @@ fn mark_of(session: &Session, frame: usize) -> Option<Point> {
 }
 
 /// One entry for each pair, and what was found of all together. Whole turns are counted
-/// along the whole track, and speeds only between the same clicks.
+/// along the whole track, and speeds only between the same clicks and bounces.
 fn solve(pairs: &[Pair], by: Point, window: usize, followed: bool) -> Option<(Turns, Turning)> {
     let find = |pairs: &[Pair]| {
         let track = pairs.iter().map(|pair| Sample {
@@ -294,7 +304,9 @@ fn solve(pairs: &[Pair], by: Point, window: usize, followed: bool) -> Option<(Tu
     let mut turns = Turns::new();
     for part in pairs.chunk_by(|a, b| a.runs == b.runs) {
         // Mostly there is one click, and nothing to work out again.
-        let rates = if part.len() == pairs.len() {
+        let rates = if part[0].is_inside {
+            Vec::new()
+        } else if part.len() == pairs.len() {
             whole.turns.clone()
         } else {
             find(part).map_or_else(Vec::new, |found| found.turns)

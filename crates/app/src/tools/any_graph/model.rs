@@ -138,6 +138,8 @@ pub struct Point {
     /// Half of its ± along the axes, if it has one.
     pub halves: [Option<f64>; 2],
     time: f64,
+    /// Which side of the marked bounces it is on.
+    part: usize,
     pub across: Value,
     pub up: Value,
 }
@@ -313,6 +315,7 @@ impl Columns<'_> {
                     up.half().map(|h| on_y.at(h)),
                 ],
                 time: row.state.time,
+                part: row.part,
                 across,
                 up,
             })
@@ -343,6 +346,9 @@ impl Columns<'_> {
             Ok::<_, String>(in_words(value, unit))
         };
         let mut notes: Vec<_> = found.doubts.iter().map(|d| (d.to_string(), true)).collect();
+        if points.windows(2).any(|w| w[0].part != w[1].part) {
+            notes.insert(0, (BOUNCE.into(), true));
+        }
         if is_unknown {
             let why = "The ± of some points is not known, so that of the line is not either.";
             notes.push((why.into(), true));
@@ -415,6 +421,10 @@ fn ends(line: &Straight, points: &[Point]) -> [[f64; 2]; 2] {
     let to = at.fold(f64::NEG_INFINITY, f64::max);
     [from, to].map(|x| [x, line.intercept.value + line.gradient.value * x])
 }
+
+const BOUNCE: &str = "A bounce is marked among these points, and the line goes through both sides \
+     of it. That is only right if one line holds for both. To use one side, drag the ends of the \
+     timeline.";
 
 const HOLDS: &str = " The ± of its numbers is a 95 % interval, if the points really are on a \
      straight line and the errors of a point along the two axes have nothing to do with each \

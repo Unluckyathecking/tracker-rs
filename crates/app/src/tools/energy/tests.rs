@@ -429,3 +429,10 @@ fn g_is_always_in_metres_per_second_squared() {
         });
     }
 }
+
+#[test]
+fn only_a_bounce_that_is_not_marked_is_a_reason_for_doubt() {
+    for text in [words::NOT_COVERED, words::NOT_COVERED_KINETIC] {
+        assert!(text.contains("bounce that is not marked"), "{text}");
+    }
+}
