@@ -8,7 +8,8 @@ use serde::de::DeserializeOwned;
 use std::collections::BTreeMap;
 use tracker_core::drawing::Drawing;
 use tracker_core::export::{self, FORMATS, Origin};
-use tracker_core::table::{Cells, Column, Decimal, Table};
+use tracker_core::notation;
+use tracker_core::table::{Cells, Column, Table};
 use tracker_core::trail::Trail;
 
 /// Said if a tool tries to change something while points are arriving.
@@ -59,10 +60,11 @@ impl Session {
         self.tools.in_hand = None;
     }
 
-    /// Changes whenever the project does, apart from the limits of the graphs, which change
-    /// no number.
+    /// Changes whenever the project does, or the way in which numbers are written. The limits
+    /// of the graphs change no number.
     pub fn revision(&self) -> u64 {
-        self.history.content()
+        // No project is changed so often that the two could meet.
+        self.history.content() ^ (notation::now().style.number() << 56)
     }
 
     /// What a tool has saved in the project, or its default. It comes from a file, so
@@ -163,7 +165,7 @@ impl Session {
     /// uncertainties cover.
     pub fn table_text(&self) -> String {
         // Units and names come from the project. This stops them from running as formulas.
-        export::csv(&self.table_to_save(), Decimal::Point)
+        export::csv(&self.table_to_save(), notation::now().style.decimal)
     }
 
     /// Let the user choose a file with a table in it. What is in it comes to

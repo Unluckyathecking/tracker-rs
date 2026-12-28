@@ -15,6 +15,7 @@ use model::{Settings, listed};
 use std::cell::RefCell;
 use std::rc::Rc;
 use tracker_core::analysis::Quantity;
+use tracker_core::notation::seconds;
 use tracker_core::table::Column;
 use work::Work;
 
@@ -150,7 +151,7 @@ fn now(ui: &mut Ui, session: &Session, work: &Work, from: u32) {
         ui.label(RichText::new(missing(&own.name, own.place)).color(alert));
         return;
     };
-    ui.label(RichText::new(format!("At {:.2} s", rows[k].state.time)).strong());
+    ui.label(RichText::new(format!("At {}", seconds(rows[k].state.time, 2))).strong());
     let Some(at) = &work.rows[k] else {
         if let Some(other) = listed(session, from) {
             ui.label(RichText::new(missing(&other.name, other.place)).color(alert));

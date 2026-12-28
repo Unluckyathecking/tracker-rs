@@ -2,8 +2,9 @@
 
 use super::plane::{SHORT, Shown, View, reach};
 use super::sum::Sum;
-use crate::model::{Session, tidy_unit, told};
+use crate::model::{Session, tidy_unit, told, told_angle};
 use tracker_core::geom::{Measured, Point};
+use tracker_core::notation::{self, written};
 use tracker_core::table::Tilt;
 
 pub const DIRECTIONS: &str = "Directions go anticlockwise from the x axis: 0° is along x, and 90° \
@@ -25,7 +26,8 @@ fn places(view: &View) -> i32 {
 /// nothing that was typed is cut.
 fn number(value: Measured, unit: &str, places: i32) -> String {
     let size = value.value.abs();
-    if value.sigma > 0.0 || size != 0.0 && !(1e-3..1e9).contains(&size) {
+    let is_turned = !notation::now().units.turn(unit).is_none();
+    if value.sigma > 0.0 || is_turned || size != 0.0 && !(1e-3..1e9).contains(&size) {
         return told(value, unit);
     }
     let first = if size > 0.0 {
@@ -40,16 +42,16 @@ fn number(value: Measured, unit: &str, places: i32) -> String {
         true => text.trim_end_matches('0').trim_end_matches('.'),
         false => &text,
     };
-    format!("{text} {unit}").replace('-', "\u{2212}")
+    written(&format!("{text} {unit}")).replace('-', "\u{2212}")
 }
 
 fn degrees(angle: Measured) -> String {
     match angle.sigma > 0.0 {
-        true => told(angle, "") + "°",
+        true => told_angle(angle),
         // Without the last digits of the sum of two typed numbers.
         false => {
             let tenths = (angle.value * 10.0).round() / 10.0;
-            told(Measured::new(tenths.rem_euclid(360.0), 0.0), "") + "°"
+            told_angle(Measured::new(tenths.rem_euclid(360.0), 0.0))
         }
     }
 }

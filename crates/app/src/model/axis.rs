@@ -2,7 +2,7 @@
 
 use super::words::{tidy_unit, told};
 use tracker_core::geom::Measured;
-use tracker_core::table::{Decimal, Value};
+use tracker_core::table::Value;
 
 /// One of the axes.
 #[derive(Clone, Debug, PartialEq)]
@@ -25,7 +25,7 @@ impl Axis {
             name: name.into(),
             symbol: symbol.into(),
             unit: tidy_unit(unit),
-            power: power(largest),
+            power: power_of(largest),
         }
     }
 
@@ -59,8 +59,8 @@ impl Axis {
 }
 
 /// None for numbers that are short as they are.
-fn power(largest: f64) -> i32 {
-    if largest == 0.0 || (1e-2..1e5).contains(&largest) {
+pub fn power_of(largest: f64) -> i32 {
+    if largest == 0.0 || !largest.is_finite() || (1e-2..1e5).contains(&largest) {
         return 0;
     }
     let power = 3 * (largest.log10() / 3.0).floor() as i32;
@@ -80,7 +80,7 @@ pub fn in_words(value: Value, unit: &str) -> String {
     if let Some(half) = value.half() {
         return told(Measured::new(value.value(), half / 1.96), unit);
     }
-    let text = value.with_unit(Decimal::Point, unit);
+    let text = value.told(unit);
     match text.strip_prefix('-') {
         Some(rest) => format!("−{rest}"),
         None => text,

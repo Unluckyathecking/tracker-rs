@@ -7,6 +7,7 @@ use tracker_core::custom::{Curve, CustomError, PairsError, PairsFit, Sought, fit
 use tracker_core::expr::Powers;
 use tracker_core::fit::{FitError, Model, Pair};
 use tracker_core::geom::Measured;
+use tracker_core::notation::{self, Notation, Units};
 use tracker_core::table::Value;
 
 /// Places along the drawn curve.
@@ -147,6 +148,19 @@ fn names(curve: &Chosen) -> Vec<String> {
         Chosen::Ready(Model::Exponential) => &["c", "A", "k"],
     };
     ready.iter().map(|name| (*name).into()).collect()
+}
+
+/// Someone's own numbers stay in the units of their table, whatever was chosen for those of the
+/// video. Only the way that numbers are written follows.
+pub fn in_own_units<T>(work: impl FnOnce() -> T) -> T {
+    let units = Units::default();
+    notation::within(
+        Notation {
+            units,
+            ..notation::now()
+        },
+        work,
+    )
 }
 
 /// Such as `Gradient b = 0.251 ± 0.004 s m⁻¹`, and which numbers have no unit that anybody

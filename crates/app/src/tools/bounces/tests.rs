@@ -214,3 +214,53 @@ fn the_ratio_is_named_as_that_of_the_vertical_speeds() {
         lines[2]
     );
 }
+
+/// The speeds change by a factor of a thousand, so a unit that stayed behind would be a wrong
+/// result.
+#[test]
+fn a_bounce_is_told_in_the_unit_that_stands_beside_it() {
+    use tracker_core::notation::{Decimal, Notation, Style, Time, Units, within};
+    let told = |time: Time, decimal: Decimal| {
+        let units = Units {
+            time,
+            ..Units::default()
+        };
+        let style = Style::with(decimal);
+        within(Notation { units, style }, || {
+            let mut session = bounced(0..FRAMES);
+            session
+                .set_part(tracker_core::project::UNITS, "units", &units)
+                .unwrap();
+            session.mark_bounce(Bounce::after(29), None).unwrap();
+            let bounce = session.analysis().bounces()[0].clone();
+            model::lines(&session, &bounce)
+        })
+    };
+    let number = |line: &str| -> f64 {
+        let after = line.rsplit_once(": ").unwrap().1;
+        let first = after.split(['\u{a0}', ' ']).next().unwrap();
+        first.replace(',', ".").parse().unwrap()
+    };
+    let usual = told(Time::Seconds, Decimal::Point);
+    let other = told(Time::Milliseconds, Decimal::Comma);
+    assert_eq!(usual.len(), other.len());
+    let time = |lines: &[String]| {
+        let is_time = |line: &&String| line.starts_with("Time: ");
+        lines.iter().find(is_time).unwrap().clone()
+    };
+    assert!(
+        usual[0].contains("/s") && !usual[0].contains("ms"),
+        "{usual:?}"
+    );
+    assert!(other[0].contains("ms"), "{other:?}");
+    assert!(time(&usual).ends_with('s') && !time(&usual).ends_with("ms"));
+    assert!(time(&other).ends_with("ms"), "{other:?}");
+    for (line, times) in [
+        ([&usual[0], &other[0]].map(String::clone), 1e-3),
+        ([time(&usual), time(&other)], 1e3),
+    ] {
+        let [was, now] = line.each_ref().map(|line| number(line));
+        assert!((now / (was * times) - 1.0).abs() < 0.02, "{line:?}");
+    }
+    assert!(other.iter().all(|line| !line.contains('.')), "{other:?}");
+}

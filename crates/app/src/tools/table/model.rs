@@ -6,6 +6,7 @@ use std::collections::BTreeSet;
 use std::ops::RangeInclusive;
 use std::rc::Rc;
 use tracker_core::export::{self, Sheet};
+use tracker_core::notation;
 use tracker_core::project::Note;
 use tracker_core::table::{Column, Decimal, Direction, Table};
 
@@ -27,7 +28,8 @@ pub struct Choices {
     /// The keyboard has gone to a row, but that has not been chosen.
     is_only_here: bool,
     /// How numbers were copied last.
-    decimal: Decimal,
+    /// What was chosen here last. Until then it is the choice for the whole program.
+    decimal: Option<Decimal>,
     /// Kept until something that it depends on changes.
     view: Option<(Basis, Rc<View>)>,
 }
@@ -227,12 +229,13 @@ impl Choices {
     /// The columns on show for a spreadsheet, with every digit and the notes on them. All
     /// rows, unless several are chosen. One by itself is only where the keyboard is.
     pub fn copy(&mut self, view: &View, decimal: Option<Decimal>) -> String {
-        self.decimal = decimal.unwrap_or(self.decimal);
+        self.decimal = decimal.or(self.decimal);
+        let decimal = self.decimal.unwrap_or(notation::now().style.decimal);
         let some = (self.count() > 1).then(|| {
             let rows: Vec<usize> = self.rows().into_iter().collect();
             view.table.pick(&rows).expect("they are on show")
         });
-        export::clipboard(some.as_ref().unwrap_or(&view.table), self.decimal)
+        export::clipboard(some.as_ref().unwrap_or(&view.table), decimal)
     }
 }
 
@@ -311,6 +314,7 @@ impl View {
 }
 
 fn label(column: &Column) -> String {
+    let column = column.clone().in_units(notation::now().units);
     match column.symbol.trim() {
         "" => column.heading(),
         _ => format!("{}: {}", column.name, column.heading()),

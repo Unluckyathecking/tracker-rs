@@ -2,7 +2,7 @@
 
 use super::fitted::{changing, curve};
 use super::picture::short;
-use super::picture::{About, Curve, Set, Side};
+use super::picture::{About, Curve, Set, Side, chosen_now};
 use super::{BestFit, GraphError, Picture, Point, about_unchecked, to_check};
 use crate::analysis::{Analysis, Quantity, Weight};
 use crate::export::{explanations, warnings};
@@ -72,7 +72,7 @@ impl Picture {
             sets,
             chosen: chosen.name.into(),
             curve: None,
-            decimal,
+            notation: chosen_now(decimal),
         })
     }
 
@@ -87,7 +87,14 @@ impl Picture {
     ) -> Result<Self, GraphError> {
         let (x, y) = (Analysis::TIME_COLUMN, choice.quantity().column());
         let between = analysis.fitted_between(choice);
-        let mut best = BestFit::new(fit, &analysis.table(), x, y, between, self.decimal)?;
+        let mut best = BestFit::new(
+            fit,
+            &analysis.table(),
+            x,
+            y,
+            between,
+            self.notation.style.decimal,
+        )?;
         if let Some([low, high]) = self.limits[0]
             && let [(first, _), .., (last, _)] = best.curve[..]
             && first.max(low) < last.min(high)

@@ -2,6 +2,7 @@
 
 use super::{Check, Kind, Practical, Seen, Typed, fading};
 use crate::fit::Model;
+use crate::notation;
 use crate::project::Axis;
 
 /// In degrees to each side. The simple formula is then 0.4 % out.
@@ -68,7 +69,8 @@ fn check(seen: &Seen<'_>) -> Check {
     let (Some(reach), Some(length)) = (seen.reach, seen.typed) else {
         return alone(format!(
             "Without a known length in the picture nobody can tell how wide the swing is. The \
-             formula holds only for swings of less than {WIDE}° to each side."
+             formula holds only for swings of less than {} to each side.",
+            notation::degrees(WIDE, 0)
         ));
     };
     let sine = reach / length;
@@ -89,8 +91,10 @@ fn check(seen: &Seen<'_>) -> Check {
         remarks: is_wide
             .then(|| {
                 format!(
-                    "The swing goes out to {degrees:.0}° on each side. That is too wide for the \
-                     simple formula. Film one of less than {WIDE}°."
+                    "The swing goes out to {} on each side. That is too wide for the \
+                     simple formula. Film one of less than {}.",
+                    notation::degrees(degrees, 0),
+                    notation::degrees(WIDE, 0)
                 )
             })
             .into_iter()

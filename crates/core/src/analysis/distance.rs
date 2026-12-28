@@ -1,6 +1,7 @@
 //! How far the line of known length was from the camera, beside the motion.
 
 use crate::calibration::Scale;
+use crate::notation::written;
 use crate::project::Project;
 use serde::{Deserialize, Serialize};
 
@@ -91,7 +92,7 @@ impl Distance {
 /// Close to 1 every place counts.
 fn told(factor: f64) -> String {
     let told = format!("{factor:.3}");
-    told.trim_end_matches('0').trim_end_matches('.').to_owned()
+    written(told.trim_end_matches('0').trim_end_matches('.'))
 }
 
 impl Project {

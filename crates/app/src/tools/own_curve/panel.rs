@@ -10,6 +10,7 @@ use crate::ui::{Headline, fits, is_meant, say, seen, unbroken};
 use eframe::egui::text::{CCursor, CCursorRange};
 use eframe::egui::{Button, FontId, Id, Key, Modifiers, RichText, TextEdit, Ui};
 use tracker_core::analysis::Quantity;
+use tracker_core::notation;
 
 /// Longer than anything that is taken, so that what is pasted is refused and not cut.
 const MOST_TYPED: usize = 2 * model::LONGEST;
@@ -300,6 +301,9 @@ impl OwnCurve {
             }
         });
         say(ui, words::ABOUT_BOXES, false);
+        if let Some(about) = notation::in_equations() {
+            say(ui, &about, false);
+        }
     }
 
     /// The box for one number.

@@ -3,8 +3,9 @@
 use tracker_core::analysis::unit;
 use tracker_core::fit::{Fit, Model};
 use tracker_core::geom::Measured;
+use tracker_core::notation::{self, Powers};
 use tracker_core::project::Axis;
-use tracker_core::table::{Decimal, Value, unit_text};
+use tracker_core::table::{Value, unit_text};
 use tracker_core::track::Miss;
 
 /// `m/s^2` as it is printed, `m s⁻²`.
@@ -67,7 +68,11 @@ pub fn parameters(fit: &Fit, axis: Axis, length: &str) -> Vec<(&'static str, Str
                 name => name.into(),
             };
             let unit = tidy_unit(&unit(length, *lengths, *seconds));
-            (*words, symbol, told_as(*value, &unit, |v| fit.value(v)))
+            (
+                *words,
+                symbol,
+                told_as(*value, &unit, |v| fit.value(v), Value::told),
+            )
         })
         .collect()
 }
@@ -84,13 +89,39 @@ const LENGTHS: [(&str, f64); 3] = [("km", 1e3), ("m", 1.0), ("mm", 1e-3)];
 /// A value with its 95 % interval and unit. A length that would need a power of ten
 /// is told in another unit if that helps.
 pub fn told(value: Measured, unit: &str) -> String {
-    told_as(value, unit, Value::measured)
+    told_as(value, unit, Value::measured, Value::told)
+}
+
+/// A limit or a ± that stands by itself, which is never told smaller than it is.
+pub fn told_up(size: f64, unit: &str) -> String {
+    let tell = |value: Value, unit: &str| value.told_up(unit);
+    told_as(Measured::new(size, 0.0), unit, Value::measured, tell)
+}
+
+/// A number that somebody typed, which keeps its figures.
+pub fn told_as_typed(typed: f64, unit: &str) -> String {
+    let tell = |value: Value, unit: &str| value.told_as_typed(unit);
+    told_as(Measured::new(typed, 0.0), unit, Value::measured, tell)
+}
+
+/// An angle in degrees, in the unit that was chosen. A degree sign stands right after its
+/// number.
+pub fn told_angle(degrees: Measured) -> String {
+    match notation::now().units.turn("°").is_none() {
+        true => told(degrees, "") + "°",
+        false => told(degrees, "°"),
+    }
 }
 
 /// `value_of` knows whether the uncertainty is known.
-fn told_as(value: Measured, unit: &str, value_of: impl Fn(Measured) -> Option<Value>) -> String {
+fn told_as(
+    value: Measured,
+    unit: &str,
+    value_of: impl Fn(Measured) -> Option<Value>,
+    tell: impl Fn(Value, &str) -> String,
+) -> String {
     let written = |value, unit: &str| {
-        let text = value_of(value).map(|value| value.with_unit(Decimal::Point, unit));
+        let text = value_of(value).map(|value| tell(value, unit));
         text.map_or("not known".into(), |text| minus(&text))
     };
     let text = written(value, unit);
@@ -100,7 +131,8 @@ fn told_as(value: Measured, unit: &str, value_of: impl Fn(Measured) -> Option<Va
         true => Measured::new(value.value, 0.0),
         false => value,
     };
-    if !text.contains('×') {
+    let may_change = notation::now().style.powers == Powers::WhereLong;
+    if !text.contains('×') || !may_change {
         return text;
     }
     let other = in_other_unit(value, unit).map(|(value, unit)| written(value, &unit));

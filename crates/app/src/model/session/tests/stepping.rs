@@ -517,3 +517,36 @@ fn it_is_late_only_while_pictures_are_waited_for() {
     }
     assert!(!s.is_late());
 }
+
+/// A time without a unit is in the one on show, and one with a unit means what it says.
+#[test]
+fn a_time_is_gone_to_in_the_unit_that_was_chosen() {
+    use tracker_core::notation::{Notation, Time, Units, within};
+    within(Notation::default(), || {
+        let mut s = Session::new(opened());
+        s.set_filmed_at(Some(240.0));
+        for time in [Time::Milliseconds, Time::Minutes] {
+            let units = Units {
+                time,
+                ..Units::default()
+            };
+            s.set_part(tracker_core::project::UNITS, "units", &units)
+                .unwrap();
+            for frame in 0..FRAMES {
+                let clock = s.clock(frame);
+                let bare = clock.replace(time.symbol(), "");
+                assert_ne!(bare, clock);
+                let seconds = format!("{} s", s.time(frame));
+                for text in [&clock, &bare, &seconds] {
+                    s.show(if frame == 0 { 1 } else { 0 });
+                    assert_eq!((s.go_to_time(text), s.frame()), (Ok(()), frame), "{text}");
+                }
+            }
+            assert!(
+                s.go_to_time("9e9")
+                    .unwrap_err()
+                    .ends_with(&format!(" {}.", time.symbol()))
+            );
+        }
+    });
+}

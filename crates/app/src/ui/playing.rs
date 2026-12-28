@@ -178,14 +178,18 @@ fn go(ui: &mut Ui, session: &mut Session, playing: &mut Playing, frame: usize) {
         });
         ui.label("or time");
         let clock = session.clock(frame);
-        let hint = clock.trim_end_matches(" s").to_owned();
+        let (hint, unit) = clock.split_once(' ').unwrap_or((&clock, "s"));
+        let hint = hint.to_owned();
         let field = TextEdit::singleline(&mut playing.time.text);
         let field = ui.add(boxed(field, hint).desired_width(64.0));
-        let field = field.accessible_name("Time to go to, in seconds");
+        let field = field.accessible_name(match unit {
+            "s" => "Time to go to, in seconds".to_owned(),
+            unit => format!("Time to go to, in {unit}"),
+        });
         has_gone |= enter(ui, &field, &mut playing.time, |text| {
             session.go_to_time(text)
         });
-        ui.label("s");
+        ui.label(unit);
     });
     let refused = [&playing.frame, &playing.time].map(|typed| typed.refused.as_deref());
     let words = refused.into_iter().flatten().next();

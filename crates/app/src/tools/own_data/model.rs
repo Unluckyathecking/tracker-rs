@@ -7,6 +7,7 @@ use serde::{Deserialize, Serialize};
 use tracker_core::analysis::Quantity;
 use tracker_core::fit::{Model, Pair};
 use tracker_core::geom::Measured;
+use tracker_core::notation;
 use tracker_core::project::{LONGEST, is_unseen};
 use tracker_core::sheet::{self, Column, Fault, Note, Sheet};
 use tracker_core::table::Decimal;
@@ -319,9 +320,17 @@ impl View {
         if self.across.unit == "s" && self.up.unit == unit {
             return None;
         }
+        // The graph may show another unit than the one that the numbers have to be in.
+        let units = notation::now().units;
+        let is_as_shown = units.turn("s").is_none() && units.turn(&unit).is_none();
+        let as_there = if is_as_shown {
+            ", as on that graph"
+        } else {
+            ""
+        };
         Some(format!(
             "To see your data over the graph of the motion too, put a time in s along the bottom \
-             and something in {unit} up the side, as on that graph ({}). The unit stands behind \
+             and something in {unit} up the side{as_there} ({}). The unit stands behind \
              the name of a column, as in Time (s).",
             quantity.name()
         ))

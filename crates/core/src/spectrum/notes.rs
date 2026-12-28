@@ -3,6 +3,7 @@
 use super::clip::Clip;
 use super::search::Search;
 use super::{Limits, Peak};
+use crate::notation::written;
 use nalgebra::DVector;
 
 pub(super) fn notes(clip: &Clip, search: &Search, peaks: &[Peak], limits: Limits) -> Vec<String> {
@@ -118,8 +119,9 @@ fn about(clip: &Clip, peak: &Peak) -> Vec<String> {
     let frequency = short(peak.frequency.value);
     if cycles < 2.0 {
         notes.push(format!(
-            "Only {cycles:.1} cycles at {frequency} Hz fit in the clip. A longer clip would be \
-             more certain."
+            "Only {} cycles at {frequency} Hz fit in the clip. A longer clip would be \
+             more certain.",
+            written(&format!("{cycles:.1}"))
         ));
     }
     if peak.decay.is_some() {
@@ -145,5 +147,5 @@ fn looks_smoothed(left: &DVector<f64>) -> bool {
 /// Three significant figures.
 fn short(value: f64) -> String {
     let places = (2.0 - value.abs().max(1e-9).log10().floor()).clamp(0.0, 9.0);
-    format!("{value:.*}", places as usize)
+    written(&format!("{value:.*}", places as usize))
 }

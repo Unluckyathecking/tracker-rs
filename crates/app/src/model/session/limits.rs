@@ -12,6 +12,7 @@ use crate::model::{Kind, Way, quantity};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use tracker_core::calibration::Calibration;
+use tracker_core::notation::{typed, written};
 use tracker_core::project::{Project, Zero};
 
 /// Where they are in the project.
@@ -124,7 +125,7 @@ fn tidy([low, high]: Range) -> Option<Range> {
 /// The end of an axis as it was typed, or what to type instead. The unit is that of the axis,
 /// so one behind the number would be passed over.
 pub fn read_end(text: &str) -> Result<f64, String> {
-    let text = text.trim().replace('−', "-");
+    let text = typed(text.trim())?.replace('−', "-");
     if is_ambiguous(text.trim_start_matches('-')) {
         let (without, point) = (text.replace(',', ""), text.replace(',', "."));
         return Err(format!(
@@ -133,7 +134,7 @@ pub fn read_end(text: &str) -> Result<f64, String> {
     }
     let end: Option<f64> = text.replace(',', ".").parse().ok();
     let end = end.filter(|end| end.abs() <= LARGEST);
-    end.ok_or("Type a number without a unit, such as 1.5.".into())
+    end.ok_or_else(|| written("Type a number without a unit, such as 1.5."))
 }
 
 /// The name that a graph of the main window has its limits under.

@@ -4,6 +4,7 @@ mod chart;
 
 use super::{Field, Graph, GraphError, Origin, Strip, explanations, strips, warnings};
 use crate::fit::Doubt;
+use crate::notation;
 use crate::table::{CHECK, Table};
 use rust_xlsxwriter::{
     Format, FormatAlign, FormatBorder, Workbook, Worksheet, XlsxError, worksheet::ColNum,
@@ -43,6 +44,9 @@ pub fn xlsx(
     origin: &Origin,
     graph: Option<&Graph>,
 ) -> Result<Vec<u8>, WorkbookError> {
+    let units = notation::now().units;
+    let graph = graph.map(|graph| graph.clone().in_units(table, units));
+    let (table, graph) = (&table.clone().in_units(units), graph.as_ref());
     let strips = strips(table);
     // The rows of the table go under a row of headings.
     if table.rows() >= MOST_ROWS {

@@ -9,6 +9,7 @@ use tracker_core::analysis::{Quantity, Row};
 use tracker_core::calibration::{Calibration, Scale};
 use tracker_core::expr::Expr;
 use tracker_core::geom::{Measured, Point};
+use tracker_core::notation::{typed, typed_mass_places, written};
 use tracker_core::stats::calculate;
 use tracker_core::table::{Column, Value};
 
@@ -231,6 +232,10 @@ fn is_turned(angle: f64) -> bool {
 
 /// A number as people type it, with a comma or a point.
 fn number(text: &str) -> Option<Result<f64, String>> {
+    let text = &*match typed(text) {
+        Ok(text) => text,
+        Err(asks) => return Some(Err(asks)),
+    };
     if let Some((whole, rest)) = text.split_once(',')
         && !whole.trim_start_matches('0').is_empty()
         && rest.len() == 3
@@ -244,7 +249,8 @@ fn number(text: &str) -> Option<Result<f64, String>> {
     number.is_finite().then_some(Ok(number))
 }
 
-/// In kilograms, or nothing if nothing was typed. A number without a unit is in kilograms.
+/// In kilograms, or nothing if nothing was typed. A number without a unit is in the one
+/// that was chosen for masses.
 fn read_mass(text: &str) -> Result<Option<f64>, String> {
     const EXAMPLE: &str = "Type a mass above zero, such as 0.058 kg or 58 g.";
     let text = text.trim();
@@ -253,18 +259,21 @@ fn read_mass(text: &str) -> Result<Option<f64>, String> {
     }
     let digits = text.trim_end_matches(|c: char| c.is_alphabetic() || c.is_whitespace());
     let places = match text[digits.len()..].trim().to_lowercase().as_str() {
-        "" | "kg" | "kgs" | "kilogram" | "kilograms" => 0,
+        "" => typed_mass_places(),
+        "kg" | "kgs" | "kilogram" | "kilograms" => 0,
         "g" | "gram" | "grams" => -3,
         "mg" | "milligram" | "milligrams" => -6,
-        _ => return Err(EXAMPLE.into()),
+        _ => return Err(written(EXAMPLE)),
     };
-    let number = number(digits).ok_or(EXAMPLE)??;
+    let number = number(digits).ok_or_else(|| written(EXAMPLE))??;
     // Dividing would make 8.2 g 0.008199999999999999 kg.
-    let kilograms: f64 = format!("{number}e{places}").parse().map_err(|_| EXAMPLE)?;
+    let kilograms: f64 = format!("{number}e{places}")
+        .parse()
+        .map_err(|_| written(EXAMPLE))?;
     if MASSES.contains(&kilograms) {
         Ok(Some(kilograms))
     } else {
-        Err(EXAMPLE.into())
+        Err(written(EXAMPLE))
     }
 }
 
@@ -277,11 +286,11 @@ fn read_gravity(text: &str) -> Result<Option<f64>, String> {
     if text.is_empty() {
         return Ok(None);
     }
-    let g = number(text).ok_or(EXAMPLE)??;
+    let g = number(text).ok_or_else(|| written(EXAMPLE))??;
     if GRAVITY.contains(&g) {
         Ok(Some(g))
     } else {
-        Err(EXAMPLE.into())
+        Err(written(EXAMPLE))
     }
 }
 

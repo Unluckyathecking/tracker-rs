@@ -4,6 +4,7 @@ use super::dots::{Others, band, nearest_other, points};
 use super::limits;
 use super::lines;
 use super::on_graph::is_pointing;
+use super::on_show::Along;
 use super::results;
 use super::save_graph::{self, Wish};
 use super::screen::Screen;
@@ -29,6 +30,7 @@ use std::cell::{Cell, RefCell};
 use std::ops::{Range, RangeInclusive};
 use std::rc::Rc;
 use tracker_core::geom::Measured;
+use tracker_core::notation::written;
 
 /// A graph with its axes is low below this height.
 const LOW: f32 = 100.0;
@@ -41,6 +43,18 @@ fn without_curve_if(is_taken: bool, session: &Session) -> Graph {
         graph.curve.clear();
     }
     graph
+}
+
+/// How the values of a graph stand up its side.
+fn up_the_side(graph: &Graph) -> Along {
+    let largest = graph.dots.iter().map(|dot| dot.value.abs());
+    Along::new(&graph.unit, largest.fold(0.0, f64::max))
+}
+
+/// The words along its two axes, with how the numbers stand there.
+fn axes(graph: &Graph) -> [limits::Named; 2] {
+    let axes = [("Time", Along::time()), (graph.name, up_the_side(graph))];
+    axes.map(|(name, along)| (along.label(name), along))
 }
 
 /// Returns what is to be done with a picture of the graph.
@@ -62,7 +76,6 @@ pub fn show(
     let mut wish = None;
     let chosen = session.chosen_graph();
     screen.graph_zooms[chosen].turn_to(session.graph_name());
-    let axes = ["Time (s)", &graph.label];
     // Wrapped, as a reading that sticks out would push the graph out of the window too.
     ui.horizontal_wrapped(|ui| {
         if is_narrow {
@@ -78,7 +91,8 @@ pub fn show(
         wish = save(ui, session);
         if has_times {
             if !is_narrow {
-                limits::button(ui, session, &mut screen.graph_zooms[chosen], axes);
+                let zoom = &mut screen.graph_zooms[chosen];
+                limits::button(ui, session, zoom, &axes(&graph));
             }
             readout(ui, session, &graph, now);
         }
@@ -186,15 +200,16 @@ fn several(
         zoom.turn_to(one.graph.symbol);
         zoom.is_beside = !one.is_chosen;
         zoom.is_passed_over = one.place != keys;
-        let name = one.graph.label.clone();
-        let brief = format!("{} ({})", one.graph.symbol, one.graph.unit);
+        let axes = axes(&one.graph);
+        let name = axes[1].0.clone();
+        let brief = axes[1].1.label(one.graph.symbol);
         stack::line(
             ui,
             session,
             &places,
             (one.place, &name, &brief),
             |ui, session| {
-                limits::button(ui, session, zoom, ["Time (s)", &name]);
+                limits::button(ui, session, zoom, &axes);
             },
         );
         let builder = UiBuilder::new().id_salt(one.graph.symbol).max_rect(*area);
@@ -300,8 +315,7 @@ impl One<'_> {
         }
         let frame = *plot.transform.frame();
         if self.together.is_none() && objects::is_narrow(ui) {
-            let axes = ["Time (s)", &graph.label];
-            limits::corner_button(ui, session, zoom, axes, frame);
+            limits::corner_button(ui, session, zoom, &axes(graph), frame);
         }
         limits::note(ui, session, zoom, &plot.transform, &places, key);
         // It would be cut off beside a low one, where the axis still says the unit.
@@ -408,18 +422,20 @@ fn plot(
     let p = palette(ui);
     let colours = looks::colours(ui);
     let words = |text: String| RichText::new(text).size(13.0).color(p.ink);
+    let (along, up) = (Along::time(), up_the_side(graph));
     // The full words need this much height, turned on their side.
     let across = if ui.available_height() > 190.0 {
-        graph.label.clone()
+        up.label(graph.name)
     } else {
-        format!("{} ({})", graph.symbol, graph.unit)
+        up.label(graph.symbol)
     };
     let room = ui.available_size();
     // So low that a line for the words would take half of it, the numbers have the unit.
     let is_low = room.y < LOW;
+    let (on_x, on_y) = (along.clone(), up.clone());
     // To see how wide they are.
     let numbers = Rc::new(RefCell::new(Vec::new()));
-    let written = numbers.clone();
+    let drawn = numbers.clone();
     let side = one.together.map_or(0.0, |together| together.side);
     // A low graph has two numbers at least then, which it cannot be read without. They may
     // stand out a little, as there is room between the graphs.
@@ -428,11 +444,15 @@ fn plot(
         None => (10.0, 2.5),
     };
     let time = AxisHints::new_x()
-        .label(words(if is_low { "" } else { "Time (s)" }.into()))
+        .label(words(match is_low {
+            true => String::new(),
+            false => along.label("Time"),
+        }))
         .formatter(move |mark, range| {
-            let mut text = number(mark.value, mark.step_size);
+            let mut text = on_x.number(mark.value, mark.step_size);
             if is_low {
-                text.push_str("\u{a0}s");
+                text.push('\u{a0}');
+                text.push_str(&on_x.unit());
             }
             let half = 1.0 + 3.7 * text.chars().count() as f32;
             let fits = is_clear_of_ends(mark.value, range, half / room.x);
@@ -444,8 +464,8 @@ fn plot(
         .formatter(move |mark, range| {
             let fits = is_clear_of_ends(mark.value, range, edge / room.y);
             if fits {
-                let text = number(mark.value, mark.step_size);
-                written.borrow_mut().push(text.clone());
+                let text = on_y.number(mark.value, mark.step_size);
+                drawn.borrow_mut().push(text.clone());
                 text
             } else {
                 String::new()
@@ -462,10 +482,11 @@ fn plot(
         .x_grid_spacer(uniform_grid_spacer(move |grid| {
             // With their unit the numbers are longer.
             let apart = if is_low { 7.0 } else { 4.5 };
-            wide_steps(apart * grid.base_step_size, &grid)
+            let seen = along.seen(grid);
+            wide_steps(apart * seen.base_step_size, &seen).map(|step| along.back(step))
         }))
         .y_grid_spacer(uniform_grid_spacer(move |grid| {
-            steps(apart_up * grid.base_step_size)
+            up.steps(apart_up * grid.base_step_size)
         }))
         .grid_color(p.line)
         .grid_fade(0.6)
@@ -551,7 +572,7 @@ pub fn number(value: f64, step: f64) -> String {
     if text == "-0" {
         "0".into()
     } else {
-        text.replace('-', "−")
+        written(text).replace('-', "−")
     }
 }
 

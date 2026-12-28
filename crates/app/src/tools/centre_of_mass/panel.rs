@@ -8,7 +8,8 @@ use crate::ui::theme::palette;
 use crate::ui::{is_meant, main_button, unbroken};
 use eframe::egui::{RichText, Ui};
 use tracker_core::analysis::Quantity;
-use tracker_core::table::{Column, Decimal, Value};
+use tracker_core::notation::seconds;
+use tracker_core::table::{Column, Value};
 
 /// What no video can show.
 const PHYSICS: &str = "The point of each object has to be where its own mass is centred, so \
@@ -109,7 +110,7 @@ pub fn result(ui: &mut Ui, session: &Session, found: &Found) {
 }
 
 fn numbers(ui: &mut Ui, found: &Found, place: &Place) {
-    ui.label(RichText::new(format!("At {:.2} s", place.state.time)).strong());
+    ui.label(RichText::new(format!("At {}", seconds(place.state.time, 2))).strong());
     if place.to_check {
         ui.label(RichText::new(UNCHECKED).color(palette(ui).on_alert));
     }
@@ -128,7 +129,7 @@ fn numbers(ui: &mut Ui, found: &Found, place: &Place) {
 /// say why, so here it is short enough to stay on one line.
 fn told_without(value: f64, unit: &str) -> String {
     let value = Value::new(value, None).map(Value::not_known);
-    let text = value.map(|value| value.with_unit(Decimal::Point, unit));
+    let text = value.map(|value| value.told(unit));
     let text = text.unwrap_or_else(|| "not known".into());
     let text = text.replace(", uncertainty not known", " (±\u{a0}unknown)");
     // A true minus sign, as in all other numbers here.

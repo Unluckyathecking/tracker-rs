@@ -16,9 +16,10 @@ use crate::calibration::Calibration;
 use crate::expr::Expr;
 use crate::fit::{Fit, Model};
 use crate::geom::Measured;
+use crate::notation::written;
 use crate::project::{Axis, FitChoice};
 use crate::stats::{Reading, calculate};
-use crate::table::{Decimal, Value};
+use crate::table::Value;
 use std::f64::consts::TAU;
 
 /// Every practical, in the order in which they are offered. The compiler has nothing to say
@@ -295,9 +296,7 @@ impl Practical {
     pub fn told(&self, result: Measured, misses: bool) -> String {
         let value = Value::measured(result);
         let value = value.map(|value| if misses { value.not_known() } else { value });
-        value.map_or("too large to show".into(), |value| {
-            value.with_unit(Decimal::Point, self.unit)
-        })
+        value.map_or("too large to show".into(), |value| value.told(self.unit))
     }
 }
 
@@ -363,7 +362,7 @@ fn fading(fit: &Fit) -> f64 {
 
 fn two_figures(number: f64) -> String {
     let rounded: f64 = format!("{number:.1e}").parse().unwrap_or(number);
-    rounded.to_string()
+    written(&rounded.to_string())
 }
 
 #[cfg(test)]

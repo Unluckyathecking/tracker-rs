@@ -5,6 +5,7 @@ use super::steady::check_all;
 use super::{Body, BodyError, Reference};
 use crate::geom::{Measured, Point};
 use crate::kinematics::{Sample, State, differentiate, differentiate_followed, place_widening};
+use crate::notation::seconds;
 use serde::{Deserialize, Serialize};
 use std::f64::consts::{FRAC_PI_2, PI, TAU};
 
@@ -241,8 +242,8 @@ fn unwind(polar: &[Sample], notes: &mut Vec<String>) -> (Vec<Vec<Sample>>, bool)
             if !sure {
                 parts.push(Vec::new());
                 notes.push(format!(
-                    "The object was missing just before {:.3} s and may have made more or fewer turns than counted. Angles from there on could be out by whole turns.",
-                    run[0].time
+                    "The object was missing just before {} and may have made more or fewer turns than counted. Angles from there on could be out by whole turns.",
+                    seconds(run[0].time, 3)
                 ));
             }
         }

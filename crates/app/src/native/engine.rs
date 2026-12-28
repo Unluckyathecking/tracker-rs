@@ -16,6 +16,7 @@ use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 use std::time::Duration;
 use tracker_core::geom::Point;
 use tracker_core::image::Yuv;
+use tracker_core::notation;
 use tracker_core::track::{Guess, Object};
 use tracker_core::video::{Stop, Video};
 
@@ -270,6 +271,9 @@ impl Native {
                 Err(_) => return self.answer(News::Failed(NO_ROOM.into())),
             },
         };
+        // The writer lives on, and this may have changed since it began.
+        let notation = notation::now();
+        let work = move || notation::within(notation, work);
         if writer.work.send(Box::new(work)).is_err() {
             self.answer(News::Failed(BROKEN.into()));
         }

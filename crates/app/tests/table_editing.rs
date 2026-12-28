@@ -8,6 +8,7 @@ use egui_kittest::kittest::{AccessKitNode, NodeT, Queryable};
 use person::sample::graph_the_sample;
 use person::{LAPTOP, LAPTOP_AT_200, Person, SMALLEST};
 use tracker_core::demo;
+use tracker_core::notation::{self, Decimal, Notation, Style};
 use tracker_core::project::Project;
 
 const SIZES: [Vec2; 3] = [SMALLEST, LAPTOP_AT_200, LAPTOP];
@@ -534,5 +535,49 @@ fn nothing_is_deleted_unasked_while_rows_are_chosen() {
             assert_eq!(person.session().project(), &before, "at {size}");
             assert!(person.sees("Delete 3 points?"), "at {size}");
         }
+    }
+}
+
+/// The style belongs to the whole program, so to the next test on this thread too.
+struct AsUsual;
+
+impl Drop for AsUsual {
+    fn drop(&mut self) {
+        notation::set(Notation::default());
+    }
+}
+
+/// With a comma chosen, a position is offered and read with one, and 1.234 is asked about.
+#[test]
+fn a_position_is_typed_with_a_comma_as_it_is_shown() {
+    let _as_usual = AsUsual;
+    for size in SIZES {
+        notation::set(Notation::default());
+        let mut person = open_table(size);
+        notation::set_style(Style::with(Decimal::Comma));
+        person.look();
+        for _ in 0..4 {
+            person.press(Key::ArrowDown);
+        }
+        let before = person.session().project().clone();
+        choose(&mut person, "Type the position at frame 4");
+        let is_field = |n: &AccessKitNode<'_>| n.label().as_deref() == Some("x in m");
+        let offered = person.window.get_by(is_field).value().unwrap();
+        assert!(offered.contains(',') && !offered.contains('.'), "{offered}");
+        retype(&mut person, "x in m", "1.234");
+        person.press(Key::Enter);
+        assert!(person.sees("1.234 could mean 1234 or 1,234"), "at {size}");
+        assert_eq!(person.session().project(), &before);
+        retype(&mut person, "x in m", "0,2");
+        person.press(Key::Tab);
+        person.press_with(Modifiers::COMMAND, Key::A);
+        person.type_text("0,125");
+        person.press(Key::Tab);
+        person.press_with(Modifiers::COMMAND, Key::A);
+        person.type_text("0,05");
+        person.press(Key::Enter);
+        let at = person.session().analysis().rows[4].state.position;
+        assert!((at.x.value - 0.2).abs() < 1e-9 && (at.y.value - 0.125).abs() < 1e-9);
+        is_done_by_undo(&mut person, &before);
     }
 }

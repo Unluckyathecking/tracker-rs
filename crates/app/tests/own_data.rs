@@ -13,7 +13,8 @@ use person::{LAPTOP, LAPTOP_AT_200, Person, SMALLEST, tell};
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 use tracker_app::model::Request;
-use tracker_core::project::Project;
+use tracker_core::notation::{self, Decimal, Notation, Style, Time, Units};
+use tracker_core::project::{Project, UNITS};
 
 const SIZES: [Vec2; 3] = [SMALLEST, LAPTOP_AT_200, LAPTOP];
 const NUMBERS: &str = "Your numbers";
@@ -338,4 +339,45 @@ fn ten_thousand_rows_do_not_hold_up_the_window() {
     let each = start.elapsed() / FRAMES;
     tell(&format!("TIME own data, a frame with 10000 rows: {each:?}"));
     assert!(each < Duration::from_millis(250), "{each:?}");
+}
+
+/// The style belongs to the whole program, so to the next test on this thread too.
+struct AsUsual;
+
+impl Drop for AsUsual {
+    fn drop(&mut self) {
+        notation::set(Notation::default());
+    }
+}
+
+#[test]
+fn other_units_for_the_video_leave_these_numbers_in_their_own() {
+    let _usual = AsUsual;
+    for size in SIZES {
+        notation::set_style(Style::with(Decimal::Comma));
+        let mut person = Person::at(size);
+        open_sample(&mut person);
+        let units = Units {
+            time: Time::Milliseconds,
+            ..Units::default()
+        };
+        let desk = &mut person.window.state_mut().desk;
+        let session = desk.session_mut().unwrap();
+        session.set_part(UNITS, "units", &units).unwrap();
+        open_tool(&mut person);
+        // The point in the text is still found by itself.
+        paste(&mut person, PENDULUM);
+        let (name, _) = graph(&person).expect("a graph");
+        assert_eq!(name, "Your data: Period (s) against Length (m), 5 points");
+        assert!(is_painted(&person, "1,5") || is_painted(&person, "0,5"));
+        assert!(!is_painted(&person, "1.5") && !is_painted(&person, "0.5"));
+        person.tab_to(CURVE);
+        person.press(Key::Enter);
+        person.press(Key::Tab);
+        person.press(Key::Tab);
+        person.press(Key::Enter);
+        wait_for_the_curve(&mut person);
+        assert!(person.sees("s\u{a0}m⁻¹"), "at {size}");
+        assert!(!person.sees("ms\u{a0}m⁻¹"), "at {size}");
+    }
 }

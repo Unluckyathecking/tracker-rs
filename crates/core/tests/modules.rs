@@ -23,6 +23,7 @@ const CORE: Rules = Rules {
     folder: "crates/core",
     order: &[
         "geom",
+        "notation",
         "image",
         "clip",
         "sequence",

@@ -4,6 +4,7 @@ use crate::model::{End, Graph, Kind, Remark, Session, quantity, tidy_unit, told}
 use tracker_core::analysis::{Row, unit};
 use tracker_core::fit::{Doubt, FitError, Model};
 use tracker_core::geom::Measured;
+use tracker_core::notation::seconds;
 use tracker_core::project::{Axis, FitChoice};
 use tracker_core::stats::{Note, area, change};
 
@@ -150,8 +151,10 @@ impl Session {
         let (from, to) = (first.state.time, last.state.time);
         match area(&times, &readings, from, to).ok()?.note? {
             Note::Gap { from, to } => Some(Remark::warning(format!(
-                "There are no points between {from:.2} s and {to:.2} s. The gradient is only \
-                 right if nothing else happened there."
+                "There are no points between {} and {}. The gradient is only right if nothing \
+                 else happened there.",
+                seconds(from, 2),
+                seconds(to, 2)
             ))),
             _ => None,
         }

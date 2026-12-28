@@ -571,3 +571,37 @@ fn searches_for_other_tools_lead_to_them_still() {
         person.press(Key::Escape);
     }
 }
+
+/// With other units and a comma, chosen for the project and by the person.
+#[test]
+fn it_follows_the_comma_and_the_unit_of_angles() {
+    use tracker_core::notation::{self, Angle, Decimal, Notation, Style, Units};
+    use tracker_core::project::UNITS;
+    let mut person = begin(LAPTOP);
+    draw_two(&mut person);
+    notation::set_style(Style::with(Decimal::Comma));
+    fill(&mut person, "Size of force 1", "3,5");
+    fill(&mut person, "Size of force 2", "12");
+    fill(&mut person, "Direction of force 1", "270");
+    fill(&mut person, "Direction of force 2", "0");
+    assert_eq!(says(&person, "Size of force 1"), "3,5");
+    let sums = |person: &Person<'_>| -> Vec<String> {
+        let all = person.window.query_all_by(|_| true);
+        let all = all.filter_map(|node| node.accesskit_node().value());
+        let all = all.filter(|text| text.starts_with("Sum: "));
+        // A text can be there twice, as a label and as what is in it.
+        let mut all: Vec<_> = all.map(|text| text.replace('\u{a0}', " ")).collect();
+        all.dedup();
+        all
+    };
+    assert_eq!(sums(&person), ["Sum: 12,5 N at 343,7°"]);
+    let units = Units {
+        angle: Some(Angle::Radians),
+        ..Units::default()
+    };
+    let session = &mut person.window.state_mut().desk.session_mut().unwrap();
+    session.set_part(UNITS, "units", &units).unwrap();
+    person.look();
+    assert_eq!(sums(&person), ["Sum: 12,5 N at 5,9987 rad"]);
+    notation::set(Notation::default());
+}

@@ -1,6 +1,7 @@
 //! Reading a number the way people type it, with its unit or without.
 
 use super::length::{is_ambiguous, without_unit};
+use tracker_core::notation::{typed, written};
 
 /// Larger ones are nothing that was filmed, and would overflow when squared.
 const LARGEST: f64 = 1e18;
@@ -10,7 +11,7 @@ const LARGEST: f64 = 1e18;
 pub fn read_number(text: &str, what: &str, unit: &str) -> Result<f64, String> {
     // Copied text has a longer minus than the keyboard has.
     let text = text.trim().replace('−', "-");
-    let example = || format!("{what} has to be a number, such as 0.25.");
+    let example = || written(&format!("{what} has to be a number, such as 0.25."));
     if text.is_empty() {
         return Err(example());
     }
@@ -22,6 +23,7 @@ pub fn read_number(text: &str, what: &str, unit: &str) -> Result<f64, String> {
     if digits != bare {
         return Err(format!("{what} has to be in {unit}, as the axes are."));
     }
+    let digits = &*typed(digits)?;
     if is_ambiguous(digits.trim_start_matches(['-', '+'])) {
         let (without, point) = (digits.replace(',', ""), digits.replace(',', "."));
         return Err(format!(
@@ -39,6 +41,21 @@ pub fn read_number(text: &str, what: &str, unit: &str) -> Result<f64, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use tracker_core::notation::{Decimal, Notation, Style, within};
+
+    #[test]
+    fn with_the_comma_chosen_it_is_the_point_that_is_asked_about() {
+        let notation = Notation {
+            style: Style::with(Decimal::Comma),
+            ..Notation::default()
+        };
+        within(notation, || {
+            assert_eq!(read_number("−1,234 m", "x", "m"), Ok(-1.234));
+            let why = read_number("1.234", "x", "m").unwrap_err();
+            assert!(why.contains("1234 or 1,234"), "{why}");
+            assert!(read_number("", "x", "m").unwrap_err().contains("0,25"));
+        });
+    }
 
     #[test]
     fn numbers_are_read_as_people_type_them() {

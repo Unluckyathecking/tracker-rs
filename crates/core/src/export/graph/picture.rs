@@ -1,10 +1,13 @@
 //! All that one picture of a graph shows, whatever kind of file it becomes.
 
 use super::axis::Axis;
+use super::fitted::turn_all;
 use super::marks::Shape;
 use super::{FitValue, Graph, GraphError, Point, curve, points, unchecked};
 use crate::export::{ESTIMATED, doubts_about, explanations, warnings};
+use crate::notation::{self, Notation, Style, Turn, Units};
 use crate::table::{Column, Decimal, Table, notes_of, superscript, unit_text, with_unit};
+use std::borrow::Cow;
 
 /// A graph ready to be drawn on white paper. Make one with [`Picture::of`] or
 /// [`Picture::of_motion`], and hand it to a [`PictureFormat`](super::PictureFormat).
@@ -31,7 +34,9 @@ pub struct Picture {
     pub(super) chosen: String,
     pub(super) curve: Option<Curve>,
     pub(super) about: About,
-    pub(super) decimal: Decimal,
+    /// What was chosen when it was made, as it may be drawn on another thread. Everything
+    /// above is still as it was worked out.
+    pub(super) notation: Notation,
 }
 
 /// What somebody expects of the chosen object, such as from a model. It is drawn dashed, and
@@ -145,12 +150,51 @@ impl Picture {
                 passed_over: Vec::new(),
                 notes,
             },
-            decimal,
+            notation: chosen_now(decimal),
         })
     }
 }
 
+pub(super) fn chosen_now(decimal: Decimal) -> Notation {
+    let now = notation::now();
+    let style = Style {
+        decimal,
+        ..now.style
+    };
+    Notation { style, ..now }
+}
+
 impl Picture {
+    /// Everything in the units that were chosen, ready to be drawn.
+    pub(super) fn shown(&self) -> Cow<'_, Self> {
+        let units = self.notation.units;
+        if units == Units::default() {
+            return Cow::Borrowed(self);
+        }
+        let mut shown = self.clone();
+        let (x, y) = (shown.across.turn(units), shown.up.turn(units));
+        for point in shown.sets.iter_mut().flat_map(|set| &mut set.points) {
+            (point.x, point.y) = (point.x.turned(&x), point.y.turned(&y));
+        }
+        for at in shown.lines.iter_mut().flat_map(|line| &mut line.points) {
+            *at = [x.value(at[0]), y.value(at[1])];
+        }
+        if let Some(part) = &mut shown.part {
+            part.between = (x.value(part.between.0), x.value(part.between.1));
+        }
+        if let Some(curve) = &mut shown.curve {
+            turn_all(&mut curve.points, &x, &y);
+            let values = curve.values.drain(..);
+            curve.values = values.map(|value| value.in_units(units)).collect();
+        }
+        for (ends, turn) in shown.limits.iter_mut().zip([&x, &y]) {
+            *ends = ends.map(|ends| ends.map(|end| turn.value(end)));
+        }
+        let under = shown.under.iter();
+        shown.under = under.map(|graph| graph.shown().into_owned()).collect();
+        Cow::Owned(shown)
+    }
+
     /// Several graphs of the same motion as one picture, one under the other. The first is at
     /// the top. All have the same times along the bottom, those of the first if it has limits.
     /// `None` if there are none.
@@ -296,6 +340,14 @@ impl Side {
             label: column.label().into(),
             unit: column.unit.clone(),
         }
+    }
+
+    /// Take another unit, and say how to turn the numbers along this side.
+    fn turn(&mut self, units: Units) -> Turn {
+        let (Self::Column { unit, .. } | Self::Words { unit, .. }) = self;
+        let turn = units.turn(unit);
+        unit.clone_from(&turn.unit);
+        turn
     }
 
     /// Without its unit.

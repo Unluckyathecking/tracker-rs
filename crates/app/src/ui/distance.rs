@@ -9,6 +9,7 @@ use eframe::egui::{
 };
 use std::cell::RefCell;
 use tracker_core::analysis::{Distance, FARTHEST};
+use tracker_core::notation::written;
 
 const QUESTION: &str = "Was this length as far from the camera as the motion? If not, every length comes out wrong, because nearer things look larger.";
 
@@ -94,7 +95,7 @@ fn metres(ui: &mut Ui, session: &mut Session, name: &str, far: f64) -> f64 {
             })
             .custom_formatter(|far, _| match far {
                 0.0 => "?".into(),
-                far => far.to_string(),
+                far => written(&far.to_string()),
             });
         let field = ui.add(field).accessible_name(format!("{name}, in metres"));
         if field.drag_stopped() || field.lost_focus() {

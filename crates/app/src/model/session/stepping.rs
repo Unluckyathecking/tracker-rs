@@ -5,6 +5,7 @@
 
 use super::{End, Session};
 use std::num::NonZeroUsize;
+use tracker_core::notation::{self, Decimal, Time, Units};
 use tracker_core::project::ClipRange;
 
 const STEP: &str = "step size";
@@ -209,7 +210,11 @@ impl Session {
         let (time, thousands) = seconds(text).ok_or_else(refused)?;
         let frame = self.frame_at(time).ok_or_else(refused)?;
         if thousands.is_some_and(|time| self.frame_at(time).is_some()) {
-            return Err("Type a point and not a comma. This could be two numbers.".into());
+            return Err(match notation::now().style.decimal {
+                Decimal::Point => "Type a point and not a comma. This could be two numbers.",
+                Decimal::Comma => "Type a comma and not a point. This could be two numbers.",
+            }
+            .into());
         }
         self.pause();
         self.show(frame);
@@ -228,11 +233,20 @@ impl Session {
     }
 }
 
-/// A time that was typed, in seconds. A comma does as well as a point. If it could also
-/// stand between thousands, that number comes with it.
+/// A time that was typed, in seconds. Without a unit it is in the one on show. A comma does as
+/// well as a point. If the one that was not chosen could also stand between thousands, that
+/// number comes with it.
 fn seconds(text: &str) -> Option<(f64, Option<f64>)> {
     let text = text.trim();
-    let text = text.strip_suffix('s').unwrap_or(text).trim_end();
+    let units = [Time::Milliseconds, Time::Minutes, Time::Seconds].into_iter();
+    let mut units = units.filter_map(|unit| Some((text.strip_suffix(unit.symbol())?, unit)));
+    let (text, unit) = units.next().unwrap_or((text, notation::now().units.time));
+    let text = text.trim_end();
+    let turn = Units {
+        time: unit,
+        ..Units::default()
+    };
+    let turn = turn.turn("s");
     let text = text.replace('−', "-");
     let is_plain = |c: char| c.is_ascii_digit() || matches!(c, '-' | '+' | '.' | ',');
     // Or "inf" and "nan" would be numbers.
@@ -240,7 +254,14 @@ fn seconds(text: &str) -> Option<(f64, Option<f64>)> {
         return None;
     }
     let time: f64 = text.replace(',', ".").parse().ok()?;
-    let groups = text.split_once(',').filter(|(_, after)| after.len() == 3);
+    let between = match notation::now().style.decimal {
+        Decimal::Point => ',',
+        Decimal::Comma => '.',
+    };
+    let groups = text
+        .split_once(between)
+        .filter(|(_, after)| after.len() == 3);
     let thousands = groups.and_then(|(before, after)| format!("{before}{after}").parse().ok());
-    time.is_finite().then_some((time, thousands))
+    let thousands = thousands.map(|time| turn.back(time));
+    time.is_finite().then(|| (turn.back(time), thousands))
 }

@@ -91,11 +91,16 @@ impl ChangePicture {
         }
         if change.is_on {
             let mut filter = change.filter.clone();
-            let is_done = settings::show(ui, session, at + 1, &mut filter);
+            let done = settings::show(ui, session, at + 1, &mut filter);
+            let mut refused = None;
             if filter != change.filter {
-                self.note(Changes::adjust(session, at, filter));
+                refused = Changes::adjust(session, at, filter).err();
+                self.problem.clone_from(&refused);
             }
-            if is_done {
+            if let Some(wrong) = done.typed {
+                self.problem = wrong.or(refused);
+            }
+            if done.is_over {
                 session.settle();
             }
         }

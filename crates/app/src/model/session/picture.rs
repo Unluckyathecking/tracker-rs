@@ -3,7 +3,7 @@
 use super::{Remark, Session};
 use crate::model::{Dot, Kind, Way, quantity};
 use tracker_core::export::{Part, Picture, Subject};
-use tracker_core::table::Decimal;
+use tracker_core::notation;
 
 /// Fewer have no scale to draw them to.
 const FEWEST: usize = 2;
@@ -65,7 +65,7 @@ impl Session {
         let subjects: Vec<_> = subjects.collect();
         let quantity = quantity(kind, way);
         let limits = self.limits_of(quantity.symbol());
-        let drawn = Picture::of_motion(&subjects, quantity, Decimal::Point);
+        let drawn = Picture::of_motion(&subjects, quantity, notation::now().style.decimal);
         let drawn = drawn.map(|mut picture| {
             picture.limits = [limits.x, limits.y];
             picture

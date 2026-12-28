@@ -1,10 +1,10 @@
 //! A scale from a circle whose real radius is known.
 
 use super::model::{Found, Points, seen};
-use crate::model::{Session, Unit, told};
+use crate::model::{Session, Unit, told_as_typed};
 use std::f64::consts::{SQRT_2, TAU};
 use tracker_core::calibration::Scale;
-use tracker_core::geom::{Measured, Point};
+use tracker_core::geom::Point;
 use tracker_core::measure::{Circle, Ruler};
 use tracker_core::project::Project;
 
@@ -46,7 +46,7 @@ pub fn plan(session: &Session, found: &Found, typed: (f64, Unit)) -> Result<Plan
     }
     let (real, unit) = typed;
     let times = real / radius.value;
-    let told = |length: f64, unit: &str| told(Measured::new(four_figures(length), 0.0), unit);
+    let told = |length: f64, unit: &str| told_as_typed(four_figures(length), unit);
     match calibration.scale {
         Some(Scale::Rectangle {
             corners,

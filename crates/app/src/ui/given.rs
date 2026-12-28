@@ -9,6 +9,7 @@
 use crate::model::{Session, Step};
 use eframe::egui::{Button, Color32, Response, RichText, TextStyle, TextWrapMode, Ui};
 use tracker_core::calibration::{Calibration, Scale};
+use tracker_core::notation::written;
 
 /// Something that the user gave. Its name for screen readers is always in full.
 pub struct Told {
@@ -102,9 +103,9 @@ fn told_length(calibration: &Calibration) -> Told {
 /// As it was given, but without a long row of zeros.
 pub fn number(value: f64) -> String {
     if (1e-4..1e6).contains(&value) {
-        value.to_string()
+        written(&value.to_string())
     } else {
-        format!("{value:e}")
+        written(&format!("{value:e}"))
     }
 }
 

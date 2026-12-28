@@ -11,6 +11,7 @@ use std::thread;
 use std::time::Duration;
 use tempfile::TempPath;
 use tracker_core::film::Film;
+use tracker_core::notation;
 use tracker_core::project::{flush, has_same};
 use tracker_core::video::{Stop, Video};
 
@@ -107,7 +108,12 @@ impl Target {
         let part = self.part().map_err(failed)?;
         let stop = Stop::default();
         let notes = thread::scope(|scope| {
-            let write = || film.write(video, &part, &stop, |n| drawn.store(n, Ordering::Relaxed));
+            let (notation, part, stop) = (notation::now(), &part, &stop);
+            let write = move || {
+                notation::within(notation, || {
+                    film.write(video, part, stop, |n| drawn.store(n, Ordering::Relaxed))
+                })
+            };
             let writing = thread::Builder::new()
                 .spawn_scoped(scope, write)
                 .map_err(failed)?;

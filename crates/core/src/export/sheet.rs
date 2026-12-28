@@ -2,7 +2,8 @@
 //! and notes as the files, so the two cannot say different things.
 
 use super::{Field, column_strips, strips, text};
-use crate::table::{Decimal, Table, alone};
+use crate::notation;
+use crate::table::{Table, alone};
 
 /// What [`super::csv`] writes for a table, before it becomes text.
 #[derive(Clone, Debug, PartialEq)]
@@ -82,7 +83,7 @@ impl SheetColumn {
     pub fn full(&self, row: usize) -> String {
         match &self.entries[row] {
             Entry::Empty => String::new(),
-            Entry::Number(number, _) => Decimal::Point.full(*number),
+            Entry::Number(number, _) => notation::now().style.decimal.full(*number),
             Entry::Text(words) => words.clone(),
         }
     }

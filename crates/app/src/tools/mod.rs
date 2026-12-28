@@ -37,6 +37,16 @@
 //!   time, and may then have no point in a frame.
 //!
 //! Keep in mind:
+//! - Write every number that a person reads through one of these, so that it follows the units,
+//!   the figures and the decimal sign that were chosen in “Units and numbers”:
+//!   [`told`] for a value with its ±, [`told_up`] for a limit or a ± that stands by itself,
+//!   [`told_as_typed`] for what somebody typed, [`notation::seconds`] for a moment, [`told_angle`] and
+//!   [`notation::degrees`] for angles, [`notation::written`] for a text with plain numbers in
+//!   it, and [`Along`] for the axis of a graph. Give them SI units, and the unit of length of
+//!   the project. Put [`notation::typed`] before the parser of a number that is typed,
+//!   or read one without a unit with [`notation::number`], and put
+//!   [`notation::in_equations`] beside a field for an equation. A column stays in SI: the table
+//!   turns it.
 //! - From `ui` a tool may use only what `ui/mod.rs` hands out: [`Plugin`] and what it draws
 //!   with, `theme`, and a few parts that show text. Nothing of one tool may be handed out in
 //!   this file, or used by another. `crates/core/tests/modules.rs` checks the order of the
@@ -71,6 +81,17 @@
 //!   column, [`Column::with_note`] puts that into the saved table. Begin it with the
 //!   name of the tool, as it stands among notes on other columns.
 //!
+//! [`told`]: crate::model::told
+//! [`told_up`]: crate::model::told_up
+//! [`told_as_typed`]: crate::model::told_as_typed
+//! [`notation::number`]: tracker_core::notation::number
+//! [`told_angle`]: crate::model::told_angle
+//! [`Along`]: crate::ui::Along
+//! [`notation::seconds`]: tracker_core::notation::seconds
+//! [`notation::degrees`]: tracker_core::notation::degrees
+//! [`notation::written`]: tracker_core::notation::written
+//! [`notation::typed`]: tracker_core::notation::typed
+//! [`notation::in_equations`]: tracker_core::notation::in_equations
 //! [`Session::set_part`]: crate::model::Session::set_part
 //! [`Session::adjust_part`]: crate::model::Session::adjust_part
 //! [`Session::chosen_object`]: crate::model::Session::chosen_object
@@ -114,6 +135,7 @@ mod tape;
 mod trails;
 mod travelled;
 mod turning;
+mod units_and_numbers;
 
 pub use crate::ui::{Canvas, GraphCanvas, GraphLine, Grip, Pasted, Plugin, Touch, dashed};
 
@@ -153,6 +175,7 @@ pub fn all() -> Vec<Box<dyn Plugin>> {
         Box::<tape::TapeMeasure>::default(),
         Box::<trails::Trails>::default(),
         Box::<turning::Turns>::default(),
+        Box::<units_and_numbers::UnitsAndNumbers>::default(),
     ]
 }
 

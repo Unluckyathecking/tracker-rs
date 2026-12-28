@@ -1,7 +1,7 @@
 //! What the circle saves and works out.
 
 use super::scale;
-use crate::model::{Listed, Session, Unit, told};
+use crate::model::{Listed, Session, Unit, told, told_up};
 use serde::{Deserialize, Serialize};
 use std::f64::consts::TAU;
 use std::ops::Range;
@@ -9,6 +9,7 @@ use tracker_core::analysis::Analysis;
 use tracker_core::calibration::{CalibrationError, Mapping};
 use tracker_core::geom::{Cov2, Measured, Point};
 use tracker_core::measure::{Circle, MeasureError, Place, Ruler, is_in_view};
+use tracker_core::notation::degrees;
 use tracker_core::project::Project;
 
 pub const KEY: &str = "circle";
@@ -341,8 +342,8 @@ impl Found {
         // Nobody can click so well that less than this would mean anything.
         let least = 0.1 * self.circle.radius.placing;
         let stray = |spread: f64| match spread < least {
-            true => format!("less than {}", told(exact(least), unit)),
-            false => told(exact(spread), unit),
+            true => format!("less than {}", told_up(rough(least), unit)),
+            false => told_up(rough(spread), unit),
         };
         let round = self.circle.reach.to_degrees().round();
         match self.circle.spread {
@@ -365,15 +366,17 @@ impl Found {
             }
             Some(spread) => remarks.push((
                 format!(
-                    "The points go {round:.0}° round it, and are typically {} off it.",
+                    "The points go {} round it, and are typically {} off it.",
+                    degrees(round, 0),
                     stray(spread)
                 ),
                 false,
             )),
             None => remarks.push((
                 format!(
-                    "The points go {round:.0}° round it. Any 3 points are on some circle, so \
-                     click more to see whether this one is right."
+                    "The points go {} round it. Any 3 points are on some circle, so \
+                     click more to see whether this one is right.",
+                    degrees(round, 0)
                 ),
                 false,
             )),

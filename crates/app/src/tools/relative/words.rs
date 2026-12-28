@@ -4,6 +4,7 @@ use super::model::{Settings, listed};
 use super::work::Work;
 use crate::model::{Session, tidy_unit, told};
 use tracker_core::analysis::{Apart, Quantity, Relative};
+use tracker_core::notation::seconds;
 use tracker_core::table::{Column, Tilt, Value};
 
 pub const GONE: &str = "The object to measure from is gone. Choose another.";
@@ -112,9 +113,10 @@ pub fn notes(found: &Relative, rows: &[Option<Apart>], from: &str) -> Vec<String
     }
     if found.longest_step > MANY {
         said.push(format!(
-            "Some places are {} frames apart, which is {:.2} s. Velocity and acceleration do not \
+            "Some places are {} frames apart, which is {}. Velocity and acceleration do not \
              show what happened between them.",
-            found.longest_step, found.longest_time
+            found.longest_step,
+            seconds(found.longest_time, 2)
         ));
     }
     if found.assumed > 0 {

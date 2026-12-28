@@ -9,6 +9,7 @@ use std::collections::BTreeSet;
 use tracker_core::analysis::Quantity;
 use tracker_core::calibration::{Mapping, is_in_view};
 use tracker_core::geom::{Cov2, Point};
+use tracker_core::notation::written;
 use tracker_core::project::{Mark, Project};
 use tracker_core::table::Value;
 
@@ -426,11 +427,12 @@ fn places_for(half: f64) -> usize {
     }
 }
 
+/// With the decimal sign that was chosen.
 fn plain(number: f64, places: usize) -> String {
     let text = format!("{number:.places$}");
     // A place just left of zero is no other than zero.
     let is_zero = text.trim_start_matches('-').parse() == Ok(0.0);
-    if is_zero { "0".into() } else { text }
+    if is_zero { "0".into() } else { written(&text) }
 }
 
 /// An error with two digits, and never smaller than it is.

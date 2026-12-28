@@ -5,6 +5,7 @@ use crate::model::Session;
 use serde::{Deserialize, Serialize};
 use tracker_core::geom::{Measured, Point};
 use tracker_core::light::{Channel, Encoding, Line};
+use tracker_core::notation::written;
 
 pub const KEY: &str = "spectrum";
 
@@ -121,7 +122,7 @@ impl Known {
     pub fn name(&self) -> String {
         let text = format!("{:.2}", self.wavelength);
         let text = text.trim_end_matches('0').trim_end_matches('.');
-        format!("{text} nm")
+        written(&format!("{text} nm"))
     }
 }
 
@@ -278,7 +279,7 @@ pub fn read_wavelength(text: &str) -> Result<Measured, String> {
     let is_plain = !text.is_empty() && text.chars().all(|c| c.is_ascii_digit() || c == '.');
     let value: Option<f64> = text.parse().ok().filter(|_| is_plain);
     let why = "Type the wavelength in nanometres, such as 546.1.";
-    let value = value.ok_or(why)?;
+    let value = value.ok_or_else(|| written(why))?;
     let digits = text.split_once('.').map_or(0, |(_, after)| after.len());
     let half = 0.5 * 10f64.powi(-(digits.min(9) as i32));
     Ok(Measured::new(value, half / 3f64.sqrt()))

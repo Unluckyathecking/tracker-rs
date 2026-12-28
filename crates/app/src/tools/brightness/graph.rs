@@ -4,7 +4,7 @@ use super::fringes::Seen;
 use super::model::time;
 use crate::model::Session;
 use crate::ui::theme::palette;
-use crate::ui::{at_limits, small_graph};
+use crate::ui::{Along, at_limits, small_graph};
 use eframe::egui::{CursorIcon, Ui};
 use egui_plot::{Line, PlotPoints, Points, VLine};
 use std::cmp::Ordering;
@@ -19,8 +19,8 @@ pub fn along(ui: &mut Ui, name: &str, seen: &Seen, colour: Channel, height: f32)
     let peaks = seen.tops(colour);
     let limits = seen.at_limits(colour);
     let p = palette(ui);
-    let axis = format!("Distance ({})", seen.unit);
-    let shown = small_graph(ui, name, height, (&axis, colour.quantity()), |plot| {
+    let across = ("Distance", Along::new(&seen.unit, 0.0));
+    let shown = small_graph(ui, name, height, (across, colour.quantity()), |plot| {
         plot.line(
             Line::new("", PlotPoints::from(points))
                 .color(p.data)
@@ -73,7 +73,8 @@ pub fn over_time(
     let limits = thinned(readings.iter().filter(is_at_limit).map(point).collect());
     let p = palette(ui);
     let now = VLine::new("", time(session, session.frame()));
-    let shown = small_graph(ui, name, height, ("Time (s)", colour.quantity()), |plot| {
+    let across = ("Time", Along::time());
+    let shown = small_graph(ui, name, height, (across, colour.quantity()), |plot| {
         plot.vline(now.color(p.now).width(2.0));
         plot.line(
             Line::new("", PlotPoints::from(points))

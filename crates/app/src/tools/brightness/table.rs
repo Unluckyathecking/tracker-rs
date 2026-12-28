@@ -6,6 +6,7 @@ use super::model::{EXPOSURE, Marks, Patch, time};
 use crate::model::Session;
 use std::fmt::Write;
 use tracker_core::light::{Channel, Light, MEANING, Reading};
+use tracker_core::notation::{self, written};
 use tracker_core::table::{Column, Value};
 
 /// In the column of a region that has not been read.
@@ -65,15 +66,17 @@ pub fn copy_line(seen: &Seen) -> String {
     let places = seen.points(Channel::Overall);
     for (place, point) in places.iter().zip(&seen.profile.points) {
         // It cannot fail for a text.
-        let _ = writeln!(text, "{}\t{}", place[0], cells(point.light));
+        let place = written(&place[0].to_string());
+        let _ = writeln!(text, "{place}\t{}", cells(point.light));
     }
     text
 }
 
 pub fn copy_region(session: &Session, readings: &[(usize, Reading)]) -> String {
-    let mut text = format!("Frame\tTime / s\t{HEADINGS}\n");
+    let turn = notation::now().units.turn("s");
+    let mut text = format!("Frame\tTime / {}\t{HEADINGS}\n", turn.unit);
     for (frame, reading) in readings {
-        let time = time(session, *frame);
+        let time = written(&turn.value(time(session, *frame)).to_string());
         let _ = writeln!(text, "{frame}\t{time}\t{}", cells(reading.mean));
     }
     text
@@ -88,5 +91,5 @@ fn cells(light: Light) -> String {
         blue,
         overall,
     } = light;
-    format!("{overall:.2}\t{red:.2}\t{green:.2}\t{blue:.2}")
+    written(&format!("{overall:.2}\t{red:.2}\t{green:.2}\t{blue:.2}"))
 }

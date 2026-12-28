@@ -1,10 +1,13 @@
 //! What stands in the panel of a tool that reads the light along a line: a small graph to
 //! look at, and what can be chosen.
 
+use super::Along;
 use super::theme::{is_short, is_small};
 use eframe::egui::{Color32, ComboBox, DragValue, Rangef, Ui, vec2};
 use egui_plot::{AxisHints, GridInput, GridMark, Plot, PlotResponse, PlotUi, Points};
+use std::cell::RefCell;
 use tracker_core::light::Channel;
+use tracker_core::notation::{number, written};
 
 /// Numbers at steps of 1, 2 or 5, two to five of them. Steps of ten alone can leave one
 /// number on a graph this narrow.
@@ -24,23 +27,26 @@ fn marks(input: GridInput) -> Vec<GridMark> {
     values.map(|value| GridMark { value, step_size }).collect()
 }
 
-/// `across` and `up` name the axes.
+/// `across` and `up` name the axes. The numbers along the bottom are as they were chosen.
 pub fn small_graph(
     ui: &mut Ui,
     id: &str,
     height: f32,
-    (across, up): (&str, &str),
+    ((name, across), up): ((&str, Along), &str),
     draw: impl FnOnce(&mut PlotUi<'_>),
 ) -> PlotResponse<()> {
+    let light = Along::new("", 0.0);
     Plot::new(id)
         .height(height)
         .custom_x_axes(vec![
-            AxisHints::new_x()
-                .label(across)
+            across
+                .clone()
+                .on(AxisHints::new_x())
+                .label(across.label(name))
                 .label_spacing(Rangef::new(16.0, 32.0)),
         ])
-        .x_grid_spacer(marks)
-        .y_axis_label(up)
+        .x_grid_spacer(move |seen| across.marks(seen, marks))
+        .custom_y_axes(vec![light.on(AxisHints::new_y()).label(up)])
         .allow_zoom(false)
         .allow_drag(false)
         .allow_scroll(false)
@@ -86,10 +92,12 @@ pub fn choose_colour(ui: &mut Ui, id: &str, colour: Channel) -> Option<Channel> 
     (chosen != colour).then_some(chosen)
 }
 
-/// How far to average across a line. Returns another width, and whether that is the end of
-/// the change: a drag is one step to undo, however long it is.
-pub fn choose_width(ui: &mut Ui, now: f64, widest: f64) -> (Option<f64>, bool) {
+/// How far to average across a line. Returns another width, or what to say about what was
+/// typed, and whether that is the end of the change: a drag is one step to undo, however long
+/// it is.
+pub fn choose_width(ui: &mut Ui, now: f64, widest: f64) -> (Result<Option<f64>, String>, bool) {
     let mut width = now;
+    let typed = RefCell::new(None);
     let field = ui.horizontal(|ui| {
         let label = ui.label("Average over");
         let field = DragValue::new(&mut width)
@@ -97,13 +105,27 @@ pub fn choose_width(ui: &mut Ui, now: f64, widest: f64) -> (Option<f64>, bool) {
             .speed(0.2)
             .max_decimals(1)
             .update_while_editing(false)
+            .custom_formatter(|width, places| {
+                written(&eframe::emath::format_with_decimals_in_range(width, places))
+            })
+            .custom_parser(|text| {
+                let read = number(text);
+                typed.replace(Some(read.clone()));
+                read.ok()
+            })
             .suffix(" pixels across");
         ui.add(field).labelled_by(label.id)
     });
     let field = field.inner;
     let is_new = width != now;
     let is_done = field.drag_stopped() || (is_new && !field.dragged());
-    (is_new.then_some(width), is_done)
+    let width = match typed.take() {
+        Some(Err(why)) => Err(why),
+        // Even if it is as it was, what was said about another one is over.
+        Some(Ok(_)) => Ok(Some(width)),
+        None => Ok(is_new.then_some(width)),
+    };
+    (width, is_done)
 }
 
 #[cfg(test)]

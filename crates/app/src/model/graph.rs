@@ -5,6 +5,7 @@ use super::{Listed, Session};
 use tracker_core::analysis::{Analysis, Quantity, Row};
 use tracker_core::fit::Fit;
 use tracker_core::geom::Measured;
+use tracker_core::notation;
 use tracker_core::project::Axis;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -114,6 +115,9 @@ pub struct Graph {
     /// Points along the best-fit curve, where there is one for this quantity.
     pub curve: Vec<[f64; 2]>,
     pub symbol: &'static str,
+    /// Such as `Position up, y`.
+    pub name: &'static str,
+    /// As it is worked out. What is shown may be in another one.
     pub unit: String,
     /// Such as `Position up, y (m)`.
     pub label: String,
@@ -135,7 +139,8 @@ pub fn quantity(kind: Kind, way: Way) -> Quantity {
 
 fn label(quantity: Quantity, length: &str) -> String {
     let words = quantity.on_axis();
-    format!("{words} ({})", tidy_unit(&quantity.unit(length)))
+    let unit = notation::now().units.turn(&quantity.unit(length)).unit;
+    format!("{words} ({})", tidy_unit(&unit))
 }
 
 fn dots(analysis: &Analysis, quantity: Quantity) -> Vec<Dot> {
@@ -201,6 +206,7 @@ impl Session {
             dots: dots(analysis, quantity),
             curve: Vec::new(),
             symbol: quantity.symbol(),
+            name: quantity.on_axis(),
             unit: tidy_unit(&quantity.unit(&analysis.unit)),
             label: label(quantity, &analysis.unit),
         }

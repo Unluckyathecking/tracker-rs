@@ -167,3 +167,21 @@ fn the_sides_stay_as_they_were_told() {
     };
     assert_eq!(corners, turned);
 }
+
+#[test]
+fn the_length_in_use_has_the_comma_that_was_chosen() {
+    use tracker_core::notation::{Decimal, Notation, Style, within};
+    let mut session = session();
+    session.draw_line(Point::new(50.0, 100.0), Point::new(50.0, 300.0));
+    session.length_text = "2.45".into();
+    session.set_length();
+    assert!(in_use(&session).contains("your line of 2.45 m."));
+    let notation = Notation {
+        style: Style::with(Decimal::Comma),
+        ..Notation::default()
+    };
+    within(notation, || {
+        let said = in_use(&session);
+        assert!(said.contains("your line of 2,45 m."), "{said}");
+    });
+}

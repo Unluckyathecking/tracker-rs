@@ -321,9 +321,12 @@ fn found<'a>(tools: &'a [Box<dyn Plugin>], search: &str) -> Vec<&'a dyn Plugin> 
         .map(|word| (word, tools.iter().any(|tool| has(tool.search(), word))))
         .collect();
     let ranks = tools.iter().filter_map(|tool| {
+        // One that only sets how things look has to be asked for by the beginning of its name,
+        // so that "numbers" leads to the numbers.
+        let is_named = !tool.is_setting() || tool.name().to_lowercase().starts_with(search.trim());
         let ranks = words
             .iter()
-            .map(|(word, is_meant)| rank(&**tool, word, *is_meant));
+            .map(|(word, is_meant)| rank(&**tool, word, *is_meant, is_named));
         let ranks = ranks.collect::<Option<Vec<_>>>()?;
         Some((ranks.into_iter().max(), &**tool))
     });
@@ -340,17 +343,18 @@ fn has(text: &str, word: &str) -> bool {
 }
 
 /// How far down a tool comes when this word is looked for, if it has it at all. `is_meant`
-/// says that some tool is to be found by just this word.
-fn rank(tool: &dyn Plugin, word: &str, is_meant: bool) -> Option<usize> {
+/// says that some tool is to be found by just this word, and `is_named` that the name of this
+/// one counts for more than what else is said about it.
+fn rank(tool: &dyn Plugin, word: &str, is_meant: bool, is_named: bool) -> Option<usize> {
     let name = tool.name().to_lowercase();
-    if name.starts_with(word) || has(&name, word) {
+    if is_named && (name.starts_with(word) || has(&name, word)) {
         // "turn" is Turning, though the protractor is to be found by it.
         Some(0)
-    } else if name.contains(word) {
+    } else if is_named && name.contains(word) {
         // "lab" is not "labels", nor "rows" "Arrows".
         Some(if is_meant { 3 } else { 1 })
     } else {
-        let others = format!("{} {}", tool.search(), tool.about()).to_lowercase();
+        let others = format!("{name} {} {}", tool.search(), tool.about()).to_lowercase();
         let begins = others.split_whitespace().any(|own| own.starts_with(word));
         // Nor is "action" "diffraction".
         let rank = if is_meant && !begins { 3 } else { 2 };
@@ -495,6 +499,8 @@ mod tests {
             ("momentum", "Collision"),
             ("formula", "Calculated column"),
             ("table", "Data table"),
+            ("numbers", "Data table"),
+            ("units", "Units and numbers"),
             ("grad", "Gradient and area"),
             ("rows", "Data table"),
             ("turn", "Turning"),

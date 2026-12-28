@@ -1,9 +1,10 @@
 //! What the guide says.
 
-use super::model::{Kept, Now, Stage, Whole};
+use super::model::{Kept, Now, Stage, Whole, known_turn};
 use tracker_core::geom::Measured;
+use tracker_core::notation::{self, written};
 use tracker_core::practicals::{Practical, Verdict, compare};
-use tracker_core::table::{Decimal, Value};
+use tracker_core::table::Value;
 
 /// With fewer clips than this, how much they differ says little.
 const ENOUGH: usize = 6;
@@ -68,14 +69,22 @@ pub fn comparison(practical: &Practical, whole: &Whole, known: f64, has_warnings
         off => format!("It is {off} % lower."),
     };
     let symbol = practical.symbol;
+    // The unit is told if the result on show has another one.
+    let turn = known_turn(practical);
+    let shown = written(&turn.value(known).to_string());
+    let shown = match turn == notation::now().units.turn(practical.unit) {
+        true => shown,
+        false => format!("{shown} {}", turn.unit).replace(' ', "\u{a0}"),
+    };
+    let off = written(&off);
     if whole.misses {
         return format!(
-            "The ± is not known, so nobody can say whether {symbol} agrees with {known}. {off}"
+            "The ± is not known, so nobody can say whether {symbol} agrees with {shown}. {off}"
         );
     }
     if whole.is_doubtful {
         return format!(
-            "It is too early to compare {symbol} with {known}. A warning here can change the \
+            "It is too early to compare {symbol} with {shown}. A warning here can change the \
              result by more than its ±. {off}"
         );
     }
@@ -85,17 +94,17 @@ pub fn comparison(practical: &Practical, whole: &Whole, known: f64, has_warnings
         ""
     };
     match compare(whole.result, whole.limit, known) {
-        Verdict::Agrees => format!("Your {symbol} agrees with {known} within the ±.{but}"),
+        Verdict::Agrees => format!("Your {symbol} agrees with {shown} within the ±.{but}"),
         Verdict::Differs if whole.may_be_small => format!(
-            "Your {symbol} does not agree with {known} within the ±, but the ± may be too small, \
+            "Your {symbol} does not agree with {shown} within the ±, but the ± may be too small, \
              as it says here. {off}{but}"
         ),
         Verdict::Differs => format!(
-            "Your {symbol} does not agree with {known}: the ± does not reach it. {off} Check the \
+            "Your {symbol} does not agree with {shown}: the ± does not reach it. {off} Check the \
              filming speed and everything that was typed.{but}"
         ),
         Verdict::CannotTell => format!(
-            "Nobody can say whether your {symbol} agrees with {known}, because of what the \
+            "Nobody can say whether your {symbol} agrees with {shown}, because of what the \
              formula leaves out here. {off}"
         ),
     }
@@ -110,7 +119,7 @@ pub fn average(practical: &Practical, whole: &Whole) -> String {
     };
     let shared = Value::new(two_figures(whole.shared), None).filter(|_| whole.shared > 0.0);
     let shared = shared.map_or(String::new(), |shared| {
-        let shared = shared.with_unit(Decimal::Point, practical.unit);
+        let shared = shared.told_up(practical.unit);
         format!(" ± {shared} of it is shared by all clips, so more clips do not make it smaller.")
     });
     let few = if whole.count < ENOUGH {

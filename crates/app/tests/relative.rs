@@ -427,3 +427,39 @@ fn a_shaking_camera_is_taken_out() {
     }
     assert!(held >= FRAMES * 9 / 10, "{held}");
 }
+
+/// Its numbers, its small graph and a click on that follow the unit of time.
+#[test]
+fn it_follows_the_units_that_were_chosen() {
+    use tracker_core::notation::{self, Decimal, Notation, Style, Time, Units};
+    use tracker_core::project::UNITS;
+    let (_folder, file) = made(|_| ());
+    for size in SIZES {
+        let mut person = open(size, &file);
+        take_it(&mut person);
+        measure_from(&mut person, "from Trolley");
+        let columns = person.session().tool_columns().to_vec();
+        let units = Units {
+            time: Time::Milliseconds,
+            ..Units::default()
+        };
+        let desk = &mut person.window.state_mut().desk.session_mut().unwrap();
+        desk.set_part(UNITS, "units", &units).unwrap();
+        notation::set_style(Style::with(Decimal::Comma));
+        person.look();
+        assert_eq!(person.session().tool_columns(), &columns[..]);
+        assert!(person.sees("At 0 ms"), "at {size}");
+        assert!(
+            person.sees("m ms⁻¹") || person.sees("m\u{a0}ms⁻¹"),
+            "at {size}"
+        );
+        let graph = person.window.get_by_label_contains("Small graph of");
+        graph.scroll_to_me();
+        person.look();
+        let graph = person.window.get_by_label_contains("Small graph of").rect();
+        person.click_at(graph.center());
+        let frame = person.session().frame();
+        assert!((10..30).contains(&frame), "frame {frame} at {size}");
+        notation::set(Notation::default());
+    }
+}

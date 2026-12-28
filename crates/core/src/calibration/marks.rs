@@ -22,6 +22,7 @@ mod judge;
 
 use super::{Calibration, CalibrationError, Lens, Mapping, NO_LENGTH, Scale};
 use crate::geom::Point;
+use crate::notation::written;
 pub(crate) use correction::Correction;
 use correction::DOUBTS;
 use judge::{FEWEST, Judged, judge};
@@ -159,8 +160,10 @@ impl Calibration {
     pub fn about_marks(&self) -> Option<String> {
         const UNEVEN: &str =
             "The marks on the ruler are spaced more unevenly than clicking explains";
-        let percent =
-            |share: f64| format!("by about {:.1} % from one part to another", 100.0 * share);
+        let percent = |share: f64| {
+            let percent = written(&format!("{:.1}", 100.0 * share));
+            format!("by about {percent} % from one part to another")
+        };
         match self.judged().ok()?? {
             Judged::Corrected(correction) => {
                 let uneven = correction.uneven.map(|share| {

@@ -11,7 +11,8 @@ use anyhow::{Context, Result, anyhow, bail, ensure};
 use clap::Args;
 use std::path::PathBuf;
 use tracker_core::export::Origin;
-use tracker_core::project::{Project, ProjectError, TrackedObject, quoted};
+use tracker_core::notation::{self, Units};
+use tracker_core::project::{Project, ProjectError, TrackedObject, UNITS, quoted};
 
 #[derive(Args)]
 #[command(after_help = "Without a file to write, the table is printed.")]
@@ -37,6 +38,14 @@ pub fn run(options: &Options) -> Result<()> {
     }
     let project = open(options)?;
     let object = choose(&project, options)?;
+    // The files say what the window would.
+    match project.part::<Units>(UNITS) {
+        Ok(units) => notation::set_units(units),
+        Err(_) => note(
+            "Note: The units chosen in this project cannot be read, so times are in s and \
+             masses in kg.",
+        ),
+    }
     let analysis = project.analyse(object)?;
     ensure!(
         !analysis.rows.is_empty(),

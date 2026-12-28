@@ -4,8 +4,9 @@ use super::runs::{ENOUGH, Point, Used, in_hundredths, is_wanted};
 use super::{Analysis, Quantity, Row, camera, repeats};
 use crate::calibration::Scale;
 use crate::measure::Ruler;
+use crate::notation::written;
 use crate::project::{Bounce, Project, TrackedObject, is_inside, quoted};
-use crate::table::{Decimal, Value};
+use crate::table::Value;
 use std::collections::{BTreeMap, BTreeSet};
 
 /// Growth of the object that is worth a warning.
@@ -259,7 +260,7 @@ fn restarted(rows: &[Row], click: f64) -> Option<String> {
         "The object was clicked again {often}. Positions can jump there, and assume an \
          error of {} px for each click. Speeds, accelerations and the shape of a curve leave that \
          jump out. The place that a curve starts from can still have the error of a click.",
-        in_hundredths(click)
+        written(&in_hundredths(click).to_string())
     ))
 }
 
@@ -272,6 +273,7 @@ fn few_clicks(rows: &[Row]) -> Option<String> {
     errors.sort_by(f64::total_cmp);
     let (least, most) = (errors.first()?, errors.last()?);
     let up_to = if least < most { "up to " } else { "" };
+    let most = written(&most.to_string());
     Some(format!(
         "Too few marks to judge your clicking, so positions, speeds and accelerations assume \
          {up_to}{most} px. Mark at least {ENOUGH} frames by hand."
@@ -332,18 +334,18 @@ fn loose_scale(project: &Project) -> Option<String> {
     let along_marks = calibration.along_marks_uncertainty();
     let is_marked = along_marks.is_some();
     let error = along_marks.or_else(|| calibration.scale_uncertainty())?;
-    let percent = 196.0 * error;
+    let percent = written(&format!("{:.1}", 196.0 * error));
     (error > LOOSE).then(|| {
         if is_marked {
             format!(
-                "The scale could be out by {percent:.1} % in part of the picture, judging by the \
+                "The scale could be out by {percent} % in part of the picture, judging by the \
                  marks on the ruler. Keep the camera as square to it as you can, and mark more of \
                  it."
             )
         } else {
             format!(
                 "The scale is short in the picture, so every length could be out by \
-                 {percent:.1} %. Use something longer if you can."
+                 {percent} %. Use something longer if you can."
             )
         }
     })
@@ -369,7 +371,7 @@ fn loose_correction(project: &Project, used: &Used) -> Option<String> {
     let errors = places.map(|at| ruler.scale_error_at(at).unwrap_or(f64::INFINITY));
     let error = errors.fold(0.0, f64::max);
     let far = if error.is_finite() {
-        format!("by {:.1} %", 196.0 * error)
+        written(&format!("by {:.1} %", 196.0 * error))
     } else {
         "by any amount".into()
     };
@@ -431,7 +433,7 @@ pub(super) fn off_the_curve(run: &[Row], size: Value, unit: &str) -> String {
         format!("The {kind} from frame {from} to {to} lie")
     };
     let comma = if size.is_not_known() { "," } else { "" };
-    let size = size.with_unit(Decimal::Point, unit);
+    let size = size.told(unit);
     format!(
         "{which} {size}{comma} off the curve, more than small errors in clicking would cause. \
          Try another curve, or check that every click was on the same part of the object."

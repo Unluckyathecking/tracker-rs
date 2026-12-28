@@ -25,7 +25,7 @@ The goal is at most 6 user actions from opening a clip to a correct graph, and t
 
 ## Where version 1 stands
 
-Checked on 27 December 2026. "Done" means that a test covers it and it was seen working in the real window, on Linux with a made-up clip. It does not mean that it works on every filmed clip. Windows and macOS were only checked by the automatic tests.
+Checked on 27 and 28 December 2026. "Done" means that a test covers it and it was seen working in the real window, on Linux with a made-up clip. It does not mean that it works on every filmed clip. Windows and macOS were only checked by the automatic tests.
 
 | Part | State | Missing or to know |
 | --- | --- | --- |
@@ -43,7 +43,7 @@ Checked on 27 December 2026. "Done" means that a test covers it and it was seen 
 | Apps for Windows and macOS | Partly | Packed and started by automatic tests. Not signed, not tried by a person |
 | Command line, and use from Rust | Done | |
 
-Also there already, some of it planned for later releases: the protractor, statistics, energy, bounces, up to three graphs under one another, notes and changes to many points in the data table, calculated columns, gaps, a video with the track, averages of repeated runs, a guide through four school practicals, motion models, a circle through points or a track, the motion of one object as seen from another, your own curves, a graph of any quantity against any other, the frequencies in a motion, brightness along a line and in a region, trails and labels, filters for the picture on show, arrows on the video, drawings and text on the video, a camera that moved, wavelengths in a spectrum, your own data, force diagrams, centre of mass, turning about a point, the distance along the path, and opening Tracker's files, in the window or with `opt-track import`.
+Also there already, some of it planned for later releases: the protractor, statistics, energy, bounces, up to three graphs under one another, notes and changes to many points in the data table, calculated columns, gaps, a video with the track, averages of repeated runs, a guide through four school practicals, motion models, a circle through points or a track, the motion of one object as seen from another, your own curves, a graph of any quantity against any other, the frequencies in a motion, brightness along a line and in a region, trails and labels, filters for the picture on show, units and a decimal comma, arrows on the video, drawings and text on the video, a camera that moved, wavelengths in a spectrum, your own data, force diagrams, centre of mass, turning about a point, the distance along the path, and opening Tracker's files, in the window or with `opt-track import`.
 
 ### Before a release
 
@@ -58,6 +58,26 @@ Also there already, some of it planned for later releases: the protractor, stati
 | Measure the tracking cost on the computer that the mark names, or name another | Small | Yes |
 | Accept the paths that take more than 6 actions, or shorten them | Small | Decision |
 | Set the site's address and its download links | Small | Yes |
+
+### Known faults and open work
+
+Work stopped on 28 December 2026. This is what was open then, the worst first.
+
+| What | What is known |
+| --- | --- |
+| Wrong speeds without a warning | If only a few scattered points of a followed track are put right by hand, speeds are worked out across the long gaps between them. The ± held the true speed in none of 900 tries |
+| Filmed objects are lost | The weakest part. Two tries at it are on branches and were not good enough to go in: going on by a recent view (`claude/recent-view`, #273) missed its limits, and `claude/size-steps` finds more places but some of them are wrong. Changes of size by more than 5 % from one picture to the next are not followed |
+| Three films of pendulums stop early | Since the ± for brightness became larger and more honest, `pendulum-90-03`, `pendulum-45-01` and `pendulum-45-03` stop as too uncertain. Clicking again brings nearly all places back. The fixed limit on the ± may be too strict now. That was not tested |
+| ± too small in some scenes | For balls with spots, for blocks and in front of busy scenery |
+| Allowances that may be too careful now | `UNDERSTATED`, `ERRORS` and `FAR` were set before the ± was mended |
+| `g` on made-up falls | The counts under the limits below are from before the last changes to tracking. Count them again |
+| Zooming a graph | It is a step to undo, and it clears what could be redone. It should be neither |
+| Momentum guide and collisions | They do not share the masses that were typed |
+| Folders left by a crash | They are not cleared away |
+| Moving camera and spectrum | Never tried on a real film or lamp |
+| Last count on clips that nobody has looked at | Seeds 1350 to 1499 are kept for it. Run them once, on the version that is to be released |
+| `vendor/zbus` | Take it out when `accesskit_unix` allows a newer one |
+| The ffmpeg in the installers | Build it again so that it can open BMP, TIFF and JPEG pictures |
 
 ## After version 1
 

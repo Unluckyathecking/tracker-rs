@@ -9,7 +9,7 @@ use tracker_core::light::{
     Encoding, KnownLine, Light, LightSpectrum, Peak, Profile, ScaleError, Wavelength,
     WavelengthScale, light_spectrum, peaks_unless_long, profile_in_pixels, wrong_colour,
 };
-use tracker_core::table::{Decimal, Value};
+use tracker_core::table::Value;
 
 /// Which look at a spectrum. Two with the same are the same.
 #[derive(Clone, Debug, PartialEq)]
@@ -124,7 +124,7 @@ pub fn say(wavelength: &Wavelength) -> String {
     }
     let value = Value::measured(wavelength.value).map(Value::not_known);
     value.map_or("not known".into(), |value| {
-        format!("about {}", value.with_unit(Decimal::Point, "nm"))
+        format!("about {}", value.told("nm"))
     })
 }
 

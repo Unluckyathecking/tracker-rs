@@ -11,6 +11,7 @@ use eframe::egui::{RichText, Ui};
 use model::{NAME, Settings, Work};
 use std::cell::RefCell;
 use std::rc::Rc;
+use tracker_core::notation::seconds;
 use tracker_core::table::Column;
 
 /// What the distances were worked out for: the project, and the object that was chosen.
@@ -47,7 +48,7 @@ fn numbers(ui: &mut Ui, session: &Session, work: &Work) {
     let told = |k: usize| unbroken(&model::reading(session, work.rows[k]));
     match rows.iter().position(|row| row.frame == session.frame()) {
         Some(k) => {
-            ui.label(RichText::new(format!("At {:.2} s", rows[k].state.time)).strong());
+            ui.label(RichText::new(format!("At {}", seconds(rows[k].state.time, 2))).strong());
             ui.label(format!("Gone since the start: {}", told(k)));
             if rows[k].to_check {
                 say(
@@ -64,7 +65,7 @@ fn numbers(ui: &mut Ui, session: &Session, work: &Work) {
     ui.add_space(6.0);
     if let (Some(last), false) = (rows.last(), work.rows.is_empty()) {
         let time = last.state.time;
-        ui.label(RichText::new(format!("Whole path, up to {time:.2} s")).strong());
+        ui.label(RichText::new(format!("Whole path, up to {}", seconds(time, 2))).strong());
         ui.label(told(work.rows.len() - 1));
     }
 }

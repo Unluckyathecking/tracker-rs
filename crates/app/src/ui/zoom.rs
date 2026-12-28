@@ -11,6 +11,7 @@ use super::view::View;
 use crate::model::Clip;
 use eframe::egui::{Context, Event, Id, Key, Modifiers, PointerButton, Pos2, Rect, Ui, Vec2, vec2};
 use tracker_core::geom::Point;
+use tracker_core::notation::written;
 
 /// As far as every picture can be enlarged. A large one goes on until its pixels can be
 /// told apart.
@@ -307,7 +308,7 @@ pub fn end(ui: &Ui, screen: &mut Screen, space: Rect, clip: &Clip, cross: Option
 /// As short as it can be said.
 pub fn rounded(times: f32) -> String {
     let text = format!("{times:.1}");
-    text.strip_suffix(".0").unwrap_or(&text).to_owned()
+    written(text.strip_suffix(".0").unwrap_or(&text))
 }
 
 #[cfg(test)]

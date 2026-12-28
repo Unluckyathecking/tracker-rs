@@ -1,10 +1,11 @@
 //! What the numbers come to, without a window.
 
 use super::model::{Chosen, Half, Over, Saved, Shown, Sign, View};
-use super::work::{Found, Question, about, equation, numbers};
+use super::work::{Found, Question, about, equation, in_own_units, numbers};
 use super::*;
 use crate::model::testing::{followed, session};
 use tracker_core::fit::Model;
+use tracker_core::notation::{self, Decimal, Notation, Style, Time, Units};
 use tracker_core::project::Project;
 
 /// A pendulum by hand: lengths and periods with g = 9.81, each off by a little.
@@ -407,4 +408,24 @@ fn a_large_table_is_kept_in_a_project_and_read_quickly() {
             .contains("more than 10000 rows")
     );
     assert_eq!(tool.shown(&session).unwrap().text, text);
+}
+
+#[test]
+fn numbers_of_a_person_stay_in_the_units_of_their_table() {
+    let units = Units {
+        time: Time::Milliseconds,
+        ..Units::default()
+    };
+    let style = Style::with(Decimal::Comma);
+    let view = view(&saved(PENDULUM));
+    let line = Chosen::Ready(Model::Line);
+    let fit = fitted(&line, &view).fit;
+    let usual = numbers(&line, &fit, &view).0;
+    let (told, about) = notation::within(Notation { units, style }, || {
+        in_own_units(|| (numbers(&line, &fit, &view).0, about(&fit, &view)))
+    });
+    let with_commas: Vec<String> = usual.iter().map(|told| told.replace('.', ",")).collect();
+    assert_eq!(told, with_commas);
+    assert!(told[1].ends_with(" s m⁻¹"), "{told:?}");
+    assert!(about.contains("typically 0,"), "{about}");
 }

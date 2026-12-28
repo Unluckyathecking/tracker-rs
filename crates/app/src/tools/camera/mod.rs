@@ -14,6 +14,7 @@ use eframe::egui::{RichText, Ui};
 use rectangle::Rectangle;
 use tracker_core::calibration::Scale;
 use tracker_core::geom::Point;
+use tracker_core::notation::written;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 enum Part {
@@ -35,7 +36,7 @@ pub struct Camera {
 fn in_use(session: &Session) -> String {
     let calibration = &session.project().calibration;
     let unit = &calibration.unit;
-    let scale = match calibration.scale {
+    let scale = written(&match calibration.scale {
         None => "No length is set yet, so lengths are in pixels.".to_owned(),
         Some(Scale::Line { length, .. }) if calibration.marks_between.is_empty() => {
             format!("Lengths come from your line of {length} {unit}.")
@@ -46,7 +47,7 @@ fn in_use(session: &Session) -> String {
         Some(Scale::Rectangle { width, height, .. }) => {
             format!("Lengths come from your rectangle of {width} by {height} {unit}.")
         }
-    };
+    });
     let lens = if calibration.lens.bulge == 0.0 {
         ""
     } else {
@@ -69,7 +70,7 @@ fn percent(share: f64) -> String {
     match 100.0 * share {
         p if !p.is_finite() || p >= 100.0 => "more than 100 %".into(),
         p if p >= 10.0 => format!("{p:.0} %"),
-        p if p >= 0.1 => format!("{p:.1} %"),
+        p if p >= 0.1 => written(&format!("{p:.1} %")),
         _ => "less than 0.1 %".into(),
     }
 }

@@ -5,6 +5,7 @@ mod person;
 
 use eframe::egui::epaint::ClippedShape;
 use eframe::egui::{Key, Modifiers, Pos2, Shape, Vec2};
+use egui_kittest::kittest::{NodeT, Queryable};
 use person::sample::go_to;
 use person::{LAPTOP, LAPTOP_AT_200, Person, SMALLEST};
 use std::path::{Path, PathBuf};
@@ -15,6 +16,8 @@ use tracker_app::tools::Plugin;
 use tracker_core::analysis::Quantity;
 use tracker_core::geom::Point;
 use tracker_core::image::Yuv;
+use tracker_core::notation::{self, Angle, Decimal, Notation, Style, Units};
+use tracker_core::project::UNITS;
 use tracker_core::synth::Noise;
 use tracker_core::trail::{Label, Labels, Reach, Trail};
 use tracker_core::video::{Codec, encode};
@@ -560,4 +563,53 @@ fn no_word_is_taken_from_another_tool() {
     for word in ["handheld", "shaky", "tripod", "wobble", "camera moved"] {
         assert_eq!(leads(word, ""), Some(KEY), "{word}");
     }
+}
+
+/// The style belongs to the whole program, so to the next test on this thread too.
+struct AsUsual;
+
+impl Drop for AsUsual {
+    fn drop(&mut self) {
+        notation::set(Notation::default());
+    }
+}
+
+#[test]
+fn how_the_picture_went_is_told_in_the_chosen_angle_with_a_comma() {
+    let _usual = AsUsual;
+    let folder = Folder::new("notation");
+    let mut person = person_with_a_graph(&folder, LAPTOP);
+    take_tool(&mut person);
+    for sign in SIGNS {
+        person.click_on_video(sign);
+    }
+    follow(&mut person);
+    person.press(Key::End);
+    person.look();
+    let after = |person: &Person<'_>, start: &str, end: &str| {
+        let all = person.window.query_all_by(|_| true);
+        let mut all = all.filter_map(|node| node.accesskit_node().value());
+        let told = all.find(|text| text.contains("the picture went")).unwrap();
+        let rest = told.split_once(start).unwrap_or_else(|| panic!("{told}")).1;
+        let number = rest.split_once(end).unwrap_or_else(|| panic!("{told}")).0;
+        (number.to_owned(), told)
+    };
+    let (usual, _) = after(&person, "turned ", "°");
+    notation::set_style(Style::with(Decimal::Comma));
+    let units = Units {
+        angle: Some(Angle::Radians),
+        ..Units::default()
+    };
+    let desk = &mut person.window.state_mut().desk;
+    let session = desk.session_mut().unwrap();
+    session.set_part(UNITS, "units", &units).unwrap();
+    person.look();
+    let (chosen, told) = after(&person, "turned ", " rad");
+    let (usual, chosen): (f64, f64) = (
+        usual.parse().unwrap(),
+        chosen.replace(',', ".").parse().unwrap(),
+    );
+    // Each is rounded where it ends.
+    assert!((usual.to_radians() - chosen).abs() < 2e-4, "{usual} {told}");
+    assert!(!told.contains('°') && told.contains("look 1,"), "{told}");
 }

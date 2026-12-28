@@ -8,6 +8,7 @@ use crate::ui::theme::is_small;
 use crate::ui::{choose_colour, choose_width, is_meant, main_button, say, small_graph_height};
 use eframe::egui::{Grid, ProgressBar, RichText, Ui};
 use tracker_core::light::{Channel, MEANING, Reading};
+use tracker_core::notation::written;
 
 /// A line at an angle to the fringes crosses them further apart than they are.
 const ACROSS: &str = "Draw the line straight across the fringes. At an angle, the distance reads \
@@ -154,8 +155,12 @@ impl Brightness {
 
     fn width(&mut self, ui: &mut Ui, session: &mut Session, line: Strip) {
         let (width, is_done) = choose_width(ui, line.width, widest(session));
-        if let Some(width) = width {
-            self.problem = Marks::widen(session, line, width).err();
+        match width {
+            Err(why) => self.problem = Some(why),
+            Ok(None) => {}
+            Ok(Some(width)) => {
+                self.problem = Marks::widen(session, line, width).err();
+            }
         }
         if is_done {
             session.settle();
@@ -169,7 +174,7 @@ impl Brightness {
         let now = readings.binary_search_by_key(&frame, |(frame, _)| *frame);
         let now = now.ok().map(|at| readings[at].1);
         let text = match now {
-            Some(reading) => format!("{:.1}", reading.mean.of(colour)),
+            Some(reading) => written(&format!("{:.1}", reading.mean.of(colour))),
             None => "not read".into(),
         };
         main_number(ui, "Mean brightness in this frame", &text);

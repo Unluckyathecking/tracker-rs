@@ -21,6 +21,7 @@ use crate::ui::theme::palette;
 use eframe::egui::{Button, Checkbox, RichText, Role, Sense, TextEdit, Ui, WidgetInfo, vec2};
 use model::{Kind, Settings};
 use tracker_core::kinematics::State;
+use tracker_core::notation::{self, seconds, written};
 use work::{Drawn, Here, Work};
 
 /// A box to type in.
@@ -99,7 +100,10 @@ impl Arrows {
                 "e.g. 1 g",
             ),
         };
-        let saved = saved.map_or(String::new(), |number| number.to_string());
+        let turn = notation::now().units.turn("kg");
+        let saved = saved.map_or(String::new(), |number| {
+            written(&turn.value(number).to_string())
+        });
         let is_this = |typed: &Typed| typed.into == into && typed.object == object;
         let typed = self.typed.iter().find(|typed| is_this(typed));
         let mut text = typed.map_or(saved, |typed| typed.text.clone());
@@ -111,7 +115,7 @@ impl Arrows {
                     .hint_text(hint)
                     .desired_width(80.0);
                 let field = ui.add(field).labelled_by(label.id);
-                ui.label("kg");
+                ui.label(&turn.unit);
                 field
             })
             .inner;
@@ -329,7 +333,7 @@ impl Plugin for Arrows {
         let to_check = here.is_some_and(|here| here.to_check);
         ui.label(here.map_or(
             "There is no point in this frame. Move along the video to one.".into(),
-            |here| RichText::new(format!("At {:.2} s", here.time)).strong(),
+            |here| RichText::new(format!("At {}", seconds(here.time, 2))).strong(),
         ));
         for kind in [Kind::Velocity, Kind::Acceleration] {
             self.kind(ui, session, kind, true);

@@ -2,7 +2,7 @@
 
 use super::read::{Scaled, Seen, Which};
 use crate::ui::theme::palette;
-use crate::ui::{at_limits, small_graph, small_graph_height};
+use crate::ui::{Along, at_limits, small_graph, small_graph_height};
 use eframe::egui::Ui;
 use egui_plot::{Line, MarkerShape, PlotPoints, Points, VLine};
 use tracker_core::geom::Measured;
@@ -10,7 +10,7 @@ use tracker_core::light::{Channel, SpectrumPoint};
 
 /// What to draw, with wavelengths or distances along the bottom.
 struct Drawing {
-    axis: &'static str,
+    axis: (&'static str, Along),
     points: Vec<[f64; 2]>,
     /// The same beyond the known lines, where the scale is a guess, on either side.
     beyond: [Vec<[f64; 2]>; 2],
@@ -22,7 +22,7 @@ fn against_distance(seen: &Seen, colour: Channel) -> Drawing {
     let all = || seen.profile.points.iter();
     let clipped = all().filter(|p| p.clipped > 0.0);
     Drawing {
-        axis: "Distance (pixels)",
+        axis: ("Distance", Along::new("pixels", 0.0)),
         points: all().map(|p| [p.distance, p.light.of(colour)]).collect(),
         beyond: Default::default(),
         clipped: clipped.map(|p| [p.distance, p.light.of(colour)]).collect(),
@@ -39,7 +39,7 @@ fn against_wavelength(scaled: &Scaled, colour: Channel) -> Drawing {
     // One point more on either side, so that no gap is seen.
     let part = |from: usize, to: usize| all[from..to.min(all.len())].iter().map(at).collect();
     Drawing {
-        axis: "Wavelength (nm)",
+        axis: ("Wavelength", Along::new("nm", 0.0)),
         points: part(first, last + 1),
         beyond: [part(0, first + 1), part(last.min(all.len()), all.len())],
         clipped: clipped.map(at).collect(),

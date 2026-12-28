@@ -5,6 +5,7 @@ use super::keeper::{self, Keeper};
 use super::look::Look;
 use super::quit::{WouldLose, ask_first};
 use super::room;
+use super::taste::Taste;
 use super::{Native, Wake};
 use crate::model::Request;
 use crate::tools;
@@ -21,6 +22,7 @@ pub struct Shell {
     fits: bool,
     keeper: Keeper,
     look: Look,
+    taste: Taste,
 }
 
 impl Shell {
@@ -31,10 +33,9 @@ impl Shell {
         let wake: Wake = Arc::new(move || waker.request_repaint());
         let copies = keeper::folder();
         // Beside the copies, as their folder is for nothing else.
-        let look = Look::new(
-            ctx,
-            copies.as_ref().map(|copies| copies.with_file_name("look")),
-        );
+        let beside = |name| copies.as_ref().map(|copies| copies.with_file_name(name));
+        let look = Look::new(ctx, beside("look"));
+        let taste = Taste::new(beside("numbers"));
         let keeper = Keeper::new(copies, wake.clone());
         let engine = Native::new(wake);
         let mut window = Window::with_tools(Box::new(engine), tools::all);
@@ -50,6 +51,7 @@ impl Shell {
             fits: false,
             keeper,
             look,
+            taste,
         }
     }
 
@@ -80,6 +82,7 @@ impl eframe::App for Shell {
     fn logic(&mut self, ctx: &Context, frame: &mut eframe::Frame) {
         self.fits = self.fits || room::fit(ctx);
         self.look.follow(ctx);
+        self.taste.follow();
         self.dialogs.answer(&mut self.window.desk);
         self.window.exchange(ctx);
         for question in self.dialogs.next(&mut self.window.desk) {

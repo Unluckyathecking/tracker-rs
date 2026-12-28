@@ -5,16 +5,16 @@
 
 mod blank;
 mod objects;
-mod unit;
 mod value;
 
-pub use unit::unit_text;
-pub use value::{Decimal, Value};
+pub use crate::notation::{Decimal, unit_text};
+pub use value::Value;
 
-pub(crate) use unit::superscript;
+pub(crate) use crate::notation::superscript;
 pub(crate) use value::{alone, scaled};
 
 use crate::fit::Doubt;
+use crate::notation::Units;
 use crate::project::Reason;
 use std::cmp::Ordering;
 use thiserror::Error;
@@ -226,6 +226,36 @@ impl Column {
         any.then(|| format!("± {}", self.heading()))
     }
 
+    /// The same in the units that were chosen for showing.
+    pub fn in_units(self, units: Units) -> Self {
+        let turn = units.turn(&self.unit);
+        if turn.is_none() {
+            return self;
+        }
+        let cells = match self.cells {
+            Cells::Numbers(values) => {
+                let values = values.into_iter();
+                Cells::Numbers(values.map(|v| v.map(|v| v.turned(&turn))).collect())
+            }
+            words => words,
+        };
+        // Some have it in their name too, to tell them apart in a formula.
+        let (from, to) = match turn.unit.contains("rad") {
+            true => (" in degrees", " in radians"),
+            false => (" in radians", " in degrees"),
+        };
+        let name = self
+            .name
+            .strip_suffix(from)
+            .map(|name| format!("{name}{to}"));
+        Self {
+            name: name.unwrap_or(self.name),
+            unit: turn.unit,
+            cells,
+            ..self
+        }
+    }
+
     fn picked(&self, rows: &[usize]) -> Self {
         let cells = match &self.cells {
             Cells::Numbers(values) => Cells::Numbers(rows.iter().map(|&r| values[r]).collect()),
@@ -301,6 +331,13 @@ impl Table {
             doubts: Vec::new(),
             of_objects: Vec::new(),
         })
+    }
+
+    /// The same in the units that were chosen for showing, for whatever is read by people.
+    pub fn in_units(mut self, units: Units) -> Self {
+        let columns = self.columns.into_iter();
+        self.columns = columns.map(|column| column.in_units(units)).collect();
+        self
     }
 
     pub fn columns(&self) -> &[Column] {

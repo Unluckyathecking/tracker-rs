@@ -7,6 +7,7 @@ use crate::model::length::without_unit;
 use tracker_core::analysis::Distance;
 use tracker_core::calibration::Scale;
 use tracker_core::geom::Point;
+use tracker_core::notation::written;
 
 /// One end of the line along something of known length, or of the fitted part.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -305,10 +306,10 @@ impl Session {
         match Unit::from_symbol(&calibration.unit) {
             Some(unit) => {
                 self.length_unit = unit;
-                self.length_text = length.to_string();
+                self.length_text = written(&length.to_string());
             }
             // Without its unit, it would be taken for a length in the one on the menu.
-            None => self.length_text = format!("{length} {}", calibration.unit),
+            None => self.length_text = written(&format!("{length} {}", calibration.unit)),
         }
     }
 }

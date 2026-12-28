@@ -3,6 +3,7 @@
 use super::read::{Seen, Which};
 use tracker_core::geom::Measured;
 use tracker_core::light::{CAMERA_LIMIT, Channel, Light, MEANING};
+use tracker_core::notation::written;
 use tracker_core::table::{Column, Table, Value};
 
 /// A row for each point along the line. None only if there is nothing in it.
@@ -72,7 +73,9 @@ fn about_scale(seen: &Seen, which: &Which) -> String {
         known.join(", ")
     );
     if let Some(miss) = seen.scaled().and_then(|scaled| scaled.miss()) {
-        note += &format!(" The known lines are typically {miss:.2} nm off it.");
+        note += &written(&format!(
+            " The known lines are typically {miss:.2} nm off it."
+        ));
     }
     for warning in seen.warnings(which) {
         note += " ";

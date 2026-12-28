@@ -4,6 +4,7 @@ use crate::model::Session;
 use std::collections::BTreeMap;
 use tracker_core::follow::{self, FollowError};
 use tracker_core::geom::Point;
+use tracker_core::notation::{degrees, written};
 use tracker_core::project::{CameraMoves, FixedPoint, Mark};
 use tracker_core::steady::{self, LEAST, MOST, TO_NAME_ONE};
 use tracker_core::video::Video;
@@ -207,7 +208,7 @@ pub fn motion(session: &Session, frame: usize) -> Option<Result<String, String>>
     let half = |k: usize| 1.96 * change.cov[(k, k)].max(0.0).sqrt();
     let way = |by: f64, on: &str, back: &str| {
         let way = if by < 0.0 { back } else { on };
-        format!("{:.1} pixels {way}", by.abs())
+        written(&format!("{:.1} pixels {way}", by.abs()))
     };
     let turn = change.turn.to_degrees();
     let turned = if turn < 0.0 {
@@ -216,15 +217,15 @@ pub fn motion(session: &Session, frame: usize) -> Option<Result<String, String>>
         "anticlockwise"
     };
     Some(Ok(format!(
-        "Since frame {chosen} the picture went {} and {} (± {:.1}), turned {:.2}° {turned} \
-         (± {:.2}°), and things look {:.3} times as large (± {:.3}).",
+        "Since frame {chosen} the picture went {} and {} (± {}), turned {} {turned} \
+         (± {}), and things look {} times as large (± {}).",
         way(change.shift.x, "right", "left"),
         way(change.shift.y, "down", "up"),
-        half(0).max(half(1)),
-        turn.abs(),
-        half(2).to_degrees(),
-        change.size,
-        half(3),
+        written(&format!("{:.1}", half(0).max(half(1)))),
+        degrees(turn.abs(), 2),
+        degrees(half(2).to_degrees(), 2),
+        written(&format!("{:.3}", change.size)),
+        written(&format!("{:.3}", half(3))),
     )))
 }
 

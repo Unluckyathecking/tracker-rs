@@ -1,7 +1,7 @@
 //! What the formulas may use, which of them can be worked out, and in what order.
 
 use super::model::{Calculated, KEY, Refused, is_same, word};
-use crate::model::Session;
+use crate::model::{Session, tidy_unit};
 use tracker_core::analysis::{Analysis, Quantity};
 use tracker_core::expr::{Expr, ExprError, can_be_name, unknown_names};
 use tracker_core::table::Column;
@@ -103,6 +103,39 @@ impl Sheet {
         sheet.refuse_circles(all);
         sheet.put_in_order(all);
         sheet
+    }
+
+    /// Every name with the unit that it has in a formula, which is not always that of the
+    /// table on show.
+    pub fn own_units(&self, session: &Session, all: &[Calculated]) -> String {
+        let length = session.project().calibration.unit();
+        let mut groups: Vec<(String, Vec<&str>)> = Vec::new();
+        for (name, source) in &self.names {
+            let unit = match *source {
+                Source::Time | Source::VideoTime => "s".into(),
+                Source::Frame => String::new(),
+                Source::Of(quantity) => quantity.unit(length),
+                Source::Other(k) => self.others[k].unit.clone(),
+                Source::Calculated(k) => all[k].unit.clone(),
+            };
+            let unit = tidy_unit(&unit);
+            match groups.iter_mut().find(|(known, _)| *known == unit) {
+                Some((_, names)) => names.push(name),
+                None => groups.push((unit, vec![name])),
+            }
+        }
+        let told = groups.iter().map(|(unit, names)| {
+            let names = names.join(", ");
+            match unit.as_str() {
+                "" => format!("{names} without a unit"),
+                unit => format!("{names} in {}", unit.replace(' ', "\u{a0}")),
+            }
+        });
+        let told: Vec<String> = told.collect();
+        format!(
+            "In a formula, whatever the table shows: {}.",
+            told.join("; ")
+        )
     }
 
     fn read(&self, column: &Calculated, unit: &str) -> Result<Ready, Refused> {

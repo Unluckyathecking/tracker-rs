@@ -23,6 +23,7 @@ mod looker;
 mod looks;
 mod objects;
 mod on_graph;
+mod on_show;
 mod overlay;
 mod playing;
 mod plugin;
@@ -64,6 +65,7 @@ pub use looker::Looker;
 pub use looks::colour as object_colour;
 pub use objects::short_name;
 pub use on_graph::GraphCanvas;
+pub use on_show::Along;
 pub use plugin::{CallBack, GraphLine, Pasted, Plugin, Touch};
 pub use remarks::{Headline, say};
 pub use results::unbroken;
@@ -77,6 +79,7 @@ use eframe::egui::{CentralPanel, Color32, Context, Frame, Panel, Ui};
 use screen::Screen;
 use std::time::Duration;
 use toolbox::Toolbox;
+use tracker_core::notation::{self, Units};
 use tracker_core::video::is_picture;
 
 /// For a next frame so late that no time can say it.
@@ -124,6 +127,10 @@ impl Window {
     /// Take in news from the background and send it new work.
     pub fn exchange(&mut self, ctx: &Context) {
         self.desk.exchange(&mut *self.engine, &mut self.pictures);
+        match self.desk.session_mut() {
+            Some(session) => session.follow_notation(),
+            None => notation::set_units(Units::default()),
+        }
         if self.clip != self.desk.opened() {
             self.clip = self.desk.opened();
             self.screen = Screen::default();

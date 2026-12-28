@@ -20,6 +20,7 @@ pub use file::ProjectError;
 pub(crate) use file::plain_name;
 pub use moving::{CameraMoves, FixedPoint};
 pub use noted::Note;
+pub use parts::UNITS;
 pub use recovery::{LeftBehind, Recoverable, WorkingCopy, recoverable};
 pub use room::Parts;
 pub use same::has_same;
@@ -31,6 +32,7 @@ use crate::calibration::{CLICK_SIGMA, Calibration, CalibrationError, Mapping};
 use crate::fit::Model;
 use crate::geom::{Cov2, Measured, Point};
 use crate::kinematics::DEFAULT_WINDOW;
+use crate::notation;
 use crate::sequence::Numbered;
 use crate::steady::Steady;
 use crate::track::Block;
@@ -343,11 +345,11 @@ impl Project {
     }
 
     /// This many seconds of real time in words, with decimals enough to tell a frame from
-    /// the next.
+    /// the next, in the unit that was chosen.
     pub fn time_in_words(&self, time: f64) -> String {
         let step = self.time_scale() / self.rate();
         let digits = (1.0 - step.log10().floor()).clamp(3.0, 6.0) as usize;
-        let text = format!("{time:.digits$} s");
+        let text = notation::seconds(time, digits);
         match text.strip_prefix('-') {
             // Nought has no sign.
             Some(rest) if !rest.contains(|c| matches!(c, '1'..='9')) => rest.into(),

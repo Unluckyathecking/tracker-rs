@@ -10,7 +10,7 @@ use eframe::egui::{Button, ComboBox, Key, RichText, TextEdit, Ui};
 use tracker_core::export;
 use tracker_core::geom::Measured;
 use tracker_core::light::{CAMERA_LIMIT, LAMP_LINES, LAMP_PAIRS, Line, MEANING, WavelengthScale};
-use tracker_core::table::Decimal;
+use tracker_core::notation::{self, written};
 
 /// Those that a school is most likely to have come first. Their wavelengths, with the source,
 /// are in the core's `light::lamps`: the NIST Handbook of Basic Atomic Spectroscopic Data by
@@ -104,9 +104,13 @@ impl SpectrumTool {
         }
         let widest = Line::widest(model::picture(session));
         let (width, is_done) = choose_width(ui, line.width, widest);
-        if let Some(width) = width {
-            let line = model::Strip { width, ..line };
-            self.problem = Spectrum::move_line(session, line).err();
+        match width {
+            Err(why) => self.problem = Some(why),
+            Ok(None) => {}
+            Ok(Some(width)) => {
+                let line = model::Strip { width, ..line };
+                self.problem = Spectrum::move_line(session, line).err();
+            }
         }
         if is_done {
             session.settle();
@@ -144,7 +148,7 @@ impl SpectrumTool {
         ui.horizontal(|ui| {
             let label = ui.label("Type it:");
             let field = TextEdit::singleline(&mut self.typed)
-                .hint_text("546.1")
+                .hint_text(written("546.1"))
                 .char_limit(20)
                 .desired_width(80.0);
             let field = ui.add(field).labelled_by(label.id);
@@ -179,7 +183,7 @@ impl SpectrumTool {
             for (wavelength, more) in lines_of(self.lamp.unwrap_or(LAMPS[0]), wide) {
                 let nm = wavelength.value;
                 let is_free = !part.known.iter().any(|known| is_same(nm, known));
-                let name = format!("{nm:.2} nm {}{more}", colour_word(nm));
+                let name = written(&format!("{nm:.2} nm {}{more}", colour_word(nm)));
                 if ui.add_enabled(is_free, Button::new(name)).clicked() {
                     chosen = Some(wavelength);
                 }
@@ -282,9 +286,11 @@ impl SpectrumTool {
             ui.horizontal_wrapped(|ui| {
                 let off = off.map(|scaled| scaled.off[k]);
                 ui.label(match off {
-                    Some(off) if off.abs() < 0.005 => format!("{}: 0.00 nm off", known.name()),
+                    Some(off) if off.abs() < 0.005 => {
+                        written(&format!("{}: 0.00 nm off", known.name()))
+                    }
                     Some(off) => {
-                        let off = format!("{off:+.2}").replace('-', "−");
+                        let off = written(&format!("{off:+.2}")).replace('-', "−");
                         format!("{}: {off} nm off", known.name())
                     }
                     None => known.name(),
@@ -301,7 +307,7 @@ impl SpectrumTool {
                 "The known lines are typically {miss:.2} nm off the scale. That has no ± of its \
                  own: the ± of the peaks allows for it."
             );
-            say(ui, &text, false);
+            say(ui, &written(&text), false);
         }
         if part.known.len() >= WavelengthScale::LEAST_TO_BEND {
             let mut may_bend = part.may_bend;
@@ -327,7 +333,7 @@ fn take_away(ui: &mut Ui, session: &mut Session, which: &Which, seen: &Seen) {
         };
         if copy {
             ui.ctx()
-                .copy_text(export::clipboard(&table, Decimal::Point));
+                .copy_text(export::clipboard(&table, notation::now().style.decimal));
         } else {
             session.save_tool_table("spectrum", table);
         }

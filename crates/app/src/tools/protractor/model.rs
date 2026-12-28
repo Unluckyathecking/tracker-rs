@@ -1,6 +1,6 @@
 //! What the protractor saves and works out.
 
-use crate::model::{Session, told};
+use crate::model::{Session, told_angle};
 use serde::{Deserialize, Serialize};
 use tracker_core::geom::{Measured, Point};
 use tracker_core::measure::{Place, Ruler};
@@ -126,7 +126,7 @@ pub fn size(session: &Session, angle: &Angle) -> Result<Measured, String> {
 
 /// The angle as text, or why there is none.
 pub fn reading(session: &Session, angle: &Angle) -> String {
-    size(session, angle).map_or_else(|why| why, |size| told(size, "") + "°")
+    size(session, angle).map_or_else(|why| why, told_angle)
 }
 
 /// Whether this is the angle of the real thing, or only of its picture.

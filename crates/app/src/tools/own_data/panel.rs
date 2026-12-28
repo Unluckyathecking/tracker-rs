@@ -4,7 +4,7 @@ use super::model::{
     Chosen, Half, KEY, Over, Saved, Shown, Side, Sign, View, has_numbers, in_rows, names, on_graph,
     tidy,
 };
-use super::work::{Answered, about, equation, numbers};
+use super::work::{Answered, about, equation, in_own_units, numbers};
 use super::{LINE, NAME, OwnData, STEP};
 use crate::model::{Session, Step, curve_name};
 use crate::ui::theme::{is_short, palette};
@@ -16,6 +16,7 @@ use eframe::egui::{
 };
 use egui_plot::{Line, Points};
 use tracker_core::fit::Model;
+use tracker_core::notation;
 use tracker_core::sheet::{Sheet, typed_number};
 use tracker_core::table::Decimal;
 
@@ -357,6 +358,9 @@ impl OwnData {
         if left(ui, &field) {
             self.take_equation(session);
         }
+        if let Some(about) = in_own_units(notation::in_equations) {
+            say(ui, &about, false);
+        }
         if saved.is_empty() {
             ui.horizontal_wrapped(|ui| {
                 for example in EXAMPLES {
@@ -509,7 +513,7 @@ fn result(ui: &mut Ui, shown: &Shown, view: &View, answered: &Answered) {
             return;
         }
     };
-    let (numbers, without) = numbers(curve, &found.fit, view);
+    let (numbers, without) = in_own_units(|| numbers(curve, &found.fit, view));
     for number in numbers {
         // A number must not be read without its uncertainty.
         let text = RichText::new(unbroken(&number))
@@ -527,7 +531,7 @@ fn result(ui: &mut Ui, shown: &Shown, view: &View, answered: &Answered) {
         &format!("{equation}, where y is {} and x is {}.", names[0], names[1]),
         false,
     );
-    say(ui, &about(&found.fit, view), false);
+    say(ui, &in_own_units(|| about(&found.fit, view)), false);
     if !without.is_empty() {
         let told = format!("No unit can be worked out for {}.", without.join(" and "));
         say(ui, &told, false);

@@ -26,6 +26,7 @@ pub mod import;
 pub mod kinematics;
 pub mod light;
 pub mod measure;
+pub mod notation;
 pub mod practicals;
 pub mod predict;
 pub mod project;

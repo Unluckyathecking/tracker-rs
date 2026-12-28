@@ -14,6 +14,7 @@ use crate::ui::theme::{is_short, palette};
 use crate::ui::{CallBack, main_button};
 use eframe::egui::{Align, CollapsingHeader, RichText, TextEdit, Ui};
 use model::{Guide, Kept, Now, Stage, Whole, is_doubtful, read, read_known, small_doubts, whole};
+use tracker_core::notation::{self, written};
 use tracker_core::practicals::momentum as collision;
 use tracker_core::practicals::{ALL, FILM, Practical};
 
@@ -119,12 +120,20 @@ impl Guided {
     /// A box that shows what is saved until something is typed.
     fn field(&mut self, ui: &mut Ui, session: &mut Session, now: &Now, into: Field) {
         let practical = now.practical;
-        let with = |value: f64, kind| format!("{value} {}", unit(kind));
+        let units = notation::now().units;
+        let with = |value: f64, kind| {
+            let turn = units.turn(unit(kind));
+            written(&format!("{} {}", turn.value(value), turn.unit))
+        };
+        let compared = model::known_turn(practical);
+        let known_example = model::known_example(practical);
         let (name, hint, saved) = match (into, practical.typed) {
             (Field::Known, _) => (
                 format!("Compare {} with", practical.symbol),
-                practical.example,
-                now.own.known.map(|known| known.to_string()),
+                &*known_example,
+                now.own
+                    .known
+                    .map(|known| written(&compared.value(known).to_string())),
             ),
             (_, None) => return,
             (Field::Value, Some(typed)) => (
@@ -149,7 +158,7 @@ impl Guided {
                     .desired_width(90.0);
                 let field = ui.add(field).labelled_by(label.id);
                 if into == Field::Known {
-                    ui.label(practical.unit);
+                    ui.label(&compared.unit);
                 }
                 field
             })

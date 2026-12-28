@@ -625,6 +625,41 @@ fn numbers_without_an_uncertainty_have_three_figures() {
     }
 }
 
+/// They are what somebody typed, so fewer figures would make another length of them.
+#[test]
+fn typed_lengths_keep_their_figures_and_a_limit_is_rounded_up() {
+    use tracker_core::notation::{Figures, Notation, Style, within};
+    let style = Style {
+        figures: Figures::at_most(1).unwrap(),
+        ..Style::default()
+    };
+    let units = Default::default();
+    within(Notation { units, style }, || {
+        let mut s = swung(100.0, 40);
+        s.draw_line(Point::new(50.0, 100.0), Point::new(50.0, 300.0));
+        s.length_text = "2.45".into();
+        s.set_length();
+        click(&mut s, &round(CENTRE, 60.0, 8, TAU));
+        let circle = found(&s).unwrap();
+        let plan = scale::plan(&s, &circle, (25.0, Unit::Centimetres)).unwrap();
+        assert!(plan.note.contains("your line of 2.45 m"), "{}", plan.note);
+
+        let least = 0.1 * circle.circle.radius.placing;
+        let said = &circle.remarks(&s)[0].0;
+        let (_, limit) = said.split_once("less than ").expect(said);
+        let limit = limit.replace('\u{a0}', " ");
+        let (number, rest) = limit.split_once(' ').unwrap();
+        let metres = match &rest[..2] {
+            "mm" => 0.001,
+            "cm" => 0.01,
+            "µm" => 1e-6,
+            _ => 1.0,
+        };
+        let shown = number.parse::<f64>().unwrap() * metres;
+        assert!(shown >= least * (1.0 - 1e-9), "{said} for {least}");
+    });
+}
+
 #[test]
 fn a_circle_across_a_marked_bounce_says_so() {
     let mut session = swung(100.0, 40);

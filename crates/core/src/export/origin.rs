@@ -1,6 +1,7 @@
 //! How the numbers in a file were made.
 
 use crate::calibration::Scale;
+use crate::notation::written;
 use crate::project::Project;
 use crate::table::unit_text;
 
@@ -46,10 +47,12 @@ fn scale(project: &Project) -> String {
                 1 => ", with 1 mark between its ends,".into(),
                 n => format!(", with {n} marks between its ends,"),
             };
-            let pixels = a.distance(b);
-            format!("A line {pixels:.1} pixels long{marks} was set as {length} {unit}")
+            let pixels = written(&format!("{:.1}", a.distance(b)));
+            let length = written(&length.to_string());
+            format!("A line {pixels} pixels long{marks} was set as {length} {unit}")
         }
         Some(Scale::Rectangle { width, height, .. }) => {
+            let [width, height] = [width, height].map(|side| written(&side.to_string()));
             format!("A rectangle in the video was set as {width} {unit} by {height} {unit}")
         }
         None => "None, so lengths are in pixels".into(),
@@ -62,14 +65,19 @@ fn scale(project: &Project) -> String {
 
 /// Empty if the video does not tell.
 fn frame_rate(project: &Project) -> String {
-    let rate = (100.0 * project.clip.rate).round() / 100.0;
+    let rate = written(&((100.0 * project.clip.rate).round() / 100.0).to_string());
     match project.filmed_at {
         Some(taken) if project.pictures.is_some() => {
             let between = rounded(1.0 / taken);
-            format!("{taken} pictures a second, or one every {between} s, as typed by the user")
+            written(&format!(
+                "{taken} pictures a second, or one every {between} s, as typed by the user"
+            ))
         }
         _ if project.clip.rate <= 0.0 => String::new(),
-        Some(filmed) => format!("Filmed at {filmed} frames a second, played back at {rate}"),
+        Some(filmed) => {
+            let filmed = written(&filmed.to_string());
+            format!("Filmed at {filmed} frames a second, played back at {rate}")
+        }
         None => format!("{rate} frames a second"),
     }
 }
@@ -130,5 +138,26 @@ mod tests {
         assert_eq!(Origin::of(&project).frame_rate, told);
         project.clip.rate = 0.0;
         assert_eq!(Origin::of(&project).frame_rate, "");
+    }
+
+    #[test]
+    fn the_time_between_pictures_has_the_comma_that_was_chosen() {
+        use crate::notation::{Decimal, Notation, Style, within};
+        let mut project = project();
+        project.pictures = serde_json::from_str(r#"{"step":1,"stretches":[[1,9]]}"#).ok();
+        project.filmed_at = Some(12.5);
+        assert!(project.pictures.is_some());
+        let point = Origin::of(&project).frame_rate;
+        assert!(point.starts_with("12.5 pictures a second, or one every 0.08 s,"));
+        let style = Style::with(Decimal::Comma);
+        let notation = Notation {
+            style,
+            ..Notation::default()
+        };
+        let comma = within(notation, || Origin::of(&project).frame_rate);
+        assert!(
+            comma.starts_with("12,5 pictures a second, or one every 0,08 s,"),
+            "{comma}"
+        );
     }
 }

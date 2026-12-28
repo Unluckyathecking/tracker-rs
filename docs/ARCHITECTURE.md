@@ -21,6 +21,7 @@ Each module may use those above it in this table, and none below it.
 | Module | Job |
 | --- | --- |
 | `geom` | Points, uncertainties in two directions, and a value with its uncertainty |
+| `notation` | How numbers and units are written and read: the one place for all of it |
 | `image` | One decoded picture |
 | `clip` | Which frames of a video are used |
 | `sequence` | Order and times of numbered pictures, from their names |
@@ -66,7 +67,7 @@ The core must also build for a browser, which has no threads, files or other pro
 | --- | --- | --- |
 | `model` | What the window knows, and how each action changes it. It does not draw, read files, start threads or decode | the core |
 | `ui` | Draws the model and passes on what the user does. It never waits | `model` |
-| `tools` | The tools behind the "Tools" button, each in a folder of its own | `model`, and what `ui/mod.rs` hands out for tools: `Plugin`, `CallBack` and `Touch`, `Canvas`, `Grip`, `GraphCanvas` and `GraphLine`, `theme`, `limits`, `main_button`, `main_button_if` and `unit_menu`, and `Headline`, `say`, `unbroken` and `fits` for text, `dashed` for lines, and `points`, `object_colour`, `steps`, `number_on_axis` and `is_clear_of_ends` for graphs |
+| `tools` | The tools behind the "Tools" button, each in a folder of its own | `model`, and what `ui/mod.rs` hands out for tools: `Plugin`, `CallBack` and `Touch`, `Canvas`, `Grip`, `GraphCanvas` and `GraphLine`, `theme`, `limits`, `main_button`, `main_button_if` and `unit_menu`, and `Headline`, `say`, `unbroken` and `fits` for text, `dashed` for lines, and `Along` (the axis of a graph in the chosen unit), `points`, `object_colour`, `steps`, `number_on_axis` and `is_clear_of_ends` for graphs |
 | `native` | Files, threads and ffmpeg | all of them |
 
 - `Desk` holds what is open and what is being saved. `Session` is the open clip and its project.

@@ -5,6 +5,7 @@
 //! [`Zoom`]. Call [`Zoom::turn_to`], draw its [`button`], then the plot with [`apply`] in it, and then call [`act`]
 //! and [`note`].
 
+use super::Along;
 use super::asking::is_covered;
 use super::signs::Sign;
 use super::theme::palette;
@@ -28,6 +29,8 @@ const PAUSE: f64 = 0.7;
 
 /// Whether something is meant for the axis along the bottom, and for the one up the side.
 type Axes = [bool; 2];
+/// The words along an axis, and how its numbers stand there.
+pub type Named = (String, Along);
 const BOTH: Axes = [true, true];
 const ACROSS: Axes = [true, false];
 const UP: Axes = [false, true];
@@ -191,8 +194,8 @@ impl Zoom {
 }
 
 /// A sign with a menu for all that can be done. `axes` are the words along the bottom and up
-/// the side.
-pub fn button(ui: &mut Ui, session: &mut Session, zoom: &mut Zoom, axes: [&str; 2]) {
+/// the side, with how the numbers stand there.
+pub fn button(ui: &mut Ui, session: &mut Session, zoom: &mut Zoom, axes: &[Named; 2]) {
     let can = session.is_settled() && zoom.ends.is_some();
     let button = sign_button(ui, can, Sign::Zoom, NAME, NAME);
     zoom.sign = Some(button.id);
@@ -213,7 +216,7 @@ pub fn corner_button(
     ui: &mut Ui,
     session: &mut Session,
     zoom: &mut Zoom,
-    axes: [&str; 2],
+    axes: &[Named; 2],
     frame: Rect,
 ) {
     let room = ui.max_rect();
@@ -232,7 +235,7 @@ pub fn corner_button(
     button(&mut corner, session, zoom, axes);
 }
 
-fn menu(ui: &mut Ui, session: &mut Session, zoom: &mut Zoom, names: [&str; 2]) {
+fn menu(ui: &mut Ui, session: &mut Session, zoom: &mut Zoom, names: &[Named; 2]) {
     ui.set_width(236.0);
     if let Some(why) = session.why_no_limits() {
         ui.label(why);
@@ -243,7 +246,7 @@ fn menu(ui: &mut Ui, session: &mut Session, zoom: &mut Zoom, names: [&str; 2]) {
     ui.visuals_mut().widgets.inactive.bg_stroke = frame;
     ui.visuals_mut().widgets.hovered.bg_stroke = frame;
     ui.spacing_mut().button_padding.x = 6.0;
-    for (axis, name) in names.into_iter().enumerate() {
+    for (axis, name) in names.iter().enumerate() {
         ends(ui, session, zoom, (axis, name));
     }
     ui.horizontal(|ui| {
@@ -283,18 +286,21 @@ fn menu(ui: &mut Ui, session: &mut Session, zoom: &mut Zoom, names: [&str; 2]) {
 }
 
 /// Two boxes for the ends of an axis.
-fn ends(ui: &mut Ui, session: &mut Session, zoom: &mut Zoom, (axis, name): (usize, &str)) {
+fn ends(
+    ui: &mut Ui,
+    session: &mut Session,
+    zoom: &mut Zoom,
+    (axis, (name, along)): (usize, &Named),
+) {
     let Some((now, _)) = zoom.ends else {
         return;
     };
     let kept = session.limits_of(&zoom.graph);
     let kept = [kept.x, kept.y][axis];
     let now = kept.unwrap_or(now[axis]);
-    let places = (2.0 - (now[1] - now[0]).log10().floor()).clamp(0.0, 17.0) as usize;
-    let written = |end: f64| match kept {
-        Some(_) => end.to_string(),
-        None => format!("{end:.places$}"),
-    };
+    let apart = along.shown(now[1]) - along.shown(now[0]);
+    let places = (2.0 - apart.log10().floor()).clamp(0.0, 17.0) as usize;
+    let written = |end: f64| along.end(end, kept.is_none().then_some(places));
     ui.label(name);
     let (mut is_done, mut is_typing) = (false, false);
     ui.horizontal(|ui| {
@@ -321,7 +327,7 @@ fn ends(ui: &mut Ui, session: &mut Session, zoom: &mut Zoom, (axis, name): (usiz
         zoom.typed[axis] = Default::default();
         zoom.wrong[axis] = None;
     } else if is_done {
-        match read(&zoom.typed[axis], now) {
+        match read(&zoom.typed[axis], now, along) {
             Ok(ends) => {
                 let limits = with(session.limits_of(&zoom.graph), axis, ends);
                 let done = session.set_limits(&zoom.graph, limits);
@@ -339,8 +345,11 @@ fn ends(ui: &mut Ui, session: &mut Session, zoom: &mut Zoom, (axis, name): (usiz
     }
 }
 
-fn read(typed: &[Option<String>; 2], now: Range) -> Result<Range, String> {
-    let end = |end: usize| typed[end].as_deref().map_or(Ok(now[end]), read_end);
+fn read(typed: &[Option<String>; 2], now: Range, along: &Along) -> Result<Range, String> {
+    let end = |end: usize| match typed[end].as_deref() {
+        Some(text) => read_end(text).map(|end| along.back(end)),
+        None => Ok(now[end]),
+    };
     let ends = [end(0)?, end(1)?];
     match ends[0] < ends[1] {
         true => Ok(ends),

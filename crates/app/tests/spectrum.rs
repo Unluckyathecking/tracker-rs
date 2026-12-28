@@ -11,6 +11,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use tracker_core::geom::Point;
 use tracker_core::image::Yuv;
+use tracker_core::notation::{self, Decimal, Notation, Style};
 use tracker_core::video::{Codec, encode, find_ffmpeg};
 
 const SIZE: (usize, usize) = (640, 480);
@@ -455,4 +456,54 @@ fn a_single_picture_is_read_and_kept_with_the_project() {
     let mut later = open(LAPTOP, &file);
     take_spectrum(&mut later);
     later.wait("the same peaks", |p| peak(p, 3).as_ref() == Some(&told));
+}
+
+/// The style belongs to the whole program, so to the next test on this thread too.
+struct AsUsual;
+
+impl Drop for AsUsual {
+    fn drop(&mut self) {
+        notation::set(Notation::default());
+    }
+}
+
+#[test]
+fn with_the_comma_chosen_every_wavelength_has_one() {
+    let _usual = AsUsual;
+    let folder = tempfile::tempdir().unwrap();
+    let path = film(folder.path(), 1.0);
+    for size in [SMALLEST, LAPTOP_AT_200, LAPTOP] {
+        notation::set_style(Style::with(Decimal::Comma));
+        let mut person = open(size, &path);
+        take_spectrum(&mut person);
+        person.drag_on_video(LINE.0, LINE.1);
+        wait_for_peaks(&mut person);
+        // A point is taken as well, as it can mean nothing else here.
+        for typed in ["434,05", "486.13", "656,28"] {
+            let wavelength: f64 = typed.replace(',', ".").parse().unwrap();
+            person.click_on_video(Point::new(place(wavelength), LINE.0.y));
+            person.type_text(typed);
+            person.press(Key::Enter);
+            let known = format!("{} nm, known", typed.replace('.', ","));
+            person.wait("the known line", |p| {
+                texts(p).iter().any(|text| text.ends_with(&known))
+            });
+        }
+        let told = peak(&person, 3).unwrap();
+        assert!(told.contains(','), "{told}");
+        is_helium(&told.replace(',', "."));
+        let is_pointed = |text: &str| {
+            let letters: Vec<char> = text.chars().collect();
+            let is_number = |w: &[char]| w[0].is_ascii_digit() && w[2].is_ascii_digit();
+            letters.windows(3).any(|w| w[1] == '.' && is_number(w))
+        };
+        let pointed: Vec<_> = texts(&person)
+            .into_iter()
+            .filter(|t| is_pointed(t))
+            .collect();
+        assert!(pointed.is_empty(), "{pointed:?} at {size}");
+        let copied = copied(&mut person);
+        assert!(!is_pointed(&copied), "{copied}");
+        assert!(copied.contains(','), "{copied}");
+    }
 }

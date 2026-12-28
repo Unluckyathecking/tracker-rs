@@ -3,6 +3,7 @@
 use super::model::Gap;
 use super::{Looked, estimates};
 use crate::model::Session;
+use crate::ui::Along;
 use crate::ui::theme::palette;
 use eframe::egui::{Color32, Ui, vec2};
 use egui_plot::{Plot, PlotPoints, Points, Span};
@@ -44,10 +45,10 @@ pub fn show(ui: &mut Ui, session: &Session, gaps: &[Gap], looked: &Looked, heigh
         at.ok().map(|at| analysis.rows[at].state.time)
     };
     let p = palette(ui);
-    let plot = Plot::new("gaps")
+    let across = ("Time", Along::time());
+    let up = (quantity.symbol(), Along::new(&analysis.unit, 0.0));
+    let plot = Along::small(Plot::new("gaps"), across, up)
         .height(height)
-        .x_axis_label("Time (s)")
-        .y_axis_label(format!("{} ({})", quantity.symbol(), analysis.unit))
         .allow_zoom(false)
         .allow_drag(false)
         .allow_scroll(false)

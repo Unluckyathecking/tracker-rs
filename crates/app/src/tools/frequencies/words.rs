@@ -7,6 +7,7 @@ use crate::ui::unbroken;
 use tracker_core::analysis::Quantity;
 use tracker_core::fit::Model;
 use tracker_core::geom::Measured;
+use tracker_core::notation::written;
 use tracker_core::project::{Axis, FitChoice};
 use tracker_core::spectrum::Limits;
 
@@ -40,7 +41,7 @@ const MOST_RIVALS: usize = 6;
 /// Such as `1.50 Hz`.
 pub fn hertz(value: f64) -> String {
     let places = (2.0 - value.abs().max(1e-9).log10().floor()).clamp(0.0, 9.0) as usize;
-    format!("{value:.places$}\u{a0}Hz")
+    written(&format!("{value:.places$}\u{a0}Hz"))
 }
 
 pub fn frequency(place: usize, wave: &Wave) -> String {
@@ -85,17 +86,17 @@ pub fn warnings(wave: &Wave) -> Vec<String> {
         );
     }
     if wave.cycles < FEW_CYCLES {
-        warnings.push(format!(
+        warnings.push(written(&format!(
             "The clip is short for this: it holds only {:.1} cycles.",
             wave.cycles
-        ));
+        )));
     }
     if wave.pictures < FEW_PICTURES {
-        warnings.push(format!(
+        warnings.push(written(&format!(
             "The pictures are far apart in time for this: there are only {:.1} to a cycle. A \
              faster vibration could look just like it.",
             wave.pictures
-        ));
+        )));
     }
     warnings
 }

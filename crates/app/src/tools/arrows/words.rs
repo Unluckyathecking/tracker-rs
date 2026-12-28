@@ -2,10 +2,14 @@
 
 use super::model::Kind;
 use super::work::{Arrow, Drawn};
-use crate::model::{Session, told};
+use crate::model::{Session, told, told_angle};
 use tracker_core::geom::Measured;
+use tracker_core::notation::{self, written};
 
-pub const DIRECTIONS: &str = "Directions go anticlockwise from the x axis: 0° is along x, and 90° \
+const IN_RADIANS: &str = "Directions go anticlockwise from the x axis: 0 is along x, and a quarter \
+    of a turn, π/2 rad, is along y.";
+
+const DIRECTIONS: &str = "Directions go anticlockwise from the x axis: 0° is along x, and 90° \
     is along y.";
 
 const FORCE: &str = "The net force is mass times acceleration. That is all the forces on the \
@@ -27,7 +31,7 @@ pub fn reading(arrow: &Arrow, length: &str) -> String {
     let size = told(arrow.found.size, &tidy(kind, length));
     let size = tied(&format!("{} = {size}", kind.letter()));
     match arrow.found.direction {
-        Some(angle) => format!("{size}, direction {}", tied(&(told(angle, "") + "°"))),
+        Some(angle) => format!("{size}, direction {}", tied(&told_angle(angle))),
         None => size,
     }
 }
@@ -69,7 +73,8 @@ pub fn remark(arrow: &Arrow, picture: (usize, usize)) -> Option<&'static str> {
 pub fn length(kind: Kind, length: f64, unit: &str) -> String {
     let stands_in = if kind.needs_mass() { "m" } else { unit };
     let long = told(Measured::new(length, 0.0), stands_in);
-    let one = format!("1 {}", tidy(kind, unit));
+    let turn = notation::now().units.turn(&tidy(kind, unit));
+    let one = written(&format!("{} {}", turn.value(1.0), turn.unit));
     format!("Drawn {} long for {}.", tied(&long), tied(&one))
 }
 
@@ -89,7 +94,8 @@ pub fn left_out(kind: Kind, count: usize) -> Option<String> {
 
 /// What the numbers mean and what their ± leaves out.
 pub fn about(session: &Session, has_force: bool) -> Vec<&'static str> {
-    let mut said = vec![DIRECTIONS];
+    let in_radians = !notation::now().units.turn("°").is_none();
+    let mut said = vec![if in_radians { IN_RADIANS } else { DIRECTIONS }];
     if has_force {
         said.push(FORCE);
     }

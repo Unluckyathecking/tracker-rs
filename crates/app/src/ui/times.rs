@@ -11,6 +11,7 @@ use crate::model::Session;
 use eframe::egui::{
     Button, Context, Id, Key, RichText, Stroke, TextEdit, TextWrapMode, Ui, accesskit::Live,
 };
+use tracker_core::notation::{typed, written};
 
 const WHY: &str = "Pictures do not say when they were taken. Type what you know, for example from the camera, the flash or the simulation. Every time and speed comes from it.";
 const NOT_A_NUMBER: &str =
@@ -27,7 +28,7 @@ struct Typed {
     /// Which of them was typed in last.
     last: usize,
     is_changed: bool,
-    refused: Option<&'static str>,
+    refused: Option<String>,
     /// Which of them is to get the keyboard.
     wants_keyboard: Option<usize>,
 }
@@ -47,12 +48,14 @@ impl Typed {
     }
 
     /// Pictures a second.
-    fn rate(&self) -> Result<f64, &'static str> {
+    fn rate(&self) -> Result<f64, String> {
         let value = value(&self.texts[self.last])?;
         let rate = if self.last == 0 { 1.0 / value } else { value };
         // What a project can hold.
         let is_possible = (1e-9..=1e18).contains(&rate);
-        is_possible.then_some(rate).ok_or(NOT_A_NUMBER)
+        is_possible
+            .then_some(rate)
+            .ok_or_else(|| written(NOT_A_NUMBER))
     }
 }
 
@@ -63,17 +66,22 @@ fn shortened(value: f64) -> String {
 
 /// A decimal comma does as well as a point, but "1,000" may be a thousand. "0,050" can only
 /// be less than one.
-fn value(text: &str) -> Result<f64, &'static str> {
-    let text = text.trim();
+fn value(text: &str) -> Result<f64, String> {
+    let text = &*typed(text.trim())?;
     if let Some((whole, after)) = text.split_once(',') {
         let is_group = after.len() == 3 && after.bytes().all(|b| b.is_ascii_digit());
         if is_group && !matches!(whole, "" | "0") {
-            return Err(TWO_MEANINGS);
+            return Err(TWO_MEANINGS.into());
         }
     }
-    let value: f64 = text.replace(',', ".").parse().map_err(|_| NOT_A_NUMBER)?;
+    let value: f64 = text
+        .replace(',', ".")
+        .parse()
+        .map_err(|_| written(NOT_A_NUMBER))?;
     let is_sensible = value.is_finite() && value > 0.0;
-    is_sensible.then_some(value).ok_or(NOT_A_NUMBER)
+    is_sensible
+        .then_some(value)
+        .ok_or_else(|| written(NOT_A_NUMBER))
 }
 
 fn id() -> Id {
@@ -95,7 +103,7 @@ pub fn ask(ui: &mut Ui, session: &mut Session) -> bool {
     let [between, rate] = asked(session);
     let mut is_entered = field(ui, &mut typed, 0, &between, "seconds");
     is_entered |= field(ui, &mut typed, 1, &rate, "");
-    if let Some(why) = typed.refused {
+    if let Some(why) = &typed.refused {
         let said = say(ui, why, true);
         ui.ctx()
             .accesskit_node_builder(said.id, |node| node.set_live(Live::Assertive));
@@ -215,6 +223,7 @@ pub fn button(ui: &mut Ui, session: &Session, screen: &mut Screen) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use tracker_core::notation::{Decimal, Notation, Style, within};
 
     #[test]
     fn a_time_is_one_number_above_nothing() {
@@ -227,10 +236,25 @@ mod tests {
         ] {
             assert_eq!(value(text), Ok(number), "{text}");
         }
-        assert_eq!(value("1,000"), Err(TWO_MEANINGS));
+        assert_eq!(value("1,000"), Err(TWO_MEANINGS.into()));
         for text in ["", "0", "-1", "inf", "NaN", "1/20", "fast"] {
-            assert_eq!(value(text), Err(NOT_A_NUMBER), "{text}");
+            assert_eq!(value(text), Err(NOT_A_NUMBER.into()), "{text}");
         }
+    }
+
+    #[test]
+    fn with_the_comma_chosen_it_is_the_point_that_is_asked_about() {
+        let notation = Notation {
+            style: Style::with(Decimal::Comma),
+            ..Notation::default()
+        };
+        within(notation, || {
+            assert_eq!(value("1,000"), Ok(1.0));
+            assert_eq!(value("0.050"), Ok(0.05));
+            assert!(value("1.000").unwrap_err().contains("1000 or 1,000"));
+            assert!(value("fast").unwrap_err().contains("such as 0,05"));
+            assert_eq!(shortened(0.05), "0,05");
+        });
     }
 
     #[test]
