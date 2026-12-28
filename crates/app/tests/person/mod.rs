@@ -217,6 +217,10 @@ impl Person<'_> {
         let now = (self.on_screen(at), self.graph_rect());
         assert_eq!(now, (on_screen, graph));
         self.say_yes_at(at);
+        // Where several outlines hold the click, that one only chooses between them.
+        if self.session().is_chosen() {
+            self.say_yes_at(at);
+        }
         true
     }
 
